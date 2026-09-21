@@ -18,10 +18,71 @@ export function registerOutstandingWorkReporting(
 	let unsubscribe: (() => void) | undefined;
 	let stopped = true;
 	let pending: Promise<void> = Promise.resolve();
+	// A connect that rejected is a transient Herdr outage, not a decision about
+	// this environment: retry it instead of silencing delegated-work reporting
+	// for the session. Retries run on a timer, detached from the Pi event
+	// handlers that motivate them, so a dead Herdr CLI can never stall a turn.
+	let retryAt = 0;
+	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	let startCtx: ExtensionContext | undefined;
+	// One retry window, paced like the reporter heartbeat: an async launch that
+	// outruns a dead connect still heals within one metadata interval.
+	const retryAfterMs = 10_000;
+	// Single-flight: exactly one connect attempt may run at a time. Without
+	// this, a registry event during a pending connect arms a 0ms timer whose
+	// attempt wins the race and orphans the first reporter — and an orphaned
+	// reporter's heartbeat keeps rewriting the pane token forever.
+	let connecting = false;
+
+	async function attempt(ctx: ExtensionContext): Promise<void> {
+		if (connecting || reporter) return;
+		connecting = true;
+		let failed = false;
+		try {
+			const connected = await connect(ctx);
+			if (stopped) {
+				await connected?.stop();
+				return;
+			}
+			if (!connected) {
+				// Definitive: this environment never reports. No retry, and no
+				// reporting state to retain.
+				startCtx = undefined;
+				unsubscribe?.();
+				outstandingWork.reset();
+				return;
+			}
+			reporter = connected;
+		} catch {
+			retryAt = Date.now() + retryAfterMs;
+			failed = true;
+		} finally {
+			connecting = false;
+			// Keep retrying while work is waiting on a dead connect; an idle
+			// count=0 session stops here until the next Pi event re-arms it.
+			// Scheduled after the flag clears, or the guard would eat it.
+			if (failed && outstandingWork.count > 0) scheduleReconnect();
+		}
+	}
+
+	function scheduleReconnect(): void {
+		if (retryTimer || connecting || stopped || reporter || !startCtx) return;
+		retryTimer = setTimeout(() => {
+			retryTimer = undefined;
+			if (stopped || !startCtx || reporter) return;
+			void attempt(startCtx).then(() => {
+				if (reporter) void publish();
+			});
+		}, Math.max(0, retryAt - Date.now()));
+		retryTimer.unref?.();
+	}
 
 	function publish(): Promise<void> {
 		// Read the current count when this serialized write runs, not when queued.
 		pending = pending.then(async () => {
+			// A publish with no reporter and work to report is the wakeup that
+			// arms the one-shot reconnect; the attempt itself never runs here.
+			if (!stopped && !reporter && startCtx) scheduleReconnect();
 			if (!stopped) await reporter?.publish(outstandingWork.count);
 		}).catch(() => {});
 		return pending;
@@ -42,19 +103,20 @@ export function registerOutstandingWorkReporting(
 	return {
 		start(ctx: ExtensionContext): Promise<void> {
 			stopped = false;
+			startCtx = ctx;
 			unsubscribe = outstandingWork.subscribe(() => { void publish(); });
-			ready = connect(ctx).then(async (connected) => {
-				if (stopped) { await connected?.stop(); return; }
-				reporter = connected;
-				if (!reporter) { unsubscribe?.(); outstandingWork.reset(); return; }
-				await publish();
-			}).catch(() => { unsubscribe?.(); outstandingWork.reset(); });
+			ready = attempt(ctx).then(() => (reporter ? publish() : undefined));
 			return ready;
 		},
 		async stop(): Promise<void> {
 			stopped = true;
+			if (retryTimer) {
+				clearTimeout(retryTimer);
+				retryTimer = undefined;
+			}
 			unsubscribe?.();
 			unsubscribe = undefined;
+			startCtx = undefined;
 			await ready;
 			await pending;
 			await reporter?.stop();

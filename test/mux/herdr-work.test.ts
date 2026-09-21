@@ -54,14 +54,16 @@ for (const [label, mode, patch] of [
 	});
 }
 
-test("unsupported servers and missing binaries fail open without reporting", async () => {
+test("unreachable or incapable servers reject so reporting stays retryable", async () => {
 	for (const status of [{ running: false, compatible: true, protocol: 22 }, { running: true, compatible: false, protocol: 22 },
 		{ running: true, compatible: true, protocol: 21 }, {}]) {
 		const calls: string[][] = [];
-		assert.equal(await createHerdrWorkReporter(context, environment, async (args) => { calls.push(args); return status; }), undefined);
+		await assert.rejects(createHerdrWorkReporter(context, environment, async (args) => { calls.push(args); return status; }));
 		assert.equal(calls.length, 1);
 	}
-	assert.equal(await createHerdrWorkReporter(context, environment, async () => { throw new Error("ENOENT"); }), undefined);
+	await assert.rejects(createHerdrWorkReporter(context, environment, async () => { throw new Error("ENOENT"); }));
+	await assert.rejects(createHerdrWorkReporter(context, environment, async (args) =>
+		args[0] === "status" ? { running: true, compatible: true, protocol: 22 } : { result: {} }));
 });
 
 test("heartbeat retries an outage, renews only positive work and cannot overwrite shutdown", async (t) => {

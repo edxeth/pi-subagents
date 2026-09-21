@@ -2,7 +2,7 @@ import { createHerdrWorkReporter } from "../../src/mux/herdr-work.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { registerOutstandingWorkReporting } from "../../src/runtime/work-reporting.ts";
+import { registerOutstandingWorkReporting, type WorkReporter } from "../../src/runtime/work-reporting.ts";
 import {
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
@@ -82,7 +82,7 @@ test("async launch publishes before yielding and keeps last result outstanding u
 	}
 });
 
-async function harness() {
+async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter | undefined>) {
 	resetRuntimeStateForTest(() => {});
 	const events = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
 	const messages: object[] = [];
@@ -93,13 +93,116 @@ async function harness() {
 		sendMessage: (message: object, options: { deliverAs?: string }) => { messages.push(message); deliveries.push(options); } } as unknown as ExtensionAPI;
 	// SAFETY: Lifecycle test context deliberately excludes unrelated UI/provider methods.
 	const ctx = { mode: "tui", sessionManager: { getSessionFile: () => "parent.jsonl" }, isIdle: () => true } as unknown as ExtensionContext;
-	const reporting = registerOutstandingWorkReporting(pi, async () => ({ publish: async (count) => { counts.push(count); }, stop: async () => {} }));
+	const reporting = registerOutstandingWorkReporting(pi, connect ?? (async () => ({ publish: async (count) => { counts.push(count); }, stop: async () => {} })));
 	await reporting.start(ctx);
 	return { pi, counts, messages, deliveries,
 		emit: async (name: string, event = {}) => { await events.get(name)?.(event, ctx); },
 		stop: async () => { await reporting.stop(); resetRuntimeStateForTest(() => {}); },
 	};
 }
+
+test("a transient connect failure heals on the retry timer with no further Pi events", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+	let connects = 0;
+	const published: number[] = [];
+	const h = await harness(async () => {
+		connects += 1;
+		if (connects === 1) throw new Error("herdr status timed out");
+		return { publish: async (count: number) => { published.push(count); }, stop: async () => {} };
+	});
+	try {
+		await h.emit("tool_result");
+		assert.equal(h.counts.length, 0, "no reporter yet, nothing published");
+		assert.equal(connects, 1);
+		runningSubagents.set("late", child("late"));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 1, "inside the throttle window no connect runs");
+		t.mock.timers.tick(9_999);
+		assert.equal(connects, 1, "the timer is armed for the full window, not 0ms");
+		t.mock.timers.tick(1);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 2, "the timer reconnects without any Pi event");
+		assert.equal(published.at(-1), 1);
+		await h.stop();
+		t.mock.timers.tick(30_000);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 2, "stop clears the retry timer");
+	} finally { if (connects === 1) await h.stop(); }
+});
+
+test("a registry change during a pending connect cannot fork a second reporter", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+	resetRuntimeStateForTest(() => {});
+	let connects = 0;
+	const writes: string[] = [];
+	let release: ((reporter: WorkReporter) => void) | undefined;
+	const events = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
+	// SAFETY: These are the only Pi boundary methods used by reporting.
+	const pi = { on: (name: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) => events.set(name, handler),
+		sendMessage: () => {} } as unknown as ExtensionAPI;
+	const ctx = { mode: "tui", sessionManager: { getSessionFile: () => "fork.jsonl" }, isIdle: () => true } as unknown as ExtensionContext;
+	const reporting = registerOutstandingWorkReporting(pi, () => new Promise<WorkReporter | undefined>((resolve) => {
+		connects += 1;
+		release = (reporter) => resolve(reporter);
+	}));
+	// start() is intentionally NOT awaited: the deferred connect is the window
+	// the registry event must land inside.
+	const started = reporting.start(ctx);
+	try {
+		runningSubagents.set("fork", child("fork"));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		t.mock.timers.tick(0);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 1, "no concurrent second connect from the registry event");
+		assert.ok(release);
+		release({ publish: async (count: number) => { writes.push(`set:${count}`); }, stop: async () => { writes.push("stop"); } });
+		await started;
+		assert.ok(writes.includes("set:1"), "the single reporter published the outstanding work");
+		await reporting.stop();
+		assert.ok(writes.includes("stop"), "stop reached the owning reporter");
+		t.mock.timers.tick(60_000);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(writes.length - (writes.lastIndexOf("stop") + 1), 0, "no orphan writes after stop");
+	} finally { await reporting.stop(); resetRuntimeStateForTest(() => {}); }
+});
+
+test("a dead connect keeps retrying every window while work is outstanding", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+	let connects = 0;
+	const published: number[] = [];
+	const h = await harness(async () => {
+		connects += 1;
+		if (connects <= 2) throw new Error("herdr down");
+		return { publish: async (count: number) => { published.push(count); }, stop: async () => {} };
+	});
+	try {
+		runningSubagents.set("gap", child("gap"));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 1, "start failed; the launch event armed the timer");
+		t.mock.timers.tick(10_000);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 2, "second failure re-armed while count > 0");
+		t.mock.timers.tick(10_000);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 3);
+		assert.equal(published.at(-1), 1);
+	} finally { await h.stop(); }
+});
+
+test("a connect that returns undefined is definitive and never retried", async () => {
+	let connects = 0;
+	const h = await harness(async () => {
+		connects += 1;
+		return undefined;
+	});
+	try {
+		runningSubagents.set("hidden", child("hidden"));
+		await h.emit("tool_result");
+		await h.emit("agent_settled");
+		assert.equal(connects, 1);
+		assert.equal(h.counts.length, 0);
+	} finally { await h.stop(); }
+});
 
 for (const outcome of ["completed", "cancelled", "ping", "watcher-error"] as const) {
 	test(`${outcome} leaves a second child outstanding and routes the first report without a zero gap`, async () => {

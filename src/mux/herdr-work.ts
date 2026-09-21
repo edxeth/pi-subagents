@@ -14,7 +14,12 @@ function record(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Open an optional reporter only inside the owning TUI pane. No socket paths or native dependencies. */
+/**
+ * Open an optional reporter only inside the owning TUI pane. No socket paths or native dependencies.
+ * Returns undefined only for environments that can never report (the guards above);
+ * reachability failures reject so work-reporting can retry instead of silently
+ * disabling delegated-work reporting for the rest of the session.
+ */
 export async function createHerdrWorkReporter(
 	ctx: SessionContext,
 	environment: NodeJS.ProcessEnv = process.env,
@@ -28,19 +33,19 @@ export async function createHerdrWorkReporter(
 	// borrow their parent's inherited pane context, even under custom flags.
 	if (environment.PI_SUBAGENT_NAME && environment.PI_SUBAGENT_SURFACE !== environment.HERDR_PANE_ID) return;
 	const env = { ...environment };
-	try {
-		const status = await run(["status", "server", "--json"], env);
-		// Protocol 22 is the verified source-scoped TTL contract. Older servers
-		// remain fully usable for launches, just without optional work metadata.
-		if (status.running !== true || status.compatible !== true || typeof status.protocol !== "number" || status.protocol < 22) return;
-		const current = await run(["pane", "current", "--current"], env);
-		const pane = record(current.result) && record(current.result.pane) ? current.result.pane.pane_id : undefined;
-		if (typeof pane !== "string" || !pane) return;
-		return makeReporter(pane, session, (args) => run(args, env));
-	} catch {
-		// Optional reporting must never break Pi or child launches.
-		return;
+	// Everything from here on is transient: the server may be restarting, busy
+	// past the CLI timeout, or one update away from protocol 22. Rejecting lets
+	// work-reporting retry on a later flush; its catch keeps Pi unbroken.
+	const status = await run(["status", "server", "--json"], env);
+	// Protocol 22 is the verified source-scoped TTL contract. Older servers
+	// remain fully usable for launches, just without optional work metadata.
+	if (status.running !== true || status.compatible !== true || typeof status.protocol !== "number" || status.protocol < 22) {
+		throw new Error(`herdr server not accepting work metadata (running=${String(status.running)} compatible=${String(status.compatible)} protocol=${String(status.protocol)})`);
 	}
+	const current = await run(["pane", "current", "--current"], env);
+	const pane = record(current.result) && record(current.result.pane) ? current.result.pane.pane_id : undefined;
+	if (typeof pane !== "string" || !pane) throw new Error("herdr current-pane lookup returned no pane");
+	return makeReporter(pane, session, (args) => run(args, env));
 }
 
 function makeReporter(pane: string, session: string, call: (args: string[]) => Promise<unknown>): WorkReporter {
