@@ -296,7 +296,19 @@ describe("orchestrator runtime persistence", () => {
 		controller.handleSessionStart(runtime.ctx);
 
 		const result = controller.beforeAgentStart({
-			systemPromptOptions: { cwd: "/tmp", appendSystemPrompt: "keep this" },
+			// Pi >=0.87 normalized every systemPromptOptions field before the event
+			// fires, so the fixture must carry the full normalized shape.
+			systemPromptOptions: {
+				cwd: "/tmp",
+				selectedTools: ["read", "subagent"],
+				toolSnippets: {},
+				toolGuidelines: {},
+				promptGuidelines: [],
+				appendSystemPrompt: "keep this",
+				sections: {},
+				contextFiles: [],
+				skills: [],
+			},
 		});
 		assert.ok(result);
 		assert.match(result.systemPrompt, /keep this$/);
