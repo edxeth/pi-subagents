@@ -111,7 +111,7 @@ describe("subagent launch result delivery", () => {
 		assert.equal(sent[0].options.deliverAs, "steer");
 	});
 
-	it("defers same-turn detached async completion delivery until the next user turn", async () => {
+	it("steers a same-turn detached async completion so the parent reads it without a human prompt", async () => {
 		const sent: Array<{ message: any; options: any }> = [];
 		const running = {
 			id: "child-deferred-steer",
@@ -148,14 +148,12 @@ describe("subagent launch result delivery", () => {
 
 		assert.equal(asyncResult.terminate, true);
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].options.deliverAs, "nextTurn");
+		// Pi parks `nextTurn` until the next human prompt and ignores triggerTurn.
+		assert.equal(sent[0].options.deliverAs, "steer");
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
 	});
 
 	it("steers a same-turn detached async completion in an auto-exit session so it is read before exit", async () => {
-		// An auto-exit child has no next human prompt to carry a `nextTurn`
-		// message, and Pi does not count that queue as pending, so auto-exit
-		// would close the session with the report unread.
 		process.env.PI_SUBAGENT_AUTO_EXIT = "1";
 		const sent: Array<{ message: any; options: any }> = [];
 		const running = {

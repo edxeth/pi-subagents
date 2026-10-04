@@ -106,5 +106,6 @@ import "./runtime/cache-warming-usage.test.ts";
 import "./runtime/cache-warming-retention.test.ts";
 import "./runtime/cache-warming-replacement.test.ts";
 import "./runtime/cache-warming-compatibility.test.ts";
+import "./runtime/completion-handoff.test.ts";
 import "./runtime/cache-warming-extension-loading.test.ts";
 import "./mux/herdr-work.test.ts";

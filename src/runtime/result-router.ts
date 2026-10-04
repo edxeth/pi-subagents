@@ -8,7 +8,6 @@ import {
 	clearSubagentShutdownTimer,
 	hasRealSubagentOutput,
 	runningSubagents,
-	stopAfterCurrentSubagentBatch,
 } from "./state.ts";
 import { formatTimeoutOutcome, formatTimeoutWrapUpOutcome, getTimeoutResultDetails } from "./timeout-budget.ts";
 
@@ -73,7 +72,6 @@ export function deliverCompletedSubagentResult(
 		return completed;
 	}
 
-	const deliverAs = getCompletedResultDeliveryMode();
 	completed.deliveredTo = "steer";
 	const sessionRef = formatSessionRef(completed);
 	const contextRef = getCompletedContextReference(completed);
@@ -84,25 +82,13 @@ export function deliverCompletedSubagentResult(
 			display: true,
 			details: getCompletedResultDetails(completed),
 		},
-		{ triggerTurn: true, deliverAs },
-	), deliverAs === "nextTurn");
+		// Always a steer. Pi queues `nextTurn` messages until the operator's next
+		// prompt and ignores `triggerTurn` for them, so a report parked there
+		// never wakes the parent. A steer is drained after a terminating launch
+		// batch, and wakes an already settled parent.
+		{ triggerTurn: true, deliverAs: "steer" },
+	));
 	return completed;
-}
-
-function getCompletedResultDeliveryMode(): "nextTurn" | "steer" {
-	// A result that lands while the parent is still unwinding its async-launch
-	// batch waits for the next human prompt, so the chat does not stay in the
-	// Working state and swallow the operator's next input as a steer. An
-	// auto-exit session never gets that prompt: the loop ends, the running
-	// count is already zero, and a `nextTurn` message is not pending, so the
-	// session would close with the report unread. Pi still drains queued steers
-	// after a terminating batch, so steer is the delivery that guarantees the
-	// model reads it there.
-	return stopAfterCurrentSubagentBatch && !isAutoExitSession() ? "nextTurn" : "steer";
-}
-
-function isAutoExitSession(): boolean {
-	return process.env.PI_SUBAGENT_AUTO_EXIT === "1";
 }
 
 function getCompletedContextReference(completed: CompletedSubagentResult): string {

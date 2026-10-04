@@ -277,7 +277,7 @@ describe("fork session launch behavior", () => {
 		assert.ok(!JSON.stringify(entries).includes("Use subagent to fork this session"));
 	});
 
-	it("returns detached launch metadata and defers same-batch completion once", async () => {
+	it("returns detached launch metadata and steers same-batch completion once", async () => {
 		const sent: Array<{ message: any; options: any }> = [];
 		const running = {
 			id: "child-123",
@@ -320,7 +320,7 @@ describe("fork session launch behavior", () => {
 		);
 
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].options.deliverAs, "nextTurn");
+		assert.equal(sent[0].options.deliverAs, "steer");
 		assert.equal((sent[0].message.details as any).id, running.id);
 		assert.equal((sent[0].message.details as any).deliveryState, "detached");
 		assert.equal((sent[0].message.details as any).parentClosePolicy, "terminate");

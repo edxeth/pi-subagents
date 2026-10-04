@@ -409,7 +409,7 @@ describe("result router", () => {
 		assert.doesNotMatch(sent[0].message.content, /provider stack trace/);
 	});
 
-	it("uses next-turn delivery only for a live parent and steers auto-exit parents", () => {
+	it("steers completions for live and auto-exit parents; Pi never wakes a parent for nextTurn", () => {
 		const savedAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
 		try {
 			delete process.env.PI_SUBAGENT_AUTO_EXIT;
@@ -428,7 +428,7 @@ describe("result router", () => {
 				formatElapsed: (seconds) => `${seconds}s`,
 				updateWidget: () => {},
 			});
-			assert.equal(nextTurnSent[0]?.options.deliverAs, "nextTurn");
+			assert.equal(nextTurnSent[0]?.options.deliverAs, "steer");
 
 			resetSubagentStateForTest();
 			process.env.PI_SUBAGENT_AUTO_EXIT = "1";
