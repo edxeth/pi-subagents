@@ -6,5 +6,8 @@ AGENTS.md
 scorecard.png
 package-lock.json
 CONTEXT.md
-docs/
+docs/*
+!docs/adr/
+docs/adr/*
+!docs/adr/0004-delegated-cache-warming.md
 .audit/

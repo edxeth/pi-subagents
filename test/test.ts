@@ -97,4 +97,13 @@ import "./agents/roster-limit-fields.test.ts";
 import "./agents/registration-gating.test.ts";
 
 import "./runtime/outstanding-work.test.ts";
+import "./runtime/cache-warming-work.test.ts";
+import "./runtime/cache-warming-policy.test.ts";
+import "./runtime/delegated-cache-warmer.test.ts";
+import "./runtime/cache-warming-lifecycle.test.ts";
+import "./runtime/cache-warming-provider.test.ts";
+import "./runtime/cache-warming-usage.test.ts";
+import "./runtime/cache-warming-retention.test.ts";
+import "./runtime/cache-warming-replacement.test.ts";
+import "./runtime/cache-warming-compatibility.test.ts";
 import "./mux/herdr-work.test.ts";

@@ -13,6 +13,7 @@ import {
 import type { SubagentLaunchContext } from "../launch/prep.ts";
 import { parseSpawnEnv, resolveSpawnPolicy } from "../spawn/policy.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
+import { outstandingWork } from "../runtime/outstanding-work.ts";
 import {
 	asSubagentToolResult,
 	getCoordinatorOnlyTurnPrompt,
@@ -220,6 +221,7 @@ async function launchSubagentByMode(
 	claimSpawnWidthSlot(running);
 	const watcherAbort = new AbortController();
 	running.abortController = watcherAbort;
+	outstandingWork.watchCancellation(running);
 	const watch = usesBackgroundLaunch ? runtime.watchBackgroundSubagent : runtime.watchSubagent;
 	running.completionPromise = releaseSpawnWidthSlotOnCompletion(
 		running,

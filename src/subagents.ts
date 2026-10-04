@@ -1,4 +1,5 @@
 import { registerOutstandingWorkReporting } from "./runtime/work-reporting.ts";
+import { registerDelegatedCacheWarming } from "./runtime/cache-warming-provider.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import type { AgentListEntry } from "./agents/agent-list.ts";
@@ -150,6 +151,10 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 	publishRunningSubagentCount(() => runningSubagents.size);
 	const workReporting = registerOutstandingWorkReporting(pi);
+	// Pi can reuse this factory after /new or /resume without reloading the
+	// module. The old module controller can already be aborted at that point.
+	const cacheWarmingLifetime = new AbortController();
+	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, () => stopAfterCurrentSubagentBatch);
 
 	function attachWidgetContext(ctx: ExtensionContext) {
 		widgetManager.attachContext(ctx);
@@ -352,6 +357,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 			resetSubagentBatchStopRequest();
 			return;
 		}
+		cacheWarmingLifetime.abort();
 		await workReporting.stop();
 		orchestrator.handleSessionShutdown(ctx);
 

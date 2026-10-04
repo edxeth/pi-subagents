@@ -560,11 +560,10 @@ async function resumeSubagentSessionWithoutWidth(
 		}
 		if (resumedInvocationMetadata) writeSubagentLaunchMetadataEntry(sessionFile, resumedInvocationMetadata);
 	}
-	runtime.runningSubagents.set(id, running);
-	runtime.startWidgetRefresh();
-
 	const watcherAbort = new AbortController();
 	running.abortController = watcherAbort;
+	runtime.runningSubagents.set(id, running);
+	runtime.startWidgetRefresh();
 	running.completionPromise =
 		metadata.mode === "background"
 			? runtime.watchBackgroundSubagent(running, runtime.getWatcherSignal(running, watcherAbort))

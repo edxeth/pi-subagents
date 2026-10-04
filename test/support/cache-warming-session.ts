@@ -1,0 +1,305 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import type {
+	Api,
+	AssistantMessage,
+	Model,
+	SimpleStreamOptions,
+	TranscriptContext,
+} from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import {
+	createAgentSession,
+	DefaultResourceLoader,
+	type ExtensionFactory,
+	ModelRuntime,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
+import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
+
+/** Start an in-memory SDK parent with a terminating mock tool and a network-forbidden provider. */
+export async function cacheWarmingSession(
+	t: TestContext,
+	options: {
+		api?: Api;
+		retention?: "short" | "long";
+		extension?: ExtensionFactory;
+		expectedErrors?: string[];
+		toolGate?: Promise<void>;
+	} = {},
+) {
+	t.mock.method(globalThis, "fetch", () => {
+		throw new Error("Network forbidden in cache-warming tests");
+	});
+	const dir = await mkdtemp(join(tmpdir(), "pi-cache-warming-test-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const settings = SettingsManager.inMemory({
+		cacheWarming: "streaming",
+		compaction: { enabled: false },
+		retry: { enabled: false },
+		defaultTools: [],
+	});
+	const model: Model<Api> = {
+		id: "offline",
+		name: "Offline fixture",
+		provider: "offline",
+		api: options.api ?? "anthropic-messages",
+		baseUrl: "https://invalid.example",
+		reasoning: false,
+		input: ["text"],
+		contextWindow: 1_000_000,
+		maxTokens: 1000,
+		promptCache: { short: 300, long: 3600 },
+		cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+	};
+	const calls: Array<{
+		context: TranscriptContext;
+		options: SimpleStreamOptions;
+		payload: unknown;
+	}> = [];
+	const errors: string[] = [];
+	const notices: string[] = [];
+	const state = {
+		toolExecutions: 0,
+		legacyStop: false,
+		veto: false,
+		headerCalls: 0,
+		payloadCalls: 0,
+		vetoCalls: 0,
+		retention: options.retention ?? "short",
+		hookFailure: "none" as "none" | "header" | "payload" | "veto",
+	};
+	const lifetime = new AbortController();
+	let binding: ReturnType<typeof registerDelegatedCacheWarming>;
+	let terminalInput: ((data: string) => unknown) | undefined;
+	outstandingWork.running.clear();
+	outstandingWork.reset();
+	const manager = SessionManager.inMemory(dir);
+	const rosterId = manager.appendCustomMessageEntry(
+		"subagent_roster",
+		"Unchanged roster",
+		false,
+		{},
+	);
+	const loader = new DefaultResourceLoader({
+		cwd: dir,
+		agentDir: dir,
+		settingsManager: settings,
+		noExtensions: true,
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+		systemPrompt: "Offline lifecycle test.",
+		extensionFactories: [
+			...(options.extension ? [options.extension] : []),
+			(pi) => {
+				binding = registerDelegatedCacheWarming(
+					pi,
+					lifetime.signal,
+					() => state.legacyStop,
+				);
+				pi.on("before_provider_headers", (event) => {
+					if (state.hookFailure === "header")
+						throw new Error("header hook failed");
+					event.headers["x-test-dynamic"] = String(++state.headerCalls);
+				});
+				pi.on("before_provider_request", () => {
+					if (state.hookFailure === "payload")
+						throw new Error("payload hook failed");
+					state.payloadCalls++;
+				});
+				pi.on("cache_warming_decision", () => {
+					if (state.hookFailure === "veto") throw new Error("veto hook failed");
+					state.vetoCalls++;
+					return state.veto ? { action: "stop" } : undefined;
+				});
+				pi.on("turn_end", () => {});
+				pi.registerTool({
+					name: "mock_delegate",
+					label: "Delegate",
+					description: "Offline terminating delegate",
+					parameters: Type.Object({}),
+					async execute() {
+						state.toolExecutions++;
+						outstandingWork.running.set("child", {
+							id: "child",
+							name: "child",
+							task: "offline",
+							mode: "background",
+							executionState: "running",
+							deliveryState: "detached",
+							parentClosePolicy: "terminate",
+							async: true,
+							sessionFile: "unused",
+							startTime: Date.now(),
+							abortController: new AbortController(),
+						});
+						if (options.toolGate) await options.toolGate;
+						return {
+							content: [{ type: "text", text: "started" }],
+							details: {},
+							terminate: true,
+						};
+					},
+				});
+				pi.registerProvider(model.provider, {
+					api: model.api,
+					baseUrl: model.baseUrl,
+					apiKey: "offline-key",
+					models: [model],
+					streamSimple(m, requestContext, options = {}) {
+						const stream = new AssistantMessageEventStream();
+						const message: AssistantMessage = {
+							role: "assistant",
+							api: m.api,
+							provider: m.provider,
+							model: m.id,
+							timestamp: Date.now(),
+							stopReason: "toolUse",
+							content: [
+								{
+									type: "toolCall",
+									id: `call-${calls.length}`,
+									name: "mock_delegate",
+									arguments: {},
+								},
+							],
+							usage: {
+								input: 0,
+								output: 1,
+								cacheRead: 200_000,
+								cacheWrite: 0,
+								totalTokens: 200_001,
+								cost: {
+									input: 0,
+									output: 0.000025,
+									cacheRead: 0.1,
+									cacheWrite: 0,
+									total: 0.100025,
+								},
+							},
+						};
+						queueMicrotask(async () => {
+							try {
+								const payload =
+									m.api === "anthropic-messages"
+										? {
+												cache_control: {
+													type: "ephemeral",
+													...(state.retention === "long" ? { ttl: "1h" } : {}),
+												},
+											}
+										: {
+												prompt_cache_retention:
+													state.retention === "long" ? "24h" : "in_memory",
+											};
+								const transformed = await options.onPayload?.(payload, m);
+								calls.push({
+									context: requestContext,
+									options,
+									payload: transformed ?? payload,
+								});
+								stream.push({ type: "done", reason: "toolUse", message });
+								stream.end(message);
+							} catch (error) {
+								stream.push({
+									type: "error",
+									reason: "error",
+									error: {
+										...message,
+										stopReason: "error",
+										errorMessage: String(error),
+									},
+								});
+								stream.end();
+							}
+						});
+						return stream;
+					},
+				});
+			},
+		],
+	});
+	await loader.reload();
+	assert.equal(loader.getExtensions().errors.length, 0);
+	const runtime = await ModelRuntime.create({
+		authPath: join(dir, "auth.json"),
+		modelsPath: null,
+		modelsStorePath: join(dir, "models-store.json"),
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+	const { session } = await createAgentSession({
+		cwd: dir,
+		agentDir: dir,
+		modelRuntime: runtime,
+		model,
+		thinkingLevel: "off",
+		tools: ["mock_delegate"],
+		resourceLoader: loader,
+		sessionManager: manager,
+		settingsManager: settings,
+	});
+	t.after(() => {
+		binding?.dispose();
+		session.dispose();
+		outstandingWork.running.clear();
+		outstandingWork.reset();
+		assert.deepEqual(errors, options.expectedErrors ?? []);
+	});
+	await session.bindExtensions({
+		mode: "tui",
+		onError: (error) => errors.push(error.error),
+		uiContext: {
+			...session.extensionRunner.createContext().ui,
+			notify: (message) => {
+				notices.push(message);
+			},
+			onTerminalInput: (handler) => {
+				terminalInput = handler;
+				return () => {
+					terminalInput = undefined;
+				};
+			},
+		},
+	});
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+	const prompt = session.prompt("Delegate.");
+	if (options.toolGate) {
+		for (
+			let attempt = 0;
+			state.toolExecutions === 0 && attempt < 100;
+			attempt++
+		)
+			await new Promise<void>((done) => setImmediate(done));
+	} else await prompt;
+	assert.equal(session.isIdle, !options.toolGate);
+	assert.equal(state.toolExecutions, 1);
+	assert.ok(binding);
+	return {
+		notices,
+		prompt,
+		session,
+		runtime,
+		manager,
+		settings,
+		warmer: binding.warmer,
+		calls,
+		state,
+		rosterId,
+		lifetime,
+		escape: () => terminalInput?.("\x1b"),
+		async tick(ms: number) {
+			t.mock.timers.tick(ms);
+			for (let i = 0; i < 8; i++)
+				await new Promise<void>((resolve) => setImmediate(resolve));
+		},
+	};
+}

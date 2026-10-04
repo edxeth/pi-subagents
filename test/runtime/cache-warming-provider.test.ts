@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ExtensionRunner, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { observeCacheRuntime } from "../../src/runtime/cache-warming-runtime.ts";
+import { cacheWarmingSession } from "../support/cache-warming-session.ts";
+
+test("the production adapter reruns dynamic headers and payload hooks with fresh credentials", async (t) => {
+	const h = await cacheWarmingSession(t);
+	assert.equal(h.calls[0].options.headers?.["x-test-dynamic"], "1");
+	await h.runtime.setRuntimeApiKey("offline", "rotated-key");
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 2);
+	assert.equal(h.calls[1].options.headers?.["x-test-dynamic"], "2");
+	assert.equal(h.calls[1].options.apiKey, "rotated-key");
+	assert.equal(h.state.payloadCalls, 2);
+	assert.equal(
+		h.state.vetoCalls,
+		1,
+		"the real existing veto chain was invoked",
+	);
+});
+
+for (const api of ["openai-responses", "openai-completions"] as const) {
+	test(`${api} uses the same bounded replay path without an Anthropic-only restriction`, async (t) => {
+		const h = await cacheWarmingSession(t, { api });
+		await h.tick(270_000);
+		assert.equal(h.calls.length, 2);
+		assert.equal(h.state.toolExecutions, 1);
+		assert.equal(h.calls[1].options.headers?.["x-test-dynamic"], "2");
+	});
+}
+
+for (const api of ["openai-codex-responses", "unproven-api"] as const) {
+	test(`${api} remains excluded even when cache lifetime metadata is present`, async (t) => {
+		const h = await cacheWarmingSession(t, { api });
+		await h.tick(8 * 60 * 60_000);
+		assert.equal(h.calls.length, 1);
+	});
+}
+
+test("Responses Lite cannot be enabled by a later warm override", async (t) => {
+	const h = await cacheWarmingSession(t, {
+		api: "openai-responses",
+		extension: (pi) => {
+			pi.on("before_provider_headers", (event) => {
+				event.headers["x-openai-internal-codex-responses-lite"] = "true";
+			});
+			pi.on("cache_warming_decision", () => ({ action: "warm" }));
+		},
+	});
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+});
+
+test("the provider's encoded one-hour override selects the long lifetime", async (t) => {
+	const h = await cacheWarmingSession(t, { retention: "long" });
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+	await h.tick(2_970_000);
+	assert.equal(h.calls.length, 2);
+	assert.equal(h.calls[1].options.maxTokens, 1);
+});
+
+test("a changed outgoing retention stops before the provider dispatches a warm request", async (t) => {
+	const h = await cacheWarmingSession(t);
+	h.state.retention = "long";
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+	await h.tick(3_240_000);
+	assert.equal(h.calls.length, 1);
+});
+
+for (const hook of ["header", "payload", "veto"] as const) {
+	test(`a failing ${hook} hook cannot fall back to permissive supplemental replay`, async (t) => {
+		const h = await cacheWarmingSession(t, {
+			expectedErrors: [`${hook} hook failed`],
+		});
+		h.state.hookFailure = hook;
+		await h.tick(270_000);
+		assert.equal(h.calls.length, 1);
+		await h.tick(270_000);
+		assert.equal(h.calls.length, 1);
+		assert.equal(h.warmer.status.state, "inactive");
+	});
+}
+
+test("provider registration is preserved and a later replacement invalidates replay", async (t) => {
+	const h = await cacheWarmingSession(t);
+	const before = h.runtime.getRegisteredProviderConfig("offline");
+	assert.ok(before?.streamSimple);
+	const delegate = before.streamSimple;
+	h.runtime.registerProvider("offline", {
+		api: "anthropic-messages",
+		streamSimple: (model, context, options) =>
+			delegate(model, context, options),
+	});
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+	assert.deepEqual(h.warmer.status, {
+		state: "inactive",
+		reason: "request-changed",
+	});
+});
+
+test("a later runtime method wrapper disables replay and is never overwritten during cleanup", async (t) => {
+	const baseline = ModelRuntime.prototype.streamSimple;
+	const h = await cacheWarmingSession(t);
+	const ours = ModelRuntime.prototype.streamSimple;
+	const later: ModelRuntime["streamSimple"] = function (
+		this: ModelRuntime,
+		model,
+		context,
+		options,
+	) {
+		return ours.call(this, model, context, options);
+	};
+	ModelRuntime.prototype.streamSimple = later;
+	try {
+		await h.tick(270_000);
+		assert.equal(h.calls.length, 1);
+		h.lifetime.abort();
+		assert.equal(ModelRuntime.prototype.streamSimple, later);
+	} finally {
+		// The test owns the later wrapper and there are no other leases here.
+		ModelRuntime.prototype.streamSimple = baseline;
+	}
+});
+
+test("ordinary cleanup restores the exact methods present before registration", async (t) => {
+	const emit = ExtensionRunner.prototype.emit;
+	const stream = ModelRuntime.prototype.streamSimple;
+	const h = await cacheWarmingSession(t);
+	h.lifetime.abort();
+	h.lifetime.abort();
+	assert.equal(ExtensionRunner.prototype.emit, emit);
+	assert.equal(ModelRuntime.prototype.streamSimple, stream);
+});
+
+test("unrelated direct model calls cannot replace this parent's captured request", async (t) => {
+	const h = await cacheWarmingSession(t);
+	assert.ok(h.session.model);
+	await h.runtime
+		.streamSimple(
+			h.session.model,
+			{
+				messages: [
+					{ role: "user", content: "Other request", timestamp: Date.now() },
+				],
+			},
+			{ sessionId: "unrelated-session" },
+		)
+		.result();
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 3);
+	assert.deepEqual(h.calls[2].context, h.calls[0].context);
+	assert.notDeepEqual(h.calls[2].context, h.calls[1].context);
+});
+
+test("native active-run warming stays intact and settlement uses its latest refresh", async (t) => {
+	let release: (() => void) | undefined;
+	const toolGate = new Promise<void>((done) => {
+		release = done;
+	});
+	const h = await cacheWarmingSession(t, { toolGate });
+	try {
+		await h.tick(270_000);
+		assert.equal(
+			h.calls.length,
+			2,
+			"only the native warmer runs while the parent is active",
+		);
+		assert.ok(release);
+		release();
+		await h.prompt;
+		assert.equal(h.session.isIdle, true);
+		assert.deepEqual(h.warmer.status, {
+			state: "scheduled",
+			nextWarmAt: 540_000,
+			expiresAt: 3_600_000,
+		});
+		await h.tick(269_000);
+		assert.equal(h.calls.length, 2);
+		await h.tick(1000);
+		assert.equal(h.calls.length, 3);
+	} finally {
+		release?.();
+		await h.prompt;
+	}
+});
+
+test("releasing one runtime lease leaves other sessions' observation intact", async (t) => {
+	const baseline = ModelRuntime.prototype.streamSimple;
+	const h = await cacheWarmingSession(t);
+	const second = observeCacheRuntime({
+		request: () => undefined,
+		fail: () => assert.fail("observer failed"),
+	});
+	assert.ok(second);
+	try {
+		h.lifetime.abort();
+		assert.equal(second.intact(), true);
+		assert.notEqual(ModelRuntime.prototype.streamSimple, baseline);
+	} finally {
+		second.dispose();
+	}
+	assert.equal(ModelRuntime.prototype.streamSimple, baseline);
+});

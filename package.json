@@ -14,6 +14,7 @@
 	"type": "module",
 	"scripts": {
 		"test": "node --test test/test.ts test/system-prompt-mode.test.ts test/runtime/widget.test.ts test/mux/cmux.test.ts test/live-test-guard.test.ts",
+		"test:cache-warming-sdk": "node scripts/test-cache-warming-sdk.mjs",
 		"test:e2e-live-blocking": "node scripts/test-e2e-live-blocking.mjs",
 		"test:e2e-live-mix-blocking": "node scripts/test-e2e-live-mix-blocking.mjs",
 		"test:e2e-live-deny-tools": "node scripts/test-e2e-live-deny-tools.mjs",
