@@ -12,7 +12,10 @@ import type {
 	ExtensionRunner,
 } from "@earendil-works/pi-coding-agent";
 import { registerCacheWarmingLifecycle } from "./cache-warming-lifecycle.ts";
-import { createCacheWarmPlanner } from "./cache-warming-policy.ts";
+import {
+	createCacheWarmPlanner,
+	DELEGATED_WAIT_CONTINUATION_PROBABILITY,
+} from "./cache-warming-policy.ts";
 import { outgoingCacheRetention } from "./cache-warming-retention.ts";
 import {
 	type CacheRuntimeRequest,
@@ -223,7 +226,7 @@ export function registerDelegatedCacheWarming(
 					action: "warm",
 					warmCost: plan.warmCost,
 					missCost: plan.missCost,
-					continuationProbability: 0.15,
+					continuationProbability: DELEGATED_WAIT_CONTINUATION_PROBABILITY,
 				});
 				if (action !== "warm" && action !== "stop") {
 					fallbackToNative("Pi's warming decision contract changed.");

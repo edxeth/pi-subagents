@@ -573,32 +573,6 @@ PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1 pi
 
 That only removes the runtime stop. The parent still owns only work it did not delegate.
 
-### Cache warming during delegated waits
-
-With Pi's `cacheWarming: "streaming"` setting, pi-subagents can refresh the last parent request after the parent settles while its async children continue. It does not hold the parent open or start another reasoning turn. Pi still owns warming during active runs. `off` disables the supplement, and `idle` keeps Pi's native behavior unchanged. No new cache setting or environment variable is required.
-
-The supplement uses the outgoing request's retention tier and the model's `promptCache` lifetime. For a five-minute lifetime, the first refresh is due near 270 seconds. Existing provider retention overrides still apply. A native refresh during the active run moves the next refresh time, but never renews the safety limit.
-
-Each parent has one schedule, regardless of child count. It stops when the last owned async child finishes, fails, or is cancelled. Reports waiting for human input do not keep it alive. The fixed limit is 60 minutes from the real parent request. Each refresh must pass Pi's price calculation with a 15% continuation estimate and at least $0.05 expected savings. Small contexts often do not qualify.
-
-Supported request APIs are `anthropic-messages`, `openai-responses`, and `openai-completions`. Codex transport, Responses Lite, virtual-model redirections, missing lifetime metadata, mixed Anthropic retention tiers, and explicit per-request credential/header/environment overrides are excluded. Provider and model configuration headers are supported, as are Pi's normal dynamic header hooks. Warm responses never execute tools. The requested output cap is one token, but not every backend honors it.
-
-This integration uses reversible wrappers around Pi's exported runtime methods to capture the original request callbacks. It reuses Pi's authentication, headers, payload hooks, warming veto chain, native lifetime/replay helpers, settings accessors, and provider environment lookup. It does not replace provider registrations or edit Pi core. Compatibility depends on the available interfaces and helper contract checks, not a list of allowed patch versions. Compatible Pi 1.0.0 and later releases can work without an allowlist update. Missing or incompatible helpers, mixed runtime/helper installations, or replacement of the required runtime methods disable only the supplement. The TUI shows one warning, and Pi's native warming behavior remains unchanged. This remains an internal-runtime adapter, not a documented Pi extension hook. See [the integration decision and reuse audit](docs/adr/0004-delegated-cache-warming.md).
-
-Successful current refreshes use Pi's own dimmed `Cache warmed: $…` notice, formatter, component, cost precision, and `showCacheMissNotices` preference. There is no separate cache footer. Accounting entries retain the full usage outside model context and remain separate from Pi's native warming totals. Failed and cancelled responses keep their accounting but do not show a successful warming notice. If a response arrives after session shutdown, its usage is saved in the session artifact directory as `late-cache-warming-usage.jsonl`. Resuming that session shows a notice with the path. An aborted request can still incur usage that the provider never returns.
-
-Offline validation uses fake providers or a mocked HTTP transport, with no model spending:
-
-```bash
-npm run test:cache-warming-sdk
-# Test another installed Pi package:
-npm run test:cache-warming-sdk -- /path/to/pi-coding-agent
-# Also test an installed Claude authentication overlay with mocked HTTP:
-npm run test:cache-warming-sdk -- /path/to/pi-coding-agent /path/to/pi-claude-auth/src/anthropic-provider.ts
-```
-
-These checks cover the SDK, extension loader, and bundled CLI, not a real terminal multiplexer or live provider cache hits.
-
 ## Session modes
 
 A child session has two questions:

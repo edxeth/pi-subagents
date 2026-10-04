@@ -20,6 +20,29 @@ test("the production adapter reruns dynamic headers and payload hooks with fresh
 	);
 });
 
+test("the decision event reports the active-run probability that the planner priced", async (t) => {
+	const h = await cacheWarmingSession(t);
+	await h.tick(270_000);
+	assert.equal(h.state.decisions.length, 1);
+	const [decision] = h.state.decisions;
+	assert.equal(decision.action, "warm");
+	assert.equal(decision.continuationProbability, 1);
+	// Independent check: 100% * missCost - warmCost matches the $1.049975 plan.
+	const savings =
+		(decision.continuationProbability as number) *
+			(decision.missCost as number) -
+		(decision.warmCost as number);
+	assert.ok(Math.abs(savings - 1.049975) < 1e-9);
+});
+
+test("a veto still stops a warm request that the active-run economics approved", async (t) => {
+	const h = await cacheWarmingSession(t);
+	h.state.veto = true;
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+	assert.equal(h.state.decisions[0]?.continuationProbability, 1);
+});
+
 for (const api of ["openai-responses", "openai-completions"] as const) {
 	test(`${api} uses the same bounded replay path without an Anthropic-only restriction`, async (t) => {
 		const h = await cacheWarmingSession(t, { api });
@@ -204,4 +227,21 @@ test("releasing one runtime lease leaves other sessions' observation intact", as
 		second.dispose();
 	}
 	assert.equal(ModelRuntime.prototype.streamSimple, baseline);
+});
+
+test("a nested child that loads pi-subagents warms for its unfinished grandchild through the same path", async (t) => {
+	const h = await cacheWarmingSession(t, {
+		childIdentity: {
+			PI_SUBAGENT_AGENT: "worker",
+			PI_SUBAGENT_PARENT_SESSION: "/tmp/parent-session.jsonl",
+		},
+	});
+	// The parent settled; Pi's native warmer is not running for it.
+	assert.equal(h.session.isIdle, true);
+	assert.equal(h.session.cacheWarmingStatus?.state, "inactive");
+	assert.equal(h.calls.length, 1);
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 2, "one supplemental replay after 270 seconds");
+	assert.equal(h.calls[1].options.maxTokens, 1);
+	assert.equal(h.state.decisions[0]?.continuationProbability, 1);
 });

@@ -8,7 +8,13 @@ import {
 } from "@earendil-works/pi-ai";
 import type { NativeCachePolicy } from "./cache-warming-runtime.ts";
 
-const CONTINUATION_PROBABILITY = 0.15;
+/**
+ * Approved active-run pricing assumption for delegated waits: price a refresh
+ * as if the parent will continue. It is not a guarantee of another request
+ * within the cache lifetime. The planner and the `cache_warming_decision`
+ * event both use this value.
+ */
+export const DELEGATED_WAIT_CONTINUATION_PROBABILITY = 1;
 const MINIMUM_EXPECTED_SAVINGS_USD = 0.05;
 
 /** Effective outgoing policy, resolved by the provider adapter after retention overrides. */
@@ -88,7 +94,8 @@ export function createCacheWarmPlanner(native: NativeCachePolicy) {
 			return { kind: "ineligible", reason: "economics-unavailable" };
 		}
 		const missCost = Math.max(0, missPrice - hitCost);
-		const expectedSavings = CONTINUATION_PROBABILITY * missCost - warmCost;
+		const expectedSavings =
+			DELEGATED_WAIT_CONTINUATION_PROBABILITY * missCost - warmCost;
 		if (expectedSavings < MINIMUM_EXPECTED_SAVINGS_USD) {
 			return { kind: "ineligible", reason: "insufficient-savings" };
 		}

@@ -26,7 +26,7 @@ const model: Model<Api> = {
 	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 };
 
-test("five-minute metadata produces a 270-second interval and uses the approved idle economics", () => {
+test("five-minute metadata produces a 270-second interval and uses the active-run continuation economics", () => {
 	const plan = planDelegatedCacheWarm(
 		model,
 		{ retention: "short", replay: "supported" },
@@ -37,9 +37,9 @@ test("five-minute metadata produces a 270-second interval and uses the approved 
 	assert.equal(plan.ttlMs, 300_000);
 	assert.equal(plan.intervalMs, 270_000);
 	// 200K cached tokens cost $0.10 to read, versus $1.25 to write again.
-	// Warm cost is $0.10 + $0.000025; 15% * $1.15 - $0.100025 = $0.072475.
+	// Warm cost is $0.10 + $0.000025; 100% * $1.15 - $0.100025 = $1.049975.
 	assert.ok(Math.abs(plan.warmCost - 0.100025) < 1e-12);
-	assert.ok(Math.abs(plan.expectedSavings - 0.072475) < 1e-12);
+	assert.ok(Math.abs(plan.expectedSavings - 1.049975) < 1e-12);
 });
 
 for (const [seconds, intervalMs] of [
@@ -144,11 +144,13 @@ test("owned work does not override missing economics or insufficient expected sa
 			{ kind: "ineligible", reason: "economics-unavailable" },
 		);
 	}
+	// Per token: miss $5.75/M, warm read $0.5/M, plus $0.000025 output.
+	// 9,000 tokens: $0.05175 - $0.004525 = $0.047225, below the $0.05 floor.
 	assert.deepEqual(
 		planDelegatedCacheWarm(
 			model,
 			{ retention: "short", replay: "supported" },
-			100_000,
+			9_000,
 		),
 		{ kind: "ineligible", reason: "insufficient-savings" },
 	);
@@ -170,6 +172,24 @@ test("owned work does not override missing economics or insufficient expected sa
 	);
 });
 
+test("a 100,000-token prompt qualifies only under the approved active-run pricing assumption", () => {
+	// 100% * ($0.575 - $0.05) - $0.000025 = $0.524975; 15% would give $0.036.
+	// 10,000 tokens: $0.0575 - $0.005025 = $0.052475, just above the floor.
+	for (const [tokens, savings] of [
+		[100_000, 0.524975],
+		[10_000, 0.052475],
+	]) {
+		const plan = planDelegatedCacheWarm(
+			model,
+			{ retention: "short", replay: "supported" },
+			tokens,
+		);
+		assert.equal(plan.kind, "eligible");
+		if (plan.kind === "eligible")
+			assert.ok(Math.abs(plan.expectedSavings - savings) < 1e-9);
+	}
+});
+
 test("request-wide price tiers apply to the full prompt, and no-write pricing uses input prices", () => {
 	const tiered = {
 		...model,
@@ -189,14 +209,15 @@ test("request-wide price tiers apply to the full prompt, and no-write pricing us
 			],
 		},
 	};
-	assert.equal(
-		planDelegatedCacheWarm(
-			tiered,
-			{ retention: "short", replay: "supported" },
-			100_000,
-		).kind,
-		"ineligible",
+	// At exactly the threshold the base tier applies: reads are free, so the
+	// warm cost is zero. Above it, the tier's read price makes it $0.100025.
+	const atThreshold = planDelegatedCacheWarm(
+		tiered,
+		{ retention: "short", replay: "supported" },
+		100_000,
 	);
+	assert.equal(atThreshold.kind, "eligible");
+	if (atThreshold.kind === "eligible") assert.equal(atThreshold.warmCost, 0);
 	const plan = planDelegatedCacheWarm(
 		tiered,
 		{ retention: "short", replay: "supported" },

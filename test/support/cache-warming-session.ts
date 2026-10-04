@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -20,6 +20,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import subagentsExtension from "../../src/index.ts";
 import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
 
@@ -32,6 +33,8 @@ export async function cacheWarmingSession(
 		extension?: ExtensionFactory;
 		expectedErrors?: string[];
 		toolGate?: Promise<void>;
+		/** Load the real pi-subagents entrypoint, as a nested child's extension list does. */
+		childIdentity?: Record<string, string>;
 	} = {},
 ) {
 	t.mock.method(globalThis, "fetch", () => {
@@ -39,6 +42,22 @@ export async function cacheWarmingSession(
 	});
 	const dir = await mkdtemp(join(tmpdir(), "pi-cache-warming-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
+	const savedEnv = new Map<string, string | undefined>();
+	if (options.childIdentity) {
+		// The real extension registers only when a named agent exists.
+		await mkdir(join(dir, "agents"));
+		await writeFile(
+			join(dir, "agents", "worker.md"),
+			"---\nname: worker\ndescription: Offline fixture\n---\nDo nothing.\n",
+		);
+		for (const key of [
+			"PI_CODING_AGENT_DIR",
+			...Object.keys(options.childIdentity),
+		])
+			savedEnv.set(key, process.env[key]);
+		process.env.PI_CODING_AGENT_DIR = dir;
+		Object.assign(process.env, options.childIdentity);
+	}
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "streaming",
 		compaction: { enabled: false },
@@ -72,6 +91,7 @@ export async function cacheWarmingSession(
 		headerCalls: 0,
 		payloadCalls: 0,
 		vetoCalls: 0,
+		decisions: [] as Array<Record<string, unknown>>,
 		retention: options.retention ?? "short",
 		hookFailure: "none" as "none" | "header" | "payload" | "veto",
 	};
@@ -100,11 +120,13 @@ export async function cacheWarmingSession(
 		extensionFactories: [
 			...(options.extension ? [options.extension] : []),
 			(pi) => {
-				binding = registerDelegatedCacheWarming(
-					pi,
-					lifetime.signal,
-					() => state.legacyStop,
-				);
+				if (options.childIdentity) subagentsExtension(pi);
+				else
+					binding = registerDelegatedCacheWarming(
+						pi,
+						lifetime.signal,
+						() => state.legacyStop,
+					);
 				pi.on("before_provider_headers", (event) => {
 					if (state.hookFailure === "header")
 						throw new Error("header hook failed");
@@ -115,8 +137,9 @@ export async function cacheWarmingSession(
 						throw new Error("payload hook failed");
 					state.payloadCalls++;
 				});
-				pi.on("cache_warming_decision", () => {
+				pi.on("cache_warming_decision", (event) => {
 					if (state.hookFailure === "veto") throw new Error("veto hook failed");
+					state.decisions.push({ ...event });
 					state.vetoCalls++;
 					return state.veto ? { action: "stop" } : undefined;
 				});
@@ -247,9 +270,18 @@ export async function cacheWarmingSession(
 		sessionManager: manager,
 		settingsManager: settings,
 	});
-	t.after(() => {
+	t.after(async () => {
 		binding?.dispose();
+		if (options.childIdentity)
+			await session.extensionRunner?.emit({
+				type: "session_shutdown",
+				reason: "quit",
+			});
 		session.dispose();
+		for (const [key, value] of savedEnv) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
 		outstandingWork.running.clear();
 		outstandingWork.reset();
 		assert.deepEqual(errors, options.expectedErrors ?? []);
@@ -282,7 +314,7 @@ export async function cacheWarmingSession(
 	} else await prompt;
 	assert.equal(session.isIdle, !options.toolGate);
 	assert.equal(state.toolExecutions, 1);
-	assert.ok(binding);
+	assert.ok(binding || options.childIdentity);
 	return {
 		notices,
 		prompt,
@@ -290,7 +322,13 @@ export async function cacheWarmingSession(
 		runtime,
 		manager,
 		settings,
-		warmer: binding.warmer,
+		get warmer() {
+			assert.ok(
+				binding,
+				"Nested fixtures observe session status, not a private warmer",
+			);
+			return binding.warmer;
+		},
 		calls,
 		state,
 		rosterId,
