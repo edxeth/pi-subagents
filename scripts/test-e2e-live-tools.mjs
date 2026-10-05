@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import {
-	copyFileSync,
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -11,26 +11,38 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
-import { LIVE_TEST_MODEL } from "./live-test-guard.mjs";
+import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, liveThinkingLine, requireLiveTestModel } from "./live-test-config.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
-const tmpRoot = join(tmpdir(), `pi-subagents-live-tools-${process.pid}`);
+
+// Resolve the model before creating any temp dir so a missing ref fails cleanly.
+const LIVE_TEST_MODEL = requireLiveTestModel();
+
+const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-tools-"));
+
 const sessionDir = join(tmpRoot, "sessions");
+
 const configDir = join(tmpRoot, "agent");
+
 const outputDir = join(tmpRoot, "snapshots");
+
 const globalExtensionsDir = join(configDir, "extensions");
+
 const extensionFile = join(globalExtensionsDir, "live-e2e-tools-snapshot.ts");
+
 // Always source from the real user config.
 const sourceConfigDir = join(homedir(), ".pi", "agent");
+
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
+
 const builtinTools = ["read", "bash", "edit", "write", "grep", "find", "ls"];
+
 const cases = [
 	{ agent: "live-e2e-tools-omitted" },
 	{ agent: "live-e2e-tools-all" },
@@ -38,6 +50,7 @@ const cases = [
 	{ agent: "live-e2e-tools-read" },
 	{ agent: "live-tools-probe" },
 ];
+
 function getParentSentinel(agent) {
 	return `LIVE_E2E_TOOLS_${agent.toUpperCase().replaceAll("-", "_")}_OK`;
 }
@@ -52,27 +65,33 @@ function getPrompt(agent) {
 }
 
 mkdirSync(sessionDir, { recursive: true });
+
 mkdirSync(join(configDir, "agents"), { recursive: true });
+
 mkdirSync(globalExtensionsDir, { recursive: true });
+
 mkdirSync(outputDir, { recursive: true });
-for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-	const source = join(sourceConfigDir, name);
-	if (existsSync(source)) copyFileSync(source, join(configDir, name));
-}
+
+copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 
 function writeAgent(name, toolsLine) {
 	writeFileSync(
 		join(configDir, "agents", `${name}.md`),
-		`---\nname: ${name}\ndescription: Live tools frontmatter smoke test agent.\nthinking: off\nauto-exit: true\nmode: background\nasync: false\nspawning: false\nextensions: ${extensionFile}\n${toolsLine ? `${toolsLine}\n` : ""}---\n\nReply with exactly \`${name.toUpperCase().replaceAll("-", "_")}_OK\`.`,
+		`---\nname: ${name}\ndescription: Live tools frontmatter smoke test agent.\n${liveThinkingLine(LIVE_TEST_MODEL)}auto-exit: true\nmode: background\nasync: false\nspawning: false\nextensions: ${extensionFile}\n${toolsLine ? `${toolsLine}\n` : ""}---\n\nReply with exactly \`${name.toUpperCase().replaceAll("-", "_")}_OK\`.`,
 		"utf8",
 	);
 }
 
 writeAgent("live-e2e-tools-omitted", "");
+
 writeAgent("live-e2e-tools-all", "tools: all");
+
 writeAgent("live-e2e-tools-none", "tools: none");
+
 writeAgent("live-e2e-tools-read", "tools: read");
+
 writeAgent("live-tools-probe", "tools: read,e2e_snapshot_probe");
+
 writeAgent("live-tools-typo", "tools: read,edti");
 
 writeFileSync(
@@ -120,25 +139,32 @@ export default function (pi: ExtensionAPI) {
 
 function listJsonlFiles(dir) {
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) {
 			files.push(...listJsonlFiles(fullPath));
 			continue;
 		}
+
 		if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -170,25 +196,31 @@ function getToolResults(events, toolName) {
 
 function getParentEvents(agent) {
 	const sentinel = getParentSentinel(agent);
+
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(sentinel)) {
 			return { file, events };
 		}
 	}
+
 	return null;
 }
 
 function activeBuiltins(snapshot) {
 	const active = snapshot.active ?? [];
+
 	return builtinTools.filter((tool) => active.includes(tool));
 }
 
 function assertToolSnapshot(agent, snapshot) {
 	const active = snapshot.active ?? [];
+
 	if (!active.includes("caller_ping")) {
 		throw new Error(`${agent} lost caller_ping extension tool. Snapshot: ${JSON.stringify(snapshot)}`);
 	}
+
 	if (agent === "live-e2e-tools-none" && !active.includes("e2e_snapshot_probe")) {
 		throw new Error(`tools:none did not preserve extension tools. Snapshot: ${JSON.stringify(snapshot)}`);
 	}
@@ -196,6 +228,7 @@ function assertToolSnapshot(agent, snapshot) {
 
 try {
 	const snapshots = new Map();
+
 	for (const { agent } of cases) {
 		execFileSync(
 			piBin,
@@ -214,6 +247,8 @@ try {
 				cwd: repoRoot,
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
+				timeout: LIVE_PI_RUN_TIMEOUT_MS,
+				killSignal: "SIGKILL",
 				env: {
 					...process.env,
 					PI_PACKAGE_DIR: "",
@@ -230,38 +265,49 @@ try {
 		);
 
 		const parent = getParentEvents(agent);
+
 		if (!parent) throw new Error(`${agent}: could not find parent session events.`);
 		const assistantTexts = getAssistantTexts(parent.events);
 		const sentinel = getParentSentinel(agent);
+
 		if (!assistantTexts.includes(sentinel)) {
 			throw new Error(`${agent}: parent did not produce ${sentinel}.`);
 		}
 
 		const subagentResults = getToolResults(parent.events, "subagent");
+
 		if (subagentResults.length !== 1) {
 			throw new Error(`${agent}: expected 1 subagent tool result, got ${subagentResults.length}.`);
 		}
+
 		const result = subagentResults[0];
+
 		if (result.details?.agent !== agent && result.details?.name !== agent) {
 			throw new Error(
 				`${agent}: subagent result belonged to ${result.details?.agent ?? result.details?.name ?? "unknown"}.`,
 			);
 		}
+
 		const details = result.details ?? {};
+
 		if (details.status !== "completed")
 			throw new Error(`${agent}: expected completed status, got ${details.status ?? "missing"}.`);
+
 		if (details.async !== false)
 			throw new Error(`${agent}: expected blocking true, got ${details.blocking ?? "missing"}.`);
+
 		if (!details.sessionFile || !existsSync(details.sessionFile))
 			throw new Error(`${agent}: missing child sessionFile.`);
 
 		const childEvents = parseJsonl(details.sessionFile);
 		const expectedText = `${agent.toUpperCase().replaceAll("-", "_")}_OK`;
+
 		if (!getAssistantTexts(childEvents).some((text) => text.includes(expectedText))) {
 			throw new Error(`${agent}: child did not produce ${expectedText}.`);
 		}
 
 		const snapshotFile = join(outputDir, `${agent}.json`);
+
 		if (!existsSync(snapshotFile)) throw new Error(`${agent}: child did not write active tool snapshot.`);
 		const snapshot = JSON.parse(readFileSync(snapshotFile, "utf8"));
 		assertToolSnapshot(agent, snapshot);
@@ -274,20 +320,25 @@ try {
 	const readBuiltins = activeBuiltins(snapshots.get("live-e2e-tools-read"));
 	const readProbe = snapshots.get("live-tools-probe");
 	const readProbeBuiltins = activeBuiltins(readProbe);
+
 	if (JSON.stringify(allBuiltins) !== JSON.stringify(omittedBuiltins)) {
 		throw new Error(
 			`tools:all differed from omitted tools. omitted=${omittedBuiltins.join(",")} all=${allBuiltins.join(",")}`,
 		);
 	}
+
 	if (noneBuiltins.length !== 0) {
 		throw new Error(`tools:none left built-ins active: ${noneBuiltins.join(",")}`);
 	}
+
 	if (JSON.stringify(readBuiltins) !== JSON.stringify(["read"])) {
 		throw new Error(`tools:read active built-ins mismatch: ${readBuiltins.join(",")}`);
 	}
+
 	if (JSON.stringify(readProbeBuiltins) !== JSON.stringify(["read"])) {
 		throw new Error(`tools:read,e2e_snapshot_probe active built-ins mismatch: ${readProbeBuiltins.join(",")}`);
 	}
+
 	if (!readProbe.active?.includes("e2e_snapshot_probe")) {
 		throw new Error(
 			`tools:read,e2e_snapshot_probe did not keep the extension tool active. Snapshot: ${JSON.stringify(readProbe)}`,
@@ -322,6 +373,8 @@ try {
 			cwd: repoRoot,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
+			timeout: LIVE_PI_RUN_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 			env: {
 				...process.env,
 				PI_PACKAGE_DIR: "",
@@ -337,21 +390,28 @@ try {
 		},
 	);
 	const typoParent = getParentEvents(typoAgent);
+
 	if (!typoParent) throw new Error(`${typoAgent}: could not find parent session events.`);
+
 	if (!getAssistantTexts(typoParent.events).includes(typoSentinel)) {
 		throw new Error(`${typoAgent}: parent did not produce ${typoSentinel}.`);
 	}
+
 	const typoResults = getToolResults(typoParent.events, "subagent");
+
 	if (typoResults.length !== 1) {
 		throw new Error(`${typoAgent}: expected 1 subagent tool result, got ${typoResults.length}.`);
 	}
+
 	const typoResult = typoResults[0];
 	const typoText = (typoResult.content ?? []).map((c) => c.text ?? "").join(" ");
+
 	if (!/may be a typo of built-in "edit"/.test(typoText)) {
 		throw new Error(
 			`${typoAgent}: expected non-blocking typo warning in the result. Result: ${JSON.stringify(typoResult)}`,
 		);
 	}
+
 	if (typoResult.details?.status !== "completed") {
 		throw new Error(
 			`${typoAgent}: warning must be non-blocking; expected the child to still complete, got ${typoResult.details?.status}. Result: ${JSON.stringify(typoResult)}`,
@@ -365,6 +425,7 @@ try {
 	try {
 		unlinkSync(extensionFile);
 	} catch {}
+
 	if (!keepTmp) {
 		try {
 			rmSync(tmpRoot, { recursive: true, force: true });

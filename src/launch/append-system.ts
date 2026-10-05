@@ -21,6 +21,7 @@ export function buildAppendSystemInheritancePlan(input: AppendSystemInheritanceI
 	if (input.inheritAppendSystem) {
 		const promptArgs =
 			input.systemPromptMode === "replace" && input.systemPrompt ? ["--system-prompt", input.systemPrompt] : [];
+
 		return {
 			promptArgs,
 			env: {
@@ -30,18 +31,22 @@ export function buildAppendSystemInheritancePlan(input: AppendSystemInheritanceI
 	}
 
 	const promptArgs: string[] = [];
+
 	if (input.systemPromptMode && input.systemPrompt) {
 		promptArgs.push(
 			input.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt",
 			input.systemPrompt,
 		);
 	}
+
 	if (input.boundarySystemPrompt) {
 		promptArgs.push("--append-system-prompt", input.boundarySystemPrompt);
 	}
+
 	if (!promptArgs.includes("--append-system-prompt")) {
 		promptArgs.push("--append-system-prompt", "");
 	}
+
 	return {
 		promptArgs,
 		env: { [PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: "" },

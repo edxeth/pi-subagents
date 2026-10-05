@@ -1,3 +1,6 @@
+import type { SessionMessageEntry } from "@earendil-works/pi-coding-agent";
+import { type Static, Type } from "typebox";
+import { Value } from "typebox/value";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { resolveSubagentBlocking } from "../launch/policy.ts";
 import {
@@ -9,15 +12,13 @@ import {
 import type { SubagentParamsInput } from "../types.ts";
 import { markSubagentBatchBlocking } from "./state.ts";
 
-type ToolCallLike = {
-	type: "toolCall";
-	name: string;
-	arguments: Record<string, unknown>;
-};
+/** A message as the Pi `message_end` event delivers it, including custom and bash-execution messages. */
+export type BatchMessage = SessionMessageEntry["message"];
 
-type AssistantMessageLike = {
-	role?: string;
-	content?: unknown;
+type ToolCallLike = {
+	name: string;
+	/** Absent or malformed arguments are read as "no launch fields", never as an error. */
+	arguments?: LaunchArguments;
 };
 
 type AgentDefaultsLoader = (agent: string | undefined, cwd: string | undefined) => AgentDefaults | null;
@@ -26,66 +27,88 @@ function isCoordinatorOnlyTurnDisabled(): boolean {
 	return process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN === "1";
 }
 
-function getToolCalls(message: AssistantMessageLike): ToolCallLike[] {
-	if (!message || message.role !== "assistant") return [];
-	const content = message.content;
-	if (!Array.isArray(content)) return [];
-	return content.filter(
-		(part): part is ToolCallLike =>
-			!!part &&
-			typeof part === "object" &&
-			(part as { type?: unknown }).type === "toolCall" &&
-			typeof (part as { name?: unknown }).name === "string",
-	);
+const TOOL_CALL_SCHEMA = Type.Object({ type: Type.Literal("toolCall"), name: Type.String() });
+
+// Each field stays `Unknown` so one malformed field never discards the others:
+// a bad `cwd` must not hide a valid `agent`.
+const LAUNCH_ARGUMENTS_SCHEMA = Type.Object({
+	agent: Type.Optional(Type.Unknown()),
+	cwd: Type.Optional(Type.Unknown()),
+	async: Type.Optional(Type.Unknown()),
+	children: Type.Optional(Type.Unknown()),
+});
+
+const STRING_SCHEMA = Type.String();
+
+type LaunchArguments = Static<typeof LAUNCH_ARGUMENTS_SCHEMA>;
+
+function readLaunchArguments(value: LaunchArguments | undefined): LaunchArguments {
+	return Value.Check(LAUNCH_ARGUMENTS_SCHEMA, value) ? value : {};
 }
 
-type SubagentChildLike = {
-	agent?: unknown;
-	cwd?: unknown;
-	async?: unknown;
-	blocking?: unknown;
-};
+function getToolCalls(message: BatchMessage): ToolCallLike[] {
+	if (message.role !== "assistant") return [];
+
+	const calls: ToolCallLike[] = [];
+
+	for (const part of message.content) {
+		if (!Value.Check(TOOL_CALL_SCHEMA, part)) continue;
+		calls.push({ name: part.name, arguments: readLaunchArguments(part.arguments) });
+	}
+
+	return calls;
+}
 
 /**
  * Mirror getRequestedChildren in src/tools/subagent-tools.ts: when a
  * `children: [...]` array is provided, treat each entry as a separate
  * launch; otherwise the top-level params are the single launch.
  */
-function getRequestedSubagentChildren(args: Record<string, unknown>): SubagentChildLike[] {
+function getRequestedSubagentChildren(args: LaunchArguments): LaunchArguments[] {
 	const children = args.children;
+
 	if (Array.isArray(children) && children.length > 0) {
-		return children.filter((c): c is SubagentChildLike => !!c && typeof c === "object");
+		return children.map((child) => readLaunchArguments(child));
 	}
-	return [args as SubagentChildLike];
+
+	return [args];
 }
 
-function isAsyncSubagentChildLaunch(child: SubagentChildLike, loadAgentDefaults: AgentDefaultsLoader): boolean {
-	const agent = typeof child.agent === "string" ? child.agent : undefined;
-	const cwd = typeof child.cwd === "string" ? child.cwd : undefined;
+function isAsyncSubagentChildLaunch(child: LaunchArguments, loadAgentDefaults: AgentDefaultsLoader): boolean {
+	const agent = Value.Check(STRING_SCHEMA, child.agent) ? child.agent : undefined;
+	const cwd = Value.Check(STRING_SCHEMA, child.cwd) ? child.cwd : undefined;
 	const agentDefs = agent ? loadAgentDefaults(agent, cwd) : null;
+
 	// Unknown/missing agent: not a valid launch; existing tool_call validation
 	// will surface the error. Don't classify it as a launch for our purposes.
 	if (!agentDefs) return false;
-	return !resolveSubagentBlocking(child as Partial<SubagentParamsInput>, agentDefs);
+
+	const params: Partial<SubagentParamsInput> = { agent };
+
+	if (cwd !== undefined) params.cwd = cwd;
+
+	return !resolveSubagentBlocking(params, agentDefs);
 }
 
 function isAsyncSubagentLaunch(call: ToolCallLike, loadAgentDefaults: AgentDefaultsLoader): boolean {
+	const args = call.arguments ?? {};
+
 	if (call.name === SUBAGENT_TOOL_NAME) {
 		// A `subagent` call is async-launching if ANY of its children
 		// (or its single top-level launch) resolves async. One async child
 		// in the batch is enough to create the race the barrier prevents.
-		const args = call.arguments ?? {};
-		const children = getRequestedSubagentChildren(args);
-		for (const child of children) {
+		for (const child of getRequestedSubagentChildren(args)) {
 			if (isAsyncSubagentChildLaunch(child, loadAgentDefaults)) return true;
 		}
+
 		return false;
 	}
+
 	if (call.name === SUBAGENT_RESUME_TOOL_NAME) {
-		const input = call.arguments as { async?: unknown };
 		// Resume defaults to async unless caller passed async: false.
-		return input?.async !== false;
+		return args.async !== false;
 	}
+
 	return false;
 }
 
@@ -100,16 +123,12 @@ function isAsyncSubagentLaunch(call: ToolCallLike, loadAgentDefaults: AgentDefau
  * No-op when PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1, matching the kill-
  * switch for the existing coordinator-only-turn behavior.
  */
-export function classifyAssistantMessageForMixedBatch(
-	message: AssistantMessageLike,
-	loadAgentDefaults: AgentDefaultsLoader,
-): void {
-	if (isCoordinatorOnlyTurnDisabled()) return;
-	const calls = getToolCalls(message);
-	if (calls.length < 2) return;
-
+/** Scan a multi-tool batch for an async subagent launch running alongside a
+ * non-subagent sibling call; that pair forces the whole batch blocking. */
+function scanMixedBatch(calls: ReturnType<typeof getToolCalls>, loadAgentDefaults: AgentDefaultsLoader) {
 	let hasAsyncLaunch = false;
 	let hasNonSubagentSibling = false;
+
 	for (const call of calls) {
 		if (SUBAGENT_LAUNCH_TOOL_NAMES.has(call.name)) {
 			if (!hasAsyncLaunch && isAsyncSubagentLaunch(call, loadAgentDefaults)) {
@@ -118,8 +137,23 @@ export function classifyAssistantMessageForMixedBatch(
 		} else if (!PI_SUBAGENTS_INTERNAL_TOOL_NAMES.has(call.name)) {
 			hasNonSubagentSibling = true;
 		}
+
 		if (hasAsyncLaunch && hasNonSubagentSibling) break;
 	}
+
+	return { hasAsyncLaunch, hasNonSubagentSibling };
+}
+
+export function classifyAssistantMessageForMixedBatch(
+	message: BatchMessage,
+	loadAgentDefaults: AgentDefaultsLoader,
+): void {
+	if (isCoordinatorOnlyTurnDisabled()) return;
+	const calls = getToolCalls(message);
+
+	if (calls.length < 2) return;
+
+	const { hasAsyncLaunch, hasNonSubagentSibling } = scanMixedBatch(calls, loadAgentDefaults);
 
 	if (hasAsyncLaunch && hasNonSubagentSibling) {
 		markSubagentBatchBlocking();

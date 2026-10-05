@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
-export const LIVE_TEST_MODEL = process.env.PI_SUBAGENT_LIVE_MODEL ?? "zai-messages/glm-5-turbo:high";
 const LIVE_WINDOW_LOCK = process.env.PI_SUBAGENT_LIVE_LOCK_PATH ?? join(tmpdir(), "pi-subagents-live-window.lock");
 
 export function requireLiveWindowOptIn(script) {
@@ -16,8 +15,10 @@ export function requireLiveWindowOptIn(script) {
 
 function isPidAlive(pid) {
 	if (!Number.isInteger(pid) || pid <= 0) return false;
+
 	try {
 		process.kill(pid, 0);
+
 		return true;
 	} catch {
 		return false;
@@ -37,6 +38,7 @@ export function acquireLiveWindowLock(script) {
 				}),
 				"utf8",
 			);
+
 			return () => {
 				try {
 					rmSync(LIVE_WINDOW_LOCK, { force: true });
@@ -44,14 +46,18 @@ export function acquireLiveWindowLock(script) {
 			};
 		} catch (error) {
 			if (error?.code !== "EEXIST") throw error;
+
 			try {
 				const current = JSON.parse(readFileSync(LIVE_WINDOW_LOCK, "utf8"));
+
 				if (!isPidAlive(current?.pid)) {
 					rmSync(LIVE_WINDOW_LOCK, { force: true });
 					continue;
 				}
+
 				throw new Error(
 					`Refusing to spawn another live terminal window while ${current?.script ?? "another live script"} is still running (pid ${current?.pid ?? "unknown"}).`,
+					{ cause: error },
 				);
 			} catch (readError) {
 				if (
@@ -60,6 +66,7 @@ export function acquireLiveWindowLock(script) {
 				) {
 					throw readError;
 				}
+
 				rmSync(LIVE_WINDOW_LOCK, { force: true });
 			}
 		}

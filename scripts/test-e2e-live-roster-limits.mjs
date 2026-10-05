@@ -18,8 +18,10 @@ import {
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
+import { readJsonString } from "../src/session/session-json.ts";
 
 const results = [];
+
 function check(label, ok, detail = "") {
 	results.push({ label, ok, detail });
 	console.error(`${ok ? "PASS" : "FAIL"}: ${label}${detail ? ` — ${detail}` : ""}`);
@@ -29,19 +31,27 @@ function findRosterContent(sessionDir) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		for (const event of parseJsonl(file)) {
 			const message = event?.message ?? event;
-			if (message?.customType === "subagent_roster" && typeof message.content === "string") {
-				return message.content;
-			}
+
+			const content = readJsonString(message?.content);
+
+			if (message?.customType === "subagent_roster" && content !== undefined) return content;
 		}
 	}
+
 	return null;
+}
+
+function sliceBetween(text, startMarker, endMarker) {
+	return text.slice(text.indexOf(startMarker), text.indexOf(endMarker));
 }
 
 function findSessionWithMarker(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	return null;
 }
 
@@ -93,14 +103,16 @@ function writeLimitedAgents(agentsDir) {
 
 // --- Run 1: limit lines and rules reach the parent session ---
 const ctx1 = setup("roster-limits");
+
 try {
 	writeLimitedAgents(ctx1.agentsDir);
 	runPi(ctx1, "Do not launch any agent. Reply with exactly ROSTER_SMOKE_1_DONE and nothing else.");
 	const roster = findRosterContent(ctx1.sessionDir);
 	check("run 1: ambient roster message present in parent session", roster !== null);
+
 	if (roster) {
-		const limitedBlock = roster.slice(roster.indexOf("`smoke-limited`"), roster.indexOf("`smoke-plain`"));
-		const plainBlock = roster.slice(roster.indexOf("`smoke-plain`"), roster.indexOf("</subagent-roster>"));
+		const limitedBlock = sliceBetween(roster, "`smoke-limited`", "`smoke-plain`");
+		const plainBlock = sliceBetween(roster, "`smoke-plain`", "</subagent-roster>");
 		check("run 1: limited agent shows timeout: 15m", limitedBlock.includes("timeout: 15m"));
 		check("run 1: limited agent shows idle-timeout: 3m", limitedBlock.includes("idle-timeout: 3m"));
 		check("run 1: limited agent shows context-warn: 80%", limitedBlock.includes("context-warn: 80%"));
@@ -130,6 +142,7 @@ try {
 
 // --- Run 2: the live parent model reads the rules correctly ---
 const ctx2 = setup("roster-limits-read");
+
 try {
 	writeLimitedAgents(ctx2.agentsDir);
 	runPi(
@@ -143,11 +156,15 @@ try {
 	);
 	const session = findSessionWithMarker(ctx2.sessionDir, "ROSTER_SMOKE_2_DONE");
 	check("run 2: parent session with answer marker found", session !== null);
+
 	if (session) {
 		const answer = getAssistantTexts(session.events).join("\n").replace(/[*_]/g, "");
 		console.error(`run 2 answer: ${answer}`);
-		const rejectsFailure =
-			/not\s+a\s+failure|is\s+no\s+failure|isn'?t\s+a\s+failure|no,?\s+it\s+is\s+not/i.test(answer);
+
+		const rejectsFailure = /not\s+a\s+failure|is\s+no\s+failure|isn'?t\s+a\s+failure|no,?\s+it\s+is\s+not/i.test(
+			answer,
+		);
+
 		const pointsToResult = /result|report/i.test(answer);
 		check("run 2: answer does not call the stop a failure", rejectsFailure, answer.slice(0, 200));
 		check("run 2: answer points to the result text", pointsToResult, answer.slice(0, 200));
@@ -158,6 +175,7 @@ try {
 
 // --- Run 3: no limits anywhere -> no limit lines, no handling rules ---
 const ctx3 = setup("roster-limits-absent");
+
 try {
 	writeAgent(
 		ctx3.agentsDir,
@@ -174,11 +192,13 @@ try {
 	runPi(ctx3, "Do not launch any agent. Reply with exactly ROSTER_SMOKE_3_DONE and nothing else.");
 	const roster = findRosterContent(ctx3.sessionDir);
 	check("run 3: roster present for plain agent", roster !== null);
+
 	if (roster) {
 		const hasLimitText =
 			/timeout:|idle-timeout:|context-warn|report-context-usage|A stop is not a failure|Do not resume an agent/.test(
 				roster,
 			);
+
 		check("run 3: no limit lines or handling rules without the fields", !hasLimitText);
 	}
 } finally {
@@ -186,5 +206,7 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
+
 console.error(failed.length === 0 ? "ALL CHECKS PASSED" : `${failed.length} CHECK(S) FAILED`);
+
 process.exitCode = failed.length === 0 ? 0 : 1;

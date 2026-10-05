@@ -11,12 +11,12 @@ import {
 	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
 
-describe("auto-exit persistence (legacy background metadata)", () => {
+void describe("auto-exit persistence (legacy background metadata)", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("preserves auto-exit: false in persisted metadata", async () => {
+	void it("preserves auto-exit: false in persisted metadata", async () => {
 		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
 		mkdirSync(dir, { recursive: true });
 		const sessionFile = join(dir, "child.jsonl");
@@ -59,13 +59,13 @@ describe("auto-exit persistence (legacy background metadata)", () => {
 		// Read back the metadata
 		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
-		assert.equal(metadata!.autoExit, false, "autoExit should be false in persisted metadata");
-		assert.equal(metadata!.model, "nahcrof/deepseek-v4-flash", "model should be preserved");
-		assert.equal(metadata!.thinking, "low", "thinking should be preserved");
-		assert.equal(metadata!.tools, "read,bash,grep,find,ls", "tools should be preserved");
+		assert.equal(metadata.autoExit, false, "autoExit should be false in persisted metadata");
+		assert.equal(metadata.model, "nahcrof/deepseek-v4-flash", "model should be preserved");
+		assert.equal(metadata.thinking, "low", "thinking should be preserved");
+		assert.equal(metadata.tools, "read,bash,grep,find,ls", "tools should be preserved");
 	});
 
-	it("keeps legacy background auto-exit: false metadata readable", async () => {
+	void it("keeps legacy background auto-exit: false metadata readable", async () => {
 		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
 		mkdirSync(dir, { recursive: true });
 		const sessionFile = join(dir, "child.jsonl");
@@ -109,14 +109,14 @@ describe("auto-exit persistence (legacy background metadata)", () => {
 		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
 
-		assert.equal(metadata!.mode, "background");
-		assert.equal(metadata!.autoExit, false, "legacy auto-exit should remain readable");
+		assert.equal(metadata.mode, "background");
+		assert.equal(metadata.autoExit, false, "legacy auto-exit should remain readable");
 
 		// Verify model params are also preserved
-		assert.equal(metadata!.modelRef, "zai-messages/glm-5-turbo:low", "modelRef with thinking should be preserved");
+		assert.equal(metadata.modelRef, "zai-messages/glm-5-turbo:low", "modelRef with thinking should be preserved");
 	});
 
-	it("handles missing auto-exit field gracefully (no agent default)", async () => {
+	void it("handles missing auto-exit field gracefully (no agent default)", async () => {
 		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
 		mkdirSync(dir, { recursive: true });
 		const sessionFile = join(dir, "child.jsonl");
@@ -153,10 +153,10 @@ describe("auto-exit persistence (legacy background metadata)", () => {
 		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(metadata, "metadata should be readable even without autoExit");
 		// autoExit should be undefined when not set
-		assert.equal(metadata!.autoExit, undefined, "autoExit should be undefined when not in metadata");
+		assert.equal(metadata.autoExit, undefined, "autoExit should be undefined when not in metadata");
 	});
 
-	it("round-trips auto-exit: true correctly", async () => {
+	void it("round-trips auto-exit: true correctly", async () => {
 		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
 		mkdirSync(dir, { recursive: true });
 		const sessionFile = join(dir, "child.jsonl");
@@ -194,7 +194,7 @@ describe("auto-exit persistence (legacy background metadata)", () => {
 
 		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
-		assert.equal(metadata!.autoExit, true, "autoExit should be true");
-		assert.equal(metadata!.model, "nahcrof/deepseek-v4-flash", "model preserved");
+		assert.equal(metadata.autoExit, true, "autoExit should be true");
+		assert.equal(metadata.model, "nahcrof/deepseek-v4-flash", "model preserved");
 	});
 });

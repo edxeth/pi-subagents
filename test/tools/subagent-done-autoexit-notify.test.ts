@@ -1,15 +1,21 @@
 import {
 	assert,
+	commandContext,
 	createTestDir,
 	describe,
+	extensionContext,
 	it,
 	join,
 	readFileSync,
+	recordingUi,
 	rmSync,
 	sleep,
 	subagentDoneExtension,
+	ExtensionRecorder,
 	writeFileSync,
 } from "../support/index.ts";
+import { agentEndEvent, agentStartEvent, inputEvent, turnStartEvent } from "./extension-events.ts";
+import { assistantMessage } from "./agent-loop-messages.ts";
 
 // Regression suite for the auto-exit operator-takeover notification.
 //
@@ -24,11 +30,11 @@ import {
 //   - Escape (agent.abort) fires NO input event; it is observed at agent_end.
 
 interface Harness {
-	handlers: Map<string, any>;
-	commands: Map<string, any>;
+	recorder: ExtensionRecorder;
+	emit: ExtensionRecorder["emit"];
 	notifies: { msg: string; tone?: string }[];
 	statusSets: { key: string; msg?: string }[];
-	ctx: () => any;
+	ctx: () => ReturnType<typeof extensionContext>;
 	sessionFile: string;
 	shutdowns: () => number;
 	disabledNotifies: () => { msg: string; tone?: string }[];
@@ -37,8 +43,6 @@ interface Harness {
 }
 
 function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
-	const handlers = new Map<string, any>();
-	const commands = new Map<string, any>();
 	const dir = createTestDir();
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(sessionFile, "");
@@ -47,6 +51,7 @@ function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
 	const originalSurface = process.env.PI_SUBAGENT_SURFACE;
 	process.env.PI_SUBAGENT_SESSION = sessionFile;
 	process.env.PI_SUBAGENT_AUTO_EXIT = "1";
+
 	if (opts.interactive) process.env.PI_SUBAGENT_SURFACE = "pane:test";
 	else delete process.env.PI_SUBAGENT_SURFACE;
 
@@ -54,41 +59,29 @@ function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
 	const statusSets: { key: string; msg?: string }[] = [];
 	let shutdowns = 0;
 
-	subagentDoneExtension({
-		getAllTools: () => [],
-		getActiveTools: () => [],
-		setActiveTools() {},
-		registerTool(definition: { name: string }) {
-			return definition;
-		},
-		on(event: string, handler: any) {
-			handlers.set(event, handler);
-		},
-		registerShortcut() {},
-		registerCommand(name: string, def: any) {
-			commands.set(name, def);
-		},
-	} as any);
+	const recorder = new ExtensionRecorder();
+	subagentDoneExtension(recorder.api);
 
-	const ctx = () => ({
-		shutdown() {
-			shutdowns += 1;
-		},
-		ui: {
-			setStatus(key: string, msg?: string) {
-				statusSets.push({ key, msg });
+	const ctx = () =>
+		extensionContext({
+			ui: recordingUi({
+				notify: (msg, tone) => {
+					notifies.push({ msg, tone });
+				},
+
+				setStatus: (key, msg) => {
+					statusSets.push({ key, msg });
+				},
+			}),
+			shutdown: () => {
+				shutdowns += 1;
 			},
-			notify(msg: string, tone?: string) {
-				notifies.push({ msg, tone });
-			},
-			setWidget() {},
-		},
-		hasPendingMessages: () => false,
-	});
+			hasPendingMessages: () => false,
+		});
 
 	return {
-		handlers,
-		commands,
+		recorder,
+		emit: recorder.emit.bind(recorder),
 		notifies,
 		statusSets,
 		ctx,
@@ -98,6 +91,7 @@ function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
 		sidecarExists: () => {
 			try {
 				readFileSync(`${sessionFile}.exit`, "utf8");
+
 				return true;
 			} catch {
 				return false;
@@ -106,8 +100,10 @@ function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
 		restore: () => {
 			if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
 			else process.env.PI_SUBAGENT_SESSION = originalSession;
+
 			if (originalAutoExit == null) delete process.env.PI_SUBAGENT_AUTO_EXIT;
 			else process.env.PI_SUBAGENT_AUTO_EXIT = originalAutoExit;
+
 			if (originalSurface == null) delete process.env.PI_SUBAGENT_SURFACE;
 			else process.env.PI_SUBAGENT_SURFACE = originalSurface;
 			rmSync(dir, { recursive: true, force: true });
@@ -115,20 +111,27 @@ function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
 	};
 }
 
-describe("auto-exit operator-takeover notification", () => {
-	it("notifies once on an idle operator input that starts a new run", async () => {
+function fireOperatorInput(
+	h: Harness,
+	input: { streamingBehavior?: "steer" | "followUp"; source?: "interactive" | "extension" },
+): void {
+	h.emit(inputEvent(input.streamingBehavior, input.source), h.ctx());
+}
+
+void describe("auto-exit operator-takeover notification", () => {
+	void it("notifies once on an idle operator input that starts a new run", () => {
 		const h = buildAutoExitHarness({ interactive: true });
+
 		try {
 			// Escape disables auto-exit first (notifies once, session stays open).
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "aborted" }] }, h.ctx());
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("aborted")]), h.ctx());
 			// Idle operator input (no streamingBehavior) starts a fresh run via
 			// runAgentLoopContinue. The takeover episode was already announced, so
 			// this input must not emit the same warning again.
-			h.handlers.get("input")?.({ source: "interactive" }, h.ctx());
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-			await sleep(0);
+			h.emit(inputEvent(undefined), h.ctx());
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			assert.equal(h.disabledNotifies().length, 1, "idle input after disable must not spam");
 			assert.equal(h.sidecarExists(), false, "session stays open");
 		} finally {
@@ -136,31 +139,34 @@ describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
-	it("notifies once per disabled episode, not for every repeated operator input", async () => {
+	void it("notifies once per disabled episode, not for every repeated operator input", async () => {
 		const h = buildAutoExitHarness({ interactive: true });
+
 		try {
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			await sleep(0);
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
 			assert.equal(h.disabledNotifies().length, 1, "repeat input while already disabled must not spam");
-			assert.equal(h.statusSets.filter((s) => s.msg === "Auto-exit disabled — close manually or /auto-exit to re-enable").length, 1);
+			assert.equal(
+				h.statusSets.filter((s) => s.msg === "Auto-exit disabled — close manually or /auto-exit to re-enable").length,
+				1,
+			);
 		} finally {
 			h.restore();
 		}
 	});
 
-	it("notifies exactly once on a streaming steer processed in the same run", async () => {
+	void it("notifies exactly once on a streaming steer processed in the same run", () => {
 		const h = buildAutoExitHarness({ interactive: true });
+
 		try {
-			h.handlers.get("agent_start")?.({});
+			h.emit(agentStartEvent(), h.ctx());
 			// Streaming steers/follow-ups drain inside the same run (no new
 			// agent_start), so the input-time notify must not double up with any
 			// agent_end branch.
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-			await sleep(0);
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			assert.equal(h.disabledNotifies().length, 1, "steer notifies once, not twice");
 			assert.equal(h.sidecarExists(), false);
 		} finally {
@@ -168,19 +174,21 @@ describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
-	it("does not notify on the one-shot /auto-exit re-arm consumption input", async () => {
+	void it("does not notify on the one-shot /auto-exit re-arm consumption input", async () => {
 		const h = buildAutoExitHarness({ interactive: true });
+		const autoExitCommand = h.recorder.commands.get("auto-exit");
+		assert.ok(autoExitCommand);
+
 		try {
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx()); // disables + notifies
-			await h.commands.get("auto-exit").handler({}, h.ctx()); // re-arm
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx()); // disables + notifies
+			await autoExitCommand.handler("", commandContext());
 			const before = h.disabledNotifies().length;
 			// The input that consumes the re-arm is the granted "free" input; it must
 			// NOT notify, and the next normal completion auto-exits.
-			h.handlers.get("input")?.({ source: "interactive" }, h.ctx());
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-			await sleep(0);
+			h.emit(inputEvent(undefined), h.ctx());
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			assert.equal(h.disabledNotifies().length, before, "re-arm-consuming input must not notify");
 			assert.equal(h.sidecarExists(), true, "re-arm lets the next completion auto-exit");
 		} finally {
@@ -188,16 +196,16 @@ describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
-	it("ignores the initial task and extension-source recovery nudges", async () => {
+	void it("ignores the initial task and extension-source recovery nudges", () => {
 		const h = buildAutoExitHarness({ interactive: true });
+
 		try {
 			// Initial task: agentStarted is false and there is no streamingBehavior.
-			h.handlers.get("input")?.({ source: "interactive" }, h.ctx());
+			h.emit(inputEvent(undefined), h.ctx());
 			// Extension recovery nudge: source "extension" is not operator input.
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ source: "extension", streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-			await sleep(0);
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer", "extension"), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			assert.equal(h.disabledNotifies().length, 0, "initial task and extension nudges must not notify or disable");
 			assert.equal(h.sidecarExists(), true, "auto-exit proceeds normally");
 		} finally {
@@ -205,13 +213,13 @@ describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
-	it("never touches the UI for a non-interactive (background) child", async () => {
+	void it("never touches the UI for a non-interactive (background) child", () => {
 		const h = buildAutoExitHarness({ interactive: false });
+
 		try {
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-			await sleep(0);
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			assert.equal(h.notifies.length, 0, "background child never notifies");
 			assert.equal(h.statusSets.length, 0, "background child never sets status");
 			assert.equal(h.sidecarExists(), false, "operator input still disables auto-exit (stays open)");
@@ -220,28 +228,30 @@ describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
-	it("auto-exits after /auto-exit re-arm is consumed by an already-queued steer", async () => {
+	void it("auto-exits after /auto-exit re-arm is consumed by an already-queued steer", async () => {
 		// Reproduces the exact frame: operator steers during a run (auto-exit
 		// disabled), re-arms /auto-exit mid-stream, the queued steer drains as the
 		// next user input, and the following normal completion must auto-exit.
 		const h = buildAutoExitHarness({ interactive: true });
+		const autoExitCommand = h.recorder.commands.get("auto-exit");
+		assert.ok(autoExitCommand);
+
 		try {
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("turn_start")?.({});
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(turnStartEvent(0), h.ctx());
 			// Operator steer disables auto-exit and notifies.
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			await sleep(0);
+			h.emit(inputEvent("steer"), h.ctx());
 			assert.equal(h.disabledNotifies().length, 1);
 			// Operator re-arms /auto-exit mid-stream.
-			await h.commands.get("auto-exit").handler({}, h.ctx());
+			await autoExitCommand.handler("", commandContext());
 			// The queued steer drains as the next input, consuming the one-shot
 			// re-arm. Pi fires agent_start for the new run before the input, and the
 			// model turn then begins with turn_start.
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("turn_start")?.({});
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(turnStartEvent(1), h.ctx());
 			// The new turn completes normally: the re-arm must now actually fire.
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			await sleep(0);
 			assert.equal(h.sidecarExists(), true, "re-armed auto-exit must engage after the consumed-steer completion");
 			assert.equal(h.shutdowns(), 1, "re-armed auto-exit must shut the child down");
@@ -250,74 +260,86 @@ describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
-	it("auto-exits after /auto-exit re-arm when the queued input never starts a tool turn", async () => {
+	void it("auto-exits after /auto-exit re-arm when the queued input never starts a tool turn", async () => {
 		// The answer to a steer can complete with no tool calls, so no turn_start
 		// fires for it. The in-flight steer was sent before the re-arm, so it must
 		// not hold; the first clean completion after the re-arm auto-exits.
 		const h = buildAutoExitHarness({ interactive: true });
+		const autoExitCommand = h.recorder.commands.get("auto-exit");
+		assert.ok(autoExitCommand);
+
 		try {
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("turn_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			await h.commands.get("auto-exit").handler({}, h.ctx());
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(turnStartEvent(0), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			await autoExitCommand.handler("", commandContext());
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
 			// No turn_start: the answer completes without tools.
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-			await sleep(0);
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			assert.equal(h.sidecarExists(), true, "re-armed auto-exit engages on the first clean completion");
 		} finally {
 			h.restore();
 		}
 	});
 
-	it("auto-exit re-arm works for every input path", async () => {
+	void it("auto-exit re-arm works for every input path", async () => {
 		// Matrix: steer, follow-up, idle prompt, and mixed sequences. Each path
 		// must disable auto-exit on the input, then re-arm must restore it.
 		const cases = [
-			{ name: "steer then re-arm", inputs: [{ streamingBehavior: "steer" }] },
-			{ name: "follow-up then re-arm", inputs: [{ streamingBehavior: "followUp" }] },
-			{ name: "idle prompt then re-arm", inputs: [{ source: "interactive" }] },
-			{ name: "steer then follow-up then re-arm", inputs: [{ streamingBehavior: "steer" }, { streamingBehavior: "followUp" }] },
+			{ name: "steer then re-arm", inputs: [{ streamingBehavior: "steer" as const }] },
+			{ name: "follow-up then re-arm", inputs: [{ streamingBehavior: "followUp" as const }] },
+			{ name: "idle prompt then re-arm", inputs: [{ source: "interactive" as const }] },
+			{
+				name: "steer then follow-up then re-arm",
+				inputs: [{ streamingBehavior: "steer" as const }, { streamingBehavior: "followUp" as const }],
+			},
 		];
 
-		for (const c of cases) {
+		const run = async (c: (typeof cases)[number]) => {
 			const h = buildAutoExitHarness({ interactive: true });
+			const autoExitCommand = h.recorder.commands.get("auto-exit");
+			assert.ok(autoExitCommand);
+
 			try {
-				h.handlers.get("agent_start")?.({});
+				h.emit(agentStartEvent(), h.ctx());
+
 				for (const input of c.inputs) {
-					h.handlers.get("input")?.(input, h.ctx());
+					fireOperatorInput(h, input);
 				}
-				await sleep(0);
+
 				assert.equal(h.disabledNotifies().length, 1, `${c.name}: input must disable auto-exit`);
-				await h.commands.get("auto-exit").handler({}, h.ctx());
-				h.handlers.get("agent_start")?.({});
-				h.handlers.get("turn_start")?.({});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-				await sleep(0);
+				await autoExitCommand.handler("", commandContext());
+				h.emit(agentStartEvent(), h.ctx());
+				h.emit(turnStartEvent(0), h.ctx());
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 				assert.equal(h.sidecarExists(), true, `${c.name}: re-arm must auto-exit`);
 			} finally {
 				h.restore();
 			}
-		}
+		};
+
+		// Cases share process env, so they run one after another.
+		await cases.reduce((previous, c) => previous.then(() => run(c)), Promise.resolve());
 	});
 
-	it("auto-exit re-arm survives multiple queued inputs before completion", async () => {
+	void it("auto-exit re-arm survives multiple queued inputs before completion", async () => {
 		// Two steers queued before re-arm: both must be ignored once, re-arm survives.
 		const h = buildAutoExitHarness({ interactive: true });
+		const autoExitCommand = h.recorder.commands.get("auto-exit");
+		assert.ok(autoExitCommand);
+
 		try {
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			await sleep(0);
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
 			assert.equal(h.disabledNotifies().length, 1);
-			await h.commands.get("auto-exit").handler({}, h.ctx());
-			h.handlers.get("agent_start")?.({});
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("input")?.({ streamingBehavior: "steer" }, h.ctx());
-			h.handlers.get("turn_start")?.({});
-			h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "stop" }] }, h.ctx());
-			await sleep(0);
+			await autoExitCommand.handler("", commandContext());
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(inputEvent("steer"), h.ctx());
+			h.emit(turnStartEvent(0), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			assert.equal(h.sidecarExists(), true, "re-arm must survive multiple queued inputs");
 		} finally {
 			h.restore();

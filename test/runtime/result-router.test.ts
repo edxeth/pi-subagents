@@ -1,3 +1,4 @@
+import { recordingParent } from "./parent-messages.ts";
 import { deliverCompletedSubagentResult, routeSubagentOutcome } from "../../src/runtime/result-router.ts";
 import { buildCompletedSubagentResult, requestSubagentBatchStop } from "../../src/runtime/state.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
@@ -40,20 +41,16 @@ function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
 	};
 }
 
-describe("result router", () => {
+void describe("result router", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	it("tells the parent an early stop was instructed and not to resume it", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("tells the parent an early stop was instructed and not to resume it", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				summary: "Partial findings so far.",
@@ -65,7 +62,7 @@ describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		const content = sent[0]?.message?.content ?? "";
+		const content = sent[0]?.content ?? "";
 		assert.match(content, /182K\/200K tokens \(91%\) used at finish/);
 		assert.match(content, /stopped early as instructed by its context-warning policy/);
 		assert.match(content, /not a failure/);
@@ -73,39 +70,31 @@ describe("result router", () => {
 		assert.match(content, /launch a fresh sub-agent/i);
 	});
 
-	it("keeps the plain context line when no warning was delivered", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("keeps the plain context line when no warning was delivered", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({ contextTokens: 40_000, contextWindow: 200_000 }),
 			formatElapsed: (seconds) => `${seconds}s`,
 			updateWidget: () => {},
 		});
 
-		const content = sent[0]?.message?.content ?? "";
+		const content = sent[0]?.content ?? "";
 		assert.match(content, /40K\/200K tokens \(20%\) used at finish/);
 		assert.doesNotMatch(content, /Do not resume this session/);
 	});
 
-	it("still explains an instructed stop when usage reporting is off", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("still explains an instructed stop when usage reporting is off", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning({ reportContextUsage: false });
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				summary: "Partial findings so far.",
@@ -117,7 +106,7 @@ describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		const content = sent[0]?.message?.content ?? "";
+		const content = sent[0]?.content ?? "";
 		assert.match(content, /stopped early as instructed by its context-warning policy/);
 		assert.match(content, /Do not resume this session/);
 		// report-context-usage: false still hides the token counts.
@@ -125,17 +114,13 @@ describe("result router", () => {
 		assert.doesNotMatch(content, /used at finish/);
 	});
 
-	it("warns that context is spent when a failure follows the final warning", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("warns that context is spent when a failure follows the final warning", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				summary: "Background agent exited with code 1",
@@ -150,7 +135,7 @@ describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		const content = sent[0]?.message?.content ?? "";
+		const content = sent[0]?.content ?? "";
 		// A provider error is a real failure, so the reassurance must not appear.
 		assert.doesNotMatch(content, /not a failure/);
 		assert.match(content, /context window is spent/);
@@ -158,17 +143,13 @@ describe("result router", () => {
 		assert.match(content, /Resume: pi --session/);
 	});
 
-	it("explains an instructed stop even without a usable token snapshot", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("explains an instructed stop even without a usable token snapshot", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			// resolveFinalContextUsage yields contextWarned with no counts when the
 			// model ref does not match the snapshot or the window size is unknown.
@@ -180,24 +161,20 @@ describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		const content = sent[0]?.message?.content ?? "";
+		const content = sent[0]?.content ?? "";
 		assert.match(content, /stopped early as instructed by its context-warning policy/);
 		assert.match(content, /Do not resume this session/);
 		assert.doesNotMatch(content, /used at finish/);
 	});
 
-	it("routes detached completion through one parent-visible result", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("routes detached completion through one parent-visible result", () => {
+		const { pi, sent } = recordingParent();
 		let widgetUpdates = 0;
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		const routed = routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult(),
 			formatElapsed: (seconds) => `${seconds}s`,
@@ -212,24 +189,19 @@ describe("result router", () => {
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
 		assert.equal(widgetUpdates, 1);
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].message.customType, "subagent_result");
-		assert.equal(sent[0].message.display, true, "parent-visible completion messages must be displayed");
-		assert.equal(sent[0].message.details.id, running.id);
-		assert.equal(sent[0].message.details.deliveryState, "detached");
-		assert.equal(sent[0].message.details.status, "completed");
+		assert.equal(sent[0].customType, "subagent_result");
+		assert.equal(sent[0].display, true, "parent-visible completion messages must be displayed");
+		assert.equal(sent[0].details.id, running.id);
+		assert.equal(sent[0].details.deliveryState, "detached");
+		assert.equal(sent[0].details.status, "completed");
 		assert.deepEqual(sent[0].options, {
 			triggerTurn: true,
 			deliverAs: "steer",
 		});
 	});
 
-	it("does not redeliver an awaited or already delivered completion", () => {
-		const sent: Array<{ message: any; options: any }> = [];
-		const pi = {
-			sendMessage(message: any, options: any) {
-				sent.push({ message, options });
-			},
-		};
+	void it("does not redeliver an awaited or already delivered completion", () => {
+		const { pi, sent } = recordingParent();
 
 		const awaited = buildCompletedSubagentResult(makeRunning({ deliveryState: "awaited" }), makeResult());
 		const deliveredAwaited = deliverCompletedSubagentResult(pi, awaited, (seconds) => `${seconds}s`);
@@ -243,17 +215,13 @@ describe("result router", () => {
 		assert.equal(sent.length, 0);
 	});
 
-	it("keeps optional delivery facts in structured completion details", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("keeps optional delivery facts in structured completion details", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				deliveryId: "run-1-g2",
@@ -268,47 +236,39 @@ describe("result router", () => {
 		});
 
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].message.details.deliveryId, "run-1-g2");
-		assert.equal(sent[0].message.details.timedOut, "timeout");
-		assert.equal(sent[0].message.details.timedOutAfter, 10);
-		assert.equal(sent[0].message.details.timeoutBlocksResume, true);
-		assert.deepEqual(sent[0].message.details.timeoutWrapUp, { kind: "timeout", seconds: 20, threshold: 80 });
-		assert.equal(sent[0].message.details.errorMessage, "provider unavailable");
+		assert.equal(sent[0].details.deliveryId, "run-1-g2");
+		assert.equal(sent[0].details.timedOut, "timeout");
+		assert.equal(sent[0].details.timedOutAfter, 10);
+		assert.equal(sent[0].details.timeoutBlocksResume, true);
+		assert.deepEqual(sent[0].details.timeoutWrapUp, { kind: "timeout", seconds: 20, threshold: 80 });
+		assert.equal(sent[0].details.errorMessage, "provider unavailable");
 	});
 
-	it("renders an ordinary non-zero exit as a failed child result", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("renders an ordinary non-zero exit as a failed child result", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({ exitCode: 2, summary: "Child failed" }),
 			formatElapsed: (seconds) => `${seconds}s`,
 			updateWidget: () => {},
 		});
 
-		assert.match(sent[0].message.content, /Sub-agent "Result child" failed \(exit 2\)/);
-		assert.match(sent[0].message.content, /Child failed/);
-		assert.doesNotMatch(sent[0].message.content, /completed \(/);
+		assert.match(sent[0].content, /Sub-agent "Result child" failed \(exit 2\)/);
+		assert.match(sent[0].content, /Child failed/);
+		assert.doesNotMatch(sent[0].content, /completed \(/);
 	});
 
-	it("appends final child context usage after the session reference", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("appends final child context usage after the session reference", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				contextTokens: 145_000,
@@ -319,24 +279,20 @@ describe("result router", () => {
 		});
 
 		assert.match(
-			sent[0].message.content,
+			sent[0].content,
 			/Finished the delegated work\.\n\nSession: \/tmp\/result-child\.jsonl\nResume: pi --session \/tmp\/result-child\.jsonl\n\nSub-agent context: 145K\/200K tokens \(72%\) used at finish\.$/,
 		);
-		assert.equal(sent[0].message.details.contextTokens, 145_000);
-		assert.equal(sent[0].message.details.contextWindow, 200_000);
+		assert.equal(sent[0].details.contextTokens, 145_000);
+		assert.equal(sent[0].details.contextWindow, 200_000);
 	});
 
-	it("keeps final context telemetry structured when the agent definition hides it from the parent message", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("keeps final context telemetry structured when the agent definition hides it from the parent message", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning({ reportContextUsage: false });
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				contextTokens: 145_000,
@@ -346,22 +302,18 @@ describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		assert.doesNotMatch(sent[0].message.content, /Sub-agent context:/);
-		assert.equal(sent[0].message.details.contextTokens, 145_000);
-		assert.equal(sent[0].message.details.contextWindow, 200_000);
+		assert.doesNotMatch(sent[0].content, /Sub-agent context:/);
+		assert.equal(sent[0].details.contextTokens, 145_000);
+		assert.equal(sent[0].details.contextWindow, 200_000);
 	});
 
-	it("delivers salvaged child output with provider errors", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("delivers salvaged child output with provider errors", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				summary: "Completed the requested implementation.",
@@ -373,27 +325,23 @@ describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		assert.match(sent[0].message.content, /Last output before the failure/);
+		assert.match(sent[0].content, /Last output before the failure/);
 		assert.match(
-			sent[0].message.content,
+			sent[0].content,
 			/Sub-agent "Result child" failed after 3s \(provider\/agent error — auto-retry exhausted\)\./,
 		);
-		assert.match(sent[0].message.content, /Completed the requested implementation\./);
-		assert.doesNotMatch(sent[0].message.content, /did not produce a result/);
-		assert.match(sent[0].message.content, /Sub-agent context: 145K\/200K tokens \(72%\) used at finish\.$/);
+		assert.match(sent[0].content, /Completed the requested implementation\./);
+		assert.doesNotMatch(sent[0].content, /did not produce a result/);
+		assert.match(sent[0].content, /Sub-agent context: 145K\/200K tokens \(72%\) used at finish\.$/);
 	});
 
-	it("does not present runtime diagnostics as salvaged child output", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("does not present runtime diagnostics as salvaged child output", () => {
+		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				summary: "Background agent exited with code 1\n\nprovider stack trace",
@@ -404,68 +352,57 @@ describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		assert.match(sent[0].message.content, /did not produce a result/);
-		assert.doesNotMatch(sent[0].message.content, /Last output before the failure/);
-		assert.doesNotMatch(sent[0].message.content, /provider stack trace/);
+		assert.match(sent[0].content, /did not produce a result/);
+		assert.doesNotMatch(sent[0].content, /Last output before the failure/);
+		assert.doesNotMatch(sent[0].content, /provider stack trace/);
 	});
 
-	it("steers completions for live and auto-exit parents; Pi never wakes a parent for nextTurn", () => {
+	void it("steers completions for live and auto-exit parents; Pi never wakes a parent for nextTurn", () => {
 		const savedAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
+
 		try {
 			delete process.env.PI_SUBAGENT_AUTO_EXIT;
-			const nextTurnSent: Array<{ message: any; options: any }> = [];
+			const { pi: nextTurnParent, sent: nextTurnSent } = recordingParent();
 			const nextTurnRunning = makeRunning({ id: "live-parent-child" });
 			setRunningSubagentForTest(nextTurnRunning);
 			requestSubagentBatchStop();
 			routeSubagentOutcome({
-				pi: {
-					sendMessage(message: any, options: any) {
-						nextTurnSent.push({ message, options });
-					},
-				},
+				pi: nextTurnParent,
 				running: nextTurnRunning,
 				result: makeResult(),
 				formatElapsed: (seconds) => `${seconds}s`,
 				updateWidget: () => {},
 			});
-			assert.equal(nextTurnSent[0]?.options.deliverAs, "steer");
+			assert.equal(nextTurnSent[0]?.options?.deliverAs, "steer");
 
 			resetSubagentStateForTest();
 			process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-			const steerSent: Array<{ message: any; options: any }> = [];
+			const { pi: steerParent, sent: steerSent } = recordingParent();
 			const autoExitRunning = makeRunning({ id: "auto-exit-parent-child" });
 			setRunningSubagentForTest(autoExitRunning);
 			requestSubagentBatchStop();
 			routeSubagentOutcome({
-				pi: {
-					sendMessage(message: any, options: any) {
-						steerSent.push({ message, options });
-					},
-				},
+				pi: steerParent,
 				running: autoExitRunning,
 				result: makeResult(),
 				formatElapsed: (seconds) => `${seconds}s`,
 				updateWidget: () => {},
 			});
-			assert.equal(steerSent[0]?.options.deliverAs, "steer");
+			assert.equal(steerSent[0]?.options?.deliverAs, "steer");
 		} finally {
 			if (savedAutoExit === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
 			else process.env.PI_SUBAGENT_AUTO_EXIT = savedAutoExit;
 		}
 	});
 
-	it("routes child pings without caching a completed result", () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("routes child pings without caching a completed result", () => {
+		const { pi, sent } = recordingParent();
 		let widgetUpdates = 0;
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
 
 		const routed = routeSubagentOutcome({
-			pi: {
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
+			pi,
 			running,
 			result: makeResult({
 				ping: {
@@ -483,10 +420,10 @@ describe("result router", () => {
 		assert.equal(getCompletedSubagentResultForTest(running.id), undefined);
 		assert.equal(widgetUpdates, 1);
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].message.customType, "subagent_ping");
-		assert.equal(sent[0].message.details.id, running.id);
-		assert.equal(sent[0].message.details.message, "Need parent input.");
-		assert.match(sent[0].message.content, /Need parent input\./);
+		assert.equal(sent[0].customType, "subagent_ping");
+		assert.equal(sent[0].details.id, running.id);
+		assert.equal(sent[0].details.message, "Need parent input.");
+		assert.match(sent[0].content, /Need parent input\./);
 		assert.deepEqual(sent[0].options, {
 			triggerTurn: true,
 			deliverAs: "steer",

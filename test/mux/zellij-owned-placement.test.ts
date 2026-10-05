@@ -9,13 +9,15 @@ import {
 	createZellijCommandSurface,
 	createZellijSurface,
 	resetZellijPlacementStateForTests,
+	type ZellijPaneSnapshot,
 	type ZellijPlacementContext,
 } from "../../src/mux/zellij-placement.ts";
 import { getZellijShellCommand, resolveZellijTargetFromSessions } from "../../src/mux/zellij-runtime.ts";
-import { watchSubagent } from "../../src/runtime/interactive-watch.ts";
+import { watchSubagentWithRuntime } from "../../src/runtime/interactive-watch.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 
 const ORIGINAL_PATH = process.env.PATH;
+
 const trackedEnv = [
 	"FAKE_ZELLIJ_COUNTER",
 	"FAKE_ZELLIJ_FOCUS",
@@ -32,12 +34,17 @@ const trackedEnv = [
 	"ZELLIJ_PANE_ID",
 	"ZELLIJ_SESSION_NAME",
 ] as const;
-const originalEnv = Object.fromEntries(trackedEnv.map((key) => [key, process.env[key]])) as Record<
-	(typeof trackedEnv)[number],
-	string | undefined
->;
 
-function terminalPane(id: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+type TrackedZellijEnv = Partial<Record<(typeof trackedEnv)[number], string>>;
+
+const originalEnv: TrackedZellijEnv = {};
+
+for (const key of trackedEnv) originalEnv[key] = process.env[key];
+
+/** Overrides for the fake `list-panes` backend record; every field is optional except the id. */
+type ZellijPaneOverrides = Partial<Omit<ZellijPaneSnapshot, "id">>;
+
+function terminalPane(id: number, overrides: ZellijPaneOverrides = {}): ZellijPaneSnapshot {
 	return {
 		id,
 		is_plugin: false,
@@ -52,12 +59,12 @@ function terminalPane(id: number, overrides: Record<string, unknown> = {}): Reco
 	};
 }
 
-function writePanes(path: string, panes: Record<string, unknown>[]): void {
+function writePanes(path: string, panes: ZellijPaneSnapshot[]): void {
 	writeFileSync(path, JSON.stringify(panes));
 }
 
-describe("owned Zellij surface placement", () => {
-	it("resolves a renamed session instead of an immediately reused old name", () => {
+void describe("owned Zellij surface placement", () => {
+	void it("resolves a renamed session instead of an immediately reused old name", () => {
 		assert.deepEqual(
 			resolveZellijTargetFromSessions(1, [
 				{ name: "old", panes: [{ id: 1, pane_command: "fish" }] },
@@ -67,7 +74,7 @@ describe("owned Zellij surface placement", () => {
 		);
 	});
 
-	it("uses a live inherited session to disambiguate matching Pi panes", () => {
+	void it("uses a live inherited session to disambiguate matching Pi panes", () => {
 		assert.deepEqual(
 			resolveZellijTargetFromSessions(
 				0,
@@ -81,23 +88,27 @@ describe("owned Zellij surface placement", () => {
 		);
 	});
 
-	it("starts Bash without inherited startup hooks", () => {
+	void it("starts Bash without inherited startup hooks", () => {
 		const dir = mkdtempSync(join(tmpdir(), "pi-zellij-shell-test-"));
+
 		try {
 			const marker = join(dir, "bash-env-ran");
 			const bashEnv = join(dir, "bash-env.sh");
 			writeFileSync(bashEnv, `touch ${JSON.stringify(marker)}\n`);
 			process.env.SHELL = "/bin/bash";
 			const argv = getZellijShellCommand(`printf '%s|%s' "$BASH_ENV" "$ENV"`);
+
 			const output = execFileSync(argv[0], argv.slice(1), {
 				env: { ...process.env, BASH_ENV: bashEnv, ENV: bashEnv },
 				encoding: "utf8",
 			});
+
 			assert.equal(output, "|");
 			assert.equal(existsSync(marker), false);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 			const original = originalEnv.SHELL;
+
 			if (original === undefined) delete process.env.SHELL;
 			else process.env.SHELL = original;
 		}
@@ -109,6 +120,7 @@ describe("owned Zellij surface placement", () => {
 	let panesFile: string;
 	let newTabPanesFile: string;
 	let counterFile: string;
+	let sessionName: string;
 
 	beforeEach(() => {
 		dir = mkdtempSync(join(tmpdir(), "pi-zellij-owned-test-"));
@@ -160,7 +172,8 @@ fi
 
 		process.env.PATH = `${dir}:${ORIGINAL_PATH}`;
 		process.env.PI_SUBAGENT_MUX = "zellij";
-		process.env.ZELLIJ_SESSION_NAME = `owned-${dir.split("-").at(-1)}`;
+		sessionName = `owned-${dir.split("-").at(-1) ?? dir}`;
+		process.env.ZELLIJ_SESSION_NAME = sessionName;
 		process.env.ZELLIJ_PANE_ID = "10";
 		process.env.FAKE_ZELLIJ_FOCUS = focusFile;
 		process.env.FAKE_ZELLIJ_LOG = logFile;
@@ -173,25 +186,30 @@ fi
 
 	afterEach(() => {
 		resetZellijPlacementStateForTests();
+
 		for (const key of trackedEnv) {
 			const value = originalEnv[key];
+
 			if (value === undefined) delete process.env[key];
 			else process.env[key] = value;
 		}
+
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	it("splits only the parent for the first child and stacks siblings on the owned pane", async () => {
+	void it("splits only the parent for the first child and stacks siblings on the owned pane", async () => {
 		writePanes(panesFile, [terminalPane(10), terminalPane(20, { pane_columns: 300, title: "nvim" })]);
+
 		const context: ZellijPlacementContext = {
 			groupKey: "parent-session-a",
 			parentPaneId: 10,
 			policy: "right-stack",
 		};
+
 		assert.equal(
 			await createZellijCommandSurface(
 				"first",
-				{ sessionName: process.env.ZELLIJ_SESSION_NAME!, parentPaneId: 10 },
+				{ sessionName, parentPaneId: 10 },
 				["/bin/bash", "--noprofile", "--norc", "-c", "pi"],
 				context,
 			),
@@ -208,13 +226,15 @@ fi
 		assert.doesNotMatch(log, /--stacked.*\| pane=20/);
 	});
 
-	it("keeps same-parent anchors separate when effective policies alternate", async () => {
+	void it("keeps same-parent anchors separate when effective policies alternate", async () => {
 		writePanes(panesFile, [terminalPane(10)]);
+
 		const right: ZellijPlacementContext = {
 			groupKey: "parent-session-mixed",
 			parentPaneId: 10,
 			policy: "right-stack",
 		};
+
 		const down: ZellijPlacementContext = {
 			...right,
 			policy: "down-stack",
@@ -233,13 +253,15 @@ fi
 		assert.doesNotMatch(log, /--stacked.*\| pane=31/);
 	});
 
-	it("recreates a missing owned anchor instead of stacking onto a foreign pane", async () => {
+	void it("recreates a missing owned anchor instead of stacking onto a foreign pane", async () => {
 		writePanes(panesFile, [terminalPane(10), terminalPane(20)]);
+
 		const context: ZellijPlacementContext = {
 			groupKey: "parent-session-b",
 			parentPaneId: 10,
 			policy: "right-stack",
 		};
+
 		assert.equal(await createZellijSurface("first", context), "pane:30");
 
 		writePanes(panesFile, [terminalPane(10), terminalPane(20)]);
@@ -249,17 +271,19 @@ fi
 		assert.doesNotMatch(log, /--stacked/);
 	});
 
-	it("falls back to a dedicated tab on a small parent and stacks later siblings there", async () => {
+	void it("falls back to a dedicated tab on a small parent and stacks later siblings there", async () => {
 		writePanes(panesFile, [terminalPane(10, { pane_rows: 18, pane_columns: 90 })]);
+
 		const context: ZellijPlacementContext = {
 			groupKey: "parent-session-small",
 			parentPaneId: 10,
 			policy: "down-stack",
 		};
+
 		assert.equal(
 			await createZellijCommandSurface(
 				"first",
-				{ sessionName: process.env.ZELLIJ_SESSION_NAME!, parentPaneId: 10 },
+				{ sessionName, parentPaneId: 10 },
 				["/bin/bash", "--noprofile", "--norc", "-c", "pi"],
 				context,
 			),
@@ -280,10 +304,11 @@ fi
 		assert.match(log, /new-pane --stacked --near-current-pane.*\| pane=30/);
 	});
 
-	it("stops watching when the owned child pane exits without a sentinel", async () => {
+	void it("stops watching when the owned child pane exits without a sentinel", async () => {
 		writePanes(panesFile, [terminalPane(10), terminalPane(30, { exited: true })]);
 		const sessionFile = join(dir, "child.jsonl");
 		writeFileSync(sessionFile, "");
+
 		const running: RunningSubagent = {
 			id: "dead-zellij-pane",
 			name: "Dead pane",
@@ -296,12 +321,14 @@ fi
 			sessionFile,
 			surface: "pane:30",
 			zellijTarget: {
-				sessionName: process.env.ZELLIJ_SESSION_NAME!,
+				sessionName,
 				parentPaneId: 10,
 			},
 		};
+
 		let closeCount = 0;
-		const result = await watchSubagent(
+
+		const result = await watchSubagentWithRuntime(
 			running,
 			{
 				cleanupNoSessionSessionFile() {},
@@ -315,19 +342,18 @@ fi
 		assert.equal(result.exitCode, 1);
 		assert.equal(result.errorMessage, "Zellij child pane exited without a completion signal.");
 		assert.equal(closeCount, 1);
-		assert.match(
-			readFileSync(logFile, "utf8"),
-			new RegExp(`--session ${process.env.ZELLIJ_SESSION_NAME} action list-panes --all --json`),
-		);
+		assert.match(readFileSync(logFile, "utf8"), new RegExp(`--session ${sessionName} action list-panes --all --json`));
 	});
 
-	it("rejects ghost pane ids and does not persist them as owned anchors", async () => {
+	void it("rejects ghost pane ids and does not persist them as owned anchors", async () => {
 		writePanes(panesFile, [terminalPane(10), terminalPane(20)]);
+
 		const context: ZellijPlacementContext = {
 			groupKey: "parent-session-ghost",
 			parentPaneId: 10,
 			policy: "right-stack",
 		};
+
 		process.env.FAKE_ZELLIJ_GHOST = "1";
 		await assert.rejects(() => createZellijSurface("ghost", context), /pane:30.*never became live/);
 
@@ -338,7 +364,7 @@ fi
 		assert.doesNotMatch(log, /--stacked/);
 	});
 
-	it("rejects focus-mutating placement with multiple attached clients", async () => {
+	void it("rejects focus-mutating placement with multiple attached clients", async () => {
 		writePanes(panesFile, [terminalPane(10), terminalPane(20)]);
 		process.env.FAKE_ZELLIJ_MULTI_CLIENT = "1";
 		await assert.rejects(
@@ -352,13 +378,15 @@ fi
 		);
 	});
 
-	it("creates independent floating panes without a stack anchor", async () => {
+	void it("creates independent floating panes without a stack anchor", async () => {
 		writePanes(panesFile, [terminalPane(10)]);
+
 		const context: ZellijPlacementContext = {
 			groupKey: "parent-session-floating",
 			parentPaneId: 10,
 			policy: "floating",
 		};
+
 		assert.equal(await createZellijSurface("one", context), "pane:30");
 		assert.equal(await createZellijSurface("two", context), "pane:31");
 		const log = readFileSync(logFile, "utf8");

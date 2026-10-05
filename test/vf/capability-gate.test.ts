@@ -5,12 +5,8 @@ import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { candidateWorktreeBranchName } from "../../src/vf/worktrees.ts";
 import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import { acquireVerifiedRunDeliveryLease, verifiedRunFilePaths } from "../../src/vf/run/types.ts";
-import {
-	defaultVerifierCachePath,
-	runVerifierProbe,
-	runVerifierSelect,
-	VerifierBridgeError,
-} from "../../src/vf/verifier/bridge.ts";
+import { defaultVerifierCachePath, runVerifierProbe, runVerifierSelect } from "../../src/vf/verifier/bridge.ts";
+import { VerifierBridgeError } from "../../src/vf/verifier/bridge-contract.ts";
 import { assert, createTestDir } from "../support/index.ts";
 import {
 	buildSupervisedRun,
@@ -38,16 +34,17 @@ afterEach(() => {
 	}
 });
 
-describe("verifier capability probe (bridge)", () => {
+void describe("verifier capability probe (bridge)", () => {
 	const criteriaPath = join(getPackagedCriteriaDir(), "generic.md");
 
-	it("passes a discriminating logprob-capable backend and reports coverage + canary", async () => {
+	void it("passes a discriminating logprob-capable backend and reports coverage + canary", async () => {
 		const probe = await runVerifierProbe({
 			model: "deepseek-v4-flash",
 			thinking: null,
 			criteriaPath,
 			mockVerifier: { goodMarker: "CANARY-GOOD" },
 		});
+
 		assert.equal(probe.kind, "probe");
 		assert.equal(probe.model, "deepseek-v4-flash", "model echo");
 		assert.ok(probe.coverage.scoreA.length >= 3, `score_A covers ${probe.coverage.scoreA.length} A-T letters`);
@@ -57,7 +54,7 @@ describe("verifier capability probe (bridge)", () => {
 		assert.equal(probe.usage.calls, 1, "exactly one backend call");
 	});
 
-	it("fails a logprob-less backend before any candidate launches", async () => {
+	void it("fails a logprob-less backend before any candidate launches", async () => {
 		await assert.rejects(
 			runVerifierProbe({
 				model: "deepseek-v4-flash",
@@ -68,23 +65,25 @@ describe("verifier capability probe (bridge)", () => {
 				assert.equal(error.kind, "capability");
 				assert.match(error.message, /no A-T score-token logprobs/);
 				assert.equal(error.exitCode, 6);
+
 				return true;
 			},
 		);
 	});
 
-	it("fails a flat backend: the canary cannot rank good over bad", async () => {
+	void it("fails a flat backend: the canary cannot rank good over bad", async () => {
 		await assert.rejects(
 			runVerifierProbe({ model: "deepseek-v4-flash", criteriaPath, mockVerifier: { flatScores: true } }),
 			(error: VerifierBridgeError) => {
 				assert.equal(error.kind, "capability");
 				assert.match(error.message, /canary failed/);
+
 				return true;
 			},
 		);
 	});
 
-	it("halts selection on a flat score distribution without a winner", async () => {
+	void it("halts selection on a flat score distribution without a winner", async () => {
 		const dir = createTestDir();
 		await assert.rejects(
 			runVerifierSelect({
@@ -98,13 +97,14 @@ describe("verifier capability probe (bridge)", () => {
 			(error: VerifierBridgeError) => {
 				assert.equal(error.kind, "degenerate-scores");
 				assert.match(error.message, /flat score distribution/);
+
 				return true;
 			},
 		);
 	});
 
 	const maybeLiveIt = process.env.DEEPSEEK_API_KEY ? it : it.skip;
-	maybeLiveIt("probes the real DeepSeek backend: A-T coverage + canary pass (live)", async () => {
+	void maybeLiveIt("probes the real DeepSeek backend: A-T coverage + canary pass (live)", async () => {
 		const probe = await runVerifierProbe({ model: "deepseek-v4-flash", criteriaPath, env: {} });
 		assert.ok(probe.coverage.scoreA.length >= 3, `score_A covers ${probe.coverage.scoreA.length} A-T letters`);
 		assert.ok(probe.coverage.scoreB.length >= 3);
@@ -113,10 +113,11 @@ describe("verifier capability probe (bridge)", () => {
 	});
 });
 
-describe("capability gate + degenerate halt (live supervisor)", () => {
-	it("fails the run before any candidate launches when the backend is logprob-less", async () => {
+void describe("capability gate + degenerate halt (live supervisor)", () => {
+	void it("fails the run before any candidate launches when the backend is logprob-less", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
+
 		const { runDir } = buildSupervisedRun(
 			repo,
 			fakePi,
@@ -127,6 +128,7 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 			],
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", stripLogprobs: true } } },
 		);
+
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "failed");
 		assert.equal(manifest.result?.failure?.code, "capability");
@@ -143,9 +145,10 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.throws(() => retryVerifiedRunVerification(runDir), /not a selection-phase failure/);
 	});
 
-	it("halts a runtime flat-score distribution without a winner and preserves artifacts", async () => {
+	void it("halts a runtime flat-score distribution without a winner and preserves artifacts", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
+
 		const { runDir, runId } = buildSupervisedRun(
 			repo,
 			fakePi,
@@ -159,6 +162,7 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 			// tournament: a proxy that degraded after preflight.
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", degradeForSelect: true } } },
 		);
+
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "failed");
 		assert.equal(manifest.result?.ok, false);
@@ -167,12 +171,15 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.match(manifest.result?.failure?.message ?? "", /retryVerifiedRunVerification/);
 		// Traces and candidate copies are preserved for the retry.
 		assert.equal(manifest.result?.artifacts.traces.length, 3);
+
 		for (const trace of manifest.result?.artifacts.traces ?? []) {
 			assert.equal(existsSync(trace), true, `trace preserved: ${trace}`);
 		}
+
 		for (const spec of manifest.request.candidates) {
 			assert.equal(existsSync(spec.worktree), true, `worktree retained: ${spec.worktree}`);
 		}
+
 		assert.ok(
 			run(repo, "show-ref", "--verify", `refs/heads/${candidateWorktreeBranchName(runId, 1)}`).length > 0,
 			"snapshot branch retained",
@@ -181,9 +188,10 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(run(repo, "status", "--porcelain"), "");
 	});
 
-	it("retries verification over preserved traces, purges the poisoned cache, and selects a winner", async () => {
+	void it("retries verification over preserved traces, purges the poisoned cache, and selects a winner", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
+
 		const { runDir, runId } = buildSupervisedRun(
 			repo,
 			fakePi,
@@ -195,6 +203,7 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 			],
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", degradeForSelect: true } } },
 		);
+
 		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(halted.result?.failure?.code, "degenerate-scores");
 		// A prior delivery claim must not swallow the retry outcome.
@@ -202,8 +211,14 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 		writeFileSync(paths.deliveryClaim, `${JSON.stringify({ pid: -1, claimedAt: "2026-08-22T00:00:00Z" })}\n`);
 		// The failure itself may already have been delivered: its receipt and
 		// lease must not block the retry's new deliverable result either.
-		writeFileSync(paths.deliveryReceipt, `${JSON.stringify({ sessionId: "session-origin", deliveryId: `${runId}-g1`, digest: "x", deliveredAt: "2026-08-22T00:00:00Z" })}\n`);
-		writeFileSync(paths.deliveryLease, `${JSON.stringify({ sessionId: "session-origin", pid: -1, generation: 1, deliveryId: `${runId}-g1`, acquiredAt: "2026-08-22T00:00:00Z" })}\n`);
+		writeFileSync(
+			paths.deliveryReceipt,
+			`${JSON.stringify({ sessionId: "session-origin", deliveryId: `${runId}-g1`, digest: "x", deliveredAt: "2026-08-22T00:00:00Z" })}\n`,
+		);
+		writeFileSync(
+			paths.deliveryLease,
+			`${JSON.stringify({ sessionId: "session-origin", pid: -1, generation: 1, deliveryId: `${runId}-g1`, acquiredAt: "2026-08-22T00:00:00Z" })}\n`,
+		);
 		retryVerifiedRunVerification(runDir, {
 			verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID" } },
 		});
@@ -219,9 +234,11 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 		// Ticket 08: the retry's winner went through the apply gate.
 		assert.equal(retried.result?.apply?.applied, true);
 		assert.equal(run(repo, "status", "--porcelain"), "A  change.txt");
+
 		for (const spec of retried.request.candidates) {
 			assert.equal(existsSync(spec.worktree), false, `worktree removed after apply: ${spec.worktree}`);
 		}
+
 		// A completed run has nothing left to retry.
 		assert.throws(() => retryVerifiedRunVerification(runDir), /already completed/);
 		// The rotated result delivers under a new generation-scoped id.
@@ -230,14 +247,16 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(lease.deliveryId, `${runId}-g2`);
 	});
 
-	it("reports identical candidates as equivalent, not as a backend failure", async () => {
+	void it("reports identical candidates as equivalent, not as a backend failure", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
+
 		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", change: "identical" },
 			{ marker: "VF-GOOD", change: "identical" },
 			{ marker: "VF-MID", change: "different" },
 		]);
+
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "completed", manifest.result?.failure?.message);
 		const selection = manifest.result?.selection;
@@ -247,13 +266,15 @@ describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(selection?.ranking.length, 2, "only distinct candidates are ranked");
 	});
 
-	it("names equivalence when every candidate collapsed into one distinct outcome", async () => {
+	void it("names equivalence when every candidate collapsed into one distinct outcome", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
+
 		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", change: "identical" },
 			{ marker: "VF-GOOD", change: "identical" },
 		]);
+
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "failed");
 		assert.equal(manifest.result?.failure?.code, "insufficient-distinct-candidates");

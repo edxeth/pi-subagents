@@ -1,67 +1,27 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import { buildCompletedItems } from "../../src/tools/overlay/data.ts";
 import { wrapPlainText } from "../../src/tools/overlay/render-helpers.ts";
-import { SubagentsOverlay } from "../../src/tools/subagents-view.ts";
+import { registerSubagentsView, SubagentsOverlay } from "../../src/tools/subagents-view.ts";
 import {
 	afterEach,
 	assert,
+	commandContext,
+	customResolving,
 	describe,
+	extensionContext,
 	it,
+	recordingUi,
 	resetSubagentStateForTest,
 	setRunningSubagentForTest,
 } from "../support/index.ts";
+import { createOverlay, overlayRuntime, stripAnsi } from "./overlay-harness.ts";
+import { sessionShutdownEvent } from "./extension-events.ts";
 
 // ── Helpers ────────────────────────────────────────────────────────
-
-const testRuntime = {
-	getShellReadyDelayMs: () => 800,
-	isMuxAvailable: () => false,
-	watchBackgroundSubagent: async () => ({
-		name: "",
-		task: "",
-		summary: "",
-		exitCode: 0,
-		elapsed: 0,
-	}),
-	watchSubagent: async () => ({
-		name: "",
-		task: "",
-		summary: "",
-		exitCode: 0,
-		elapsed: 0,
-	}),
-	getWatcherSignal: (_r: any, c: AbortController) => c.signal,
-	startWidgetRefresh: () => {},
-	getContextWindow: () => undefined,
-	runningSubagents: new Map(),
-	pi: { on() {} } as any,
-	wireSubagentSteerBack: () => {},
-};
-
-function createOverlay(): SubagentsOverlay {
-	const done = () => {};
-	const ctx = {
-		cwd: "/tmp",
-		ui: {
-			confirm: async () => true,
-			input: async () => "test message",
-			notify: () => {},
-		},
-		sessionManager: {
-			getSessionFile: () => null,
-		},
-	} as any;
-	const theme = {
-		fg: (_t: string, text: string) => text,
-		bg: (_c: string, text: string) => text,
-		bold: (text: string) => text,
-	};
-	const tui = { requestRender: () => {}, terminal: { columns: 80 } } as any;
-	return new SubagentsOverlay(done as any, ctx, theme, testRuntime as any, tui);
-}
 
 function simulateKey(overlay: SubagentsOverlay, key: string): void {
 	overlay.handleInput(key);
@@ -69,10 +29,6 @@ function simulateKey(overlay: SubagentsOverlay, key: string): void {
 
 function renderLines(overlay: SubagentsOverlay, width = 80): string[] {
 	return overlay.render(width);
-}
-
-function stripAnsi(str: string): string {
-	return str.replace(new RegExp("\\x1b\\[[0-9;]*[a-zA-Z]", "g"), "");
 }
 
 // ── Helpers to avoid direct key imports ────────────────────────────
@@ -95,22 +51,22 @@ function pressRight(overlay: SubagentsOverlay): void {
 
 // ── Tests ──────────────────────────────────────────────────────────
 
-describe("subagents-view overlay", () => {
+void describe("subagents-view overlay", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	describe("empty states", () => {
-		it("shows empty state message on Running tab", () => {
-			const overlay = createOverlay();
+	void describe("empty states", () => {
+		void it("shows empty state message on Running tab", () => {
+			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
 			assert.ok(text.includes("No agents running"), `Expected "No agents running" in:\n${text}`);
 			overlay.dispose();
 		});
 
-		it("shows loading or empty state on Completed tab", () => {
-			const overlay = createOverlay();
+		void it("shows loading or empty state on Completed tab", () => {
+			const { overlay } = createOverlay();
 			pressRight(overlay); // Switch to Completed tab
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
@@ -122,17 +78,17 @@ describe("subagents-view overlay", () => {
 		});
 	});
 
-	describe("tab navigation", () => {
-		it("starts on Running tab", () => {
-			const overlay = createOverlay();
+	void describe("tab navigation", () => {
+		void it("starts on Running tab", () => {
+			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
 			assert.ok(text.includes("Running"), `Expected "Running" in:\n${text}`);
 			overlay.dispose();
 		});
 
-		it("switches to Completed tab with right arrow", () => {
-			const overlay = createOverlay();
+		void it("switches to Completed tab with right arrow", () => {
+			const { overlay } = createOverlay();
 			pressRight(overlay);
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
@@ -140,8 +96,8 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("switches to Agents tab with two right arrows", () => {
-			const overlay = createOverlay();
+		void it("switches to Agents tab with two right arrows", () => {
+			const { overlay } = createOverlay();
 			pressRight(overlay);
 			pressRight(overlay);
 			const lines = renderLines(overlay);
@@ -150,8 +106,8 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("does not go left past Running tab", () => {
-			const overlay = createOverlay();
+		void it("does not go left past Running tab", () => {
+			const { overlay } = createOverlay();
 			pressLeft(overlay); // Should stay on Running
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
@@ -159,8 +115,8 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("does not go right past Agents tab", () => {
-			const overlay = createOverlay();
+		void it("does not go right past Agents tab", () => {
+			const { overlay } = createOverlay();
 			pressRight(overlay);
 			pressRight(overlay);
 			pressRight(overlay); // Should stay on Agents
@@ -171,8 +127,8 @@ describe("subagents-view overlay", () => {
 		});
 	});
 
-	describe("item navigation", () => {
-		it("kills the selected running subagent with k instead of moving selection", async () => {
+	void describe("item navigation", () => {
+		void it("kills the selected running subagent with k instead of moving selection", async () => {
 			const firstAbort = new AbortController();
 			const secondAbort = new AbortController();
 			setRunningSubagentForTest({
@@ -186,7 +142,7 @@ describe("subagents-view overlay", () => {
 				startTime: Date.now(),
 				sessionFile: "/tmp/test-1.jsonl",
 				abortController: firstAbort,
-			} as any);
+			});
 			setRunningSubagentForTest({
 				id: "test-2",
 				name: "second-scout",
@@ -198,9 +154,9 @@ describe("subagents-view overlay", () => {
 				startTime: Date.now(),
 				sessionFile: "/tmp/test-2.jsonl",
 				abortController: secondAbort,
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 
 			simulateKey(overlay, "k");
 			const confirmText = renderLines(overlay).map(stripAnsi).join("\n");
@@ -215,7 +171,7 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("cancels the built-in kill confirmation with Escape", async () => {
+		void it("cancels the built-in kill confirmation with Escape", async () => {
 			const abortController = new AbortController();
 			setRunningSubagentForTest({
 				id: "test-1",
@@ -228,9 +184,9 @@ describe("subagents-view overlay", () => {
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
 				abortController,
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			simulateKey(overlay, "k");
 			simulateKey(overlay, "\x1b");
 			await new Promise((resolve) => setImmediate(resolve));
@@ -242,7 +198,7 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("renders running subagents in the list", () => {
+		void it("renders running subagents in the list", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -253,16 +209,16 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
 			assert.ok(text.includes("scout"), `Expected "scout" in:\n${text}`);
 			overlay.dispose();
 		});
 
-		it("uses the per-message context snapshot, not cumulative totalTokens, for the ctx ratio", () => {
+		void it("uses the per-message context snapshot, not cumulative totalTokens, for the ctx ratio", () => {
 			// totalTokens accumulates every assistant turn and can far exceed the
 			// window; contextTokens is the last-message snapshot. The overlay must
 			// show the snapshot ratio so it matches the widget.
@@ -279,9 +235,10 @@ describe("subagents-view overlay", () => {
 				totalTokens: 1_800_000,
 				contextTokens: 171_000,
 				modelContextWindow: 1_000_000,
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
+
 			try {
 				const text = renderLines(overlay).map(stripAnsi).join("\n");
 				assert.ok(text.includes("171K/1M ctx"), `Expected snapshot ratio in:\n${text}`);
@@ -291,7 +248,7 @@ describe("subagents-view overlay", () => {
 			}
 		});
 
-		it("shows frontmatter and override model fields in running item details", () => {
+		void it("shows frontmatter and override model fields in running item details", () => {
 			const dir = mkdtempSync(join(tmpdir(), "subagents-overlay-"));
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(
@@ -330,9 +287,10 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile,
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay({ rows: 100 });
+
 			try {
 				simulateKey(overlay, "i");
 				const lines = renderLines(overlay);
@@ -349,7 +307,7 @@ describe("subagents-view overlay", () => {
 			}
 		});
 
-		it("highlights the selected item with inverse video", () => {
+		void it("highlights the selected item with inverse video", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -360,7 +318,7 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 			setRunningSubagentForTest({
 				id: "test-2",
 				name: "reviewer",
@@ -371,9 +329,9 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test2.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			const lines1 = renderLines(overlay);
 			// First item should be selected
 			const text1 = lines1.map(stripAnsi).join("\n");
@@ -387,7 +345,7 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("does not go above the first item", () => {
+		void it("does not go above the first item", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -398,9 +356,9 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			pressUp(overlay); // Should stay on first item
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
@@ -409,18 +367,19 @@ describe("subagents-view overlay", () => {
 		});
 	});
 
-	describe("wrapping", () => {
-		it("hard-wraps long paths without adding ellipses", () => {
+	void describe("wrapping", () => {
+		void it("hard-wraps long paths without adding ellipses", () => {
 			const path =
 				"/home/devkit/.local/share/tia/pi-agent/sessions/very-long-session-file-name-that-must-stay-copyable.jsonl";
+
 			const lines = wrapPlainText(path, 24, Number.MAX_SAFE_INTEGER);
 			assert.equal(lines.join(""), path);
 			assert.ok(!lines.join("\n").includes("…"));
 		});
 	});
 
-	describe("detail view", () => {
-		it("opens detail view with i key", () => {
+	void describe("detail view", () => {
+		void it("opens detail view with i key", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -431,9 +390,9 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			simulateKey(overlay, "i");
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
@@ -442,7 +401,7 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("keeps running detail visible after the agent leaves the running list", () => {
+		void it("keeps running detail visible after the agent leaves the running list", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -453,9 +412,9 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			simulateKey(overlay, "i");
 			runningSubagents.clear();
 			const lines = renderLines(overlay);
@@ -465,7 +424,7 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("closes detail view with Escape", () => {
+		void it("closes detail view with Escape", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -476,9 +435,9 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			simulateKey(overlay, "i"); // Open detail
 			pressLeft(overlay); // Should NOT switch tab in detail mode
 			simulateKey(overlay, "\x1b"); // Escape closes detail
@@ -489,8 +448,8 @@ describe("subagents-view overlay", () => {
 		});
 	});
 
-	describe("footer hints", () => {
-		it("shows k:kill hint on Running tab", () => {
+	void describe("footer hints", () => {
+		void it("shows k:kill hint on Running tab", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -501,17 +460,17 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
 			assert.ok(text.includes("kill"), `Expected "kill" hint in:\n${text}`);
 			overlay.dispose();
 		});
 
-		it("shows resume hint on Completed tab", () => {
-			const overlay = createOverlay();
+		void it("shows resume hint on Completed tab", () => {
+			const { overlay } = createOverlay();
 			pressRight(overlay);
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
@@ -521,8 +480,8 @@ describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		it("shows details hint on Agents tab", () => {
-			const overlay = createOverlay();
+		void it("shows details hint on Agents tab", () => {
+			const { overlay } = createOverlay();
 			pressRight(overlay);
 			pressRight(overlay);
 			const lines = renderLines(overlay);
@@ -532,29 +491,24 @@ describe("subagents-view overlay", () => {
 		});
 	});
 
-	describe("close", () => {
-		it("closes overlay with Escape", () => {
-			const overlay = createOverlay();
-			let closed = false;
-			const done = () => {
-				closed = true;
-			};
-			(overlay as any).done = done;
+	void describe("close", () => {
+		void it("closes overlay with Escape", () => {
+			const harness = createOverlay();
 
-			simulateKey(overlay, "\x1b");
-			assert.equal(closed, true);
+			simulateKey(harness.overlay, "\x1b");
+			assert.equal(harness.closed(), true);
 		});
 
-		it("dispose clears the refresh timer", () => {
-			const overlay = createOverlay();
+		void it("dispose clears the refresh timer", () => {
+			const { overlay } = createOverlay();
 			overlay.dispose();
 			// Should not throw — timer is cleared
 			overlay.dispose();
 		});
 	});
 
-	describe("runtime stats rendering", () => {
-		it("shows elapsed time for running agents", () => {
+	void describe("runtime stats rendering", () => {
+		void it("shows elapsed time for running agents", () => {
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -565,16 +519,16 @@ describe("subagents-view overlay", () => {
 				parentClosePolicy: "terminate",
 				startTime: Date.now() - 5000,
 				sessionFile: "/tmp/test.jsonl",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
 			assert.ok(text.includes("s"), `Expected seconds in elapsed:\n${text}`);
 			overlay.dispose();
 		});
 
-		it("shows the resolved model ref in the running list row", () => {
+		void it("shows the resolved model ref in the running list row", () => {
 			setRunningSubagentForTest({
 				id: "test-model",
 				name: "scout",
@@ -586,16 +540,16 @@ describe("subagents-view overlay", () => {
 				startTime: Date.now(),
 				sessionFile: "/tmp/test.jsonl",
 				modelRef: "zai-messages/glm-5.1:high",
-			} as any);
+			});
 
-			const overlay = createOverlay();
+			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
 			assert.ok(text.includes("zai-messages/glm-5.1:high"), `Expected model ref in list row:\n${text}`);
 			overlay.dispose();
 		});
 
-		it("reports completed context tokens as the final-message snapshot, not a cumulative sum", async () => {
+		void it("reports completed context tokens as the final-message snapshot, not a cumulative sum", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "subagents-completed-"));
 			const childSession = join(dir, "child.jsonl");
 			// Two assistant turns: cumulative usageTotal would be 250k, but the
@@ -624,48 +578,52 @@ describe("subagents-view overlay", () => {
 			);
 
 			const parentSession = join(dir, "parent.jsonl");
+
+			// A real parent session starts with the session header entry;
+			// SessionManager.open rejects headerless files.
+			const sessionHeader = `${JSON.stringify({
+				type: "session",
+				version: 3,
+				id: "parent-session",
+				timestamp: "2026-05-24T00:00:00.000Z",
+				cwd: "/tmp",
+			})}\n`;
+
 			writeFileSync(
 				parentSession,
-				`${JSON.stringify({
-					type: "custom_message",
-					customType: "subagent_result",
-					details: {
-						id: "done-1",
-						name: "scout",
-						status: "completed",
-						exitCode: 0,
-						elapsed: 12,
-						sessionFile: childSession,
-					},
-				})}\n`,
+				sessionHeader +
+					`${JSON.stringify({
+						type: "custom_message",
+						customType: "subagent_result",
+						details: {
+							id: "done-1",
+							name: "scout",
+							status: "completed",
+							exitCode: 0,
+							elapsed: 12,
+							sessionFile: childSession,
+						},
+					})}\n`,
 			);
 
-			const overlayCtx = {
-				ui: {
-					confirm: async () => true,
-					input: async () => "",
-					notify: () => {},
-				},
+			const overlayCtx = extensionContext({
 				cwd: "/tmp",
-				sessionManager: { getSessionFile: () => parentSession },
-			} as any;
+				sessionManager: SessionManager.open(parentSession),
+			});
 
 			const items = await buildCompletedItems(overlayCtx);
 			const item = items.find((i) => i.name === "scout");
 			assert.ok(item, "expected recovered completed item");
-			const ctxField = item!.detailSections.flatMap((s) => s.fields).find((f) => f.label === "context tokens");
+			const ctxField = item.detailSections.flatMap((s) => s.fields).find((f) => f.label === "context tokens");
 			assert.equal(ctxField?.value, "150K");
+			assert.ok(item.stats.includes("150K ctx"), `Expected snapshot ctx in stats, got: ${JSON.stringify(item.stats)}`);
 			assert.ok(
-				item!.stats.includes("150K ctx"),
-				`Expected snapshot ctx in stats, got: ${JSON.stringify(item!.stats)}`,
-			);
-			assert.ok(
-				!item!.stats.some((s) => s.includes("250K")),
-				`Should not show cumulative total, got: ${JSON.stringify(item!.stats)}`,
+				!item.stats.some((s) => s.includes("250K")),
+				`Should not show cumulative total, got: ${JSON.stringify(item.stats)}`,
 			);
 		});
 
-		it("excludes inherited parent history from forked completed-session stats", async () => {
+		void it("excludes inherited parent history from forked completed-session stats", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "subagents-fork-completed-"));
 			const childSession = join(dir, "forked-child.jsonl");
 			// Forked child: parent transcript is seeded BEFORE the launch marker,
@@ -702,36 +660,43 @@ describe("subagents-view overlay", () => {
 			);
 
 			const parentSession = join(dir, "parent.jsonl");
+
+			// A real parent session starts with the session header entry;
+			// SessionManager.open rejects headerless files.
+			const sessionHeader = `${JSON.stringify({
+				type: "session",
+				version: 3,
+				id: "parent-session",
+				timestamp: "2026-05-24T00:00:00.000Z",
+				cwd: "/tmp",
+			})}\n`;
+
 			writeFileSync(
 				parentSession,
-				`${JSON.stringify({
-					type: "custom_message",
-					customType: "subagent_result",
-					details: {
-						id: "fork-done",
-						name: "forked-scout",
-						status: "completed",
-						exitCode: 0,
-						elapsed: 5,
-						sessionFile: childSession,
-					},
-				})}\n`,
+				sessionHeader +
+					`${JSON.stringify({
+						type: "custom_message",
+						customType: "subagent_result",
+						details: {
+							id: "fork-done",
+							name: "forked-scout",
+							status: "completed",
+							exitCode: 0,
+							elapsed: 5,
+							sessionFile: childSession,
+						},
+					})}\n`,
 			);
 
-			const overlayCtx = {
-				ui: {
-					confirm: async () => true,
-					input: async () => "",
-					notify: () => {},
-				},
+			const overlayCtx = extensionContext({
 				cwd: "/tmp",
-				sessionManager: { getSessionFile: () => parentSession },
-			} as any;
+				sessionManager: SessionManager.open(parentSession),
+			});
 
 			const items = await buildCompletedItems(overlayCtx);
 			const item = items.find((i) => i.name === "forked-scout");
 			assert.ok(item, "expected recovered forked completed item");
-			const fields = item!.detailSections.flatMap((s) => s.fields);
+			const fields = item.detailSections.flatMap((s) => s.fields);
 			// Context snapshot = child's last turn (120K), not the parent's 900K.
 			assert.equal(fields.find((f) => f.label === "context tokens")?.value, "120K");
 			// Input/output are cumulative over CHILD activity only: 110K / 10K.
@@ -740,69 +705,31 @@ describe("subagents-view overlay", () => {
 			// Only the child's single assistant message is counted.
 			assert.equal(fields.find((f) => f.label === "messages")?.value, "1");
 			assert.ok(
-				!item!.stats.some((s) => s.includes("900K") || s.includes("1M")),
-				`Should not include inherited parent usage, got: ${JSON.stringify(item!.stats)}`,
+				!item.stats.some((s) => s.includes("900K") || s.includes("1M")),
+				`Should not include inherited parent usage, got: ${JSON.stringify(item.stats)}`,
 			);
 		});
 	});
 });
 
-const mockRuntime = {
-	getShellReadyDelayMs: () => 800,
-	isMuxAvailable: () => false,
-	watchBackgroundSubagent: async () => ({
-		name: "",
-		task: "",
-		summary: "",
-		exitCode: 0,
-		elapsed: 0,
-	}),
-	watchSubagent: async () => ({
-		name: "",
-		task: "",
-		summary: "",
-		exitCode: 0,
-		elapsed: 0,
-	}),
-	getWatcherSignal: (_r: any, c: AbortController) => c.signal,
-	startWidgetRefresh: () => {},
-	getContextWindow: () => undefined,
-	runningSubagents: new Map(),
-	pi: { on() {} } as any,
-	wireSubagentSteerBack: () => {},
-};
-
-describe("subagents-view registration", () => {
+void describe("subagents-view registration", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("registers /subagents command and alt+s shortcut", async () => {
-		const commands: Array<{ name: string; description: string }> = [];
-		let shortcutRegistered = false;
+	void it("registers /subagents command and alt+s shortcut", () => {
+		const runtime = overlayRuntime();
 
-		const { registerSubagentsView } = await import("../../src/tools/subagents-view.ts");
+		registerSubagentsView(runtime.recorder.api, runtime);
 
-		registerSubagentsView(
-			{
-				registerCommand(name: string, opts: any) {
-					commands.push({ name, description: opts.description });
-				},
-				registerShortcut(_shortcut: string, _opts: any) {
-					shortcutRegistered = true;
-				},
-				on() {},
-			} as any,
-			mockRuntime,
-		);
-
-		assert.equal(commands.length, 1);
-		assert.equal(commands[0].name, "subagents");
-		assert.ok(commands[0].description.includes("subagent"));
-		assert.equal(shortcutRegistered, true);
+		assert.equal(runtime.recorder.commands.size, 1);
+		const command = runtime.recorder.commands.get("subagents");
+		assert.ok(command);
+		assert.ok(command.description?.includes("subagent"));
+		assert.ok(runtime.recorder.shortcuts.has("alt+s"));
 	});
 
-	it("opens the manager as an editor replacement instead of a chat overlay", async () => {
+	void it("opens the manager as an editor replacement instead of a chat overlay", async () => {
 		setRunningSubagentForTest({
 			id: "test-1",
 			name: "scout",
@@ -813,131 +740,58 @@ describe("subagents-view registration", () => {
 			parentClosePolicy: "terminate",
 			startTime: Date.now(),
 			sessionFile: "/tmp/test.jsonl",
-		} as any);
-		let commandHandler: ((args: string, ctx: any) => Promise<void>) | null = null;
-		let customOptions: unknown;
-		const { registerSubagentsView } = await import("../../src/tools/subagents-view.ts");
-
-		registerSubagentsView(
-			{
-				registerCommand(_name: string, opts: any) {
-					commandHandler = opts.handler;
-				},
-				registerShortcut() {},
-				on() {},
-			} as any,
-			mockRuntime,
-		);
-
-		assert.ok(commandHandler);
-		await (commandHandler as (args: string, ctx: any) => Promise<void>)("", {
-			ui: {
-				notify: () => {},
-				custom: (_factory: unknown, options: unknown) => {
-					customOptions = options;
-					return Promise.resolve(null);
-				},
-			},
-			sessionManager: { getSessionFile: () => null },
-			cwd: "/tmp",
 		});
 
-		assert.equal(customOptions, undefined);
+		const runtime = overlayRuntime();
+		registerSubagentsView(runtime.recorder.api, runtime);
+		const command = runtime.recorder.commands.get("subagents");
+		assert.ok(command);
+
+		const ctx = commandContext({ ui: recordingUi({ custom: customResolving(null) }) });
+		await command.handler("", ctx);
+
+		// The manager opens through ui.custom, and the editor-replacement path
+		// passes no custom options.
+		assert.equal(ctx.ui.customRequests.length, 1);
+		assert.equal(ctx.ui.customRequests[0]?.options, undefined);
 	});
 
-	it("shows notification when no subagents or agent definitions exist", async () => {
-		const notifications: string[] = [];
-		const { registerSubagentsView } = await import("../../src/tools/subagents-view.ts");
+	void it("shows notification when no subagents or agent definitions exist", async () => {
+		const runtime = overlayRuntime();
+		registerSubagentsView(runtime.recorder.api, runtime);
+		const command = runtime.recorder.commands.get("subagents");
+		assert.ok(command);
 
-		registerSubagentsView(
-			{
-				registerCommand(_name: string, opts: any) {
-					// Simulate running the command handler
-					opts.handler("", {
-						ui: {
-							notify: (msg: string, _type: string) => {
-								notifications.push(msg);
-							},
-							custom: async () => {
-								/* noop — won't be called when empty state hits */
-							},
-						},
-						sessionManager: {
-							getSessionFile: () => null,
-						},
-						cwd: "/tmp",
-					});
-				},
-				registerShortcut() {},
-				on() {},
-			} as any,
-			mockRuntime,
-		);
+		const ctx = commandContext({ ui: recordingUi({ custom: customResolving(null) }) });
+		await command.handler("", ctx);
 
-		// Note: this test depends on the test environment not having
-		// global agent definitions. If global agents exist, openOverlay
-		// will try ctx.ui.custom() instead of notify.
-		if (notifications.length === 0) {
-			// Has global agents — skip assertion, this is environment-dependent
-			return;
-		}
-		assert.ok(notifications[0].includes("No subagents"));
+		// Environment-dependent: with global agent definitions present, the
+		// manager opens instead of notifying.
+		if (ctx.ui.notifications.length === 0) return;
+
+		assert.ok(ctx.ui.notifications[0]?.message.includes("No subagents"));
 	});
 
-	it("calls session_shutdown handler without error", async () => {
-		const handlers = new Map<string, Function>();
-		const { registerSubagentsView } = await import("../../src/tools/subagents-view.ts");
+	void it("calls session_shutdown handler without error", () => {
+		const runtime = overlayRuntime();
+		registerSubagentsView(runtime.recorder.api, runtime);
 
-		registerSubagentsView(
-			{
-				registerCommand() {},
-				registerShortcut() {},
-				on(event: string, handler: any) {
-					handlers.set(event, handler);
-				},
-			} as any,
-			mockRuntime,
-		);
-
-		const shutdownHandler = handlers.get("session_shutdown");
-		assert.ok(shutdownHandler);
+		assert.ok(runtime.recorder.handlers.get("session_shutdown"));
 		// Should not throw
-		(shutdownHandler as Function)();
+		runtime.recorder.emit(sessionShutdownEvent(), extensionContext());
 	});
 
-	it("registers and invokes alt+s shortcut handler", async () => {
-		const notifications: string[] = [];
-		let shortcutHandler: ((ctx: any) => Promise<void>) | null = null;
-		const { registerSubagentsView } = await import("../../src/tools/subagents-view.ts");
+	void it("registers and invokes alt+s shortcut handler", async () => {
+		const runtime = overlayRuntime();
+		registerSubagentsView(runtime.recorder.api, runtime);
+		const shortcut = runtime.recorder.shortcuts.get("alt+s");
+		assert.ok(shortcut, "alt+s handler should be registered");
 
-		registerSubagentsView(
-			{
-				registerCommand() {},
-				registerShortcut(_shortcut: string, opts: any) {
-					shortcutHandler = opts.handler;
-				},
-				sendUserMessage() {},
-				on() {},
-			} as any,
-			mockRuntime,
-		);
+		// No active overlay yet, so the handler forwards the command prompt.
+		await shortcut.handler(extensionContext());
 
-		assert.ok(shortcutHandler, "alt+s handler should be registered");
-
-		// First call — if no global agents, notifies about empty state
-		await (shortcutHandler as (ctx: any) => Promise<void>)({
-			ui: {
-				notify: (msg: string) => {
-					notifications.push(msg);
-				},
-				custom: async () => {},
-			},
-			sessionManager: { getSessionFile: () => null },
-			cwd: "/tmp",
-		});
-		// Environment-dependent: if global agents exist, custom() is called instead
-		if (notifications.length > 0) {
-			assert.ok(notifications[0].includes("No subagents"));
-		}
+		assert.equal(runtime.recorder.sentUserMessages.length, 1);
+		assert.equal(runtime.recorder.sentUserMessages[0]?.content, "/subagents");
+		assert.deepEqual(runtime.recorder.sentUserMessages[0]?.options, { expandPromptTemplates: true });
 	});
 });

@@ -1,13 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import type {
-	ExtensionAPI,
-	ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
-import type {
-	DelegatedCacheWarmer,
-	DelegatedWarmRequest,
-} from "./delegated-cache-warmer.ts";
+import type { DelegatedCacheWarmer, DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 
 /**
  * Bind cancellation and settlement without holding agent_end or starting a reasoning turn.
@@ -39,6 +33,7 @@ export function registerCacheWarmingLifecycle(
 		context = undefined;
 		unsubscribeInput?.();
 		unsubscribeInput = undefined;
+
 		for (const unsubscribe of unsubscribeEvents) unsubscribe();
 		unsubscribeEvents.length = 0;
 		lifetime.removeEventListener("abort", dispose);
@@ -69,6 +64,7 @@ export function registerCacheWarmingLifecycle(
 		}),
 		pi.on("agent_settled", () => {
 			acceptingRequests = false;
+
 			if (captured) warmer.start(captured);
 		}),
 		pi.on("model_select", invalidate),
@@ -87,6 +83,7 @@ export function registerCacheWarmingLifecycle(
 		}),
 	);
 	lifetime.addEventListener("abort", dispose, { once: true });
+
 	if (lifetime.aborted) dispose();
 
 	return {
@@ -96,13 +93,14 @@ export function registerCacheWarmingLifecycle(
 		capture(request: DelegatedWarmRequest): void {
 			if (disposed || !acceptingRequests || !context?.model) return;
 			const ctx = context;
+
 			try {
 				const sessionId = ctx.sessionManager.getSessionId();
 				const model = structuredClone(ctx.model);
 				const systemPrompt = ctx.getSystemPrompt();
-				const prefix = structuredClone(
-					ctx.sessionManager.buildSessionProjection().messages,
-				);
+
+				const prefix = structuredClone(ctx.sessionManager.buildSessionProjection().messages);
+
 				captured = {
 					...request,
 					isCurrent: () => {
@@ -113,15 +111,14 @@ export function registerCacheWarmingLifecycle(
 							!request.isCurrent()
 						)
 							return false;
-						const current =
-							ctx.sessionManager.buildSessionProjection().messages;
+
+						const current = ctx.sessionManager.buildSessionProjection().messages;
+
 						// Projection reconstructs custom roster messages even at an empty
 						// turn boundary. Content, not object identity, defines this prefix.
 						return (
 							prefix.length <= current.length &&
-							prefix.every((message, index) =>
-								isDeepStrictEqual(message, current[index]),
-							)
+							prefix.every((message, index) => isDeepStrictEqual(message, current[index]))
 						);
 					},
 				};

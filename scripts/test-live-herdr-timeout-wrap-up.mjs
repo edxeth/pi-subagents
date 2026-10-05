@@ -1,33 +1,26 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
+import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
+import { copyLiveConfig } from "./live-test-config.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
+import { pollUntil, sleep } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-timeout-wrap-up";
+
 const OPT_IN_ENV = "PI_SUBAGENT_ALLOW_LIVE_WINDOWS";
+
 const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
+
 const POLL_MS = 500;
+
 const RUN_TIMEOUT_MS = 180_000;
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
-const extensionSource = join(repoRoot, "src", "index.ts");
+const repoRoot = resolve(import.meta.dirname, "..");
 
-function sleep(ms) {
-	return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
+const extensionSource = join(repoRoot, "src", "index.ts");
 
 function shellQuote(value) {
 	return `'${String(value).replaceAll("'", "'\\''")}'`;
@@ -45,20 +38,28 @@ function runHerdr(args, options = {}) {
 function herdrResult(operation, args) {
 	const output = runHerdr(args);
 	let envelope;
+
 	try {
 		envelope = JSON.parse(output);
 	} catch (error) {
-		throw new Error(`herdr ${operation} returned invalid JSON: ${error instanceof Error ? error.message : error}`);
+		throw new Error(
+			`herdr ${operation} returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+			{ cause: error },
+		);
 	}
+
 	if (envelope?.error) throw new Error(`herdr ${operation} failed: ${JSON.stringify(envelope.error)}`);
-	if (!envelope?.result || typeof envelope.result !== "object") {
+
+	if (!isJsonObject(envelope?.result)) {
 		throw new Error(`herdr ${operation} returned no result`);
 	}
+
 	return envelope.result;
 }
 
 function closeQuiet(kind, id) {
 	if (!id) return;
+
 	try {
 		runHerdr([kind, "close", id], { stdio: "ignore" });
 	} catch {}
@@ -66,23 +67,27 @@ function closeQuiet(kind, id) {
 
 function listTabs() {
 	const tabs = herdrResult("tab list", ["tab", "list"]).tabs;
+
 	return Array.isArray(tabs) ? tabs : [];
 }
 
 function listPanes() {
 	const panes = herdrResult("pane list", ["pane", "list"]).panes;
+
 	return Array.isArray(panes) ? panes : [];
 }
 
 function sweepTabs(labels) {
 	for (const tab of listTabs()) {
-		const label = typeof tab?.label === "string" ? tab.label : "";
+		const label = readJsonString(tab?.label) ?? "";
+
 		if (labels.some((needle) => label.includes(needle))) closeQuiet("tab", tab.tab_id);
 	}
 }
 
 function requireHerdr() {
 	const status = JSON.parse(runHerdr(["status", "server", "--json"]));
+
 	if (status.running !== true || status.compatible !== true) {
 		throw new Error(`Herdr server is not ready: ${JSON.stringify(status)}`);
 	}
@@ -90,6 +95,7 @@ function requireHerdr() {
 
 function parseJsonl(file) {
 	if (!existsSync(file)) return [];
+
 	return readFileSync(file, "utf8")
 		.split("\n")
 		.filter(Boolean)
@@ -105,11 +111,14 @@ function parseJsonl(file) {
 function listJsonlFiles(dir) {
 	if (!existsSync(dir)) return [];
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const path = join(dir, entry.name);
+
 		if (entry.isDirectory()) files.push(...listJsonlFiles(path));
 		else if (entry.isFile() && path.endsWith(".jsonl")) files.push(path);
 	}
+
 	return files;
 }
 
@@ -133,19 +142,24 @@ function getAssistantTexts(events) {
 function findParentSession(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getText(events, "user").includes(marker)) return { file, events };
 	}
+
 	return null;
 }
 
 function findChildSession(sessionDir, childName) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		const metadata = events.find(
 			(event) => event.type === "custom" && event.customType === "pi-subagents_launch_metadata",
 		)?.data;
+
 		if (metadata?.name === childName) return { file, events, metadata };
 	}
+
 	return null;
 }
 
@@ -161,8 +175,9 @@ function getSubagentResult(events) {
 
 function paneMatches(pane, childName, agentName) {
 	const title = [pane?.label, pane?.terminal_title, pane?.terminal_title_stripped]
-		.filter((value) => typeof value === "string")
+		.filter((value) => readJsonString(value) !== undefined)
 		.join(" ");
+
 	return title.includes(childName) || title.includes(agentName);
 }
 
@@ -177,9 +192,8 @@ function getScreen(paneId) {
 function copyUserConfig(configDir) {
 	const configured = process.env.PI_CODING_AGENT_DIR;
 	const source = configured && existsSync(join(configured, "auth.json")) ? configured : join(homedir(), ".pi", "agent");
-	for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-		if (existsSync(join(source, name))) copyFileSync(join(source, name), join(configDir, name));
-	}
+
+	copyLiveConfig(source, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 }
 
 function createContext() {
@@ -190,8 +204,16 @@ function createContext() {
 	const sessionDir = join(tmpRoot, "sessions");
 	const snapshotsDir = join(tmpRoot, "snapshots");
 	const workDir = join(tmpRoot, "work");
-	for (const dir of [agentsDir, extensionsDir, sessionDir, snapshotsDir, workDir]) mkdirSync(dir, { recursive: true });
-	copyUserConfig(configDir);
+
+	try {
+		for (const dir of [agentsDir, extensionsDir, sessionDir, snapshotsDir, workDir])
+			mkdirSync(dir, { recursive: true });
+		copyUserConfig(configDir);
+	} catch (error) {
+		rmSync(tmpRoot, { recursive: true, force: true });
+		throw error;
+	}
+
 	return { tmpRoot, configDir, agentsDir, extensionsDir, sessionDir, snapshotsDir, workDir };
 }
 
@@ -258,6 +280,7 @@ function buildParentCommand(ctx, model, tracePath) {
 	]
 		.map((key) => `-u ${key}`)
 		.join(" ");
+
 	const env = [
 		"PI_PACKAGE_DIR=",
 		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
@@ -268,6 +291,7 @@ function buildParentCommand(ctx, model, tracePath) {
 		`PI_ARTIFACT_PROJECT_ROOT=${shellQuote(join(ctx.tmpRoot, "artifacts"))}`,
 		`PI_SUBAGENT_TRACE_LOG=${shellQuote(tracePath)}`,
 	].join(" ");
+
 	const args = [
 		"pi",
 		"--model",
@@ -280,37 +304,49 @@ function buildParentCommand(ctx, model, tracePath) {
 		shellQuote(ctx.sessionDir),
 		"--no-context-files",
 	].join(" ");
+
 	return `cd ${shellQuote(ctx.workDir)} && env ${unset} ${env} ${args}`;
 }
 
 async function waitForStartup(parentPane, workDir) {
-	const deadline = Date.now() + 30_000;
-	while (Date.now() < deadline) {
-		const screen = getScreen(parentPane);
-		if (
-			screen.includes("escape interrupt") ||
-			screen.includes("Model scope:") ||
-			screen.includes("ctrl+o") ||
-			(screen.includes(workDir) && /\d+(?:\.\d+)?%\/\d+[kKmM]/.test(screen))
-		) {
-			return;
-		}
-		await sleep(POLL_MS);
-	}
+	const started = await pollUntil(
+		() => {
+			const screen = getScreen(parentPane);
+
+			return screen.includes("escape interrupt") ||
+				screen.includes("Model scope:") ||
+				screen.includes("ctrl+o") ||
+				(screen.includes(workDir) && /\d+(?:\.\d+)?%\/\d+[kKmM]/.test(screen))
+				? true
+				: undefined;
+		},
+		{ timeoutMs: 30_000, intervalMs: POLL_MS },
+	);
+
+	if (started) return;
+
 	throw new Error(`Parent Pi did not start:\n${getScreen(parentPane)}`);
 }
 
 async function submitPrompt(ctx, parentPane, marker) {
 	const deadline = Date.now() + 60_000;
+
+	// Sequential on purpose: each round re-sends Enter, then watches one settle window
+	// for the assistant turn before deciding whether to send Enter again.
+	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
 	while (Date.now() < deadline) {
 		runHerdr(["pane", "send-keys", parentPane, "Enter"]);
 		const settle = Date.now() + 8_000;
+
 		while (Date.now() < settle) {
 			await sleep(POLL_MS);
 			const parent = findParentSession(ctx.sessionDir, marker);
+
 			if (parent?.events.some((event) => event.type === "message" && event.message?.role === "assistant")) return;
 		}
 	}
+	/* oxlint-enable no-await-in-loop */
+
 	throw new Error("Parent never submitted the live prompt.");
 }
 
@@ -326,58 +362,60 @@ async function runLive(ctx, model) {
 	writeProbe(ctx, agentName);
 
 	try {
-		const created = herdrResult("tab create", [
-			"tab",
-			"create",
-			"--cwd",
-			ctx.workDir,
-			"--label",
-			marker,
-			"--no-focus",
-		]);
+		const created = herdrResult("tab create", ["tab", "create", "--cwd", ctx.workDir, "--label", marker, "--no-focus"]);
+
 		parentPane = created.root_pane?.pane_id ?? created.pane?.pane_id ?? "";
 		parentTab = created.tab?.tab_id ?? "";
-		if (!parentPane || !parentTab) throw new Error(`Herdr did not create the parent surface: ${JSON.stringify(created)}`);
+
+		if (!parentPane || !parentTab)
+			throw new Error(`Herdr did not create the parent surface: ${JSON.stringify(created)}`);
 
 		const command = buildParentCommand(ctx, model, join(ctx.tmpRoot, "trace.log"));
 		runHerdr(["pane", "run", parentPane, command]);
 		await waitForStartup(parentPane, ctx.workDir);
+
 		const prompt =
 			`Call subagent with name "${childName}", agent "${agentName}", title "Live timeout wrap-up", task "Follow your exact built-in instructions.". ` +
 			`After it returns, reply exactly "${marker}".`;
+
 		runHerdr(["pane", "send-text", parentPane, prompt]);
 		await sleep(500);
 		await submitPrompt(ctx, parentPane, marker);
 
-		const deadline = Date.now() + RUN_TIMEOUT_MS;
-		let finalParent;
-		let finalResult;
-		while (Date.now() < deadline) {
-			for (const pane of listPanes()) {
-				if (pane?.pane_id !== parentPane && paneMatches(pane, childName, agentName)) {
-					observedChildPanes.add(pane.pane_id);
+		const finalResult = await pollUntil(
+			() => {
+				for (const pane of listPanes()) {
+					if (pane?.pane_id !== parentPane && paneMatches(pane, childName, agentName)) {
+						observedChildPanes.add(pane.pane_id);
+					}
 				}
-			}
-			const parent = findParentSession(ctx.sessionDir, marker);
-			const result = parent ? getSubagentResult(parent.events) : undefined;
-			if (parent && result?.details?.status === "completed" && getAssistantTexts(parent.events).includes(marker)) {
-				finalParent = parent;
-				finalResult = result;
-				break;
-			}
-			if (result?.details?.status === "failed" || result?.details?.status === "cancelled") {
-				throw new Error(`Interactive child failed: ${JSON.stringify(result.details)}`);
-			}
-			await sleep(POLL_MS);
-		}
-		if (!finalParent || !finalResult) {
+
+				const parent = findParentSession(ctx.sessionDir, marker);
+				const result = parent ? getSubagentResult(parent.events) : undefined;
+
+				if (parent && result?.details?.status === "completed" && getAssistantTexts(parent.events).includes(marker)) {
+					return result;
+				}
+
+				if (result?.details?.status === "failed" || result?.details?.status === "cancelled") {
+					throw new Error(`Interactive child failed: ${JSON.stringify(result.details)}`);
+				}
+
+				return undefined;
+			},
+			{ timeoutMs: RUN_TIMEOUT_MS, intervalMs: POLL_MS },
+		);
+
+		if (!finalResult) {
 			throw new Error(`Timed out waiting for interactive wrap-up. Parent screen:\n${getScreen(parentPane)}`);
 		}
 
 		const details = finalResult.details;
+
 		if (details.mode !== "interactive" || details.deliveryState !== "awaited") {
 			throw new Error(`Unexpected interactive result shape: ${JSON.stringify(details)}`);
 		}
+
 		if (
 			details.timeoutWrapUp?.kind !== "timeout" ||
 			details.timeoutWrapUp?.seconds !== 60 ||
@@ -385,30 +423,43 @@ async function runLive(ctx, model) {
 		) {
 			throw new Error(`Missing interactive wrap-up metadata: ${JSON.stringify(details.timeoutWrapUp)}`);
 		}
+
 		if (details.timedOut !== undefined || details.elapsed < 29 || details.elapsed >= 60) {
 			throw new Error(`Interactive wrap-up missed its original clock: ${JSON.stringify(details)}`);
 		}
+
 		if (observedChildPanes.size < 2) {
-			throw new Error(`Expected the blocked pane and a replacement wrap-up pane, observed ${[...observedChildPanes]}`);
+			throw new Error(
+				`Expected the blocked pane and a replacement wrap-up pane, observed ${[...observedChildPanes].join(",")}`,
+			);
 		}
+
 		const child = findChildSession(ctx.sessionDir, childName);
-		if (!child || child.file !== details.sessionFile) throw new Error("The replacement did not continue the same session.");
+
+		if (!child || child.file !== details.sessionFile)
+			throw new Error("The replacement did not continue the same session.");
 		const userText = getText(child.events, "user");
+
 		if (!userText.includes("interrupted your previous active operation")) {
 			throw new Error("The replacement pane never received the report-only prompt.");
 		}
+
 		if (!getAssistantTexts(child.events).some((text) => text.length > 0)) {
 			throw new Error("The replacement pane produced no report.");
 		}
+
 		const toolCount = Number(readFileSync(join(ctx.snapshotsDir, "tool-count"), "utf8"));
+
 		if (toolCount !== 1) throw new Error(`The blocked tool executed ${toolCount} times instead of once.`);
 		await sleep(1500);
+
 		if (listPanes().some((pane) => paneMatches(pane, childName, agentName))) {
 			throw new Error("A child pane remained after the report-only continuation completed.");
 		}
+
 		console.log(
 			`live Herdr timeout wrap-up ok: closed blocked pane, opened report pane, and completed in ${details.elapsed}s ` +
-			`inside the original 60s clock (${model})`,
+				`inside the original 60s clock (${model})`,
 		);
 	} finally {
 		sweepTabs(labels);
@@ -422,15 +473,19 @@ async function main() {
 		console.log(
 			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 and ${LIVE_MODEL_ENV}=provider/model[:thinking]. No Herdr surfaces were created.`,
 		);
+
 		return;
 	}
+
 	requireHerdr();
 	const releaseLock = acquireLiveWindowLock(SCRIPT_NAME);
 	const ctx = createContext();
+
 	try {
 		await runLive(ctx, process.env[LIVE_MODEL_ENV]);
 	} finally {
 		releaseLock();
+
 		if (process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1") console.error(`kept temp dir: ${ctx.tmpRoot}`);
 		else rmSync(ctx.tmpRoot, { recursive: true, force: true });
 	}

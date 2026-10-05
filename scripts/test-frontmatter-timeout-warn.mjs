@@ -13,6 +13,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readJsonNumber, readJsonString } from "../src/session/session-json.ts";
 import {
 	findSubagentChild,
 	getAllSubagentText,
@@ -25,6 +26,7 @@ import {
 } from "./live-test-common.mjs";
 
 const ctx = setup("timeout-warn");
+
 const countsDir = ctx.snapshotsDir;
 
 writeFileSync(
@@ -33,6 +35,7 @@ writeFileSync(
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
+import { readJsonNumber, readJsonString } from "../src/session/session-json.ts";
 
 export default function (pi) {
   pi.registerTool({
@@ -108,20 +111,26 @@ const prompt = [
 ].join(" ");
 
 let verified = false;
+
 try {
 	runPi(ctx, prompt);
 
 	const parent = findSessionWithMarker(ctx.sessionDir, "TEST_WARN_DONE");
+
 	if (!parent) throw new Error("Could not find parent session.");
 
 	const warnedDetails = findSubagentChild(parent.events, "fm-warn-child");
+
 	if (!warnedDetails) throw new Error("Could not find the result for fm-warn-child.");
+
 	if (warnedDetails.status !== "completed") {
 		throw new Error(`The wrap-up child should complete, got ${JSON.stringify(warnedDetails)}.`);
 	}
+
 	if (warnedDetails.timedOut !== undefined) {
 		throw new Error(`The wrap-up child reached the hard timeout: ${JSON.stringify(warnedDetails.timedOut)}.`);
 	}
+
 	if (
 		warnedDetails.timeoutWrapUp?.kind !== "timeout" ||
 		warnedDetails.timeoutWrapUp?.seconds !== 60 ||
@@ -129,35 +138,50 @@ try {
 	) {
 		throw new Error(`Missing enforced wrap-up details: ${JSON.stringify(warnedDetails.timeoutWrapUp)}.`);
 	}
-	if (typeof warnedDetails.elapsed !== "number" || warnedDetails.elapsed < 29 || warnedDetails.elapsed >= 60) {
+
+	const warnedElapsed = readJsonNumber(warnedDetails.elapsed);
+
+	if (warnedElapsed === undefined || warnedElapsed < 29 || warnedElapsed >= 60) {
 		throw new Error(`Wrap-up elapsed ${warnedDetails.elapsed}s is outside the original 60s clock.`);
 	}
+
 	if (warnedDetails.sessionFile !== undefined) {
 		throw new Error("An ephemeral wrap-up child exposed a resumable session.");
 	}
-	if (typeof warnedDetails.summary !== "string" || warnedDetails.summary.trim() === "") {
+
+	const warnedSummary = readJsonString(warnedDetails.summary);
+
+	if (warnedSummary === undefined || warnedSummary.trim() === "") {
 		throw new Error("The report-only continuation produced no assistant report.");
 	}
+
 	assertToolWasEnteredExactlyOnce("fm-warn-child");
+
 	if (findPersistedChildSession("fm-warn-child")) {
 		throw new Error("The ephemeral wrap-up session was not deleted after final delivery.");
 	}
 
 	const parentText = getAllSubagentText(parent.events);
+
 	if (!parentText.includes('Sub-agent "fm-warn-child" completed its time-limit wrap-up')) {
 		throw new Error(`Parent-visible text did not classify the wrap-up:\n${parentText}`);
 	}
 
 	const controlDetails = findSubagentChild(parent.events, "fm-warn-control");
+
 	if (!controlDetails) throw new Error("Could not find the result for fm-warn-control.");
+
 	if (controlDetails.timedOut !== "timeout" || controlDetails.timedOutAfter !== 15) {
 		throw new Error(`The no-threshold control did not reach its hard timeout: ${JSON.stringify(controlDetails)}.`);
 	}
+
 	if (controlDetails.timeoutWrapUp !== undefined) {
 		throw new Error("A child without timeout-warn-threshold must not enter wrap-up mode.");
 	}
+
 	assertToolWasEnteredExactlyOnce("fm-warn-control");
 	const controlText = getUserText(parseJsonl(controlDetails.sessionFile));
+
 	if (controlText.includes("interrupted your previous active operation")) {
 		throw new Error("The no-threshold control received a wrap-up prompt.");
 	}
@@ -176,6 +200,7 @@ if (!verified) process.exit(1);
 function assertToolWasEnteredExactlyOnce(agent) {
 	const file = join(countsDir, `${agent}.count`);
 	const count = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+
 	if (count !== 1) {
 		throw new Error(`Expected ${agent} to enter the blocking tool exactly once, got ${count}.`);
 	}
@@ -184,18 +209,23 @@ function assertToolWasEnteredExactlyOnce(agent) {
 function findSessionWithMarker(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	return null;
 }
 
 function findPersistedChildSession(name) {
 	for (const file of listJsonlFiles(ctx.sessionDir)) {
 		const events = parseJsonl(file);
+
 		const metadata = events.find(
 			(event) => event.type === "custom" && event.customType === "pi-subagents_launch_metadata",
 		)?.data;
+
 		if (metadata?.name === name) return file;
 	}
+
 	return null;
 }

@@ -4,8 +4,18 @@ import { resumeSubagentSession } from "../../src/runtime/resume-service.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import { writeSubagentLaunchMetadataEntry } from "../../src/session/session-files.ts";
 import { readSubagentTimeoutSidecar, writeSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
-import { registerSubagentResumeTool } from "../../src/tools/resume-tool.ts";
-import { assert, createTestDir, existsSync, readFileSync, writeExecutable, writeFileSync } from "../support/index.ts";
+import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
+import {
+	assert,
+	createTestDir,
+	ExtensionRecorder,
+	existsSync,
+	readFileSync,
+	type RecordedTool,
+	toolContext,
+	writeExecutable,
+	writeFileSync,
+} from "../support/index.ts";
 
 const SPAWN_GRANT_VARS = [
 	"PI_SUBAGENT_SPAWNABLE",
@@ -16,7 +26,9 @@ const SPAWN_GRANT_VARS = [
 
 function withoutAmbientSpawnGrant<T>(run: () => T): T {
 	const saved = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
+
 	for (const [name] of saved) delete process.env[name];
+
 	try {
 		return run();
 	} finally {
@@ -58,73 +70,74 @@ function writeTimedOutSession(
 		cwd: dir,
 		boundarySystemPrompt: false,
 		...options.budget,
-	} as PersistedSubagentLaunchMetadata);
+	});
 	writeSubagentTimeoutSidecar(sessionFile, { kind: "timeout", blocksResume: options.blocksResume });
+
 	return sessionFile;
 }
 
-function createResumeRuntime() {
-	const empty = async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 });
+function createResumeRuntime(): ResumeToolRuntime {
+	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
+	const emptyWatch = async () => emptyResult;
+
 	return {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
-		watchBackgroundSubagent: empty,
-		watchSubagent: empty,
-		getWatcherSignal: (_running: unknown, controller: AbortController) => controller.signal,
+		watchBackgroundSubagent: emptyWatch,
+		watchSubagent: emptyWatch,
+		getWatcherSignal: (_running, controller) => controller.signal,
 		startWidgetRefresh: () => {},
 		getContextWindow: () => undefined,
-		runningSubagents: new Map<string, unknown>(),
+		runningSubagents: new Map(),
 		wireSubagentSteerBack: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [], details: {} }),
 	};
 }
 
-function registerResumeTool(runtime: ReturnType<typeof createResumeRuntime>) {
-	const tools = new Map<string, { execute: (id: string, params: unknown, signal?: AbortSignal) => Promise<unknown> }>();
-	registerSubagentResumeTool(
-		{
-			registerTool(definition: { name: string }) {
-				tools.set(definition.name, definition as never);
-				return definition;
-			},
-		} as never,
-		() => true,
-		runtime as never,
-	);
-	return tools.get("subagent_resume")!;
+function registerResumeTool(runtime: ResumeToolRuntime): RecordedTool {
+	const recorder = new ExtensionRecorder();
+	registerSubagentResumeTool(recorder, () => true, runtime);
+	const tool = recorder.tools.get("subagent_resume");
+
+	if (!tool) throw new Error("subagent_resume tool was not registered");
+
+	return tool;
 }
 
 function withFakePi<T>(bin: string, run: () => Promise<T>): Promise<T> {
 	const original = process.env.PI_SUBAGENT_PI_COMMAND;
 	process.env.PI_SUBAGENT_PI_COMMAND = bin;
+
 	return run().finally(() => {
 		if (original == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = original;
 	});
 }
 
-describe("timeout resume guard", () => {
-	it("refuses an agent-initiated resume under on-timeout: block-resume", async () => {
+void describe("timeout resume guard", () => {
+	void it("refuses an agent-initiated resume under on-timeout: block-resume", async () => {
 		const dir = createTestDir();
 		const spawnMarker = join(dir, "child-started.txt");
+
 		const bin = writeExecutable(
 			dir,
 			"marker-pi",
 			`#!/usr/bin/env bash\nprintf started > ${JSON.stringify(spawnMarker)}\n`,
 		);
+
 		await withFakePi(bin, async () => {
 			const sessionFile = writeTimedOutSession(dir, "blocked-child.jsonl", { blocksResume: true });
 			const tool = registerResumeTool(createResumeRuntime());
 
 			await assert.rejects(
-				() => tool.execute("call-1", { sessionFile }, undefined),
+				() => tool.execute("call-1", { sessionFile }, undefined, undefined, toolContext()),
 				/stopped this sub-agent because it went past its time limit[\s\S]*does not allow a resume[\s\S]*smaller task/,
 			);
 			assert.equal(existsSync(spawnMarker), false, "the guard must refuse before any child is started");
 		});
 	});
 
-	it("names the no-output limit when an idle-timeout blocks resume", async () => {
+	void it("names the no-output limit when an idle-timeout blocks resume", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "marker-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {
@@ -133,20 +146,20 @@ describe("timeout resume guard", () => {
 			const tool = registerResumeTool(createResumeRuntime());
 
 			await assert.rejects(
-				() => tool.execute("call-idle", { sessionFile }, undefined),
+				() => tool.execute("call-idle", { sessionFile }, undefined, undefined, toolContext()),
 				/stopped this sub-agent because it went past its limit for time without output/,
 			);
 		});
 	});
 
-	it("still resumes a timed-out session under the default report policy", async () => {
+	void it("still resumes a timed-out session under the default report policy", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {
 			const sessionFile = writeTimedOutSession(dir, "recoverable-child.jsonl", { blocksResume: false });
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime() as never),
+				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
 			);
 
 			assert.equal(running.sessionFile, sessionFile);
@@ -159,14 +172,16 @@ describe("timeout resume guard", () => {
 		});
 	});
 
-	it("re-arms the budgets from launch metadata so a resumed runaway is still bounded", async () => {
+	void it("re-arms the budgets from launch metadata so a resumed runaway is still bounded", async () => {
 		const dir = createTestDir();
 		const envDump = join(dir, "child-env.txt");
+
 		const bin = writeExecutable(
 			dir,
 			"env-pi",
 			`#!/usr/bin/env bash\nenv | grep '^PI_SUBAGENT_\\(TIMEOUT\\|IDLE_TIMEOUT\\)' | sort > ${JSON.stringify(envDump)}\n`,
 		);
+
 		await withFakePi(bin, async () => {
 			const sessionFile = writeTimedOutSession(dir, "rearmed-child.jsonl", {
 				blocksResume: false,
@@ -174,7 +189,7 @@ describe("timeout resume guard", () => {
 			});
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime() as never),
+				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
 			);
 
 			assert.deepEqual(running.timeoutBudget, { timeoutSeconds: 45, idleTimeoutSeconds: 20 });
@@ -189,7 +204,7 @@ describe("timeout resume guard", () => {
 		});
 	});
 
-	it("carries the resume block into a resumed run that times out again", async () => {
+	void it("carries the resume block into a resumed run that times out again", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {
@@ -199,7 +214,7 @@ describe("timeout resume guard", () => {
 			});
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime() as never),
+				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
 			);
 
 			assert.deepEqual(running.timeoutBudget, { timeoutSeconds: 30 });

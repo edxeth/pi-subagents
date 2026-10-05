@@ -1,131 +1,174 @@
 import { mock } from "node:test";
 import {
 	assert,
+	commandContext,
 	createTestDir,
 	describe,
+	extensionContext,
 	it,
 	join,
 	readFileSync,
+	recordingUi,
+	toolContext,
 	rmSync,
 	shouldAutoExitOnAgentEnd,
 	shouldMarkUserTookOver,
 	shouldRegisterSubagentDone,
 	sleep,
 	subagentDoneExtension,
+	ExtensionRecorder,
 	writeFileSync,
 } from "../support/index.ts";
+import {
+	agentEndEvent,
+	agentStartEvent,
+	beforeAgentStartEvent,
+	inputEvent,
+	messageEndEvent,
+	sessionShutdownEvent,
+	sessionStartEvent,
+} from "./extension-events.ts";
+import { assistantMessage, toolResultMessage, userMessage } from "./agent-loop-messages.ts";
 
-describe("subagent-done.ts", () => {
-	describe("shouldMarkUserTookOver", () => {
-		it("ignores the initial injected task before the first agent run", () => {
+/** The real child extension loaded against a recorder. */
+function loadChild(): ExtensionRecorder {
+	const recorder = new ExtensionRecorder();
+	subagentDoneExtension(recorder.api);
+
+	return recorder;
+}
+
+/** A tool-execution context for the child extension's tools. */
+function toolContextFixture(counter: { shutdowns: number }) {
+	return toolContext({ hasUI: false, cwd: process.cwd(), shutdown: () => counter.shutdowns++ });
+}
+
+/** Load the child extension with the set_tab_title env pinned to the given values. */
+function loadChildTools(env: { setTabTitle?: string; denyTools?: string }): ExtensionRecorder {
+	const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
+	const originalDeny = process.env.PI_DENY_TOOLS;
+
+	if (env.setTabTitle === undefined) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
+	else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = env.setTabTitle;
+
+	if (env.denyTools === undefined) delete process.env.PI_DENY_TOOLS;
+	else process.env.PI_DENY_TOOLS = env.denyTools;
+
+	try {
+		return loadChild();
+	} finally {
+		restoreEnv({ PI_SUBAGENT_ENABLE_SET_TAB_TITLE: original, PI_DENY_TOOLS: originalDeny });
+	}
+}
+
+/** A context whose `shutdown` calls the test can count. */
+function contextCountingShutdown(counter: { shutdowns: number }, ui?: Parameters<typeof recordingUi>[0]) {
+	return extensionContext({
+		ui: recordingUi(ui),
+		shutdown: () => {
+			counter.shutdowns += 1;
+		},
+	});
+}
+
+function restoreEnv(overrides: Record<string, string | undefined>): void {
+	for (const [key, value] of Object.entries(overrides)) {
+		if (value == null) delete process.env[key];
+		else process.env[key] = value;
+	}
+}
+
+void describe("subagent-done.ts", () => {
+	void describe("shouldMarkUserTookOver", () => {
+		void it("ignores the initial injected task before the first agent run", () => {
 			assert.equal(shouldMarkUserTookOver(false), false);
 		});
 
-		it("treats later input as manual takeover", () => {
+		void it("treats later input as manual takeover", () => {
 			assert.equal(shouldMarkUserTookOver(true), true);
 		});
 
-		it("treats streaming steers and queued follow-ups as takeover", () => {
+		void it("treats streaming steers and queued follow-ups as takeover", () => {
 			assert.equal(shouldMarkUserTookOver(false, "steer"), true);
 			assert.equal(shouldMarkUserTookOver(false, "followUp"), true);
 		});
 	});
 
-	describe("shouldAutoExitOnAgentEnd", () => {
-		it("auto-exits after normal completion", () => {
-			const messages = [{ role: "assistant", stopReason: "stop" }];
+	void describe("shouldAutoExitOnAgentEnd", () => {
+		void it("auto-exits after normal completion", () => {
+			const messages = [assistantMessage("stop")];
 			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
 		});
 
-		it("auto-exits after normal completion even when the user sent the prompt", () => {
-			const messages = [{ role: "assistant", stopReason: "stop" }];
+		void it("auto-exits after normal completion even when the user sent the prompt", () => {
+			const messages = [assistantMessage("stop")];
 			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
 		});
 
-		it("stays open after Escape aborts the run", () => {
-			const messages = [{ role: "assistant", stopReason: "aborted" }];
+		void it("stays open after Escape aborts the run", () => {
+			const messages = [assistantMessage("aborted")];
 			assert.equal(shouldAutoExitOnAgentEnd(messages), false);
 		});
 
-		it("auto-exits after provider error when there are no usable text messages", () => {
-			const messages = [
-				{
-					role: "assistant",
-					stopReason: "error",
-					errorMessage: "Provider overload",
-				},
-			];
+		void it("auto-exits after provider error when there are no usable text messages", () => {
+			const messages = [assistantMessage("error", "Provider overload")];
+
 			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
 		});
 
-		it("defaults to auto-exit when there are no assistant messages", () => {
-			const messages = [{ role: "user" }, { role: "toolResult" }];
+		void it("defaults to auto-exit when there are no assistant messages", () => {
+			const messages = [userMessage(), toolResultMessage()];
 			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
 		});
 
-		it("defaults to auto-exit when messages are missing", () => {
+		void it("defaults to auto-exit when messages are missing", () => {
 			assert.equal(shouldAutoExitOnAgentEnd(undefined), true);
 		});
 	});
 
-	describe("shouldRegisterSubagentDone", () => {
-		it("hides subagent_done for auto-exit agents", () => {
+	void describe("shouldRegisterSubagentDone", () => {
+		void it("hides subagent_done for auto-exit agents", () => {
 			assert.equal(shouldRegisterSubagentDone(true, []), false);
 		});
 
-		it("respects explicit deny lists", () => {
+		void it("respects explicit deny lists", () => {
 			assert.equal(shouldRegisterSubagentDone(false, ["subagent_done"]), false);
 		});
 
-		it("keeps subagent_done for manual-close background agents", () => {
+		void it("keeps subagent_done for manual-close background agents", () => {
 			assert.equal(shouldRegisterSubagentDone(false, []), true);
 		});
 
-		it("hides subagent_done for manual-close interactive agents", () => {
+		void it("hides subagent_done for manual-close interactive agents", () => {
 			assert.equal(shouldRegisterSubagentDone(false, [], true), false);
 		});
 
-		it("hides subagent_done for auto-exit interactive agents", () => {
+		void it("hides subagent_done for auto-exit interactive agents", () => {
 			assert.equal(shouldRegisterSubagentDone(true, [], true), false);
 		});
 	});
 
-	describe("session_start denied-tool enforcement", () => {
-		it("ignores stale contexts in delayed enforcement callbacks", () => {
+	void describe("session_start denied-tool enforcement", () => {
+		void it("ignores stale contexts in delayed enforcement callbacks", () => {
 			mock.timers.enable({ apis: ["setTimeout"] });
+
 			try {
-				const handlers = new Map<string, any>();
+				const recorder = loadChild();
 				let stale = false;
 				let activeTools = ["read"];
 
-				subagentDoneExtension({
-					getAllTools: () => [],
-					getActiveTools() {
-						if (stale) throw new Error("stale context");
-						return activeTools;
-					},
-					setActiveTools(toolNames: string[]) {
-						if (stale) throw new Error("stale context");
-						activeTools = [...toolNames];
-					},
-					registerTool(definition: { name: string }) {
-						return definition;
-					},
-					on(event: string, handler: any) {
-						handlers.set(event, handler);
-					},
-					registerShortcut() {},
-					registerCommand() {},
-				} as any);
+				recorder.getActiveTools = () => {
+					if (stale) throw new Error("stale context");
 
-				handlers.get("session_start")?.(
-					{},
-					{
-						ui: {
-							setWidget() {},
-						},
-					},
-				);
+					return activeTools;
+				};
+
+				recorder.setActiveTools = (toolNames: string[]) => {
+					if (stale) throw new Error("stale context");
+					activeTools = [...toolNames];
+				};
+
+				recorder.emit(sessionStartEvent(), extensionContext());
 				stale = true;
 
 				assert.doesNotThrow(() => mock.timers.tick(250));
@@ -135,8 +178,8 @@ describe("subagent-done.ts", () => {
 		});
 	});
 
-	describe("caller_ping extension tools", () => {
-		it("writes done sidecars on shutdown for all child lifecycle modes", () => {
+	void describe("caller_ping extension tools", () => {
+		void it("writes done sidecars on shutdown for all child lifecycle modes", () => {
 			const cases = [
 				{ name: "interactive auto-exit", autoExit: true, surface: "pane-1" },
 				{ name: "interactive manual", autoExit: false, surface: "pane-1" },
@@ -151,42 +194,24 @@ describe("subagent-done.ts", () => {
 
 			try {
 				for (const testCase of cases) {
-					const tools = new Map<string, any>();
-					const handlers = new Map<string, any>();
+					const recorder = loadChild();
 					const sessionFile = join(dir, `${testCase.name.replace(/\s/g, "-")}.jsonl`);
 					writeFileSync(sessionFile, "");
 
 					process.env.PI_SUBAGENT_SESSION = sessionFile;
+
 					if (testCase.autoExit) process.env.PI_SUBAGENT_AUTO_EXIT = "1";
 					else delete process.env.PI_SUBAGENT_AUTO_EXIT;
+
 					if (testCase.surface) process.env.PI_SUBAGENT_SURFACE = testCase.surface;
 					else delete process.env.PI_SUBAGENT_SURFACE;
 
-					subagentDoneExtension({
-						getAllTools: () => [],
-						getActiveTools: () => [],
-						setActiveTools() {},
-						registerTool(definition: { name: string }) {
-							tools.set(definition.name, definition);
-							return definition;
-						},
-						on(event: string, handler: any) {
-							handlers.set(event, handler);
-						},
-						registerShortcut() {},
-						registerCommand() {},
-					} as any);
-
-					handlers.get("message_end")?.(
-						{ message: { role: "assistant", usage: { output: 23 } } },
-						{
-							getContextUsage: () => ({
-								tokens: 145_000,
-								contextWindow: 200_000,
-							}),
-						},
+					const message = assistantMessage("stop", undefined, 23);
+					recorder.emit(
+						messageEndEvent(message),
+						extensionContext({ getContextUsage: () => ({ tokens: 145_000, contextWindow: 200_000, percent: 72.5 }) }),
 					);
-					handlers.get("session_shutdown")?.();
+					recorder.emit(sessionShutdownEvent(), extensionContext());
 
 					assert.deepEqual(
 						JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")),
@@ -200,35 +225,18 @@ describe("subagent-done.ts", () => {
 					);
 				}
 			} finally {
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
-				if (originalAutoExit == null) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-				else process.env.PI_SUBAGENT_AUTO_EXIT = originalAutoExit;
-				if (originalSurface == null) delete process.env.PI_SUBAGENT_SURFACE;
-				else process.env.PI_SUBAGENT_SURFACE = originalSurface;
+				restoreEnv({
+					PI_SUBAGENT_SESSION: originalSession,
+					PI_SUBAGENT_AUTO_EXIT: originalAutoExit,
+					PI_SUBAGENT_SURFACE: originalSurface,
+				});
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 
-		it("registers caller_ping and writes a ping exit sidecar", async () => {
-			const tools = new Map<string, any>();
-			const handlers = new Map<string, any>();
-			subagentDoneExtension({
-				getAllTools: () => [],
-				getActiveTools: () => [],
-				setActiveTools() {},
-				registerTool(definition: { name: string }) {
-					tools.set(definition.name, definition);
-					return definition;
-				},
-				on(event: string, handler: any) {
-					handlers.set(event, handler);
-				},
-				registerShortcut() {},
-				registerCommand() {},
-			} as any);
-
-			const pingTool = tools.get("caller_ping");
+		void it("registers caller_ping and writes a ping exit sidecar", async () => {
+			const recorder = loadChild();
+			const pingTool = recorder.tools.get("caller_ping");
 			assert.ok(pingTool);
 
 			const dir = createTestDir();
@@ -240,22 +248,17 @@ describe("subagent-done.ts", () => {
 			// caller_ping now arms a hard-exit backstop; keep it mocked so the
 			// test runner survives the armed timer.
 			mock.timers.enable({ apis: ["setTimeout"] });
-			const exitMock = mock.method(process, "exit", (() => {}) as never);
+			const exitMock = mock.method(process, "exit", () => {});
+
 			try {
 				process.env.PI_SUBAGENT_SESSION = sessionFile;
 				process.env.PI_SUBAGENT_NAME = "Ping Child";
-				handlers.get("message_end")?.({
-					message: { role: "assistant", usage: { output: 11 } },
-				});
-				let shutdowns = 0;
-				await pingTool.execute("tool-1", { message: "Need help" }, undefined, undefined, {
-					shutdown() {
-						shutdowns += 1;
-					},
-				});
+				recorder.emit(messageEndEvent(assistantMessage("stop", undefined, 11)), extensionContext());
+				const counter = { shutdowns: 0 };
+				await pingTool.execute("tool-1", { message: "Need help" }, undefined, undefined, toolContextFixture(counter));
 				mock.timers.tick(0);
 
-				assert.equal(shutdowns, 1);
+				assert.equal(counter.shutdowns, 1);
 				assert.deepEqual(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")), {
 					type: "ping",
 					name: "Ping Child",
@@ -265,137 +268,84 @@ describe("subagent-done.ts", () => {
 			} finally {
 				exitMock.mock.restore();
 				mock.timers.reset();
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
-				if (originalName == null) delete process.env.PI_SUBAGENT_NAME;
-				else process.env.PI_SUBAGENT_NAME = originalName;
+
+				restoreEnv({ PI_SUBAGENT_SESSION: originalSession, PI_SUBAGENT_NAME: originalName });
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 
-		it("keeps auto-exit agents open for streaming follow-ups", async () => {
-			const handlers = new Map<string, any>();
+		void it("keeps auto-exit agents open for streaming follow-ups", async () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
 
 			const originalSession = process.env.PI_SUBAGENT_SESSION;
 			const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
+
 			try {
 				process.env.PI_SUBAGENT_SESSION = sessionFile;
 				process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-				subagentDoneExtension({
-					getAllTools: () => [],
-					getActiveTools: () => [],
-					setActiveTools() {},
-					registerTool(definition: { name: string }) {
-						return definition;
-					},
-					on(event: string, handler: any) {
-						handlers.set(event, handler);
-					},
-					registerShortcut() {},
-					registerCommand() {},
-				} as any);
+				const recorder = loadChild();
 
-				let shutdowns = 0;
-				handlers.get("agent_start")?.({});
-				handlers.get("input")?.({ streamingBehavior: "followUp" });
+				const counter = { shutdowns: 0 };
+				const ctx = contextCountingShutdown(counter);
+				recorder.emit(agentStartEvent(), ctx);
+				recorder.emit(inputEvent("followUp"), ctx);
 				// Simulate the real event sequence: after user input, a new agent_start
 				// fires before agent_end processes the follow-up turn.
-				handlers.get("agent_start")?.({});
-				handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop" }] },
-					{
-						shutdown() {
-							shutdowns += 1;
-						},
-					},
-				);
+				recorder.emit(agentStartEvent(), ctx);
+				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				await sleep(0);
 
-				assert.equal(shutdowns, 0);
+				assert.equal(counter.shutdowns, 0);
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
 			} finally {
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
-				if (originalAutoExit == null) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-				else process.env.PI_SUBAGENT_AUTO_EXIT = originalAutoExit;
+				restoreEnv({ PI_SUBAGENT_SESSION: originalSession, PI_SUBAGENT_AUTO_EXIT: originalAutoExit });
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 
-		it("keeps auto-exit agents open after Escape then steer", async () => {
-			const handlers = new Map<string, any>();
+		void it("keeps auto-exit agents open after Escape then steer", async () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
 
 			const originalSession = process.env.PI_SUBAGENT_SESSION;
 			const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
+
 			try {
 				process.env.PI_SUBAGENT_SESSION = sessionFile;
 				process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-				subagentDoneExtension({
-					getAllTools: () => [],
-					getActiveTools: () => [],
-					setActiveTools() {},
-					registerTool(definition: { name: string }) {
-						return definition;
-					},
-					on(event: string, handler: any) {
-						handlers.set(event, handler);
-					},
-					registerShortcut() {},
-					registerCommand() {},
-				} as any);
+				const recorder = loadChild();
 
-				let shutdowns = 0;
+				const counter = { shutdowns: 0 };
+				const ctx = contextCountingShutdown(counter, { notify: () => {}, setStatus: () => {} });
 				// 1. Agent starts working
-				handlers.get("agent_start")?.({});
+				recorder.emit(agentStartEvent(), ctx);
 
 				// 2. User presses Escape — agent turn aborted
-				handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "aborted" }] },
-					{
-						shutdown() {
-							shutdowns += 1;
-						},
-						ui: { setStatus() {}, notify() {} },
-					},
-				);
-				assert.equal(shutdowns, 0, "aborted turn should not shutdown");
+				recorder.emit(agentEndEvent([assistantMessage("aborted")]), ctx);
+				assert.equal(counter.shutdowns, 0, "aborted turn should not shutdown");
 
 				// 3. User types a question
-				handlers.get("input")?.({ streamingBehavior: "steer" });
+				recorder.emit(inputEvent("steer"), ctx);
 
 				// 4. New turn starts to process the question
-				handlers.get("agent_start")?.({});
+				recorder.emit(agentStartEvent(), ctx);
 
 				// 5. Agent answers the question — should NOT auto-exit
-				handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop" }] },
-					{
-						shutdown() {
-							shutdowns += 1;
-						},
-					},
-				);
+				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				await sleep(0);
 
-				assert.equal(shutdowns, 0, "should not auto-exit after user interaction");
+				assert.equal(counter.shutdowns, 0, "should not auto-exit after user interaction");
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
 			} finally {
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
-				if (originalAutoExit == null) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-				else process.env.PI_SUBAGENT_AUTO_EXIT = originalAutoExit;
+				restoreEnv({ PI_SUBAGENT_SESSION: originalSession, PI_SUBAGENT_AUTO_EXIT: originalAutoExit });
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 
-		it("keeps interactive auto-exit agents open after Escape alone", async () => {
-			const handlers = new Map<string, any>();
+		void it("keeps interactive auto-exit agents open after Escape alone", async () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -403,72 +353,43 @@ describe("subagent-done.ts", () => {
 			const originalSession = process.env.PI_SUBAGENT_SESSION;
 			const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
 			const originalSurface = process.env.PI_SUBAGENT_SURFACE;
+
 			try {
 				process.env.PI_SUBAGENT_SESSION = sessionFile;
 				process.env.PI_SUBAGENT_AUTO_EXIT = "1";
 				process.env.PI_SUBAGENT_SURFACE = "pane:test";
-				subagentDoneExtension({
-					getAllTools: () => [],
-					getActiveTools: () => [],
-					setActiveTools() {},
-					registerTool(definition: { name: string }) {
-						return definition;
-					},
-					on(event: string, handler: any) {
-						handlers.set(event, handler);
-					},
-					registerShortcut() {},
-					registerCommand() {},
-				} as any);
+				const recorder = loadChild();
 
-				let shutdowns = 0;
+				const counter = { shutdowns: 0 };
+				const ctx = contextCountingShutdown(counter, { notify: () => {}, setStatus: () => {} });
 				// 1. Agent starts working on an interactive pane
-				handlers.get("agent_start")?.({});
+				recorder.emit(agentStartEvent(), ctx);
 
 				// 2. User presses Escape — agent turn aborted
-				handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "aborted" }] },
-					{
-						shutdown() {
-							shutdowns += 1;
-						},
-						ui: { setStatus() {}, notify() {} },
-					},
-				);
-				assert.equal(shutdowns, 0, "aborted turn should not shutdown");
+				recorder.emit(agentEndEvent([assistantMessage("aborted")]), ctx);
+				assert.equal(counter.shutdowns, 0, "aborted turn should not shutdown");
 
 				// 3. New autonomous turn starts (retry/nudge)
-				handlers.get("agent_start")?.({});
+				recorder.emit(agentStartEvent(), ctx);
 
 				// 4. Agent completes normally — should NOT auto-exit because
 				//    Escape permanently disabled auto-exit for interactive agents
-				handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop" }] },
-					{
-						shutdown() {
-							shutdowns += 1;
-						},
-						ui: { setStatus() {}, notify() {} },
-					},
-				);
+				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				await sleep(0);
 
-				assert.equal(shutdowns, 0, "should not auto-exit after Escape in interactive mode");
+				assert.equal(counter.shutdowns, 0, "should not auto-exit after Escape in interactive mode");
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
 			} finally {
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
-				if (originalAutoExit == null) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-				else process.env.PI_SUBAGENT_AUTO_EXIT = originalAutoExit;
-				if (originalSurface == null) delete process.env.PI_SUBAGENT_SURFACE;
-				else process.env.PI_SUBAGENT_SURFACE = originalSurface;
+				restoreEnv({
+					PI_SUBAGENT_SESSION: originalSession,
+					PI_SUBAGENT_AUTO_EXIT: originalAutoExit,
+					PI_SUBAGENT_SURFACE: originalSurface,
+				});
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 
-		it("shows auto-exit disabled status after Escape on interactive pane", async () => {
-			const handlers = new Map<string, any>();
-			const commands = new Map<string, any>();
+		void it("shows auto-exit disabled status after Escape on interactive pane", () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -476,58 +397,39 @@ describe("subagent-done.ts", () => {
 			const originalSession = process.env.PI_SUBAGENT_SESSION;
 			const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
 			const originalSurface = process.env.PI_SUBAGENT_SURFACE;
+
 			try {
 				process.env.PI_SUBAGENT_SESSION = sessionFile;
 				process.env.PI_SUBAGENT_AUTO_EXIT = "1";
 				process.env.PI_SUBAGENT_SURFACE = "pane:test";
-				let statusKey: string | undefined;
-				let statusMessage: string | undefined;
-				subagentDoneExtension({
-					getAllTools: () => [],
-					getActiveTools: () => [],
-					setActiveTools() {},
-					registerTool(definition: { name: string }) {
-						return definition;
-					},
-					on(event: string, handler: any) {
-						handlers.set(event, handler);
-					},
-					registerShortcut() {},
-					registerCommand(name: string, def: any) {
-						commands.set(name, def);
-					},
-				} as any);
+				const recorder = loadChild();
+				const statuses: Array<{ key: string; text: string | undefined }> = [];
 
-				handlers.get("agent_start")?.({});
-				handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "aborted" }] },
-					{
-						shutdown() {},
-						ui: {
-							setStatus(key: string, msg?: string) {
-								statusKey = key;
-								statusMessage = msg;
-							},
-							notify() {},
+				const ctx = extensionContext({
+					ui: recordingUi({
+						setStatus: (key, text) => {
+							statuses.push({ key, text });
 						},
-					},
-				);
-				assert.equal(statusKey, "pi-subagent-auto-exit");
-				assert.equal(statusMessage, "Auto-exit disabled \u2014 close manually or /auto-exit to re-enable");
+
+						notify: () => {},
+					}),
+				});
+
+				recorder.emit(agentStartEvent(), ctx);
+				recorder.emit(agentEndEvent([assistantMessage("aborted")]), ctx);
+				assert.equal(statuses.at(-1)?.key, "pi-subagent-auto-exit");
+				assert.equal(statuses.at(-1)?.text, "Auto-exit disabled \u2014 close manually or /auto-exit to re-enable");
 			} finally {
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
-				if (originalAutoExit == null) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-				else process.env.PI_SUBAGENT_AUTO_EXIT = originalAutoExit;
-				if (originalSurface == null) delete process.env.PI_SUBAGENT_SURFACE;
-				else process.env.PI_SUBAGENT_SURFACE = originalSurface;
+				restoreEnv({
+					PI_SUBAGENT_SESSION: originalSession,
+					PI_SUBAGENT_AUTO_EXIT: originalAutoExit,
+					PI_SUBAGENT_SURFACE: originalSurface,
+				});
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 
-		it("re-enables auto-exit via /auto-exit command", async () => {
-			const handlers = new Map<string, any>();
-			const commands = new Map<string, any>();
+		void it("re-enables auto-exit via /auto-exit command", async () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -535,106 +437,78 @@ describe("subagent-done.ts", () => {
 			const originalSession = process.env.PI_SUBAGENT_SESSION;
 			const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
 			const originalSurface = process.env.PI_SUBAGENT_SURFACE;
+
 			try {
 				process.env.PI_SUBAGENT_SESSION = sessionFile;
 				process.env.PI_SUBAGENT_AUTO_EXIT = "1";
 				process.env.PI_SUBAGENT_SURFACE = "pane:test";
-				let statusKey: string | undefined;
-				let statusMessage: string | undefined;
-				let notifyMsg: string | undefined;
-				subagentDoneExtension({
-					getAllTools: () => [],
-					getActiveTools: () => [],
-					setActiveTools() {},
-					registerTool(definition: { name: string }) {
-						return definition;
-					},
-					on(event: string, handler: any) {
-						handlers.set(event, handler);
-					},
-					registerShortcut() {},
-					registerCommand(name: string, def: any) {
-						commands.set(name, def);
-					},
-				} as any);
+				const recorder = loadChild();
+				const statuses: Array<{ key: string; text: string | undefined }> = [];
+				const notifications: string[] = [];
 
 				// Simulate user interaction that disables auto-exit
-				let shutdowns = 0;
-				handlers.get("agent_start")?.({});
-				handlers.get("input")?.({ streamingBehavior: "steer" }, { ui: { setStatus: (k: string, m?: string) => { statusKey = k; statusMessage = m; }, notify: (m: string) => { notifyMsg = m; } } });
+				const counter = { shutdowns: 0 };
+
+				const ctx = contextCountingShutdown(counter, {
+					setStatus: (key, text) => {
+						statuses.push({ key, text });
+					},
+
+					notify: (message) => {
+						notifications.push(message);
+					},
+				});
+
+				recorder.emit(agentStartEvent(), ctx);
+				recorder.emit(inputEvent("steer"), ctx);
 
 				// Verify /auto-exit command was registered
-				const autoExitCmd = commands.get("auto-exit");
-				assert.ok(autoExitCmd, "/auto-exit command should be registered");
-				assert.equal(autoExitCmd.description, "Re-enable auto-exit after operator interaction");
+				const autoExitCommand = recorder.commands.get("auto-exit");
+				assert.ok(autoExitCommand, "/auto-exit command should be registered");
+				assert.equal(autoExitCommand.description, "Re-enable auto-exit after operator interaction");
 
 				// Run the command handler
-				await autoExitCmd.handler(
-					{},
-					{
-						ui: {
-							setStatus(key: string, msg?: string) {
-								statusKey = key;
-								statusMessage = msg;
+				await autoExitCommand.handler(
+					"",
+					commandContext({
+						ui: recordingUi({
+							setStatus: (key, text) => {
+								statuses.push({ key, text });
 							},
-							notify(msg: string) {
-								notifyMsg = msg;
+							notify: (message) => {
+								notifications.push(message);
 							},
-						},
-					},
+						}),
+					}),
 				);
 
 				// Status should be cleared
-				assert.equal(statusKey, "pi-subagent-auto-exit");
-				assert.equal(statusMessage, undefined);
+				assert.equal(statuses.at(-1)?.key, "pi-subagent-auto-exit");
+				assert.equal(statuses.at(-1)?.text, undefined);
 				// Should notify that auto-exit is re-enabled
-				assert.ok(notifyMsg?.includes("re-enabled"), "should notify re-enabled");
+				assert.ok(notifications.at(-1)?.includes("re-enabled"), "should notify re-enabled");
 
 				// Now simulate a new turn completing normally
-				handlers.get("agent_start")?.({});
+				recorder.emit(agentStartEvent(), ctx);
 				// After /auto-exit, agent_end should auto-exit
-				handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop" }] },
-					{
-						shutdown() {
-							shutdowns += 1;
-						},
-					},
-				);
+				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				await sleep(0);
 
-				assert.equal(shutdowns, 1, "should auto-exit after /auto-exit re-enables it");
+				assert.equal(counter.shutdowns, 1, "should auto-exit after /auto-exit re-enables it");
 				assert.doesNotThrow(() => readFileSync(`${sessionFile}.exit`, "utf8"));
 			} finally {
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
-				if (originalAutoExit == null) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-				else process.env.PI_SUBAGENT_AUTO_EXIT = originalAutoExit;
-				if (originalSurface == null) delete process.env.PI_SUBAGENT_SURFACE;
-				else process.env.PI_SUBAGENT_SURFACE = originalSurface;
+				restoreEnv({
+					PI_SUBAGENT_SESSION: originalSession,
+					PI_SUBAGENT_AUTO_EXIT: originalAutoExit,
+					PI_SUBAGENT_SURFACE: originalSurface,
+				});
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 
-		it("writes a done exit sidecar when subagent_done runs", async () => {
-			const tools = new Map<string, any>();
-			const handlers = new Map<string, any>();
-			subagentDoneExtension({
-				getAllTools: () => [],
-				getActiveTools: () => [],
-				setActiveTools() {},
-				registerTool(definition: { name: string }) {
-					tools.set(definition.name, definition);
-					return definition;
-				},
-				on(event: string, handler: any) {
-					handlers.set(event, handler);
-				},
-				registerShortcut() {},
-				registerCommand() {},
-			} as any);
-
-			const doneTool = tools.get("subagent_done");
+		void it("writes a done exit sidecar when subagent_done runs", async () => {
+			const recorder = loadChild();
+			const doneTool = recorder.tools.get("subagent_done");
 			assert.ok(doneTool);
 
 			const dir = createTestDir();
@@ -642,26 +516,18 @@ describe("subagent-done.ts", () => {
 			writeFileSync(sessionFile, "");
 
 			const originalSession = process.env.PI_SUBAGENT_SESSION;
+
 			try {
 				process.env.PI_SUBAGENT_SESSION = sessionFile;
-				handlers.get("message_end")?.(
-					{ message: { role: "assistant", usage: { output: 17 } } },
-					{
-						getContextUsage: () => ({
-							tokens: 145_000,
-							contextWindow: 200_000,
-						}),
-					},
+				recorder.emit(
+					messageEndEvent(assistantMessage("stop", undefined, 17)),
+					extensionContext({ getContextUsage: () => ({ tokens: 145_000, contextWindow: 200_000, percent: 72.5 }) }),
 				);
-				let shutdowns = 0;
-				await doneTool.execute("tool-2", {}, undefined, undefined, {
-					shutdown() {
-						shutdowns += 1;
-					},
-				});
+				const counter = { shutdowns: 0 };
+				await doneTool.execute("tool-2", {}, undefined, undefined, toolContextFixture(counter));
 				await sleep(0);
 
-				assert.equal(shutdowns, 1);
+				assert.equal(counter.shutdowns, 1);
 				assert.deepEqual(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")), {
 					type: "done",
 					outputTokens: 17,
@@ -669,120 +535,55 @@ describe("subagent-done.ts", () => {
 					contextWindow: 200_000,
 				});
 			} finally {
-				if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
-				else process.env.PI_SUBAGENT_SESSION = originalSession;
+				restoreEnv({ PI_SUBAGENT_SESSION: originalSession });
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
 	});
 
-	describe("APPEND_SYSTEM inheritance", () => {
-		it("appends pi-subagents child prompt text after Pi performs native discovery", () => {
+	void describe("APPEND_SYSTEM inheritance", () => {
+		void it("appends pi-subagents child prompt text after Pi performs native discovery", async () => {
 			const original = process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT;
 			process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "Reviewer identity.\n\nChild boundary instructions.";
-			try {
-				const handlers = new Map<string, any>();
-				subagentDoneExtension({
-					getAllTools: () => [],
-					getActiveTools: () => [],
-					setActiveTools() {},
-					registerTool(definition: unknown) {
-						return definition;
-					},
-					on(event: string, handler: any) {
-						handlers.set(event, handler);
-					},
-					registerShortcut() {},
-					registerCommand() {},
-				} as any);
 
-				const result = handlers.get("before_agent_start")({
-					type: "before_agent_start",
-					prompt: "Review",
-					systemPrompt: "Pi default.\n\nNative APPEND_SYSTEM.",
-					systemPromptOptions: {
-						cwd: process.cwd(),
+			try {
+				const recorder = loadChild();
+
+				const results = await recorder.emitAndCollect(
+					beforeAgentStartEvent("Pi default.\n\nNative APPEND_SYSTEM.", {
 						appendSystemPrompt: "Native APPEND_SYSTEM.",
-					},
-				});
+					}),
+					extensionContext(),
+				);
+
+				const result = results.at(-1);
 
 				assert.equal(
-					result?.systemPrompt,
+					result && "systemPrompt" in result ? result.systemPrompt : undefined,
 					"Pi default.\n\nNative APPEND_SYSTEM.\n\nReviewer identity.\n\nChild boundary instructions.",
 				);
 			} finally {
-				if (original == null) delete process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT;
-				else process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = original;
+				restoreEnv({ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: original });
 			}
 		});
 	});
 
-	describe("set_tab_title registration", () => {
-		function loadChildExtension() {
-			const tools = new Map<string, any>();
-			subagentDoneExtension({
-				getAllTools: () => [],
-				getActiveTools: () => [],
-				setActiveTools() {},
-				registerTool(definition: { name: string }) {
-					tools.set(definition.name, definition);
-					return definition;
-				},
-				on() {},
-				registerShortcut() {},
-				registerCommand() {},
-			} as any);
-			return tools;
-		}
-
-		it("registers set_tab_title when PI_SUBAGENT_ENABLE_SET_TAB_TITLE is enabled", () => {
-			const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			const originalDeny = process.env.PI_DENY_TOOLS;
-			process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-			delete process.env.PI_DENY_TOOLS;
-			try {
-				const tools = loadChildExtension();
-				assert.ok(tools.has("set_tab_title"), "child extension should register set_tab_title");
-				const tool = tools.get("set_tab_title");
-				assert.equal(tool.label, "Set Tab Title");
-			} finally {
-				if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-				else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-				if (originalDeny == null) delete process.env.PI_DENY_TOOLS;
-				else process.env.PI_DENY_TOOLS = originalDeny;
-			}
+	void describe("set_tab_title registration", () => {
+		void it("registers set_tab_title when PI_SUBAGENT_ENABLE_SET_TAB_TITLE is enabled", () => {
+			const tools = loadChildTools({ setTabTitle: "1" }).tools;
+			assert.ok(tools.has("set_tab_title"), "child extension should register set_tab_title");
+			const tool = tools.get("set_tab_title");
+			assert.equal(tool?.label, "Set Tab Title");
 		});
 
-		it("does not register set_tab_title when the opt-in is disabled", () => {
-			const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			const originalDeny = process.env.PI_DENY_TOOLS;
-			delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			delete process.env.PI_DENY_TOOLS;
-			try {
-				const tools = loadChildExtension();
-				assert.equal(tools.has("set_tab_title"), false);
-			} finally {
-				if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-				else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-				if (originalDeny == null) delete process.env.PI_DENY_TOOLS;
-				else process.env.PI_DENY_TOOLS = originalDeny;
-			}
+		void it("does not register set_tab_title when the opt-in is disabled", () => {
+			const tools = loadChildTools({}).tools;
+			assert.equal(tools.has("set_tab_title"), false);
 		});
 
-		it("does not register set_tab_title when the agent denies it", () => {
-			const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			const originalDeny = process.env.PI_DENY_TOOLS;
-			process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-			process.env.PI_DENY_TOOLS = "set_tab_title";
-			try {
-				const tools = loadChildExtension();
-				assert.equal(tools.has("set_tab_title"), false);
-			} finally {
-				if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-				else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-				if (originalDeny == null) delete process.env.PI_DENY_TOOLS;
-				else process.env.PI_DENY_TOOLS = originalDeny;
-			}
+		void it("does not register set_tab_title when the agent denies it", () => {
+			const tools = loadChildTools({ setTabTitle: "1", denyTools: "set_tab_title" }).tools;
+			assert.equal(tools.has("set_tab_title"), false);
 		});
 	});
 });

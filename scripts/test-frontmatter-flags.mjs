@@ -15,6 +15,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	getAssistantTexts,
+	getToolResults,
 	getUserText,
 	listJsonlFiles,
 	parseJsonl,
@@ -24,6 +25,7 @@ import {
 } from "./live-test-common.mjs";
 
 const testLabel = "flags";
+
 const ctx = setup(testLabel);
 
 const extFile = join(ctx.extensionsDir, "flags-probe.ts");
@@ -82,27 +84,32 @@ writeAgent(
 
 const prompt = [
 	"The subagent tool is available in this session.",
-	"Call subagent with name 'FM Flags Child', agent 'fm-flags-child', title 'Flags frontmatter verification', task 'Follow your exact built-in instructions.'.",
+	"Call subagent with name 'fm-flags-child', agent 'fm-flags-child', title 'Flags frontmatter verification', task 'Follow your exact built-in instructions.'.",
 	"After the tool returns, reply with exactly 'TEST_FLAGS_DONE' and nothing else.",
 	"Do not call any other tools.",
 ].join(" ");
 
 let verified = false;
+
 try {
 	runPi(ctx, prompt);
 
 	const parent = findSessionWithMarker(ctx.sessionDir, "TEST_FLAGS_DONE");
+
 	if (!parent) throw new Error("Could not find parent session.");
 
 	const subagentResults = getToolResults(parent.events, "subagent");
+
 	if (subagentResults.length !== 1) {
 		throw new Error(`Expected 1 subagent result, got ${subagentResults.length}.`);
 	}
 
 	const details = subagentResults[0].details ?? {};
+
 	if (details.status !== "completed") {
 		throw new Error(`Expected completed, got ${details.status}.`);
 	}
+
 	if (!details.sessionFile || !existsSync(details.sessionFile)) {
 		throw new Error("Missing child sessionFile.");
 	}
@@ -110,6 +117,7 @@ try {
 	// Verify child completed
 	const childEvents = parseJsonl(details.sessionFile);
 	const childTexts = getAssistantTexts(childEvents);
+
 	if (!childTexts.some((t) => t.includes("FM_FLAGS_OK"))) {
 		throw new Error(`Child did not produce FM_FLAGS_OK.`);
 	}
@@ -117,15 +125,18 @@ try {
 	// Check the child session launch metadata for the flags field
 	// The flags are stored in the pi-subagents_launch_metadata custom entry
 	const metadata = childEvents.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
+
 	if (!metadata) {
 		throw new Error("No launch metadata found in child session.");
 	}
 
 	const persistedFlags = metadata.data?.flags;
+
 	if (!persistedFlags?.includes("--verbose")) {
 		console.log(`Launch metadata flags: ${JSON.stringify(persistedFlags)}`);
 		throw new Error("Expected --verbose flag in launch metadata via flags frontmatter.");
 	}
+
 	console.log(`Launch metadata contains flags: ${JSON.stringify(persistedFlags)}`);
 
 	verified = true;
@@ -139,7 +150,9 @@ if (!verified) process.exit(1);
 function findSessionWithMarker(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	return null;
 }

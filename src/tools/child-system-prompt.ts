@@ -1,4 +1,4 @@
-import type { BeforeAgentStartEvent, Skill } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { PI_SUBAGENT_APPEND_SYSTEM_PROMPT } from "../launch/append-system.ts";
 import {
 	applySkillVisibilityToSystemPrompt,
@@ -8,6 +8,7 @@ import {
 
 function getSkillFileTool(selectedTools: readonly string[] | undefined): SkillFileReadTool | undefined {
 	if (!selectedTools) return "read";
+
 	return (["read", "bash"] as const).find((tool) => selectedTools.includes(tool));
 }
 
@@ -17,7 +18,9 @@ function composeChildSystemPrompt(
 	appendSystemPrompt: string | undefined,
 ): { systemPrompt: string } | undefined {
 	if (!appendSystemPrompt && systemPrompt === originalSystemPrompt) return undefined;
+
 	if (!appendSystemPrompt) return { systemPrompt };
+
 	return { systemPrompt: `${systemPrompt}\n\n${appendSystemPrompt}` };
 }
 
@@ -35,14 +38,17 @@ export function applyChildSystemPromptOverrides(
 	// or with `bash` when `read` is absent, and not at all without either.
 	const skillFileTool = getSkillFileTool(selectedTools);
 	const visibilitySpec = process.env[PI_SUBAGENT_SKILL_VISIBILITY]?.trim();
+
 	if (visibilitySpec) {
 		systemPrompt = applySkillVisibilityToSystemPrompt(
 			systemPrompt,
-			(event.systemPromptOptions?.skills ?? []) as Skill[],
+			event.systemPromptOptions?.skills ?? [],
 			visibilitySpec,
 			skillFileTool,
 		);
 	}
+
 	const appendSystemPrompt = process.env[PI_SUBAGENT_APPEND_SYSTEM_PROMPT]?.trim();
+
 	return composeChildSystemPrompt(systemPrompt, event.systemPrompt, appendSystemPrompt);
 }

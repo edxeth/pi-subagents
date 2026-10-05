@@ -1,11 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { JsonObject } from "../../src/session/session-json.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { newRunId } from "../../src/vf/supervisor/run-client.ts";
-import { candidateWorktreeBranchName, candidateWorktreeDirName, preflightWorktreeSource } from "../../src/vf/worktrees.ts";
+import {
+	candidateWorktreeBranchName,
+	candidateWorktreeDirName,
+	preflightWorktreeSource,
+} from "../../src/vf/worktrees.ts";
 import { startVerifiedRun } from "../../src/vf/run/client.ts";
-import { isTerminalRunState, readVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
+import {
+	isTerminalRunState,
+	readVerifiedRunManifest,
+	type VerifiedCandidateSpec,
+	type VerifiedRunManifest,
+} from "../../src/vf/run/types.ts";
 import { createTestDir, sleep, writeExecutable } from "./fixtures.ts";
 
 /**
@@ -15,7 +25,7 @@ import { createTestDir, sleep, writeExecutable } from "./fixtures.ts";
  * REAL ticket-05 bridge (mock verifier backend; no live API key).
  */
 
-export const FAKE_PI = `
+const FAKE_PI = `
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -71,11 +81,20 @@ process.exit(Number(process.env.TEST_EXIT_CODE ?? "0"));
 
 export function gitRun(cwd: string, ...args: string[]): string {
 	const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+
 	if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+
 	return result.stdout.trim();
 }
 
-export function setupVerifiedRunFixture(): { repo: string; parent: string; fakePi: string; captureDir: string } {
+export interface VerifiedRunRepoFixture {
+	repo: string;
+	parent: string;
+	fakePi: string;
+	captureDir: string;
+}
+
+export function setupVerifiedRunFixture(): VerifiedRunRepoFixture {
 	const parent = createTestDir();
 	const repo = join(parent, "repo");
 	mkdirSync(repo, { recursive: true });
@@ -89,6 +108,7 @@ export function setupVerifiedRunFixture(): { repo: string; parent: string; fakeP
 	mkdirSync(captureDir, { recursive: true });
 	const fakePi = writeExecutable(parent, "fake-pi.mjs", `#!/usr/bin/env node\n${FAKE_PI}`);
 	chmodSync(fakePi, 0o755);
+
 	return { repo, parent, fakePi, captureDir };
 }
 
@@ -98,6 +118,11 @@ export interface CandidateFixture {
 	beforeMs?: number;
 	afterMs?: number;
 	change?: string;
+}
+
+export interface SupervisedRunHandle {
+	runDir: string;
+	runId: string;
 }
 
 export function buildSupervisedRun(
@@ -114,12 +139,13 @@ export function buildSupervisedRun(
 		parentSessionId?: string | null;
 		authorizedRecipients?: string[];
 	} = {},
-): { runDir: string; runId: string } {
+): SupervisedRunHandle {
 	const baseDir = options.baseDir ?? createTestDir();
 	const runId = newRunId();
 	const sessionDir = join(baseDir, "sessions");
 	mkdirSync(sessionDir, { recursive: true });
 	const baseCommit = options.baseCommit ?? preflightWorktreeSource(repo).baseCommit;
+
 	const request = {
 		kind: "verified-fanout" as const,
 		name: "vf-test",
@@ -132,29 +158,34 @@ export function buildSupervisedRun(
 		baseCommit,
 		agent: "tester",
 		candidateCount: candidates.length,
-		candidates: candidates.map((candidate, i) => ({
-			index: i + 1,
-			sessionFile: join(sessionDir, `w${i + 1}.jsonl`),
-			worktree: join(dirname(repo), candidateWorktreeDirName(repo, runId, i + 1)),
-			internalBranch: candidateWorktreeBranchName(runId, i + 1),
-			args: [fakePi],
-			env: {
+		candidates: candidates.map((candidate, i) => {
+			const env: VerifiedCandidateSpec["env"] = {
 				PI_SUBAGENT_SESSION: join(sessionDir, `w${i + 1}.jsonl`),
 				TEST_CAPTURE_DIR: captureDir,
 				TEST_MARKER: candidate.marker,
 				TEST_EXIT_CODE: String(candidate.exitCode ?? 0),
 				TEST_DELAY_BEFORE_MS: String(candidate.beforeMs ?? 0),
-				...(candidate.change ? { TEST_CHANGE: candidate.change } : {}),
-			},
-			launchEntryCount: 0,
-		})),
+			};
+
+			if (candidate.change) env.TEST_CHANGE = candidate.change;
+
+			return {
+				index: i + 1,
+				sessionFile: join(sessionDir, `w${i + 1}.jsonl`),
+				worktree: join(dirname(repo), candidateWorktreeDirName(repo, runId, i + 1)),
+				internalBranch: candidateWorktreeBranchName(runId, i + 1),
+				args: [fakePi],
+				env,
+				launchEntryCount: 0,
+			};
+		}),
 		verifier: {
 			model: "deepseek-v4-flash",
 			thinking: null,
 			env: {},
 			criteriaPath: join(getPackagedCriteriaDir(), "generic.md"),
 			mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID" },
-			...(options.verifier ?? {}),
+			...options.verifier,
 		},
 		env: {
 			PATH: process.env.PATH ?? "",
@@ -164,19 +195,133 @@ export function buildSupervisedRun(
 		authorizedRecipients: options.authorizedRecipients,
 		createdAt: new Date().toISOString(),
 	};
+
 	const started = startVerifiedRun({ baseDir, runId, request });
+
 	return { runDir: started.runDir, runId };
+}
+
+const LEGACY_MANIFEST_TIME = "2026-08-22T00:00:00.000Z";
+
+/**
+ * A completed run manifest as an older writer stored it on disk — the stored
+ * bytes, not the current interface. `era: 2` reproduces the version-2 writer
+ * through ticket 08 (main commit 264ae068): no request.piCommandArgs (its
+ * candidates spawned with the bare piCommand) and no recipient freezing, so
+ * the recorded origin is the only authorized recipient. `era: 3` adds the
+ * fields later writers gained without a version bump. `usage` is verbatim:
+ * the verifier bridge has only ever been required to echo usage.calls, so
+ * writers can store a selection whose token counts are absent.
+ */
+export function storedLegacyManifest(
+	runId: string,
+	era: 2 | 3,
+	usage: JsonObject,
+	requestOverrides: JsonObject = {},
+): JsonObject {
+	const request: JsonObject = {
+		kind: "verified-fanout",
+		name: "vf-test",
+		title: "VF legacy run",
+		piCommand: "pi",
+		taskArtifact: "task.md",
+		taskPrompt: "candidate task prompt",
+		sourceRepo: "/repo",
+		baseCommit: "base",
+		agent: "tester",
+		candidateCount: 2,
+		candidates: [
+			{
+				index: 1,
+				sessionFile: "/s1.jsonl",
+				worktree: "/w1",
+				internalBranch: "vf-1",
+				args: [],
+				env: {},
+				launchEntryCount: 0,
+			},
+			{
+				index: 2,
+				sessionFile: "/s2.jsonl",
+				worktree: "/w2",
+				internalBranch: "vf-2",
+				args: [],
+				env: {},
+				launchEntryCount: 0,
+			},
+		],
+		verifier: { model: "deepseek-v4-flash", thinking: null, env: {}, criteriaPath: "/criteria.md" },
+		env: {},
+		parentSessionId: "session-origin",
+		createdAt: LEGACY_MANIFEST_TIME,
+	};
+
+	if (era === 3) {
+		request.piCommandArgs = [];
+		request.authorizedRecipients = ["session-origin"];
+	}
+
+	Object.assign(request, requestOverrides);
+
+	return {
+		version: era,
+		runId,
+		createdAt: LEGACY_MANIFEST_TIME,
+		updatedAt: LEGACY_MANIFEST_TIME,
+		state: "completed",
+		leaseId: "legacy-lease",
+		lease: null,
+		request,
+		candidates: [
+			{ index: 1, pid: null, pgid: 0, startedAt: LEGACY_MANIFEST_TIME, exitCode: 0, exitSignal: null, settled: true },
+			{ index: 2, pid: null, pgid: 0, startedAt: LEGACY_MANIFEST_TIME, exitCode: 1, exitSignal: null, settled: true },
+		],
+		result: {
+			ok: true,
+			selection: {
+				winnerIndex: 1,
+				ranking: [1, 2],
+				scores: [0.9, 0.1],
+				criteria: ["correctness"],
+				model: "deepseek-v4-flash",
+				winnerSessionFile: "/s1.jsonl",
+				winnerWorktree: "/w1",
+				winnerBranch: "vf-1",
+				winnerCommit: "winner",
+				winnerTreeHash: "tree",
+				winnerChanged: true,
+				winnerScore: 0.9,
+				winnerReport: "Final report for VF-GOOD: stored by an older writer.",
+				winnerTrace: "trace",
+				usage,
+				distinctCandidates: 2,
+				collapsed: [],
+				equivalences: [],
+				runnerUpSessionFiles: ["/s2.jsonl"],
+			},
+			failure: null,
+			apply: null,
+			artifacts: { traces: [], report: "winner-report.md", ranking: "ranking.json" },
+			elapsedMs: 1,
+			finishedAt: LEGACY_MANIFEST_TIME,
+		},
+	};
 }
 
 export async function waitForVerifiedRunState(runDir: string, state: string): Promise<VerifiedRunManifest> {
 	const deadline = Date.now() + 30_000;
+
 	for (;;) {
 		const manifest = readVerifiedRunManifest(runDir);
+
 		if (manifest.state === state) return manifest;
+
 		if (isTerminalRunState(manifest.state)) {
 			throw new Error(`run reached ${manifest.state} while waiting for ${state}: ${manifest.result?.failure?.message}`);
 		}
+
 		if (Date.now() > deadline) throw new Error(`timed out waiting for state ${state}`);
+		// oxlint-disable-next-line no-await-in-loop -- poll: each manifest read must follow the previous sleep.
 		await sleep(100);
 	}
 }

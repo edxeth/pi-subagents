@@ -17,6 +17,7 @@ export interface InteractiveSentinelShellCommands {
  */
 export function buildInteractiveSentinelShellCommands(doneSentinelFile: string): InteractiveSentinelShellCommands {
 	const sentinelPath = shellEscape(doneSentinelFile);
+
 	if (isFishShell()) {
 		return {
 			exitTrap: `set pi_subagent_status $status; if not test -f ${sentinelPath}; printf "__SUBAGENT_DONE_%s__\\n" "$pi_subagent_status" > ${sentinelPath}; end`,

@@ -1,4 +1,5 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { TUI } from "@earendil-works/pi-tui";
 import {
 	endedAtToolUseBoundary,
 	findLatestAssistantError,
@@ -8,99 +9,66 @@ import {
 } from "../auto-exit.ts";
 import { applyChildSystemPromptOverrides } from "./child-system-prompt.ts";
 import { getPublishedRunningSubagentCount } from "../runtime/nested-lifecycle.ts";
+import { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "./denied-tools.ts";
 import { installSubagentContextReminders } from "./context-reminders.ts";
 import { createExitSignalWriter } from "./exit-signal.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { type FinalContextSnapshot, getFinalContextSnapshot } from "./final-context-snapshot.ts";
-import { isMissingOptionalDependency, optionalRequire } from "./optional-dependency.ts";
+import {
+	isMissingOptionalDependency,
+	loadOptionalTypebox,
+	type ModuleResolutionFailure,
+} from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { registerSetTabTitleTool, shouldRegisterSetTabTitleTool } from "./set-tab-title.ts";
-import { createCallerPingState, registerCallerPingTool, rearmCallerPingExitAfterReenable, suppressCallerPingExit } from "./caller-ping.ts";
+import {
+	createCallerPingState,
+	registerCallerPingTool,
+	rearmCallerPingExitAfterReenable,
+	suppressCallerPingExit,
+} from "./caller-ping.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES } from "./tool-names.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
+
 const MAX_CONSECUTIVE_TOOL_BOUNDARY_ENDS = 3;
-export function isMissingOptionalDependencyForTest(error: unknown, id: string): boolean {
+
+export function isMissingOptionalDependencyForTest(error: ModuleResolutionFailure, id: string): boolean {
 	return isMissingOptionalDependency(error, id);
 }
 
-export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI_DENY_TOOLS ?? ""): string[] {
-	const denied = deniedEnv
-		.split(",")
-		.map((s) => s.trim())
-		.filter(Boolean);
-	if (autoExit && !denied.includes(SUBAGENT_DONE_TOOL_NAME)) {
-		denied.push(SUBAGENT_DONE_TOOL_NAME);
+// The typebox surface is resolved through the optional loader, never a static
+// import: this module is the child extension entrypoint, which must still
+// register tools with plain JSON schemas when typebox cannot be resolved.
+const typebox = loadOptionalTypebox();
+
+const TERMINATING_TOOL_RESULT_SCHEMA = typebox?.Type?.Object({ terminate: typebox.Type.Literal(true) });
+
+/** True for a tool result that asks Pi to end the turn after the tool batch. */
+function isTerminatingToolResult(result: unknown): result is { terminate: true } {
+	if (TERMINATING_TOOL_RESULT_SCHEMA && typebox?.Value?.Check) {
+		return typebox.Value.Check(TERMINATING_TOOL_RESULT_SCHEMA, result);
 	}
-	return denied;
+
+	// Plain-JSON fallback for the same shape.
+	return result instanceof Object && "terminate" in result && result.terminate === true;
 }
 
-export function filterToolNames(toolNames: string[], deniedTools: string[]): string[] {
-	const denied = new Set(deniedTools);
-	const seen = new Set<string>();
-	return toolNames.filter((name) => {
-		if (!name || denied.has(name) || seen.has(name)) return false;
-		seen.add(name);
-		return true;
-	});
-}
-
-export function shouldRegisterSubagentDone(autoExit: boolean, deniedTools: string[], isInteractive = false): boolean {
-	if (deniedTools.includes(SUBAGENT_DONE_TOOL_NAME)) return false;
-	if (autoExit) return false;
-	if (isInteractive) return false;
-	return true;
-}
-
-type ToolControlAPI = Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools" | "registerTool">;
-
-type WidgetThemeLike = {
-	bg(tone: string, text: string): string;
-	bold(text: string): string;
-	fg(tone: string, text: string): string;
-};
-
-export function installDeniedToolGuards(
-	pi: ToolControlAPI,
-	autoExit: boolean,
-	onChange?: (activeTools: string[], deniedTools: string[]) => void,
-) {
-	const originalRegisterTool = pi.registerTool.bind(pi);
-	const originalSetActiveTools = pi.setActiveTools.bind(pi);
-
-	const notify = (activeTools: string[], deniedTools: string[]) => {
-		onChange?.([...activeTools].sort(), [...deniedTools]);
-	};
-
-	const applyDeniedTools = (): string[] => {
-		const deniedTools = getDeniedToolNames(autoExit);
-		const allowedTools = filterToolNames(pi.getActiveTools(), deniedTools);
-		originalSetActiveTools(allowedTools);
-		notify(allowedTools, deniedTools);
-		return allowedTools;
-	};
-
-	pi.setActiveTools = (toolNames: string[]) => {
-		const deniedTools = getDeniedToolNames(autoExit);
-		const allowedTools = filterToolNames(toolNames, deniedTools);
-		originalSetActiveTools(allowedTools);
-		notify(allowedTools, deniedTools);
-	};
-
-	pi.registerTool = (definition) => {
-		const result = originalRegisterTool(definition);
-		applyDeniedTools();
-		return result;
-	};
-
-	return { applyDeniedTools };
+function requestShutdown(ctx: { shutdown: () => void }) {
+	setTimeout(() => {
+		try {
+			ctx.shutdown();
+		} catch {
+			// Context may already be stale after session shutdown/reload.
+		}
+	}, 0);
 }
 
 export default function (pi: ExtensionAPI) {
-	const typebox = optionalRequire("typebox") as typeof import("typebox") | null;
 	const doneParams = typebox?.Type?.Object
 		? typebox.Type.Object({})
 		: { type: "object", properties: {}, additionalProperties: false };
+
 	const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
 	const isInteractive = !!process.env.PI_SUBAGENT_SURFACE;
 	const denied: string[] = getDeniedToolNames(autoExit);
@@ -111,16 +79,6 @@ export default function (pi: ExtensionAPI) {
 	const callerPingState = createCallerPingState();
 	const contextReminders = installSubagentContextReminders(pi);
 	installSubagentTimeoutReminders(pi);
-
-	function requestShutdown(ctx: { shutdown: () => void }) {
-		setTimeout(() => {
-			try {
-				ctx.shutdown();
-			} catch {
-				// Context may already be stale after session shutdown/reload.
-			}
-		}, 0);
-	}
 
 	const writeExitSignal = createExitSignalWriter({
 		pi,
@@ -133,6 +91,7 @@ export default function (pi: ExtensionAPI) {
 	const recoveryStatusKey = "pi-subagent-recovery";
 	const piRecoveryNoCompactionGraceMs = 180_000;
 	const piRecoveryCompactionTimeoutMs = 180_000;
+
 	const providerErrorRecovery = new ProviderErrorRecoveryController(
 		{
 			sendUserMessage: (message) => pi.sendUserMessage(message),
@@ -160,6 +119,7 @@ export default function (pi: ExtensionAPI) {
 		errorMessage: string;
 		stopReason: "error";
 	} | null = null;
+
 	type PendingPiRecovery = {
 		token: number;
 		errorMessage: string;
@@ -167,17 +127,20 @@ export default function (pi: ExtensionAPI) {
 		ctx: Parameters<typeof requestShutdown>[0];
 		timer?: ReturnType<typeof setTimeout>;
 	};
+
 	let pendingPiRecovery: PendingPiRecovery | null = null;
 	let piRecoveryGeneration = 0;
 
 	function cancelPendingPiRecovery() {
 		piRecoveryGeneration++;
+
 		if (pendingPiRecovery?.timer) clearTimeout(pendingPiRecovery.timer);
 		pendingPiRecovery = null;
 	}
 
 	function failPendingPiRecovery(token: number) {
 		const pending = pendingPiRecovery;
+
 		if (!pending || pending.token !== token) return;
 		pendingPiRecovery = null;
 		writeExitSignal({
@@ -192,6 +155,7 @@ export default function (pi: ExtensionAPI) {
 	function armPiRecoveryFailureTimer(delayMs: number) {
 		if (!pendingPiRecovery) return;
 		const token = pendingPiRecovery.token;
+
 		if (pendingPiRecovery.timer) clearTimeout(pendingPiRecovery.timer);
 		const timer = setTimeout(() => failPendingPiRecovery(token), delayMs);
 		timer.unref?.();
@@ -226,15 +190,16 @@ export default function (pi: ExtensionAPI) {
 		// Register a widget callback so pi can re-render on resize
 		ctx.ui.setWidget(
 			"subagent-tools",
-			(_tui: unknown, theme: WidgetThemeLike) => ({
+			(tui: TUI, theme: Theme) => ({
 				render: () => {
-					const avail = Math.max(1, ((_tui as { terminal?: { columns?: number } })?.terminal?.columns ?? 80) - 1);
+					const avail = Math.max(1, tui.terminal.columns - 1);
 
 					// Build visible text first, truncate BEFORE ANSI wrapping
 					const visibleLabel = subagentAgent ? `${subagentName} (${subagentAgent})` : subagentName;
 					const visiblePrefix = "▸ Agent ";
 
 					let displayLabel = visibleLabel;
+
 					if (visiblePrefix.length + visibleLabel.length > avail) {
 						const maxLabel = Math.max(0, avail - visiblePrefix.length - 1);
 						displayLabel = visibleLabel.slice(0, maxLabel) + "…";
@@ -246,6 +211,7 @@ export default function (pi: ExtensionAPI) {
 					const styledSuffix = nameLen < displayLabel.length ? theme.fg("muted", displayLabel.slice(nameLen)) : "";
 
 					const line = `${theme.fg("accent", "▸")} ${theme.fg("accent", "Agent")} ${styledName}${styledSuffix}`;
+
 					return [line];
 				},
 				invalidate: () => {},
@@ -256,18 +222,17 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("before_agent_start", (event) => {
 		enforceDeniedTools();
+
 		return applyChildSystemPromptOverrides(event);
 	});
 
 	pi.on("message_end", (event, ctx) => {
-		const message = event.message as {
-			role?: string;
-			stopReason?: string;
-			usage?: { output?: number };
-		};
+		const message = event.message;
+
 		if (message.role !== "assistant") return;
+
 		if (!message.usage) return;
-		outputTokens += message.usage.output ?? 0;
+		outputTokens += message.usage.output;
 		finalContextUsage = getFinalContextSnapshot(ctx) ?? finalContextUsage;
 	});
 
@@ -278,6 +243,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", () => {
 		providerErrorRecovery.cancelPendingRecovery();
 		cancelPendingPiRecovery();
+
 		if (pendingProviderError) {
 			writeExitSignal({
 				type: "error",
@@ -285,15 +251,19 @@ export default function (pi: ExtensionAPI) {
 				stopReason: pendingProviderError.stopReason,
 				outputTokens,
 			});
+
 			return;
 		}
+
 		// A shutdown is a lifecycle event, not the child deciding to stop.
 		writeExitSignal({ type: "done", outputTokens }, { autonomous: false });
 	});
 
 	pi.on("session_before_compact", (event) => {
 		const pending = pendingPiRecovery;
+
 		if (!pending) return;
+
 		if (event.reason !== "overflow" || !event.willRetry) return;
 		armPiRecoveryFailureTimer(piRecoveryCompactionTimeoutMs);
 		event.signal.addEventListener("abort", () => failPendingPiRecovery(pending.token), { once: true });
@@ -301,6 +271,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_compact", (event) => {
 		if (!pendingPiRecovery) return;
+
 		if (event.reason !== "overflow" || !event.willRetry) return;
 		cancelPendingPiRecovery();
 	});
@@ -312,6 +283,7 @@ export default function (pi: ExtensionAPI) {
 	// /auto-exit.
 	// Enabled via `auto-exit: true` in agent frontmatter.
 	const AUTO_EXIT_STATUS_KEY = "pi-subagent-auto-exit";
+
 	if (autoExit) {
 		let operatorInputHoldCount = 0;
 		let autoExitDisabledByOperator = false;
@@ -323,19 +295,22 @@ export default function (pi: ExtensionAPI) {
 		let terminatingSubagentLaunchesThisTurn = 0;
 
 		const AUTO_EXIT_DISABLED_MSG = "Auto-exit disabled — close manually or /auto-exit to re-enable";
+
 		// Single owner of the disabled latch and the operator-facing status/toast.
 		// Called from the `input` handler (every qualifying operator input except the
 		// one-shot /auto-exit re-arm) and the aborted `agent_end` branch (Escape fires
 		// no input event). Notifying at the disable moment — not from an agent_end
 		// branch gated on operatorInputQueuedThisRun, which a follow-up/idle prompt's
 		// new agent_start clears — keeps follow-ups and idle prompts from going silent.
-		const disableAutoExitByOperator = (
-			ctx: { ui: { setStatus(key: string, message?: string): void; notify(message: string, tone?: string): void } },
-		) => {
+		const disableAutoExitByOperator = (ctx: {
+			ui: { setStatus(key: string, message?: string): void; notify(message: string, tone?: string): void };
+		}) => {
 			const alreadyDisabled = autoExitDisabledByOperator;
 			autoExitDisabledByOperator = true;
 			suppressCallerPingExit(callerPingState);
+
 			if (alreadyDisabled) return;
+
 			if (!isInteractive) return;
 			ctx.ui.setStatus(AUTO_EXIT_STATUS_KEY, AUTO_EXIT_DISABLED_MSG);
 			ctx.ui.notify(AUTO_EXIT_DISABLED_MSG, "warning");
@@ -357,9 +332,10 @@ export default function (pi: ExtensionAPI) {
 
 		pi.on("tool_execution_end", (event) => {
 			toolExecutionsThisTurn += 1;
-			const result = event.result as { terminate?: unknown } | undefined;
-			if (result?.terminate !== true) return;
+
+			if (!isTerminatingToolResult(event.result)) return;
 			terminatingToolExecutionsThisTurn += 1;
+
 			if (SUBAGENT_LAUNCH_TOOL_NAMES.has(event.toolName)) terminatingSubagentLaunchesThisTurn += 1;
 		});
 
@@ -367,11 +343,13 @@ export default function (pi: ExtensionAPI) {
 			// The recovery controller sends `source: "extension"` nudges. Those
 			// must never read as operator takeover — treating them as manual input
 			// would reset the consecutive-failure chain and loop forever.
-			if (!isOperatorInput((event as { source?: unknown }).source)) return;
+			if (!isOperatorInput(event.source)) return;
+
 			// Ignore the initial task message that starts an autonomous subagent.
 			// Inputs while streaming, queued follow-ups, or later manual prompts mean
 			// the operator is steering and the child should stay open for that turn.
 			if (!shouldMarkUserTookOver(agentStarted, event.streamingBehavior)) return;
+
 			if (autoExitReArmed) {
 				if (event.streamingBehavior === "steer" || event.streamingBehavior === "followUp") {
 					// A queued steer/follow-up sent before the re-arm drains into this
@@ -386,6 +364,7 @@ export default function (pi: ExtensionAPI) {
 				operatorInputHoldCount += 1;
 				disableAutoExitByOperator(ctx);
 			}
+
 			providerErrorRecovery.cancelPendingRecovery(true);
 			cancelPendingPiRecovery();
 		});
@@ -394,8 +373,9 @@ export default function (pi: ExtensionAPI) {
 			// A turn with no tool calls fires no turn_start. Release one hold at
 			// agent_end only when no turn started since the last input.
 			if (operatorInputHoldCount > 0) operatorInputHoldCount -= 1;
-			const messages = event.messages as Parameters<typeof shouldAutoExitOnAgentEnd>[0];
+			const messages = event.messages;
 			const shouldExit = shouldAutoExitOnAgentEnd(messages);
+
 			if (!shouldExit || operatorInputHoldCount > 0) {
 				// Agent turn was aborted (Escape), or the operator sent a queued
 				// steering message. Leave the session open and cancel any pending
@@ -405,10 +385,13 @@ export default function (pi: ExtensionAPI) {
 				if (!shouldExit && isInteractive) {
 					disableAutoExitByOperator(ctx);
 				}
+
 				providerErrorRecovery.cancelPendingRecovery(operatorInputHoldCount > 0);
 				cancelPendingPiRecovery();
+
 				return;
 			}
+
 			// An agent loop cannot be complete when its last assistant message still
 			// requests tool execution. Some providers occasionally stop Pi at this
 			// boundary instead of continuing after the tool result. Nudge immediately
@@ -416,26 +399,32 @@ export default function (pi: ExtensionAPI) {
 			// bound the retries so a persistently broken provider cannot loop forever.
 			const intentionallyTerminatedToolBatch =
 				toolExecutionsThisTurn > 0 && toolExecutionsThisTurn === terminatingToolExecutionsThisTurn;
-			const coordinatorOnlyTurnStop =
-				intentionallyTerminatedToolBatch && terminatingSubagentLaunchesThisTurn > 0;
+
+			const coordinatorOnlyTurnStop = intentionallyTerminatedToolBatch && terminatingSubagentLaunchesThisTurn > 0;
+
 			if (endedAtToolUseBoundary(messages) && coordinatorOnlyTurnStop) {
 				pendingProviderError = null;
 				providerErrorRecovery.cancelPendingRecovery();
 				cancelPendingPiRecovery();
 				consecutiveToolBoundaryEnds = 0;
+
 				return;
 			}
+
 			if (endedAtToolUseBoundary(messages) && !intentionallyTerminatedToolBatch) {
 				pendingProviderError = null;
 				providerErrorRecovery.cancelPendingRecovery();
 				cancelPendingPiRecovery();
 				consecutiveToolBoundaryEnds += 1;
+
 				if (consecutiveToolBoundaryEnds < MAX_CONSECUTIVE_TOOL_BOUNDARY_ENDS) {
 					pi.sendUserMessage(TOOL_BOUNDARY_RECOVERY_NUDGE, {
 						deliverAs: "steer",
 					});
+
 					return;
 				}
+
 				writeExitSignal({
 					type: "error",
 					errorMessage:
@@ -445,6 +434,7 @@ export default function (pi: ExtensionAPI) {
 					outputTokens,
 				});
 				requestShutdown(ctx);
+
 				return;
 			}
 
@@ -455,8 +445,10 @@ export default function (pi: ExtensionAPI) {
 			// only receives a failure once the window actually fires (interactive panes)
 			// or the process exits still unrecovered (background `pi -p` children).
 			const errorInfo = findLatestAssistantError(messages);
+
 			if (errorInfo) {
 				pendingProviderError = errorInfo;
+
 				if (errorInfo.recoveryKind === "pi") {
 					// Context overflow is recoverable by Pi's native compaction path,
 					// which runs after extension agent_end handlers. Do not enqueue a
@@ -466,8 +458,10 @@ export default function (pi: ExtensionAPI) {
 					// interactive auto-exit children do not stay open forever.
 					providerErrorRecovery.cancelPendingRecovery();
 					deferToPiNativeRecovery(errorInfo, ctx);
+
 					return;
 				}
+
 				if (errorInfo.recoveryKind === "none") {
 					providerErrorRecovery.cancelPendingRecovery();
 					cancelPendingPiRecovery();
@@ -475,19 +469,25 @@ export default function (pi: ExtensionAPI) {
 					// recover. If the child really dies, session_shutdown reports it
 					// from pendingProviderError.
 					requestShutdown(ctx);
+
 					return;
 				}
+
 				cancelPendingPiRecovery();
 				providerErrorRecovery.handleProviderError(errorInfo, ctx);
+
 				return;
 			}
+
 			if (ctx.hasPendingMessages?.()) return;
+
 			// Keep the coordinator alive until every live child has reported back.
 			if (getPublishedRunningSubagentCount() > 0) return;
 			pendingProviderError = null;
 			consecutiveToolBoundaryEnds = 0;
 			providerErrorRecovery.cancelPendingRecovery(true);
 			cancelPendingPiRecovery();
+
 			if (autoExitDisabledByOperator) return;
 			writeExitSignal({ type: "done", outputTokens }, { supersede: true });
 			requestShutdown(ctx);
@@ -499,8 +499,10 @@ export default function (pi: ExtensionAPI) {
 			handler: async (_args, ctx) => {
 				if (!autoExitDisabledByOperator) {
 					ctx.ui.notify("Auto-exit is already enabled.", "info");
+
 					return;
 				}
+
 				autoExitDisabledByOperator = false;
 				autoExitReArmed = true;
 				rearmCallerPingExitAfterReenable(callerPingState);
@@ -530,6 +532,7 @@ export default function (pi: ExtensionAPI) {
 			async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
 				writeExitSignal({ type: "done", outputTokens }, { supersede: true });
 				requestShutdown(ctx);
+
 				return {
 					content: [{ type: "text", text: "Shutting down subagent session." }],
 					details: {},

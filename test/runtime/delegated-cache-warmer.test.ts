@@ -5,11 +5,11 @@ import { createCacheWarmPlanner } from "../../src/runtime/cache-warming-policy.t
 import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
 
 const compatibility = loadNativeCacheSupport();
-assert.ok(
-	compatibility.kind === "supported",
-	"the test SDK must support native cache policy reuse",
-);
+
+assert.ok(compatibility.kind === "supported", "the test SDK must support native cache policy reuse");
+
 const nativePolicy = compatibility.native;
+
 const planDelegatedCacheWarm = createCacheWarmPlanner(nativePolicy);
 
 import {
@@ -33,6 +33,7 @@ const model: Model<Api> = {
 	promptCache: { short: 300 },
 	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 };
+
 const usage: Usage = {
 	input: 0,
 	output: 1,
@@ -64,44 +65,57 @@ function child(id: string): RunningSubagent {
 	};
 }
 
+type WarmerMode = "off" | "streaming" | "idle";
+
+/** The warmer's mutable control knobs for one harness. */
+interface WarmerControl {
+	mode: WarmerMode;
+	idle: boolean;
+	current: boolean;
+}
+
 async function pump(): Promise<void> {
-	for (let i = 0; i < 4; i++)
+	for (let i = 0; i < 4; i++) {
+		// oxlint-disable-next-line no-await-in-loop -- settle: each immediate must drain before the next so queued timers observe the flush.
 		await new Promise<void>((resolve) => setImmediate(resolve));
+	}
 }
 
 function harness(t: TestContext) {
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
 	outstandingWork.running.clear();
 	outstandingWork.reset();
-	const control = {
-		mode: "streaming" as "streaming" | "off" | "idle",
+
+	const control: WarmerControl = {
+		mode: "streaming",
 		idle: true,
 		current: true,
 	};
+
 	const calls: Array<{
 		at: number;
 		signal: AbortSignal;
 		maxTokens: number;
 		maxRetries: number;
 	}> = [];
+
 	const recorded: DelegatedWarmUsage[] = [];
+
 	const warmer = new DelegatedCacheWarmer({
 		getMode: () => control.mode,
 		isIdle: () => control.idle,
 		work: outstandingWork,
 	});
+
 	const request: DelegatedWarmRequest = {
 		startedAt: 0,
 		cacheWrittenAt: 0,
-		plan: planDelegatedCacheWarm(
-			model,
-			{ retention: "short", replay: "supported" },
-			200_000,
-		),
+		plan: planDelegatedCacheWarm(model, { retention: "short", replay: "supported" }, 200_000),
 		isCurrent: () => control.current,
 		decide: async () => "warm",
 		replay: async (options) => {
 			calls.push({ at: Date.now(), ...options });
+
 			return {
 				provider: model.provider,
 				model: model.id,
@@ -113,11 +127,13 @@ function harness(t: TestContext) {
 			recorded.push(entry);
 		},
 	};
+
 	t.after(() => {
 		warmer.cancel();
 		outstandingWork.running.clear();
 		outstandingWork.reset();
 	});
+
 	return {
 		warmer,
 		request,
@@ -131,10 +147,10 @@ function harness(t: TestContext) {
 	};
 }
 
-test("one settled parent schedules one refresh at 270s regardless of child count", async (t) => {
+void test("one settled parent schedules one refresh at 270s regardless of child count", async (t) => {
 	const h = harness(t);
-	for (const id of ["one", "two", "three"])
-		outstandingWork.running.set(id, child(id));
+
+	for (const id of ["one", "two", "three"]) outstandingWork.running.set(id, child(id));
 	h.warmer.start(h.request);
 	h.warmer.start(h.request);
 	await h.tick(269_000);
@@ -146,14 +162,10 @@ test("one settled parent schedules one refresh at 270s regardless of child count
 	assert.equal(h.calls[0].maxRetries, 0);
 	assert.equal(h.recorded.length, 1);
 	assert.deepEqual(h.recorded[0].usage, usage);
-	assert.equal(
-		h.control.idle,
-		true,
-		"no parent turn is started to warm a request",
-	);
+	assert.equal(h.control.idle, true, "no parent turn is started to warm a request");
 });
 
-test("a finished chat without children sends nothing over eight hours", async (t) => {
+void test("a finished chat without children sends nothing over eight hours", async (t) => {
 	const h = harness(t);
 	h.warmer.start(h.request);
 	await h.tick(8 * 60 * 60_000);
@@ -164,9 +176,10 @@ test("a finished chat without children sends nothing over eight hours", async (t
 	});
 });
 
-test("ineligible policy cannot schedule a request even with owned work", async (t) => {
+void test("ineligible policy cannot schedule a request even with owned work", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
+
 	for (const reason of [
 		"unsupported-replay",
 		"retention-disabled",
@@ -174,13 +187,16 @@ test("ineligible policy cannot schedule a request even with owned work", async (
 		"insufficient-savings",
 	] as const) {
 		h.warmer.start({ ...h.request, plan: { kind: "ineligible", reason } });
+
+		// oxlint-disable-next-line no-await-in-loop -- sequential ineligible-plan probes share one warmer whose horizon must not leak between reasons.
 		await h.tick(8 * 60 * 60_000);
 		assert.deepEqual(h.warmer.status, { state: "inactive", reason });
 	}
+
 	assert.equal(h.calls.length, 0);
 });
 
-test("a different cache lifetime changes actual dispatch timing", async (t) => {
+void test("a different cache lifetime changes actual dispatch timing", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	h.warmer.start({
@@ -198,7 +214,7 @@ test("a different cache lifetime changes actual dispatch timing", async (t) => {
 	assert.equal(h.calls[0].at, 50_000);
 });
 
-test("finishing one child preserves the original deadline; finishing the last cancels it", async (t) => {
+void test("finishing one child preserves the original deadline; finishing the last cancels it", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	outstandingWork.running.set("two", child("two"));
@@ -213,7 +229,7 @@ test("finishing one child preserves the original deadline; finishing the last ca
 });
 
 for (const mode of ["off", "idle"] as const) {
-	test(`${mode} mode never gains a supplemental loop`, async (t) => {
+	void test(`${mode} mode never gains a supplemental loop`, async (t) => {
 		const h = harness(t);
 		h.control.mode = mode;
 		outstandingWork.running.set("one", child("one"));
@@ -223,7 +239,7 @@ for (const mode of ["off", "idle"] as const) {
 	});
 }
 
-test("active or blocking parent work is left to the native warmer", async (t) => {
+void test("active or blocking parent work is left to the native warmer", async (t) => {
 	const h = harness(t);
 	h.control.idle = false;
 	outstandingWork.running.set("one", child("one"));
@@ -237,15 +253,18 @@ test("active or blocking parent work is left to the native warmer", async (t) =>
 	assert.equal(h.calls.length, 0);
 });
 
-test("child changes and refreshes cannot renew the real request's one-hour horizon", async (t) => {
+void test("child changes and refreshes cannot renew the real request's one-hour horizon", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	h.warmer.start(h.request);
+
 	for (let n = 0; n < 13; n++) {
+		// oxlint-disable-next-line no-await-in-loop -- each refresh extends the horizon only after the previous window elapsed.
 		await h.tick(270_000);
 		outstandingWork.running.set("one", child("one"));
 		h.warmer.reconcile();
 	}
+
 	assert.equal(h.calls.length, 13);
 	assert.equal(h.calls.at(-1)?.at, 3_510_000);
 	await h.tick(8 * 60 * 60_000);
@@ -256,7 +275,7 @@ test("child changes and refreshes cannot renew the real request's one-hour horiz
 	});
 });
 
-test("settlement uses the captured write time, not a new interval from settlement", async (t) => {
+void test("settlement uses the captured write time, not a new interval from settlement", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	await h.tick(200_000);
@@ -267,7 +286,7 @@ test("settlement uses the captured write time, not a new interval from settlemen
 	assert.equal(h.calls.length, 1);
 });
 
-test("a confirmed native refresh changes the next deadline but not the fixed horizon", async (t) => {
+void test("a confirmed native refresh changes the next deadline but not the fixed horizon", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	await h.tick(300_000);
@@ -281,7 +300,7 @@ test("a confirmed native refresh changes the next deadline but not the fixed hor
 	assert.equal(h.calls.length, 1);
 });
 
-test("a late timer or stale cache write cannot cause a full-price retry", async (t) => {
+void test("a late timer or stale cache write cannot cause a full-price retry", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	h.warmer.start(h.request);
@@ -297,31 +316,37 @@ test("a late timer or stale cache write cannot cause a full-price retry", async 
 });
 
 for (const change of ["mode", "active", "context"] as const) {
-	test(`${change} changes invalidate a scheduled request before dispatch`, async (t) => {
+	void test(`${change} changes invalidate a scheduled request before dispatch`, async (t) => {
 		const h = harness(t);
 		outstandingWork.running.set("one", child("one"));
 		h.warmer.start(h.request);
+
 		if (change === "mode") h.control.mode = "idle";
+
 		if (change === "active") h.control.idle = false;
+
 		if (change === "context") h.control.current = false;
 		await h.tick(270_000);
 		assert.equal(h.calls.length, 0);
 	});
 }
 
-test("last-child cancellation aborts a dispatched refresh; a late response is accounted but cannot restart it", async (t) => {
+void test("last-child cancellation aborts a dispatched refresh; a late response is accounted but cannot restart it", async (t) => {
 	const h = harness(t);
 	const running = child("one");
 	outstandingWork.running.set(running.id, running);
 	let finish: (() => void) | undefined;
+
 	const waiting = new Promise<void>((resolve) => {
 		finish = resolve;
 	});
+
 	h.warmer.start({
 		...h.request,
 		replay: async (options) => {
 			const result = await h.request.replay(options);
 			await waiting;
+
 			return result;
 		},
 	});
@@ -339,18 +364,21 @@ test("last-child cancellation aborts a dispatched refresh; a late response is ac
 	assert.equal(h.calls.length, 1);
 });
 
-test("the age deadline aborts a stuck refresh even if a child never finishes", async (t) => {
+void test("the age deadline aborts a stuck refresh even if a child never finishes", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	let finish: (() => void) | undefined;
+
 	const waiting = new Promise<void>((resolve) => {
 		finish = resolve;
 	});
+
 	h.warmer.start({
 		...h.request,
 		replay: async (options) => {
 			const result = await h.request.replay(options);
 			await waiting;
+
 			return result;
 		},
 	});
@@ -367,13 +395,15 @@ test("the age deadline aborts a stuck refresh even if a child never finishes", a
 	assert.equal(h.recorded[0].cancelled, true);
 });
 
-test("a slow veto hook cannot dispatch after cancellation or after the pre-expiry margin", async (t) => {
+void test("a slow veto hook cannot dispatch after cancellation or after the pre-expiry margin", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	let finish: ((decision: "warm") => void) | undefined;
+
 	const decision = new Promise<"warm">((resolve) => {
 		finish = resolve;
 	});
+
 	h.warmer.start({ ...h.request, decide: () => decision });
 	await h.tick(270_000);
 	await h.tick(16_000);
@@ -391,6 +421,7 @@ test("a slow veto hook cannot dispatch after cancellation or after the pre-expir
 		cacheWrittenAt: Date.now(),
 		decide: async () => {
 			h.warmer.cancel();
+
 			return "warm";
 		},
 	});
@@ -406,36 +437,40 @@ for (const failure of [
 	"response-error",
 	"usage-error",
 ] as const) {
-	test(`${failure} stops the supplemental path without retries`, async (t) => {
+	void test(`${failure} stops the supplemental path without retries`, async (t) => {
 		const h = harness(t);
 		outstandingWork.running.set("one", child("one"));
+
 		const request: DelegatedWarmRequest = {
 			...h.request,
 			isCurrent: () => {
 				if (failure === "current-error") throw new Error("extension failed");
+
 				return true;
 			},
 			decide: async () => {
 				if (failure === "hook-error") throw new Error("extension failed");
+
 				return failure === "veto" ? "stop" : "warm";
 			},
 			replay: async (options) => {
 				const response = await h.request.replay(options);
+
 				if (failure === "provider-error") throw new Error("network failed");
-				return failure === "response-error"
-					? { ...response, stopReason: "error" }
-					: response;
+
+				return failure === "response-error" ? { ...response, stopReason: "error" } : response;
 			},
 			recordUsage: (entry) => {
 				if (failure === "usage-error") throw new Error("storage failed");
 				h.request.recordUsage(entry);
 			},
 		};
+
 		h.warmer.start(request);
 		await h.tick(270_000);
-		const expected = ["veto", "hook-error", "current-error"].includes(failure)
-			? 0
-			: 1;
+
+		const expected = ["veto", "hook-error", "current-error"].includes(failure) ? 0 : 1;
+
 		assert.equal(h.calls.length, expected);
 		await h.tick(8 * 60 * 60_000);
 		assert.equal(h.calls.length, expected);
@@ -443,18 +478,21 @@ for (const failure of [
 	});
 }
 
-test("a late old generation cannot cancel or reschedule a replacement request", async (t) => {
+void test("a late old generation cannot cancel or reschedule a replacement request", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	let finish: (() => void) | undefined;
+
 	const waiting = new Promise<void>((resolve) => {
 		finish = resolve;
 	});
+
 	h.warmer.start({
 		...h.request,
 		replay: async (options) => {
 			const result = await h.request.replay(options);
 			await waiting;
+
 			return result;
 		},
 	});

@@ -1,5 +1,25 @@
 export * from "./env.ts";
+
 export * from "./capsule-root.ts";
+
 export * from "./fixtures.ts";
+
 export * from "./node.ts";
+
 export * from "./project.ts";
+
+export * from "./extension-load.ts";
+
+export * from "./prepared-launch.ts";
+
+export * from "./message-collector.ts";
+
+export * from "./extension-recorder.ts";
+
+export * from "./subagents-extension-host.ts";
+
+export * from "./extension-context.ts";
+
+export * from "./theme.ts";
+
+export * from "./tui-stub.ts";

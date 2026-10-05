@@ -4,201 +4,148 @@ import {
 	clearPublishedRunningSubagentCountForTest,
 	createTestDir,
 	describe,
+	extensionContext,
 	it,
 	join,
 	readFileSync,
+	recordingUi,
 	resetSubagentStateForTest,
 	rmSync,
 	publishRunningSubagentCountForTest,
 	sleep,
 	subagentDoneExtension,
+	commandContext,
+	ExtensionRecorder,
 	writeFileSync,
 } from "../support/index.ts";
+import { assistantMessage } from "./agent-loop-messages.ts";
+import {
+	agentEndEvent,
+	agentStartEvent,
+	inputEvent,
+	messageEndEvent,
+	sessionBeforeCompactEvent,
+	sessionCompactEvent,
+	sessionShutdownEvent,
+	toolExecutionEndEvent,
+	turnStartEvent,
+} from "./extension-events.ts";
 
-describe("subagent-done.ts", () => {
-	describe("provider-error recovery wiring (integration)", () => {
+function loadRecoveryChild(options: { interactive?: boolean } = {}) {
+	const statusUpdates: Array<{ key: string; text: string | undefined }> = [];
+	const shutdowns = { count: 0 };
+	let stale = false;
+	const dir = createTestDir();
+	const sessionFile = join(dir, "child.jsonl");
+	writeFileSync(sessionFile, "");
+
+	process.env.PI_SUBAGENT_SESSION = sessionFile;
+	process.env.PI_SUBAGENT_AUTO_EXIT = "1";
+
+	if (options.interactive ?? true) process.env.PI_SUBAGENT_SURFACE = "fake-pane";
+	else delete process.env.PI_SUBAGENT_SURFACE;
+	process.env.PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS = "10,20,30";
+
+	const recorder = new ExtensionRecorder();
+	subagentDoneExtension(recorder.api);
+
+	const ctx = extensionContext({
+		isIdle: () => {
+			if (stale) throw new Error("stale context");
+
+			return true;
+		},
+		ui: recordingUi({
+			setStatus: (key, text) => {
+				if (stale) throw new Error("stale context");
+				statusUpdates.push({ key, text });
+			},
+
+			notify: () => {},
+		}),
+		shutdown: () => {
+			shutdowns.count += 1;
+		},
+	});
+
+	return {
+		recorder,
+		emit: recorder.emit.bind(recorder),
+		get sentMessages() {
+			return recorder.sentUserMessages.map((message) => (Array.isArray(message.content) ? "" : message.content));
+		},
+		get sentMessageOptions() {
+			return recorder.sentUserMessages.map((message) => message.options);
+		},
+		statusUpdates,
+		commands: recorder.commands,
+		sessionFile,
+		ctx,
+		dir,
+		get shutdowns() {
+			return shutdowns.count;
+		},
+		makeContextStale() {
+			stale = true;
+		},
+	};
+}
+
+function cleanup(dir: string) {
+	clearPublishedRunningSubagentCountForTest();
+	resetSubagentStateForTest();
+	delete process.env.PI_SUBAGENT_SESSION;
+	delete process.env.PI_SUBAGENT_AUTO_EXIT;
+	delete process.env.PI_SUBAGENT_SURFACE;
+	delete process.env.PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS;
+	rmSync(dir, { recursive: true, force: true });
+}
+
+function readExit(h: ReturnType<typeof loadRecoveryChild>) {
+	return JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
+}
+
+function assertNoExit(h: ReturnType<typeof loadRecoveryChild>) {
+	assert.throws(() => readFileSync(`${h.sessionFile}.exit`, "utf8"));
+}
+
+const contextOverflowMessage = "Your input exceeds the context window of this model";
+
+function emitContextOverflow(h: ReturnType<typeof loadRecoveryChild>) {
+	h.emit(agentEndEvent([assistantMessage("error", contextOverflowMessage)]), h.ctx);
+}
+
+function beginOverflowCompaction(h: ReturnType<typeof loadRecoveryChild>, signal = new AbortController().signal) {
+	h.emit(sessionBeforeCompactEvent(signal), h.ctx);
+}
+
+void describe("subagent-done.ts", () => {
+	void describe("provider-error recovery wiring (integration)", () => {
 		// These drive the REAL subagent-done extension with a realistic flaky-provider
 		// message sequence. The original infinite-nudge bug lived in this wiring
 		// (message_end resetting the failure chain), not in the isolated controller,
 		// so controller-only tests could not catch it. These can.
-		function loadRecoveryChild(options: { interactive?: boolean } = {}) {
-			const handlers = new Map<string, any>();
-			const commands = new Map<string, any>();
-			const sentMessages: string[] = [];
-			const sentMessageOptions: unknown[] = [];
-			const statusUpdates: Array<{ key: string; text: string | undefined }> = [];
-			let shutdowns = 0;
-			let stale = false;
-			const dir = createTestDir();
-			const sessionFile = join(dir, "child.jsonl");
-			writeFileSync(sessionFile, "");
 
-			process.env.PI_SUBAGENT_SESSION = sessionFile;
-			process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-			if (options.interactive ?? true) process.env.PI_SUBAGENT_SURFACE = "fake-pane";
-			else delete process.env.PI_SUBAGENT_SURFACE;
-			process.env.PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS = "10,20,30";
-
-			subagentDoneExtension({
-				getAllTools: () => [],
-				getActiveTools: () => [],
-				setActiveTools() {},
-				registerTool(definition: { name: string }) {
-					return definition;
-				},
-				registerCommand(name: string, definition: unknown) {
-					commands.set(name, definition);
-				},
-				on(event: string, handler: any) {
-					handlers.set(event, handler);
-				},
-				sendUserMessage(message: string, options?: unknown) {
-					sentMessages.push(message);
-					sentMessageOptions.push(options);
-				},
-				registerShortcut() {},
-			} as any);
-
-			const ctx = {
-				isIdle: () => {
-					if (stale) throw new Error("stale context");
-					return true;
-				},
-				ui: {
-					setStatus: (key: string, text: string | undefined) => {
-						if (stale) throw new Error("stale context");
-						statusUpdates.push({ key, text });
-					},
-					notify() {},
-				},
-				shutdown() {
-					shutdowns += 1;
-				},
-			};
-			return {
-				handlers,
-				sentMessages,
-				sentMessageOptions,
-				statusUpdates,
-				commands,
-				sessionFile,
-				ctx,
-				dir,
-				get shutdowns() {
-					return shutdowns;
-				},
-				makeContextStale() {
-					stale = true;
-				},
-			};
-		}
-
-		function cleanup(dir: string) {
-			clearPublishedRunningSubagentCountForTest();
-			resetSubagentStateForTest();
-			delete process.env.PI_SUBAGENT_SESSION;
-			delete process.env.PI_SUBAGENT_AUTO_EXIT;
-			delete process.env.PI_SUBAGENT_SURFACE;
-			delete process.env.PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS;
-			rmSync(dir, { recursive: true, force: true });
-		}
-
-		const contextOverflowMessage = "Your input exceeds the context window of this model";
-		function emitContextOverflow(h: ReturnType<typeof loadRecoveryChild>) {
-			h.handlers.get("agent_end")?.(
-				{
-					messages: [
-						{
-							role: "assistant",
-							provider: "openai",
-							model: "gpt-test",
-							stopReason: "error",
-							errorMessage: contextOverflowMessage,
-						},
-					],
-				},
-				h.ctx,
-			);
-		}
-		function beginOverflowCompaction(h: ReturnType<typeof loadRecoveryChild>, signal = new AbortController().signal) {
-			h.handlers.get("session_before_compact")?.({
-				type: "session_before_compact",
-				reason: "overflow",
-				willRetry: true,
-				signal,
-			});
-		}
-		function readExit(h: ReturnType<typeof loadRecoveryChild>) {
-			return JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
-		}
-		function assertNoExit(h: ReturnType<typeof loadRecoveryChild>) {
-			assert.throws(() => readFileSync(`${h.sessionFile}.exit`, "utf8"));
-		}
-
-		it("does not loop when the agent makes intermittent progress before each error", () => {
+		void it("does not loop when the agent makes intermittent progress before each error", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				// Failed run 1: a successful tool call, THEN the connection error.
-				h.handlers.get("message_end")?.({
-					message: {
-						role: "assistant",
-						stopReason: "toolUse",
-						usage: { output: 3 },
-					},
-				});
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "Connection error.",
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(messageEndEvent(assistantMessage("toolUse", undefined, 3)), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 				assert.deepEqual(h.sentMessages, ["continue"]);
 
 				// Failed run 2: again a successful tool call, then error. Pre-fix this
 				// reset the chain and looped forever; it must now escalate.
-				h.handlers.get("message_end")?.({
-					message: {
-						role: "assistant",
-						stopReason: "toolUse",
-						usage: { output: 3 },
-					},
-				});
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "Connection error.",
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(messageEndEvent(assistantMessage("toolUse", undefined, 3)), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 				assert.deepEqual(h.sentMessages, ["continue", "continue"]);
 
 				// Failed run 3 -> kill (no third nudge, error sidecar written).
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "Connection error.",
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 
 				assert.equal(h.sentMessages.length, 2, "must nudge exactly twice, never loop");
@@ -211,39 +158,18 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("resets and exits cleanly when a nudge leads to a successful completion", () => {
+		void it("resets and exits cleanly when a nudge leads to a successful completion", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				// Failed run -> nudge.
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "Connection error.",
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 				assert.deepEqual(h.sentMessages, ["continue"]);
 
 				// Recovered run completes normally -> reset + done sidecar, no further nudge.
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "stop",
-								content: [{ type: "text", text: "done" }],
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 				const exit = JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
 				assert.equal(exit.type, "done");
 				assert.equal(h.sentMessages.length, 1);
@@ -253,21 +179,18 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("nudges after an unfamiliar HTTP 400 provider failure", () => {
+		void it("nudges after an unfamiliar HTTP 400 provider failure", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage:
-									'400: {"type":"invalid_request_error","message":"Upstream request failed: Invalid request: text content is empty"}',
-							},
-						],
-					},
+				h.emit(
+					agentEndEvent([
+						assistantMessage(
+							"error",
+							'400: {"type":"invalid_request_error","message":"Upstream request failed: Invalid request: text content is empty"}',
+						),
+					]),
 					h.ctx,
 				);
 
@@ -282,29 +205,19 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("nudges an auto-exit child that ends at a tool-use boundary", () => {
+		void it("nudges an auto-exit child that ends at a tool-use boundary", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "tooluse" }] }, h.ctx);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
 
 				assert.deepEqual(h.sentMessages, ["continue"]);
 				assert.deepEqual(h.sentMessageOptions, [{ deliverAs: "steer" }]);
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
 
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "stop",
-								content: [{ type: "text", text: "done" }],
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 
 				assert.equal(readExit(h).type, "done");
 				assert.equal(h.sentMessages.length, 1);
@@ -314,102 +227,105 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("preserves an intentional tool-result termination", () => {
+		void it("preserves an intentional tool-result termination", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 0 });
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "intentional-stop",
-					toolName: "detached_launch",
-					result: {
-						content: [{ type: "text", text: "started" }],
-						terminate: true,
-					},
-					isError: false,
-				});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
-				mock.timers.tick(0);
-
-				assert.deepEqual(h.sentMessages, []);
-				assert.equal(readExit(h).type, "done");
-				assert.equal(h.shutdowns, 1);
-			} finally {
-				cleanup(h.dir);
-				mock.timers.reset();
-			}
-		});
-
-		it("keeps an auto-exit coordinator alive after an async nested launch stops its turn", () => {
-			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-			const h = loadRecoveryChild();
-			try {
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 0 });
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "nested-launch",
-					toolName: "subagent",
-					result: {
-						content: [{ type: "text", text: "started" }],
-						terminate: true,
-					},
-					isError: false,
-				});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
-				mock.timers.tick(0);
-
-				assert.deepEqual(h.sentMessages, []);
-				assert.equal(h.shutdowns, 0);
-				assertNoExit(h);
-			} finally {
-				cleanup(h.dir);
-				mock.timers.reset();
-			}
-		});
-
-		it("keeps an auto-exit coordinator alive after an async nested resume stops its turn", () => {
-			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-			const h = loadRecoveryChild();
-			try {
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 0 });
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "nested-resume",
-					toolName: "subagent_resume",
-					result: { content: [{ type: "text", text: "resumed" }], terminate: true },
-					isError: false,
-				});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
-				mock.timers.tick(0);
-
-				assert.equal(h.shutdowns, 0);
-				assertNoExit(h);
-			} finally {
-				cleanup(h.dir);
-				mock.timers.reset();
-			}
-		});
-
-		it("auto-exits normally after the nested child result produces a final response", () => {
-			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-			const h = loadRecoveryChild();
-			try {
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 0 });
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "nested-launch",
-					toolName: "subagent",
-					result: { content: [{ type: "text", text: "started" }], terminate: true },
-					isError: false,
-				});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
-
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 1 });
-				h.handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "final" }] }] },
+				h.emit(turnStartEvent(0), h.ctx);
+				h.emit(
+					toolExecutionEndEvent(
+						"intentional-stop",
+						"detached_launch",
+						{ content: [{ type: "text", text: "started" }], terminate: true },
+						false,
+					),
 					h.ctx,
 				);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+				mock.timers.tick(0);
+
+				assert.deepEqual(h.sentMessages, []);
+				assert.equal(readExit(h).type, "done");
+				assert.equal(h.shutdowns, 1);
+			} finally {
+				cleanup(h.dir);
+				mock.timers.reset();
+			}
+		});
+
+		void it("keeps an auto-exit coordinator alive after an async nested launch stops its turn", () => {
+			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+			const h = loadRecoveryChild();
+
+			try {
+				h.emit(turnStartEvent(0), h.ctx);
+				h.emit(
+					toolExecutionEndEvent(
+						"nested-launch",
+						"subagent",
+						{ content: [{ type: "text", text: "started" }], terminate: true },
+						false,
+					),
+					h.ctx,
+				);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+				mock.timers.tick(0);
+
+				assert.deepEqual(h.sentMessages, []);
+				assert.equal(h.shutdowns, 0);
+				assertNoExit(h);
+			} finally {
+				cleanup(h.dir);
+				mock.timers.reset();
+			}
+		});
+
+		void it("keeps an auto-exit coordinator alive after an async nested resume stops its turn", () => {
+			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+			const h = loadRecoveryChild();
+
+			try {
+				h.emit(turnStartEvent(0), h.ctx);
+				h.emit(
+					toolExecutionEndEvent(
+						"nested-resume",
+						"subagent_resume",
+						{ content: [{ type: "text", text: "resumed" }], terminate: true },
+						false,
+					),
+					h.ctx,
+				);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+				mock.timers.tick(0);
+
+				assert.equal(h.shutdowns, 0);
+				assertNoExit(h);
+			} finally {
+				cleanup(h.dir);
+				mock.timers.reset();
+			}
+		});
+
+		void it("auto-exits normally after the nested child result produces a final response", () => {
+			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+			const h = loadRecoveryChild();
+
+			try {
+				h.emit(turnStartEvent(0), h.ctx);
+				h.emit(
+					toolExecutionEndEvent(
+						"nested-launch",
+						"subagent",
+						{ content: [{ type: "text", text: "started" }], terminate: true },
+						false,
+					),
+					h.ctx,
+				);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+
+				h.emit(turnStartEvent(1), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -420,29 +336,34 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("does not carry a nested launch stop into the next turn", () => {
+		void it("does not carry a nested launch stop into the next turn", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
-			try {
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 0 });
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "nested-launch",
-					toolName: "subagent",
-					result: { content: [{ type: "text", text: "started" }], terminate: true },
-					isError: false,
-				});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
 
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 1 });
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "ordinary-stop",
-					toolName: "detached_launch",
-					result: { content: [{ type: "text", text: "done" }], terminate: true },
-					isError: false,
-				});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
+			try {
+				h.emit(turnStartEvent(0), h.ctx);
+				h.emit(
+					toolExecutionEndEvent(
+						"nested-launch",
+						"subagent",
+						{ content: [{ type: "text", text: "started" }], terminate: true },
+						false,
+					),
+					h.ctx,
+				);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+
+				h.emit(turnStartEvent(1), h.ctx);
+				h.emit(
+					toolExecutionEndEvent(
+						"ordinary-stop",
+						"detached_launch",
+						{ content: [{ type: "text", text: "done" }], terminate: true },
+						false,
+					),
+					h.ctx,
+				);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -453,26 +374,26 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("uses tool-boundary recovery when a nested launch did not stop the whole batch", () => {
+		void it("uses tool-boundary recovery when a nested launch did not stop the whole batch", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 0 });
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "nested-launch",
-					toolName: "subagent",
-					result: { content: [{ type: "text", text: "started" }], terminate: true },
-					isError: false,
-				});
-				h.handlers.get("tool_execution_end")?.({
-					type: "tool_execution_end",
-					toolCallId: "sibling-work",
-					toolName: "exec_command",
-					result: { content: [{ type: "text", text: "done" }] },
-					isError: false,
-				});
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
+				h.emit(turnStartEvent(0), h.ctx);
+				h.emit(
+					toolExecutionEndEvent(
+						"nested-launch",
+						"subagent",
+						{ content: [{ type: "text", text: "started" }], terminate: true },
+						false,
+					),
+					h.ctx,
+				);
+				h.emit(
+					toolExecutionEndEvent("sibling-work", "exec_command", { content: [{ type: "text", text: "done" }] }, false),
+					h.ctx,
+				);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
 
 				assert.deepEqual(h.sentMessages, ["continue"]);
 				assert.equal(h.shutdowns, 0);
@@ -483,17 +404,15 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("stays alive after an intermediate child result while a sibling is still running", () => {
+		void it("stays alive after an intermediate child result while a sibling is still running", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				publishRunningSubagentCountForTest(() => 1);
 
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 1 });
-				h.handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "first result" }] }] },
-					h.ctx,
-				);
+				h.emit(turnStartEvent(1), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 0);
@@ -504,35 +423,30 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("honors /auto-exit re-arm across multiple extension-delivered child results", async () => {
+		void it("honors /auto-exit re-arm across multiple extension-delivered child results", async () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				publishRunningSubagentCountForTest(() => 1);
 
-				h.handlers.get("agent_start")?.({ type: "agent_start" });
-				h.handlers.get("input")?.({ source: "interactive", streamingBehavior: "steer" }, h.ctx);
-				await h.commands.get("auto-exit")?.handler({}, h.ctx);
+				h.emit(agentStartEvent(), h.ctx);
+				h.emit(inputEvent("steer"), h.ctx);
+				await h.commands.get("auto-exit")?.handler("", commandContext());
 
-				h.handlers.get("input")?.({ source: "extension", streamingBehavior: "steer" }, h.ctx);
-				h.handlers.get("agent_start")?.({ type: "agent_start" });
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 1 });
-				h.handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "first child" }] }] },
-					h.ctx,
-				);
+				h.emit(inputEvent("steer"), h.ctx);
+				h.emit(agentStartEvent(), h.ctx);
+				h.emit(turnStartEvent(1), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 				mock.timers.tick(0);
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
 
 				publishRunningSubagentCountForTest(() => 0);
-				h.handlers.get("input")?.({ source: "extension", streamingBehavior: "steer" }, h.ctx);
-				h.handlers.get("agent_start")?.({ type: "agent_start" });
-				h.handlers.get("turn_start")?.({ type: "turn_start", turnIndex: 2 });
-				h.handlers.get("agent_end")?.(
-					{ messages: [{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "last child" }] }] },
-					h.ctx,
-				);
+				h.emit(inputEvent("steer"), h.ctx);
+				h.emit(agentStartEvent(), h.ctx);
+				h.emit(turnStartEvent(2), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -543,13 +457,15 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("fails instead of looping after repeated tool-use boundary endings", () => {
+		void it("fails instead of looping after repeated tool-use boundary endings", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				for (let attempt = 0; attempt < 3; attempt++) {
-					h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
+					h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
 				}
+
 				mock.timers.tick(0);
 
 				assert.deepEqual(h.sentMessages, ["continue", "continue"]);
@@ -564,28 +480,18 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("bounds recovery when provider errors alternate with tool-use endings", () => {
+		void it("bounds recovery when provider errors alternate with tool-use endings", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				for (let attempt = 0; attempt < 2; attempt++) {
-					h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
-					h.handlers.get("agent_end")?.(
-						{
-							messages: [
-								{
-									role: "assistant",
-									stopReason: "error",
-									errorMessage: "Connection error.",
-								},
-							],
-						},
-						h.ctx,
-					);
+					h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+					h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 					mock.timers.tick(10_000);
 				}
 
-				h.handlers.get("agent_end")?.({ messages: [{ role: "assistant", stopReason: "toolUse" }] }, h.ctx);
+				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -596,23 +502,13 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("reports permanent provider errors on shutdown without recovery nudges", async () => {
+		void it("reports permanent provider errors on shutdown without recovery nudges", async () => {
 			const h = loadRecoveryChild();
+
 			try {
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "insufficient_quota",
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(agentEndEvent([assistantMessage("error", "insufficient_quota")]), h.ctx);
 				await sleep(20);
-				h.handlers.get("session_shutdown")?.();
+				h.emit(sessionShutdownEvent(), h.ctx);
 
 				const exit = JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
 				assert.equal(exit.type, "error");
@@ -624,37 +520,16 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("cancels an armed recovery timer when a later permanent error requests shutdown", () => {
+		void it("cancels an armed recovery timer when a later permanent error requests shutdown", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "Connection error.",
-							},
-						],
-					},
-					h.ctx,
-				);
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "insufficient_quota",
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("error", "insufficient_quota")]), h.ctx);
 
 				mock.timers.tick(10_000);
-				h.handlers.get("session_shutdown")?.();
+				h.emit(sessionShutdownEvent(), h.ctx);
 				const exit = JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
 				assert.equal(exit.type, "error");
 				assert.equal(exit.errorMessage, "insufficient_quota");
@@ -666,9 +541,10 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("defers context-overflow errors to active Pi compaction without extension nudges", () => {
+		void it("defers context-overflow errors to active Pi compaction without extension nudges", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				emitContextOverflow(h);
 				beginOverflowCompaction(h);
@@ -680,23 +556,8 @@ describe("subagent-done.ts", () => {
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
 
-				h.handlers.get("session_compact")?.({
-					type: "session_compact",
-					reason: "overflow",
-					willRetry: true,
-				});
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "stop",
-								content: [{ type: "text", text: "done" }],
-							},
-						],
-					},
-					h.ctx,
-				);
+				h.emit(sessionCompactEvent(), h.ctx);
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 				assert.equal(readExit(h).type, "done");
 			} finally {
 				cleanup(h.dir);
@@ -704,9 +565,10 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("fails context-overflow errors when Pi compaction does not start", () => {
+		void it("fails context-overflow errors when Pi compaction does not start", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
+
 			try {
 				emitContextOverflow(h);
 
@@ -728,10 +590,11 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("fails context-overflow errors when active Pi compaction aborts", () => {
+		void it("fails context-overflow errors when active Pi compaction aborts", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
 			const abortController = new AbortController();
+
 			try {
 				emitContextOverflow(h);
 				beginOverflowCompaction(h, abortController.signal);
@@ -750,18 +613,15 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("ignores stale compaction aborts after Pi recovery is superseded", () => {
+		void it("ignores stale compaction aborts after Pi recovery is superseded", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
 			const oldAbort = new AbortController();
+
 			try {
 				emitContextOverflow(h);
 				beginOverflowCompaction(h, oldAbort.signal);
-				h.handlers.get("session_compact")?.({
-					type: "session_compact",
-					reason: "overflow",
-					willRetry: true,
-				});
+				h.emit(sessionCompactEvent(), h.ctx);
 
 				emitContextOverflow(h);
 				beginOverflowCompaction(h);
@@ -777,26 +637,13 @@ describe("subagent-done.ts", () => {
 			}
 		});
 
-		it("writes background provider errors on shutdown and cancels pending retry timers", () => {
+		void it("writes background provider errors on shutdown and cancels pending retry timers", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild({ interactive: false });
+
 			try {
-				h.handlers.get("agent_end")?.(
-					{
-						messages: [
-							{
-								role: "assistant",
-								stopReason: "error",
-								errorMessage: "Connection error.",
-							},
-						],
-					},
-					h.ctx,
-				);
-				h.handlers.get("session_shutdown")?.({
-					type: "session_shutdown",
-					reason: "quit",
-				});
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
+				h.emit(sessionShutdownEvent(), h.ctx);
 				h.makeContextStale();
 				mock.timers.tick(10_000);
 

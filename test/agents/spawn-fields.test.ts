@@ -4,7 +4,7 @@ import {
 	createTestDir,
 	describe,
 	join,
-	loadAgentDefaults,
+	loadAgentDefaultsForTest,
 	mkdirSync,
 	resetSubagentStateForTest,
 	resolveDenyToolsForTest,
@@ -16,32 +16,30 @@ function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();
 	const configDir = join(dir, "agent-root");
 	mkdirSync(join(configDir, "agents"), { recursive: true });
-	writeFileSync(
-		join(configDir, "agents", "tester.md"),
-		`---\nname: tester\n${frontmatter}\n---\n\nTester body.`,
-	);
+	writeFileSync(join(configDir, "agents", "tester.md"), `---\nname: tester\n${frontmatter}\n---\n\nTester body.`);
 	process.env.PI_CODING_AGENT_DIR = configDir;
-	return loadAgentDefaults("tester");
+
+	return loadAgentDefaultsForTest("tester");
 }
 
-describe("spawn-related agent fields", () => {
+void describe("spawn-related agent fields", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("parses spawning lists and the true sentinel", () => {
+	void it("parses spawning lists and the true sentinel", () => {
 		assert.deepEqual(loadDefinition("spawning: agent-b, , agent-d")?.spawning, ["agent-b", "agent-d"]);
 		assert.equal(loadDefinition("spawning: true")?.spawning, true);
 		assert.equal(loadDefinition("spawning: false")?.spawning, false);
 	});
 
-	it("rejects reserved names in spawning lists", () => {
+	void it("rejects reserved names in spawning lists", () => {
 		for (const reserved of ["root", "all", "true", "false"]) {
 			assert.throws(() => loadDefinition(`spawning: agent-a, ${reserved}`), /reserved agent name/);
 		}
 	});
 
-	it("requires positive integer spawn depth and width", () => {
+	void it("requires positive integer spawn depth and width", () => {
 		assert.throws(() => loadDefinition("spawn-depth: 0"), /spawn-depth.*positive safe integer/);
 		assert.throws(() => loadDefinition("spawn-depth: -1"), /spawn-depth.*positive safe integer/);
 		assert.throws(() => loadDefinition("spawn-depth: 100000000000000000000"), /spawn-depth.*positive safe integer/);
@@ -51,7 +49,7 @@ describe("spawn-related agent fields", () => {
 		assert.equal(loadDefinition("spawn-depth: 2\nspawn-width: 3")?.spawnWidth, 3);
 	});
 
-	it("defaults visible-to to all and does not capture the next line for an empty value", () => {
+	void it("defaults visible-to to all and does not capture the next line for an empty value", () => {
 		const defs = loadDefinition("visible-to:\nmode: background");
 		assert.deepEqual(defs?.visibleTo, ["all"]);
 		assert.equal(defs?.mode, "background");
@@ -61,7 +59,7 @@ describe("spawn-related agent fields", () => {
 		assert.equal(blockDefs?.mode, "background");
 	});
 
-	it("rejects mixed visible-to all values and keeps literal suffixes", () => {
+	void it("rejects mixed visible-to all values and keeps literal suffixes", () => {
 		assert.throws(() => loadDefinition("visible-to: all, agent-b"), /visible-to.*all/);
 		assert.deepEqual(loadDefinition("visible-to: root, , agent-b")?.visibleTo, ["root", "agent-b"]);
 		assert.deepEqual(loadDefinition("spawning: agent-b # comment")?.spawning, ["agent-b # comment"]);
@@ -69,10 +67,10 @@ describe("spawn-related agent fields", () => {
 		assert.deepEqual(loadDefinition('visible-to: "all"')?.visibleTo, ['"all"']);
 	});
 
-	it("uses the parsed spawning shape for tool denial", () => {
+	void it("uses the parsed spawning shape for tool denial", () => {
 		assert.deepEqual(loadDefinition("spawning: agent-b")?.spawning, ["agent-b"]);
 		assert.deepEqual([...resolveDenyToolsForTest({ spawning: ["agent-b"] })], []);
-		assert.deepEqual([...resolveDenyToolsForTest({ spawning: false })].sort(), [
+		assert.deepEqual([...resolveDenyToolsForTest({ spawning: false })].toSorted(), [
 			"subagent",
 			"subagent_kill",
 			"subagent_resume",

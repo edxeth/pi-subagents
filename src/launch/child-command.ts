@@ -24,31 +24,40 @@ export function parseCommandWords(command: string): string[] {
 			escaping = false;
 			continue;
 		}
+
 		if (char === "\\" && quote !== "'") {
 			escaping = true;
 			continue;
 		}
+
 		if ((char === "'" || char === '"') && quote === null) {
 			quote = char;
 			continue;
 		}
+
 		if (char === quote) {
 			quote = null;
 			continue;
 		}
+
 		if (/\s/.test(char) && quote === null) {
 			if (current) {
 				words.push(current);
 				current = "";
 			}
+
 			continue;
 		}
+
 		current += char;
 	}
 
 	if (escaping) current += "\\";
+
 	if (quote !== null) throw new Error("PI_SUBAGENT_PI_COMMAND has an unterminated quote");
+
 	if (current) words.push(current);
+
 	return words;
 }
 
@@ -58,23 +67,30 @@ export function parseCommandWords(command: string): string[] {
  */
 export function getPiInvocation(args: string[]): PiInvocation {
 	const override = process.env.PI_SUBAGENT_PI_COMMAND?.trim();
+
 	if (override) {
 		const parts = parseCommandWords(override);
+
 		if (parts.length === 0) {
 			throw new Error("PI_SUBAGENT_PI_COMMAND did not contain a command");
 		}
+
 		return { command: parts[0], args: [...parts.slice(1), ...args] };
 	}
 
 	const currentScript = process.argv[1];
+
 	if (currentScript && existsSync(currentScript)) {
 		return { command: process.execPath, args: [currentScript, ...args] };
 	}
+
 	const execName = basename(process.execPath).toLowerCase();
 	const isGenericRuntime = /^(node|bun)(\.exe)?$/.test(execName);
+
 	if (!isGenericRuntime) {
 		return { command: process.execPath, args };
 	}
+
 	return { command: "pi", args };
 }
 

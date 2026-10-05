@@ -1,41 +1,37 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
+import { copyLiveConfig, liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
+import { pollUntil, sleep } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-pi";
+
 const OPT_IN_ENV = "PI_SUBAGENT_ALLOW_LIVE_WINDOWS";
+
 const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
+
 const HERDR_TIMEOUT_MS = 10_000;
+
 const SCENARIO_TIMEOUT_MS = 180_000;
+
 const CHILD_CLEANUP_TIMEOUT_MS = 20_000;
+
 const POLL_INTERVAL_MS = 500;
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const repoRoot = resolve(__dirname, "..");
-const extensionSource = join(repoRoot, "src", "index.ts");
-const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+const repoRoot = resolve(import.meta.dirname, "..");
 
-function sleep(ms) {
-	return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
+const extensionSource = join(repoRoot, "src", "index.ts");
+
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 function trimForError(text) {
 	const trimmed = String(text ?? "").trim();
+
 	return trimmed.length > 1200 ? `${trimmed.slice(0, 1200)}…` : trimmed;
 }
 
@@ -69,6 +65,7 @@ function parseHerdrJson(operation, output) {
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(
 			`herdr ${operation} returned malformed JSON: ${message}; output: ${trimForError(output) || "(empty)"}`,
+			{ cause: error },
 		);
 	}
 }
@@ -76,31 +73,38 @@ function parseHerdrJson(operation, output) {
 function runHerdrJson(operation, args, options = {}) {
 	const output = runHerdrRaw(args, options);
 	const parsed = parseHerdrJson(operation, output);
-	if (parsed && typeof parsed === "object" && "error" in parsed) {
+
+	if (isJsonObject(parsed) && "error" in parsed) {
 		const error = parsed.error;
-		const code = error && typeof error === "object" && typeof error.code === "string" ? error.code : "unknown";
-		const message =
-			error && typeof error === "object" && typeof error.message === "string" ? error.message : trimForError(output);
+		const code = (isJsonObject(error) ? readJsonString(error.code) : undefined) ?? "unknown";
+
+		const message = (isJsonObject(error) ? readJsonString(error.message) : undefined) ?? trimForError(output);
+
 		throw new Error(`herdr ${operation} failed: ${code}: ${message}`);
 	}
+
 	return parsed;
 }
 
 function herdrResult(operation, args) {
 	const envelope = runHerdrJson(operation, args);
-	if (!envelope || typeof envelope !== "object" || !envelope.result || typeof envelope.result !== "object") {
+
+	if (!isJsonObject(envelope) || !isJsonObject(envelope.result)) {
 		throw new Error(`herdr ${operation} returned malformed API envelope`);
 	}
+
 	return envelope.result;
 }
 
 function listTabs() {
 	const result = herdrResult("tab list", ["tab", "list"]);
+
 	return Array.isArray(result.tabs) ? result.tabs : [];
 }
 
 function listPanes() {
 	const result = herdrResult("pane list", ["pane", "list"]);
+
 	return Array.isArray(result.panes) ? result.panes : [];
 }
 
@@ -116,69 +120,83 @@ function closeTabQuiet(tabId) {
 
 function sweepTabsByLabels(labels) {
 	if (!labels.length) return;
+
 	for (const tab of listTabs()) {
-		const label = typeof tab?.label === "string" ? tab.label : "";
+		const label = readJsonString(tab?.label) ?? "";
+
 		if (!labels.some((needle) => label.includes(needle))) continue;
-		if (typeof tab.tab_id === "string") closeTabQuiet(tab.tab_id);
+
+		if (readJsonString(tab.tab_id) !== undefined) closeTabQuiet(tab.tab_id);
 	}
 }
 
 function requireCompatibleHerdrServer() {
 	let status;
+
 	try {
 		status = runHerdrJson("status server", ["status", "server", "--json"]);
 	} catch (error) {
 		if (error?.code === "ENOENT") {
-			throw new Error("herdr is not on PATH");
+			throw new Error("herdr is not on PATH", { cause: error });
 		}
+
 		throw error;
 	}
 
-	if (!status || typeof status !== "object") {
+	if (!isJsonObject(status)) {
 		throw new Error("herdr status server returned a non-object status");
 	}
+
 	if (status.running !== true) {
 		throw new Error(`herdr server is not running: ${JSON.stringify(status)}`);
 	}
+
 	if (status.compatible !== true) {
 		throw new Error(`herdr server protocol is not compatible: ${JSON.stringify(status)}`);
 	}
+
 	return status;
 }
 
 function copyUserConfig(configDir) {
 	const envConfigDir = process.env.PI_CODING_AGENT_DIR;
+
 	const sourceConfigDir =
 		envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
 
-	for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-		const source = join(sourceConfigDir, name);
-		if (existsSync(source)) copyFileSync(source, join(configDir, name));
-	}
+	copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 }
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line.trim()) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
 function listJsonlFiles(dir) {
 	const files = [];
+
 	if (!existsSync(dir)) return files;
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) {
 			files.push(...listJsonlFiles(fullPath));
 			continue;
 		}
+
 		if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
@@ -209,16 +227,19 @@ function getSubagentToolResults(events) {
 function getLaunchMetadata(events) {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const entry = events[i];
+
 		if (entry?.type === "custom" && entry.customType === "pi-subagents_launch_metadata") {
 			return entry.data;
 		}
 	}
+
 	return undefined;
 }
 
 function hasAssistantToolCall(events, toolName) {
 	return events.some((event) => {
 		if (event.type !== "message" || event.message?.role !== "assistant") return false;
+
 		return (event.message.content ?? []).some((part) => part.type === "toolCall" && part.name === toolName);
 	});
 }
@@ -236,25 +257,30 @@ function getSessionHeader(events) {
 function findParentSession(sessionDir, doneText) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getMessageText(events, "user").includes(doneText)) return { file, events };
 	}
+
 	return null;
 }
 
 function childPaneMatches(scenario, pane) {
 	const title = [pane?.label, pane?.terminal_title_stripped, pane?.terminal_title]
-		.filter((value) => typeof value === "string")
+		.filter((value) => readJsonString(value) !== undefined)
 		.join(" ");
+
 	return title.includes(`[${scenario.agentName}]`);
 }
 
 function findObservedChildPane(scenario, parentPaneId) {
 	for (const pane of listPanes()) {
 		if (pane?.pane_id === parentPaneId) continue;
-		if (childPaneMatches(scenario, pane) && typeof pane.pane_id === "string") {
+
+		if (childPaneMatches(scenario, pane) && readJsonString(pane.pane_id) !== undefined) {
 			return pane.pane_id;
 		}
 	}
+
 	return "";
 }
 
@@ -266,10 +292,12 @@ function findChildSession(sessionDir, scenario) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
 		const metadata = getLaunchMetadata(events);
+
 		if (metadata?.name === scenario.childName && metadata?.agent === scenario.agentName) {
 			return { file, events, metadata };
 		}
 	}
+
 	return null;
 }
 
@@ -279,14 +307,19 @@ function childHasDoneText(child, scenario) {
 
 async function waitForManualInteractiveChildReady(ctx, scenario, childPaneId) {
 	const child = findChildSession(ctx.sessionDir, scenario);
+
 	if (!child || !childHasDoneText(child, scenario)) return false;
+
 	if (!isChildPaneOpen(scenario, childPaneId)) {
 		throw new Error(`Manual interactive child ${scenario.childName} closed before operator close`);
 	}
+
 	await sleep(2000);
+
 	if (!isChildPaneOpen(scenario, childPaneId)) {
 		throw new Error(`Manual interactive child ${scenario.childName} auto-closed instead of waiting for the operator`);
 	}
+
 	return true;
 }
 
@@ -299,85 +332,114 @@ function getParentScreen(parentPaneId) {
 }
 
 async function waitForParentPiStartup(parentPaneId) {
-	const deadline = Date.now() + 30_000;
 	let lastScreen = "";
-	while (Date.now() < deadline) {
-		lastScreen = getParentScreen(parentPaneId);
-		if (
-			lastScreen.includes("escape interrupt") ||
-			lastScreen.includes("Model scope:") ||
-			lastScreen.includes("Press ctrl+o to show full startup help")
-		) {
-			return;
-		}
-		await sleep(POLL_INTERVAL_MS);
-	}
+
+	const started = await pollUntil(
+		() => {
+			lastScreen = getParentScreen(parentPaneId);
+
+			return lastScreen.includes("escape interrupt") ||
+				lastScreen.includes("Model scope:") ||
+				lastScreen.includes("Press ctrl+o to show full startup help")
+				? true
+				: undefined;
+		},
+		{ timeoutMs: 30_000, intervalMs: POLL_INTERVAL_MS },
+	);
+
+	if (started) return;
+
 	throw new Error(`Timed out waiting for parent Pi startup screen:\n${trimForError(lastScreen)}`);
 }
 
 async function waitForParentEditorText(parentPaneId, text) {
-	const deadline = Date.now() + 30_000;
 	let lastScreen = "";
-	while (Date.now() < deadline) {
-		lastScreen = getParentScreen(parentPaneId);
-		if (lastScreen.includes(text)) return;
-		await sleep(POLL_INTERVAL_MS);
-	}
+
+	const found = await pollUntil(
+		() => {
+			lastScreen = getParentScreen(parentPaneId);
+
+			return lastScreen.includes(text) ? true : undefined;
+		},
+		{ timeoutMs: 30_000, intervalMs: POLL_INTERVAL_MS },
+	);
+
+	if (found) return;
+
 	throw new Error(`Timed out waiting for parent editor text ${text}:\n${trimForError(lastScreen)}`);
 }
 
 async function submitParentPromptUntilAssistant(ctx, scenario, parentPaneId) {
 	const deadline = Date.now() + 60_000;
+
+	// Sequential on purpose: each round re-sends Enter, then watches one settle window
+	// for the assistant turn before deciding whether to send Enter again.
+	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
 	while (Date.now() < deadline) {
 		runHerdrRaw(["pane", "send-keys", parentPaneId, "Enter"]);
 		const settle = Date.now() + 8_000;
+
 		while (Date.now() < settle) {
 			await sleep(POLL_INTERVAL_MS);
 			const parent = findParentSession(ctx.sessionDir, scenario.doneText);
+
 			const hasAssistantTurn = parent?.events.some(
 				(event) => event.type === "message" && event.message?.role === "assistant",
 			);
+
 			if (hasAssistantTurn) return;
 		}
 	}
+	/* oxlint-enable no-await-in-loop */
+
 	throw new Error(`Parent never produced an assistant turn after submitting the prompt for ${scenario.name}`);
 }
 
 async function waitForScenarioOutcome(ctx, scenario, parentPaneId) {
-	const deadline = Date.now() + SCENARIO_TIMEOUT_MS;
 	let observedChildPaneId = "";
 	let lastParent = null;
 	let operatorClosedChild = false;
 
-	while (Date.now() < deadline) {
-		observedChildPaneId ||= findObservedChildPane(scenario, parentPaneId);
-		if (scenario.operatorCloses && observedChildPaneId && !operatorClosedChild) {
-			const ready = await waitForManualInteractiveChildReady(ctx, scenario, observedChildPaneId);
-			if (ready) {
-				closePaneQuiet(observedChildPaneId);
-				operatorClosedChild = true;
-			}
-		}
+	const outcome = await pollUntil(
+		async () => {
+			observedChildPaneId ||= findObservedChildPane(scenario, parentPaneId);
 
-		const parent = findParentSession(ctx.sessionDir, scenario.doneText);
-		if (parent) {
+			if (scenario.operatorCloses && observedChildPaneId && !operatorClosedChild) {
+				const ready = await waitForManualInteractiveChildReady(ctx, scenario, observedChildPaneId);
+
+				if (ready) {
+					closePaneQuiet(observedChildPaneId);
+					operatorClosedChild = true;
+				}
+			}
+
+			const parent = findParentSession(ctx.sessionDir, scenario.doneText);
+
+			if (!parent) return undefined;
 			lastParent = parent;
 			const assistantTexts = getAssistantTexts(parent.events);
 			const toolResult = getSubagentToolResults(parent.events).at(-1);
 			const status = toolResult?.details?.status;
+
 			if (status === "failed" || status === "cancelled") {
 				throw new Error(
 					`Parent-visible subagent result was ${status}: ${JSON.stringify(toolResult?.details, null, 2)}`,
 				);
 			}
+
 			if (assistantTexts.includes(scenario.doneText) && status === "completed") {
 				return { parent, toolResult, observedChildPaneId, operatorClosedChild };
 			}
-		}
-		await sleep(POLL_INTERVAL_MS);
-	}
+
+			return undefined;
+		},
+		{ timeoutMs: SCENARIO_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
+	);
+
+	if (outcome !== undefined) return outcome;
 
 	const parentScreen = getParentScreen(parentPaneId);
+
 	const parentSummary = lastParent
 		? JSON.stringify(
 				{
@@ -389,37 +451,43 @@ async function waitForScenarioOutcome(ctx, scenario, parentPaneId) {
 				2,
 			)
 		: "no parent session found";
+
 	throw new Error(
 		`Timed out waiting for ${scenario.name} live Pi Herdr smoke. Parent summary: ${parentSummary}\nParent pane output:\n${trimForError(parentScreen)}`,
 	);
 }
 
 async function waitForChildSurfaceCleanup(scenario, childPaneId) {
-	const deadline = Date.now() + CHILD_CLEANUP_TIMEOUT_MS;
-	while (Date.now() < deadline) {
-		if (!isChildPaneOpen(scenario, childPaneId)) return;
-		await sleep(POLL_INTERVAL_MS);
-	}
+	const closed = await pollUntil(() => (isChildPaneOpen(scenario, childPaneId) ? undefined : true), {
+		timeoutMs: CHILD_CLEANUP_TIMEOUT_MS,
+		intervalMs: POLL_INTERVAL_MS,
+	});
+
+	if (closed) return;
+
 	throw new Error(
 		`Herdr child surface ${scenario.childName} (${childPaneId}) was still present after child completion`,
 	);
 }
 
 async function waitForFile(path, timeoutMs = 15_000) {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
-		if (existsSync(path)) return readFileSync(path, "utf8");
-		await sleep(POLL_INTERVAL_MS);
-	}
+	const contents = await pollUntil(() => (existsSync(path) ? readFileSync(path, "utf8") : undefined), {
+		timeoutMs,
+		intervalMs: POLL_INTERVAL_MS,
+	});
+
+	if (contents !== undefined) return contents;
+
 	throw new Error(`Timed out waiting for ${path}`);
 }
 
 function writeChildAgent(ctx, scenario, liveModel) {
-	const [model, thinking] = liveModel.split(":", 2);
-	const thinkingLine = thinking ? `thinking: ${thinking}\n` : "";
+	const { model } = splitLiveTestModel(liveModel);
+	const thinkingLine = liveThinkingLine(liveModel);
 	const envValue = `${scenario.name}-env`;
 	const childCwd = join(ctx.workDir, scenario.childWorkspaceName);
 	const probeCommand = `printf 'scenario=%s\\ncwd=%s\\nenv=%s\\n' ${shellQuote(scenario.name)} "$PWD" "$LIVE_HERDR_CHILD_ENV" > ${shellQuote(scenario.probePath)}; sleep 2`;
+
 	const lifecycleInstruction = scenario.autoExit
 		? `Then reply with exactly \`${scenario.childDoneText}\` and nothing else.`
 		: scenario.childMode === "background"
@@ -474,6 +542,7 @@ function buildParentCommand(ctx, scenario, liveModel) {
 	]
 		.map((key) => `-u ${key}`)
 		.join(" ");
+
 	const assignments = [
 		"PI_PACKAGE_DIR=",
 		"PI_SUBAGENT_EXTENSIONS=",
@@ -485,6 +554,7 @@ function buildParentCommand(ctx, scenario, liveModel) {
 		`PI_SUBAGENT_TRACE_LOG=${shellQuote(join(ctx.tmpRoot, "subagent-trace.log"))}`,
 		...(scenario.forceMux ? ["PI_SUBAGENT_MUX=herdr"] : []),
 	].join(" ");
+
 	const args = [
 		shellQuote(piBin),
 		"--model",
@@ -503,70 +573,98 @@ function buildParentCommand(ctx, scenario, liveModel) {
 
 function validateParentOutcome(scenario, toolResult) {
 	const details = toolResult.details ?? {};
+
 	if (details.status !== "completed")
 		throw new Error(`Expected completed child status, got ${details.status ?? "missing"}`);
+
 	if (details.mode !== scenario.childMode)
 		throw new Error(`Expected ${scenario.childMode} child mode, got ${details.mode ?? "missing"}`);
+
 	if (details.deliveryState !== "awaited")
 		throw new Error(`Expected awaited delivery, got ${details.deliveryState ?? "missing"}`);
+
 	if (details.async !== false)
 		throw new Error(`Expected blocking child async=false, got ${details.async ?? "missing"}`);
+
 	if (details.autoExit !== scenario.autoExit)
 		throw new Error(`Expected autoExit=${scenario.autoExit}, got ${details.autoExit ?? "missing"}`);
+
 	if (details.parentClosePolicy !== "terminate")
 		throw new Error(`Expected parentClosePolicy=terminate, got ${details.parentClosePolicy ?? "missing"}`);
+
 	if (details.name !== scenario.childName)
 		throw new Error(`Expected child name ${scenario.childName}, got ${details.name ?? "missing"}`);
+
 	if (!details.sessionFile || !existsSync(details.sessionFile))
 		throw new Error("Parent-visible child result missing existing sessionFile");
+
 	return details.sessionFile;
 }
 
 function validateChildSession(ctx, scenario, childSessionFile) {
 	const events = parseJsonl(childSessionFile);
 	const metadata = getLaunchMetadata(events);
+
 	if (!metadata) throw new Error(`Child session ${childSessionFile} missing launch metadata`);
 
 	const expectedChildCwd = join(ctx.workDir, scenario.childWorkspaceName);
+
 	if (metadata.mode !== scenario.childMode) throw new Error(`Child metadata mode was ${metadata.mode ?? "missing"}`);
+
 	if (metadata.autoExit !== scenario.autoExit)
 		throw new Error(`Child metadata autoExit was ${metadata.autoExit ?? "missing"}`);
+
 	if (metadata.async !== false) throw new Error(`Child metadata async was ${metadata.async ?? "missing"}`);
+
 	if (metadata.parentClosePolicy !== "terminate")
 		throw new Error(`Child metadata parentClosePolicy was ${metadata.parentClosePolicy ?? "missing"}`);
+
 	if (metadata.agent !== scenario.agentName) throw new Error(`Child metadata agent was ${metadata.agent ?? "missing"}`);
+
 	if (metadata.name !== scenario.childName) throw new Error(`Child metadata name was ${metadata.name ?? "missing"}`);
+
 	if (metadata.cwd !== expectedChildCwd)
 		throw new Error(`Child metadata cwd ${metadata.cwd ?? "missing"} did not match ${expectedChildCwd}`);
+
 	if (metadata.env !== `LIVE_HERDR_CHILD_ENV=${scenario.name}-env`)
 		throw new Error(`Child metadata env was ${metadata.env ?? "missing"}`);
+
 	if (metadata.trustProject !== true)
 		throw new Error(`Child metadata trustProject was ${metadata.trustProject ?? "missing"}`);
+
 	if (!Array.isArray(metadata.denyTools) || !metadata.denyTools.includes("subagent")) {
 		throw new Error(`Child metadata did not preserve non-spawning deny tools: ${JSON.stringify(metadata.denyTools)}`);
 	}
+
 	if (!getAssistantTexts(events).some((text) => text.includes(scenario.childDoneText))) {
 		throw new Error(`Child session ${childSessionFile} did not include ${scenario.childDoneText}`);
 	}
+
 	if (scenario.childMode === "background" && scenario.autoExit === false) {
 		if (!hasAssistantToolCall(events, "subagent_done")) {
 			throw new Error(`Manual background child ${childSessionFile} did not call subagent_done`);
 		}
+
 		if (!hasToolResult(events, "subagent_done")) {
 			throw new Error(`Manual background child ${childSessionFile} did not complete subagent_done`);
 		}
 	}
 
 	const header = getSessionHeader(events);
+
 	if (header?.cwd !== expectedChildCwd)
 		throw new Error(`Child session cwd ${header?.cwd ?? "missing"} did not match ${expectedChildCwd}`);
+
 	return { metadata, header };
 }
 
 async function validateChildProbe(scenario, expectedCwd) {
 	const probe = await waitForFile(scenario.probePath);
+
 	if (!probe.includes(`scenario=${scenario.name}`)) throw new Error(`Probe file missing scenario marker: ${probe}`);
+
 	if (!probe.includes(`cwd=${expectedCwd}`)) throw new Error(`Probe file missing cwd ${expectedCwd}: ${probe}`);
+
 	if (!probe.includes(`env=${scenario.name}-env`)) throw new Error(`Probe file missing env marker: ${probe}`);
 }
 
@@ -590,14 +688,18 @@ async function runScenario(ctx, scenario, liveModel) {
 			`${ctx.marker} parent ${scenario.name}`,
 			"--no-focus",
 		]);
+
 		const parentPane = created.root_pane ?? created.pane;
 		const parentTab = created.tab;
-		if (!parentPane || typeof parentPane.pane_id !== "string") {
+
+		if (!isJsonObject(parentPane) || readJsonString(parentPane.pane_id) === undefined) {
 			throw new Error(`herdr tab create did not return a parent root pane: ${JSON.stringify(created)}`);
 		}
-		if (!parentTab || typeof parentTab.tab_id !== "string") {
+
+		if (!isJsonObject(parentTab) || readJsonString(parentTab.tab_id) === undefined) {
 			throw new Error(`herdr tab create did not return a parent tab: ${JSON.stringify(created)}`);
 		}
+
 		parentPaneId = parentPane.pane_id;
 		parentTabId = parentTab.tab_id;
 
@@ -612,14 +714,17 @@ async function runScenario(ctx, scenario, liveModel) {
 
 		const outcome = await waitForScenarioOutcome(ctx, scenario, parentPaneId);
 		observedChildPaneId = outcome.observedChildPaneId;
+
 		if (scenario.expectChildPane && !observedChildPaneId) {
 			throw new Error(`Did not observe a Herdr child pane for ${scenario.childName} while ${scenario.name} ran`);
 		}
+
 		if (!scenario.expectChildPane && observedChildPaneId) {
 			throw new Error(
 				`Background scenario ${scenario.name} unexpectedly opened Herdr child pane ${observedChildPaneId}`,
 			);
 		}
+
 		if (scenario.operatorCloses && !outcome.operatorClosedChild) {
 			throw new Error(`Manual interactive scenario ${scenario.name} did not reach operator-close validation`);
 		}
@@ -627,6 +732,7 @@ async function runScenario(ctx, scenario, liveModel) {
 		const childSessionFile = validateParentOutcome(scenario, outcome.toolResult);
 		const { metadata } = validateChildSession(ctx, scenario, childSessionFile);
 		await validateChildProbe(scenario, metadata.cwd);
+
 		if (scenario.expectChildPane) {
 			await waitForChildSurfaceCleanup(scenario, observedChildPaneId);
 		}
@@ -664,11 +770,16 @@ function createContext() {
 	const runToken = process.pid.toString(36);
 	const marker = `pi-subagents-herdr-pi-smoke-${Date.now()}-${process.pid}`;
 
-	mkdirSync(agentsDir, { recursive: true });
-	mkdirSync(sessionDir, { recursive: true });
-	mkdirSync(artifactsDir, { recursive: true });
-	mkdirSync(workDir, { recursive: true });
-	copyUserConfig(configDir);
+	try {
+		mkdirSync(agentsDir, { recursive: true });
+		mkdirSync(sessionDir, { recursive: true });
+		mkdirSync(artifactsDir, { recursive: true });
+		mkdirSync(workDir, { recursive: true });
+		copyUserConfig(configDir);
+	} catch (error) {
+		rmSync(tmpRoot, { recursive: true, force: true });
+		throw error;
+	}
 
 	const scenarios = [
 		{
@@ -723,7 +834,7 @@ function createContext() {
 			expectChildPane: false,
 			operatorCloses: false,
 			forceMux: true,
-			agentName: "live-herdr-child-bg-auto",
+			agentName: "live-herdr-bg-auto",
 			childName: `herdr-${runToken}-bg-auto`,
 			title: "Live Herdr background auto child",
 			childWorkspaceName: "child-workspace-bg-auto",
@@ -738,7 +849,7 @@ function createContext() {
 			expectChildPane: false,
 			operatorCloses: false,
 			forceMux: true,
-			agentName: "live-herdr-child-bg-manual",
+			agentName: "live-herdr-bg-manual",
 			childName: `herdr-${runToken}-bg-manual`,
 			title: "Live Herdr background manual child",
 			childWorkspaceName: "child-workspace-bg-manual",
@@ -762,12 +873,16 @@ function createContext() {
 
 function reportSkipIfMissingOptIn() {
 	const missing = [];
+
 	if (process.env[OPT_IN_ENV] !== "1") missing.push(`${OPT_IN_ENV}=1`);
+
 	if (!process.env[LIVE_MODEL_ENV]) missing.push(LIVE_MODEL_ENV);
+
 	if (missing.length === 0) return false;
 	console.log(
 		`SKIP ${SCRIPT_NAME}: set ${missing.join(" and ")} to run the real live Pi Herdr smoke. No Herdr panes or tabs were created.`,
 	);
+
 	return true;
 }
 
@@ -782,7 +897,10 @@ async function runOuter() {
 	try {
 		status = requireCompatibleHerdrServer();
 		const results = [];
+
+		// Scenarios run one at a time: each owns a live pane and the shared herdr server.
 		for (const scenario of ctx.scenarios) {
+			// oxlint-disable-next-line no-await-in-loop -- intentional sequential scenarios
 			results.push(await runScenario(ctx, scenario, liveModel));
 		}
 
@@ -807,10 +925,13 @@ async function runOuter() {
 		try {
 			sweepTabsByLabels([ctx.marker, ...ctx.scenarios.flatMap((scenario) => [scenario.agentName, scenario.childName])]);
 		} catch {}
+
 		try {
 			execFileSync("pkill", ["-f", ctx.tmpRoot], { stdio: "ignore" });
 		} catch {}
+
 		releaseLock();
+
 		if (process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1") {
 			console.error(`kept temp dir: ${ctx.tmpRoot}`);
 		} else {

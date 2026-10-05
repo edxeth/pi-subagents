@@ -15,31 +15,16 @@
  */
 
 import { execFileSync } from "node:child_process";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
+import { readJsonString } from "../src/session/session-json.ts";
+import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel } from "./live-test-config.mjs";
 
 // Find the extension source and repo root from this script's location
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
-const extensionSource = join(repoRoot, "src", "index.ts");
+const repoRoot = resolve(import.meta.dirname, "..");
 
-// Default live test model
-const LIVE_TEST_MODEL = (() => {
-	const model = process.env.PI_SUBAGENT_LIVE_MODEL;
-	if (!model) throw new Error("PI_SUBAGENT_LIVE_MODEL must be set to run frontmatter live tests");
-	return model;
-})();
+const extensionSource = join(repoRoot, "src", "index.ts");
 
 /**
  * Create a temp test context with config dir, sessions dir, agents dir, extensions dir.
@@ -61,6 +46,8 @@ const LIVE_TEST_MODEL = (() => {
  * }}
  */
 export function setup(label, options = {}) {
+	// Resolve the model first so a missing ref fails before any temp dir exists.
+	const model = options.modelOverride ?? requireLiveTestModel();
 	const tmpRoot = mkdtempSync(join(tmpdir(), `pi-fm-${label}-`));
 	const configDir = join(tmpRoot, "agent");
 	const agentsDir = join(configDir, "agents");
@@ -68,28 +55,31 @@ export function setup(label, options = {}) {
 	const sessionDir = join(tmpRoot, "sessions");
 	const snapshotsDir = join(tmpRoot, "snapshots");
 	const envConfigDir = process.env.PI_CODING_AGENT_DIR;
+
 	const sourceConfigDir =
 		envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
+
 	const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
-	const model = options.modelOverride ?? LIVE_TEST_MODEL;
 
-	mkdirSync(sessionDir, { recursive: true });
-	mkdirSync(agentsDir, { recursive: true });
-	mkdirSync(extensionsDir, { recursive: true });
-	mkdirSync(snapshotsDir, { recursive: true });
-
-	for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-		const source = join(sourceConfigDir, name);
-		if (existsSync(source)) {
-			copyFileSync(source, join(configDir, name));
-		}
+	try {
+		mkdirSync(sessionDir, { recursive: true });
+		mkdirSync(agentsDir, { recursive: true });
+		mkdirSync(extensionsDir, { recursive: true });
+		mkdirSync(snapshotsDir, { recursive: true });
+		copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
+	} catch (error) {
+		// Never leave a half-built root holding copied credentials behind.
+		rmSync(tmpRoot, { recursive: true, force: true });
+		throw error;
 	}
 
 	function cleanup() {
 		if (keepTmp) {
 			console.error(`kept temp dir: ${tmpRoot}`);
+
 			return;
 		}
+
 		try {
 			rmSync(tmpRoot, { recursive: true, force: true });
 		} catch {}
@@ -120,6 +110,7 @@ export function writeAgent(agentsDir, name, frontmatter, body) {
 		.filter(([, value]) => value !== undefined && value !== null)
 		.map(([key, value]) => `${key}: ${value}`)
 		.join("\n");
+
 	writeFileSync(join(agentsDir, `${name}.md`), `---\n${fmLines}\n---\n\n${body}`, "utf8");
 }
 
@@ -227,6 +218,7 @@ export function runPi(ctx, prompt, extraEnv = {}) {
 		PI_ARTIFACT_PROJECT_ROOT: "",
 		...extraEnv,
 	};
+
 	// The run under test is a root session. Spawn-grant variables must be absent
 	// rather than blank: an empty PI_SUBAGENT_SPAWNABLE is a deny-all grant, not
 	// the root default. Inheriting them — which happens whenever these scripts
@@ -250,6 +242,8 @@ export function runPi(ctx, prompt, extraEnv = {}) {
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
 			env: envOverride,
+			timeout: LIVE_PI_RUN_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 		},
 	);
 }
@@ -262,12 +256,15 @@ export function runPi(ctx, prompt, extraEnv = {}) {
 export function parseJsonl(file) {
 	if (!existsSync(file)) return [];
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -276,14 +273,18 @@ export function parseJsonl(file) {
  */
 export function listJsonlFiles(dir) {
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) {
 			files.push(...listJsonlFiles(fullPath));
 			continue;
 		}
+
 		if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
@@ -333,14 +334,17 @@ export function getSessionHeader(events) {
 export function getAllSubagentChildren(events) {
 	const results = getToolResults(events, "subagent");
 	const children = [];
+
 	for (const r of results) {
 		const d = r.details ?? {};
+
 		if (d.status === "batch" && Array.isArray(d.children)) {
 			children.push(...d.children);
 		} else if (d.name || d.agent) {
 			children.push(d);
 		}
 	}
+
 	return children;
 }
 
@@ -362,7 +366,7 @@ export function findSubagentChild(events, agent) {
 export function getAllSubagentText(events) {
 	return getToolResults(events, "subagent")
 		.flatMap((result) => result.content ?? [])
-		.filter((block) => block.type === "text" && typeof block.text === "string")
+		.filter((block) => block.type === "text" && readJsonString(block.text) !== undefined)
 		.map((block) => block.text)
 		.join("\n\n");
 }

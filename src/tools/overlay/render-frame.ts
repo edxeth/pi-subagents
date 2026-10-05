@@ -75,19 +75,24 @@ export function getFooterHints(state: OverlayState): FooterHint[] {
 	if (state.activeTab === "running" && state.items.length > 0) {
 		hints.push({ key: "k", action: "kill" });
 	}
+
 	if (state.activeTab === "completed" && state.items.length > 0) {
 		hints.push({ key: "m", action: "resume" });
 	}
+
 	if (state.activeTab === "agents" && state.items.length > 0) {
 		const selected = state.items[state.selectedIndex];
 		hints.push({ key: "Space", action: selected?.enabled === false ? "enable" : "disable" });
 	}
+
 	if (state.activeTab === "orchestrator") {
 		hints.push({ key: "Enter", action: "select" });
 	}
+
 	if (state.items.length > 0) {
 		hints.push({ key: "Enter", action: "details" });
 	}
+
 	hints.push({ key: "Esc", action: "close" });
 
 	return hints;
@@ -96,9 +101,11 @@ export function getFooterHints(state: OverlayState): FooterHint[] {
 function renderTabBar(activeTab: string, tabs: TabDef[], theme: Theme, width: number): string {
 	const rendered = tabs.map((tab) => {
 		const text = ` ${tab.label} `;
+
 		if (tab.id === activeTab) {
 			return theme.bg("selectedBg", theme.fg("text", text));
 		}
+
 		return theme.fg("muted", text);
 	});
 
@@ -109,9 +116,11 @@ function renderTabBar(activeTab: string, tabs: TabDef[], theme: Theme, width: nu
 	const tabContent = rendered.join(separator);
 
 	const fullBar = `${leftArrow}${tabContent}${rightArrow}`;
+
 	if (visibleWidth(fullBar) <= width) return fitLine(fullBar, width);
 
 	const active = tabs[activeIndex];
+
 	if (!active) return fitLine("", width);
 
 	const compactLeft = activeIndex > 0 ? theme.fg("dim", "← ") : "  ";
@@ -119,15 +128,18 @@ function renderTabBar(activeTab: string, tabs: TabDef[], theme: Theme, width: nu
 	const availableLabelWidth = Math.max(1, width - visibleWidth(compactLeft) - visibleWidth(compactRight) - 2);
 	const label = compactTabLabel(active.label, availableLabelWidth);
 	const selected = theme.bg("selectedBg", theme.fg("text", ` ${label} `));
+
 	return fitLine(`${compactLeft}${selected}${compactRight}`, width);
 }
 
 function wrapFooterHints(hints: FooterHint[], theme: Theme, width: number): string[] {
 	const separator = theme.fg("muted", "  ·  ");
+
 	const renderedHints = hints.map((hint) => ({
 		plain: `${hint.key} ${hint.action}`,
 		rendered: `${theme.fg("accent", hint.key)} ${theme.fg("dim", hint.action)}`,
 	}));
+
 	const rows: string[] = [];
 	let row = "";
 	let rowWidth = 0;
@@ -135,29 +147,37 @@ function wrapFooterHints(hints: FooterHint[], theme: Theme, width: number): stri
 	for (const hint of renderedHints) {
 		const hintWidth = visibleWidth(hint.plain);
 		const separatorWidth = row ? visibleWidth("  ·  ") : 0;
+
 		if (row && 1 + rowWidth + separatorWidth + hintWidth > width) {
 			rows.push(fitLine(` ${row}`, width));
 			row = hint.rendered;
 			rowWidth = hintWidth;
 			continue;
 		}
+
 		row = row ? `${row}${separator}${hint.rendered}` : hint.rendered;
 		rowWidth += separatorWidth + hintWidth;
 	}
 
 	if (row) rows.push(fitLine(` ${row}`, width));
+
 	return rows.length > 0 ? rows : [fitLine("", width)];
 }
 
 function compactTabLabel(label: string, width: number): string {
 	if (label.length <= width) return label;
 	const orchestratorModePrefix = "Orchestrator: ";
+
 	if (label.startsWith(orchestratorModePrefix)) {
 		const mode = label.slice(orchestratorModePrefix.length);
 		const compact = `Orch. ${mode}`;
+
 		if (compact.length <= width) return compact;
+
 		if (mode.length <= width) return mode;
 	}
+
 	if (label === "Orchestrator" && width >= 4) return "Orch.".slice(0, width);
+
 	return label.slice(0, width);
 }

@@ -6,10 +6,10 @@ import { readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../runtime/resume-service.ts";
 import { shouldAwaitSubagentLaunch } from "../runtime/running-registry.ts";
 import { getSubagentBatchStopMetadata, markSubagentBatchBlocking, requestSubagentBatchStop } from "../runtime/state.ts";
-import { readSubagentLaunchMetadata } from "../session/session-files.ts";
+import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
-import { formatTaskPreview, renderSubagentCompletionText } from "./message-renderers.ts";
-import { shouldForceSynchronousLaunch } from "./subagent-tools.ts";
+import { formatTaskPreview, getToolResultKind, renderSubagentCompletionText } from "./message-renderers.ts";
+import { shouldForceSynchronousLaunch } from "./startup-invocation.ts";
 import { SUBAGENT_RESUME_TOOL_NAME } from "./tool-names.ts";
 
 export interface ResumeToolRuntime extends ResumeServiceRuntime {
@@ -33,6 +33,7 @@ function assertResumeAllowed(sessionFile: string): void {
 	// `on-timeout: block-resume` refuses, because a second partial run of a
 	// non-idempotent child is not safe to attempt.
 	const timedOut = readSubagentTimeoutSidecar(sessionFile);
+
 	if (!timedOut?.blocksResume) return;
 	const limitDescription = timedOut.kind === "idle-timeout" ? "limit for time without output" : "time limit";
 	throw new Error(
@@ -114,13 +115,17 @@ export function registerSubagentResumeTool(
 		renderCall(args, theme, context) {
 			let name = args.name && args.name !== "Resume" ? args.name : "subagent";
 			let agent = args.agent;
+
 			if (args.sessionFile) {
 				try {
 					const lm = readSubagentLaunchMetadata(args.sessionFile);
+
 					if (lm?.name) name = lm.name;
+
 					if (lm?.agent) agent = lm.agent;
 				} catch {}
 			}
+
 			const agentBadge = agent ? theme.fg("dim", ` (${agent})`) : "";
 			const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 			text.setText(
@@ -131,12 +136,15 @@ export function registerSubagentResumeTool(
 					agentBadge +
 					formatTaskPreview(args.task ?? "", context, theme),
 			);
+
 			return text;
 		},
 		renderResult(result, opts, theme, context) {
-			const details = result.details as { status?: string } | undefined;
-			if (details?.status === "started") return new Text("", 0, 0);
-			if (details?.status === "completed" || details?.status === "failed" || details?.status === "cancelled") {
+			const { status } = getToolResultKind(result);
+
+			if (status === "started") return new Text("", 0, 0);
+
+			if (status === "completed" || status === "failed" || status === "cancelled") {
 				return renderSubagentCompletionText(
 					result,
 					opts,
@@ -145,14 +153,17 @@ export function registerSubagentResumeTool(
 					true,
 				);
 			}
+
 			const firstContent = result.content?.[0];
 			const text = firstContent?.type === "text" ? firstContent.text : "";
 			const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 			component.setText(theme.fg("dim", text));
+
 			return component;
 		},
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			const sessionFile = params.sessionFile;
+
 			if (!sessionFile) throw new Error("Session file is required.");
 			assertResumeAllowed(sessionFile);
 
@@ -162,23 +173,26 @@ export function registerSubagentResumeTool(
 					task: params.task,
 					name: params.name,
 					agent: params.agent,
-					mode: params.mode as "interactive" | "background" | undefined,
+					mode: params.mode,
 					model: params.model,
 					thinking: params.thinking,
 				},
 				runtime,
 			);
 
-			runtime.wireSubagentSteerBack(pi, running, running.completionPromise!);
+			if (!running.completionPromise) throw new Error("Resumed session has no completion promise to wire.");
+			runtime.wireSubagentSteerBack(pi, running, running.completionPromise);
 
 			forceSynchronousResumeIfNeeded(running, ctx.hasUI);
 
 			const shouldAwait = shouldAwaitSubagentLaunch(running);
+
 			if (shouldAwait) {
 				return runtime.getLaunchedSubagentResult(running, signal);
 			}
 
 			requestSubagentBatchStop();
+
 			return {
 				content: [
 					{

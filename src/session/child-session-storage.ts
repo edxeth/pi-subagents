@@ -1,11 +1,12 @@
+import { readSubagentLaunchMetadata } from "./launch-metadata-reader.ts";
 import type {
-	ChildContextBoundaryOptions,
+	ChildContextBoundaryEntryOptions,
 	PersistedSubagentLaunchMetadata,
+	StoredSubagentLaunchMetadata,
 	SubagentSessionMode,
 } from "./session-files.ts";
 import {
 	readSubagentExtensionEntry,
-	readSubagentLaunchMetadata,
 	seedSubagentSessionFile,
 	writeChildContextBoundaryEntry,
 	writeSubagentExtensionEntry,
@@ -34,7 +35,7 @@ export class ChildSessionStorage {
 		seedSubagentSessionFile(mode, parentSessionFile, this.path, cwd, options);
 	}
 
-	writeBoundary(options: ChildContextBoundaryOptions, content: string): void {
+	writeBoundary(options: ChildContextBoundaryEntryOptions, content: string): void {
 		writeChildContextBoundaryEntry(this.path, options, content);
 	}
 
@@ -54,7 +55,7 @@ export class ChildSessionStorage {
 		await writeSubagentLaunchMetadataEntryWhenReady(this.path, metadata, timeoutMs);
 	}
 
-	readLaunchMetadata(): PersistedSubagentLaunchMetadata | undefined {
+	readLaunchMetadata(): StoredSubagentLaunchMetadata | undefined {
 		return readSubagentLaunchMetadata(this.path);
 	}
 }

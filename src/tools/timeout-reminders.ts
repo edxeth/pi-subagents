@@ -2,10 +2,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SubagentTimeoutKind } from "../types.ts";
 
 export const PI_SUBAGENT_TIMEOUT = "PI_SUBAGENT_TIMEOUT";
+
 export const PI_SUBAGENT_IDLE_TIMEOUT = "PI_SUBAGENT_IDLE_TIMEOUT";
+
 export const PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD = "PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD";
+
 /** Epoch ms the parent started this child's wall-clock budget. */
 export const PI_SUBAGENT_TIMEOUT_STARTED_AT = "PI_SUBAGENT_TIMEOUT_STARTED_AT";
+
 /** Internal flag for the parent-forced report-only continuation. */
 export const PI_SUBAGENT_TIMEOUT_WRAP_UP = "PI_SUBAGENT_TIMEOUT_WRAP_UP";
 
@@ -19,11 +23,15 @@ const DEFAULT_TIMEOUT_WARN_THRESHOLD = 80;
 export function parseTimeoutWarnThreshold(raw: string | undefined): number | null {
 	if (!raw) return null;
 	const normalized = raw.trim().toLowerCase();
+
 	if (!normalized || normalized === "false" || normalized === "off") return null;
+
 	if (normalized === "true") return DEFAULT_TIMEOUT_WARN_THRESHOLD;
 	const match = normalized.match(/^(\d+(?:\.\d+)?)%?$/);
+
 	if (!match) return null;
 	const threshold = Math.floor(Number.parseFloat(match[1]));
+
 	return threshold >= 1 && threshold <= 99 ? threshold : null;
 }
 
@@ -31,8 +39,10 @@ export function parseTimeoutWarnThreshold(raw: string | undefined): number | nul
 export function parseTimeoutSeconds(raw: string | undefined): number | null {
 	if (!raw) return null;
 	const trimmed = raw.trim();
+
 	if (!/^\d+$/.test(trimmed)) return null;
 	const seconds = Number(trimmed);
+
 	return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
 }
 
@@ -46,10 +56,12 @@ export function parseTimeoutSeconds(raw: string | undefined): number | null {
  */
 export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: number, spentSeconds: number): string {
 	const remaining = Math.max(0, budgetSeconds - spentSeconds);
+
 	const clockOrigin =
 		"This clock belongs to the current logical sub-agent run. A process restart for wrap-up does not reset it. " +
 		"Conversation inherited or forked when the original child was spawned consumed zero seconds of it. " +
 		"The elapsed and remaining values below are authoritative; do not infer time from the transcript. ";
+
 	if (kind === "idle-timeout") {
 		return (
 			clockOrigin +
@@ -61,6 +73,7 @@ export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: n
 			"Report what you have now, even if it is incomplete."
 		);
 	}
+
 	return (
 		clockOrigin +
 		`Time limit: you have been running for ${spentSeconds}s, and your limit is ${budgetSeconds}s ` +
@@ -73,6 +86,7 @@ export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: n
 function parseStartedAt(raw: string | undefined): number | null {
 	if (!raw) return null;
 	const value = Number(raw.trim());
+
 	return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
@@ -85,20 +99,23 @@ function formatTimeoutLaunchInstruction(
 ): string {
 	const started = new Date(startedAt).toISOString();
 	const limits: string[] = [];
+
 	if (timeoutSeconds) {
 		const warningAt = new Date(startedAt + (timeoutSeconds * 1000 * threshold) / 100).toISOString();
 		const hardStopAt = new Date(startedAt + timeoutSeconds * 1000).toISOString();
 		limits.push(
 			`The whole-run limit is ${timeoutSeconds}s. The parent runtime will interrupt active work at ${threshold}% ` +
-			`(${warningAt}) and hard-stop this invocation at ${hardStopAt}.`,
+				`(${warningAt}) and hard-stop this invocation at ${hardStopAt}.`,
 		);
 	}
+
 	if (idleTimeoutSeconds) {
 		limits.push(
 			`The no-output limit is ${idleTimeoutSeconds}s. Each message from you or completed tool result restarts it. ` +
-			`The parent runtime will interrupt active work at ${threshold}% of any quiet interval.`,
+				`The parent runtime will interrupt active work at ${threshold}% of any quiet interval.`,
 		);
 	}
+
 	return [
 		"Time-budget contract for this child sub-agent invocation:",
 		`This logical run's clock started at ${started}. A process restart for wrap-up will not reset it.`,
@@ -120,9 +137,11 @@ function formatTimeoutLaunchInstruction(
  */
 export function installSubagentTimeoutReminders(pi: ExtensionAPI): void {
 	const threshold = parseTimeoutWarnThreshold(process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]);
+
 	if (threshold === null) return;
 	const timeoutSeconds = parseTimeoutSeconds(process.env[PI_SUBAGENT_TIMEOUT]);
 	const idleTimeoutSeconds = parseTimeoutSeconds(process.env[PI_SUBAGENT_IDLE_TIMEOUT]);
+
 	if (!timeoutSeconds && !idleTimeoutSeconds) return;
 	const startedAt = parseStartedAt(process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT]) ?? Date.now();
 	const contract = formatTimeoutLaunchInstruction(timeoutSeconds, idleTimeoutSeconds, threshold, startedAt);

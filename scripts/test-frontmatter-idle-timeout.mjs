@@ -25,6 +25,7 @@ import {
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
+import { readJsonNumber } from "../src/session/session-json.ts";
 
 const ctx = setup("idle-timeout");
 
@@ -79,25 +80,33 @@ const prompt = [
 ].join(" ");
 
 let verified = false;
+
 try {
 	runPi(ctx, prompt);
 
 	const parent = findSessionWithMarker(ctx.sessionDir, "TEST_IDLE_DONE");
+
 	if (!parent) throw new Error("Could not find parent session.");
 	const killedDetails = findSubagentChild(parent.events, "fm-idle-child");
+
 	if (!killedDetails) throw new Error("Could not find the subagent result for fm-idle-child.");
 
 	if (killedDetails.timedOut !== "idle-timeout") {
 		throw new Error(`Expected details.timedOut === "idle-timeout", got ${JSON.stringify(killedDetails.timedOut)}.`);
 	}
+
 	if (killedDetails.timedOutAfter !== 12) {
 		throw new Error(`Expected details.timedOutAfter === 12, got ${JSON.stringify(killedDetails.timedOutAfter)}.`);
 	}
-	if (typeof killedDetails.elapsed !== "number" || killedDetails.elapsed > 90) {
+
+	const killedElapsed = readJsonNumber(killedDetails.elapsed);
+
+	if (killedElapsed === undefined || killedElapsed > 90) {
 		throw new Error(`Child elapsed ${killedDetails.elapsed}s is far past a 12s idle budget.`);
 	}
 
 	const killedText = getAllSubagentText(parent.events);
+
 	if (!/stopped producing output, so the system stopped it after .*limit of 12s without output/s.test(killedText)) {
 		console.log(`Parent-visible text: ${JSON.stringify(killedText)}`);
 		throw new Error("Parent was not told the child was stopped on its no-output limit.");
@@ -106,23 +115,32 @@ try {
 	if (!killedDetails.sessionFile || !existsSync(killedDetails.sessionFile)) {
 		throw new Error("Missing child sessionFile for the killed child.");
 	}
+
 	const childEvents = parseJsonl(killedDetails.sessionFile);
+
 	if (getAssistantTexts(childEvents).some((text) => text.includes("FM_IDLE_FINISHED"))) {
 		throw new Error("The child finished its sleep, so the idle budget did not bound it.");
 	}
+
 	const verdict = readTimeoutSidecar(killedDetails.sessionFile);
+
 	if (verdict?.kind !== "idle-timeout") {
 		throw new Error(`Expected an idle-timeout verdict beside the child session, got ${JSON.stringify(verdict)}.`);
 	}
 
 	const busyDetails = findSubagentChild(parent.events, "fm-idle-busy-child");
+
 	if (!busyDetails) throw new Error("Could not find the subagent result for fm-idle-busy-child.");
+
 	if (busyDetails.timedOut !== undefined) {
 		throw new Error(
 			`A child that kept producing must not be killed, but it reported ${JSON.stringify(busyDetails.timedOut)}.`,
 		);
 	}
-	if (typeof busyDetails.elapsed !== "number" || busyDetails.elapsed <= 30) {
+
+	const busyElapsed = readJsonNumber(busyDetails.elapsed);
+
+	if (busyElapsed === undefined || busyElapsed <= 30) {
 		throw new Error(
 			`The control child finished in ${busyDetails.elapsed}s, which does not prove it outlived its 30s idle budget.`,
 		);
@@ -142,13 +160,17 @@ if (!verified) process.exit(1);
 function findSessionWithMarker(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	return null;
 }
 
 function readTimeoutSidecar(sessionFile) {
 	const path = `${sessionFile}.timeout`;
+
 	if (!existsSync(path)) return null;
+
 	return JSON.parse(readFileSync(path, "utf8"));
 }

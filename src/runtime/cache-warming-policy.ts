@@ -15,10 +15,11 @@ import type { NativeCachePolicy } from "./cache-warming-runtime.ts";
  * event both use this value.
  */
 export const DELEGATED_WAIT_CONTINUATION_PROBABILITY = 1;
+
 const MINIMUM_EXPECTED_SAVINGS_USD = 0.05;
 
 /** Effective outgoing policy, resolved by the provider adapter after retention overrides. */
-export interface CacheWarmRequestPolicy {
+interface CacheWarmRequestPolicy {
 	readonly retention: CacheRetention;
 	/** Lifetime metadata alone does not certify a provider's replay support. */
 	readonly replay: "supported" | "unsupported";
@@ -52,19 +53,18 @@ export function createCacheWarmPlanner(native: NativeCachePolicy) {
 		request: CacheWarmRequestPolicy,
 		promptTokens: number,
 	): CacheWarmPlan {
-		if (
-			request.replay !== "supported" ||
-			!native.isReplayable(model, { reasoning: request.reasoning })
-		) {
+		if (request.replay !== "supported" || !native.isReplayable(model, { reasoning: request.reasoning })) {
 			return { kind: "ineligible", reason: "unsupported-replay" };
 		}
-		if (request.retention === "none")
-			return { kind: "ineligible", reason: "retention-disabled" };
+
+		if (request.retention === "none") return { kind: "ineligible", reason: "retention-disabled" };
+
 		const ttlMs = native.getPromptCacheTtlMs(model, {
 			cacheRetention: request.retention,
 		});
-		const intervalMs =
-			ttlMs === undefined ? undefined : native.getCacheWarmingDelayMs(ttlMs);
+
+		const intervalMs = ttlMs === undefined ? undefined : native.getCacheWarmingDelayMs(ttlMs);
+
 		if (
 			ttlMs === undefined ||
 			intervalMs === undefined ||
@@ -74,31 +74,32 @@ export function createCacheWarmPlanner(native: NativeCachePolicy) {
 		) {
 			return { kind: "ineligible", reason: "lifetime-unavailable" };
 		}
+
 		if (!Number.isFinite(promptTokens) || promptTokens <= 0) {
 			return { kind: "ineligible", reason: "economics-unavailable" };
 		}
+
 		const hitCost = price(model, { cacheRead: promptTokens });
-		const missPrice = price(
-			model,
-			model.cost.cacheWrite > 0
-				? { cacheWrite: promptTokens }
-				: { input: promptTokens },
-		);
+
+		const missPrice = price(model, model.cost.cacheWrite > 0 ? { cacheWrite: promptTokens } : { input: promptTokens });
+
 		const warmCost = price(model, { cacheRead: promptTokens, output: 1 });
+
 		if (
-			![hitCost, missPrice, warmCost].every(
-				(cost) => Number.isFinite(cost) && cost >= 0,
-			) ||
+			![hitCost, missPrice, warmCost].every((cost) => Number.isFinite(cost) && cost >= 0) ||
 			(hitCost === 0 && missPrice === 0)
 		) {
 			return { kind: "ineligible", reason: "economics-unavailable" };
 		}
+
 		const missCost = Math.max(0, missPrice - hitCost);
-		const expectedSavings =
-			DELEGATED_WAIT_CONTINUATION_PROBABILITY * missCost - warmCost;
+
+		const expectedSavings = DELEGATED_WAIT_CONTINUATION_PROBABILITY * missCost - warmCost;
+
 		if (expectedSavings < MINIMUM_EXPECTED_SAVINGS_USD) {
 			return { kind: "ineligible", reason: "insufficient-savings" };
 		}
+
 		return {
 			kind: "eligible",
 			ttlMs,

@@ -4,43 +4,63 @@ import type {
 	CacheRetention,
 	Context,
 	Model,
+	ModelsSimpleStreamOptions,
 	ProviderHeaders,
 } from "@earendil-works/pi-ai";
-import type {
-	ExtensionAPI,
-	ExtensionContext,
-	ExtensionRunner,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionRunner } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { registerCacheWarmingLifecycle } from "./cache-warming-lifecycle.ts";
-import {
-	createCacheWarmPlanner,
-	DELEGATED_WAIT_CONTINUATION_PROBABILITY,
-} from "./cache-warming-policy.ts";
-import { outgoingCacheRetention } from "./cache-warming-retention.ts";
+import { createCacheWarmPlanner, DELEGATED_WAIT_CONTINUATION_PROBABILITY } from "./cache-warming-policy.ts";
+import { isProviderPayload, outgoingCacheRetention } from "./cache-warming-retention.ts";
 import {
 	type CacheRuntimeRequest,
+	type NativeCacheSupport,
 	loadNativeCacheSupport,
 	observeCacheRuntime,
 } from "./cache-warming-runtime.ts";
-import {
-	createCacheWarmUsageRecorder,
-	registerCacheWarmUsageRenderer,
-} from "./cache-warming-usage.ts";
-import {
-	DelegatedCacheWarmer,
-	type DelegatedWarmRequest,
-} from "./delegated-cache-warmer.ts";
+import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "./cache-warming-usage.ts";
+import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 import { outstandingWork } from "./outstanding-work.ts";
 
 const REPLAY = Symbol("pi-subagents/delegated-cache-replay");
+
+type HookPayload = Parameters<NonNullable<ModelsSimpleStreamOptions["onPayload"]>>[0];
+
+/**
+ * Migration-added narrowing at the hook boundary: only a provider-shaped
+ * payload reaches the retention probe; any other hook payload shape keeps
+ * the undefined slot. May throw when the native env reader rejects the
+ * payload; callers own the failure policy (observe marks the capture
+ * blocked, replay rethrows).
+ */
+function retentionForOutgoingPayload(
+	native: NativeCacheSupport,
+	model: Model<Api>,
+	options: ModelsSimpleStreamOptions,
+	outgoing: HookPayload,
+): CacheRetention | undefined {
+	return outgoingCacheRetention(
+		native.getProviderEnvValue,
+		model,
+		options,
+		isProviderPayload(outgoing) ? outgoing : undefined,
+	);
+}
+
+/** Older Pi and minimal extension hosts may lack these members; callability is all this adapter needs. */
+const CALLABLE_SCHEMA = Type.Function([], Type.Unknown());
+
+const REQUIRED_EXTENSION_API_SCHEMA = Type.Object({
+	getSettings: CALLABLE_SCHEMA,
+	registerEntryRenderer: CALLABLE_SCHEMA,
+});
+
 // This route cannot honor the output cap. Its owning extension also vetoes
 // warming, but a later extension's override must not accidentally permit it.
 const RESPONSES_LITE_HEADER = "x-openai-internal-codex-responses-lite";
-const SUPPORTED_APIS = new Set([
-	"anthropic-messages",
-	"openai-responses",
-	"openai-completions",
-]);
+
+const SUPPORTED_APIS = new Set(["anthropic-messages", "openai-responses", "openai-completions"]);
 
 interface Capture {
 	request: CacheRuntimeRequest;
@@ -66,11 +86,7 @@ export function registerDelegatedCacheWarming(
 	isLegacyCoordinatorStop: () => boolean,
 ) {
 	// Older Pi and minimal extension hosts do not expose the required contracts.
-	if (
-		typeof pi.getSettings !== "function" ||
-		typeof pi.registerEntryRenderer !== "function"
-	)
-		return undefined;
+	if (!Value.Check(REQUIRED_EXTENSION_API_SCHEMA, pi)) return undefined;
 	let ctx: ExtensionContext | undefined;
 	let runner: ExtensionRunner | undefined;
 	let planner: ReturnType<typeof createCacheWarmPlanner> | undefined;
@@ -81,24 +97,26 @@ export function registerDelegatedCacheWarming(
 	let warned = false;
 	let compatible = true;
 	const compatibility = loadNativeCacheSupport();
-	const native =
-		compatibility.kind === "supported" ? compatibility.native : undefined;
+
+	const native = compatibility.kind === "supported" ? compatibility.native : undefined;
+
 	const mode = () => native?.getCacheWarmingMode(pi.getSettings()) ?? "off";
+
 	const warmer = new DelegatedCacheWarmer({
 		getMode: mode,
 		isIdle: () => ctx?.isIdle() ?? false,
 		work: outstandingWork,
 	});
+
 	const subscriptions: Array<() => void> = [];
+
 	const bridge = native
 		? observeCacheRuntime({
 				request: observe,
-				fail: () =>
-					fallbackToNative(
-						"Pi's request observation contract could not be preserved.",
-					),
+				fail: () => fallbackToNative("Pi's request observation contract could not be preserved."),
 			})
 		: undefined;
+
 	registerCacheWarmUsageRenderer(pi, native);
 
 	// This runs before lifecycle's session_start callback. Native helper loading
@@ -107,11 +125,13 @@ export function registerDelegatedCacheWarming(
 		pi.on("session_start", (_event, context) => {
 			ctx = context;
 			runner = bridge?.runner(context);
+
 			if (disposed) return;
 			planner = native ? createCacheWarmPlanner(native) : undefined;
 			usage = native ? createCacheWarmUsageRecorder(pi, context) : undefined;
 			unsubscribeErrors?.();
 			unsubscribeErrors = runner?.onError(invalidate);
+
 			if (!bridge?.intact() || !runner || !planner)
 				fallbackToNative(
 					compatibility.kind === "unsupported"
@@ -120,18 +140,16 @@ export function registerDelegatedCacheWarming(
 				);
 		}),
 	);
-	const lifecycle = registerCacheWarmingLifecycle(
-		pi,
-		warmer,
-		lifetime,
-		isLegacyCoordinatorStop,
-	);
+
+	const lifecycle = registerCacheWarmingLifecycle(pi, warmer, lifetime, isLegacyCoordinatorStop);
+
 	const unsubscribeWork = outstandingWork.subscribeRunning(() => {
 		if (ctx?.isIdle() && outstandingWork.delegatedRunningCount === 0) {
 			last = undefined;
 			lifecycle.invalidate();
 		}
 	});
+
 	subscriptions.push(
 		pi.on("agent_start", () => {
 			last = undefined;
@@ -148,6 +166,7 @@ export function registerDelegatedCacheWarming(
 		}),
 	);
 	lifetime.addEventListener("abort", dispose, { once: true });
+
 	if (lifetime.aborted) dispose();
 
 	function invalidate(): void {
@@ -159,11 +178,8 @@ export function registerDelegatedCacheWarming(
 		compatible = false;
 		invalidate();
 		bridge?.dispose();
-		if (
-			!warned &&
-			ctx?.hasUI &&
-			!["off", "idle"].includes(pi.getSettings().cacheWarming ?? "streaming")
-		) {
+
+		if (!warned && ctx?.hasUI && !["off", "idle"].includes(pi.getSettings().cacheWarming ?? "streaming")) {
 			warned = true;
 			ctx.ui.notify(
 				`Delegated cache warming is disabled. ${reason} Pi's native cache warming behavior is unchanged.`,
@@ -175,6 +191,7 @@ export function registerDelegatedCacheWarming(
 	function current(capture: Capture): boolean {
 		if (compatible && !disposed && !bridge?.intact())
 			fallbackToNative("Pi's request interception methods were replaced.");
+
 		return (
 			!disposed &&
 			compatible &&
@@ -182,10 +199,8 @@ export function registerDelegatedCacheWarming(
 			!capture.blocked &&
 			bridge?.intact() === true &&
 			!!ctx &&
-			ctx.modelRegistry.getRegisteredProviderConfig(capture.model.provider) ===
-				capture.providerConfig &&
-			ctx.modelRegistry.getRegisteredNativeProvider(capture.model.provider) ===
-				capture.nativeProvider
+			ctx.modelRegistry.getRegisteredProviderConfig(capture.model.provider) === capture.providerConfig &&
+			ctx.modelRegistry.getRegisteredNativeProvider(capture.model.provider) === capture.nativeProvider
 		);
 	}
 
@@ -202,6 +217,7 @@ export function registerDelegatedCacheWarming(
 		)
 			return;
 		const { input, cacheRead, cacheWrite } = capture.message.usage;
+
 		const plan = planner(
 			capture.model,
 			{
@@ -211,9 +227,11 @@ export function registerDelegatedCacheWarming(
 			},
 			input + cacheRead + cacheWrite,
 		);
+
 		const owner = ctx;
 		const hooks = runner;
 		const recorder = usage;
+
 		const request: DelegatedWarmRequest = {
 			startedAt: capture.startedAt,
 			cacheWrittenAt: capture.cacheWrittenAt,
@@ -221,6 +239,7 @@ export function registerDelegatedCacheWarming(
 			isCurrent: () => current(capture),
 			decide: async () => {
 				if (plan.kind !== "eligible" || !current(capture)) return "stop";
+
 				const action = await hooks.emitCacheWarmingDecision({
 					type: "cache_warming_decision",
 					action: "warm",
@@ -228,61 +247,55 @@ export function registerDelegatedCacheWarming(
 					missCost: plan.missCost,
 					continuationProbability: DELEGATED_WAIT_CONTINUATION_PROBABILITY,
 				});
+
 				if (action !== "warm" && action !== "stop") {
 					fallbackToNative("Pi's warming decision contract changed.");
+
 					return "stop";
 				}
+
 				return current(capture) ? action : "stop";
 			},
 			replay: async (limits) => {
-				const {
-					apiKey: _key,
-					headers: _headers,
-					env: _env,
-					signal: _signal,
-					...options
-				} = capture.request.options;
+				const { apiKey: _key, headers: _headers, env: _env, signal: _signal, ...options } = capture.request.options;
+
 				const transformHeaders = options.transformHeaders;
-				if (!transformHeaders || !current(capture))
-					throw new Error("Cache warming request is no longer current");
+
+				if (!transformHeaders || !current(capture)) throw new Error("Cache warming request is no longer current");
+
 				const replayOptions = {
 					...options,
 					...limits,
 					[REPLAY]: true,
-					transformHeaders: async (
-						headers: Parameters<typeof transformHeaders>[0],
-					) => {
+					transformHeaders: async (headers: ProviderHeaders) => {
 						const transformed = await transformHeaders(headers);
+
 						if (!current(capture) || hasResponsesLiteHeader(transformed))
 							throw new Error("Cache warming header policy changed");
+
 						return transformed;
 					},
-					onPayload: async (payload: unknown, model: Model<Api>) => {
+					onPayload: async (payload: HookPayload, model: Model<Api>) => {
 						const transformed = await options.onPayload?.(payload, model);
+
 						if (
 							!current(capture) ||
-							outgoingCacheRetention(
-								native.getProviderEnvValue,
-								model,
-								options,
-								transformed ?? payload,
-							) !== capture.retention
+							retentionForOutgoingPayload(native, model, options, transformed ?? payload) !== capture.retention
 						) {
 							throw new Error("Cache warming retention or hook policy changed");
 						}
+
 						return transformed;
 					},
 				};
+
 				return owner.modelRegistry
-					.streamSimple(
-						capture.model,
-						structuredClone(capture.context),
-						replayOptions,
-					)
+					.streamSimple(capture.model, structuredClone(capture.context), replayOptions)
 					.result();
 			},
 			recordUsage: (entry) => recorder.record(entry),
 		};
+
 		lifecycle.capture(request);
 	}
 
@@ -296,12 +309,13 @@ export function registerDelegatedCacheWarming(
 			!native ||
 			!bridge?.intact() ||
 			mode() !== "streaming" ||
-			Reflect.get(request.options, REPLAY)
+			Object.getOwnPropertyDescriptor(request.options, REPLAY)?.value
 		)
 			return undefined;
-		if (request.options.sessionId !== ctx.sessionManager.getSessionId())
-			return undefined;
+
+		if (request.options.sessionId !== ctx.sessionManager.getSessionId()) return undefined;
 		const previous = last;
+
 		// Match the original native replay by context and callback identity as well
 		// as its own signal and cap. A legitimate one-token parent request is not
 		// excluded merely because maxTokens happens to be one.
@@ -309,13 +323,13 @@ export function registerDelegatedCacheWarming(
 			previous &&
 			request.runtime === previous.request.runtime &&
 			request.context === previous.request.context &&
-			request.options.transformHeaders ===
-				previous.request.options.transformHeaders &&
+			request.options.transformHeaders === previous.request.options.transformHeaders &&
 			request.options.signal !== previous.request.options.signal &&
 			request.options.maxTokens === 1 &&
 			request.options.maxRetries === 0
 		) {
 			const dispatchedAt = Date.now();
+
 			return {
 				options: request.options,
 				complete: (message: AssistantMessage) => {
@@ -331,19 +345,23 @@ export function registerDelegatedCacheWarming(
 				},
 			};
 		}
+
 		if (request.options.signal !== ctx.signal || ctx.isIdle()) return undefined;
-		if (
-			!request.model.promptCache ||
-			request.options.cacheRetention === "none"
-		) {
+
+		if (!request.model.promptCache || request.options.cacheRetention === "none") {
 			invalidate();
+
 			return undefined;
 		}
+
 		const transformHeaders = request.options.transformHeaders;
-		if (typeof transformHeaders !== "function") {
+
+		if (!Value.Check(CALLABLE_SCHEMA, transformHeaders)) {
 			fallbackToNative("Pi did not expose the request's header callback.");
+
 			return undefined;
 		}
+
 		if (
 			!SUPPORTED_APIS.has(request.model.api) ||
 			!ctx.model ||
@@ -354,8 +372,10 @@ export function registerDelegatedCacheWarming(
 			request.options.env !== undefined
 		) {
 			invalidate();
+
 			return undefined;
 		}
+
 		const capture: Capture = {
 			request,
 			model: structuredClone(request.model),
@@ -363,48 +383,42 @@ export function registerDelegatedCacheWarming(
 			startedAt: Date.now(),
 			cacheWrittenAt: Date.now(),
 			blocked: false,
-			providerConfig: ctx.modelRegistry.getRegisteredProviderConfig(
-				request.model.provider,
-			),
-			nativeProvider: ctx.modelRegistry.getRegisteredNativeProvider(
-				request.model.provider,
-			),
+			providerConfig: ctx.modelRegistry.getRegisteredProviderConfig(request.model.provider),
+			nativeProvider: ctx.modelRegistry.getRegisteredNativeProvider(request.model.provider),
 		};
+
 		last = capture;
 		const original = request.options;
+
 		return {
 			options: {
 				...original,
-				transformHeaders: async (
-					headers: Parameters<NonNullable<typeof transformHeaders>>[0],
-				) => {
+				transformHeaders: async (headers: ProviderHeaders) => {
 					const transformed = await transformHeaders(headers);
+
 					if (hasResponsesLiteHeader(transformed)) capture.blocked = true;
+
 					return transformed;
 				},
-				onPayload: async (payload: unknown, model: Model<Api>) => {
+				onPayload: async (payload: HookPayload, model: Model<Api>) => {
 					const transformed = await original.onPayload?.(payload, model);
+
 					try {
-						capture.retention = outgoingCacheRetention(
-							native.getProviderEnvValue,
-							model,
-							original,
-							transformed ?? payload,
-						);
+						capture.retention = retentionForOutgoingPayload(native, model, original, transformed ?? payload);
 					} catch {
 						capture.blocked = true;
 					}
+
 					return transformed;
 				},
 			},
 			complete: (message: AssistantMessage) => {
-				if (
-					message.stopReason === "error" ||
-					message.stopReason === "aborted"
-				) {
+				if (message.stopReason === "error" || message.stopReason === "aborted") {
 					capture.blocked = true;
+
 					return;
 				}
+
 				capture.message = message;
 				publish(capture);
 			},
@@ -419,6 +433,7 @@ export function registerDelegatedCacheWarming(
 		bridge?.dispose();
 		unsubscribeWork();
 		unsubscribeErrors?.();
+
 		for (const unsubscribe of subscriptions) unsubscribe();
 		subscriptions.length = 0;
 		lifetime.removeEventListener("abort", dispose);
@@ -431,9 +446,6 @@ export function registerDelegatedCacheWarming(
 
 function hasResponsesLiteHeader(headers: ProviderHeaders): boolean {
 	return Object.entries(headers).some(
-		([name, value]) =>
-			name.toLowerCase() === RESPONSES_LITE_HEADER &&
-			value != null &&
-			value !== "false",
+		([name, value]) => name.toLowerCase() === RESPONSES_LITE_HEADER && value != null && value !== "false",
 	);
 }

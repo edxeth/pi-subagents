@@ -20,7 +20,7 @@ afterEach(() => {
 	}
 });
 
-function installFakeCmux(): { dir: string; log: string } {
+function installFakeCmux() {
 	const dir = mkdtempSync(join(tmpdir(), "pi-subagents-cmux-test-"));
 	const log = join(dir, "cmux.log");
 	const bin = join(dir, "cmux");
@@ -47,7 +47,9 @@ if (cmd === "new-split") {
       ? { columns: 160, rows: 40 }
       : process.env.FAKE_CMUX_GEOMETRY === "narrow"
         ? { columns: 40, rows: 8 }
-        : {};
+        : process.env.FAKE_CMUX_GEOMETRY === "aliases"
+          ? { cols: "160", height: 40, width: 0, rows: "bogus" }
+          : {};
     console.log(JSON.stringify({ focused: { surface_ref: "surface:99", pane_ref: "pane:9", ...geometry }, caller: { surface_ref: "surface:99", pane_ref: "pane:9", ...geometry } }));
   }
 } else if (cmd === "tree") {
@@ -67,6 +69,7 @@ if (cmd === "new-split") {
 	process.env.PI_SUBAGENT_MUX = "cmux";
 	process.env.CMUX_SOCKET_PATH = join(dir, "cmux.sock");
 	process.env.FAKE_CMUX_LOG = log;
+
 	return { dir, log };
 }
 
@@ -78,9 +81,10 @@ function readLog(log: string): string[][] {
 		.map((line) => JSON.parse(line));
 }
 
-describe("cmux surface creation", async () => {
-	it("creates cmux splits without stealing focus", async () => {
+void describe("cmux surface creation", async () => {
+	void it("creates cmux splits without stealing focus", async () => {
 		const { dir, log } = installFakeCmux();
+
 		try {
 			assert.equal(createSurfaceSplit("Focus-Free Split", "right"), "surface:101");
 			const calls = readLog(log);
@@ -98,8 +102,9 @@ describe("cmux surface creation", async () => {
 		}
 	});
 
-	it("falls back to cmux surfaces when geometry is unavailable", async () => {
+	void it("falls back to cmux surfaces when geometry is unavailable", async () => {
 		const { dir, log } = installFakeCmux();
+
 		try {
 			assert.equal(await createSurface("First"), "surface:102");
 			assert.equal(await createSurface("Second"), "surface:102");
@@ -116,8 +121,9 @@ describe("cmux surface creation", async () => {
 		}
 	});
 
-	it("splits cmux surfaces when measured geometry leaves a usable child pane", async () => {
+	void it("splits cmux surfaces when measured geometry leaves a usable child pane", async () => {
 		const { dir, log } = installFakeCmux();
+
 		try {
 			process.env.FAKE_CMUX_GEOMETRY = "wide";
 			assert.equal(await createSurface("Wide"), "surface:101");
@@ -134,8 +140,24 @@ describe("cmux surface creation", async () => {
 		}
 	});
 
-	it("uses cmux surfaces when a split would leave a too-small child pane", async () => {
+	void it("reads geometry from aliased fields, accepting numeric strings and skipping non-positive values", async () => {
 		const { dir, log } = installFakeCmux();
+
+		try {
+			process.env.FAKE_CMUX_GEOMETRY = "aliases";
+			assert.equal(await createSurface("Aliased"), "surface:101");
+			assert.deepEqual(
+				readLog(log).find((args) => args[0] === "new-split"),
+				["new-split", "right", "--surface", "surface:99"],
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("uses cmux surfaces when a split would leave a too-small child pane", async () => {
+		const { dir, log } = installFakeCmux();
+
 		try {
 			process.env.FAKE_CMUX_GEOMETRY = "narrow";
 			assert.equal(await createSurface("Narrow"), "surface:102");

@@ -14,11 +14,7 @@ import {
 	type SubagentTitleParams,
 	shouldReapStableTerminalSummary,
 } from "../agents/titles.ts";
-import {
-	getPiInvocation,
-	getSubagentChildProcessEnv,
-	parseCommandWords,
-} from "../launch/child-command.ts";
+import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
 import {
 	buildChildContextBoundary,
 	CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT,
@@ -47,7 +43,6 @@ import {
 	isPreparedChildSpawningAllowed,
 	type PreparedSubagentLaunch,
 	resolveAvailableModelRef,
-	splitModelRefThinking,
 } from "../launch/prep.ts";
 import { getSkillVisibilitySpec } from "../launch/skill-visibility.ts";
 import { writeResumeTaskArtifact, writeSystemPromptArtifact } from "../launch/prompt-artifacts.ts";
@@ -55,21 +50,19 @@ import {
 	buildResumePiArgs,
 	buildShellChangeDirectoryPrefix,
 	getResumeCwd,
-	type ResumeMode,
 	resolveResumeLaunchMetadata,
 } from "../launch/resume.ts";
 import { resolveSubagentRuntimePaths } from "../launch/runtime-paths.ts";
 import { getNoSessionSeedMode } from "../launch/seed-child-session.ts";
-import {
-	clearPublishedRunningSubagentCountForTest,
-	publishRunningSubagentCount,
-} from "../runtime/nested-lifecycle.ts";
-import { resolveResumeLaunchMetadataForInvocation } from "../runtime/resume-service.ts";
+import { publishRunningSubagentCount } from "../runtime/nested-lifecycle.ts";
+import { resolveResumeLaunchMetadataForInvocation } from "../runtime/resume-invocation.ts";
 import { ChildSessionStorage } from "../session/child-session-storage.ts";
+import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import {
 	buildPiPromptArgs,
 	type PersistedSubagentLaunchMetadata,
-	readSubagentLaunchMetadata,
+	type StoredSubagentLaunchMetadata,
+	type ResumeMode,
 	resolveEffectiveSessionMode,
 	resolveTaskSessionMode,
 	type SubagentSessionMode,
@@ -84,12 +77,11 @@ import {
 	resolveDenyTools,
 } from "../tools/policy.ts";
 import {
-	getSubagentNameError,
 	isInitialPromptInvocation,
 	isOneShotPromptInvocation,
 	shouldForceSynchronousLaunch,
-	withToolWarning,
-} from "../tools/subagent-tools.ts";
+} from "../tools/startup-invocation.ts";
+import { getSubagentNameError, withToolWarning } from "../tools/subagent-tools.ts";
 import type { RunningSubagent, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 
 export function resolveDenyToolsForTest(agentDefs: AgentDefaults | null) {
@@ -162,8 +154,6 @@ export function publishRunningSubagentCountForTest(getCount: () => number): void
 	publishRunningSubagentCount(getCount);
 }
 
-export { clearPublishedRunningSubagentCountForTest };
-
 export function getPiInvocationForTest(args: string[]) {
 	return getPiInvocation(args);
 }
@@ -219,7 +209,7 @@ export function buildPersistedSubagentLaunchMetadataForTest(
 }
 
 export function getPersistedSessionParityArgsForTest(
-	metadata: PersistedSubagentLaunchMetadata | undefined,
+	metadata: StoredSubagentLaunchMetadata | undefined,
 	modeOverride?: ResumeMode,
 	spawningAllowed = false,
 ) {
@@ -227,16 +217,12 @@ export function getPersistedSessionParityArgsForTest(
 }
 
 export function resolveResumeLaunchMetadataForInvocationForTest(
-	metadata: PersistedSubagentLaunchMetadata | undefined,
+	metadata: StoredSubagentLaunchMetadata | undefined,
 	requestedModel: string | undefined,
 	modelRegistry?: Parameters<typeof resolveResumeLaunchMetadataForInvocation>[3],
 	requestedThinking?: string,
 ) {
 	return resolveResumeLaunchMetadataForInvocation(metadata, requestedModel, requestedThinking, modelRegistry);
-}
-
-export function splitModelRefThinkingForTest(model: string | undefined, fallbackThinking: string | undefined) {
-	return splitModelRefThinking(model, fallbackThinking);
 }
 
 export function resolveAvailableModelRefForTest(
@@ -315,8 +301,8 @@ export function getSubagentToolsWarningForTest(tools?: string) {
 	return getSubagentToolsWarning(tools);
 }
 
-export function withToolWarningForTest(result: unknown, warningPrefix: string) {
-	return withToolWarning(result as never, warningPrefix);
+export function withToolWarningForTest(result: Parameters<typeof withToolWarning>[0], warningPrefix: string) {
+	return withToolWarning(result, warningPrefix);
 }
 
 export function getSubagentAgentOverrideErrorForTest(
@@ -382,11 +368,6 @@ export function getExtensionLaunchArgsForTest(
 	return getExtensionLaunchArgs(extensionSpecs, mandatoryExtensionPath, spawningAllowed);
 }
 
-export function getFlagsLaunchArgs(flags: string | undefined) {
-	if (!flags?.trim()) return [];
-	return parseCommandWords(flags);
-}
-
 export function getApprovalLaunchArgsForTest(
 	agentDefs: Pick<AgentDefaults, "trustProject"> | null | undefined,
 	mode: ResumeMode,
@@ -406,21 +387,18 @@ export function parseEnvStringForTest(env: string | undefined) {
 }
 
 export function isPreparedChildSpawningAllowedForTest(childBudget: number | null | undefined) {
+	if (childBudget === undefined) return isPreparedChildSpawningAllowed({});
+
 	return isPreparedChildSpawningAllowed({
-		...(childBudget === undefined ? {} : { spawnPolicy: { allowed: true, childBudget, spawnableAgents: true, effectiveWidth: null } }),
-	} as PreparedSubagentLaunch);
+		spawnPolicy: { allowed: true, childBudget, spawnableAgents: true, effectiveWidth: null },
+	});
 }
 
 export function getPreparedSessionLaunchArgsForTest(
 	agentDefs: AgentDefaults | null | Pick<PreparedSubagentLaunch, "agentDefs" | "subagentSessionFile" | "sessionTitle">,
 ) {
 	return getPreparedSessionLaunchArgs(
-		agentDefs && "subagentSessionFile" in agentDefs
-			? agentDefs
-			: ({
-					agentDefs,
-					subagentSessionFile: "child.jsonl",
-				} as PreparedSubagentLaunch),
+		agentDefs && "subagentSessionFile" in agentDefs ? agentDefs : { agentDefs, subagentSessionFile: "child.jsonl" },
 	);
 }
 
@@ -429,19 +407,18 @@ export function getBaseSubagentEnvVarsForTest(agentDefs: AgentDefaults | null) {
 		{
 			agentDefs,
 			denySet: new Set<string>(),
-			runtimePaths: {},
-			subagentSessionFile: "child.jsonl",
+			runtimePaths: { localAgentConfigDir: null },
 			sessionFile: "parent.jsonl",
 			// Minimal stand-in for the plan the real launcher builds; the env
 			// forwarder only reads the validated visibility spec off it.
 			skillLaunchPlan: { visibilitySpec: getSkillVisibilitySpec(agentDefs?.skills) },
-		} as PreparedSubagentLaunch,
+		},
 		{ agent: "tester", name: "child", title: "Child task", task: "Task" },
 		() => "lineage-only",
 	);
 }
 
-export function getResumeCwdForTest(metadata: PersistedSubagentLaunchMetadata | undefined) {
+export function getResumeCwdForTest(metadata: StoredSubagentLaunchMetadata | undefined) {
 	return getResumeCwd(metadata);
 }
 

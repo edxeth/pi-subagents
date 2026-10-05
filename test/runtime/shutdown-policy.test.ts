@@ -1,4 +1,6 @@
-import { shutdownSubagentsForParentExit } from "../../src/runtime/shutdown.ts";
+import type { RunningSubagent } from "../../src/types.ts";
+import { recordingParent } from "./parent-messages.ts";
+import { shutdownSubagentsForParentExitWithRuntime } from "../../src/runtime/shutdown.ts";
 import {
 	afterEach,
 	assert,
@@ -15,28 +17,29 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("subagent shutdown policy", () => {
+void describe("subagent shutdown policy", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("awaits interactive surface closure during session shutdown", async () => {
+	void it("awaits interactive surface closure during session shutdown", async () => {
 		let closed = 0;
-		const running = {
+
+		const running: RunningSubagent = {
 			id: "interactive-close",
 			name: "Interactive child",
 			task: "Close with parent",
-			mode: "interactive" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "interactive",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			startTime: Date.now(),
 			sessionFile: "/tmp/interactive-close.jsonl",
 			abortController: new AbortController(),
-			surfaceId: "pane:9",
+			surface: "pane:9",
 		};
 
-		const actions = await shutdownSubagentsForParentExit({
+		const actions = await shutdownSubagentsForParentExitWithRuntime({
 			runningSubagents: new Map([[running.id, running]]),
 			completedSubagentResults: new Map(),
 			parentCloseEscalationMs: 10,
@@ -58,7 +61,7 @@ describe("subagent shutdown policy", () => {
 		assert.equal(closed, 1);
 	});
 
-	it("honors parent close policies during session shutdown", async () => {
+	void it("honors parent close policies during session shutdown", async () => {
 		const dir = createTestDir();
 		const abandonSessionFile = join(dir, "abandon-child.jsonl");
 		writeFileSync(abandonSessionFile, "");
@@ -67,28 +70,29 @@ describe("subagent shutdown policy", () => {
 		let terminateAbortCount = 0;
 		terminateAbort.signal.addEventListener("abort", () => terminateAbortCount++);
 
-		const terminate = {
+		const terminate: RunningSubagent = {
 			id: "child-close-1",
 			name: "Terminate child",
 			task: "Stop on shutdown",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "awaited" as const,
-			parentClosePolicy: "terminate" as const,
-			resultOwner: { kind: "wait" as const, ownerId: "wait:shutdown" },
+			mode: "background",
+			executionState: "running",
+			deliveryState: "awaited",
+			parentClosePolicy: "terminate",
+			resultOwner: { kind: "wait", ownerId: "wait:shutdown" },
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-close-1.jsonl",
 			abortController: terminateAbort,
 		};
-		const abandon = {
+
+		const abandon: RunningSubagent = {
 			id: "child-close-2",
 			name: "Abandon child",
 			task: "Keep running",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "awaited" as const,
-			parentClosePolicy: "continue" as const,
-			resultOwner: { kind: "wait" as const, ownerId: "wait:shutdown-2" },
+			mode: "background",
+			executionState: "running",
+			deliveryState: "awaited",
+			parentClosePolicy: "continue",
+			resultOwner: { kind: "wait", ownerId: "wait:shutdown-2" },
 			startTime: Date.now(),
 			sessionFile: abandonSessionFile,
 		};
@@ -106,30 +110,22 @@ describe("subagent shutdown policy", () => {
 			["child-close-1:terminate", "child-close-2:continue"],
 		);
 		assert.equal(terminateAbortCount, 1);
-		assert.equal((terminate as any).resultOwner, undefined);
-		assert.equal((abandon as any).resultOwner, undefined);
+		assert.equal(terminate.resultOwner, undefined);
+		assert.equal(abandon.resultOwner, undefined);
 		assert.equal(terminate.deliveryState, "detached");
 		assert.equal(abandon.deliveryState, "detached");
-		assert.equal((abandon as any).allowSteerDelivery, false);
+		assert.equal(abandon.allowSteerDelivery, false);
 		assert.equal(existsSync(abandon.sessionFile), true);
 
-		const sent: Array<{ message: any; options: any }> = [];
-		routeDetachedSubagentCompletionForTest(
-			{
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
-			abandon,
-			{
-				name: abandon.name,
-				task: abandon.task,
-				summary: "Finished after parent shutdown",
-				sessionFile: abandon.sessionFile,
-				exitCode: 0,
-				elapsed: 4,
-			},
-		);
+		const { pi, sent } = recordingParent();
+		routeDetachedSubagentCompletionForTest(pi, abandon, {
+			name: abandon.name,
+			task: abandon.task,
+			summary: "Finished after parent shutdown",
+			sessionFile: abandon.sessionFile,
+			exitCode: 0,
+			elapsed: 4,
+		});
 
 		assert.equal(sent.length, 0);
 		assert.equal(getCompletedSubagentResultForTest(abandon.id), undefined);

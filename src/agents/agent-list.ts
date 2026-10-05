@@ -62,32 +62,48 @@ export function getAgentListEntries(
 						? agent.visibleTo?.includes("root")
 						: options.callerAgent !== "root" && agent.visibleTo?.includes(options.callerAgent))),
 		)
-		.map((agent) => ({
-			name: agent.name,
-			source: agent.source,
-			mode: agent.mode,
-			sessionMode: resolveSessionMode(agent),
-			async: agent.async,
-			autoExit: agent.autoExit,
-			description: agent.description,
-			model: agent.model,
-			thinking: agent.thinking,
-			allowedModels: agent.allowedModels,
-			allowModelOverride: agent.allowModelOverride,
-			spawning: agent.spawning ?? false,
-			...(agent.spawnDepth !== undefined ? { spawnDepth: agent.spawnDepth } : {}),
-			...(agent.spawnWidth !== undefined ? { spawnWidth: agent.spawnWidth } : {}),
-			...(agent.timeout !== undefined ? { timeout: agent.timeout } : {}),
-			...(agent.idleTimeout !== undefined ? { idleTimeout: agent.idleTimeout } : {}),
-			...(agent.llmAsVerifier !== undefined ? { llmAsVerifier: agent.llmAsVerifier } : {}),
-			...(agent.llmAsVerifierCandidates !== undefined
-				? { llmAsVerifierCandidates: agent.llmAsVerifierCandidates }
-				: {}),
-			...(agent.contextWarnThreshold !== undefined ? { contextWarnThreshold: agent.contextWarnThreshold } : {}),
-			...(agent.contextWarnStep !== undefined ? { contextWarnStep: agent.contextWarnStep } : {}),
-			...(agent.reportContextUsage !== undefined ? { reportContextUsage: agent.reportContextUsage } : {}),
-			visibleTo: agent.visibleTo ?? ["all"],
-		}));
+		.map((agent) => toAgentListEntry(agent, resolveSessionMode));
+}
+
+/** Absent limit fields stay absent from the entry; they are not set to undefined. */
+function toAgentListEntry(
+	agent: ResolvedAgentDefinition,
+	resolveSessionMode: ResolveSubagentSessionMode,
+): AgentListEntry {
+	const entry: Omit<AgentListEntry, "visibleTo"> = {
+		name: agent.name,
+		source: agent.source,
+		mode: agent.mode,
+		sessionMode: resolveSessionMode(agent),
+		async: agent.async,
+		autoExit: agent.autoExit,
+		description: agent.description,
+		model: agent.model,
+		thinking: agent.thinking,
+		allowedModels: agent.allowedModels,
+		allowModelOverride: agent.allowModelOverride,
+		spawning: agent.spawning ?? false,
+	};
+
+	if (agent.spawnDepth !== undefined) entry.spawnDepth = agent.spawnDepth;
+
+	if (agent.spawnWidth !== undefined) entry.spawnWidth = agent.spawnWidth;
+
+	if (agent.timeout !== undefined) entry.timeout = agent.timeout;
+
+	if (agent.idleTimeout !== undefined) entry.idleTimeout = agent.idleTimeout;
+
+	if (agent.llmAsVerifier !== undefined) entry.llmAsVerifier = agent.llmAsVerifier;
+
+	if (agent.llmAsVerifierCandidates !== undefined) entry.llmAsVerifierCandidates = agent.llmAsVerifierCandidates;
+
+	if (agent.contextWarnThreshold !== undefined) entry.contextWarnThreshold = agent.contextWarnThreshold;
+
+	if (agent.contextWarnStep !== undefined) entry.contextWarnStep = agent.contextWarnStep;
+
+	if (agent.reportContextUsage !== undefined) entry.reportContextUsage = agent.reportContextUsage;
+
+	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] };
 }
 
 /** Controls how launch timing is described in the agent roster. */
@@ -113,7 +129,9 @@ function getContext(entry: AgentListEntry): "fresh_chat_needs_full_brief" | "cop
 
 function getCompletion(entry: AgentListEntry): "exits_automatically" | "human_or_agent_must_finish" {
 	if (entry.autoExit === true) return "exits_automatically";
+
 	if (entry.autoExit === false) return "human_or_agent_must_finish";
+
 	// Undefined `auto-exit` resolves to manual lifecycle at launch: interactive
 	// children are told to stay open for the operator and never receive
 	// `subagent_done`, so their result only arrives once a human (or
@@ -124,20 +142,24 @@ function getCompletion(entry: AgentListEntry): "exits_automatically" | "human_or
 
 function renderDefaultModelLine(entry: AgentListEntry): string | undefined {
 	const ref = buildModelRef(entry.model, entry.thinking);
+
 	return ref ? `  default_model: ${ref}` : undefined;
 }
 
 function renderModelsLine(entry: AgentListEntry): string | undefined {
 	if (entry.allowModelOverride === false) return undefined;
 	const allowed = parseAllowedModels(entry.allowedModels);
+
 	if (allowed.length === 0) return "  models: any model ref";
 	const defaultModel = buildModelRef(entry.model, entry.thinking);
 	const choices = [...new Set([defaultModel, ...allowed].filter((ref): ref is string => !!ref))];
+
 	return `  models: ${choices.join(" | ")}`;
 }
 
 function renderSpawningLines(entry: AgentListEntry): string[] {
 	if (entry.spawning === false || (Array.isArray(entry.spawning) && entry.spawning.length === 0)) return [];
+
 	return [
 		`  spawning: ${entry.spawning === true ? "true" : entry.spawning.join(", ")}`,
 		...(entry.spawnDepth !== undefined ? [`  spawn-depth: ${entry.spawnDepth}`] : []),
@@ -154,25 +176,29 @@ function renderSpawningLines(entry: AgentListEntry): string[] {
 function getContextWarnPercent(entry: AgentListEntry): number | undefined {
 	if (entry.contextWarnThreshold === undefined) return undefined;
 	const percent = parseContextWarnThreshold(entry.contextWarnThreshold);
+
 	if (percent === null) return undefined;
 	const step = parseContextWarnStep(entry.contextWarnStep);
+
 	return getContextReminderThresholds(percent, step).length === 3 ? percent : undefined;
 }
 
 function renderVerifiedFanOutLine(entry: AgentListEntry): string | undefined {
 	if (entry.llmAsVerifier !== true) return undefined;
+
 	// Resolved N: explicit field > PI_SUBAGENT_LLM_VERIFIER_CANDIDATES > 3.
 	// The roster is advisory, so a bad env value surfaces inline here; the
 	// same error fails the actual launch closed at pre-flight.
 	try {
 		return `  llm-as-a-verifier: true (${resolveVerifierCandidateCount(entry.llmAsVerifierCandidates)} attempts)`;
 	} catch (error) {
-		return `  llm-as-a-verifier: true (${(error as Error).message})`;
+		return `  llm-as-a-verifier: true (${error instanceof Error ? error.message : String(error)})`;
 	}
 }
 
 function renderLimitLines(entry: AgentListEntry): string[] {
 	const contextWarnPercent = getContextWarnPercent(entry);
+
 	return [
 		entry.timeout !== undefined ? `  timeout: ${formatTimeoutSeconds(entry.timeout)}` : undefined,
 		entry.idleTimeout !== undefined ? `  idle-timeout: ${formatTimeoutSeconds(entry.idleTimeout)}` : undefined,
@@ -226,16 +252,17 @@ function renderAgentListEntry(entry: AgentListEntry, awaitAllLaunches: boolean):
 
 function renderAgentListEntries(entries: AgentListEntry[], awaitAllLaunches: boolean): string[] {
 	if (entries.length === 0) return ["No agents are spawnable in this session."];
+
 	return entries.map((entry) => renderAgentListEntry(entry, awaitAllLaunches));
 }
 
 function renderToolReturnRules(awaitAllLaunches: boolean): string[] {
 	const waitRule = "- tool_return=wait_here means the subagent tool call waits until the helper finishes.";
+
 	if (awaitAllLaunches) {
-		return [
-			`${waitRule} In this session every launch waits, so read the report in the tool result and continue.`,
-		];
+		return [`${waitRule} In this session every launch waits, so read the report in the tool result and continue.`];
 	}
+
 	return [
 		waitRule,
 		"- tool_return=later_message means the tool call starts the helper and returns before the work is done; do not invent its findings.",
@@ -288,6 +315,7 @@ export function renderAgentListReminder(entries: AgentListEntry[], options: Agen
 	const awaitAllLaunches = options.awaitAllLaunches === true;
 	const flags = getAgentListReminderFlags(entries);
 	const agentLines = renderAgentListEntries(entries, awaitAllLaunches);
+
 	const body = [
 		"You can launch separate helper agents with the subagent tool. Use this roster to choose exact agent names and to understand how each launched agent behaves.",
 		"<subagent-roster>",
@@ -297,6 +325,7 @@ export function renderAgentListReminder(entries: AgentListEntry[], options: Agen
 		...renderAgentListRules(flags, awaitAllLaunches),
 		"</subagent-rules>",
 	].join("\n");
+
 	return `<system-reminder>\n${body}\n</system-reminder>`;
 }
 
@@ -321,7 +350,7 @@ export function getAgentListSignature(entries: AgentListEntry[]): string {
 			idleTimeout: entry.idleTimeout,
 			llmAsVerifier: entry.llmAsVerifier,
 			llmAsVerifierCandidates: entry.llmAsVerifierCandidates,
-			contextWarn: entry.contextWarnThreshold !== undefined ? getContextWarnPercent(entry) ?? null : undefined,
+			contextWarn: entry.contextWarnThreshold !== undefined ? (getContextWarnPercent(entry) ?? null) : undefined,
 			reportContextUsage: entry.reportContextUsage,
 			visibleTo: entry.visibleTo,
 		})),

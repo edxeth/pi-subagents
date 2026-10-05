@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -7,6 +7,7 @@ import {
 	isLeaseStale,
 	isPidAlive,
 	isTerminalState,
+	readDeliveryClaimFile,
 	readManifest,
 	runFilePaths,
 	writeManifest,
@@ -38,11 +39,14 @@ export interface StartedSupervisedRun {
 
 export function newRunId(): string {
 	const now = new Date();
-	const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(
-		now.getDate(),
-	).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(
+
+	const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(
+		2,
+		"0",
+	)}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(
 		now.getSeconds(),
 	).padStart(2, "0")}`;
+
 	return `vf-${stamp}-${randomBytes(4).toString("hex")}`;
 }
 
@@ -70,53 +74,19 @@ export function startSupervisedRun(options: {
 		result: null,
 	});
 	const logFd = openSync(paths.supervisorLog, "a");
-	const child = spawn(
-		runtime.command,
-		[...runtime.preArgs, getSupervisorMainPath(), runDir, leaseId],
-		{
-			detached: true, // survives parent quit; gets its own process group
-			stdio: ["ignore", logFd, logFd],
-			env: options.env ?? process.env,
-		},
-	);
+
+	const child = spawn(runtime.command, [...runtime.preArgs, getSupervisorMainPath(), runDir, leaseId], {
+		detached: true, // survives parent quit; gets its own process group
+		stdio: ["ignore", logFd, logFd],
+		env: options.env ?? process.env,
+	});
+
 	child.unref();
+
 	return {
 		runId,
 		runDir,
 		leaseId,
-		manifestPath: paths.manifest,
-		supervisorLogPath: paths.supervisorLog,
-	};
-}
-
-/**
- * Replace a supervisor whose lease is dead (crash, OOM-kill, machine
- * reboot). The new supervisor re-executes the same self-contained request;
- * the caller owns the idempotency implications of that re-execution.
- */
-export function respawnSupervisor(runDir: string, options: { env?: NodeJS.ProcessEnv } = {}): StartedSupervisedRun {
-	const manifest = readManifest(runDir);
-	if (manifest.state !== "running") {
-		throw new Error(`Cannot respawn supervisor: run ${manifest.runId} is already ${manifest.state}.`);
-	}
-	if (manifest.lease && isPidAlive(manifest.lease.pid)) {
-		throw new Error(
-			`Cannot respawn supervisor for run ${manifest.runId}: pid ${manifest.lease.pid} is still alive.`,
-		);
-	}
-	const runtime = resolveSupervisorRuntime();
-	const paths = runFilePaths(runDir);
-	const logFd = openSync(paths.supervisorLog, "a");
-	const child = spawn(runtime.command, [...runtime.preArgs, getSupervisorMainPath(), runDir, manifest.leaseId], {
-		detached: true,
-		stdio: ["ignore", logFd, logFd],
-		env: options.env ?? process.env,
-	});
-	child.unref();
-	return {
-		runId: manifest.runId,
-		runDir,
-		leaseId: manifest.leaseId,
 		manifestPath: paths.manifest,
 		supervisorLogPath: paths.supervisorLog,
 	};
@@ -132,10 +102,10 @@ export interface RunSnapshot {
 
 export function attachRun(runDir: string): RunSnapshot {
 	const manifest = readManifest(runDir);
-	const paths = runFilePaths(runDir);
 	// attachRun never claims: observing a snapshot is not delivery. Read an
 	// existing claim file without creating one.
 	const claim = readDeliveryClaim(runDir);
+
 	return {
 		manifest,
 		supervisorAlive: isPidAlive(manifest.lease?.pid),
@@ -147,9 +117,11 @@ export function attachRun(runDir: string): RunSnapshot {
 
 function readDeliveryClaim(runDir: string): DeliveryClaim | null {
 	const paths = runFilePaths(runDir);
+
 	if (!existsSync(paths.deliveryClaim)) return null;
+
 	try {
-		return JSON.parse(readFileSync(paths.deliveryClaim, "utf8")) as DeliveryClaim;
+		return readDeliveryClaimFile(paths.deliveryClaim);
 	} catch {
 		return null;
 	}
@@ -161,29 +133,40 @@ export function waitForRunResult(
 ): Promise<SupervisorManifest> {
 	const pollMs = options.pollMs ?? 200;
 	const deadline = options.timeoutMs ? Date.now() + options.timeoutMs : Number.POSITIVE_INFINITY;
+
 	return new Promise((resolve, reject) => {
 		const poll = () => {
 			if (options.signal?.aborted) {
 				reject(new Error(`wait aborted: ${options.signal?.reason ?? "aborted"}`));
+
 				return;
 			}
+
 			let manifest: SupervisorManifest;
+
 			try {
 				manifest = readManifest(runDir);
 			} catch (error) {
 				reject(error);
+
 				return;
 			}
+
 			if (isTerminalState(manifest.state)) {
 				resolve(manifest);
+
 				return;
 			}
+
 			if (Date.now() > deadline) {
 				reject(new Error(`Timed out waiting for run ${manifest.runId} (state ${manifest.state}).`));
+
 				return;
 			}
+
 			timer = setTimeout(poll, pollMs);
 		};
+
 		let timer: NodeJS.Timeout = setTimeout(poll, 0);
 		options.signal?.addEventListener(
 			"abort",
@@ -213,11 +196,14 @@ export interface ClaimedRunResult {
  */
 export function claimRunResult(runDir: string): ClaimedRunResult {
 	const manifest = readManifest(runDir);
+
 	if (!isTerminalState(manifest.state)) {
 		throw new Error(`Run ${manifest.runId} is still ${manifest.state}; no result to claim yet.`);
 	}
+
 	const { claimed, claim } = claimDelivery(runDir, manifest.result);
-	const prior = claimed ? null : claim ?? readDeliveryClaim(runDir);
+	const prior = claimed ? null : (claim ?? readDeliveryClaim(runDir));
+
 	return {
 		claimed,
 		result: manifest.result,
@@ -227,10 +213,11 @@ export function claimRunResult(runDir: string): ClaimedRunResult {
 	};
 }
 
-export function requestCancel(runDir: string): void {
+function requestCancel(runDir: string): void {
 	const paths = runFilePaths(runDir);
 	writeFileSync(paths.cancelSentinel, `${new Date().toISOString()}\n`);
 	const manifest = readManifest(runDir);
+
 	if (manifest.lease && isPidAlive(manifest.lease.pid)) {
 		try {
 			process.kill(manifest.lease.pid, "SIGTERM");
@@ -246,15 +233,13 @@ export async function cancelRun(
 	runDir: string,
 	options: { timeoutMs?: number; pollMs?: number } = {},
 ): Promise<{ outcome: CancelOutcome; manifest: SupervisorManifest }> {
-	let manifest: SupervisorManifest;
-	try {
-		manifest = readManifest(runDir);
-	} catch (error) {
-		throw error;
-	}
+	const manifest = readManifest(runDir);
+
 	if (isTerminalState(manifest.state)) return { outcome: "already-terminal", manifest };
+
 	if (!manifest.lease || !isPidAlive(manifest.lease.pid)) return { outcome: "not-running", manifest };
 	requestCancel(runDir);
 	const final = await waitForRunResult(runDir, options);
+
 	return { outcome: "cancelled", manifest: final };
 }

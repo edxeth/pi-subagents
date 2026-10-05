@@ -57,11 +57,16 @@ const SNAPSHOT_IDENTITY = [
 	["user.email", "pi-subagents@localhost"],
 ] as const;
 
-function gitRaw(
-	args: string[],
-	cwd: string,
-): { status: number | null; stdout: string; stderr: string; error?: Error } {
+interface GitRawResult {
+	status: number | null;
+	stdout: string;
+	stderr: string;
+	error?: Error;
+}
+
+function gitRaw(args: string[], cwd: string): GitRawResult {
 	const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 60_000 });
+
 	return {
 		status: result.status,
 		stdout: result.stdout ?? "",
@@ -72,25 +77,33 @@ function gitRaw(
 
 function gitOk(args: string[], cwd: string): boolean {
 	const r = gitRaw(args, cwd);
+
 	return r.status === 0;
 }
 
 function gitText(args: string[], cwd: string): string {
 	const r = gitRaw(args, cwd);
+
 	if (r.error) {
-		const code = (r.error as NodeJS.ErrnoException).code;
-		if (code === "ENOENT") {
-			throw new WorktreeError(
-				"git executable not found on PATH — llm-as-a-verifier requires git (Linux/macOS only).",
-			);
+		if ("code" in r.error && r.error.code === "ENOENT") {
+			throw new WorktreeError("git executable not found on PATH — llm-as-a-verifier requires git (Linux/macOS only).");
 		}
+
 		throw new WorktreeError(`git ${args[0]} could not start: ${r.error.message}`);
 	}
+
 	if (r.status !== 0) {
-		const detail = `${r.stderr.trim() || r.stdout.trim()}`;
-		throw new WorktreeError(`git ${args.join(" ")} failed (exit ${r.status}) in ${cwd}${detail ? `: ${detail}` : ""}`);
+		throw new WorktreeError(`git ${args.join(" ")} failed (exit ${r.status}) in ${cwd}${failureDetail(r)}`);
 	}
+
 	return r.stdout;
+}
+
+/** Git's stdout when a failed run printed nothing on stderr. */
+function failureDetail(r: GitRawResult): string {
+	const detail = r.stderr.trim() || r.stdout.trim();
+
+	return detail ? `: ${detail}` : "";
 }
 
 /**
@@ -101,36 +114,44 @@ function gitText(args: string[], cwd: string): string {
  */
 export function preflightWorktreeSource(cwd: string): WorktreePreflight {
 	const inside = gitRaw(["rev-parse", "--is-inside-work-tree"], cwd);
+
 	if (inside.error) {
-		const code = (inside.error as NodeJS.ErrnoException).code;
 		throw new WorktreeError(
-			code === "ENOENT"
+			"code" in inside.error && inside.error.code === "ENOENT"
 				? "git executable not found on PATH — llm-as-a-verifier requires git (Linux/macOS only)."
 				: `git could not start: ${inside.error.message}`,
 		);
 	}
+
 	if (inside.status !== 0) {
-		throw new WorktreeError(
-			`llm-as-a-verifier requires a Git repository, but ${cwd} is not inside one.`,
-		);
+		throw new WorktreeError(`llm-as-a-verifier requires a Git repository, but ${cwd} is not inside one.`);
 	}
+
 	const repoRoot = gitText(["rev-parse", "--show-toplevel"], cwd).trim();
+
 	if (!gitOk(["rev-parse", "--verify", "HEAD"], repoRoot)) {
-		throw new WorktreeError(
-			`llm-as-a-verifier requires a repository with at least one commit; ${repoRoot} has none.`,
-		);
+		throw new WorktreeError(`llm-as-a-verifier requires a repository with at least one commit; ${repoRoot} has none.`);
 	}
+
 	const baseCommit = gitText(["rev-parse", "HEAD"], repoRoot).trim();
 	const status = gitText(["status", "--porcelain"], repoRoot).trim();
+
 	if (status) {
-		const lines = status.split("\n");
-		const shown = lines.slice(0, 5).map((line) => `  ${line}`);
-		const more = lines.length > 5 ? `\n  (and ${lines.length - 5} more)` : "";
-		throw new WorktreeError(
-			`llm-as-a-verifier requires a clean source tree, but ${repoRoot} is dirty:\n${shown.join("\n")}${more}`,
-		);
+		throw dirtySourceTreeError(repoRoot, status);
 	}
+
 	return { repoRoot, baseCommit };
+}
+
+/** The clean-tree gate names the first five dirty lines so the failure is actionable. */
+function dirtySourceTreeError(repoRoot: string, status: string): WorktreeError {
+	const lines = status.split("\n");
+	const shown = lines.slice(0, 5).map((line) => `  ${line}`);
+	const more = lines.length > 5 ? `\n  (and ${lines.length - 5} more)` : "";
+
+	return new WorktreeError(
+		`llm-as-a-verifier requires a clean source tree, but ${repoRoot} is dirty:\n${shown.join("\n")}${more}`,
+	);
 }
 
 /**
@@ -141,6 +162,7 @@ export function preflightWorktreeSource(cwd: string): WorktreePreflight {
 function refSafeRunId(runId: string): string {
 	const id = runId.replace(/^vf-/, "").replace(/[^A-Za-z0-9._-]+/g, "-");
 	const safe = id.replace(/^[.-]+/, "").replace(/\.lock$/, "");
+
 	return safe || "run";
 }
 
@@ -167,9 +189,11 @@ export function createCandidateWorktrees(options: {
 	if (!Number.isInteger(options.count) || options.count < 1) {
 		throw new WorktreeError(`candidate count must be an integer >= 1, got ${options.count}`);
 	}
+
 	const preflight = options.preflight ?? preflightWorktreeSource(options.cwd);
 	const parent = dirname(preflight.repoRoot);
 	const created: CandidateWorktree[] = [];
+
 	for (let index = 1; index <= options.count; index++) {
 		const worktree: CandidateWorktree = {
 			runId: options.runId,
@@ -179,6 +203,7 @@ export function createCandidateWorktrees(options: {
 			branch: candidateWorktreeBranchName(options.runId, index),
 			baseCommit: preflight.baseCommit,
 		};
+
 		try {
 			gitText(["worktree", "add", "-b", worktree.branch, worktree.path, preflight.baseCommit], preflight.repoRoot);
 		} catch (error) {
@@ -188,8 +213,10 @@ export function createCandidateWorktrees(options: {
 					`rolled back ${created.length} worktree${created.length === 1 ? "" : "s"} created for this run`,
 			);
 		}
+
 		created.push(worktree);
 	}
+
 	return created;
 }
 
@@ -204,9 +231,11 @@ function rollbackWorktrees(created: CandidateWorktree[], runId: string, count: n
 	for (const worktree of created) {
 		if (existsSync(worktree.path)) rmSync(worktree.path, { recursive: true, force: true });
 	}
+
 	if (created.length > 0) {
 		const repoRoot = created[0].repoRoot;
 		gitOk(["worktree", "prune"], repoRoot);
+
 		for (let index = 1; index <= count; index++) {
 			gitOk(["branch", "-D", candidateWorktreeBranchName(runId, index)], repoRoot);
 		}
@@ -233,10 +262,13 @@ export function snapshotCandidateWorktree(worktree: CandidateWorktree, message?:
 	// cherry-pick nothing onto the base and fail the tree-equality check.
 	const stagedTree = gitText(["write-tree"], worktree.path).trim();
 	const headTree = gitText(["rev-parse", "HEAD^{tree}"], worktree.path).trim();
+
 	if (stagedTree === headTree) {
 		const commit = gitText(["rev-parse", "HEAD"], worktree.path).trim();
+
 		return { worktree, commit, treeHash: stagedTree, baseTreeHash, changed: stagedTree !== baseTreeHash };
 	}
+
 	const configArgs = [
 		...SNAPSHOT_IDENTITY.flatMap(([key, value]) => ["-c", `${key}=${value}`]),
 		"-c",
@@ -244,17 +276,14 @@ export function snapshotCandidateWorktree(worktree: CandidateWorktree, message?:
 		"-c",
 		"commit.gpgsign=false",
 	];
+
 	gitText(
-		[
-			...configArgs,
-			"commit",
-			"-m",
-			message ?? `vf(${worktree.runId}) candidate w${worktree.index} snapshot`,
-		],
+		[...configArgs, "commit", "-m", message ?? `vf(${worktree.runId}) candidate w${worktree.index} snapshot`],
 		worktree.path,
 	);
 	const commit = gitText(["rev-parse", "HEAD"], worktree.path).trim();
 	const treeHash = gitText(["rev-parse", "HEAD^{tree}"], worktree.path).trim();
+
 	return { worktree, commit, treeHash, baseTreeHash, changed: treeHash !== baseTreeHash };
 }
 
@@ -264,14 +293,17 @@ export function snapshotCandidateWorktree(worktree: CandidateWorktree, message?:
  * already captured everything retained (ignored files such as node_modules
  * are deliberately not kept).
  */
-export function removeCandidateWorktree(worktree: CandidateWorktree): void {
+function removeCandidateWorktree(worktree: CandidateWorktree): void {
 	if (existsSync(worktree.path)) {
 		const removed = gitOk(["worktree", "remove", "--force", worktree.path], worktree.repoRoot);
+
 		if (!removed && existsSync(worktree.path)) {
 			rmSync(worktree.path, { recursive: true, force: true });
 		}
 	}
+
 	gitOk(["worktree", "prune"], worktree.repoRoot);
+
 	if (existsSync(worktree.path)) {
 		throw new WorktreeError(`failed to remove candidate worktree ${worktree.path}`);
 	}

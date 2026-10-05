@@ -1,6 +1,8 @@
 import { outstandingWork } from "./outstanding-work.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { CompletedSubagentResult, RunningSubagent, StartedSubagentToolDetails, SubagentResult } from "../types.ts";
+import type { SubagentToolResult } from "./state.ts";
+import type { TrackedSubagentMatch } from "./wait.ts";
 import { deliverCompletedSubagentResult, routeSubagentOutcome } from "./result-router.ts";
 import {
 	clearSubagentShutdownTimer,
@@ -15,19 +17,28 @@ import { releaseSpawnWidthSlot } from "./spawn-width.ts";
 export interface RunningRegistryRuntime {
 	formatElapsed(elapsed: number): string;
 	updateWidget(): void;
-	waitForSubagentResult(params: { id: string }, signal?: AbortSignal): Promise<unknown>;
-	asSubagentToolResult(result: unknown): any;
+	waitForSubagentResult(params: { id: string }, signal?: AbortSignal): Promise<SubagentToolResult>;
 }
 
-export function findRunningSubagent(query: string): {
+/** Outcome of a lookup among running children only. */
+export interface RunningSubagentMatch {
 	running?: RunningSubagent;
 	error?: string;
-} {
+}
+
+/** What a launch reports back about the child it started. */
+export type StartedSubagentDetails = StartedSubagentToolDetails &
+	Pick<RunningSubagent, "task" | "agent" | "noSession" | "mode"> & { sessionFile?: string };
+
+export function findRunningSubagent(query: string): RunningSubagentMatch {
 	const byId = runningSubagents.get(query);
+
 	if (byId) return { running: byId };
 
 	const exactNameMatches = [...runningSubagents.values()].filter((agent) => agent.name === query);
+
 	if (exactNameMatches.length === 1) return { running: exactNameMatches[0] };
+
 	if (exactNameMatches.length > 1) {
 		return {
 			error: `Multiple subagents named "${query}". Use the id instead.`,
@@ -36,7 +47,9 @@ export function findRunningSubagent(query: string): {
 
 	const normalizedQuery = query.toLowerCase();
 	const ciMatches = [...runningSubagents.values()].filter((agent) => agent.name.toLowerCase() === normalizedQuery);
+
 	if (ciMatches.length === 1) return { running: ciMatches[0] };
+
 	if (ciMatches.length > 1) {
 		return {
 			error: `Multiple subagents named "${query}". Use the id instead.`,
@@ -46,21 +59,20 @@ export function findRunningSubagent(query: string): {
 	return { error: `No running subagent matches "${query}".` };
 }
 
-export function findTrackedSubagent(query: string): {
-	id?: string;
-	running?: RunningSubagent;
-	cached?: CompletedSubagentResult;
-	error?: string;
-} {
+export function findTrackedSubagent(query: string): TrackedSubagentMatch {
 	const cachedById = completedSubagentResults.get(query);
+
 	if (cachedById) return { id: cachedById.id, cached: cachedById };
 	const runningById = runningSubagents.get(query);
+
 	if (runningById) return { id: runningById.id, running: runningById };
 
 	const exactCachedMatches = [...completedSubagentResults.values()].filter((agent) => agent.name === query);
+
 	if (exactCachedMatches.length === 1) {
 		return { id: exactCachedMatches[0].id, cached: exactCachedMatches[0] };
 	}
+
 	if (exactCachedMatches.length > 1) {
 		return {
 			error: `Multiple completed subagents match "${query}". Use the id instead.`,
@@ -68,9 +80,11 @@ export function findTrackedSubagent(query: string): {
 	}
 
 	const exactRunningMatches = [...runningSubagents.values()].filter((agent) => agent.name === query);
+
 	if (exactRunningMatches.length === 1) {
 		return { id: exactRunningMatches[0].id, running: exactRunningMatches[0] };
 	}
+
 	if (exactRunningMatches.length > 1) {
 		return {
 			error: `Multiple running subagents match "${query}". Use the id instead.`,
@@ -78,12 +92,15 @@ export function findTrackedSubagent(query: string): {
 	}
 
 	const normalizedQuery = query.toLowerCase();
+
 	const ciCachedMatches = [...completedSubagentResults.values()].filter(
 		(agent) => agent.name.toLowerCase() === normalizedQuery,
 	);
+
 	if (ciCachedMatches.length === 1) {
 		return { id: ciCachedMatches[0].id, cached: ciCachedMatches[0] };
 	}
+
 	if (ciCachedMatches.length > 1) {
 		return {
 			error: `Multiple completed subagents match "${query}". Use the id instead.`,
@@ -93,9 +110,11 @@ export function findTrackedSubagent(query: string): {
 	const ciRunningMatches = [...runningSubagents.values()].filter(
 		(agent) => agent.name.toLowerCase() === normalizedQuery,
 	);
+
 	if (ciRunningMatches.length === 1) {
 		return { id: ciRunningMatches[0].id, running: ciRunningMatches[0] };
 	}
+
 	if (ciRunningMatches.length > 1) {
 		return {
 			error: `Multiple running subagents match "${query}". Use the id instead.`,
@@ -105,7 +124,7 @@ export function findTrackedSubagent(query: string): {
 	return { error: `No subagent matches "${query}".` };
 }
 
-export async function stopRunningSubagent(
+export async function stopRunningSubagentWithDeps(
 	running: RunningSubagent,
 	closeSurface: (running: RunningSubagent) => Promise<void>,
 ): Promise<void> {
@@ -122,15 +141,15 @@ export async function stopRunningSubagent(
 			running.childProcess.kill("SIGTERM");
 		}
 	}
+
 	try {
 		await closeSurface(running);
 	} catch {}
+
 	releaseSpawnWidthSlot(running);
 }
 
-export function getStartedSubagentDetails(
-	running: RunningSubagent,
-): StartedSubagentToolDetails & Record<string, unknown> {
+export function getStartedSubagentDetails(running: RunningSubagent): StartedSubagentDetails {
 	return {
 		id: running.id,
 		name: running.name,
@@ -150,7 +169,9 @@ export function getStartedSubagentDetails(
 
 function getStartedSubagentResult(running: RunningSubagent) {
 	const isAsync = running.async ?? !(running.blocking ?? false);
+
 	if (isAsync) requestSubagentBatchStop();
+
 	return {
 		content: [
 			{
@@ -168,18 +189,19 @@ function getStartedSubagentResult(running: RunningSubagent) {
 	};
 }
 
-export async function getLaunchedSubagentResult(
+export async function getLaunchedSubagentResultWithDeps(
 	running: RunningSubagent,
 	runtime: RunningRegistryRuntime,
 	signal?: AbortSignal,
 ) {
 	const parentShouldWait = shouldAwaitSubagentLaunch(running);
+
 	if (!parentShouldWait) return getStartedSubagentResult(running);
-	const result = await runtime.waitForSubagentResult({ id: running.id }, signal);
+
 	// The parent waited, so the report is already in this tool result. The
 	// coordinator-only turn stop exists for detached launches only; a stop mark
 	// here would end the turn before the model reads the report.
-	return runtime.asSubagentToolResult(result);
+	return runtime.waitForSubagentResult({ id: running.id }, signal);
 }
 
 /**
@@ -204,7 +226,7 @@ export function deliverCompletedSubagentResultViaSteer(
 }
 
 export function routeDetachedSubagentCompletion(
-	pi: ExtensionAPI,
+	pi: Pick<ExtensionAPI, "sendMessage">,
 	running: RunningSubagent,
 	result: SubagentResult,
 	formatElapsed: (elapsed: number) => string,
@@ -217,9 +239,11 @@ export function routeDetachedSubagentCompletion(
 		formatElapsed,
 		updateWidget,
 	});
+
 	if (routed.kind !== "completion") {
 		throw new Error("routeDetachedSubagentCompletion received a child ping result");
 	}
+
 	return routed.completed;
 }
 
@@ -239,7 +263,7 @@ function handleDetachedSubagentOutcome(
 	});
 }
 
-export function wireSubagentSteerBack(
+export function wireSubagentSteerBackWithDeps(
 	pi: ExtensionAPI,
 	running: RunningSubagent,
 	watchPromise: Promise<SubagentResult>,
@@ -247,28 +271,30 @@ export function wireSubagentSteerBack(
 	updateWidget: () => void,
 ): void {
 	watchPromise
-		.then((result) => {
-			handleDetachedSubagentOutcome(pi, running, result, formatElapsed, updateWidget);
-		})
+		.then((result) => handleDetachedSubagentOutcome(pi, running, result, formatElapsed, updateWidget))
 		.catch((err) => {
+			const message = err instanceof Error ? err.message : undefined;
+
 			releaseSpawnWidthSlot(running);
 			runningSubagents.delete(running.id);
 			updateWidget();
-			outstandingWork.delivery(running.id, () => pi.sendMessage(
-				{
-					customType: "subagent_result",
-					content: `Sub-agent "${running.name}" error: ${err?.message ?? String(err)}`,
-					display: true,
-					details: {
-						id: running.id,
-						name: running.name,
-						task: running.task,
-						deliveryState: running.deliveryState,
-						parentClosePolicy: running.parentClosePolicy,
-						error: err?.message,
+			outstandingWork.delivery(running.id, () =>
+				pi.sendMessage(
+					{
+						customType: "subagent_result",
+						content: `Sub-agent "${running.name}" error: ${message ?? String(err)}`,
+						display: true,
+						details: {
+							id: running.id,
+							name: running.name,
+							task: running.task,
+							deliveryState: running.deliveryState,
+							parentClosePolicy: running.parentClosePolicy,
+							error: message,
+						},
 					},
-				},
-				{ triggerTurn: true, deliverAs: "steer" },
-			));
+					{ triggerTurn: true, deliverAs: "steer" },
+				),
+			);
 		});
 }

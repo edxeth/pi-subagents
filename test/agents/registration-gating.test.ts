@@ -1,52 +1,17 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	afterEach,
 	assert,
 	createTestDir,
 	describe,
+	extensionContext,
 	it,
 	join,
 	mkdirSync,
 	resetSubagentStateForTest,
 	subagentsExtension,
+	SubagentsExtensionHost,
 	writeFileSync,
 } from "../support/index.ts";
-
-interface CapturedRegistrations {
-	handlers: Map<string, unknown>;
-	tools: string[];
-	commands: string[];
-	shortcuts: string[];
-	renderers: string[];
-}
-
-function createCapturingPi(): { captured: CapturedRegistrations; api: ExtensionAPI } {
-	const captured: CapturedRegistrations = {
-		handlers: new Map(),
-		tools: [],
-		commands: [],
-		shortcuts: [],
-		renderers: [],
-	};
-	const api = {
-		on(event: string, handler: unknown) {
-			captured.handlers.set(event, handler);
-		},
-		registerTool(tool: { name: string }) {
-			captured.tools.push(tool.name);
-		},
-		registerCommand(name: string) {
-			captured.commands.push(name);
-		},
-		registerShortcut(shortcut: string) {
-			captured.shortcuts.push(shortcut);
-		},
-		registerMessageRenderer(customType: string) {
-			captured.renderers.push(customType);
-		},
-	} as unknown as ExtensionAPI;
-	return { captured, api };
-}
 
 function writeGlobalAgent(configDir: string, frontmatter: string): void {
 	const agentsDir = join(configDir, "agents");
@@ -54,30 +19,31 @@ function writeGlobalAgent(configDir: string, frontmatter: string): void {
 	writeFileSync(join(agentsDir, "worker.md"), `---\n${frontmatter}\n---\n\nWorker body.`);
 }
 
-describe("extension registration gating", () => {
+void describe("extension registration gating", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	it("registers no tools, commands, shortcuts, renderers, or handlers when no agent definitions exist", () => {
+	void it("registers no tools, commands, shortcuts, renderers, or handlers when no agent definitions exist", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		mkdirSync(join(configDir, "agents"), { recursive: true });
 		process.env.PI_CODING_AGENT_DIR = configDir;
 		const prevCwd = process.cwd();
 		process.chdir(dir);
+
 		try {
-			const { captured, api } = createCapturingPi();
-			subagentsExtension(api);
-			assert.deepEqual(captured.tools, []);
-			assert.deepEqual(captured.commands, []);
-			assert.deepEqual(captured.shortcuts, []);
-			assert.deepEqual(captured.renderers, []);
-			assert.deepEqual([...captured.handlers.keys()], []);
+			const host = new SubagentsExtensionHost();
+			subagentsExtension(host.api);
+			assert.deepEqual([...host.tools.keys()], []);
+			assert.deepEqual([...host.commands.keys()], []);
+			assert.deepEqual([...host.shortcuts.keys()], []);
+			assert.deepEqual([...host.messageRenderers.keys()], []);
+			assert.deepEqual([...host.handlers.keys()], []);
 		} finally {
 			process.chdir(prevCwd);
 		}
 	});
 
-	it("registers the full subagent surface when an agent definition exists", () => {
+	void it("registers the full subagent surface when an agent definition exists", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		writeGlobalAgent(configDir, "name: worker\ndescription: Worker for gating tests");
@@ -86,52 +52,66 @@ describe("extension registration gating", () => {
 		delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
 		const prevCwd = process.cwd();
 		process.chdir(dir);
+
 		try {
-			const { captured, api } = createCapturingPi();
-			subagentsExtension(api);
-			assert.deepEqual([...captured.tools].sort(), ["subagent", "subagent_kill", "subagent_resume"]);
-			assert.deepEqual(captured.commands, ["subagents"]);
-			assert.deepEqual(captured.shortcuts, ["alt+s"]);
-			assert.deepEqual([...captured.renderers].sort(), ["subagent_ping", "subagent_result"]);
-			assert.deepEqual(
-				[...captured.handlers.keys()].sort(),
-				[
-					"agent_end",
-					"agent_settled",
-					"before_agent_start",
-					"context",
-					"input",
-					"message_end",
-					"session_shutdown",
-					"session_start",
-					"session_tree",
-					"tool_call",
-					"tool_result",
-					"turn_start",
-				],
-			);
+			const host = new SubagentsExtensionHost();
+			subagentsExtension(host.api);
+			// The host exposes the callable `getSettings`/`registerEntryRenderer`
+			// a real Pi session has, so the cache-warming lifecycle handlers that
+			// production registers appear here too.
+			assert.deepEqual([...host.tools.keys()].toSorted(), ["subagent", "subagent_kill", "subagent_resume"]);
+			assert.deepEqual([...host.commands.keys()], ["subagents"]);
+			assert.deepEqual([...host.shortcuts.keys()], ["alt+s"]);
+			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), ["subagent_ping", "subagent_result"]);
+			assert.deepEqual([...host.handlers.keys()].toSorted(), [
+				"agent_before_settle",
+				"agent_end",
+				"agent_settled",
+				"agent_start",
+				"before_agent_start",
+				"context",
+				"input",
+				"message_end",
+				"model_select",
+				"session_before_compact",
+				"session_before_fork",
+				"session_before_switch",
+				"session_before_tree",
+				"session_compact",
+				"session_shutdown",
+				"session_start",
+				"session_tree",
+				"thinking_level_select",
+				"tool_call",
+				"tool_result",
+				"turn_start",
+			]);
+
+			await host.shutdownSession(extensionContext());
 		} finally {
 			process.chdir(prevCwd);
+
 			if (setTabTitleOptIn == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
 			else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = setTabTitleOptIn;
 		}
 	});
 
-	it("registers nothing when the only agent definition is disabled", () => {
+	void it("registers nothing when the only agent definition is disabled", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		writeGlobalAgent(configDir, "name: worker\ndescription: Disabled worker\nenabled: false");
 		process.env.PI_CODING_AGENT_DIR = configDir;
 		const prevCwd = process.cwd();
 		process.chdir(dir);
+
 		try {
-			const { captured, api } = createCapturingPi();
-			subagentsExtension(api);
-			assert.deepEqual(captured.tools, []);
-			assert.deepEqual(captured.commands, []);
-			assert.deepEqual(captured.shortcuts, []);
-			assert.deepEqual(captured.renderers, []);
-			assert.deepEqual([...captured.handlers.keys()], []);
+			const host = new SubagentsExtensionHost();
+			subagentsExtension(host.api);
+			assert.deepEqual([...host.tools.keys()], []);
+			assert.deepEqual([...host.commands.keys()], []);
+			assert.deepEqual([...host.shortcuts.keys()], []);
+			assert.deepEqual([...host.messageRenderers.keys()], []);
+			assert.deepEqual([...host.handlers.keys()], []);
 		} finally {
 			process.chdir(prevCwd);
 		}

@@ -208,14 +208,11 @@ printf '%s\n' '{"error":{"code":"unknown_command","message":"unsupported fake he
 exit 1
 `,
 	);
+
 	return logFile;
 }
 
-function useFakeHerdr(mode = "available"): {
-	dir: string;
-	logFile: string;
-	screenFile: string;
-} {
+function useFakeHerdr(mode = "available") {
 	const dir = createTestDir();
 	const logFile = writeFakeHerdr(dir);
 	const screenFile = join(dir, "herdr-screen.txt");
@@ -225,6 +222,7 @@ function useFakeHerdr(mode = "available"): {
 	process.env.FAKE_HERDR_LOG = logFile;
 	process.env.FAKE_HERDR_MODE = mode;
 	process.env.FAKE_HERDR_SCREEN = screenFile;
+
 	return { dir, logFile, screenFile };
 }
 
@@ -232,9 +230,9 @@ function writeFakeCommand(dir: string, command: string): void {
 	writeExecutable(dir, command, "#!/bin/sh\nexit 0\n");
 }
 
-describe("Herdr mux backend", async () => {
-	describe("backend selection", async () => {
-		it("selects Herdr when a compatible server and current pane are available", async () => {
+void describe("Herdr mux backend", async () => {
+	void describe("backend selection", async () => {
+		void it("selects Herdr when a compatible server and current pane are available", async () => {
 			useFakeHerdr();
 
 			assert.equal(isHerdrAvailable(), true);
@@ -242,7 +240,7 @@ describe("Herdr mux backend", async () => {
 			assert.equal(getMuxBackend(), "herdr");
 		});
 
-		it("does not select Herdr when the herdr command is missing", async () => {
+		void it("does not select Herdr when the herdr command is missing", async () => {
 			const dir = createTestDir();
 			clearMuxRuntimeEnv();
 			process.env.PATH = dir;
@@ -256,7 +254,7 @@ describe("Herdr mux backend", async () => {
 			["stopped", "stopped server"],
 			["incompatible", "incompatible protocol"],
 		] as const) {
-			it(`does not select Herdr with ${expected}`, async () => {
+			void it(`does not select Herdr with ${expected}`, async () => {
 				useFakeHerdr(mode);
 
 				assert.equal(isHerdrAvailable(), false);
@@ -264,7 +262,7 @@ describe("Herdr mux backend", async () => {
 			});
 		}
 
-		it("prefers Herdr over an outer tmux when no forced preference is set", async () => {
+		void it("prefers Herdr over an outer tmux when no forced preference is set", async () => {
 			const { dir } = useFakeHerdr();
 			writeFakeCommand(dir, "tmux");
 			process.env.TMUX = "fake-tmux-socket";
@@ -273,7 +271,7 @@ describe("Herdr mux backend", async () => {
 			assert.equal(getMuxBackend(), "herdr");
 		});
 
-		it("uses forced Herdr only when Herdr is actually available", async () => {
+		void it("uses forced Herdr only when Herdr is actually available", async () => {
 			useFakeHerdr();
 			process.env.PI_SUBAGENT_MUX = "herdr";
 			assert.equal(getMuxBackend(), "herdr");
@@ -309,7 +307,7 @@ describe("Herdr mux backend", async () => {
 				envValue: "fake-wezterm-socket",
 			},
 		] as const) {
-			it(`respects forced ${backend} preference over available Herdr`, async () => {
+			void it(`respects forced ${backend} preference over available Herdr`, async () => {
 				const { dir } = useFakeHerdr();
 				writeFakeCommand(dir, command);
 				process.env.PI_SUBAGENT_MUX = backend;
@@ -319,15 +317,15 @@ describe("Herdr mux backend", async () => {
 			});
 		}
 
-		it("returns a Herdr-specific setup hint", async () => {
+		void it("returns a Herdr-specific setup hint", async () => {
 			process.env.PI_SUBAGENT_MUX = "herdr";
 
 			assert.match(muxSetupHint(), /Herdr/);
 		});
 	});
 
-	describe("surface creation", async () => {
-		it("creates normal surfaces as safe named Herdr panes", async () => {
+	void describe("surface creation", async () => {
+		void it("creates normal surfaces as safe named Herdr panes", async () => {
 			const { logFile } = useFakeHerdr();
 			process.env.PI_SUBAGENT_MUX = "herdr";
 
@@ -340,7 +338,7 @@ describe("Herdr mux backend", async () => {
 			assert.doesNotMatch(log, /tab create/);
 		});
 
-		it("uses the child session title as the Herdr pane label", async () => {
+		void it("uses the child session title as the Herdr pane label", async () => {
 			const { logFile } = useFakeHerdr();
 			process.env.PI_SUBAGENT_MUX = "herdr";
 
@@ -351,7 +349,7 @@ describe("Herdr mux backend", async () => {
 			assert.doesNotMatch(log, /tab create|tab rename/);
 		});
 
-		it("closes the created Herdr tab when tab creation returns no root pane", async () => {
+		void it("closes the created Herdr tab when tab creation returns no root pane", async () => {
 			const { logFile } = useFakeHerdr("tab-created-without-pane");
 			process.env.PI_SUBAGENT_MUX = "herdr";
 			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "tab";
@@ -364,7 +362,7 @@ describe("Herdr mux backend", async () => {
 		});
 
 		for (const direction of ["right", "down"] as const) {
-			it(`creates explicit ${direction} Herdr splits with cwd and no-focus`, async () => {
+			void it(`creates explicit ${direction} Herdr splits with cwd and no-focus`, async () => {
 				const { logFile } = useFakeHerdr();
 				process.env.PI_SUBAGENT_MUX = "herdr";
 
@@ -378,7 +376,7 @@ describe("Herdr mux backend", async () => {
 		}
 
 		for (const direction of ["left", "up"] as const) {
-			it(`rejects unsupported ${direction} Herdr splits honestly`, async () => {
+			void it(`rejects unsupported ${direction} Herdr splits honestly`, async () => {
 				const { logFile } = useFakeHerdr();
 				process.env.PI_SUBAGENT_MUX = "herdr";
 
@@ -393,8 +391,8 @@ describe("Herdr mux backend", async () => {
 		}
 	});
 
-	describe("I/O, titles, and cleanup", async () => {
-		it("sends commands, empty Enter, shell commands, reads recent output, and closes panes", async () => {
+	void describe("I/O, titles, and cleanup", async () => {
+		void it("sends commands, empty Enter, shell commands, reads recent output, and closes panes", async () => {
 			const { logFile, screenFile } = useFakeHerdr();
 			process.env.PI_SUBAGENT_MUX = "herdr";
 			writeFileSync(screenFile, "herdr line 1\nherdr line 2\n__SUBAGENT_DONE_0__\n");
@@ -422,7 +420,7 @@ describe("Herdr mux backend", async () => {
 			["run-malformed-output", /Herdr pane run returned malformed JSON/],
 			["run-empty-failure", /Herdr pane run failed with exit code 1: \(empty\)/],
 		] as const) {
-			it(`reports ${mode} Herdr command failures`, async () => {
+			void it(`reports ${mode} Herdr command failures`, async () => {
 				const { logFile } = useFakeHerdr(mode);
 				process.env.PI_SUBAGENT_MUX = "herdr";
 
@@ -434,7 +432,7 @@ describe("Herdr mux backend", async () => {
 			});
 		}
 
-		it("renames Herdr tab and workspace labels from environment or current pane metadata", async () => {
+		void it("renames Herdr tab and workspace labels from environment or current pane metadata", async () => {
 			const { logFile } = useFakeHerdr();
 			process.env.PI_SUBAGENT_MUX = "herdr";
 			process.env.HERDR_TAB_ID = "w1:t-env";
@@ -454,7 +452,7 @@ describe("Herdr mux backend", async () => {
 			assert.match(log, /workspace rename w1 Current Workspace/);
 		});
 
-		it("does not prefix Herdr child agent tab labels with the positional tab index", async () => {
+		void it("does not prefix Herdr child agent tab labels with the positional tab index", async () => {
 			const { logFile } = useFakeHerdr();
 			process.env.PI_SUBAGENT_MUX = "herdr";
 			process.env.PI_SUBAGENT_NAME = "scout-child";
@@ -467,7 +465,7 @@ describe("Herdr mux backend", async () => {
 			assert.match(log, /tab rename w1:t1 \[scout\] Exploring auth implementation/);
 		});
 
-		it("ignores already-closed Herdr panes but propagates cleanup failures", async () => {
+		void it("ignores already-closed Herdr panes but propagates cleanup failures", async () => {
 			const { logFile } = useFakeHerdr();
 			process.env.PI_SUBAGENT_MUX = "herdr";
 
@@ -480,9 +478,9 @@ describe("Herdr mux backend", async () => {
 		});
 	});
 
-	describe("structured CLI adapter", async () => {
-		it("extracts typed status, pane, tab, and workspace records", async () => {
-			useFakeHerdr();
+	void describe("structured CLI adapter", async () => {
+		void it("extracts typed status, pane, tab, and workspace records", async () => {
+			const { logFile } = useFakeHerdr();
 
 			assert.deepEqual(getHerdrServerStatus(), {
 				status: "running",
@@ -517,26 +515,26 @@ describe("Herdr mux backend", async () => {
 				paneCount: 1,
 			});
 
-			const log = readFileSync(process.env.FAKE_HERDR_LOG!, "utf8");
+			const log = readFileSync(logFile, "utf8");
 			assert.match(log, /status server --json/);
 			assert.match(log, /pane current --current/);
 			assert.match(log, /tab get w1:t1/);
 			assert.match(log, /workspace get w1/);
 		});
 
-		it("reports Herdr API errors with the failing operation name", async () => {
+		void it("reports Herdr API errors with the failing operation name", async () => {
 			useFakeHerdr("api-error");
 
 			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current failed: boom: fake current failed/);
 		});
 
-		it("reports malformed JSON with the failing operation name", async () => {
+		void it("reports malformed JSON with the failing operation name", async () => {
 			useFakeHerdr("malformed-current");
 
 			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current returned malformed JSON/);
 		});
 
-		it("reports malformed server status JSON with the status operation name", async () => {
+		void it("reports malformed server status JSON with the status operation name", async () => {
 			useFakeHerdr("malformed-status");
 
 			assert.throws(() => getHerdrServerStatus(), /Herdr status server returned malformed JSON/);

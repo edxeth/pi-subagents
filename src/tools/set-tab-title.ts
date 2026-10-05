@@ -1,12 +1,47 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isSetTabTitleToolEnabled } from "../agents/titles.ts";
-import { isMuxAvailable, muxSetupHint, renameCurrentTab, renameWorkspace } from "../mux.ts";
-import { asSubagentToolResult } from "../runtime/state.ts";
+import { loadOptionalTypebox } from "./optional-dependency.ts";
 import { SET_TAB_TITLE_TOOL_NAME } from "./tool-names.ts";
+
+// The typebox surface is resolved through the optional loader, never a static
+// import, and mux is imported lazily inside execute: this module is part of the
+// child extension graph, which must still register tools when typebox cannot be
+// resolved. Runtime state is deliberately not imported at all — under the
+// default Jiti child loader a lazy state import would initialize a second state
+// instance whose reload teardown aborts the live module controller and resets
+// the widget manager mid-run.
+const typebox = loadOptionalTypebox();
 
 const SET_TAB_TITLE_DESCRIPTION =
 	"Update the current tab/window and workspace/session title. Use to show progress during multi-phase workflows (e.g. setup, executing todos, reviewing). Keep titles short and informative.";
+
+const SET_TAB_TITLE_PARAMS_SCHEMA = typebox?.Type?.Object({
+	title: typebox.Type.String({
+		description: "New tab title (also applied to workspace/session when supported)",
+	}),
+});
+
+function buildSetTabTitleParams() {
+	return (
+		SET_TAB_TITLE_PARAMS_SCHEMA ?? {
+			type: "object",
+			properties: {
+				title: { type: "string", description: "New tab title (also applied to workspace/session when supported)" },
+			},
+			required: ["title"],
+			additionalProperties: false,
+		}
+	);
+}
+
+function isSetTabTitleParams(params: unknown): params is { title: string } {
+	if (SET_TAB_TITLE_PARAMS_SCHEMA && typebox?.Value?.Check) {
+		return typebox.Value.Check(SET_TAB_TITLE_PARAMS_SCHEMA, params);
+	}
+
+	// Plain-JSON fallback for the same single-string-field shape.
+	return params instanceof Object && "title" in params && String(params.title) === params.title;
+}
 
 /**
  * Whether the optional set_tab_title tool should be registered for the given
@@ -32,14 +67,20 @@ export function registerSetTabTitleTool(pi: ExtensionAPI): void {
 		label: "Set Tab Title",
 		description: SET_TAB_TITLE_DESCRIPTION,
 		promptSnippet: SET_TAB_TITLE_DESCRIPTION,
-		parameters: Type.Object({
-			title: Type.String({
-				description: "New tab title (also applied to workspace/session when supported)",
-			}),
-		}),
-		execute: async (_toolCallId, params) => {
+		parameters: buildSetTabTitleParams(),
+		execute: async (_toolCallId, params): Promise<AgentToolResult> => {
+			// Pi validates against the registered schema; the plain-JSON fallback
+			// path delivers untyped params, so narrow before use.
+			if (!isSetTabTitleParams(params)) throw new Error("set_tab_title requires a string title.");
+
+			// Lazy dependency boundary: mux.ts pulls Typebox through its own import
+			// graph, so it must not load before the optional-loader fallback has
+			// registered this tool. Nothing here may touch runtime state (see the
+			// module comment above).
+			const { isMuxAvailable, muxSetupHint, renameCurrentTab, renameWorkspace } = await import("../mux.ts");
+
 			if (!isMuxAvailable()) {
-				return asSubagentToolResult({
+				return {
 					content: [
 						{
 							type: "text" as const,
@@ -47,18 +88,21 @@ export function registerSetTabTitleTool(pi: ExtensionAPI): void {
 						},
 					],
 					details: { error: "mux not available" },
-				});
+				};
 			}
+
 			try {
 				renameCurrentTab(params.title);
 				renameWorkspace(params.title);
-				return asSubagentToolResult({
+
+				return {
 					content: [{ type: "text" as const, text: `Title set to: ${params.title}` }],
 					details: { title: params.title },
-				});
+				};
 			} catch (err: unknown) {
 				const errorMessage = err instanceof Error ? err.message : String(err);
-				return asSubagentToolResult({
+
+				return {
 					content: [
 						{
 							type: "text" as const,
@@ -66,7 +110,7 @@ export function registerSetTabTitleTool(pi: ExtensionAPI): void {
 						},
 					],
 					details: { error: errorMessage },
-				});
+				};
 			}
 		},
 	});

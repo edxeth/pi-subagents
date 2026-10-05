@@ -9,9 +9,10 @@ export function getFinalContextSnapshot(
 	ctx: Pick<ExtensionContext, "getContextUsage"> | undefined,
 ): FinalContextSnapshot | undefined {
 	const usage = ctx?.getContextUsage?.();
+
+	// `tokens` is null right after compaction, before the next LLM response.
 	if (
-		typeof usage?.tokens !== "number" ||
-		typeof usage.contextWindow !== "number" ||
+		usage?.tokens == null ||
 		!Number.isFinite(usage.tokens) ||
 		!Number.isFinite(usage.contextWindow) ||
 		usage.tokens < 0 ||
@@ -19,6 +20,7 @@ export function getFinalContextSnapshot(
 	) {
 		return undefined;
 	}
+
 	return {
 		contextTokens: usage.tokens,
 		contextWindow: usage.contextWindow,

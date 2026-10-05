@@ -31,11 +31,15 @@ export interface AppliedWinner {
 	revertCommand: string;
 }
 
-function git(
-	args: string[],
-	cwd: string,
-): { status: number | null; stdout: string; stderr: string } {
+interface GitResult {
+	status: number | null;
+	stdout: string;
+	stderr: string;
+}
+
+function git(args: string[], cwd: string): GitResult {
 	const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 60_000 });
+
 	return { status: result.status, stdout: (result.stdout ?? "").trim(), stderr: (result.stderr ?? "").trim() };
 }
 
@@ -53,21 +57,26 @@ export function applyWinnerToSource(options: {
 }): AppliedWinner {
 	const { sourceRepo, baseCommit, winnerCommit, winnerTreeHash } = options;
 	const baseTree = git(["rev-parse", `${baseCommit}^{tree}`], sourceRepo);
+
 	if (baseTree.status !== 0) {
 		throw new ApplyError("base-missing", `base commit ${baseCommit} is gone from ${sourceRepo}: ${baseTree.stderr}`);
 	}
+
 	// Compare-and-swap precondition: the source must still sit exactly at the
 	// recorded base commit with a clean tree (tracked, staged, and untracked
 	// non-ignored files all count as drift — they would be overwritten or
 	// tangled with the winner's changes).
 	const head = git(["rev-parse", "HEAD"], sourceRepo);
+
 	if (head.status !== 0 || head.stdout !== baseCommit) {
 		throw new ApplyError(
 			"source-drift",
 			`source HEAD moved to ${head.stdout || "(unknown)"} (recorded base ${baseCommit}); the winner was not applied`,
 		);
 	}
+
 	const status = git(["status", "--porcelain"], sourceRepo);
+
 	if (status.status !== 0 || status.stdout.length > 0) {
 		const lines = status.stdout.split("\n").filter(Boolean);
 		const shown = lines.slice(0, 5).map((line) => `  ${line}`);
@@ -79,6 +88,7 @@ export function applyWinnerToSource(options: {
 	}
 
 	const picked = git(["cherry-pick", "--no-commit", winnerCommit], sourceRepo);
+
 	if (picked.status !== 0) {
 		resetToBase(sourceRepo, baseCommit);
 		throw new ApplyError(
@@ -88,6 +98,7 @@ export function applyWinnerToSource(options: {
 	}
 
 	const check = git(["diff", "--check", "--cached"], sourceRepo);
+
 	if (check.status !== 0 || check.stdout.length > 0) {
 		const detail = check.stdout || check.stderr;
 		resetToBase(sourceRepo, baseCommit);
@@ -98,6 +109,7 @@ export function applyWinnerToSource(options: {
 	}
 
 	const staged = git(["write-tree"], sourceRepo);
+
 	if (staged.status !== 0 || staged.stdout !== winnerTreeHash) {
 		const actual = staged.stdout || "(unknown)";
 		resetToBase(sourceRepo, baseCommit);
@@ -127,6 +139,7 @@ export function cleanupRunWorktrees(runId: string, sourceRepo: string, worktreeP
 		branch: candidateWorktreeBranchName(runId, i + 1),
 		baseCommit: "",
 	}));
+
 	// `baseCommit` is snapshot-only metadata; removal needs just the path.
 	cleanupCandidateWorktrees(worktrees);
 }

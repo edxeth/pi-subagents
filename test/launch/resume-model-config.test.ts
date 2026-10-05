@@ -7,8 +7,8 @@ import {
 	resolveResumeLaunchMetadataForInvocationForTest,
 } from "../support/index.ts";
 
-describe("resume model launch configuration", () => {
-	it("resolves resume model override unless launch metadata opts out", async () => {
+void describe("resume model launch configuration", () => {
+	void it("resolves resume model override unless launch metadata opts out", async () => {
 		const base = {
 			version: 1 as const,
 			timestamp: "2026-05-08T00:00:00.000Z",
@@ -32,6 +32,7 @@ describe("resume model launch configuration", () => {
 			{ ...base, allowModelOverride: false },
 			"provider/requested:high",
 		);
+
 		assert.equal(ignored?.modelRef, "provider/default:low");
 		assert.equal(ignored?.ignoredModelOverride, "provider/requested:high");
 
@@ -46,7 +47,7 @@ describe("resume model launch configuration", () => {
 		]);
 	});
 
-	it("rejects resume model overrides outside persisted allowed models", () => {
+	void it("rejects resume model overrides outside persisted allowed models", () => {
 		const base = {
 			version: 1 as const,
 			timestamp: "2026-05-08T00:00:00.000Z",
@@ -82,15 +83,17 @@ describe("resume model launch configuration", () => {
 		const defaultAllowed = resolveResumeLaunchMetadataForInvocationForTest(base, "zai-messages/glm-5.1:high", {
 			getAvailable: () => [{ provider: "zai-messages", id: "glm-5.1" }],
 		});
+
 		assert.equal(defaultAllowed?.modelRef, "zai-messages/glm-5.1:high");
 
 		const extraAllowed = resolveResumeLaunchMetadataForInvocationForTest(base, "nahcrof/glm-5.1:off", {
 			getAvailable: () => [{ provider: "nahcrof", id: "glm-5.1" }],
 		});
+
 		assert.equal(extraAllowed?.modelRef, "nahcrof/glm-5.1:off");
 	});
 
-	it("implicitly allows the persisted default model plus its thinking on resume", () => {
+	void it("implicitly allows the persisted default model plus its thinking on resume", () => {
 		const base = {
 			version: 1 as const,
 			timestamp: "2026-05-08T00:00:00.000Z",
@@ -124,10 +127,11 @@ describe("resume model launch configuration", () => {
 				},
 			],
 		});
+
 		assert.equal(defaultAllowed?.modelRef, "openai-cpa/gpt-5.5:xhigh");
 	});
 
-	it("accepts newly supported Pi thinking levels on resume", () => {
+	void it("accepts newly supported Pi thinking levels on resume", () => {
 		const overridden = resolveResumeLaunchMetadataForInvocationForTest(
 			{
 				version: 1,
@@ -164,7 +168,7 @@ describe("resume model launch configuration", () => {
 		assert.equal(overridden?.modelRef, "zai-messages/glm-5.2:max");
 	});
 
-	it("clears stale thinking when resume override drops unsupported inherited thinking", async () => {
+	void it("clears stale thinking when resume override drops unsupported inherited thinking", async () => {
 		const overridden = resolveResumeLaunchMetadataForInvocationForTest(
 			{
 				version: 1,
@@ -214,7 +218,7 @@ describe("resume model launch configuration", () => {
 		]);
 	});
 
-	it("applies explicit resume thinking override when model string omits thinking", async () => {
+	void it("applies explicit resume thinking override when model string omits thinking", async () => {
 		const overridden = resolveResumeLaunchMetadataForInvocationForTest(
 			{
 				version: 1,
@@ -259,7 +263,7 @@ describe("resume model launch configuration", () => {
 		]);
 	});
 
-	it("records ignored model and thinking overrides separately", () => {
+	void it("records ignored model and thinking overrides separately", () => {
 		const metadata = resolveResumeLaunchMetadataForInvocationForTest(
 			{
 				version: 1,
@@ -289,7 +293,7 @@ describe("resume model launch configuration", () => {
 		assert.equal(metadata?.ignoredThinkingOverride, "off");
 	});
 
-	it("rejects thinking-only resume overrides without a persisted model", () => {
+	void it("rejects thinking-only resume overrides without a persisted model", () => {
 		assert.throws(
 			() =>
 				resolveResumeLaunchMetadataForInvocationForTest(
@@ -317,7 +321,7 @@ describe("resume model launch configuration", () => {
 		);
 	});
 
-	it("validates model override names and drops unsupported inherited thinking", () => {
+	void it("validates model override names and drops unsupported inherited thinking", () => {
 		assert.deepEqual(resolveAvailableModelRefForTest("glm-5.1", "low", false, "zai-messages/glm-5-turbo"), {
 			model: "zai-messages/glm-5.1",
 			thinking: "low",

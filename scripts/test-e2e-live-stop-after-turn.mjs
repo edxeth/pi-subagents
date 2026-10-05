@@ -1,61 +1,77 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
-import { LIVE_TEST_MODEL } from "./live-test-guard.mjs";
+import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, liveThinkingLine, requireLiveTestModel } from "./live-test-config.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
-const tmpRoot = join(tmpdir(), `pi-subagents-live-stop-after-turn-${process.pid}`);
+
+// Resolve the model before creating any temp dir so a missing ref fails cleanly.
+const LIVE_TEST_MODEL = requireLiveTestModel();
+
+const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-stop-after-turn-"));
+
 const configDir = join(tmpRoot, "agent");
+
 const workDir = join(tmpRoot, "work");
+
 const agentsDir = join(workDir, ".pi", "agents");
+
 const optOutSingleSessionDir = join(tmpRoot, "opt-out-single-sessions");
+
 // Always source from the real user config.
 const sourceConfigDir = join(homedir(), ".pi", "agent");
+
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
 mkdirSync(configDir, { recursive: true });
+
 mkdirSync(agentsDir, { recursive: true });
+
 mkdirSync(optOutSingleSessionDir, { recursive: true });
-for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-	const source = join(sourceConfigDir, name);
-	if (existsSync(source)) copyFileSync(source, join(configDir, name));
-}
+
+copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 
 writeFileSync(
 	join(agentsDir, "live-stop-bg.md"),
-	`---\nname: live-stop-bg\ndescription: Async child for stop-after-turn live regression.\nthinking: off\nauto-exit: true\nmode: background\nasync: true\n---\n\nReply exactly: LIVE_STOP_BG_OK`,
+	`---\nname: live-stop-bg\ndescription: Async child for stop-after-turn live regression.\n${liveThinkingLine(LIVE_TEST_MODEL)}auto-exit: true\nmode: background\nasync: true\n---\n\nReply exactly: LIVE_STOP_BG_OK`,
 	"utf8",
 );
 
 function listJsonlFiles(dir) {
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) {
 			files.push(...listJsonlFiles(fullPath));
 			continue;
 		}
+
 		if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -88,8 +104,10 @@ function getToolResults(events, toolName) {
 function findParentSession(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	throw new Error(`Could not find parent session for ${marker}.`);
 }
 
@@ -101,6 +119,8 @@ function runPi(sessionDir, prompt, extraEnv = {}) {
 			cwd: workDir,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
+			timeout: LIVE_PI_RUN_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 			env: {
 				...process.env,
 				PI_PACKAGE_DIR: "",
@@ -135,14 +155,19 @@ try {
 
 	const optOutSingle = findParentSession(optOutSingleSessionDir, optOutSingleMarker);
 	const optOutSingleResults = getToolResults(optOutSingle.events, "subagent");
+
 	if (optOutSingleResults.length !== 1) {
 		throw new Error(`Expected one opt-out async subagent result, got ${optOutSingleResults.length}.`);
 	}
+
 	const optOutSingleDetails = optOutSingleResults[0].details ?? {};
+
 	if (!optOutSingleDetails.sessionFile || !existsSync(optOutSingleDetails.sessionFile)) {
 		throw new Error("Opt-out async subagent result missing sessionFile.");
 	}
+
 	const optOutSingleTexts = getAssistantTexts(optOutSingle.events).join("\n");
+
 	if (!optOutSingleTexts.includes("OPT_OUT_SINGLE_CONTINUED")) {
 		throw new Error("Opt-out single run did not continue after async subagent launch.");
 	}

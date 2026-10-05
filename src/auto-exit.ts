@@ -1,4 +1,8 @@
-import { isContextOverflow } from "@earendil-works/pi-ai";
+import { type AssistantMessage, isContextOverflow } from "@earendil-works/pi-ai";
+import type { InputSource, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
+
+/** A message in an agent loop. Besides pi-ai messages it includes custom and bash-execution messages. */
+export type AgentLoopMessage = SessionMessageEntry["message"];
 
 type SubagentErrorRecoveryKind = "none" | "provider" | "pi";
 
@@ -32,11 +36,25 @@ function normalizeProviderErrorMessage(errorMessage: string): string {
  */
 export function shouldRecoverProviderErrorMessage(errorMessage: string): boolean {
 	const normalized = normalizeProviderErrorMessage(errorMessage);
+
 	return !PERMANENT_PROVIDER_ERROR_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
-export function shouldDeferErrorForPiRecovery(message: unknown): boolean {
-	return isContextOverflow(message as any);
+export function shouldDeferErrorForPiRecovery(message: AssistantMessage): boolean {
+	return isContextOverflow(message);
+}
+
+/**
+ * Recovery class of a stopped agent turn: Pi-native context-overflow recovery
+ * when the child reported an error and can still recover, bounded provider
+ * recovery for retryable failures, and none for permanent ones.
+ */
+function resolveSubagentErrorRecoveryKind(msg: AssistantMessage, raw: string): SubagentErrorRecoveryKind {
+	if (raw && shouldDeferErrorForPiRecovery(msg)) return "pi";
+
+	if (raw && shouldRecoverProviderErrorMessage(raw)) return "provider";
+
+	return "none";
 }
 
 /**
@@ -46,20 +64,19 @@ export function shouldDeferErrorForPiRecovery(message: unknown): boolean {
  * failures recover by default; clearly permanent quota, billing, auth, and
  * missing-model failures fail immediately.
  */
-export function findLatestAssistantError(messages: any[] | undefined): SubagentErrorInfo | null {
+export function findLatestAssistantError(messages: readonly AgentLoopMessage[] | undefined): SubagentErrorInfo | null {
 	if (!messages) return null;
+
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const msg = messages[i];
-		if (msg?.role !== "assistant") continue;
+
+		if (msg.role !== "assistant") continue;
+
 		if (msg.stopReason !== "error") return null;
-		const raw = typeof msg.errorMessage === "string" ? msg.errorMessage.trim() : "";
+		const raw = msg.errorMessage?.trim() ?? "";
 		const errorMessage = raw || "Subagent agent loop ended with stopReason=error (no errorMessage field).";
-		const recoveryKind: SubagentErrorRecoveryKind =
-			raw && shouldDeferErrorForPiRecovery(msg)
-				? "pi"
-				: raw && shouldRecoverProviderErrorMessage(raw)
-					? "provider"
-					: "none";
+		const recoveryKind = resolveSubagentErrorRecoveryKind(msg, raw);
+
 		return {
 			errorMessage,
 			isRetryable: recoveryKind !== "none",
@@ -67,6 +84,7 @@ export function findLatestAssistantError(messages: any[] | undefined): SubagentE
 			stopReason: "error",
 		};
 	}
+
 	return null;
 }
 
@@ -85,23 +103,22 @@ export function shouldMarkUserTookOver(agentStarted: boolean, streamingBehavior?
  * would cancel the recovery and reset the consecutive-failure chain on every
  * nudge, looping forever instead of escalating to the kill.
  */
-export function isOperatorInput(source: unknown): boolean {
+export function isOperatorInput(source: InputSource | undefined): boolean {
 	return source !== "extension";
 }
 
-type AgentMessageLike = {
-	role?: string;
-	stopReason?: string;
-};
-
-export function endedAtToolUseBoundary(messages: unknown[] | undefined): boolean {
+export function endedAtToolUseBoundary(messages: readonly AgentLoopMessage[] | undefined): boolean {
 	if (!messages) return false;
+
 	for (let i = messages.length - 1; i >= 0; i--) {
-		const message = messages[i] as { role?: unknown; stopReason?: unknown } | undefined;
-		if (message?.role !== "assistant") continue;
-		if (typeof message.stopReason !== "string") return false;
+		const message = messages[i];
+
+		if (message.role !== "assistant") continue;
+
+		// Normalised because other Pi versions spell the reason "tool_use" or "tool-use".
 		return message.stopReason.replace(/[-_]/g, "").toLowerCase() === "tooluse";
 	}
+
 	return false;
 }
 
@@ -117,11 +134,12 @@ export function endedAtToolUseBoundary(messages: unknown[] | undefined): boolean
  * let Pi's provider retries and pi-subagents recovery backoff run before it
  * actually shuts the child down.
  */
-export function shouldAutoExitOnAgentEnd(_messages: AgentMessageLike[] | undefined): boolean {
-	if (_messages) {
-		for (let i = _messages.length - 1; i >= 0; i--) {
-			const msg = _messages[i];
-			if (msg?.role === "assistant") {
+export function shouldAutoExitOnAgentEnd(messages: readonly AgentLoopMessage[] | undefined): boolean {
+	if (messages) {
+		for (let i = messages.length - 1; i >= 0; i--) {
+			const msg = messages[i];
+
+			if (msg.role === "assistant") {
 				return msg.stopReason !== "aborted";
 			}
 		}

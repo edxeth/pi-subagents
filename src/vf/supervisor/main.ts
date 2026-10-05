@@ -24,7 +24,9 @@ import {
  */
 
 const TICK_MS = 250;
+
 const HEARTBEAT_MS = 5000;
+
 const KILL_GRACE_MS = 5000;
 
 function log(message: string): void {
@@ -43,9 +45,10 @@ function sleep(ms: number): Promise<void> {
 function groupAlive(pgid: number): boolean {
 	try {
 		process.kill(-pgid, 0);
+
 		return true;
 	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
+		return error instanceof Error && "code" in error && error.code === "EPERM";
 	}
 }
 
@@ -61,7 +64,12 @@ async function killProcessGroup(pgid: number, graceMs = KILL_GRACE_MS): Promise<
 	if (pgid <= 0) return;
 	signalGroup(pgid, "SIGTERM");
 	const deadline = Date.now() + graceMs;
-	while (Date.now() < deadline && groupAlive(pgid)) await sleep(100);
+
+	while (Date.now() < deadline && groupAlive(pgid)) {
+		// oxlint-disable-next-line no-await-in-loop -- poll: each check must follow the previous sleep.
+		await sleep(100);
+	}
+
 	if (groupAlive(pgid)) signalGroup(pgid, "SIGKILL");
 	// No post-SIGKILL wait: a pid that survives SIGKILL is a zombie someone
 	// else must reap (not our child) or an kernel-level stuck process; either
@@ -73,15 +81,17 @@ async function killProcessGroup(pgid: number, graceMs = KILL_GRACE_MS): Promise<
 // ---------------------------------------------------------------------------
 
 const [runDir, leaseId] = process.argv.slice(2);
+
 if (!runDir || !leaseId) {
 	fail(`usage: ${basename(process.argv[1] ?? "main.ts")} <runDir> <leaseId>`);
 }
 
 let manifest: SupervisorManifest;
+
 try {
 	manifest = readManifest(runDir);
 } catch (error) {
-	fail(`cannot read manifest: ${(error as Error).message}`);
+	fail(`cannot read manifest: ${error instanceof Error ? error.message : String(error)}`);
 }
 
 // A finished run is a no-op: its result is already durable.
@@ -89,20 +99,25 @@ if (isTerminalState(manifest.state)) {
 	log(`run ${manifest.runId} already ${manifest.state}; nothing to own`);
 	process.exit(0);
 }
+
 if (manifest.state !== "running") {
 	fail(`unexpected state "${manifest.state}" for a live supervisor`);
 }
+
 if (manifest.leaseId !== leaseId) {
 	fail(`lease mismatch: manifest expects lease ${manifest.leaseId}, got ${leaseId}`, 5);
 }
+
 if (manifest.lease && manifest.lease.leaseId !== leaseId) {
 	fail(`lease mismatch: manifest lease ${manifest.lease.leaseId} is not mine`, 5);
 }
+
 if (manifest.lease && manifest.lease.pid !== process.pid && isPidAlive(manifest.lease.pid)) {
 	fail(`another supervisor (pid ${manifest.lease.pid}) still owns this run`, 5);
 }
 
 const paths = runFilePaths(runDir);
+
 const runtimeLabel = basename(process.execPath).replace(/\.exe$/, "");
 
 if (manifest.body && manifest.body.pgid > 0 && groupAlive(manifest.body.pgid)) {
@@ -123,6 +138,7 @@ updateManifest(runDir, (current) => {
 	};
 	current.body = null;
 });
+
 log(`claimed run ${manifest.runId} (pid ${process.pid}, runtime ${runtimeLabel})`);
 
 // ---------------------------------------------------------------------------
@@ -135,37 +151,44 @@ type BodyOutcome =
 	| { kind: "timeout"; timeoutMs: number };
 
 const request = manifest.request;
+
 let cancelled = false;
+
 let timedOut = false;
+
 let stdoutBytes = 0;
+
 let stderrBytes = 0;
+
 let bodyPgid = 0;
+
 let lastHeartbeat = Date.now();
 
 const outcome = await new Promise<BodyOutcome>((resolveOutcome) => {
 	let settled = false;
+
 	const settle = (value: BodyOutcome) => {
 		if (settled) return;
 		settled = true;
 		resolveOutcome(value);
 	};
 
-	if (request.kind !== "process") {
-		fail(`unsupported request kind "${(request as { kind: string }).kind}"`);
-	}
-
 	const stdoutStream = createWriteStream(paths.stdout, { flags: "a" });
 	const stderrStream = createWriteStream(paths.stderr, { flags: "a" });
+
 	const child = spawn(request.command, request.args ?? [], {
 		cwd: request.cwd,
 		detached: true, // own process group: the whole body is signalable
-		env: { ...process.env, ...(request.env ?? {}) },
+		env: { ...process.env, ...request.env },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
+
 	bodyPgid = child.pid ?? 0;
+
 	if (!bodyPgid) {
 		fail("body spawn returned no pid");
 	}
+
 	updateManifest(runDir, (current) => {
 		if (current.lease?.pid === process.pid) {
 			current.body = { pid: bodyPgid, pgid: bodyPgid, startedAt: new Date().toISOString() };
@@ -181,10 +204,12 @@ const outcome = await new Promise<BodyOutcome>((resolveOutcome) => {
 		stderrBytes += chunk.length;
 		stderrStream.write(chunk);
 	});
+
 	const closeStreams = () => {
 		stdoutStream.end();
 		stderrStream.end();
 	};
+
 	child.on("error", (error) => {
 		log(`body spawn error: ${error.message}`);
 		closeStreams();
@@ -206,17 +231,20 @@ const outcome = await new Promise<BodyOutcome>((resolveOutcome) => {
 	const timer = setInterval(() => {
 		void (async () => {
 			let current: SupervisorManifest;
+
 			try {
 				current = readManifest(runDir);
 			} catch {
 				return; // transient read race with an atomic rename; retry next tick
 			}
+
 			if (isTerminalState(current.state)) {
 				log(`state already ${current.state}; exiting`);
 				clearInterval(timer);
 				await killProcessGroup(bodyPgid);
 				process.exit(0);
 			}
+
 			if (current.leaseId !== leaseId || (current.lease && current.lease.pid !== process.pid)) {
 				clearInterval(timer);
 				// Takeover happened: kill the body we spawned so it cannot
@@ -224,18 +252,21 @@ const outcome = await new Promise<BodyOutcome>((resolveOutcome) => {
 				await killProcessGroup(bodyPgid);
 				fail("lease lost: another supervisor took over this run", 5);
 			}
+
 			if (Date.now() - lastHeartbeat >= HEARTBEAT_MS) {
 				lastHeartbeat = Date.now();
 				updateManifest(runDir, (m) => {
 					if (m.lease?.pid === process.pid) m.lease.heartbeatAt = new Date().toISOString();
 				});
 			}
+
 			if (!cancelled && existsSync(paths.cancelSentinel)) {
 				cancelled = true;
 				log("cancel sentinel observed");
 				clearInterval(timer);
 				await abortBody("cancelled");
 			}
+
 			if (!cancelled && !timedOut && Date.now() >= timeoutAt) {
 				timedOut = true;
 				log(`body timed out after ${timeoutMs}ms; killing`);
@@ -252,6 +283,7 @@ const outcome = await new Promise<BodyOutcome>((resolveOutcome) => {
 		clearInterval(timer);
 		void abortBody("cancelled");
 	};
+
 	process.on("SIGTERM", () => onSignal("SIGTERM"));
 	process.on("SIGINT", () => onSignal("SIGINT"));
 });
@@ -261,14 +293,10 @@ const outcome = await new Promise<BodyOutcome>((resolveOutcome) => {
 // ---------------------------------------------------------------------------
 
 const finishedAt = new Date().toISOString();
+
 const result = {
-	ok:
-		outcome.kind === "exit" &&
-		!cancelled &&
-		!timedOut &&
-		outcome.code === 0 &&
-		outcome.spawnError === undefined,
-	...(outcome.kind === "exit" && outcome.code !== null ? { exitCode: outcome.code } : {}),
+	ok: outcome.kind === "exit" && !cancelled && !timedOut && outcome.code === 0 && outcome.spawnError === undefined,
+	exitCode: outcome.kind === "exit" ? (outcome.code ?? undefined) : undefined,
 	// Cancel/timeout win over the body's exit-by-signal: the settle race
 	// between abortBody and the exit handler is not authoritative.
 	error: cancelled
@@ -283,19 +311,27 @@ const result = {
 
 updateManifest(runDir, (current) => {
 	if (current.leaseId !== leaseId) fail("lease lost before terminal write", 5);
+
 	if (isTerminalState(current.state)) return;
 	current.body = null;
 	current.result = result;
 	current.state = cancelled ? "cancelled" : result.ok ? "completed" : "failed";
 });
+
 log(`run ${manifest.runId} finished: outcome=${outcome.kind} ok=${result.ok}`);
+
 process.exit(0);
 
-function outcomeErrorMessage(outcome: BodyOutcome): string | undefined {
-	if (outcome.kind === "cancelled") return "cancelled";
-	if (outcome.kind === "timeout") return `body timed out after ${request.timeoutMs ?? 0}ms`;
-	if (outcome.spawnError) return `body spawn failed: ${outcome.spawnError}`;
-	if (outcome.code !== null && outcome.code !== 0) return `body exited with code ${outcome.code}`;
-	if (outcome.signal) return `body killed by ${outcome.signal}`;
+function outcomeErrorMessage(bodyOutcome: BodyOutcome): string | undefined {
+	if (bodyOutcome.kind === "cancelled") return "cancelled";
+
+	if (bodyOutcome.kind === "timeout") return `body timed out after ${request.timeoutMs ?? 0}ms`;
+
+	if (bodyOutcome.spawnError) return `body spawn failed: ${bodyOutcome.spawnError}`;
+
+	if (bodyOutcome.code !== null && bodyOutcome.code !== 0) return `body exited with code ${bodyOutcome.code}`;
+
+	if (bodyOutcome.signal) return `body killed by ${bodyOutcome.signal}`;
+
 	return undefined;
 }

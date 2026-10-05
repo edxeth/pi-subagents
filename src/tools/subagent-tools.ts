@@ -2,7 +2,6 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { stripInternalLaunchOverrides } from "../launch/launch-overrides.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import {
 	enforceAgentFrontmatter,
@@ -31,12 +30,17 @@ import {
 import { launchVerifiedFanOut } from "../vf/run/launch.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../types.ts";
 
-import { formatSubagentBatchLines, formatTaskPreview, renderSubagentCompletionText } from "./message-renderers.ts";
+import {
+	formatSubagentBatchLines,
+	formatTaskPreview,
+	getToolResultKind,
+	renderSubagentCompletionText,
+} from "./message-renderers.ts";
+import { buildBatchChildDetails, getRequestedChildren, hasRequiredLaunchFields } from "./subagent-call-input.ts";
 import { applySynchronousLaunchPolicy, getBackgroundAutoExitWarning, getSubagentToolsWarning } from "./policy.ts";
+import { isOneShotPromptInvocation, shouldForceSynchronousLaunch } from "./startup-invocation.ts";
 import { registerSetTabTitleTool } from "./set-tab-title.ts";
 import { SET_TAB_TITLE_TOOL_NAME, SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
-
-let initialPromptLaunchActive = isInitialPromptInvocation();
 
 const SUBAGENT_NAME_DESCRIPTION =
 	"Required machine handle for this launch. Use lower-kebab <scope>-<role>, 2-4 words, max 32 chars, matching ^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$; examples: auth-scout, diff-reviewer, session-tester. Do not use Title Case, spaces, underscores, generic names, or prose.";
@@ -92,6 +96,7 @@ export const SubagentParams = Type.Object({
 		}),
 	),
 });
+
 const SubagentKillParams = Type.Object({
 	id: Type.String({
 		description: "Running subagent id or display name to stop",
@@ -113,18 +118,7 @@ export interface SubagentToolRuntime {
 	startWidgetRefresh(): void;
 	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<ToolResult>;
 	stopRunningSubagent(running: RunningSubagent): Promise<void>;
-	muxUnavailableResult(action: string): unknown;
-}
-
-type SubagentToolParams = Partial<SubagentParamsInput> & {
-	children?: SubagentParamsInput[];
-};
-
-function getRequestedChildren(params: SubagentToolParams): SubagentParamsInput[] {
-	if (Array.isArray(params.children) && params.children.length > 0) {
-		return params.children.map((child) => stripInternalLaunchOverrides(child));
-	}
-	return [stripInternalLaunchOverrides(params as SubagentParamsInput)];
+	muxUnavailableResult(action: string): ToolResult;
 }
 
 function getSpawnWidthError(text: string): ToolResult {
@@ -148,27 +142,34 @@ function getSpawnWidthLimitError(limit: number): ToolResult {
 
 export function getSubagentNameError(name: string | undefined): string | null {
 	const trimmed = name?.trim();
+
 	if (!trimmed) {
 		return "Error: name is required for subagent launches. Provide a lower-kebab <scope>-<role> handle like auth-scout, diff-reviewer, or session-tester.";
 	}
+
 	if (trimmed !== name) {
 		return `Error: subagent name ${JSON.stringify(name)} has surrounding whitespace. Use lower-kebab <scope>-<role>, e.g. auth-scout.`;
 	}
+
 	if (trimmed.length > 32) {
 		return `Error: subagent name ${JSON.stringify(name)} is too long. Use 2-4 lower-kebab words and keep it at 32 characters or fewer.`;
 	}
+
 	if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$/.test(trimmed)) {
 		return `Error: subagent name ${JSON.stringify(name)} must be lower-kebab <scope>-<role> with 2-4 words, e.g. auth-scout, diff-reviewer, or session-tester. Do not use spaces, underscores, Title Case, or prose.`;
 	}
+
 	return null;
 }
 
 export function withToolWarning(result: ToolResult, warningPrefix: string): ToolResult {
 	if (!warningPrefix) return result;
+
 	const existingText = result.content
 		.filter((block): block is { type: "text"; text: string } => block.type === "text")
 		.map((block) => block.text)
 		.join("\n\n");
+
 	// Spread the original result so batch/turn-control fields like `terminate`
 	// survive; only the text content is prepended with the warning.
 	return asSubagentToolResult({
@@ -177,21 +178,43 @@ export function withToolWarning(result: ToolResult, warningPrefix: string): Tool
 	});
 }
 
-function getLaunchError(
-	params: SubagentParamsInput,
-	agentDefs: AgentDefaults | null,
-	currentAgent: string | undefined,
-): string | null {
+/** The required-field half of the launch guard: name, then title. */
+function getRequiredLaunchFieldError(params: Partial<SubagentParamsInput>): string | null {
 	const nameError = getSubagentNameError(params.name);
+
 	if (nameError) return nameError;
+
 	if (!params.title?.trim())
 		return "Error: title is required for subagent launches. Provide a short sentence-case title for the child session/widget.";
+
+	return null;
+}
+
+/** The requirement text when the agent definition rejects the launch parameters. */
+function getAgentRequirementErrorText(
+	params: Partial<SubagentParamsInput>,
+	agentDefs: AgentDefaults | null,
+): string | null {
 	const agentError = getSubagentAgentRequirementError(params, agentDefs);
+
 	if (agentError) return agentError.content[0]?.text ?? "Agent requirement error";
+
+	return null;
+}
+
+/** A child must never spawn another child of its own kind; it should do the work itself. */
+function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: string | undefined): string | null {
 	if (params.agent && currentAgent && params.agent === currentAgent) {
 		return `You are the ${currentAgent} agent — do not start another ${currentAgent}. You were spawned to do this work yourself. Complete the task directly.`;
 	}
+
+	return null;
+}
+
+/** The spawn-policy verdict for this caller/target pair under the current environment. */
+function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null): string | null {
 	const callerEnv = parseSpawnEnv(process.env);
+
 	const spawnPolicy = resolveSpawnPolicy({
 		callerAgent: callerEnv.callerAgent,
 		targetAgent: params.agent ?? "",
@@ -204,8 +227,27 @@ function getLaunchError(
 		envDepthCeiling: callerEnv.envDepthCeiling,
 		envWidthCeiling: callerEnv.envWidthCeiling,
 	});
+
 	if (!spawnPolicy.allowed) return `Error: ${spawnPolicy.reason ?? "Spawn policy denied this target."}`;
+
 	return null;
+}
+
+/**
+ * The first launch-blocking problem, in check order: required fields, agent
+ * requirement, self-spawn, then spawn policy. Null means the launch may proceed.
+ */
+export function getLaunchError(
+	params: Partial<SubagentParamsInput>,
+	agentDefs: AgentDefaults | null,
+	currentAgent: string | undefined,
+): string | null {
+	return (
+		getRequiredLaunchFieldError(params) ??
+		getAgentRequirementErrorText(params, agentDefs) ??
+		getSelfSpawnError(params, currentAgent) ??
+		getSpawnPolicyError(params, agentDefs)
+	);
 }
 
 async function launchSubagentByMode(
@@ -218,15 +260,20 @@ async function launchSubagentByMode(
 	const running = usesBackgroundLaunch
 		? await runtime.launchBackgroundSubagent(params, launchCtx)
 		: await runtime.launchSubagent(params, launchCtx);
+
 	claimSpawnWidthSlot(running);
 	const watcherAbort = new AbortController();
 	running.abortController = watcherAbort;
 	outstandingWork.watchCancellation(running);
-	const watch = usesBackgroundLaunch ? runtime.watchBackgroundSubagent : runtime.watchSubagent;
+	const watcherSignal = runtime.getWatcherSignal(running, watcherAbort);
+
 	running.completionPromise = releaseSpawnWidthSlotOnCompletion(
 		running,
-		watch(running, runtime.getWatcherSignal(running, watcherAbort)),
+		usesBackgroundLaunch
+			? runtime.watchBackgroundSubagent(running, watcherSignal)
+			: runtime.watchSubagent(running, watcherSignal),
 	);
+
 	return running;
 }
 
@@ -237,6 +284,7 @@ function buildSubagentLaunchContext(
 	autoExit: true | undefined,
 ): SubagentLaunchContext {
 	const parentModelRef = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
+
 	return {
 		sessionManager: ctx.sessionManager,
 		cwd: ctx.cwd,
@@ -244,7 +292,7 @@ function buildSubagentLaunchContext(
 		autoExit,
 		modelRegistry: ctx.modelRegistry,
 		parentModelRef,
-		parentThinking: pi.getThinkingLevel() as string,
+		parentThinking: pi.getThinkingLevel(),
 	};
 }
 
@@ -263,6 +311,7 @@ async function launchOneSubagent(
 	// result before the model reads the report it just waited for.
 	const usesBackgroundLaunch = shouldUseBackgroundLaunch(effectiveParams, agentDefs, ctx.hasUI);
 	const forceSynchronousLaunch = shouldForceSynchronousLaunch(ctx.hasUI);
+
 	const headlessAutoExit = applySynchronousLaunchPolicy(
 		effectiveParams,
 		agentDefs,
@@ -271,6 +320,7 @@ async function launchOneSubagent(
 	);
 
 	const launchCtx = buildSubagentLaunchContext(toolCallId, ctx, pi, headlessAutoExit);
+
 	if (agentDefs?.llmAsVerifier === true) {
 		// One logical child fronts the whole fan-out: N candidates are planned
 		// here and owned by a detached supervisor; no per-candidate routes are
@@ -278,85 +328,11 @@ async function launchOneSubagent(
 		const { running } = await launchVerifiedFanOut(effectiveParams, agentDefs, launchCtx, {
 			slotsPreReserved: true,
 		});
+
 		return running;
 	}
+
 	return launchSubagentByMode(effectiveParams, launchCtx, runtime, ctx, usesBackgroundLaunch);
-}
-
-export function isOneShotPromptInvocation(argv = process.argv): boolean {
-	for (let i = 2; i < argv.length; i++) {
-		const arg = argv[i];
-		if (arg === "--print" || arg === "-p") return true;
-		if (arg === "--mode" && (argv[i + 1] === "json" || argv[i + 1] === "rpc")) {
-			return true;
-		}
-	}
-	return false;
-}
-
-function hasInitialPromptArgument(argv = process.argv): boolean {
-	const optionsWithValue = new Set([
-		"--provider",
-		"--model",
-		"--api-key",
-		"--system-prompt",
-		"--append-system-prompt",
-		"--mode",
-		"--name",
-		"-n",
-		"--session",
-		"--session-id",
-		"--fork",
-		"--session-dir",
-		"--models",
-		"--tools",
-		"-t",
-		"--exclude-tools",
-		"-xt",
-		"--extension",
-		"-e",
-		"--skill",
-		"--prompt-template",
-		"--theme",
-		"--thinking",
-		"--tui-mode",
-		"--export",
-		"--list-models",
-	]);
-	for (let i = 2; i < argv.length; i++) {
-		const arg = argv[i];
-		if (arg === "--") return i + 1 < argv.length;
-		if (optionsWithValue.has(arg)) {
-			i++;
-			continue;
-		}
-		if (arg.startsWith("-")) continue;
-		if (arg.startsWith("@")) continue;
-		return true;
-	}
-	return false;
-}
-
-export function isInitialPromptInvocation(argv = process.argv): boolean {
-	return !isOneShotPromptInvocation(argv) && hasInitialPromptArgument(argv);
-}
-
-export function markInitialPromptLaunchComplete(): void {
-	initialPromptLaunchActive = false;
-}
-
-/**
- * A session with no durable turn for later steer delivery: no UI, or a
- * one-shot `pi -p` / `--mode json|rpc` run. Every launch in it is awaited, so
- * no helper ever reports later.
- */
-export function isHeadlessLaunchSession(hasUI: boolean, argv = process.argv): boolean {
-	return !hasUI || isOneShotPromptInvocation(argv);
-}
-
-export function shouldForceSynchronousLaunch(hasUI: boolean, argv = process.argv): boolean {
-	const startupPromptActive = argv === process.argv ? initialPromptLaunchActive : isInitialPromptInvocation(argv);
-	return isHeadlessLaunchSession(hasUI, argv) || startupPromptActive;
 }
 
 function getAfterLaunchPrompt(): string {
@@ -370,6 +346,7 @@ function getAfterLaunchPrompt(): string {
 			"- Ask the user only when there is a plausible next step but ownership is ambiguous.\n"
 		);
 	}
+
 	return (
 		"After launch:\n" +
 		"- If a helper returns later, continue only with clearly independent work. Do not redo delegated work and do not claim the helper's findings before its later message appears.\n" +
@@ -422,14 +399,22 @@ export function registerSubagentCoreTools(
 				getAfterLaunchPrompt(),
 			parameters: SubagentParams,
 			execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
-				const children = getRequestedChildren(params as SubagentToolParams);
+				const children = getRequestedChildren(params);
 				const widthLimit = getSpawnWidthLimit();
+
 				if (children.length > widthLimit) return getBatchWidthValidationError(children.length, widthLimit);
 				const currentAgent = parseSpawnEnv(process.env).callerAgent ?? undefined;
+
 				const prepared = children.map((child) => {
 					const agentDefs = runtime.loadAgentDefaults(child.agent, ctx.cwd);
 					const error = getLaunchError(child, agentDefs, currentAgent);
+
 					if (error) throw new Error(error);
+
+					if (!hasRequiredLaunchFields(child)) {
+						throw new Error("Error: task is required for subagent launches. Provide the task for the sub-agent.");
+					}
+
 					return {
 						child,
 						agentDefs,
@@ -439,6 +424,7 @@ export function registerSubagentCoreTools(
 							getBackgroundAutoExitWarning(agentDefs, shouldUseBackgroundLaunch(child, agentDefs, ctx.hasUI)),
 					};
 				});
+
 				// Slot cost per child: 1 normally, N candidates for a verified
 				// fan-out (SPEC: N candidates consume N spawn slots, reserved
 				// atomically before any worktree creation or verifier spend).
@@ -447,11 +433,14 @@ export function registerSubagentCoreTools(
 						? resolveVerifierCandidateCount(entry.agentDefs.llmAsVerifierCandidates)
 						: 1,
 				);
+
 				const totalSlots = slotCosts.reduce((sum, cost) => sum + cost, 0);
+
 				if (!tryAcquireSlots(totalSlots, widthLimit)) return getSpawnWidthLimitError(widthLimit);
 				let unlaunchedSlots = totalSlots;
 				const hasBlockingChild = prepared.some((entry) => entry.blocking);
 				const launched: RunningSubagent[] = [];
+
 				try {
 					if (prepared.length > 1 && hasBlockingChild) {
 						markSubagentBatchBlocking();
@@ -459,31 +448,40 @@ export function registerSubagentCoreTools(
 
 					for (let index = 0; index < prepared.length; index++) {
 						const entry = prepared[index];
+						// oxlint-disable-next-line no-await-in-loop -- children launch one at a time: slot accounting and the batch-blocking mark depend on the launches before them, and a failure stops the later ones.
 						const running = await launchOneSubagent(toolCallId, entry.child, entry.agentDefs, ctx, runtime, pi);
 						unlaunchedSlots -= slotCosts[index];
 						launched.push(running);
-						runtime.wireSubagentSteerBack(pi, running, running.completionPromise!);
+
+						if (!running.completionPromise) throw new Error("Launched subagent has no completion promise to wire.");
+						runtime.wireSubagentSteerBack(pi, running, running.completionPromise);
 					}
 				} catch (error) {
 					releaseSlots(unlaunchedSlots);
 					throw error;
 				}
+
 				runtime.startWidgetRefresh();
 				const warnings = prepared.map((entry) => entry.warning?.message ?? "");
 				const warningPrefix = warnings.filter(Boolean).join("\n\n");
+
 				if (launched.length === 1) {
 					const result = await runtime.getLaunchedSubagentResult(launched[0], getToolWaitSignal(launched[0], signal));
+
 					return withToolWarning(result, warningPrefix);
 				}
 
 				const results = await Promise.all(
 					launched.map((running) => runtime.getLaunchedSubagentResult(running, getToolWaitSignal(running, signal))),
 				);
+
 				const texts = results
 					.flatMap((result) => result.content)
 					.filter((block) => block.type === "text")
 					.map((block) => block.text);
+
 				const joined = texts.join("\n\n");
+
 				return asSubagentToolResult({
 					content: [
 						{
@@ -493,13 +491,7 @@ export function registerSubagentCoreTools(
 					],
 					details: {
 						status: hasBlockingChild ? "batch" : "started",
-						children: results.map((result, index) => ({
-							...(result.details as Record<string, unknown>),
-							task: prepared[index]?.child.task,
-							title: prepared[index]?.child.title,
-							agent: prepared[index]?.child.agent,
-							name: (result.details as { name?: string } | undefined)?.name ?? prepared[index]?.child.name,
-						})),
+						children: results.map((result, index) => buildBatchChildDetails(result, prepared[index]?.child)),
 					},
 					...getSubagentBatchStopMetadata(),
 				});
@@ -507,21 +499,26 @@ export function registerSubagentCoreTools(
 			renderCall(args, theme, context) {
 				const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 				const children = Array.isArray(args.children) ? args.children : undefined;
+
 				if (children?.length) {
 					const lines = [
 						`▸ ${theme.fg("toolTitle", theme.bold("Spawn"))} ${theme.fg("toolTitle", theme.bold(`${children.length} agents`))}`,
 						"",
 					];
+
 					children.forEach((child, index) => {
 						if (index > 0) lines.push("");
 						const agent = child.agent ? theme.fg("dim", ` (${child.agent})`) : "";
 						lines.push(`${theme.fg("accent", theme.bold(child.name ?? "subagent"))}${agent}`);
 						const taskPreview = formatTaskPreview(child.task, context, theme).replace(/^\n/, "");
+
 						if (taskPreview) lines.push(taskPreview);
 					});
 					text.setText(lines.join("\n"));
+
 					return text;
 				}
+
 				const agent = args.agent ? theme.fg("dim", ` (${args.agent})`) : "";
 				text.setText(
 					"▸ " +
@@ -531,19 +528,24 @@ export function registerSubagentCoreTools(
 						agent +
 						formatTaskPreview(args.task, context, theme),
 				);
+
 				return text;
 			},
 			renderResult(result, options, theme, context) {
-				const details = result.details as { status?: string; children?: unknown[] } | undefined;
-				if (details?.children) {
-					if (details.status !== "batch") return new Text("", 0, 0);
+				const { status, isBatch } = getToolResultKind(result);
+
+				if (isBatch) {
+					if (status !== "batch") return new Text("", 0, 0);
 					const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 					component.setText(`\n${formatSubagentBatchLines(result, context.args, options, theme).join("\n")}`);
+
 					return component;
 				}
-				if (details?.status !== "completed" && details?.status !== "failed" && details?.status !== "cancelled") {
+
+				if (status !== "completed" && status !== "failed" && status !== "cancelled") {
 					return new Text("", 0, 0);
 				}
+
 				return renderSubagentCompletionText(
 					result,
 					options,
@@ -563,6 +565,7 @@ export function registerSubagentCoreTools(
 		parameters: SubagentKillParams,
 		execute: async (_toolCallId, params) => {
 			const match = findRunningSubagent(params.id);
+
 			if (!match.running)
 				return asSubagentToolResult({
 					content: [
@@ -574,6 +577,7 @@ export function registerSubagentCoreTools(
 					details: { error: match.error ?? "not found" },
 				});
 			await runtime.stopRunningSubagent(match.running);
+
 			return asSubagentToolResult({
 				content: [
 					{

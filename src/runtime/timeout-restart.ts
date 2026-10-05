@@ -25,8 +25,10 @@ export async function startTimeoutWrapUpWithinDeadline(
 	parentSignal.addEventListener("abort", abortFromParent, { once: true });
 
 	if (parentSignal.aborted) restartAbort.abort(parentSignal.reason);
+
 	if (hardDeadlineAt !== undefined) {
 		const delay = hardDeadlineAt - Date.now();
+
 		if (delay <= 0) {
 			deadlineReached = true;
 			restartAbort.abort(new Error("The original sub-agent hard deadline was reached during wrap-up restart."));
@@ -44,32 +46,42 @@ export async function startTimeoutWrapUpWithinDeadline(
 			await runtime.stopStarted(running);
 		} catch {}
 	};
+
 	const resolveInterruptedOutcome = async (): Promise<TimeoutRestartOutcome | null> => {
 		if (parentSignal.aborted) {
 			await stopStarted();
+
 			return { kind: "cancelled" };
 		}
+
 		const expiry = checkSubagentTimeout(
 			running,
 			deadlineReached && hardDeadlineAt !== undefined ? Math.max(Date.now(), hardDeadlineAt) : Date.now(),
 		);
+
 		if (deadlineReached || expiry) {
 			const resolvedExpiry = expiry ?? checkSubagentTimeout(running, hardDeadlineAt ?? Date.now());
+
 			if (!resolvedExpiry) return null;
 			running.timeoutExpiry = resolvedExpiry;
 			await stopStarted();
+
 			return { kind: "timedOut", expiry: resolvedExpiry };
 		}
+
 		return null;
 	};
 
 	try {
 		const beforeStart = await resolveInterruptedOutcome();
+
 		if (beforeStart) return beforeStart;
 		await runtime.restart(running, restartAbort.signal);
+
 		return (await resolveInterruptedOutcome()) ?? { kind: "started" };
 	} catch (error) {
 		const interrupted = await resolveInterruptedOutcome();
+
 		if (interrupted) return interrupted;
 		throw error;
 	} finally {

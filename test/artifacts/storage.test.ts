@@ -23,7 +23,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("artifact storage", () => {
+void describe("artifact storage", () => {
 	let dir: string;
 
 	before(() => {
@@ -38,7 +38,7 @@ describe("artifact storage", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	it("uses PI_ARTIFACT_PROJECT_ROOT as the artifact storage root when set", () => {
+	void it("uses PI_ARTIFACT_PROJECT_ROOT as the artifact storage root when set", () => {
 		const explicitRoot = join(dir, "explicit-root");
 		mkdirSync(explicitRoot, { recursive: true });
 		process.env.PI_ARTIFACT_PROJECT_ROOT = explicitRoot;
@@ -46,7 +46,7 @@ describe("artifact storage", () => {
 		assert.equal(getArtifactStorageRoot(), explicitRoot);
 	});
 
-	it("finds the nearest package root when no git root exists", () => {
+	void it("finds the nearest package root when no git root exists", () => {
 		const pkgRoot = join(dir, "pkg-root");
 		const nested = join(pkgRoot, "src", "feature");
 		mkdirSync(nested, { recursive: true });
@@ -55,7 +55,7 @@ describe("artifact storage", () => {
 		assert.equal(resolveArtifactProjectRoot(nested), pkgRoot);
 	});
 
-	it("prefers a git root over package.json roots", () => {
+	void it("prefers a git root over package.json roots", () => {
 		const gitRoot = join(dir, "git-root");
 		const pkgRoot = join(gitRoot, "packages", "feature");
 		const nested = join(pkgRoot, "src");
@@ -66,9 +66,10 @@ describe("artifact storage", () => {
 		assert.equal(resolveArtifactProjectRoot(nested), gitRoot);
 	});
 
-	it("falls back to the cwd when no markers exist", () => {
+	void it("falls back to the cwd when no markers exist", () => {
 		const base = existsSync("/dev/shm") ? mkdtempSync(join("/dev/shm", "subagents-test-")) : join(dir, "plain-root");
 		const plain = join(base, "plain", "folder");
+
 		try {
 			mkdirSync(plain, { recursive: true });
 
@@ -78,7 +79,7 @@ describe("artifact storage", () => {
 		}
 	});
 
-	it("builds project and session artifact paths from the storage root and repo root", () => {
+	void it("builds project and session artifact paths from the storage root and repo root", () => {
 		const projectRoot = join(dir, "artifact-project");
 		const nested = join(projectRoot, "src");
 		mkdirSync(join(projectRoot, ".git"), { recursive: true });
@@ -97,7 +98,7 @@ describe("artifact storage", () => {
 		);
 	});
 
-	it("keeps the repo-derived project name when PI_ARTIFACT_PROJECT_ROOT is set", () => {
+	void it("keeps the repo-derived project name when PI_ARTIFACT_PROJECT_ROOT is set", () => {
 		const projectRoot = join(dir, "real-project");
 		const nested = join(projectRoot, "src");
 		const explicitRoot = join(dir, "custom-history-root");
@@ -111,12 +112,13 @@ describe("artifact storage", () => {
 	});
 });
 
-describe("child context boundary", () => {
-	it("describes fork handoff placement and non-spawning behavior", () => {
+void describe("child context boundary", () => {
+	void it("describes fork handoff placement and non-spawning behavior", () => {
 		const boundary = buildChildContextBoundaryForTest({
 			name: "greeter",
 			spawningAllowed: false,
 		});
+
 		assert.match(boundary, /<subagent-boundary>/);
 		assert.match(
 			boundary,
@@ -131,7 +133,7 @@ describe("child context boundary", () => {
 		assert.match(boundary, /Your active assignment is the next user message from the parent\./);
 	});
 
-	it("describes spawning-enabled behavior without claiming tools always exist", () => {
+	void it("describes spawning-enabled behavior without claiming tools always exist", () => {
 		const boundary = buildChildContextBoundaryForTest({
 			name: "coordinator",
 			spawningAllowed: true,
@@ -139,6 +141,7 @@ describe("child context boundary", () => {
 			spawnBudget: 2,
 			spawnWidth: 3,
 		});
+
 		assert.match(boundary, /Subagent-spawning tools may be available in this child session\./);
 		assert.match(
 			boundary,
@@ -148,6 +151,7 @@ describe("child context boundary", () => {
 			boundary,
 			/You may spawn only these agents: scout, reviewer\. Remaining nested spawn budget: 2\. Max concurrent children: 3\./,
 		);
+
 		const unrestricted = buildChildContextBoundaryForTest({
 			name: "root-coordinator",
 			spawningAllowed: true,
@@ -155,7 +159,9 @@ describe("child context boundary", () => {
 			spawnBudget: 1,
 			spawnWidth: 4,
 		});
+
 		assert.match(unrestricted, /You may spawn any agent\./);
+
 		const denied = buildChildContextBoundaryForTest({
 			name: "worker",
 			spawningAllowed: false,
@@ -163,10 +169,11 @@ describe("child context boundary", () => {
 			spawnBudget: null,
 			spawnWidth: null,
 		});
+
 		assert.doesNotMatch(denied, /You may spawn/);
 	});
 
-	it("uses a small system prompt pointer to the boundary tag", () => {
+	void it("uses a small system prompt pointer to the boundary tag", () => {
 		assert.equal(
 			buildChildContextBoundarySystemPromptForTest(),
 			"If this session contains a <subagent-boundary> message, treat it as the handoff point from inherited parent context to your active child-subagent task. Follow that boundary message when interpreting prior context and the next user task.",

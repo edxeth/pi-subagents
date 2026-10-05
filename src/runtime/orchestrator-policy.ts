@@ -1,13 +1,16 @@
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { ORCHESTRATOR_ALLOWED_TOOL_NAMES } from "../tools/tool-names.ts";
 
-function isNonEmpty(value: string | undefined): value is string {
-	return typeof value === "string" && value.trim().length > 0;
+const NON_EMPTY_STRING_SCHEMA = Type.String({ minLength: 1 });
+
+/** True for a string with visible content. Absent and blank values are not content. */
+export function isNonEmpty(value: string | undefined): value is string {
+	return Value.Check(NON_EMPTY_STRING_SCHEMA, value) && value.trim().length > 0;
 }
 
 /** Identify child launches from the environment values injected at launch time. */
-export function isSubagentChildEnvironment(
-	env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
+export function isSubagentChildEnvironment(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
 	return [
 		"PI_SUBAGENT_AGENT",
 		"PI_SUBAGENT_PARENT_SESSION",
@@ -18,54 +21,30 @@ export function isSubagentChildEnvironment(
 }
 
 /** Normalize active-tool snapshots before comparing or persisting them. */
-export function normalizeOrchestratorTools(
-	toolNames: readonly string[],
-): string[] {
-	return [
-		...new Set(
-			toolNames.filter((name) => typeof name === "string" && name.length > 0),
-		),
-	];
+export function normalizeOrchestratorTools(toolNames: readonly string[]): string[] {
+	return [...new Set(toolNames.filter((name) => Value.Check(NON_EMPTY_STRING_SCHEMA, name)))];
 }
 
 /** Compare normalized tool snapshots in their registered order. */
-export function sameOrchestratorTools(
-	left: readonly string[],
-	right: readonly string[],
-): boolean {
-	return (
-		left.length === right.length &&
-		left.every((name, index) => name === right[index])
-	);
+export function sameOrchestratorTools(left: readonly string[], right: readonly string[]): boolean {
+	return left.length === right.length && left.every((name, index) => name === right[index]);
 }
 
 /** Restrict a saved baseline to tools available in the new runtime. */
-function intersectOrchestratorTools(
-	preferred: readonly string[],
-	available: readonly string[],
-): string[] {
+function intersectOrchestratorTools(preferred: readonly string[], available: readonly string[]): string[] {
 	const availableTools = new Set(available);
+
 	return preferred.filter((name) => availableTools.has(name));
 }
 
 /** Keep only tools allowed for orchestration. */
-export function filterOrchestratorTools(
-	toolNames: readonly string[],
-): string[] {
-	return normalizeOrchestratorTools(toolNames).filter((name) =>
-		ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name),
-	);
+export function filterOrchestratorTools(toolNames: readonly string[]): string[] {
+	return normalizeOrchestratorTools(toolNames).filter((name) => ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name));
 }
 
 /** Identify a live tool set restricted by the prior orchestrator mode. */
-export function currentToolsAreControllerRestricted(
-	previousMode: boolean,
-	currentTools: readonly string[],
-): boolean {
-	return (
-		previousMode &&
-		currentTools.every((name) => ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name))
-	);
+export function currentToolsAreControllerRestricted(previousMode: boolean, currentTools: readonly string[]): boolean {
+	return previousMode && currentTools.every((name) => ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name));
 }
 
 /** Restore branch tool policy without granting unavailable startup tools. */
@@ -76,15 +55,16 @@ export function chooseOrchestratorBaseline(
 	previousNormalTools: readonly string[],
 	isFreshRuntime: boolean,
 ): string[] {
-	if (persistedTools && sameOrchestratorTools(currentTools, persistedTools))
-		return [...persistedTools];
+	if (persistedTools && sameOrchestratorTools(currentTools, persistedTools)) return [...persistedTools];
+
 	// A fresh controller has no live reconfiguration history. Keep the
 	// persisted baseline, but never restore tools absent from this startup.
-	if (isFreshRuntime && persistedTools)
-		return intersectOrchestratorTools(persistedTools, currentTools);
+	if (isFreshRuntime && persistedTools) return intersectOrchestratorTools(persistedTools, currentTools);
+
 	if (currentToolsAreControllerRestricted(previousMode, currentTools)) {
 		return [...(persistedTools ?? previousNormalTools ?? currentTools)];
 	}
+
 	return [...currentTools];
 }
 
@@ -95,19 +75,18 @@ export function deriveNormalToolsOnDisable(
 	modeActiveTools: readonly string[],
 ): string[] {
 	const liveTools = normalizeOrchestratorTools(currentTools);
-	if (liveTools.some((name) => !ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name)))
-		return liveTools;
 
-	const expected =
-		modeActiveTools.length > 0
-			? modeActiveTools
-			: filterOrchestratorTools(normalActiveTools);
-	const missingAllowed = new Set(
-		expected.filter((name) => !liveTools.includes(name)),
-	);
+	if (liveTools.some((name) => !ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name))) return liveTools;
+
+	const expected = modeActiveTools.length > 0 ? modeActiveTools : filterOrchestratorTools(normalActiveTools);
+
+	const missingAllowed = new Set(expected.filter((name) => !liveTools.includes(name)));
+
 	const next = normalActiveTools.filter((name) => !missingAllowed.has(name));
+
 	for (const name of liveTools) {
 		if (!next.includes(name)) next.push(name);
 	}
+
 	return next;
 }

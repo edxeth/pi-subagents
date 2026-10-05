@@ -1,8 +1,11 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SubagentErrorInfo } from "../auto-exit.ts";
+import type { JsonObject } from "../session/session-json.ts";
 
 export const PROVIDER_ERROR_RECOVERY_DELAYS_MS = [30_000, 60_000, 90_000] as const;
+
 export const MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS = 10_000;
+
 const PROVIDER_ERROR_RECOVERY_NUDGE = "continue";
 
 /**
@@ -18,11 +21,13 @@ export function resolveProviderRecoveryDelaysMs(
 	raw = process.env[PROVIDER_ERROR_RECOVERY_DELAYS_ENV],
 ): readonly number[] {
 	if (!raw) return PROVIDER_ERROR_RECOVERY_DELAYS_MS;
+
 	const parsed = raw
 		.split(",")
 		.map((part) => Number.parseInt(part.trim(), 10))
 		.filter((ms) => Number.isFinite(ms) && ms >= 0)
 		.map((ms) => Math.max(ms, MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS));
+
 	return parsed.length > 0 ? parsed : PROVIDER_ERROR_RECOVERY_DELAYS_MS;
 }
 
@@ -31,7 +36,7 @@ type Timer = ReturnType<typeof setTimeout>;
 export interface ProviderErrorRecoveryRuntime {
 	sendUserMessage(message: string): void;
 	requestShutdown(ctx: ExtensionContext): void;
-	writeExitSignal(payload: object): void;
+	writeExitSignal(payload: JsonObject): void;
 	getOutputTokens(): number;
 	/**
 	 * Render the recovery countdown (interactive panes only). Called ~once per
@@ -73,6 +78,7 @@ export class ProviderErrorRecoveryController {
 		this.recoveryDelaysMs = options.recoveryDelaysMs ?? PROVIDER_ERROR_RECOVERY_DELAYS_MS;
 		this.idlePollMs = options.idlePollMs ?? 250;
 		this.nudgeMessage = options.nudgeMessage ?? PROVIDER_ERROR_RECOVERY_NUDGE;
+
 		if (this.recoveryDelaysMs.length === 0) {
 			throw new Error("Provider error recovery needs at least one delay.");
 		}
@@ -95,6 +101,7 @@ export class ProviderErrorRecoveryController {
 
 	cancelPendingRecovery(resetFailures = false): void {
 		this.supersedePendingTimer();
+
 		if (resetFailures) this.consecutiveFailures = 0;
 	}
 
@@ -109,6 +116,7 @@ export class ProviderErrorRecoveryController {
 
 		this.whenIdle(ctx, token, () => {
 			this.stopCountdown();
+
 			if (shouldShutdown) {
 				this.runtime.writeExitSignal({
 					type: "error",
@@ -117,8 +125,10 @@ export class ProviderErrorRecoveryController {
 					outputTokens: this.runtime.getOutputTokens(),
 				});
 				this.runtime.requestShutdown(ctx);
+
 				return;
 			}
+
 			this.runtime.sendUserMessage(this.nudgeMessage);
 		});
 	}
@@ -130,26 +140,34 @@ export class ProviderErrorRecoveryController {
 	private whenIdle(ctx: ExtensionContext, token: number, action: () => void): void {
 		if (!this.isCurrent(token)) return;
 		let isIdle = false;
+
 		try {
 			isIdle = ctx.isIdle();
 		} catch {
 			this.cancelPendingRecovery();
+
 			return;
 		}
+
 		if (isIdle) {
 			action();
+
 			return;
 		}
+
 		this.schedule(() => this.whenIdle(ctx, token, action), this.idlePollMs, false);
 	}
 
 	private supersedePendingTimer(): number {
 		this.generation++;
+
 		if (this.timer) {
 			clearTimeout(this.timer);
 			this.timer = undefined;
 		}
+
 		this.stopCountdown();
+
 		return this.generation;
 	}
 
@@ -159,17 +177,21 @@ export class ProviderErrorRecoveryController {
 
 	private schedule(callback: () => void, delayMs: number, replace = true): void {
 		if (replace && this.timer) clearTimeout(this.timer);
+
 		const timer = setTimeout(() => {
 			if (this.timer === timer) this.timer = undefined;
 			callback();
 		}, delayMs);
+
 		timer.unref?.();
+
 		if (replace) this.timer = timer;
 	}
 
 	private startCountdown(ctx: ExtensionContext, failureNumber: number, delayMs: number): void {
 		this.countdownCtx = ctx;
 		let remaining = Math.max(1, Math.ceil(delayMs / 1000));
+
 		const paint = () => {
 			try {
 				this.runtime.showRecoveryCountdown(
@@ -180,10 +202,12 @@ export class ProviderErrorRecoveryController {
 				this.cancelPendingRecovery();
 			}
 		};
+
 		const interval = setInterval(() => {
 			remaining = Math.max(0, remaining - 1);
 			paint();
 		}, 1000);
+
 		interval.unref?.();
 		this.countdown = interval;
 		// Initial paint so the countdown is visible immediately, not after 1s.
@@ -196,7 +220,9 @@ export class ProviderErrorRecoveryController {
 		this.countdown = undefined;
 		const ctx = this.countdownCtx;
 		this.countdownCtx = undefined;
+
 		if (!ctx) return;
+
 		try {
 			this.runtime.clearRecoveryCountdown(ctx);
 		} catch {
@@ -216,5 +242,6 @@ export function formatRecoveryExhaustedMessage(failureNumber: number, lastError:
 export function formatCountdown(failureNumber: number, secondsRemaining: number, totalAttempts: number): string {
 	const isFinal = failureNumber >= totalAttempts;
 	const action = isFinal ? "final recovery attempt" : "automatic retry";
+
 	return `Provider error — ${action} in ${secondsRemaining}s (${failureNumber}/${totalAttempts})`;
 }

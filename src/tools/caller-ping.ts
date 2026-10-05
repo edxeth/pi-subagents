@@ -1,12 +1,13 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { optionalRequire } from "./optional-dependency.ts";
+import type { JsonObject } from "../session/session-json.ts";
+import { loadOptionalTypebox } from "./optional-dependency.ts";
 import { CALLER_PING_TOOL_NAME } from "./tool-names.ts";
 
 // ctx.shutdown() cannot interrupt a model that keeps emitting tool calls inside
 // one response, so a ping arms a hard backstop: the sidecar is already durable
 // on disk, and exiting 0 lets the parent deliver the ping instead of watching a
 // looping child run forever.
-export const CALLER_PING_FORCED_EXIT_DELAY_MS = 750;
+const CALLER_PING_FORCED_EXIT_DELAY_MS = 750;
 
 export interface CallerPingState {
 	count: number;
@@ -21,9 +22,10 @@ export function createCallerPingState(): CallerPingState {
 	return { count: 0, exitTimer: undefined, exitSuppressed: false, outcomeDurable: false };
 }
 
-export function armCallerPingExit(state: CallerPingState) {
+function armCallerPingExit(state: CallerPingState) {
 	state.exitTimer ??= setTimeout(() => {
 		state.exitTimer = undefined;
+
 		// Re-check at fire time: an operator who took over during the
 		// delay owns the pane, and the takeover path also cleared this
 		// timer — this guard is defense in depth for that race.
@@ -38,6 +40,7 @@ export function armCallerPingExit(state: CallerPingState) {
 /** Operator takeover: the pane is theirs; cancel any pending hard exit. */
 export function suppressCallerPingExit(state: CallerPingState) {
 	state.exitSuppressed = true;
+
 	if (state.exitTimer) {
 		clearTimeout(state.exitTimer);
 		state.exitTimer = undefined;
@@ -53,13 +56,26 @@ export function rearmCallerPingExitAfterReenable(state: CallerPingState) {
 }
 
 export interface CallerPingDeps {
-	writeExitSignal: (payload: object, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
+	writeExitSignal: (payload: JsonObject, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
 	requestShutdown: (ctx: { shutdown: () => void }) => void;
 	getOutputTokens: () => number;
 }
 
+// The typebox surface is resolved through the optional loader, never a static
+// import: this module is part of the child extension graph, which must still
+// register tools with plain JSON schemas when typebox cannot be resolved.
+const typebox = loadOptionalTypebox();
+
+const PING_MESSAGE_SCHEMA = typebox?.Type?.String();
+
+function isPingMessage(message: unknown): message is string {
+	if (PING_MESSAGE_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(PING_MESSAGE_SCHEMA, message);
+
+	// Plain-JSON fallback: String(x) === x holds exactly for primitive strings.
+	return String(message) === message;
+}
+
 function buildCallerPingParams() {
-	const typebox = optionalRequire("typebox") as typeof import("typebox") | null;
 	return typebox?.Type?.Object
 		? typebox.Type.Object({
 				message: typebox.Type.String({
@@ -91,6 +107,7 @@ export function registerCallerPingTool(pi: ExtensionAPI, state: CallerPingState,
 		parameters: buildCallerPingParams(),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const sessionFile = process.env.PI_SUBAGENT_SESSION;
+
 			if (!sessionFile) {
 				throw new Error(
 					"caller_ping is only available in subagent contexts. " +
@@ -99,6 +116,7 @@ export function registerCallerPingTool(pi: ExtensionAPI, state: CallerPingState,
 			}
 
 			state.count += 1;
+
 			// The count is attempts, not deliveries: a first ping refused
 			// because a done/error outcome already owns this child still
 			// one-shots the tool for the rest of this process.
@@ -109,6 +127,9 @@ export function registerCallerPingTool(pi: ExtensionAPI, state: CallerPingState,
 				);
 			}
 
+			// params is untyped when the plain-JSON fallback schema is registered.
+			if (!isPingMessage(params.message)) throw new Error("caller_ping requires a string message.");
+
 			const pingWrite = deps.writeExitSignal(
 				{
 					type: "ping",
@@ -118,6 +139,7 @@ export function registerCallerPingTool(pi: ExtensionAPI, state: CallerPingState,
 				},
 				{ supersede: true },
 			);
+
 			deps.requestShutdown(ctx);
 			// "no-session" is unreachable here: the sessionFile guard above
 			// already threw for a missing subagent context.
@@ -126,6 +148,7 @@ export function registerCallerPingTool(pi: ExtensionAPI, state: CallerPingState,
 			// parent to consume on exit, and ctx.shutdown() alone cannot enforce
 			// that exit — so the backstop arms either way.
 			armCallerPingExit(state);
+
 			if (pingWrite === "owned") {
 				// A done or error outcome already owns this child, so the parent
 				// will see that verdict, not a ping. Say so instead of pretending.
@@ -139,6 +162,7 @@ export function registerCallerPingTool(pi: ExtensionAPI, state: CallerPingState,
 					details: {},
 				};
 			}
+
 			return {
 				content: [
 					{

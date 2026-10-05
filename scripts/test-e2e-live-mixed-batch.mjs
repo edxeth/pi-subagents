@@ -15,64 +15,82 @@
  * with terminate:undefined and the parent continues running.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
-import { LIVE_TEST_MODEL } from "./live-test-guard.mjs";
+import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, liveThinkingLine, requireLiveTestModel } from "./live-test-config.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
-const tmpRoot = join(tmpdir(), `pi-subagents-live-mixed-batch-${process.pid}`);
+
+// Resolve the model before creating any temp dir so a missing ref fails cleanly.
+const LIVE_TEST_MODEL = requireLiveTestModel();
+
+const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-mixed-batch-"));
+
 const configDir = join(tmpRoot, "agent");
+
 const workDir = join(tmpRoot, "work");
+
 const agentsDir = join(workDir, ".pi", "agents");
+
 const enabledSessionDir = join(tmpRoot, "enabled");
+
 const disabledSessionDir = join(tmpRoot, "disabled");
+
 const sourceConfigDir = join(homedir(), ".pi", "agent");
+
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
 mkdirSync(configDir, { recursive: true });
+
 mkdirSync(agentsDir, { recursive: true });
+
 mkdirSync(enabledSessionDir, { recursive: true });
+
 mkdirSync(disabledSessionDir, { recursive: true });
-for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-	const source = join(sourceConfigDir, name);
-	if (existsSync(source)) copyFileSync(source, join(configDir, name));
-}
+
+copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 
 // Agent that completes quickly
 writeFileSync(
 	join(agentsDir, "mixed-test-agent.md"),
-	`---\nname: mixed-test-agent\ndescription: Fast async child for mixed-batch live regression.\nthinking: off\nauto-exit: true\nmode: background\nasync: true\ntools: bash\n---\n\nReply exactly: MIXED_BATCH_CHILD_OK`,
+	`---\nname: mixed-test-agent\ndescription: Fast async child for mixed-batch live regression.\n${liveThinkingLine(LIVE_TEST_MODEL)}auto-exit: true\nmode: background\nasync: true\ntools: bash\n---\n\nReply exactly: MIXED_BATCH_CHILD_OK`,
 	"utf8",
 );
 
 function listJsonlFiles(dir) {
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) {
 			files.push(...listJsonlFiles(fullPath));
 			continue;
 		}
+
 		if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -105,8 +123,10 @@ function getToolResults(events, toolName) {
 function findParentSession(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	throw new Error(`Could not find parent session for ${marker}.`);
 }
 
@@ -137,6 +157,8 @@ function runPi(sessionDir, marker, extraEnv = {}) {
 			cwd: workDir,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
+			timeout: LIVE_PI_RUN_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 			env: {
 				...process.env,
 				PI_PACKAGE_DIR: "",
@@ -156,16 +178,20 @@ function runPi(sessionDir, marker, extraEnv = {}) {
 }
 
 let passed = 0;
+
 let failed = 0;
 
 function assert(condition, message) {
 	if (!condition) {
 		console.error(`FAIL: ${message}`);
 		failed++;
+
 		return false;
 	}
+
 	console.log(`  ok: ${message}`);
 	passed++;
+
 	return true;
 }
 
@@ -236,4 +262,5 @@ try {
 }
 
 console.log(`\nResults: ${passed} passed, ${failed} failed`);
+
 process.exit(failed > 0 ? 1 : 0);

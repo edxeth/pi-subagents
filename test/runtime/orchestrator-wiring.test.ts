@@ -1,9 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import type {
-	ExtensionAPI,
-	ExtensionContext,
+import {
+	type BeforeAgentStartEvent,
+	type CustomToolCallEvent,
+	type ExtensionContext,
+	SessionManager,
+	type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { buildOrchestratorSessionState } from "../../src/session/orchestrator-state.ts";
 import {
 	afterEach,
@@ -11,24 +13,51 @@ import {
 	clearIsolatedSubagentEnv,
 	createTestDir,
 	describe,
+	ExtensionRecorder,
+	extensionContext,
 	it,
 	join,
+	type RecordingUi,
 	subagentsExtension,
 } from "../support/index.ts";
 
-type CapturedHandler = (event: unknown, ctx: ExtensionContext) => unknown;
-
-interface CapturedExtension {
-	handlers: Map<string, CapturedHandler>;
-	activeTools: () => string[];
-	session: SessionManager;
-	context: ExtensionContext;
+/** The normalized prompt options the orchestrator's prompt override reads. */
+function promptOptions(cwd: string, appendSystemPrompt?: string): BeforeAgentStartEvent["systemPromptOptions"] {
+	return {
+		cwd,
+		selectedTools: [],
+		toolSnippets: {},
+		toolGuidelines: {},
+		promptGuidelines: [],
+		sections: {},
+		contextFiles: [],
+		skills: [],
+		appendSystemPrompt: appendSystemPrompt ?? "",
+	};
 }
 
-function createExtensionHarness(
-	orchestratorMode: string,
-	child = false,
-): CapturedExtension {
+/** The orchestrator's prompt override, collected from whichever handler attaches one. */
+async function promptOverrideFor(harness: ReturnType<typeof createExtensionHarness>, prompt: string) {
+	const event: BeforeAgentStartEvent = {
+		type: "before_agent_start",
+		prompt,
+		systemPrompt: "base",
+		systemPromptOptions: promptOptions(harness.session.getCwd()),
+	};
+
+	return (await harness.recorder.emitAndCollect(event, harness.context)).find(
+		(result) => result?.systemPrompt !== undefined,
+	);
+}
+
+interface CapturedExtension {
+	recorder: ExtensionRecorder;
+	activeTools: () => string[];
+	session: SessionManager;
+	context: ExtensionContext & { ui: RecordingUi };
+}
+
+function createExtensionHarness(orchestratorMode: string, child = false): CapturedExtension {
 	clearIsolatedSubagentEnv();
 	const root = createTestDir();
 	const agentDir = join(root, "agent-root");
@@ -43,163 +72,82 @@ function createExtensionHarness(
 	process.env.PI_SUBAGENT_NAME = child ? "worker" : "";
 
 	const session = SessionManager.inMemory(root);
-	let tools = ["read", "bash", "subagent", "subagent_kill", "subagent_resume"];
-	const handlers = new Map<string, CapturedHandler>();
-	const api = {
-		on(event: string, handler: CapturedHandler) {
-			handlers.set(event, handler);
-		},
-		appendEntry(customType: string, data: unknown) {
-			session.appendCustomEntry(customType, data);
-		},
-		getActiveTools() {
-			return [...tools];
-		},
-		setActiveTools(next: string[]) {
-			tools = [...next];
-		},
-		getAllTools() {
-			return tools.map((name) => ({ name }));
-		},
-		registerTool() {},
-		registerCommand() {},
-		registerShortcut() {},
-		registerMessageRenderer() {},
-		sendMessage() {},
-	};
+	const recorder = new ExtensionRecorder();
 
-	const context = {
+	recorder.setActiveTools(["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
+
+	const context = extensionContext({
 		cwd: root,
-		mode: "print" as const,
+		mode: "print",
 		hasUI: false,
-		ui: {
-			notify() {},
-			setWidget() {},
-		},
 		sessionManager: session,
-		modelRegistry: { getAvailable: () => [] },
 		model: undefined,
-		scopedModels: [],
-		isIdle: () => true,
-		isProjectTrusted: () => true,
-		signal: undefined,
-		abort() {},
-		hasPendingMessages: () => false,
-		shutdown() {},
-		getContextUsage: () => undefined,
-		compact() {},
 		getSystemPrompt: () => "base",
-		// SAFETY: This fixture exercises orchestrator event wiring only; the other
-		// ExtensionUIContext methods are intentionally unused by these handlers.
-	} as unknown as ExtensionContext;
+	});
 
-	subagentsExtension(api as unknown as ExtensionAPI);
-	return { handlers, activeTools: () => [...tools], session, context };
+	subagentsExtension(recorder);
+
+	return { recorder, activeTools: () => recorder.getActiveTools(), session, context };
 }
 
-describe("orchestrator extension wiring", () => {
+void describe("orchestrator extension wiring", () => {
 	afterEach(() => clearIsolatedSubagentEnv());
 
-	it("enforces the resolved mode at lifecycle, prompt, and tool boundaries", () => {
+	void it("enforces the resolved mode at lifecycle, prompt, and tool boundaries", async () => {
 		const harness = createExtensionHarness("1");
-		harness.handlers.get("session_start")?.(
-			{ type: "session_start", reason: "startup" },
-			harness.context,
-		);
-		assert.deepEqual(harness.activeTools(), [
-			"subagent",
-			"subagent_kill",
-			"subagent_resume",
-		]);
+		const startup: SessionStartEvent = { type: "session_start", reason: "startup" };
+		harness.recorder.emit(startup, harness.context);
+		assert.deepEqual(harness.activeTools(), ["subagent", "subagent_kill", "subagent_resume"]);
 
-		const start = harness.handlers.get("before_agent_start")?.(
-			{
-				type: "before_agent_start",
-				prompt: "delegate",
-				systemPrompt: "base",
-				systemPromptOptions: {
-					cwd: harness.context.cwd,
-					appendSystemPrompt: "preserve this",
-				},
-			},
-			harness.context,
-		) as { systemPrompt?: string } | undefined;
+		const overrideEvent: BeforeAgentStartEvent = {
+			type: "before_agent_start",
+			prompt: "delegate",
+			systemPrompt: "base",
+			systemPromptOptions: promptOptions(harness.session.getCwd(), "preserve this"),
+		};
+
+		const start = (await harness.recorder.emitAndCollect(overrideEvent, harness.context)).find(
+			(result) => result?.systemPrompt !== undefined,
+		);
+
 		assert.match(start?.systemPrompt ?? "", /preserve this$/);
 
-		const blocked = harness.handlers.get("tool_call")?.(
-			{ toolName: "bash" },
-			harness.context,
-		) as
-			| {
-					block?: boolean;
-			  }
-			| undefined;
+		const toolCall: CustomToolCallEvent = { type: "tool_call", toolCallId: "call-1", toolName: "bash", input: {} };
+
+		const blocked = (await harness.recorder.emitAndCollect(toolCall, harness.context)).find(
+			(result) => result?.block !== undefined,
+		);
+
 		assert.equal(blocked?.block, true);
 	});
 
-	it("lets branch state override inherited env mode during reload", () => {
+	void it("lets branch state override inherited env mode during reload", async () => {
 		const harness = createExtensionHarness("1");
 		harness.session.appendCustomEntry(
 			"pi-subagents:orchestrator",
-			buildOrchestratorSessionState(false, [
-				"read",
-				"bash",
-				"subagent",
-				"subagent_kill",
-				"subagent_resume",
-			]),
+			buildOrchestratorSessionState(false, ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]),
 		);
-		harness.handlers.get("session_start")?.(
-			{ type: "session_start", reason: "reload" },
-			harness.context,
-		);
-		assert.deepEqual(harness.activeTools(), [
-			"read",
-			"bash",
-			"subagent",
-			"subagent_kill",
-			"subagent_resume",
-		]);
+		const reload: SessionStartEvent = { type: "session_start", reason: "reload" };
+		harness.recorder.emit(reload, harness.context);
+		assert.deepEqual(harness.activeTools(), ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
 
-		const result = harness.handlers.get("before_agent_start")?.(
-			{
-				type: "before_agent_start",
-				prompt: "continue",
-				systemPrompt: "base",
-				systemPromptOptions: { cwd: harness.context.cwd },
-			},
-			harness.context,
-		) as { systemPrompt?: string } | undefined;
+		const result = await promptOverrideFor(harness, "continue");
+
 		assert.equal(result?.systemPrompt, undefined);
 	});
 
-	it("does not inherit orchestration mode in a child process", () => {
+	void it("does not inherit orchestration mode in a child process", async () => {
 		const harness = createExtensionHarness("1", true);
 		harness.session.appendCustomEntry(
 			"pi-subagents:orchestrator",
 			buildOrchestratorSessionState(true, ["read", "bash", "subagent"]),
 		);
-		harness.handlers.get("session_start")?.(
-			{ type: "session_start", reason: "startup" },
-			harness.context,
-		);
-		assert.deepEqual(harness.activeTools(), [
-			"read",
-			"bash",
-			"subagent",
-			"subagent_kill",
-			"subagent_resume",
-		]);
+		const startup: SessionStartEvent = { type: "session_start", reason: "startup" };
+		harness.recorder.emit(startup, harness.context);
+		assert.deepEqual(harness.activeTools(), ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
 
-		const result = harness.handlers.get("before_agent_start")?.(
-			{
-				type: "before_agent_start",
-				prompt: "work",
-				systemPrompt: "base",
-				systemPromptOptions: { cwd: harness.context.cwd },
-			},
-			harness.context,
-		) as { systemPrompt?: string } | undefined;
+		const result = await promptOverrideFor(harness, "work");
+
 		assert.equal(result?.systemPrompt, undefined);
 	});
 });

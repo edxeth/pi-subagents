@@ -1,30 +1,61 @@
 import { rmSync } from "node:fs";
+import type { Model, TextContent } from "@earendil-works/pi-ai";
+import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { shouldUseBackgroundLaunch } from "../../src/launch/policy.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { getLiveSlotCount } from "../../src/runtime/spawn-width.ts";
-import { markInitialPromptLaunchComplete, registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
-import {
-	applySynchronousLaunchPolicy,
-	getBackgroundAutoExitWarning,
-} from "../../src/tools/policy.ts";
+import { markInitialPromptLaunchComplete } from "../../src/tools/startup-invocation.ts";
+import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
+import { applySynchronousLaunchPolicy, getBackgroundAutoExitWarning } from "../../src/tools/policy.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
+import { detailsOf, textOf } from "./report-details.ts";
 import {
 	assert,
 	afterEach,
 	createTestDir,
 	describe,
+	ExtensionRecorder,
+	extensionContext,
 	getLaunchedSubagentResultForTest,
 	it,
 	join,
 	mkdirSync,
+	recordingUi,
+	type RecordedTool,
+	rendererTheme,
 	resetSubagentStateForTest,
 	setRunningSubagentForTest,
 	subagentsExtension,
+	toolContext,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
-import "../support/ambient-spawn-grant.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
+
+isolateAmbientSpawnGrant();
+
+/** An in-memory parent session bound to an explicit session file path. */
+function parentSessionManager(file = "/tmp/parent.jsonl"): SessionManager {
+	const manager = SessionManager.inMemory();
+	manager.setSessionFile(file);
+
+	return manager;
+}
+
+/** A real model value for the parent's `ctx.model`; only provider and id are read for launch context. */
+const parentModel: Model<"anthropic-messages"> = {
+	id: "model",
+	name: "Parent fixture",
+	provider: "provider",
+	api: "anthropic-messages",
+	baseUrl: "https://invalid.example",
+	reasoning: false,
+	input: ["text"],
+	contextWindow: 200_000,
+	maxTokens: 8_192,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+};
 
 type LaunchRecord = {
 	kind: "background" | "interactive";
@@ -63,10 +94,13 @@ function makeLaunchRuntime(
 		records.push({ kind, params: { ...params }, context });
 		const running = makeRunning(params, kind);
 		setRunningSubagentForTest(running);
+
 		return running;
 	};
+
 	const watch = async (running: RunningSubagent, kind: "background" | "interactive"): Promise<SubagentResult> => {
 		watchKinds.push(kind);
+
 		return {
 			name: running.name,
 			task: running.task,
@@ -97,6 +131,7 @@ function makeLaunchRuntime(
 
 async function withFakeTmux<T>(available: boolean, run: () => Promise<T>): Promise<T> {
 	const dir = createTestDir();
+
 	if (available) writeExecutable(dir, "tmux", "#!/bin/sh\nexit 0\n");
 	const savedPath = process.env.PATH;
 	const savedMux = process.env.PI_SUBAGENT_MUX;
@@ -104,40 +139,35 @@ async function withFakeTmux<T>(available: boolean, run: () => Promise<T>): Promi
 	process.env.PATH = available ? `${dir}:${savedPath ?? ""}` : dir;
 	process.env.PI_SUBAGENT_MUX = "tmux";
 	process.env.TMUX = "fake-tmux";
+
 	try {
 		return await run();
 	} finally {
 		if (savedPath === undefined) delete process.env.PATH;
 		else process.env.PATH = savedPath;
+
 		if (savedMux === undefined) delete process.env.PI_SUBAGENT_MUX;
 		else process.env.PI_SUBAGENT_MUX = savedMux;
+
 		if (savedTmux === undefined) delete process.env.TMUX;
 		else process.env.TMUX = savedTmux;
 	}
 }
 
-function registerCoreTool(runtime: SubagentToolRuntime) {
-	const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
-	registerSubagentCoreTools(
-		{
-			registerTool(definition: { name: string }) {
-				tools.set(definition.name, definition as never);
-				return definition;
-			},
-			getThinkingLevel: () => "high",
-		} as never,
-		() => true,
-		runtime,
-	);
-	const tool = tools.get("subagent");
+function registerCoreTool(runtime: SubagentToolRuntime): RecordedTool {
+	const recorder = new ExtensionRecorder();
+	registerSubagentCoreTools(recorder, () => true, runtime);
+	const tool = recorder.tools.get("subagent");
+
 	if (!tool) throw new Error("subagent tool was not registered");
+
 	return tool;
 }
 
-describe("coordinator-turn launch hardening", () => {
+void describe("coordinator-turn launch hardening", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	it("separates explicit background, verifier, UI, and mux launch causes", async () => {
+	void it("separates explicit background, verifier, UI, and mux launch causes", async () => {
 		await withFakeTmux(true, async () => {
 			assert.equal(shouldUseBackgroundLaunch({ background: false }, { mode: "background" }, true), false);
 			assert.equal(shouldUseBackgroundLaunch({ background: true }, { mode: "interactive" }, true), true);
@@ -153,7 +183,7 @@ describe("coordinator-turn launch hardening", () => {
 		});
 	});
 
-	it("warns only when a background definition disables auto-exit", () => {
+	void it("warns only when a background definition disables auto-exit", () => {
 		assert.equal(getBackgroundAutoExitWarning(null, true), null);
 		assert.equal(getBackgroundAutoExitWarning({ autoExit: true }, true), null);
 		assert.equal(getBackgroundAutoExitWarning({ autoExit: false }, false), null);
@@ -163,7 +193,7 @@ describe("coordinator-turn launch hardening", () => {
 		assert.match(warning?.message ?? "", /auto-exit: false is ignored/);
 	});
 
-	it("keeps asynchronous background policy unchanged and forces headless sync when requested", () => {
+	void it("keeps asynchronous background policy unchanged and forces headless sync when requested", () => {
 		const params: SubagentParamsInput = {
 			name: "background-child",
 			task: "Return the report",
@@ -172,6 +202,7 @@ describe("coordinator-turn launch hardening", () => {
 			async: true,
 			blocking: false,
 		};
+
 		assert.equal(applySynchronousLaunchPolicy(params, { autoExit: false }, true, false), true);
 		assert.deepEqual({ async: params.async, blocking: params.blocking }, { async: true, blocking: false });
 		assert.equal(applySynchronousLaunchPolicy(params, { autoExit: true }, true, false), undefined);
@@ -180,37 +211,40 @@ describe("coordinator-turn launch hardening", () => {
 		assert.deepEqual({ async: params.async, blocking: params.blocking }, { async: false, blocking: true });
 	});
 
-	it("selects interactive and fallback background launch paths and preserves launch context", async () => {
+	void it("selects interactive and fallback background launch paths and preserves launch context", async () => {
 		// The startup prompt has ended, so a UI session with an interactive agent
 		// must retain the pane path instead of being forced into a background run.
-			markInitialPromptLaunchComplete();
-			const defs: AgentDefaults = { spawning: false, mode: "interactive", async: true };
-			const records: LaunchRecord[] = [];
-			const watchKinds: Array<"background" | "interactive"> = [];
-			const runtime = makeLaunchRuntime(defs, records, watchKinds);
+		markInitialPromptLaunchComplete();
+		const defs: AgentDefaults = { spawning: false, mode: "interactive", async: true };
+		const records: LaunchRecord[] = [];
+		const watchKinds: Array<"background" | "interactive"> = [];
+		const runtime = makeLaunchRuntime(defs, records, watchKinds);
 		const tool = registerCoreTool(runtime);
-		const context = {
+
+		const context = toolContext({
 			hasUI: true,
 			cwd: process.cwd(),
-			model: { provider: "provider", id: "model" },
-			sessionManager: { getSessionFile: () => "/tmp/parent.jsonl", getSessionId: () => "parent" },
-		};
+			model: parentModel,
+			sessionManager: parentSessionManager(),
+		});
 
 		await withFakeTmux(true, async () => {
-			const result = (await tool.execute(
+			const result = await tool.execute(
 				"interactive-call",
 				{ agent: "ui-child", name: "ui-child", title: "UI child", task: "Use the pane" },
 				undefined,
 				undefined,
 				context,
-			)) as { details: { status?: string } };
-			assert.equal(result.details.status, "started");
+			);
+
+			assert.equal(detailsOf(result).status, "started");
 		});
 
 		assert.equal(records[0]?.kind, "interactive");
 		assert.deepEqual(watchKinds, ["interactive"], "interactive launches must use the interactive watcher");
 		assert.equal(records[0]?.context.parentModelRef, "provider/model");
-		assert.equal(records[0]?.context.parentThinking, "high");
+		// The recorder negotiates "off"; the assertion proves the parent level is captured, not a specific value.
+		assert.equal(records[0]?.context.parentThinking, "off");
 		assert.equal(records[0]?.context.autoExit, undefined);
 
 		resetSubagentStateForTest();
@@ -218,14 +252,15 @@ describe("coordinator-turn launch hardening", () => {
 		const unavailableWatchKinds: Array<"background" | "interactive"> = [];
 		const unavailableTool = registerCoreTool(makeLaunchRuntime(defs, unavailableRecords, unavailableWatchKinds));
 		await withFakeTmux(false, async () => {
-			const result = (await unavailableTool.execute(
+			const result = await unavailableTool.execute(
 				"fallback-call",
 				{ agent: "ui-child", name: "ui-child", title: "Fallback child", task: "Use the background fallback" },
 				undefined,
 				undefined,
 				context,
-			)) as { details: { status?: string } };
-			assert.equal(result.details.status, "started");
+			);
+
+			assert.equal(detailsOf(result).status, "started");
 		});
 		assert.equal(unavailableRecords[0]?.kind, "background");
 		assert.deepEqual(unavailableWatchKinds, ["background"], "mux fallback launches must use the background watcher");
@@ -233,14 +268,18 @@ describe("coordinator-turn launch hardening", () => {
 		resetSubagentStateForTest();
 		const headlessRecords: LaunchRecord[] = [];
 		const headlessWatchKinds: Array<"background" | "interactive"> = [];
-		const headlessTool = registerCoreTool(makeLaunchRuntime({ ...defs, autoExit: true }, headlessRecords, headlessWatchKinds));
-		const result = (await headlessTool.execute(
+
+		const headlessTool = registerCoreTool(
+			makeLaunchRuntime({ ...defs, autoExit: true }, headlessRecords, headlessWatchKinds),
+		);
+
+		const result = await headlessTool.execute(
 			"headless-call",
 			{ agent: "ui-child", name: "ui-child", title: "Headless child", task: "Return the report" },
 			undefined,
 			undefined,
 			{ ...context, hasUI: false },
-		)) as { details: { status?: string }; terminate?: true };
+		);
 
 		assert.equal(headlessRecords[0]?.kind, "background");
 		assert.deepEqual(
@@ -248,8 +287,12 @@ describe("coordinator-turn launch hardening", () => {
 			{ async: false, blocking: true },
 		);
 		assert.deepEqual(headlessWatchKinds, ["background"], "headless launches must use the background watcher");
-		assert.equal(headlessRecords[0]?.context.autoExit, undefined, "explicit auto-exit must not receive a second override");
-		assert.equal(result.details.status, "completed");
+		assert.equal(
+			headlessRecords[0]?.context.autoExit,
+			undefined,
+			"explicit auto-exit must not receive a second override",
+		);
+		assert.equal(detailsOf(result).status, "completed");
 		assert.equal(result.terminate, undefined);
 
 		resetSubagentStateForTest();
@@ -269,35 +312,31 @@ describe("coordinator-turn launch hardening", () => {
 		);
 	});
 
-	it("warns when a background launch ignores explicit auto-exit false", async () => {
+	void it("warns when a background launch ignores explicit auto-exit false", async () => {
 		const records: LaunchRecord[] = [];
 		const runtime = makeLaunchRuntime({ spawning: false, mode: "background", autoExit: false, async: true }, records);
 		const tool = registerCoreTool(runtime);
 
-		const result = (await tool.execute(
+		const result = await tool.execute(
 			"background-call",
 			{ agent: "background-worker", name: "background-worker", title: "Background worker", task: "Return the report" },
 			undefined,
 			undefined,
-			{
-				hasUI: true,
-				cwd: process.cwd(),
-				model: { provider: "provider", id: "model" },
-				sessionManager: { getSessionFile: () => "/tmp/parent.jsonl", getSessionId: () => "parent" },
-			},
-		)) as { content: Array<{ type: string; text: string }> };
+			toolContext({ hasUI: true, cwd: process.cwd(), model: parentModel, sessionManager: parentSessionManager() }),
+		);
 
 		assert.equal(records[0]?.kind, "background");
 		assert.equal(records[0]?.params.async, true);
 		assert.equal(records[0]?.context.autoExit, true);
 		assert.match(
-			result.content.find((block) => block.type === "text")?.text ?? "",
+			result.content.find((block): block is TextContent => block.type === "text")?.text ?? "",
 			/Warning: background launches always use auto-exit: true/,
 		);
 	});
 
-	it("routes a verified definition through its preflight seam instead of launching an ordinary child", async () => {
+	void it("routes a verified definition through its preflight seam instead of launching an ordinary child", async () => {
 		const records: LaunchRecord[] = [];
+
 		const runtime = makeLaunchRuntime(
 			{
 				spawning: false,
@@ -307,6 +346,7 @@ describe("coordinator-turn launch hardening", () => {
 			},
 			records,
 		);
+
 		const tool = registerCoreTool(runtime);
 
 		await assert.rejects(
@@ -316,14 +356,14 @@ describe("coordinator-turn launch hardening", () => {
 					{ agent: "verified-child", name: "verified-child", title: "Verified child", task: "Verify this" },
 					undefined,
 					undefined,
-					{ hasUI: false, cwd: process.cwd(), sessionManager: { getSessionId: () => "parent" } },
+					toolContext({ hasUI: false, cwd: process.cwd() }),
 				),
 			/llm-as-a-verifier-criteria.*matches no criteria file/,
 		);
 		assert.deepEqual(records, [], "verified launches must not fall through to an ordinary child path");
 	});
 
-	it("returns a successful verified launch through the awaited public tool result", async () => {
+	void it("returns a successful verified launch through the awaited public tool result", async () => {
 		const { repo, parent, fakePi, captureDir } = setupVerifiedRunFixture();
 		const artifactRoot = createTestDir();
 		const agentDir = join(repo, ".pi", "agents");
@@ -346,6 +386,7 @@ describe("coordinator-turn launch hardening", () => {
 			captureDir: process.env.TEST_CAPTURE_DIR,
 			artifactRoot: process.env.PI_ARTIFACT_PROJECT_ROOT,
 		};
+
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
 		process.env.TEST_MARKER_MAP = JSON.stringify({ "1": "VF-GOOD", "2": "VF-MID" });
@@ -354,8 +395,10 @@ describe("coordinator-turn launch hardening", () => {
 		// at a deleted directory; point it at this test's own fixture.
 		process.env.TEST_CAPTURE_DIR = captureDir;
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+
 		try {
 			const records: LaunchRecord[] = [];
+
 			const tool = registerCoreTool(
 				makeLaunchRuntime(
 					{
@@ -367,35 +410,45 @@ describe("coordinator-turn launch hardening", () => {
 					records,
 				),
 			);
-			const result = (await tool.execute(
+
+			const result = await tool.execute(
 				"verified-call",
 				{ agent: "verified-child", name: "verified-child", title: "Verified child", task: "Verify this" },
 				undefined,
 				undefined,
-				{
+				toolContext({
 					hasUI: false,
 					cwd: repo,
-					sessionManager: {
-						getSessionFile: () => join(parent, "parent-session.jsonl"),
-						getSessionId: () => "parent-session",
-					},
-				},
-			)) as { content: Array<{ type: string; text: string }>; details: { status?: string }; terminate?: true };
+					sessionManager: parentSessionManager(join(parent, "parent-session.jsonl")),
+				}),
+			);
 
-			assert.deepEqual(records, [], "the verified branch owns the launch rather than calling ordinary runtime launchers");
-			assert.equal(result.details.status, "completed");
-				assert.equal(result.terminate, undefined);
-				assert.match(result.content[0]?.text ?? "", /Final report for VF-(GOOD|MID)/);
-				assert.equal(getLiveSlotCount(), 0, "verified completion must release the pre-reserved candidate slots exactly once");
-			} finally {
+			assert.deepEqual(
+				records,
+				[],
+				"the verified branch owns the launch rather than calling ordinary runtime launchers",
+			);
+			assert.equal(detailsOf(result).status, "completed");
+			assert.equal(result.terminate, undefined);
+			assert.match(textOf(result), /Final report for VF-(GOOD|MID)/);
+			assert.equal(
+				getLiveSlotCount(),
+				0,
+				"verified completion must release the pre-reserved candidate slots exactly once",
+			);
+		} finally {
 			if (saved.piCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = saved.piCommand;
+
 			if (saved.mockVerifier === undefined) delete process.env.PI_SUBAGENT_VF_MOCK_VERIFIER;
 			else process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = saved.mockVerifier;
+
 			if (saved.markerMap === undefined) delete process.env.TEST_MARKER_MAP;
 			else process.env.TEST_MARKER_MAP = saved.markerMap;
+
 			if (saved.captureDir === undefined) delete process.env.TEST_CAPTURE_DIR;
 			else process.env.TEST_CAPTURE_DIR = saved.captureDir;
+
 			if (saved.artifactRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
 			else process.env.PI_ARTIFACT_PROJECT_ROOT = saved.artifactRoot;
 			rmSync(artifactRoot, { recursive: true, force: true });
@@ -403,7 +456,7 @@ describe("coordinator-turn launch hardening", () => {
 		}
 	});
 
-	it("wires await-all roster guidance only for a headless session", () => {
+	void it("wires await-all roster guidance only for a headless session", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		mkdirSync(join(configDir, "agents"), { recursive: true });
@@ -415,33 +468,44 @@ describe("coordinator-turn launch hardening", () => {
 
 		const originalArgv = process.argv;
 		process.argv = ["node", "pi"];
+
 		try {
-			const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-			subagentsExtension({
-				on(event: string, handler: (event: unknown, ctx: unknown) => unknown) {
-					handlers.set(event, handler);
-				},
-				registerTool() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				sendMessage() {},
-			} as never);
-			const ctx = {
-				cwd: dir,
-				hasUI: true,
-				ui: { setWidget() {} },
-				sessionManager: {
-					getHeader: () => ({ id: "parent", type: "session", timestamp: "", cwd: dir }),
+			const recorder = new ExtensionRecorder();
+			subagentsExtension(recorder);
+			const ctx = extensionContext({ cwd: dir, ui: recordingUi({ theme: rendererTheme() }) });
+
+			recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+			const start: BeforeAgentStartEvent = {
+				type: "before_agent_start",
+				prompt: "",
+				systemPrompt: "",
+				systemPromptOptions: {
+					cwd: dir,
+					selectedTools: [],
+					toolSnippets: {},
+					toolGuidelines: {},
+					promptGuidelines: [],
+					appendSystemPrompt: "",
+					sections: {},
+					contextFiles: [],
+					skills: [],
 				},
 			};
-			handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
-			const message = (handlers.get("before_agent_start")?.({ type: "before_agent_start" }, ctx) as {
-				message?: { content: string };
-			} | undefined)?.message;
+
+			// Every handler answers; the guidance is the message whichever handler attached it.
+			const message = (await recorder.emitAndCollect(start, ctx)).find((result) => result?.message)?.message;
+
 			assert.ok(message);
-			assert.match(message.content, /tool_return: later_message/);
-			assert.match(message.content, /tool_return=later_message/);
-			assert.doesNotMatch(message.content, /In this session every launch waits/);
+
+			// The roster guidance is plain text by contract; join defensively so block content cannot pass silently.
+			const content = Array.isArray(message.content)
+				? message.content.map((block) => (block.type === "text" ? block.text : "")).join("")
+				: message.content;
+
+			assert.match(content, /tool_return: later_message/);
+			assert.match(content, /tool_return=later_message/);
+			assert.doesNotMatch(content, /In this session every launch waits/);
 		} finally {
 			process.argv = originalArgv;
 		}

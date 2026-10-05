@@ -6,10 +6,9 @@ export {
 	resolveArtifactProjectRoot,
 	resolveSessionArtifactPath,
 } from "../../src/artifact-storage.ts";
-export {
-	shouldAutoExitOnAgentEnd,
-	shouldMarkUserTookOver,
-} from "../../src/auto-exit.ts";
+
+export { shouldAutoExitOnAgentEnd, shouldMarkUserTookOver } from "../../src/auto-exit.ts";
+
 export {
 	closeSurface,
 	createSurface,
@@ -32,6 +31,21 @@ export {
 	sendShellCommand,
 	shellEscape,
 } from "../../src/mux.ts";
+
+export { getFlagsLaunchArgs } from "../../src/launch/prep.ts";
+
+export { buildSkillLaunchPlan as buildSkillLaunchPlanForTest } from "../../src/launch/skills.ts";
+
+export { shouldAwaitSubagentLaunch as shouldAwaitSubagentLaunchForTest } from "../../src/runtime/running-registry.ts";
+
+export { clearPublishedRunningSubagentCountForTest } from "../../src/runtime/nested-lifecycle.ts";
+
+export {
+	getSubagentBatchStopMetadata as getSubagentBatchStopMetadataForTest,
+	markSubagentBatchBlocking as markSubagentBatchBlockingForTest,
+	requestSubagentBatchStop as requestSubagentBatchStopForTest,
+} from "../../src/runtime/state.ts";
+
 export {
 	appendBranchSummary,
 	copySessionFile,
@@ -45,6 +59,7 @@ export {
 	getNewEntries,
 	mergeNewEntries,
 } from "../../src/session/session.ts";
+
 export {
 	buildChildContextBoundaryForTest,
 	buildChildContextBoundarySystemPromptForTest,
@@ -52,10 +67,7 @@ export {
 	buildPiPromptArgsForTest,
 	buildResumePiArgsForTest,
 	buildShellChangeDirectoryPrefixForTest,
-	buildSkillLaunchPlanForTest,
 	buildSubagentSessionTitleForTest,
-	classifyAssistantMessageForMixedBatchForTest,
-	clearPublishedRunningSubagentCountForTest,
 	default as subagentsExtension,
 	enforceAgentFrontmatterForTest,
 	getAgentListEntriesForTest,
@@ -65,7 +77,6 @@ export {
 	getCompletedSubagentResultForTest,
 	getEffectiveAgentDefinitionsForTest,
 	getExtensionLaunchArgsForTest,
-	getFlagsLaunchArgs,
 	getLaunchedSubagentResultForTest,
 	getNoSessionSeedModeForTest,
 	getPersistedApprovalLaunchArgsForTest,
@@ -77,7 +88,6 @@ export {
 	getStartedSubagentDetailsForTest,
 	getSubagentAgentOverrideErrorForTest,
 	getSubagentAgentRequirementErrorForTest,
-	getSubagentBatchStopMetadataForTest,
 	getSubagentChildProcessEnvForTest,
 	getSubagentDisplayTitleForTest,
 	getSubagentNameErrorForTest,
@@ -91,14 +101,11 @@ export {
 	isInitialPromptInvocationForTest,
 	isOneShotPromptInvocationForTest,
 	isPreparedChildSpawningAllowedForTest,
-	loadAgentDefaults,
-	markSubagentBatchBlockingForTest,
 	parseEnvStringForTest,
 	publishRunningSubagentCountForTest,
 	readSubagentLaunchMetadataForTest,
 	renderAgentListReminderForTest,
 	renderSubagentWidgetForTest,
-	requestSubagentBatchStopForTest,
 	resetSubagentStateForTest,
 	resolveAvailableModelRefForTest,
 	resolveDenyToolsForTest,
@@ -116,7 +123,6 @@ export {
 	routeDetachedSubagentCompletionForTest,
 	seedSubagentSessionFileForTest,
 	setRunningSubagentForTest,
-	shouldAwaitSubagentLaunchForTest,
 	shouldForceSynchronousLaunchForTest,
 	shouldReapStableTerminalSummaryForTest,
 	shutdownSubagentsForTest,
@@ -127,11 +133,12 @@ export {
 	writeSubagentModelStateEntriesForTest,
 	writeSystemPromptArtifactForTest,
 } from "../../src/subagents.ts";
+
 export {
-	default as subagentDoneExtension,
 	filterToolNames,
 	getDeniedToolNames,
 	installDeniedToolGuards,
-	isMissingOptionalDependencyForTest,
 	shouldRegisterSubagentDone,
-} from "../../src/tools/subagent-done.ts";
+} from "../../src/tools/denied-tools.ts";
+
+export { default as subagentDoneExtension, isMissingOptionalDependencyForTest } from "../../src/tools/subagent-done.ts";

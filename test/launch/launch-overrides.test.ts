@@ -1,4 +1,4 @@
-import { launchBackgroundSubagent } from "../../src/launch/background.ts";
+import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { coordinateSubagentLaunch } from "../../src/launch/launch-coordinator.ts";
 import {
 	getLaunchEnvCollisions,
@@ -8,43 +8,40 @@ import {
 import { getBaseSubagentEnvVars } from "../../src/launch/prep.ts";
 import { enforceAgentFrontmatter } from "../../src/launch/policy.ts";
 import { SubagentChildParams, SubagentParams } from "../../src/tools/subagent-tools.ts";
-import type { PreparedSubagentLaunch } from "../../src/launch/prep.ts";
 import {
 	assert,
+	buildPreparedLaunch,
 	createTestDir,
 	describe,
-	existsSync,
 	it,
 	join,
 	mkdirSync,
+	hasNonWhitespace,
+	readNonEmptyFileEventually,
 	readFileSync,
 	SESSION_HEADER,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
 
-async function readEventually(path: string): Promise<string> {
-	let lastText = "";
-	for (let attempt = 0; attempt < 50; attempt++) {
-		if (existsSync(path)) {
-			lastText = readFileSync(path, "utf8");
-			if (lastText.trim()) return lastText;
-		}
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
-}
-
 function extractTaskArtifactPath(argvLog: string): string {
 	const match = argvLog.match(/\s@([^\s]+)/);
+
 	if (!match?.[1]) throw new Error(`Expected task artifact argument in ${argvLog}`);
+
 	return match[1];
 }
 
-function captureWarnings<T>(run: () => T): { value: T; warnings: string[] } {
+interface CapturedWarnings<T> {
+	value: T;
+	warnings: string[];
+}
+
+function captureWarnings<T>(run: () => T): CapturedWarnings<T> {
 	const warnings: string[] = [];
 	const originalWarn = console.warn;
 	console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(" "));
+
 	try {
 		return { value: run(), warnings };
 	} finally {
@@ -52,21 +49,8 @@ function captureWarnings<T>(run: () => T): { value: T; warnings: string[] } {
 	}
 }
 
-function fakePrepared(agentDefs: PreparedSubagentLaunch["agentDefs"]): PreparedSubagentLaunch {
-	return ({
-		agentDefs,
-		denySet: new Set<string>(),
-		runtimePaths: {} as PreparedSubagentLaunch["runtimePaths"],
-		subagentSessionFile: "child.jsonl",
-		sessionFile: "parent.jsonl",
-		skillLaunchPlan: { visibilitySpec: "" },
-		identity: "",
-		identityInSystemPrompt: false,
-	}) as PreparedSubagentLaunch;
-}
-
-describe("internal launch overrides (forcedCwd/launchEnv)", () => {
-	it("strips the internal fields from model-callable tool input", () => {
+void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
+	void it("strips the internal fields from model-callable tool input", () => {
 		const stripped = stripInternalLaunchOverrides({
 			name: "cand",
 			task: "Do work",
@@ -75,13 +59,14 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			forcedCwd: "/tmp/worktree",
 			launchEnv: { COMPOSE_PROJECT_NAME: "bo-run-w0" },
 		});
+
 		assert.equal(stripped.forcedCwd, undefined);
 		assert.equal(stripped.launchEnv, undefined);
 		assert.equal(stripped.agent, "worker");
 		assert.equal(stripped.name, "cand");
 	});
 
-	it("keeps the internal fields off the model-callable subagent tool schema", () => {
+	void it("keeps the internal fields off the model-callable subagent tool schema", () => {
 		for (const schema of [SubagentParams, SubagentChildParams]) {
 			const properties = Object.keys(schema.properties ?? {});
 			assert.equal(properties.includes("forcedCwd"), false, `forcedCwd leaked onto ${JSON.stringify(properties)}`);
@@ -90,7 +75,7 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		}
 	});
 
-	it("preserves internal overrides through frontmatter enforcement for trusted internal callers", () => {
+	void it("preserves internal overrides through frontmatter enforcement for trusted internal callers", () => {
 		const enforced = enforceAgentFrontmatter(
 			{
 				name: "cand",
@@ -102,23 +87,24 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			},
 			null,
 		);
+
 		assert.equal(enforced.forcedCwd, "/tmp/worktree");
 		assert.deepEqual(enforced.launchEnv, { PORT_OFFSET: "1000" });
 	});
 
-	it("resolves a relative forcedCwd against the source cwd", () => {
+	void it("resolves a relative forcedCwd against the source cwd", () => {
 		assert.equal(resolveForcedChildCwd({ forcedCwd: "/abs/worktree" }, "/source"), "/abs/worktree");
 		assert.equal(resolveForcedChildCwd({ forcedCwd: "rel/wt" }, "/source"), join("/source", "rel/wt"));
 		assert.equal(resolveForcedChildCwd({}, "/source"), undefined);
 	});
 
-	it("reports frontmatter env keys a launchEnv override replaces", () => {
+	void it("reports frontmatter env keys a launchEnv override replaces", () => {
 		assert.deepEqual(getLaunchEnvCollisions({ A: "1", C: "3", NEW: "x" }, "A=1\nB=2\nC=3"), ["A", "C"]);
 		assert.deepEqual(getLaunchEnvCollisions(undefined, "A=1"), []);
 		assert.deepEqual(getLaunchEnvCollisions({ A: "1" }, undefined), []);
 	});
 
-	it("freezes the resolved blueprint and keeps it resolved against the source cwd", async () => {
+	void it("freezes the resolved blueprint and keeps it resolved against the source cwd", async () => {
 		const source = createTestDir();
 		const worktree = createTestDir();
 		mkdirSync(join(source, ".pi", "agents"), { recursive: true });
@@ -158,14 +144,18 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		assert.equal(Object.isFrozen(launch.prepared), true);
 		assert.equal(Object.isFrozen(launch.prepared.agentDefs), true);
 		assert.throws(() => {
-			(launch.prepared as unknown as { identity: string }).identity = "mutated";
+			launch.prepared.identity = "mutated";
 		});
 	});
 
-	it("launchEnv wins over frontmatter env with a warning and cannot touch reserved spawn keys", () => {
+	void it("launchEnv wins over frontmatter env with a warning and cannot touch reserved spawn keys", () => {
 		const { value: env, warnings } = captureWarnings(() =>
 			getBaseSubagentEnvVars(
-				fakePrepared({ env: "FRONTMATTER_KEY=from-frontmatter\nCOLLIDING=from-frontmatter\nPI_SUBAGENT_SPAWNABLE=evil" }),
+				buildPreparedLaunch({
+					agentDefs: {
+						env: "FRONTMATTER_KEY=from-frontmatter\nCOLLIDING=from-frontmatter\nPI_SUBAGENT_SPAWNABLE=evil",
+					},
+				}),
 				{
 					name: "vf-candidate",
 					title: "VF candidate",
@@ -181,6 +171,7 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 				() => "standalone",
 			),
 		);
+
 		assert.equal(env.FRONTMATTER_KEY, "from-frontmatter");
 		assert.equal(env.COLLIDING, "from-launch");
 		assert.equal(env.COMPOSE_PROJECT_NAME, "bo-run-w0");
@@ -189,7 +180,7 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		assert.deepEqual(warnings, ["[pi-subagents] launchEnv overrides frontmatter env: COLLIDING"]);
 	});
 
-	it("delivers forcedCwd, launchEnv, frontmatter env, and source-resolved task expansion to the real child process", async () => {
+	void it("delivers forcedCwd, launchEnv, frontmatter env, and source-resolved task expansion to the real child process", async () => {
 		const source = createTestDir();
 		const worktree = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(source, "artifacts");
@@ -212,6 +203,7 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		const parentSession = join(source, "parent.jsonl");
 		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
 		const childLog = join(source, "child-env.log");
+
 		const fakeBin = writeExecutable(
 			createTestDir(),
 			"fake-pi",
@@ -225,9 +217,10 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 				`printf 'ARGV=%s\\n' "$*" >> '${childLog}'`,
 			].join("\n"),
 		);
+
 		process.env.PI_SUBAGENT_PI_COMMAND = fakeBin;
 
-		await launchBackgroundSubagent(
+		await launchBackgroundSubagentWithRuntime(
 			{
 				name: "vf-candidate",
 				title: "VF candidate",
@@ -247,7 +240,7 @@ describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			{ getContextWindow: () => undefined },
 		);
 
-		const childLogText = await readEventually(childLog);
+		const childLogText = await readNonEmptyFileEventually(childLog, hasNonWhitespace);
 		assert.ok(childLogText.includes(`CWD=${worktree}`), `child ran in the worktree: ${childLogText}`);
 		assert.ok(childLogText.includes("COMPOSE_PROJECT_NAME=bo-run-w0"), childLogText);
 		assert.ok(childLogText.includes("PORT_OFFSET=1000"), childLogText);

@@ -9,12 +9,20 @@
  * verifier prompt carries two full traces and the scoring library truncates
  * nothing.
  */
-import { getEntries, type SessionEntry } from "../session/session.ts";
+import { getEntries } from "../session/session.ts";
+import {
+	isJsonObject,
+	readJsonObject,
+	readJsonString,
+	type JsonObject,
+	type JsonValue,
+} from "../session/session-json.ts";
 
 export const DEFAULT_TRACE_BLOCK_LIMIT = 4096;
-export const DEFAULT_TRACE_TOTAL_BUDGET = 24_000;
 
-export const EMPTY_TRACE_SENTINEL = "(no trajectory data)";
+const DEFAULT_TRACE_TOTAL_BUDGET = 24_000;
+
+const EMPTY_TRACE_SENTINEL = "(no trajectory data)";
 
 export type TraceBlockKind = "text" | "command" | "output" | "image";
 
@@ -54,21 +62,21 @@ export interface FlattenTraceOptions {
 	activeLeafId?: string | null;
 }
 
-interface ContentBlock {
-	type?: unknown;
-	[key: string]: unknown;
+/** A trace block before the per-block cap is applied. */
+type TraceBlockDraft = Pick<TraceBlock, "kind" | "text">;
+
+interface CappedText {
+	text: string;
+	capped: boolean;
 }
 
-interface MessageLike {
-	role?: unknown;
-	content?: unknown;
-	toolName?: unknown;
-	toolCallId?: unknown;
-	[key: string]: unknown;
+interface BudgetedText {
+	text: string;
+	cap: TraceBudgetCap | null;
 }
 
-function isMessageEntry(entry: SessionEntry): entry is SessionEntry & { message: MessageLike } {
-	return entry.type === "message" && typeof (entry as { message?: unknown }).message === "object";
+function isMessageEntry(entry: JsonObject): entry is JsonObject & { message: JsonObject } {
+	return entry.type === "message" && isJsonObject(entry.message);
 }
 
 /**
@@ -77,76 +85,140 @@ function isMessageEntry(entry: SessionEntry): entry is SessionEntry & { message:
  * parentId terminates the walk, so orphaned chains still flatten instead of
  * crashing.
  */
-export function walkActiveBranch(entries: SessionEntry[], activeLeafId?: string | null): SessionEntry[] {
-	if (entries.length === 0) return [];
-	const byId = new Map<string, SessionEntry>();
+/** Every object entry that carries an id, keyed by that id. */
+function indexEntriesById(entries: readonly JsonValue[]): Map<string, JsonObject> {
+	const byId = new Map<string, JsonObject>();
+
 	for (const entry of entries) {
-		if (typeof entry.id === "string") byId.set(entry.id, entry);
+		const id = isJsonObject(entry) ? readJsonString(entry.id) : undefined;
+
+		if (isJsonObject(entry) && id !== undefined) byId.set(id, entry);
 	}
-	let leaf: SessionEntry | undefined;
-	if (typeof activeLeafId === "string") {
-		leaf = byId.get(activeLeafId);
-	} else {
-		for (let i = entries.length - 1; i >= 0; i--) {
-			if (typeof entries[i].id === "string") {
-				leaf = entries[i];
-				break;
-			}
-		}
+
+	return byId;
+}
+
+/**
+ * The branch tip: the entry named by `activeLeafId`, or the last id-carrying
+ * entry when no override was given.
+ */
+function resolveActiveLeaf(
+	entries: readonly JsonValue[],
+	byId: Map<string, JsonObject>,
+	activeLeafId?: string | null,
+): JsonObject | undefined {
+	if (activeLeafId != null) return byId.get(activeLeafId);
+
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const candidate = entries[i];
+
+		if (isJsonObject(candidate) && readJsonString(candidate.id) !== undefined) return candidate;
 	}
-	const path: SessionEntry[] = [];
-	let current: SessionEntry | undefined = leaf;
+
+	return undefined;
+}
+
+export function walkActiveBranch(entries: readonly JsonValue[], activeLeafId?: string | null): JsonObject[] {
+	if (entries.length === 0) return [];
+	const byId = indexEntriesById(entries);
+	const path: JsonObject[] = [];
+	let current: JsonObject | undefined = resolveActiveLeaf(entries, byId, activeLeafId);
 	let guard = 0;
+
 	while (current && guard <= entries.length) {
 		path.push(current);
-		const parentId = current.parentId;
-		if (typeof parentId !== "string" || parentId === "") break;
+		const parentId = readJsonString(current.parentId);
+
+		if (parentId === undefined || parentId === "") break;
 		current = byId.get(parentId);
 		guard++;
 	}
-	return path.reverse();
+
+	return path.toReversed();
 }
 
-function blockText(blocks: ContentBlock[]): string {
-	return blocks
-		.filter((block) => block.type === "text" && typeof block.text === "string")
-		.map((block) => block.text as string)
-		.filter((text) => text.trim() !== "")
-		.join("\n");
+/** Non-blank text of every `text` block, one per line. Non-object elements carry no text. */
+function blockText(blocks: readonly JsonValue[]): string {
+	const texts: string[] = [];
+
+	for (const raw of blocks) {
+		const block = readJsonObject(raw);
+		const text = block.type === "text" ? readJsonString(block.text) : undefined;
+
+		if (text !== undefined && text.trim() !== "") texts.push(text);
+	}
+
+	return texts.join("\n");
 }
 
-function imageMime(block: ContentBlock): string {
-	return typeof block.mimeType === "string" ? block.mimeType : "unknown";
+function imageMime(block: JsonObject): string {
+	return readJsonString(block.mimeType) ?? "unknown";
 }
 
-function contentImages(content: unknown): ContentBlock[] {
-	if (!Array.isArray(content)) return [];
-	return content.filter((block) => (block as ContentBlock)?.type === "image");
+function contentImages(content: readonly JsonValue[]): JsonObject[] {
+	const images: JsonObject[] = [];
+
+	for (const block of content) {
+		if (isJsonObject(block) && block.type === "image") images.push(block);
+	}
+
+	return images;
 }
 
-function asArgs(value: unknown): Record<string, unknown> {
-	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+/** Required text field of a raw edit block; absent means empty. */
+function editTextField(value: JsonValue | undefined): string {
+	return readJsonString(value) ?? "";
 }
 
-function renderEditDiff(args: Record<string, unknown>): string {
+function renderEditDiff(args: JsonObject): string {
 	const edits = Array.isArray(args.edits) ? args.edits : [{ oldText: args.oldText, newText: args.newText }];
 	const parts: string[] = [];
+
 	for (const rawEdit of edits) {
-		const edit = asArgs(rawEdit);
-		const oldText = typeof edit.oldText === "string" ? edit.oldText : "";
-		const newText = typeof edit.newText === "string" ? edit.newText : "";
+		const edit = readJsonObject(rawEdit);
+		const oldText = editTextField(edit.oldText);
+		const newText = editTextField(edit.newText);
+
 		for (const line of oldText.split("\n")) parts.push(`- ${line}`);
+
 		for (const line of newText.split("\n")) parts.push(`+ ${line}`);
 	}
+
 	return parts.join("\n");
 }
 
-function renderWriteContent(args: Record<string, unknown>): string {
-	const content = typeof args.content === "string" ? args.content : "";
+function renderWriteContent(args: JsonObject): string {
+	const content = readJsonString(args.content) ?? "";
+
 	return content
 		.split("\n")
 		.map((line) => `+ ${line}`)
 		.join("\n");
+}
+
+function shellCommandBlock(args: JsonObject): TraceBlockDraft {
+	const command = readJsonString(args.command) ?? readJsonString(args.cmd) ?? "";
+
+	return { kind: "command", text: `[Command] ${command.trimEnd()}` };
+}
+
+function editCommandBlock(args: JsonObject): TraceBlockDraft {
+	const path = editTextField(args.path);
+	const diff = renderEditDiff(args);
+
+	return { kind: "command", text: `[Command] edit ${path}\n${diff}`.trimEnd() };
+}
+
+function writeCommandBlock(args: JsonObject): TraceBlockDraft {
+	const path = editTextField(args.path);
+
+	return { kind: "command", text: `[Command] write ${path}\n${renderWriteContent(args)}`.trimEnd() };
+}
+
+function patchCommandBlock(name: string, args: JsonObject): TraceBlockDraft {
+	const input = readJsonString(args.input ?? args.patch) ?? "";
+
+	return { kind: "command", text: `[Command] ${name}\n${input}`.trimEnd() };
 }
 
 /**
@@ -155,134 +227,126 @@ function renderWriteContent(args: Record<string, unknown>): string {
  * other tools show their name and compact arguments so every [Output] block
  * stays attributable to a call.
  */
-function toolCallCommandBlocks(
-	name: string,
-	args: Record<string, unknown>,
-): Array<{ kind: TraceBlockKind; text: string }> {
-	if (name === "bash" || name === "exec") {
-		const command = typeof args.command === "string" ? args.command : typeof args.cmd === "string" ? args.cmd : "";
-		return [{ kind: "command", text: `[Command] ${command.trimEnd()}` }];
-	}
-	if (name === "edit") {
-		const path = typeof args.path === "string" ? args.path : "";
-		const diff = renderEditDiff(args);
-		return [{ kind: "command", text: `[Command] edit ${path}\n${diff}`.trimEnd() }];
-	}
-	if (name === "write") {
-		const path = typeof args.path === "string" ? args.path : "";
-		return [{ kind: "command", text: `[Command] write ${path}\n${renderWriteContent(args)}`.trimEnd() }];
-	}
-	if (name.includes("patch")) {
-		const input = args.input ?? args.patch ?? "";
-		return [{ kind: "command", text: `[Command] ${name}\n${typeof input === "string" ? input : ""}`.trimEnd() }];
-	}
-	let detail = "";
-	try {
-		detail = JSON.stringify(args);
-	} catch {
-		detail = "";
-	}
-	return [{ kind: "command", text: `[Command] ${name} ${detail}`.trimEnd() }];
+function toolCallCommandBlocks(name: string, args: JsonObject): TraceBlockDraft[] {
+	if (name === "bash" || name === "exec") return [shellCommandBlock(args)];
+
+	if (name === "edit") return [editCommandBlock(args)];
+
+	if (name === "write") return [writeCommandBlock(args)];
+
+	if (name.includes("patch")) return [patchCommandBlock(name, args)];
+
+	return [{ kind: "command", text: `[Command] ${name} ${JSON.stringify(args)}`.trimEnd() }];
 }
 
-function assistantBlocks(content: unknown): Array<{ kind: TraceBlockKind; text: string }> {
-	const blocks: Array<{ kind: TraceBlockKind; text: string }> = [];
+function assistantBlocks(content: JsonValue | undefined): TraceBlockDraft[] {
+	const blocks: TraceBlockDraft[] = [];
+
 	if (!Array.isArray(content)) return blocks;
+
 	for (const raw of content) {
-		const block = raw as ContentBlock;
-		if (block.type === "text" && typeof block.text === "string" && block.text.trim() !== "") {
-			blocks.push({ kind: "text", text: block.text });
-		} else if (block.type === "toolCall" && typeof block.name === "string") {
-			blocks.push(...toolCallCommandBlocks(block.name, asArgs(block.arguments)));
+		const block = readJsonObject(raw);
+		const text = readJsonString(block.text);
+		const name = readJsonString(block.name);
+
+		if (block.type === "text" && text !== undefined && text.trim() !== "") {
+			blocks.push({ kind: "text", text });
+		} else if (block.type === "toolCall" && name !== undefined) {
+			blocks.push(...toolCallCommandBlocks(name, readJsonObject(block.arguments)));
 		}
 		// thinking blocks are dropped: the verifier scores visible work, not
 		// private reasoning blobs.
 	}
+
 	return blocks;
 }
 
-function toolResultBlocks(message: MessageLike): Array<{ kind: TraceBlockKind; text: string }> {
-	const blocks: Array<{ kind: TraceBlockKind; text: string }> = [];
-	const content = message.content;
-	if (Array.isArray(content)) {
-		const text = blockText(content as ContentBlock[]);
-		if (text) blocks.push({ kind: "output", text: `[Output]\n${text}` });
+/** Text then omitted-image blocks of a string or block-array content; `prefix` leads the text. */
+function textAndImageBlocks(content: JsonValue | undefined, prefix: string): TraceBlockDraft[] {
+	const blocks: TraceBlockDraft[] = [];
+	const plain = readJsonString(content);
+
+	if (plain !== undefined) {
+		if (plain.trim() !== "") blocks.push({ kind: "text", text: `${prefix}${plain}` });
+	} else if (Array.isArray(content)) {
+		const text = blockText(content);
+
+		if (text) blocks.push({ kind: "text", text: `${prefix}${text}` });
+
 		for (const image of contentImages(content)) {
 			blocks.push({ kind: "image", text: `[Image omitted: ${imageMime(image)}]` });
 		}
-	} else if (typeof content === "string" && content.trim() !== "") {
-		blocks.push({ kind: "output", text: `[Output]\n${content}` });
 	}
+
 	return blocks;
 }
 
-function customMessageBlocks(entry: SessionEntry): Array<{ kind: TraceBlockKind; text: string }> {
-	const blocks: Array<{ kind: TraceBlockKind; text: string }> = [];
-	const content = (entry as { content?: unknown }).content;
-	if (typeof content === "string") {
-		if (content.trim() !== "") blocks.push({ kind: "text", text: content });
-	} else if (Array.isArray(content)) {
-		const parts = content as ContentBlock[];
-		const text = blockText(parts);
-		if (text) blocks.push({ kind: "text", text });
-		for (const image of contentImages(parts)) {
+function toolResultBlocks(message: JsonObject): TraceBlockDraft[] {
+	const blocks: TraceBlockDraft[] = [];
+	const content = message.content;
+	const plain = readJsonString(content);
+
+	if (Array.isArray(content)) {
+		const text = blockText(content);
+
+		if (text) blocks.push({ kind: "output", text: `[Output]\n${text}` });
+
+		for (const image of contentImages(content)) {
 			blocks.push({ kind: "image", text: `[Image omitted: ${imageMime(image)}]` });
 		}
+	} else if (plain !== undefined && plain.trim() !== "") {
+		blocks.push({ kind: "output", text: `[Output]\n${plain}` });
 	}
+
 	return blocks;
 }
 
-function entryBlocks(entry: SessionEntry): Array<{ kind: TraceBlockKind; text: string }> | null {
+function bashExecutionBlocks(message: JsonObject): TraceBlockDraft[] {
+	const command = readJsonString(message.command)?.trimEnd() ?? "";
+	const output = readJsonString(message.output) ?? "";
+	const blocks: TraceBlockDraft[] = [{ kind: "command", text: `[Command] ${command}` }];
+
+	if (output.trim() !== "") blocks.push({ kind: "output", text: `[Output]\n${output}` });
+
+	return blocks;
+}
+
+function entryBlocks(entry: JsonObject): TraceBlockDraft[] | null {
 	if (isMessageEntry(entry)) {
 		const message = entry.message;
+
 		switch (message.role) {
-			case "user": {
-				const blocks: Array<{ kind: TraceBlockKind; text: string }> = [];
-				const content = message.content;
-				if (typeof content === "string") {
-					if (content.trim() !== "") blocks.push({ kind: "text", text: `[User] ${content}` });
-				} else if (Array.isArray(content)) {
-					const parts = content as ContentBlock[];
-					const text = blockText(parts);
-					if (text) blocks.push({ kind: "text", text: `[User] ${text}` });
-					for (const image of contentImages(parts)) {
-						blocks.push({ kind: "image", text: `[Image omitted: ${imageMime(image)}]` });
-					}
-				}
-				return blocks;
-			}
+			case "user":
+				return textAndImageBlocks(message.content, "[User] ");
 			case "assistant":
 				return assistantBlocks(message.content);
 			case "toolResult":
 				return toolResultBlocks(message);
-			case "bashExecution": {
-				const command = typeof message.command === "string" ? message.command.trimEnd() : "";
-				const output = typeof message.output === "string" ? message.output : "";
-				const blocks: Array<{ kind: TraceBlockKind; text: string }> = [
-					{ kind: "command", text: `[Command] ${command}` },
-				];
-				if (output.trim() !== "") blocks.push({ kind: "output", text: `[Output]\n${output}` });
-				return blocks;
-			}
+			case "bashExecution":
+				return bashExecutionBlocks(message);
 			default:
 		}
+
 		return null;
 	}
-	if (entry.type === "custom_message") return customMessageBlocks(entry);
+
+	if (entry.type === "custom_message") return textAndImageBlocks(entry.content, "");
+
 	return null;
 }
 
-function capHeadTail(text: string, limit: number): { text: string; capped: boolean } {
+function capHeadTail(text: string, limit: number): CappedText {
 	if (text.length <= limit) return { text, capped: false };
 	const marker = `\n[... block truncated: ${text.length} chars reduced to head+tail ...]\n`;
 	const usable = Math.max(0, limit - marker.length);
 	const half = Math.floor(usable / 2);
 	const head = text.slice(0, half);
 	const tail = text.slice(text.length - half);
+
 	return { text: `${head}${marker}${tail}`, capped: true };
 }
 
-function applyTotalBudget(text: string, budget: number): { text: string; cap: TraceBudgetCap | null } {
+function applyTotalBudget(text: string, budget: number): BudgetedText {
 	if (text.length <= budget) return { text, cap: null };
 	const marker = `\n[trace truncated: <omitted> chars omitted; total budget ${budget} chars applied]\n`;
 	const usable = Math.max(0, budget - marker.length);
@@ -291,6 +355,7 @@ function applyTotalBudget(text: string, budget: number): { text: string; cap: Tr
 	const tail = text.slice(text.length - half);
 	const omitted = text.length - head.length - tail.length;
 	const finalMarker = marker.replace("<omitted>", String(omitted));
+
 	return {
 		text: `${head}${finalMarker}${tail}`,
 		cap: {
@@ -302,18 +367,25 @@ function applyTotalBudget(text: string, budget: number): { text: string; cap: Tr
 	};
 }
 
-export function flattenEntriesToTrace(entries: SessionEntry[], options: FlattenTraceOptions = {}): FlattenedTrace {
-	const blockLimit = options.blockLimit ?? DEFAULT_TRACE_BLOCK_LIMIT;
-	const totalBudget = options.totalBudget ?? DEFAULT_TRACE_TOTAL_BUDGET;
-	const path = walkActiveBranch(entries, options.activeLeafId);
+/** The capped blocks of the active path plus the count of unmappable entries. */
+interface CappedTraceBlocks {
+	blocks: TraceBlock[];
+	droppedEntryCount: number;
+}
+
+/** Walk the active path into per-block records, capping each block; unmappable entries count as dropped. */
+function capTraceBlocks(path: readonly JsonObject[], blockLimit: number): CappedTraceBlocks {
 	const blocks: TraceBlock[] = [];
 	let droppedEntryCount = 0;
+
 	for (const entry of path) {
 		const mapped = entryBlocks(entry);
+
 		if (mapped === null) {
 			droppedEntryCount++;
 			continue;
 		}
+
 		for (const block of mapped) {
 			const capped = capHeadTail(block.text, blockLimit);
 			blocks.push({
@@ -324,8 +396,18 @@ export function flattenEntriesToTrace(entries: SessionEntry[], options: FlattenT
 			});
 		}
 	}
+
+	return { blocks, droppedEntryCount };
+}
+
+function flattenEntriesToTrace(entries: readonly JsonValue[], options: FlattenTraceOptions = {}): FlattenedTrace {
+	const blockLimit = options.blockLimit ?? DEFAULT_TRACE_BLOCK_LIMIT;
+	const totalBudget = options.totalBudget ?? DEFAULT_TRACE_TOTAL_BUDGET;
+	const path = walkActiveBranch(entries, options.activeLeafId);
+	const { blocks, droppedEntryCount } = capTraceBlocks(path, blockLimit);
 	const joined = blocks.length > 0 ? blocks.map((block) => block.text).join("\n") : EMPTY_TRACE_SENTINEL;
 	const budgeted = applyTotalBudget(joined, totalBudget);
+
 	return {
 		text: budgeted.text,
 		blocks,

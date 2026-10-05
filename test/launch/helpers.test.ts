@@ -6,13 +6,14 @@ import {
 	getShellReadyDelayMs,
 	it,
 	join,
+	loadRegisteredToolNames,
 	mkdirSync,
 	subagentsExtension,
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("launch helpers", () => {
-	it("uses a configurable shell-ready delay", () => {
+void describe("launch helpers", () => {
+	void it("uses a configurable shell-ready delay", () => {
 		delete process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
 		assert.equal(getShellReadyDelayMs(), 500);
 
@@ -23,7 +24,7 @@ describe("launch helpers", () => {
 		assert.equal(getShellReadyDelayMs(), 500);
 	});
 
-	it("inserts a separator before skill prompts for artifact-backed launches", () => {
+	void it("inserts a separator before skill prompts for artifact-backed launches", () => {
 		assert.deepEqual(buildPiPromptArgsForTest(["debugger", "pua"], "@/tmp/task.md", false), [
 			"",
 			"/skill:debugger",
@@ -39,7 +40,7 @@ describe("launch helpers", () => {
 		assert.deepEqual(buildPiPromptArgsForTest([], "@/tmp/task.md", true), ["", "@/tmp/task.md"]);
 	});
 
-	it("registers set_tab_title only when explicitly enabled", () => {
+	void it("registers set_tab_title only when explicitly enabled", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -47,35 +48,13 @@ describe("launch helpers", () => {
 		writeFileSync(join(agentsDir, "worker.md"), "---\nname: worker\ndescription: Worker\n---\n\nWorker body.");
 		process.env.PI_CODING_AGENT_DIR = configDir;
 		const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-		const tools = new Map<string, any>();
 		delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
 
 		try {
-			subagentsExtension({
-				on() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				sendMessage() {},
-				registerTool(definition: any) {
-					tools.set(definition.name, definition);
-					return definition;
-				},
-			} as any);
-			assert.equal(tools.has("set_tab_title"), false);
+			assert.equal((await loadRegisteredToolNames(subagentsExtension, dir)).has("set_tab_title"), false);
 
 			process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-			tools.clear();
-			subagentsExtension({
-				on() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				sendMessage() {},
-				registerTool(definition: any) {
-					tools.set(definition.name, definition);
-					return definition;
-				},
-			} as any);
-			assert.equal(tools.has("set_tab_title"), true);
+			assert.equal((await loadRegisteredToolNames(subagentsExtension, dir)).has("set_tab_title"), true);
 		} finally {
 			if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
 			else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;

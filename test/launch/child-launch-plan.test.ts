@@ -6,8 +6,8 @@ import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } f
  * parameter resolution. Callers should not need to re-learn child capability,
  * model, cwd, and session path rules in separate modules.
  */
-describe("child launch plan", () => {
-	it("resolves model, runtime paths, and child capability facts in one place", async () => {
+void describe("child launch plan", () => {
+	void it("resolves model, runtime paths, and child capability facts in one place", async () => {
 		const cwd = createTestDir();
 		const parentSessionDir = join(cwd, "parent-sessions");
 
@@ -57,11 +57,11 @@ describe("child launch plan", () => {
 		assert.equal(plan.capability.skills, "none");
 		assert.equal(plan.capability.injectSkills, undefined);
 		assert.deepEqual(plan.capability.extensions, []);
-		assert.deepEqual([...plan.capability.denySet].sort(), ["bash", "subagent", "subagent_kill", "subagent_resume"]);
+		assert.deepEqual([...plan.capability.denySet].toSorted(), ["bash", "subagent", "subagent_kill", "subagent_resume"]);
 		assert.deepEqual(plan.capability.skillLaunchPlan.launchArgs, ["--no-skills"]);
 	});
 
-	it("reuses an unfiltered configured npm package from the child Pi root", async () => {
+	void it("reuses an unfiltered configured npm package from the child Pi root", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");
 		const packageRoot = join(agentDir, "npm", "node_modules", "pi-fancy-footer");
@@ -101,7 +101,7 @@ describe("child launch plan", () => {
 		assert.deepEqual(plan.capability.extensions, [packageRoot]);
 	});
 
-	it("reuses an exactly configured Git package from the child Pi root", async () => {
+	void it("reuses an exactly configured Git package from the child Pi root", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");
 		const packageRoot = join(agentDir, "git", "github.com", "example", "footer-extension");
@@ -138,7 +138,7 @@ describe("child launch plan", () => {
 		assert.deepEqual(plan.capability.extensions, [packageRoot]);
 	});
 
-	it("keeps Git on temporary resolution when the requested ref differs", async () => {
+	void it("keeps Git on temporary resolution when the requested ref differs", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");
 		const packageRoot = join(agentDir, "git", "github.com", "example", "footer-extension");
@@ -170,7 +170,7 @@ describe("child launch plan", () => {
 		assert.deepEqual(plan.capability.extensions, ["git:github.com/example/footer-extension@v1"]);
 	});
 
-	it("keeps temporary resolution when a configured npm package is not installed", async () => {
+	void it("keeps temporary resolution when a configured npm package is not installed", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");
 		mkdirSync(agentDir, { recursive: true });
@@ -195,7 +195,7 @@ describe("child launch plan", () => {
 		assert.deepEqual(plan.capability.extensions, ["npm:missing-footer"]);
 	});
 
-	it("does not reuse project packages for an untrusted background child", async () => {
+	void it("does not reuse project packages for an untrusted background child", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");
 		const projectPackageRoot = join(cwd, ".pi", "npm", "node_modules", "project-footer");
@@ -228,16 +228,18 @@ describe("child launch plan", () => {
 			...base,
 			mode: "background",
 		});
+
 		assert.deepEqual(background.capability.extensions, ["npm:project-footer"]);
 
 		const interactive = await buildChildLaunchPlan({
 			...base,
 			mode: "interactive",
 		});
+
 		assert.deepEqual(interactive.capability.extensions, [projectPackageRoot]);
 	});
 
-	it("honors final approval flags when resolving project packages", async () => {
+	void it("honors final approval flags when resolving project packages", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");
 		const projectPackageRoot = join(cwd, ".pi", "npm", "node_modules", "project-footer");
@@ -270,7 +272,7 @@ describe("child launch plan", () => {
 		assert.deepEqual(plan.capability.extensions, [projectPackageRoot]);
 	});
 
-	it("keeps explicitly versioned npm sources on Pi's temporary resolver", async () => {
+	void it("keeps explicitly versioned npm sources on Pi's temporary resolver", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");
 		const packageRoot = join(agentDir, "npm", "node_modules", "pi-fancy-footer");
@@ -297,8 +299,9 @@ describe("child launch plan", () => {
 		assert.deepEqual(plan.capability.extensions, ["npm:pi-fancy-footer@1.3.2"]);
 	});
 
-	it("accepts Pi thinking levels without maintaining a local level list", async () => {
+	void it("accepts Pi thinking levels without maintaining a local level list", async () => {
 		const cwd = createTestDir();
+
 		const plan = await buildChildLaunchPlan({
 			params: {
 				name: "code-review",
@@ -355,7 +358,7 @@ describe("child launch plan", () => {
 		);
 	});
 
-	it("enforces allowed models after resolving bare model ids", async () => {
+	void it("enforces allowed models after resolving bare model ids", async () => {
 		const cwd = createTestDir();
 		const parentSessionDir = join(cwd, "parent-sessions");
 
@@ -413,7 +416,7 @@ describe("child launch plan", () => {
 		);
 	});
 
-	it("resolves bare agent default models before allowed model checks", async () => {
+	void it("resolves bare agent default models before allowed model checks", async () => {
 		const cwd = createTestDir();
 		const parentSessionDir = join(cwd, "parent-sessions");
 
@@ -443,7 +446,7 @@ describe("child launch plan", () => {
 		assert.equal(plan.effectiveModelRef, "zai-messages/glm-5.1:high");
 	});
 
-	it("passes bare agent default models through untouched without allowed-models", async () => {
+	void it("passes bare agent default models through untouched without allowed-models", async () => {
 		const cwd = createTestDir();
 		const parentSessionDir = join(cwd, "parent-sessions");
 
@@ -467,9 +470,10 @@ describe("child launch plan", () => {
 		assert.equal(plan.effectiveModel, "some-bare-model");
 	});
 
-	it("treats allowed model refs without thinking as model-wide entries", async () => {
+	void it("treats allowed model refs without thinking as model-wide entries", async () => {
 		const cwd = createTestDir();
 		const parentSessionDir = join(cwd, "parent-sessions");
+
 		const base = {
 			params: {
 				name: "code-review",
@@ -505,7 +509,7 @@ describe("child launch plan", () => {
 		);
 	});
 
-	it("allows the inherited parent model when no agent default is set", async () => {
+	void it("allows the inherited parent model when no agent default is set", async () => {
 		const cwd = createTestDir();
 		const parentSessionDir = join(cwd, "parent-sessions");
 

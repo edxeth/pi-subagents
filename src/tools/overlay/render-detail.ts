@@ -19,6 +19,7 @@ export function renderDetail(
 	return visible.map((line, index) => {
 		const content = fitLine(line, contentWidth);
 		const gutter = renderScrollbar(index, visibleHeight, contentLines.length, clampedScroll, theme);
+
 		return truncateToWidth(`${content} ${gutter}`, width);
 	});
 }
@@ -29,7 +30,9 @@ export function getMaxScroll(item: OverlayItem, width: number, maxHeight: number
 		bg: (_color, text) => text,
 		bold: (text) => text,
 	};
+
 	const contentLines = buildDetailContent(item, plainTheme, Math.max(20, width - 2));
+
 	return Math.max(0, contentLines.length - maxHeight);
 }
 
@@ -40,23 +43,29 @@ function clampScroll(scroll: number, totalLines: number, visibleHeight: number):
 function buildDetailContent(item: OverlayItem, theme: Theme, width: number): string[] {
 	const lines: string[] = [];
 	lines.push(` ${theme.fg("accent", "▸")} ${theme.bold(theme.fg("accent", item.name))}`);
+
 	if (item.agent && item.agent !== item.name) lines.push(`   ${theme.fg("muted", item.agent)}`);
+
 	if (item.status) lines.push(`   ${theme.fg(item.statusColor ?? "dim", item.status)}`);
 	lines.push("");
 
 	for (const section of item.detailSections) {
 		const rendered = renderSection(section, theme, width);
+
 		if (rendered.length === 0) continue;
+
 		if (lines.length > 0 && lines[lines.length - 1] !== "") lines.push("");
 		lines.push(...rendered);
 	}
 
 	while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+
 	return lines;
 }
 
 function renderSection(section: DetailSection, theme: Theme, width: number): string[] {
 	const fields = section.fields.filter((field) => field.value || field.label);
+
 	if (fields.length === 0) return [];
 
 	const lines: string[] = [];
@@ -66,11 +75,13 @@ function renderSection(section: DetailSection, theme: Theme, width: number): str
 		20,
 		Math.max(0, ...fields.filter((field) => field.label).map((field) => visibleWidth(field.label))),
 	);
+
 	const valueWidth = Math.max(10, width - maxLabelWidth - 6);
 
 	for (const field of fields) {
 		lines.push(...renderField(field, maxLabelWidth, valueWidth, theme));
 	}
+
 	return lines;
 }
 
@@ -79,8 +90,10 @@ function renderSectionTitle(title: string, theme: Theme, width: number): string 
 		.replace(/^──\s*/, "")
 		.replace(/\s*──$/, "")
 		.trim();
+
 	const label = ` ${text} `;
 	const side = Math.max(2, Math.floor((width - visibleWidth(label)) / 2));
+
 	return theme.fg("accent", `${"─".repeat(side)}${label}${"─".repeat(side)}`);
 }
 
@@ -94,9 +107,12 @@ function renderField(field: DetailField, labelWidth: number, valueWidth: number,
 	const label = field.label.padEnd(labelWidth);
 	const value = field.value || "—";
 	const wrapped = wrapPlainText(value, valueWidth, Number.MAX_SAFE_INTEGER);
+
 	if (wrapped.length === 0) return [`   ${theme.fg("dim", label)}  ${theme.fg("text", "—")}`];
+
 	return wrapped.map((line, index) => {
 		const renderedLabel = index === 0 ? label : "".padEnd(labelWidth);
+
 		return `   ${theme.fg("dim", renderedLabel)}  ${theme.fg("text", line)}`;
 	});
 }

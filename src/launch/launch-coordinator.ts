@@ -45,15 +45,60 @@ export interface CoordinatedSubagentLaunch {
 	launchEntryCount: number;
 }
 
+/** Internal runtime-only overrides carried by trusted internal launches. */
+function resolveRuntimeOverrides(params: SubagentParamsInput): LaunchRuntimeOverrides {
+	const runtimeOverrides: LaunchRuntimeOverrides = {};
+
+	if (params.forcedCwd) runtimeOverrides.forcedCwd = params.forcedCwd;
+
+	if (params.launchEnv) runtimeOverrides.launchEnv = params.launchEnv;
+
+	return runtimeOverrides;
+}
+
+/** Herdr placement is resolved for interactive launches inside a Herdr-managed parent. */
+function resolveHerdrPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
+	if (mode !== "interactive" || getMuxBackend() !== "herdr") return undefined;
+
+	return resolveHerdrPlacementPolicy(agentEnv.PI_SUBAGENT_HERDR_PLACEMENT ?? process.env.PI_SUBAGENT_HERDR_PLACEMENT);
+}
+
+/** Zellij placement is resolved for interactive launches spawned by a Zellij pane. */
+function resolveZellijPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
+	if (mode !== "interactive" || !process.env.ZELLIJ_PANE_ID) return undefined;
+
+	return resolveZellijPlacementPolicy(
+		agentEnv.PI_SUBAGENT_ZELLIJ_PLACEMENT ?? process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT,
+	);
+}
+
+function buildPlacementMetadata(
+	herdrPlacementPolicy: ReturnType<typeof resolveHerdrPlacement>,
+	zellijPlacementPolicy: ReturnType<typeof resolveZellijPlacement>,
+	prepared: PreparedSubagentLaunch,
+	ctx: SubagentLaunchContext,
+): Pick<PersistedSubagentLaunchMetadata, "herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"> {
+	const placement: Pick<
+		PersistedSubagentLaunchMetadata,
+		"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
+	> = {};
+
+	if (herdrPlacementPolicy) placement.herdrPlacementPolicy = herdrPlacementPolicy;
+
+	if (zellijPlacementPolicy) {
+		placement.zellijPlacementPolicy = zellijPlacementPolicy;
+		placement.zellijPlacementGroupKey = prepared.sessionFile ?? `session:${ctx.sessionManager.getSessionId()}`;
+	}
+
+	return placement;
+}
+
 export async function coordinateSubagentLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
 	options: { mode: ResumeMode; systemPrompt?: string },
 ): Promise<CoordinatedSubagentLaunch> {
-	const runtimeOverrides: LaunchRuntimeOverrides = {
-		...(params.forcedCwd ? { forcedCwd: params.forcedCwd } : {}),
-		...(params.launchEnv ? { launchEnv: params.launchEnv } : {}),
-	};
+	const runtimeOverrides = resolveRuntimeOverrides(params);
 	const prepared = await prepareSubagentLaunch(params, ctx, options.mode);
 	// The launch plan above was resolved against the SOURCE cwd (ctx.cwd), not
 	// the forced cwd: definitions, capabilities, and skill text embed the source
@@ -64,6 +109,7 @@ export async function coordinateSubagentLaunch(
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
 	const noSessionSeedMode = noSession ? getNoSessionSeedMode(sessionMode) : null;
 	const directTask = sessionMode === "fork" || noSessionSeedMode === "fork";
+
 	const { seedMode, boundarySystemPrompt } = seedPreparedSubagentSession(
 		prepared,
 		params,
@@ -72,22 +118,17 @@ export async function coordinateSubagentLaunch(
 		noSession,
 		forcedCwd,
 	);
+
 	const systemPrompt = getCoordinatedSystemPrompt(prepared);
 	const agentEnv = parseEnvString(prepared.agentDefs?.env);
-	const herdrPlacementPolicy =
-		options.mode === "interactive" && getMuxBackend() === "herdr"
-			? resolveHerdrPlacementPolicy(agentEnv.PI_SUBAGENT_HERDR_PLACEMENT ?? process.env.PI_SUBAGENT_HERDR_PLACEMENT)
-			: undefined;
-	const zellijPlacementPolicy =
-		options.mode === "interactive" && process.env.ZELLIJ_PANE_ID
-			? resolveZellijPlacementPolicy(agentEnv.PI_SUBAGENT_ZELLIJ_PLACEMENT ?? process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT)
-			: undefined;
-	const zellijPlacement = zellijPlacementPolicy
-		? {
-				zellijPlacementPolicy,
-				zellijPlacementGroupKey: prepared.sessionFile ?? `session:${ctx.sessionManager.getSessionId()}`,
-			}
-		: undefined;
+
+	const placement = buildPlacementMetadata(
+		resolveHerdrPlacement(options.mode, agentEnv),
+		resolveZellijPlacement(options.mode, agentEnv),
+		prepared,
+		ctx,
+	);
+
 	const launchMetadata = buildPersistedSubagentLaunchMetadata(
 		prepared,
 		params,
@@ -95,23 +136,25 @@ export async function coordinateSubagentLaunch(
 		sessionMode,
 		boundarySystemPrompt,
 		systemPrompt?.text ?? (prepared.identityInSystemPrompt ? prepared.identity : options.systemPrompt),
-		{
-			...(herdrPlacementPolicy ? { herdrPlacementPolicy } : {}),
-			...zellijPlacement,
-		},
+		placement,
 	);
+
 	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
+
 	if (existsSync(prepared.subagentSessionFile)) {
 		if (seedMode === "fork") storage.writeModelState(launchMetadata);
 		await storage.writeLaunchMetadataWhenReady(launchMetadata, 0);
 	}
+
 	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
+
 	const appendSystemPlan = buildAppendSystemInheritancePlan({
 		inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
 		systemPromptMode: launchMetadata.systemPromptMode,
 		systemPrompt: launchMetadata.systemPrompt,
 		boundarySystemPrompt: launchMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
 	});
+
 	Object.assign(envVars, appendSystemPlan.env);
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
@@ -135,9 +178,11 @@ export async function coordinateSubagentLaunch(
 
 function getCoordinatedSystemPrompt(prepared: PreparedSubagentLaunch): CoordinatedSystemPrompt | undefined {
 	if (!prepared.identityInSystemPrompt || !prepared.identity) return undefined;
+
 	if (prepared.agentDefs?.systemPromptMode === "append" && prepared.agentDefs.inheritAppendSystem) {
 		return undefined;
 	}
+
 	return {
 		flag: prepared.agentDefs?.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt",
 		text: prepared.identity,

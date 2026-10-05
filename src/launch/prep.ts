@@ -8,6 +8,8 @@ import { getArtifactStorageRoot } from "../artifact-storage.ts";
 import {
 	buildIdentityBlock,
 	type PersistedSubagentLaunchMetadata,
+	type StoredSubagentLaunchMetadata,
+	type ResumeMode,
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
 import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
@@ -20,6 +22,7 @@ import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyResult } from "../spawn/policy.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
+import { assertStoredPolicyValid } from "../session/launch-metadata-reader.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { parseCommandWords } from "./child-command.ts";
 import { buildChildLaunchPlan, type ModelRegistryLike } from "./child-launch-plan.ts";
@@ -34,15 +37,10 @@ import {
 	resolveSubagentReportContextUsage,
 	shouldPersistNoSessionForTimeoutWrapUp,
 } from "./policy.ts";
-import type { ResumeMode } from "./resume.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
 import { buildSkillLaunchPlan, formatInjectedSkills, type SkillLaunchPlan } from "./skills.ts";
 
-export {
-	normalizeModelRef,
-	resolveAvailableModelRef,
-	splitModelRefThinking,
-} from "./child-launch-plan.ts";
+export { normalizeModelRef, resolveAvailableModelRef } from "./child-launch-plan.ts";
 
 export interface SubagentLaunchContext {
 	sessionManager: {
@@ -94,6 +92,7 @@ function loadAgentDefaults(
 
 function resolvePreparedSpawnPolicy(params: SubagentParamsInput, agentDefs: AgentDefaults | null): SpawnPolicyResult {
 	const callerEnv = parseSpawnEnv(process.env);
+
 	return resolveSpawnPolicy({
 		callerAgent: callerEnv.callerAgent,
 		targetAgent: params.agent,
@@ -118,17 +117,20 @@ export async function prepareSubagentLaunch(
 	// Preserve the original agent-level auto-exit before any headless-mode override
 	// so that persisted metadata always reflects the agent file, not the runtime override.
 	const agentAutoExit = agentDefs?.autoExit;
+
 	// Apply headless-mode auto-exit override so downstream consumers (mode hint,
 	// env vars, running state) all see the effective runtime value.
 	if (ctx.autoExit !== undefined && agentDefs) {
 		agentDefs.autoExit = ctx.autoExit;
 	}
+
 	const sessionFile = ctx.sessionManager.getSessionFile() ?? null;
 	// When there is no parent session file (pi --no-session), standalone
 	// no-session children can still launch with a tmpdir fallback.
 	// Lineage-tracked children (lineage-only / fork) will fail later in
 	// seedSubagentSessionFile with a clear error.
 	const parentSessionDir = sessionFile !== null ? dirname(sessionFile) : join(tmpdir(), "pi-subagents", "parentless");
+
 	const childLaunchPlan = await buildChildLaunchPlan({
 		params,
 		agentDefs,
@@ -139,8 +141,10 @@ export async function prepareSubagentLaunch(
 		parentThinking: ctx.parentThinking,
 		mode,
 	});
+
 	const { effectiveModel, effectiveThinking, effectiveModelRef, runtimePaths, subagentSessionFile, sessionTitle } =
 		childLaunchPlan;
+
 	const {
 		tools: effectiveTools,
 		skills: effectiveSkills,
@@ -149,6 +153,7 @@ export async function prepareSubagentLaunch(
 		extensions: effectiveExtensions,
 		skillLaunchPlan,
 	} = childLaunchPlan.capability;
+
 	const identity = buildIdentityBlock(agentDefs, params.systemPrompt);
 	const identityInSystemPrompt = !!(agentDefs?.systemPromptMode && identity);
 
@@ -176,6 +181,7 @@ export async function prepareSubagentLaunch(
 
 export function getPreparedModel(prepared: PreparedSubagentLaunch): string | undefined {
 	if (!prepared.effectiveModel) return undefined;
+
 	return prepared.effectiveThinking
 		? `${prepared.effectiveModel}:${prepared.effectiveThinking}`
 		: prepared.effectiveModel;
@@ -185,7 +191,7 @@ export function getPreparedModel(prepared: PreparedSubagentLaunch): string | und
  * Whether the child actually holds a spawn grant. Mirrors the rule the env
  * builder uses for PI_DENY_TOOLS: a null child budget means no spawning tools.
  */
-export function isPreparedChildSpawningAllowed(prepared: PreparedSubagentLaunch): boolean {
+export function isPreparedChildSpawningAllowed(prepared: Pick<PreparedSubagentLaunch, "spawnPolicy">): boolean {
 	return (prepared.spawnPolicy?.childBudget ?? null) !== null;
 }
 
@@ -227,9 +233,12 @@ export function getExtensionLaunchArgs(
 	spawningAllowed = false,
 ): string[] {
 	const args: string[] = [];
+
 	if (extensionSpecs !== undefined) args.push("--no-extensions");
 	args.push("-e", mandatoryExtensionPath);
+
 	for (const extension of extensionSpecs ?? []) args.push("-e", extension);
+
 	// `extensions:` replaces the inherited extension set, which would otherwise
 	// drop pi-subagents itself and leave a granted child without the tools that
 	// `spawning` promised. Load it after the child's selected extensions so a
@@ -238,11 +247,13 @@ export function getExtensionLaunchArgs(
 	if (spawningAllowed && extensionSpecs !== undefined && !includesSubagentsExtension(extensionSpecs)) {
 		args.push("-e", getSubagentsExtensionPath());
 	}
+
 	return args;
 }
 
 export function getFlagsLaunchArgs(flags: string | undefined): string[] {
 	if (!flags?.trim()) return [];
+
 	return parseCommandWords(flags);
 }
 
@@ -251,6 +262,7 @@ export function getApprovalLaunchArgs(
 	mode: ResumeMode,
 ): string[] {
 	if (mode === "background") return ["--no-approve"];
+
 	return agentDefs?.trustProject === true ? ["--approve"] : ["--no-approve"];
 }
 
@@ -259,6 +271,7 @@ export function getPersistedApprovalLaunchArgs(
 	mode: ResumeMode,
 ): string[] {
 	if (mode === "background") return ["--no-approve"];
+
 	return metadata?.trustProject === true ? ["--approve"] : ["--no-approve"];
 }
 
@@ -278,14 +291,17 @@ export function getPreparedSessionLaunchArgs(
 ): string[] {
 	const useInMemorySession =
 		resolveSubagentNoSession(prepared.agentDefs) && !shouldPersistNoSessionForTimeoutWrapUp(prepared.agentDefs);
+
 	const args = useInMemorySession
 		? ["--session", prepared.subagentSessionFile, "--no-session"]
 		: ["--session", prepared.subagentSessionFile];
+
 	if (prepared.sessionTitle) args.push("--name", prepared.sessionTitle);
+
 	return args;
 }
 
-export function getPersistedPromptLaunchArgs(metadata: PersistedSubagentLaunchMetadata | undefined): string[] {
+export function getPersistedPromptLaunchArgs(metadata: StoredSubagentLaunchMetadata | undefined): string[] {
 	return buildAppendSystemInheritancePlan({
 		inheritAppendSystem: metadata?.inheritAppendSystem === true,
 		systemPromptMode: metadata?.systemPromptMode,
@@ -295,27 +311,39 @@ export function getPersistedPromptLaunchArgs(metadata: PersistedSubagentLaunchMe
 }
 
 export async function getPersistedSessionParityArgs(
-	metadata: PersistedSubagentLaunchMetadata | undefined,
+	metadata: StoredSubagentLaunchMetadata | undefined,
 	modeOverride?: ResumeMode,
 	spawningAllowed = false,
 ): Promise<string[]> {
 	const args: string[] = [];
+
 	if (!metadata) return args;
+	assertStoredPolicyValid(metadata);
+
 	if (metadata.modelRef) args.push("--model", metadata.modelRef);
+
 	if (metadata.noContextFiles) args.push("--no-context-files");
 	args.push(...getSubagentToolLaunchArgs(metadata.tools, new Set(metadata.denyTools), spawningAllowed));
 	args.push(
 		...(
-			await buildSkillLaunchPlan(metadata.skills, undefined, metadata.cwd, metadata.agentConfigDir, metadata.extensions)
+			await buildSkillLaunchPlan(
+				metadata.skills,
+				undefined,
+				metadata.cwd ?? process.cwd(),
+				metadata.agentConfigDir,
+				metadata.extensions,
+			)
 		).launchArgs,
 	);
 	args.push(...getPersistedApprovalLaunchArgs(metadata, modeOverride ?? metadata.mode));
 	args.push(...getFlagsLaunchArgs(metadata.flags));
+
 	return args;
 }
 
 export function cleanupNoSessionSessionFile(running: Pick<RunningSubagent, "noSession" | "sessionFile">): void {
 	if (!running.noSession || !existsSync(running.sessionFile)) return;
+
 	try {
 		rmSync(running.sessionFile, { force: true });
 	} catch {}
@@ -323,6 +351,47 @@ export function cleanupNoSessionSessionFile(running: Pick<RunningSubagent, "noSe
 
 export function getPreparedRoleBlock(prepared: PreparedSubagentLaunch): string {
 	return prepared.identity && !prepared.identityInSystemPrompt ? `\n\n${prepared.identity}` : "";
+}
+
+/**
+ * Assign an optional field only when a truthy value was decided. Readers see
+ * omitted fields, never empty ones.
+ */
+function putTruthy<K extends keyof PersistedSubagentLaunchMetadata>(
+	metadata: PersistedSubagentLaunchMetadata,
+	field: K,
+	value: PersistedSubagentLaunchMetadata[K] | undefined,
+): void {
+	if (value) metadata[field] = value;
+}
+
+/** Assign an optional field whenever it was decided, including explicit empty values. */
+function putDefined<K extends keyof PersistedSubagentLaunchMetadata>(
+	metadata: PersistedSubagentLaunchMetadata,
+	field: K,
+	value: PersistedSubagentLaunchMetadata[K] | undefined,
+): void {
+	if (value !== undefined) metadata[field] = value;
+}
+
+/** Where the effective model came from: an explicit launch override, the agent definition, or the parent. */
+function resolveMetadataModelSource(
+	params: SubagentParamsInput,
+	prepared: PreparedSubagentLaunch,
+): PersistedSubagentLaunchMetadata["modelSource"] {
+	if (params.model || params.thinking) return "launch-override";
+
+	if (prepared.agentDefs?.model) return "agent";
+
+	return prepared.effectiveModel ? "parent" : undefined;
+}
+
+/** The context warning threshold and its step, which is only written alongside its threshold. */
+function putContextWarning(defs: AgentDefaults | null, metadata: PersistedSubagentLaunchMetadata): void {
+	if (!defs?.contextWarnThreshold) return;
+
+	metadata.contextWarnThreshold = defs.contextWarnThreshold;
+	putTruthy(metadata, "contextWarnStep", defs.contextWarnStep);
 }
 
 export function buildPersistedSubagentLaunchMetadata(
@@ -337,92 +406,92 @@ export function buildPersistedSubagentLaunchMetadata(
 		"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
 	>,
 ): PersistedSubagentLaunchMetadata {
-	const allowModelOverride = prepared.agentDefs?.allowModelOverride !== false;
-	const modelSource =
-		params.model || params.thinking
-			? "launch-override"
-			: prepared.agentDefs?.model
-				? "agent"
-				: prepared.effectiveModel
-					? "parent"
-					: undefined;
+	const defs = prepared.agentDefs;
 
-	return {
+	const metadata: PersistedSubagentLaunchMetadata = {
 		version: 1,
 		timestamp: new Date().toISOString(),
 		name: params.name,
-		...(params.title ? { title: params.title } : {}),
-		...(prepared.sessionTitle ? { sessionTitle: prepared.sessionTitle } : {}),
-		...(params.agent ? { agent: params.agent } : {}),
 		mode,
 		sessionMode,
-		...(mode === "background"
-			? { autoExit: true }
-			: prepared.agentAutoExit !== undefined
-				? { autoExit: prepared.agentAutoExit }
-				: {}),
-		parentClosePolicy: resolveSubagentParentClosePolicy(prepared.agentDefs),
-		reportContextUsage: resolveSubagentReportContextUsage(prepared.agentDefs),
+		parentClosePolicy: resolveSubagentParentClosePolicy(defs),
+		reportContextUsage: resolveSubagentReportContextUsage(defs),
 		async: params.async !== false,
-		...(prepared.effectiveModel ? { model: prepared.effectiveModel } : {}),
-		...(prepared.effectiveThinking ? { thinking: prepared.effectiveThinking } : {}),
-		...(prepared.effectiveModelRef ? { modelRef: prepared.effectiveModelRef } : {}),
-		...(prepared.agentDefs?.model ? { definitionModel: prepared.agentDefs.model } : {}),
-		...(prepared.agentDefs?.thinking ? { definitionThinking: prepared.agentDefs.thinking } : {}),
-		...(prepared.agentDefs?.allowedModels ? { allowedModels: prepared.agentDefs.allowedModels } : {}),
-		allowModelOverride,
-		...(modelSource ? { modelSource } : {}),
-		...(params.model ? { requestedModelOverride: params.model } : {}),
-		...(params.thinking ? { requestedThinkingOverride: params.thinking } : {}),
-		...(prepared.effectiveTools ? { tools: prepared.effectiveTools } : {}),
-		...(prepared.effectiveSkills ? { skills: prepared.effectiveSkills } : {}),
-		...(prepared.effectiveInjectSkills ? { injectSkills: prepared.effectiveInjectSkills } : {}),
+		allowModelOverride: prepared.agentDefs?.allowModelOverride !== false,
 		denyTools: [...prepared.denySet],
-		...(prepared.spawnPolicy
-			? {
-					spawnableAgents: prepared.spawnPolicy.spawnableAgents,
-					spawnBudget: prepared.spawnPolicy.childBudget,
-				}
-			: {}),
-		...(prepared.effectiveExtensions !== undefined ? { extensions: prepared.effectiveExtensions } : {}),
-		noContextFiles: resolveSubagentNoContextFiles(prepared.agentDefs),
-		inheritAppendSystem: prepared.agentDefs?.inheritAppendSystem === true,
-		noSession: resolveSubagentNoSession(prepared.agentDefs),
-		trustProject: prepared.agentDefs?.trustProject === true,
+		noContextFiles: resolveSubagentNoContextFiles(defs),
+		inheritAppendSystem: defs?.inheritAppendSystem === true,
+		noSession: resolveSubagentNoSession(defs),
+		trustProject: defs?.trustProject === true,
 		agentConfigDir: prepared.runtimePaths.effectiveAgentConfigDir,
 		cwd: prepared.runtimePaths.targetCwdForSession,
-		...(prepared.agentDefs?.systemPromptMode ? { systemPromptMode: prepared.agentDefs.systemPromptMode } : {}),
-		...(systemPrompt ? { systemPrompt } : {}),
 		boundarySystemPrompt,
-		...(prepared.agentDefs?.taskExpansion ? { taskExpansion: prepared.agentDefs.taskExpansion } : {}),
-		...(prepared.agentDefs?.timeout ? { timeout: prepared.agentDefs.timeout } : {}),
-		...(prepared.agentDefs?.idleTimeout ? { idleTimeout: prepared.agentDefs.idleTimeout } : {}),
-		...(prepared.agentDefs?.timeoutWarnThreshold
-			? { timeoutWarnThreshold: prepared.agentDefs.timeoutWarnThreshold }
-			: {}),
-		...(prepared.agentDefs?.onTimeout ? { onTimeout: prepared.agentDefs.onTimeout } : {}),
-		...(prepared.agentDefs?.contextWarnThreshold
-			? {
-					contextWarnThreshold: prepared.agentDefs.contextWarnThreshold,
-					...(prepared.agentDefs.contextWarnStep ? { contextWarnStep: prepared.agentDefs.contextWarnStep } : {}),
-				}
-			: {}),
-		...(placement?.herdrPlacementPolicy ? { herdrPlacementPolicy: placement.herdrPlacementPolicy } : {}),
-		...(placement?.zellijPlacementPolicy ? { zellijPlacementPolicy: placement.zellijPlacementPolicy } : {}),
-		...(placement?.zellijPlacementGroupKey ? { zellijPlacementGroupKey: placement.zellijPlacementGroupKey } : {}),
-
-		...(prepared.agentDefs?.flags ? { flags: prepared.agentDefs.flags } : {}),
-		...(prepared.agentDefs?.env ? { env: prepared.agentDefs.env } : {}),
-		...(prepared.agentDefs?.denyEnv ? { denyEnv: prepared.agentDefs.denyEnv } : {}),
 	};
+
+	// Optional fields are omitted, never written as undefined, so readers see
+	// exactly the facts that were decided at launch.
+	putTruthy(metadata, "title", params.title);
+	putTruthy(metadata, "sessionTitle", prepared.sessionTitle);
+	putTruthy(metadata, "agent", params.agent);
+
+	if (mode === "background") metadata.autoExit = true;
+	else if (prepared.agentAutoExit !== undefined) metadata.autoExit = prepared.agentAutoExit;
+
+	putTruthy(metadata, "model", prepared.effectiveModel);
+	putTruthy(metadata, "thinking", prepared.effectiveThinking);
+	putTruthy(metadata, "modelRef", prepared.effectiveModelRef);
+	putTruthy(metadata, "definitionModel", defs?.model);
+	putTruthy(metadata, "definitionThinking", defs?.thinking);
+	putTruthy(metadata, "allowedModels", defs?.allowedModels);
+	putTruthy(metadata, "modelSource", resolveMetadataModelSource(params, prepared));
+	putTruthy(metadata, "requestedModelOverride", params.model);
+	putTruthy(metadata, "requestedThinkingOverride", params.thinking);
+	putTruthy(metadata, "tools", prepared.effectiveTools);
+	putTruthy(metadata, "skills", prepared.effectiveSkills);
+	putTruthy(metadata, "injectSkills", prepared.effectiveInjectSkills);
+
+	if (prepared.spawnPolicy) {
+		metadata.spawnableAgents = prepared.spawnPolicy.spawnableAgents;
+		metadata.spawnBudget = prepared.spawnPolicy.childBudget;
+	}
+
+	putDefined(metadata, "extensions", prepared.effectiveExtensions);
+	putTruthy(metadata, "systemPromptMode", defs?.systemPromptMode);
+	putTruthy(metadata, "systemPrompt", systemPrompt);
+	putTruthy(metadata, "taskExpansion", defs?.taskExpansion);
+	putTruthy(metadata, "timeout", defs?.timeout);
+
+	putTruthy(metadata, "idleTimeout", defs?.idleTimeout);
+	putTruthy(metadata, "timeoutWarnThreshold", defs?.timeoutWarnThreshold);
+	putTruthy(metadata, "onTimeout", defs?.onTimeout);
+	putContextWarning(defs, metadata);
+	putTruthy(metadata, "herdrPlacementPolicy", placement?.herdrPlacementPolicy);
+	putTruthy(metadata, "zellijPlacementPolicy", placement?.zellijPlacementPolicy);
+	putTruthy(metadata, "zellijPlacementGroupKey", placement?.zellijPlacementGroupKey);
+	putTruthy(metadata, "flags", defs?.flags);
+	putTruthy(metadata, "env", defs?.env);
+	putTruthy(metadata, "denyEnv", defs?.denyEnv);
+
+	return metadata;
 }
 
+/** The launch facts the child env is derived from. */
+export type BaseSubagentEnvLaunch = Pick<
+	PreparedSubagentLaunch,
+	"agentDefs" | "denySet" | "effectiveExtensions" | "sessionFile" | "spawnPolicy"
+> & {
+	runtimePaths: Pick<ResolvedSubagentRuntimePaths, "localAgentConfigDir">;
+	skillLaunchPlan: Pick<SkillLaunchPlan, "visibilitySpec">;
+};
+
 export function getBaseSubagentEnvVars(
-	prepared: PreparedSubagentLaunch,
+	prepared: BaseSubagentEnvLaunch,
 	params: SubagentParamsInput,
 	resolveEffectiveSessionMode: (params: SubagentParamsInput, agentDefs: AgentDefaults | null) => SubagentSessionMode,
-): Record<string, string> {
-	const envVars: Record<string, string> = { PI_PACKAGE_DIR: "" };
+) {
+	const envVars: Record<string, string> = {};
+	envVars.PI_PACKAGE_DIR = "";
+
 	// Merge user-configured env vars from frontmatter first, then the internal
 	// per-candidate launchEnv on top (it wins on collision, with a warning), so
 	// internal PI vars below can still override both if needed.
@@ -431,31 +500,39 @@ export function getBaseSubagentEnvVars(
 		deleteReservedSpawnKeys(configuredEnv);
 		Object.assign(envVars, configuredEnv);
 	}
+
 	if (params.launchEnv && Object.keys(params.launchEnv).length > 0) {
 		const launchEnv = { ...params.launchEnv };
 		deleteReservedSpawnKeys(launchEnv);
 		const collisions = getLaunchEnvCollisions(launchEnv, prepared.agentDefs?.env);
+
 		if (collisions.length > 0) {
 			console.warn(`[pi-subagents] launchEnv overrides frontmatter env: ${collisions.join(", ")}`);
 		}
+
 		Object.assign(envVars, launchEnv);
 	}
+
 	if (prepared.runtimePaths.localAgentConfigDir) {
 		envVars.PI_CODING_AGENT_DIR = prepared.runtimePaths.localAgentConfigDir;
 	} else if (process.env.PI_CODING_AGENT_DIR) {
 		envVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
 	}
+
 	if (prepared.effectiveExtensions !== undefined) {
 		envVars.PI_SUBAGENT_EXTENSIONS = prepared.effectiveExtensions.join(",");
 	}
+
 	// Unconditional on purpose: an inherited or frontmatter-injected value must
 	// never leak child-local annotations into a plain or `skills: all` grandchild.
 	// Uses the plan's validated spec so the launch-time grammar check is the
 	// single source of truth for what the child receives.
 	envVars[PI_SUBAGENT_SKILL_VISIBILITY] = prepared.skillLaunchPlan.visibilitySpec;
+
 	if (process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE === "1") {
 		envVars.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
 	}
+
 	envVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = prepared.agentDefs?.contextWarnThreshold ?? "";
 	envVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = prepared.agentDefs?.contextWarnStep ?? "";
 	envVars[PI_SUBAGENT_TIMEOUT] = prepared.agentDefs?.timeout ? String(prepared.agentDefs.timeout) : "";
@@ -467,16 +544,19 @@ export function getBaseSubagentEnvVars(
 	envVars.PI_SUBAGENT_SPAWN_BUDGET = String(spawnPolicy.childBudget ?? 0);
 	envVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE =
 		spawnPolicy.effectiveWidth === null ? "" : String(spawnPolicy.effectiveWidth);
-	envVars.PI_SUBAGENT_SPAWNABLE =
-		spawnPolicy.spawnableAgents === true ? "true" : spawnPolicy.spawnableAgents.join(",");
+	envVars.PI_SUBAGENT_SPAWNABLE = spawnPolicy.spawnableAgents === true ? "true" : spawnPolicy.spawnableAgents.join(",");
 	const deniedTools = new Set(prepared.denySet);
+
 	if (spawnPolicy.childBudget === null) {
 		for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
 	}
+
 	if (deniedTools.size > 0) envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
+
 	if (sessionMode !== "standalone") if (prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
 	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
+
 	return envVars;
 }
 

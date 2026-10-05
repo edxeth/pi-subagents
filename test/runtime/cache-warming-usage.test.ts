@@ -3,21 +3,60 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type {
-	EntryRenderer,
-	ExtensionAPI,
-	ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { resolveSessionArtifactPath } from "../../src/artifact-storage.ts";
 import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
-import {
-	createCacheWarmUsageRecorder,
-	registerCacheWarmUsageRenderer,
-} from "../../src/runtime/cache-warming-usage.ts";
+import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "../../src/runtime/cache-warming-usage.ts";
 import type { DelegatedWarmUsage } from "../../src/runtime/delegated-cache-warmer.ts";
+import {
+	extensionContext,
+	ExtensionRecorder,
+	recordingUi,
+	RENDERER_THEME_BACKGROUND,
+	RENDERER_THEME_FOREGROUND,
+	rendererTheme,
+} from "../support/index.ts";
+
+/** A recorder whose `getSettings` answers the toggled notice preference. */
+class UsageSettingsApi extends ExtensionRecorder {
+	private readonly showCacheMissNotices: () => boolean | undefined;
+
+	constructor(showCacheMissNotices: () => boolean | undefined) {
+		super();
+		this.showCacheMissNotices = showCacheMissNotices;
+	}
+
+	override getSettings(): ReturnType<ExtensionAPI["getSettings"]> {
+		return { ...super.getSettings(), showCacheMissNotices: this.showCacheMissNotices() };
+	}
+}
+
+/** A recorder whose `appendEntry` refuses to enter a replacement session. */
+class ClosedSessionApi extends ExtensionRecorder {
+	override appendEntry(): void {
+		assert.fail("late usage entered a replacement session");
+	}
+}
+
+/** A theme whose `fg` injects the current probe color so invalidation is observable. */
+class CountingTheme extends Theme {
+	color = 90;
+
+	constructor() {
+		super(RENDERER_THEME_FOREGROUND, RENDERER_THEME_BACKGROUND, "truecolor");
+	}
+
+	override fg(name: Parameters<Theme["fg"]>[0], text: string): string {
+		assert.equal(name, "dim");
+
+		return `\x1b[38;2;${this.color};0;0m${text}\x1b[39m`;
+	}
+}
 
 const compatibility = loadNativeCacheSupport();
+
 assert.ok(compatibility.kind === "supported");
+
 const native = compatibility.native;
 
 const usage: DelegatedWarmUsage = {
@@ -42,65 +81,44 @@ const usage: DelegatedWarmUsage = {
 	},
 };
 
-test("supplemental usage is persisted outside context and rendered visibly", () => {
-	let renderer: EntryRenderer<DelegatedWarmUsage> | undefined;
-	const entries: Array<{ type: string; data: DelegatedWarmUsage }> = [];
+void test("supplemental usage is persisted outside context and rendered visibly", () => {
+	const pi = new UsageSettingsApi(() => true);
 	const statuses: Array<string | undefined> = [];
-	// SAFETY: The recorder/renderer use only these Pi boundary methods.
-	const pi = {
-		getSettings: () => ({ showCacheMissNotices: true }),
-		appendEntry: (type: string, data: DelegatedWarmUsage) =>
-			entries.push({ type, data }),
-		registerEntryRenderer: (
-			_type: string,
-			render: EntryRenderer<DelegatedWarmUsage>,
-		) => {
-			renderer = render;
-		},
-	} as unknown as ExtensionAPI;
-	// SAFETY: Only identity, cwd and the two UI methods are read by accounting.
-	const ctx = {
+
+	const ctx = extensionContext({
 		cwd: tmpdir(),
-		sessionManager: { getSessionId: () => "usage-fixture" },
 		hasUI: true,
-		ui: {
-			setStatus: (_key: string, value: string | undefined) =>
-				statuses.push(value),
-			notify: () => {},
-		},
-	} as unknown as ExtensionContext;
+		ui: recordingUi({ setStatus: (_key, value) => statuses.push(value), notify: () => {} }),
+	});
+
 	registerCacheWarmUsageRenderer(pi, native);
 	const recorder = createCacheWarmUsageRecorder(pi, ctx);
 	recorder.record(usage);
-	assert.deepEqual(entries, [
-		{ type: "subagent_cache_warm_usage", data: usage },
-	]);
+	assert.deepEqual(pi.appendedEntries, [{ customType: "subagent_cache_warm_usage", data: usage }]);
+
+	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
-	// SAFETY: The renderer only calls fg; this identity theme removes ANSI styling.
-	const theme = { fg: (_name: string, text: string) => text } as Parameters<
-		typeof renderer
-	>[2];
+
 	const component = renderer(
 		{
 			type: "custom",
-			customType: entries[0].type,
+			customType: "subagent_cache_warm_usage",
 			data: usage,
 			id: "entry",
 			parentId: null,
 			timestamp: new Date(0).toISOString(),
 		},
 		{ expanded: false },
-		theme,
+		rendererTheme(),
 	);
-	assert.ok(
-		component?.render(200).join("\n").includes("Cache warmed: $0.100025"),
-	);
+
+	assert.ok(component?.render(200).join("\n").includes("Cache warmed: $0.100025"));
 	assert.deepEqual(statuses, [], "there must be no custom success footer");
 	recorder.close();
 	assert.deepEqual(statuses, []);
 });
 
-test("a late response stays with its original session and is visible on resume", (t) => {
+void test("a late response stays with its original session and is visible on resume", (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-cache-usage-"));
 	const previous = process.env.PI_ARTIFACT_PROJECT_ROOT;
 	process.env.PI_ARTIFACT_PROJECT_ROOT = dir;
@@ -111,31 +129,27 @@ test("a late response stays with its original session and is visible on resume",
 	});
 	const notices: string[] = [];
 	t.mock.method(process.stderr, "write", (line: string) => {
-		notices.push(String(line));
+		notices.push(line);
+
 		return true;
 	});
-	// SAFETY: appendEntry must not be used after this recorder closes.
-	const pi = {
-		appendEntry: () => assert.fail("late usage entered a replacement session"),
-	} as unknown as ExtensionAPI;
-	// SAFETY: These are the accounting interface's only context dependencies.
-	const ctx = {
+
+	const pi = new ClosedSessionApi();
+
+	const ctx = extensionContext({
 		cwd: dir,
-		sessionManager: { getSessionId: () => "original-parent" },
 		hasUI: true,
-		ui: {
-			setStatus: () => {},
-			notify: (message: string) => notices.push(message),
-		},
-	} as unknown as ExtensionContext;
+		ui: recordingUi({ notify: (message: string) => notices.push(message) }),
+	});
+
+	const sessionId = ctx.sessionManager.getSessionId();
+
 	const recorder = createCacheWarmUsageRecorder(pi, ctx);
 	recorder.close();
 	recorder.record({ ...usage, cancelled: true });
-	const path = resolveSessionArtifactPath(
-		dir,
-		"original-parent",
-		"late-cache-warming-usage.jsonl",
-	);
+
+	const path = resolveSessionArtifactPath(dir, sessionId, "late-cache-warming-usage.jsonl");
+
 	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
 		...usage,
 		cancelled: true,
@@ -146,28 +160,14 @@ test("a late response stays with its original session and is visible on resume",
 	resumed.close();
 });
 
-test("the notice uses Pi's formatter, ThemedText, dim color, padding and theme invalidation", () => {
-	let renderer: EntryRenderer<DelegatedWarmUsage> | undefined;
-	// SAFETY: Only renderer registration and the native settings snapshot are used.
-	const pi = {
-		getSettings: () => ({ showCacheMissNotices: true }),
-		registerEntryRenderer: (
-			_type: string,
-			render: EntryRenderer<DelegatedWarmUsage>,
-		) => {
-			renderer = render;
-		},
-	} as unknown as ExtensionAPI;
+void test("the notice uses Pi's formatter, ThemedText, dim color, padding and theme invalidation", () => {
+	const pi = new UsageSettingsApi(() => true);
+
 	registerCacheWarmUsageRenderer(pi, native);
+	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
-	let color = 90;
-	// SAFETY: Both native and extension notices only request fg("dim", text).
-	const theme = {
-		fg: (name: string, text: string) => {
-			assert.equal(name, "dim");
-			return `\x1b[38;2;${color};0;0m${text}\x1b[39m`;
-		},
-	} as Parameters<typeof renderer>[2];
+	const theme = new CountingTheme();
+
 	for (const [cost, expected] of [
 		[0, "0.000"],
 		[0.01, "0.010"],
@@ -178,6 +178,7 @@ test("the notice uses Pi's formatter, ThemedText, dim color, padding and theme i
 			...usage,
 			usage: { ...usage.usage, cost: { ...usage.usage.cost, total: cost } },
 		};
+
 		const entry = {
 			type: "custom" as const,
 			customType: "subagent_cache_warm_usage",
@@ -186,46 +187,31 @@ test("the notice uses Pi's formatter, ThemedText, dim color, padding and theme i
 			parentId: null,
 			timestamp: new Date(0).toISOString(),
 		};
+
 		const actual = renderer(entry, { expanded: false }, theme);
-		assert.ok(
-			actual instanceof native.ThemedText,
-			"use the imported component, not a lookalike",
-		);
-		const reference = new native.ThemedText(
-			() => theme.fg("dim", `Cache warmed: $${expected}`),
-			1,
-			0,
-		);
-		for (const width of [22, 80])
-			assert.deepEqual(actual.render(width), reference.render(width));
-		color = 120;
+		assert.ok(actual instanceof native.ThemedText, "use the imported component, not a lookalike");
+
+		const reference = new native.ThemedText(() => theme.fg("dim", `Cache warmed: $${expected}`), 1, 0);
+
+		for (const width of [22, 80]) assert.deepEqual(actual.render(width), reference.render(width));
+		theme.color = 120;
 		actual.invalidate();
 		reference.invalidate();
 		assert.deepEqual(actual.render(80), reference.render(80));
 		assert.ok(actual.render(80).join("\n").includes("38;2;120;0;0"));
-		color = 90;
+		theme.color = 90;
 	}
 });
 
-test("notice visibility follows Pi's preference and never reports failed or cancelled attempts as warmed", () => {
-	let renderer: EntryRenderer<DelegatedWarmUsage> | undefined;
+void test("notice visibility follows Pi's preference and never reports failed or cancelled attempts as warmed", () => {
 	let enabled: boolean | undefined;
-	// SAFETY: This boundary only registers and renders an entry with a settings snapshot.
-	const pi = {
-		getSettings: () => ({ showCacheMissNotices: enabled }),
-		registerEntryRenderer: (
-			_type: string,
-			render: EntryRenderer<DelegatedWarmUsage>,
-		) => {
-			renderer = render;
-		},
-	} as unknown as ExtensionAPI;
+	const pi = new UsageSettingsApi(() => enabled);
+
 	registerCacheWarmUsageRenderer(pi, native);
+	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
-	// SAFETY: fg is the only theme method used by this notice.
-	const theme = { fg: (_name: string, text: string) => text } as Parameters<
-		typeof renderer
-	>[2];
+	const theme = rendererTheme();
+
 	const entry = {
 		type: "custom" as const,
 		customType: "subagent_cache_warm_usage",
@@ -234,30 +220,13 @@ test("notice visibility follows Pi's preference and never reports failed or canc
 		parentId: null,
 		timestamp: new Date(0).toISOString(),
 	};
-	assert.equal(
-		renderer(entry, { expanded: false }, theme),
-		undefined,
-		"native default is hidden",
-	);
+
+	assert.equal(renderer(entry, { expanded: false }, theme), undefined, "native default is hidden");
 	enabled = true;
 	assert.ok(renderer(entry, { expanded: false }, theme));
 	enabled = false;
 	assert.equal(renderer(entry, { expanded: false }, theme), undefined);
 	enabled = true;
-	assert.equal(
-		renderer(
-			{ ...entry, data: { ...usage, cancelled: true } },
-			{ expanded: false },
-			theme,
-		),
-		undefined,
-	);
-	assert.equal(
-		renderer(
-			{ ...entry, data: { ...usage, failed: true } },
-			{ expanded: false },
-			theme,
-		),
-		undefined,
-	);
+	assert.equal(renderer({ ...entry, data: { ...usage, cancelled: true } }, { expanded: false }, theme), undefined);
+	assert.equal(renderer({ ...entry, data: { ...usage, failed: true } }, { expanded: false }, theme), undefined);
 });

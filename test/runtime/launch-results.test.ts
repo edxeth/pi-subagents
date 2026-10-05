@@ -1,8 +1,16 @@
+import type {
+	BeforeAgentStartEvent,
+	BeforeAgentStartEventResult,
+	SessionStartEvent,
+} from "@earendil-works/pi-coding-agent";
 import {
 	afterEach,
 	assert,
 	createTestDir,
 	describe,
+	ExtensionRecorder,
+	extensionContext,
+	getAgentListEntriesForTest,
 	getAgentListSignatureForTest,
 	getCompletedSubagentResultForTest,
 	getLaunchedSubagentResultForTest,
@@ -17,194 +25,226 @@ import {
 	routeDetachedSubagentCompletionForTest,
 	setRunningSubagentForTest,
 	subagentsExtension,
+	toolContext,
 	waitForSubagentForTest,
 	writeFileSync,
 } from "../support/index.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
+import { recordingParent } from "./parent-messages.ts";
+import { detailsOf, textOf } from "./report-details.ts";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 
-describe("subagent launch result delivery", () => {
+const ROSTER_DETAILS_SCHEMA = Type.Object({
+	entries: Type.Array(Type.Object({ name: Type.String() })),
+	signature: Type.String(),
+	supersedes: Type.Optional(Type.Boolean()),
+});
+
+/** The roster message the startup catalog handler attaches, with its details schema-checked. */
+function rosterMessageOf(results: Array<BeforeAgentStartEventResult | undefined>) {
+	const message = results.find((result) => result?.message !== undefined)?.message;
+
+	assert.ok(message, "the startup catalog message is attached exactly once after session start");
+
+	const details: unknown = message.details;
+
+	if (!Value.Check(ROSTER_DETAILS_SCHEMA, details)) throw new Error("The roster message has malformed details.");
+
+	return { ...message, details };
+}
+
+/** The roster guidance text, flattened defensively if a handler ever attaches content blocks. */
+function rosterContentOf(message: { content: string | Array<{ type: string; text?: string }> }): string {
+	return Array.isArray(message.content)
+		? message.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("")
+		: message.content;
+}
+
+/** A typed `before_agent_start` event; the roster handler reads only the type. */
+function beforeAgentStartEvent(prompt: string): BeforeAgentStartEvent {
+	return {
+		type: "before_agent_start",
+		prompt,
+		systemPrompt: "sys",
+		systemPromptOptions: {
+			cwd: process.cwd(),
+			selectedTools: [],
+			toolSnippets: {},
+			toolGuidelines: {},
+			promptGuidelines: [],
+			sections: {},
+			contextFiles: [],
+			skills: [],
+			appendSystemPrompt: "",
+		},
+	};
+}
+
+void describe("subagent launch result delivery", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("marks async detached launch results as terminating the current tool batch", async () => {
-		const running = {
+	void it("marks async detached launch results as terminating the current tool batch", async () => {
+		const running: RunningSubagent = {
 			id: "child-terminate",
 			name: "Child",
 			task: "Do work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-terminate.jsonl",
 		};
 
-		const result = (await getLaunchedSubagentResultForTest(running as any)) as any;
-		assert.equal((result.details as any).status, "started");
+		const result = await getLaunchedSubagentResultForTest(running);
+		assert.equal(detailsOf(result).status, "started");
 		assert.equal(result.terminate, true);
 	});
 
-	it("does not terminate async launch results when coordinator-only turn stop is disabled", async () => {
+	void it("does not terminate async launch results when coordinator-only turn stop is disabled", async () => {
 		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-		const running = {
+
+		const running: RunningSubagent = {
 			id: "child-no-terminate-opt-out",
 			name: "Child",
 			task: "Do work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-no-terminate-opt-out.jsonl",
 		};
 
-		const result = (await getLaunchedSubagentResultForTest(running as any)) as any;
-		assert.equal((result.details as any).status, "started");
-		assert.equal((result.details as any).async, true);
+		const result = await getLaunchedSubagentResultForTest(running);
+		assert.equal(detailsOf(result).status, "started");
+		assert.equal(detailsOf(result).async, true);
 		assert.equal(result.terminate, undefined);
 	});
 
-	it("does not defer same-turn detached async completion when coordinator-only turn stop is disabled", async () => {
+	void it("does not defer same-turn detached async completion when coordinator-only turn stop is disabled", async () => {
 		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-		const sent: Array<{ message: any; options: any }> = [];
-		const running = {
+		const { pi, sent } = recordingParent();
+
+		const running: RunningSubagent = {
 			id: "child-no-defer-opt-out",
 			name: "Async child",
 			task: "Start work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-no-defer-opt-out.jsonl",
 		};
 
-		setRunningSubagentForTest(running as any);
-		const asyncResult = (await getLaunchedSubagentResultForTest(running as any)) as any;
-		routeDetachedSubagentCompletionForTest(
-			{
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
-			running as any,
-			{
-				name: running.name,
-				task: running.task,
-				summary: "Async done",
-				sessionFile: running.sessionFile,
-				exitCode: 0,
-				elapsed: 1,
-			},
-		);
+		setRunningSubagentForTest(running);
+		const asyncResult = await getLaunchedSubagentResultForTest(running);
+		routeDetachedSubagentCompletionForTest(pi, running, {
+			name: running.name,
+			task: running.task,
+			summary: "Async done",
+			sessionFile: running.sessionFile,
+			exitCode: 0,
+			elapsed: 1,
+		});
 
 		assert.equal(asyncResult.terminate, undefined);
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].options.deliverAs, "steer");
+		assert.equal(sent[0].options?.deliverAs, "steer");
 	});
 
-	it("steers a same-turn detached async completion so the parent reads it without a human prompt", async () => {
-		const sent: Array<{ message: any; options: any }> = [];
-		const running = {
+	void it("steers a same-turn detached async completion so the parent reads it without a human prompt", async () => {
+		const { pi, sent } = recordingParent();
+
+		const running: RunningSubagent = {
 			id: "child-deferred-steer",
 			name: "Async child",
 			task: "Start work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-deferred-steer.jsonl",
 		};
 
-		setRunningSubagentForTest(running as any);
-		const asyncResult = (await getLaunchedSubagentResultForTest(running as any)) as any;
-		routeDetachedSubagentCompletionForTest(
-			{
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
-			running as any,
-			{
-				name: running.name,
-				task: running.task,
-				summary: "Async done",
-				sessionFile: running.sessionFile,
-				exitCode: 0,
-				elapsed: 1,
-			},
-		);
+		setRunningSubagentForTest(running);
+		const asyncResult = await getLaunchedSubagentResultForTest(running);
+		routeDetachedSubagentCompletionForTest(pi, running, {
+			name: running.name,
+			task: running.task,
+			summary: "Async done",
+			sessionFile: running.sessionFile,
+			exitCode: 0,
+			elapsed: 1,
+		});
 
 		assert.equal(asyncResult.terminate, true);
 		assert.equal(sent.length, 1);
 		// Pi parks `nextTurn` until the next human prompt and ignores triggerTurn.
-		assert.equal(sent[0].options.deliverAs, "steer");
+		assert.equal(sent[0].options?.deliverAs, "steer");
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
 	});
 
-	it("steers a same-turn detached async completion in an auto-exit session so it is read before exit", async () => {
+	void it("steers a same-turn detached async completion in an auto-exit session so it is read before exit", async () => {
 		process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-		const sent: Array<{ message: any; options: any }> = [];
-		const running = {
+		const { pi, sent } = recordingParent();
+
+		const running: RunningSubagent = {
 			id: "child-auto-exit-steer",
 			name: "Async child",
 			task: "Start work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-auto-exit-steer.jsonl",
 		};
 
-		setRunningSubagentForTest(running as any);
-		const asyncResult = (await getLaunchedSubagentResultForTest(running as any)) as any;
-		routeDetachedSubagentCompletionForTest(
-			{
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
-			running as any,
-			{
-				name: running.name,
-				task: running.task,
-				summary: "Async done",
-				sessionFile: running.sessionFile,
-				exitCode: 0,
-				elapsed: 1,
-			},
-		);
+		setRunningSubagentForTest(running);
+		const asyncResult = await getLaunchedSubagentResultForTest(running);
+		routeDetachedSubagentCompletionForTest(pi, running, {
+			name: running.name,
+			task: running.task,
+			summary: "Async done",
+			sessionFile: running.sessionFile,
+			exitCode: 0,
+			elapsed: 1,
+		});
 
 		assert.equal(asyncResult.terminate, true);
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].options.deliverAs, "steer");
+		assert.equal(sent[0].options?.deliverAs, "steer");
 		assert.equal(sent[0].options.triggerTurn, true);
 	});
 
-	it("awaits async children when the current subagent batch has a sync child", async () => {
+	void it("awaits async children when the current subagent batch has a sync child", async () => {
 		markSubagentBatchBlockingForTest();
-		const asyncRunning = {
+
+		const asyncRunning: RunningSubagent = {
 			id: "child-mixed-async-awaited",
 			name: "Async child",
 			task: "Start work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
 			startTime: Date.now(),
@@ -219,38 +259,40 @@ describe("subagent launch result delivery", () => {
 			}),
 		};
 
-		setRunningSubagentForTest(asyncRunning as any);
-		const asyncResult = (await getLaunchedSubagentResultForTest(asyncRunning as any)) as any;
-		assert.equal((asyncResult.details as any).status, "completed");
-		assert.equal((asyncResult.details as any).deliveryState, "awaited");
-		assert.equal((asyncResult.details as any).async, true);
+		setRunningSubagentForTest(asyncRunning);
+		const asyncResult = await getLaunchedSubagentResultForTest(asyncRunning);
+		assert.equal(detailsOf(asyncResult).status, "completed");
+		assert.equal(detailsOf(asyncResult).deliveryState, "awaited");
+		assert.equal(detailsOf(asyncResult).async, true);
 		assert.equal(asyncResult.terminate, undefined);
 		assert.equal(getCompletedSubagentResultForTest(asyncRunning.id)?.deliveredTo, "wait");
 	});
 
-	it("does not mark mixed async and sync launch results as terminating when coordinator-only turn stop is disabled", async () => {
+	void it("does not mark mixed async and sync launch results as terminating when coordinator-only turn stop is disabled", async () => {
 		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-		const asyncRunning = {
+
+		const asyncRunning: RunningSubagent = {
 			id: "child-mixed-async-opt-out",
 			name: "Async child",
 			task: "Start work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-mixed-async-opt-out.jsonl",
 		};
-		const syncRunning = {
+
+		const syncRunning: RunningSubagent = {
 			id: "child-mixed-sync-opt-out",
 			name: "Sync child",
 			task: "Gate work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: true,
 			async: false,
 			startTime: Date.now(),
@@ -265,24 +307,24 @@ describe("subagent launch result delivery", () => {
 			}),
 		};
 
-		setRunningSubagentForTest(asyncRunning as any);
-		setRunningSubagentForTest(syncRunning as any);
-		const asyncResult = (await getLaunchedSubagentResultForTest(asyncRunning as any)) as any;
-		const syncResult = (await getLaunchedSubagentResultForTest(syncRunning as any)) as any;
+		setRunningSubagentForTest(asyncRunning);
+		setRunningSubagentForTest(syncRunning);
+		const asyncResult = await getLaunchedSubagentResultForTest(asyncRunning);
+		const syncResult = await getLaunchedSubagentResultForTest(syncRunning);
 		assert.equal(asyncResult.terminate, undefined);
-		assert.equal((syncResult.details as any).status, "completed");
+		assert.equal(detailsOf(syncResult).status, "completed");
 		assert.equal(syncResult.terminate, undefined);
 	});
 
-	it("does not mark sync launch results as terminating the current tool batch", async () => {
-		const running = {
+	void it("does not mark sync launch results as terminating the current tool batch", async () => {
+		const running: RunningSubagent = {
 			id: "child-sync-no-terminate",
 			name: "Child",
 			task: "Do work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: true,
 			async: false,
 			startTime: Date.now(),
@@ -297,26 +339,27 @@ describe("subagent launch result delivery", () => {
 			}),
 		};
 
-		setRunningSubagentForTest(running as any);
-		const result = (await getLaunchedSubagentResultForTest(running as any)) as any;
-		assert.equal((result.details as any).status, "completed");
+		setRunningSubagentForTest(running);
+		const result = await getLaunchedSubagentResultForTest(running);
+		assert.equal(detailsOf(result).status, "completed");
 		assert.equal(result.terminate, undefined);
 	});
 
-	it("never terminates an awaited result even when the batch stop was requested from frontmatter", async () => {
+	void it("never terminates an awaited result even when the batch stop was requested from frontmatter", async () => {
 		// The tool_call hook classifies a launch from frontmatter (`async: true`)
 		// and requests the coordinator-only turn stop before execute runs. When
 		// the launch is then awaited anyway, the completed report is already in
 		// this tool result; a stop mark here would end the turn unread.
 		requestSubagentBatchStopForTest();
-		const running = {
+
+		const running: RunningSubagent = {
 			id: "child-awaited-after-stop",
 			name: "Child",
 			task: "Do work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			blocking: true,
 			async: false,
 			startTime: Date.now(),
@@ -331,26 +374,27 @@ describe("subagent launch result delivery", () => {
 			}),
 		};
 
-		setRunningSubagentForTest(running as any);
-		const result = (await getLaunchedSubagentResultForTest(running as any)) as any;
-		assert.equal((result.details as any).status, "completed");
-		assert.equal((result.details as any).deliveryState, "awaited");
+		setRunningSubagentForTest(running);
+		const result = await getLaunchedSubagentResultForTest(running);
+		assert.equal(detailsOf(result).status, "completed");
+		assert.equal(detailsOf(result).deliveryState, "awaited");
 		assert.equal(result.terminate, undefined);
 	});
 
-	it("records a headless forced-sync launch as a blocking batch so the completed report is read", async () => {
+	void it("records a headless forced-sync launch as a blocking batch so the completed report is read", async () => {
 		// Replays the failing nested run: a `pi -p` parent (no UI) launches an
 		// `async: true` agent. The tool_call hook already requested the batch
 		// stop; the launch itself must be awaited and must not end the turn.
 		requestSubagentBatchStopForTest();
 		const launchedParams: Array<{ async?: boolean; blocking?: boolean }> = [];
-		const tools = new Map<string, any>();
+
 		const runtime: SubagentToolRuntime = {
 			loadAgentDefaults: () => ({ spawning: false, async: true, mode: "background" }),
 			resolveEffectiveSessionMode: () => "lineage-only",
 			resolveTaskSessionMode: () => "lineage-only",
 			launchBackgroundSubagent: async (params) => {
 				launchedParams.push({ async: params.async, blocking: params.blocking });
+
 				const running: RunningSubagent = {
 					id: "scout-1",
 					name: params.name,
@@ -366,7 +410,9 @@ describe("subagent launch result delivery", () => {
 					startTime: Date.now(),
 					sessionFile: "/tmp/scout-1.jsonl",
 				};
+
 				setRunningSubagentForTest(running);
+
 				return running;
 			},
 			launchSubagent: async () => {
@@ -390,47 +436,38 @@ describe("subagent launch result delivery", () => {
 			stopRunningSubagent: async () => {},
 			muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux" }], details: {} }),
 		};
-		registerSubagentCoreTools(
-			{
-				registerTool(definition: any) {
-					tools.set(definition.name, definition);
-					return definition;
-				},
-				getThinkingLevel: () => "low",
-			} as any,
-			() => true,
-			runtime,
-		);
 
-		const result = await tools.get("subagent").execute(
+		const recorder = new ExtensionRecorder();
+		registerSubagentCoreTools(recorder, () => true, runtime);
+		const tool = recorder.tools.get("subagent");
+
+		if (!tool) throw new Error("subagent tool was not registered");
+
+		const result = await tool.execute(
 			"call-1",
 			{ agent: "scout", name: "scout-1", title: "Recon", task: "Recon" },
 			undefined,
 			undefined,
-			{
-				hasUI: false,
-				cwd: process.cwd(),
-				sessionManager: { getSessionFile: () => "/tmp/parent.jsonl", getSessionId: () => "parent" },
-			},
+			toolContext({ hasUI: false, cwd: process.cwd() }),
 		);
 
 		assert.deepEqual(launchedParams, [{ async: false, blocking: true }]);
 		assert.deepEqual(getSubagentBatchStopMetadataForTest(), {});
-		assert.equal((result.details as any).status, "completed");
-		assert.equal((result.details as any).deliveryState, "awaited");
-		assert.match(result.content[0].text, /## Findings/);
+		assert.equal(detailsOf(result).status, "completed");
+		assert.equal(detailsOf(result).deliveryState, "awaited");
+		assert.match(textOf(result), /## Findings/);
 		assert.equal(result.terminate, undefined);
 	});
 
-	it("keeps parent tools available after waiting for detached children", async () => {
-		const running = {
+	void it("keeps parent tools available after waiting for detached children", async () => {
+		const running: RunningSubagent = {
 			id: "child-guard",
 			name: "Child",
 			task: "Do work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
 			startTime: Date.now(),
 			sessionFile: "/tmp/child-guard.jsonl",
 			completionPromise: Promise.resolve({
@@ -445,11 +482,11 @@ describe("subagent launch result delivery", () => {
 
 		setRunningSubagentForTest(running);
 		const waited = await waitForSubagentForTest({ id: "Child" });
-		assert.equal((waited.details as any).status, "completed");
+		assert.equal(detailsOf(waited).status, "completed");
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "wait");
 	});
 
-	it("injects one hidden startup catalog for top-level actionable sessions", () => {
+	void it("injects one hidden startup catalog for top-level actionable sessions", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -460,80 +497,49 @@ describe("subagent launch result delivery", () => {
 			`---\nname: reviewer\ndescription: Review changes for regressions\nmode: background\n---\n\nReviewer body.`,
 		);
 
-		const handlers = new Map<string, any>();
-		subagentsExtension({
-			on(event: string, handler: any) {
-				handlers.set(event, handler);
-			},
-			registerCommand() {},
-			registerMessageRenderer() {},
-			registerTool() {},
-			sendMessage() {},
-		} as any);
+		const recorder = new ExtensionRecorder();
+		subagentsExtension(recorder);
 
-		handlers.get("session_start")(
-			{ type: "session_start", reason: "startup" },
-			{
-				cwd: dir,
-				hasUI: false,
-				ui: { setWidget() {} },
-				sessionManager: {
-					getHeader: () => ({
-						id: "root",
-						type: "session",
-						timestamp: "",
-						cwd: dir,
-					}),
-				},
-			},
-		);
+		const ctx = extensionContext({ cwd: dir, mode: "print", hasUI: false });
 
-		const result = handlers.get("before_agent_start")({
-			type: "before_agent_start",
-			prompt: "hi",
-			systemPrompt: "sys",
-		});
-		const message = result?.message;
-		assert.ok(message);
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		const message = rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("hi"), ctx));
+		const entries = getAgentListEntriesForTest(dir);
+		const content = rosterContentOf(message);
+
 		assert.equal(message.customType, "subagent_roster");
 		assert.equal(message.display, false);
-		assert.equal((message.details as any).entries[0].name, "reviewer");
-		assert.equal((message.details as any).signature, getAgentListSignatureForTest((message.details as any).entries));
-		assert.match(message.content, /^<system-reminder>\nYou can launch separate helper agents/);
+		assert.equal(message.details.entries[0]?.name, "reviewer");
+		assert.equal(message.details.signature, getAgentListSignatureForTest(entries));
+		assert.match(content, /^<system-reminder>\nYou can launch separate helper agents/);
 		// No UI means every launch is awaited, so the roster says so instead of
 		// promising a later report the model would plan around.
-		assert.match(message.content, /`reviewer`: Review changes for regressions[\s\S]*?tool_return: wait_here/m);
-		assert.match(message.content, /\n<\/subagent-roster>\n<subagent-rules>\n/);
+		assert.match(content, /`reviewer`: Review changes for regressions[\s\S]*?tool_return: wait_here/m);
+		assert.match(content, /\n<\/subagent-roster>\n<subagent-rules>\n/);
 		assert.match(
-			message.content,
+			content,
 			/tool_return=wait_here means the subagent tool call waits until the helper finishes\. In this session every launch waits, so read the report in the tool result and continue/,
 		);
-		assert.doesNotMatch(message.content, /later_message/);
+		assert.doesNotMatch(content, /later_message/);
 		assert.match(
-			message.content,
+			content,
 			/context=fresh_chat_needs_full_brief means write a self-contained task with objective, files, constraints, and expected output/,
 		);
-		assert.match(message.content, /context=copy_of_this_chat means the helper starts from this conversation/);
-		assert.match(message.content, /\n<\/subagent-rules>\n<\/system-reminder>$/);
-		assert.equal(
-			renderAgentListReminderForTest((message.details as any).entries, { awaitAllLaunches: true }),
-			message.content,
-		);
+		assert.match(content, /context=copy_of_this_chat means the helper starts from this conversation/);
+		assert.match(content, /\n<\/subagent-rules>\n<\/system-reminder>$/);
+		assert.equal(renderAgentListReminderForTest(entries, { awaitAllLaunches: true }), content);
 		assert.match(
-			renderAgentListReminderForTest((message.details as any).entries),
+			renderAgentListReminderForTest(entries),
 			/tool_return: later_message[\s\S]*tool_return=later_message means the tool call starts the helper and returns before the work is done/,
 		);
-		assert.equal(
-			handlers.get("before_agent_start")({
-				type: "before_agent_start",
-				prompt: "again",
-				systemPrompt: "sys",
-			}),
-			undefined,
+		assert.deepEqual(
+			(await recorder.emitAndCollect(beforeAgentStartEvent("again"), ctx)).filter((result) => result?.message),
+			[],
 		);
 	});
 
-	it("queues reload catalog changes for the next turn instead of interrupting immediately", () => {
+	void it("queues reload catalog changes for the next turn instead of interrupting immediately", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -544,66 +550,35 @@ describe("subagent launch result delivery", () => {
 			`---\nname: reviewer\ndescription: Review changes for regressions\n---\n\nReviewer body.`,
 		);
 
-		const handlers = new Map<string, any>();
-		const ctx = {
-			cwd: dir,
-			hasUI: false,
-			ui: { setWidget() {} },
-			sessionManager: {
-				getHeader: () => ({
-					id: "root",
-					type: "session",
-					timestamp: "",
-					cwd: dir,
-				}),
-			},
-		};
+		const recorder = new ExtensionRecorder();
+		subagentsExtension(recorder);
 
-		subagentsExtension({
-			on(event: string, handler: any) {
-				handlers.set(event, handler);
-			},
-			registerCommand() {},
-			registerMessageRenderer() {},
-			registerTool() {},
-			sendMessage() {},
-		} as any);
+		const ctx = extensionContext({ cwd: dir, mode: "print", hasUI: false });
 
-		handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
-		const startup = handlers.get("before_agent_start")({
-			type: "before_agent_start",
-			prompt: "start",
-			systemPrompt: "sys",
-		});
-		assert.ok(startup?.message);
-		assert.equal((startup.message.details as any).supersedes, undefined);
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		const startup = rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("start"), ctx));
+		assert.equal(startup.details.supersedes, undefined);
 
 		writeFileSync(
 			join(agentsDir, "researcher.md"),
 			`---\nname: researcher\ndescription: Investigate open-ended questions\nmode: background\n---\n\nResearcher body.`,
 		);
 
-		handlers.get("session_start")({ type: "session_start", reason: "reload" }, ctx);
-		const reloaded = handlers.get("before_agent_start")({
-			type: "before_agent_start",
-			prompt: "continue",
-			systemPrompt: "sys",
-		});
-		assert.ok(reloaded?.message);
-		assert.equal((reloaded.message.details as any).supersedes, true);
+		const reload: SessionStartEvent = { type: "session_start", reason: "reload" };
+		recorder.emit(reload, ctx);
+
+		const reloaded = rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("continue"), ctx));
+		assert.equal(reloaded.details.supersedes, true);
 		assert.match(
-			reloaded.message.content,
+			rosterContentOf(reloaded),
 			/`researcher`: Investigate open-ended questions[\s\S]*?tool_return: wait_here[\s\S]*?runs_as: hidden_process[\s\S]*?context: fresh_chat_needs_full_brief[\s\S]*?completion: exits_automatically/,
 		);
 
-		handlers.get("session_start")({ type: "session_start", reason: "reload" }, ctx);
-		assert.equal(
-			handlers.get("before_agent_start")({
-				type: "before_agent_start",
-				prompt: "continue again",
-				systemPrompt: "sys",
-			}),
-			undefined,
+		recorder.emit(reload, ctx);
+		assert.deepEqual(
+			(await recorder.emitAndCollect(beforeAgentStartEvent("continue again"), ctx)).filter((result) => result?.message),
+			[],
 		);
 	});
 });

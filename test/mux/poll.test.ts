@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { getEventListeners, once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { __pollForExitTest__, pollForExit } from "../../src/mux/poll.ts";
+import { consumeSubagentExitSignal, pollForExit, pollForExitTestApi } from "../../src/mux/poll.ts";
 import {
 	assert,
 	createTestDir,
@@ -29,24 +29,27 @@ if [ "$1" = "read-screen" ]; then printf '__SUBAGENT_DONE_0__\n'; fi
 	process.env.CMUX_SOCKET_PATH = "fake-cmux-socket";
 }
 
-describe("pollForExit", () => {
-	it("does not fail when the PID marker is removed between existence check and read", async () => {
+void describe("pollForExit", () => {
+	void it("does not fail when the PID marker is removed between existence check and read", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
 		const processIdFile = `${doneSentinelFile}.pid`;
 		configureFakeCmux(dir);
 		writeFileSync(processIdFile, `${process.pid}\n`);
 
-		const originalExistsSync = fs.existsSync;
+		const originalExistsSync = fs.existsSync.bind(fs);
 		let removed = false;
 		fs.existsSync = (path: Parameters<typeof fs.existsSync>[0]) => {
 			const exists = originalExistsSync(path);
+
 			if (!removed && exists && path === processIdFile) {
 				removed = true;
 				rmSync(processIdFile, { force: true });
 			}
+
 			return exists;
 		};
+
 		syncBuiltinESMExports();
 
 		try {
@@ -54,6 +57,7 @@ describe("pollForExit", () => {
 				interval: 10,
 				doneSentinelFile,
 			});
+
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 		} finally {
 			fs.existsSync = originalExistsSync;
@@ -62,7 +66,7 @@ describe("pollForExit", () => {
 		}
 	});
 
-	it("does not treat a normal launcher unlink after PID read as abrupt death", async () => {
+	void it("does not treat a normal launcher unlink after PID read as abrupt death", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
 		const processIdFile = `${doneSentinelFile}.pid`;
@@ -70,12 +74,13 @@ describe("pollForExit", () => {
 		configureFakeCmux(dir);
 		writeFileSync(processIdFile, `${pid}\n`);
 
-		const originalKill = process.kill;
+		const originalKill = process.kill.bind(process);
 		process.kill = (candidatePid: Parameters<typeof process.kill>[0], signal?: Parameters<typeof process.kill>[1]) => {
 			if (candidatePid === pid && signal === 0) {
 				rmSync(processIdFile, { force: true });
 				throw Object.assign(new Error("No such process"), { code: "ESRCH" });
 			}
+
 			return originalKill(candidatePid, signal);
 		};
 
@@ -84,6 +89,7 @@ describe("pollForExit", () => {
 				interval: 10,
 				doneSentinelFile,
 			});
+
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 		} finally {
 			process.kill = originalKill;
@@ -91,7 +97,7 @@ describe("pollForExit", () => {
 		}
 	});
 
-	it("reports a child process that died without publishing a completion signal", async () => {
+	void it("reports a child process that died without publishing a completion signal", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
 		writeExecutable(
@@ -110,11 +116,13 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 		writeFileSync(`${doneSentinelFile}.pid`, `${child.pid}\n`);
 		const controller = new AbortController();
 		const abortTimer = setTimeout(() => controller.abort(), 250);
+
 		try {
 			const result = await pollForExit("surface:dead-child", controller.signal, {
 				interval: 10,
 				doneSentinelFile,
 			});
+
 			assert.deepEqual(result, {
 				reason: "error",
 				exitCode: 1,
@@ -126,7 +134,76 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 		}
 	});
 
-	it("keeps supervising a live process marker", async () => {
+	void it("keeps polling at the configured interval until the sentinel appears, then removes its abort listener", async () => {
+		const dir = createTestDir();
+		const doneSentinelFile = join(dir, "done.txt");
+		writeExecutable(
+			dir,
+			"cmux",
+			`#!/bin/sh
+if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
+`,
+		);
+		process.env.PATH = `${dir}:${ORIGINAL_ENV.PATH}`;
+		process.env.PI_SUBAGENT_MUX = "cmux";
+		process.env.CMUX_SOCKET_PATH = "fake-cmux-socket";
+		const controller = new AbortController();
+		const tickTimes: number[] = [];
+		const publish = setTimeout(() => writeFileSync(doneSentinelFile, "__SUBAGENT_DONE_5__\n"), 400);
+
+		try {
+			const result = await pollForExit("surface:long-wait", controller.signal, {
+				interval: 60,
+				doneSentinelFile,
+				onTick: () => tickTimes.push(Date.now()),
+			});
+
+			assert.deepEqual(result, { reason: "sentinel", exitCode: 5 });
+			assert.ok(tickTimes.length >= 3, `expected several ticks, saw ${tickTimes.length}`);
+
+			for (let i = 1; i < tickTimes.length; i++) {
+				// Each interval wait finishes before the next poll starts (timer slack of a few ms).
+				assert.ok(tickTimes[i] - tickTimes[i - 1] >= 55, `ticks ${i - 1}->${i} were closer than the interval`);
+			}
+
+			assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+		} finally {
+			clearTimeout(publish);
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("aborts immediately during the interval wait and leaves no abort listener", async () => {
+		const dir = createTestDir();
+		configureFakeCmux(dir);
+		// A clean pane forces the interval wait; override the fake that prints the sentinel.
+		writeExecutable(dir, "cmux", "#!/bin/sh\nexit 0\n");
+		const controller = new AbortController();
+		const abortTimer = setTimeout(() => controller.abort(), 50);
+		const started = Date.now();
+
+		try {
+			await assert.rejects(pollForExit("surface:abort-wait", controller.signal, { interval: 30_000 }), /Aborted/);
+			assert.ok(Date.now() - started < 5000, "abort must not wait out the 30s interval");
+			assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+		} finally {
+			clearTimeout(abortTimer);
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("rejects an already aborted signal before reading anything", async () => {
+		const controller = new AbortController();
+		controller.abort();
+
+		await assert.rejects(
+			pollForExit("surface:pre-aborted", controller.signal, { interval: 10 }),
+			/Aborted while waiting for subagent to finish/,
+		);
+		assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+	});
+
+	void it("keeps supervising a live process marker", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
 		configureFakeCmux(dir);
@@ -137,6 +214,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 				interval: 10,
 				doneSentinelFile,
 			});
+
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -147,16 +225,20 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 		{ name: "EPERM", error: () => Object.assign(new Error("permission denied"), { code: "EPERM" }) },
 		{ name: "an unknown error", error: () => new Error("liveness probe unavailable") },
 	]) {
-		it(`keeps supervising when the process probe returns ${probe.name}`, async () => {
+		void it(`keeps supervising when the process probe returns ${probe.name}`, async () => {
 			const dir = createTestDir();
 			const doneSentinelFile = join(dir, "done.txt");
 			const pid = 42_424_243;
 			configureFakeCmux(dir);
 			writeFileSync(`${doneSentinelFile}.pid`, `${pid}\n`);
 
-			const originalKill = process.kill;
-			process.kill = (candidatePid: Parameters<typeof process.kill>[0], signal?: Parameters<typeof process.kill>[1]) => {
+			const originalKill = process.kill.bind(process);
+			process.kill = (
+				candidatePid: Parameters<typeof process.kill>[0],
+				signal?: Parameters<typeof process.kill>[1],
+			) => {
 				if (candidatePid === pid && signal === 0) throw probe.error();
+
 				return originalKill(candidatePid, signal);
 			};
 
@@ -165,6 +247,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 					interval: 10,
 					doneSentinelFile,
 				});
+
 				assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 			} finally {
 				process.kill = originalKill;
@@ -173,7 +256,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 		});
 	}
 
-	it("keeps the session exit sidecar ahead of sentinel and PID signals", async () => {
+	void it("keeps the session exit sidecar ahead of sentinel and PID signals", async () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		const doneSentinelFile = join(dir, "done.txt");
@@ -188,6 +271,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 				sessionFile,
 				doneSentinelFile,
 			});
+
 			assert.deepEqual(result, { reason: "done", exitCode: 0 });
 			assert.equal(existsSync(`${sessionFile}.exit`), false);
 		} finally {
@@ -195,7 +279,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 		}
 	});
 
-	it("keeps the done sentinel ahead of a dead PID marker", async () => {
+	void it("keeps the done sentinel ahead of a dead PID marker", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
 		writeFileSync(doneSentinelFile, "__SUBAGENT_DONE_7__\n");
@@ -206,6 +290,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 				interval: 10,
 				doneSentinelFile,
 			});
+
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 7 });
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -213,10 +298,10 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 	});
 });
 
-describe("interpretExitSidecar", () => {
-	const { interpretExitSidecar } = __pollForExitTest__;
+void describe("interpretExitSidecar", () => {
+	const { interpretExitSidecar } = pollForExitTestApi;
 
-	it("carries the context-pressure completion reason to the parent", () => {
+	void it("carries the context-pressure completion reason to the parent", () => {
 		// This is the only channel a --no-session child has; dropping it here
 		// silently removes the parent's explanation and the resume block.
 		assert.deepEqual(interpretExitSidecar({ type: "done", completionReason: "context-pressure" }), {
@@ -226,13 +311,13 @@ describe("interpretExitSidecar", () => {
 		});
 	});
 
-	it("does not invent a completion reason", () => {
+	void it("does not invent a completion reason", () => {
 		const decoded = interpretExitSidecar({ type: "done", outputTokens: 4 });
 		assert.equal("completionReason" in decoded, false);
 		assert.equal(interpretExitSidecar({ type: "done", completionReason: "bogus" }).completionReason, undefined);
 	});
 
-	it("decodes ping payloads", () => {
+	void it("decodes ping payloads", () => {
 		assert.deepEqual(
 			interpretExitSidecar({
 				type: "ping",
@@ -247,14 +332,14 @@ describe("interpretExitSidecar", () => {
 		);
 	});
 
-	it("decodes done payloads", () => {
+	void it("decodes done payloads", () => {
 		assert.deepEqual(interpretExitSidecar({ type: "done" }), {
 			reason: "done",
 			exitCode: 0,
 		});
 	});
 
-	it("decodes error payloads with non-zero exit code and errorMessage", () => {
+	void it("decodes error payloads with non-zero exit code and errorMessage", () => {
 		assert.deepEqual(
 			interpretExitSidecar({
 				type: "error",
@@ -269,18 +354,18 @@ describe("interpretExitSidecar", () => {
 		);
 	});
 
-	it("falls back when error payload has no errorMessage", () => {
+	void it("falls back when error payload has no errorMessage", () => {
 		const result = interpretExitSidecar({ type: "error" });
 		assert.equal(result.reason, "error");
 		assert.equal(result.exitCode, 1);
 		assert.match(result.errorMessage ?? "", /no errorMessage/);
 	});
 
-	it("treats unknown payload shapes as done", () => {
+	void it("treats unknown payload shapes as done", () => {
 		assert.deepEqual(interpretExitSidecar({}), { reason: "done", exitCode: 0 });
 	});
 
-	it("threads outputTokens through done payloads", () => {
+	void it("threads outputTokens through done payloads", () => {
 		assert.deepEqual(interpretExitSidecar({ type: "done", outputTokens: 42 }), {
 			reason: "done",
 			exitCode: 0,
@@ -288,16 +373,38 @@ describe("interpretExitSidecar", () => {
 		});
 	});
 
-	it("threads outputTokens through error payloads", () => {
+	void it("threads outputTokens through error payloads", () => {
 		const result = interpretExitSidecar({
 			type: "error",
 			errorMessage: "timeout",
 			outputTokens: 17,
 		});
+
 		assert.equal(result.outputTokens, 17);
 	});
 
-	it("threads final context usage through done payloads", () => {
+	void it("falls back to defaults for ping fields that are not strings", () => {
+		assert.deepEqual(interpretExitSidecar({ type: "ping", name: 7, message: { text: "x" } }).ping, {
+			name: "subagent",
+			message: "",
+		});
+		assert.deepEqual(interpretExitSidecar({ type: "ping", name: "", message: "" }).ping, { name: "", message: "" });
+	});
+
+	void it("falls back when the error message is blank or not a string", () => {
+		for (const errorMessage of ["   ", 5, null]) {
+			assert.match(interpretExitSidecar({ type: "error", errorMessage }).errorMessage ?? "", /no errorMessage/);
+		}
+	});
+
+	void it("ignores token counts that are not numbers", () => {
+		assert.deepEqual(interpretExitSidecar({ type: "done", outputTokens: "9", contextTokens: 5, contextWindow: "10" }), {
+			reason: "done",
+			exitCode: 0,
+		});
+	});
+
+	void it("threads final context usage through done payloads", () => {
 		assert.deepEqual(
 			interpretExitSidecar({
 				type: "done",
@@ -311,5 +418,32 @@ describe("interpretExitSidecar", () => {
 				contextWindow: 200_000,
 			},
 		);
+	});
+});
+
+/** Consume the given exit sidecar payload through a fresh child session file. */
+function consume(text: string) {
+	const dir = createTestDir();
+
+	try {
+		const sessionFile = join(dir, "child.jsonl");
+		const exitFile = `${sessionFile}.exit`;
+		writeFileSync(exitFile, text);
+
+		return { result: consumeSubagentExitSignal(sessionFile), consumed: !existsSync(exitFile) };
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+void describe("consumeSubagentExitSignal payload shapes", () => {
+	void it("reads an array payload as a done signal and consumes it", () => {
+		assert.deepEqual(consume('[{"type":"error"}]'), { result: { reason: "done", exitCode: 0 }, consumed: true });
+	});
+
+	void it("leaves scalar, null and unparsable payloads unconsumed", () => {
+		for (const text of ["null", "0", '"done"', "true", "{"]) {
+			assert.deepEqual(consume(text), { result: null, consumed: false }, text);
+		}
 	});
 });

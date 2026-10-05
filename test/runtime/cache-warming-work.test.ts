@@ -19,17 +19,20 @@ function child(id: string): RunningSubagent {
 	};
 }
 
-test("running-delegation observers coexist with reporting and exclude pending reports", () => {
+void test("running-delegation observers coexist with reporting and exclude pending reports", () => {
 	outstandingWork.running.clear();
 	outstandingWork.reset();
 	let reports = 0;
 	const counts: number[] = [];
+
 	const unsubscribeReporter = outstandingWork.subscribe(() => {
 		reports++;
 	});
+
 	const unsubscribeRunning = outstandingWork.subscribeRunning(() => {
 		counts.push(outstandingWork.delegatedRunningCount);
 	});
+
 	try {
 		outstandingWork.running.set("first", child("first"));
 		outstandingWork.running.set("second", child("second"));
@@ -51,23 +54,19 @@ test("running-delegation observers coexist with reporting and exclude pending re
 	}
 });
 
-test("cancelled work notifies immediately, and replaced children detach their old abort listeners", () => {
+void test("cancelled work notifies immediately, and replaced children detach their old abort listeners", () => {
 	outstandingWork.running.clear();
 	const counts: number[] = [];
-	const unsubscribe = outstandingWork.subscribeRunning(() =>
-		counts.push(outstandingWork.delegatedRunningCount),
-	);
+
+	const unsubscribe = outstandingWork.subscribeRunning(() => counts.push(outstandingWork.delegatedRunningCount));
+
 	try {
 		const old = child("resume");
 		const resumed = child("resume");
 		outstandingWork.running.set(old.id, old);
 		outstandingWork.running.set(resumed.id, resumed);
 		old.abortController?.abort();
-		assert.deepEqual(
-			counts,
-			[1, 1],
-			"an old generation cannot cancel resumed work",
-		);
+		assert.deepEqual(counts, [1, 1], "an old generation cannot cancel resumed work");
 		resumed.abortController?.abort();
 		resumed.abortController?.abort();
 		assert.deepEqual(counts, [1, 1, 0]);
@@ -77,21 +76,18 @@ test("cancelled work notifies immediately, and replaced children detach their ol
 		outstandingWork.running.clear();
 		const beforeAbort = counts.length;
 		cleared.abortController?.abort();
-		assert.equal(
-			counts.length,
-			beforeAbort,
-			"clear releases abort subscriptions",
-		);
+		assert.equal(counts.length, beforeAbort, "clear releases abort subscriptions");
 	} finally {
 		unsubscribe();
 		outstandingWork.running.clear();
 	}
 });
 
-test("only owned detached work qualifies, without enabling reporting bookkeeping", () => {
+void test("only owned detached work qualifies, without enabling reporting bookkeeping", () => {
 	outstandingWork.running.clear();
 	outstandingWork.reset();
 	const unsubscribe = outstandingWork.subscribeRunning(() => {});
+
 	try {
 		outstandingWork.running.set("foreign", {
 			...child("foreign"),
@@ -122,11 +118,7 @@ test("only owned detached work qualifies, without enabling reporting bookkeeping
 		assert.equal(outstandingWork.delegatedRunningCount, 1);
 		outstandingWork.running.clear();
 		outstandingWork.delivery("report", () => {});
-		assert.equal(
-			outstandingWork.count,
-			0,
-			"warming observers must not retain reports without a reporter",
-		);
+		assert.equal(outstandingWork.count, 0, "warming observers must not retain reports without a reporter");
 	} finally {
 		unsubscribe();
 		outstandingWork.running.clear();
@@ -134,14 +126,14 @@ test("only owned detached work qualifies, without enabling reporting bookkeeping
 	}
 });
 
-test("a launch's later watcher attachment is observed without reviving removed work", () => {
+void test("a launch's later watcher attachment is observed without reviving removed work", () => {
 	outstandingWork.running.clear();
 	const running = child("launch");
 	running.abortController = undefined;
 	const counts: number[] = [];
-	const unsubscribe = outstandingWork.subscribeRunning(() =>
-		counts.push(outstandingWork.delegatedRunningCount),
-	);
+
+	const unsubscribe = outstandingWork.subscribeRunning(() => counts.push(outstandingWork.delegatedRunningCount));
+
 	try {
 		outstandingWork.running.set(running.id, running);
 		running.abortController = new AbortController();

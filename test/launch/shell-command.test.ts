@@ -2,18 +2,19 @@ import { existsSync, statSync } from "node:fs";
 import { assert, createTestDir, describe, it, readFileSync, rmSync, writeExecutable } from "../support/index.ts";
 import { buildInteractiveShellCommand, getRunChildLauncherPath } from "../../src/launch/shell-command.ts";
 
-describe("interactive shell command builder", () => {
-	it("exposes a packaged launcher path", () => {
+void describe("interactive shell command builder", () => {
+	void it("exposes a packaged launcher path", () => {
 		assert.ok(getRunChildLauncherPath().endsWith("run-child.mjs"));
 		assert.equal(existsSync(getRunChildLauncherPath()), true);
 	});
 
-	it("builds a command that carries only paths, and a capsule that carries the launch", () => {
+	void it("builds a command that carries only paths, and a capsule that carries the launch", () => {
 		const root = createTestDir();
 		const fakePi = writeExecutable(root, "fake-pi", "#!/bin/sh\nexit 0\n");
 		const previous = process.env.PI_SUBAGENT_PI_COMMAND;
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		process.env.LEAK_PROBE = "leaky-secret-value";
+
 		try {
 			const { command, capsulePath } = buildInteractiveShellCommand({
 				cwd: "/some/cwd",
@@ -50,12 +51,13 @@ describe("interactive shell command builder", () => {
 		}
 	});
 
-	it("filters the parent snapshot with deny-env patterns and strips shell bookkeeping", () => {
+	void it("filters the parent snapshot with deny-env patterns and strips shell bookkeeping", () => {
 		const previousGlobal = process.env.PI_SUBAGENT_ENV_DENY;
 		process.env.TEST_DENY_A = "a";
 		process.env.TEST_KEEP_B = "b";
 		process.env.PWD = "/should/not/survive";
 		process.env.PI_SUBAGENT_ENV_DENY = "TEST_DENY_*";
+
 		try {
 			const { capsulePath } = buildInteractiveShellCommand({
 				piArgs: [],
@@ -63,6 +65,7 @@ describe("interactive shell command builder", () => {
 				doneSentinelFile: "/tmp/done.txt",
 				denyEnv: "TEST_KEEP_B, NONEXISTENT_*",
 			});
+
 			const capsule = JSON.parse(readFileSync(capsulePath, "utf8"));
 			assert.equal(capsule.parentEnv.TEST_DENY_A, undefined, "global deny must filter the snapshot");
 			assert.equal(capsule.parentEnv.TEST_KEEP_B, undefined, "agent deny-env must filter the snapshot");
@@ -72,18 +75,20 @@ describe("interactive shell command builder", () => {
 			delete process.env.TEST_DENY_A;
 			delete process.env.TEST_KEEP_B;
 			delete process.env.PWD;
+
 			if (previousGlobal === undefined) delete process.env.PI_SUBAGENT_ENV_DENY;
 			else process.env.PI_SUBAGENT_ENV_DENY = previousGlobal;
 		}
 	});
 
-	it("marks the capsule for zellij pane surface derivation", () => {
+	void it("marks the capsule for zellij pane surface derivation", () => {
 		const { capsulePath } = buildInteractiveShellCommand({
 			piArgs: [],
 			envOverrides: {},
 			doneSentinelFile: "/tmp/done.txt",
 			deriveZellijPaneSurface: true,
 		});
+
 		const capsule = JSON.parse(readFileSync(capsulePath, "utf8"));
 		assert.equal(capsule.deriveZellijPaneSurface, true);
 		assert.ok(Array.isArray(capsule.paneIdentityKeys) && capsule.paneIdentityKeys.length > 0);

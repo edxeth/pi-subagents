@@ -31,12 +31,7 @@ export interface DelegatedWarmRequest {
 		signal: AbortSignal;
 		maxTokens: 1;
 		maxRetries: 0;
-	}): Promise<
-		Pick<
-			AssistantMessage,
-			"provider" | "model" | "responseModel" | "usage" | "stopReason"
-		>
-	>;
+	}): Promise<Pick<AssistantMessage, "provider" | "model" | "responseModel" | "usage" | "stopReason">>;
 	/** Must persist and visibly report usage for this request's session, even after cancellation. */
 	recordUsage(entry: DelegatedWarmUsage): void;
 }
@@ -71,6 +66,7 @@ const systemClock: CacheWarmClock = {
 	after: (delayMs, callback) => {
 		const timer = setTimeout(callback, delayMs);
 		timer.unref?.();
+
 		return () => clearTimeout(timer);
 	},
 };
@@ -113,14 +109,20 @@ export class DelegatedCacheWarmer {
 	start(request: DelegatedWarmRequest): void {
 		if (this.run?.source === request) {
 			this.reconcile();
+
 			return;
 		}
+
 		this.cancel("replaced");
+
 		if (request.plan.kind === "ineligible") {
 			this.cancel(request.plan.reason);
+
 			return;
 		}
+
 		const now = this.clock.now();
+
 		if (
 			!Number.isFinite(request.startedAt) ||
 			!Number.isFinite(request.cacheWrittenAt) ||
@@ -128,8 +130,10 @@ export class DelegatedCacheWarmer {
 			request.cacheWrittenAt > now
 		) {
 			this.cancel("invalid-request-time");
+
 			return;
 		}
+
 		const run: WarmRun = {
 			source: request,
 			request: { ...request },
@@ -139,10 +143,13 @@ export class DelegatedCacheWarmer {
 			nextWarmAt: 0,
 			dispatchDeadline: 0,
 		};
+
 		this.run = run;
+
 		if (!this.valid(run)) return;
 		run.unsubscribe = this.owner.work.subscribeRunning(() => this.reconcile());
 		this.schedule(run, request.cacheWrittenAt);
+
 		if (this.run === run) {
 			run.expiryTimer = this.clock.after(run.expiresAt - now, () => {
 				if (this.run === run) this.cancel("horizon-reached");
@@ -168,6 +175,7 @@ export class DelegatedCacheWarmer {
 
 	private valid(run: WarmRun): boolean {
 		if (this.run !== run) return false;
+
 		try {
 			const reason =
 				this.owner.getMode() !== "streaming"
@@ -181,13 +189,17 @@ export class DelegatedCacheWarmer {
 								: !run.request.isCurrent()
 									? "request-changed"
 									: undefined;
+
 			if (reason) {
 				this.cancel(reason);
+
 				return false;
 			}
+
 			return true;
 		} catch {
 			this.cancel("extension-error");
+
 			return false;
 		}
 	}
@@ -195,6 +207,7 @@ export class DelegatedCacheWarmer {
 	private withinDispatchWindow(run: WarmRun): boolean {
 		if (this.clock.now() <= run.dispatchDeadline) return true;
 		this.cancel("refresh-deadline-missed");
+
 		return false;
 	}
 
@@ -202,66 +215,79 @@ export class DelegatedCacheWarmer {
 		if (!this.valid(run)) return;
 		run.nextWarmAt = cacheWrittenAt + run.plan.intervalMs;
 		// Keep half the pre-expiry margin for transport dispatch, as Pi does.
-		run.dispatchDeadline =
-			run.nextWarmAt + Math.floor((run.plan.ttlMs - run.plan.intervalMs) / 2);
+		run.dispatchDeadline = run.nextWarmAt + Math.floor((run.plan.ttlMs - run.plan.intervalMs) / 2);
+
 		if (run.nextWarmAt >= run.expiresAt) {
 			this.cancel("horizon-reached");
+
 			return;
 		}
+
 		if (!this.withinDispatchWindow(run)) return;
 		this.currentStatus = {
 			state: "scheduled",
 			nextWarmAt: run.nextWarmAt,
 			expiresAt: run.expiresAt,
 		};
-		run.timer = this.clock.after(
-			Math.max(0, run.nextWarmAt - this.clock.now()),
-			() => {
-				void this.refresh(run);
-			},
-		);
+		run.timer = this.clock.after(Math.max(0, run.nextWarmAt - this.clock.now()), () => {
+			void this.refresh(run);
+		});
 	}
 
 	private async refresh(run: WarmRun): Promise<void> {
 		run.timer = undefined;
+
 		if (!this.valid(run) || !this.withinDispatchWindow(run)) return;
 		this.currentStatus = {
 			state: "refreshing",
 			nextWarmAt: run.nextWarmAt,
 			expiresAt: run.expiresAt,
 		};
+
 		try {
 			const decision = await run.request.decide(run.controller.signal);
+
 			if (!this.valid(run) || !this.withinDispatchWindow(run)) return;
+
 			if (decision !== "warm") {
 				this.cancel("provider-veto");
+
 				return;
 			}
+
 			const attemptedAt = this.clock.now();
+
 			const response = await run.request.replay({
 				signal: run.controller.signal,
 				maxTokens: 1,
 				maxRetries: 0,
 			});
+
 			const current = this.valid(run);
-			const failed =
-				response.stopReason === "error" || response.stopReason === "aborted";
+
+			const failed = response.stopReason === "error" || response.stopReason === "aborted";
+
 			// Aborting a dispatched request does not refund it. Account even a late
 			// response through the captured session's sink, without reviving its timer.
-			run.request.recordUsage({
+			const warmUsage = {
 				provider: response.provider,
 				model: response.responseModel ?? response.model,
 				usage: response.usage,
 				requestStartedAt: run.request.startedAt,
 				attemptedAt,
 				cancelled: !current || run.controller.signal.aborted,
-				...(failed ? { failed: true as const } : {}),
-			});
+			};
+
+			run.request.recordUsage(failed ? { ...warmUsage, failed: true } : warmUsage);
+
 			if (!this.valid(run)) return;
+
 			if (failed) {
 				this.cancel("replay-failed");
+
 				return;
 			}
+
 			this.schedule(run, attemptedAt);
 		} catch {
 			if (this.run === run) this.cancel("replay-failed");

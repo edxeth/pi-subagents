@@ -21,49 +21,60 @@ export interface SkillListEntry {
  * `all`/`none`, and conflicting annotations for the same name, so a typo can
  * never silently change what a child advertises.
  */
+/** One token split into its skill name and optional `=auto`/`=manual` annotation. */
+function splitSkillToken(trimmed: string) {
+	const separator = trimmed.indexOf("=");
+	const name = separator === -1 ? trimmed : trimmed.slice(0, separator);
+
+	return { name, annotation: separator === -1 ? null : trimmed.slice(separator + 1) };
+}
+
+/** Reject annotation values, and positions in the grammar, that a launch must not accept. */
+function validatedAnnotation(name: string, annotation: string | null, trimmed: string): SkillVisibility | null {
+	if (annotation === null) return null;
+
+	if (annotation !== "auto" && annotation !== "manual") {
+		throw new Error(`Invalid skill visibility annotation "${annotation}" in "${trimmed}". Use "=auto" or "=manual".`);
+	}
+
+	if (name === "all" || name === "none") {
+		throw new Error(`Visibility annotations are only valid on named skills in an allowlist (got "${trimmed}").`);
+	}
+
+	return annotation;
+}
+
 export function parseSkillListEntries(raw: string | undefined): SkillListEntry[] {
 	if (!raw?.trim()) return [];
 	const entries: SkillListEntry[] = [];
 	const seen = new Map<string, SkillVisibility | null>();
+
 	for (const token of raw.split(",")) {
 		const trimmed = token.trim();
+
 		if (!trimmed) continue;
-		const separator = trimmed.indexOf("=");
-		const name = separator === -1 ? trimmed : trimmed.slice(0, separator);
-		const annotation = separator === -1 ? null : trimmed.slice(separator + 1);
+		const { name, annotation: rawAnnotation } = splitSkillToken(trimmed);
+
 		if (!name) throw new Error(`Invalid skills entry: "${trimmed}".`);
-		if (annotation !== null) {
-			if (annotation !== "auto" && annotation !== "manual") {
-				throw new Error(
-					`Invalid skill visibility annotation "${annotation}" in "${trimmed}". Use "=auto" or "=manual".`,
-				);
-			}
-			if (name === "all" || name === "none") {
-				throw new Error(
-					`Visibility annotations are only valid on named skills in an allowlist (got "${trimmed}").`,
-				);
-			}
+		const annotation = validatedAnnotation(name, rawAnnotation, trimmed);
+
+		if (seen.has(name) && (seen.get(name) ?? null) !== annotation) {
+			throw new Error(`Conflicting visibility annotations for skill "${name}".`);
 		}
-		if (seen.has(name)) {
-			if ((seen.get(name) ?? null) !== annotation) {
-				throw new Error(`Conflicting visibility annotations for skill "${name}".`);
-			}
-		}
+
 		seen.set(name, annotation);
 		// Multiplicity is preserved (plain duplicates keep their historical
 		// launch-arg and mixed-form error behavior); `seen` exists only to
 		// detect conflicting annotations for the same name.
 		entries.push(annotation ? { name, visibility: annotation } : { name });
 	}
+
 	return entries;
 }
 
 /** Serialize annotated entries back to the env grammar (`context7=auto,tdd=manual`). */
 export function serializeSkillVisibility(entries: SkillListEntry[]): string {
-	return entries
-		.filter((entry) => entry.visibility)
-		.map((entry) => `${entry.name}=${entry.visibility}`)
-		.join(",");
+	return entries.flatMap((entry) => (entry.visibility ? [`${entry.name}=${entry.visibility}`] : [])).join(",");
 }
 
 /**
@@ -86,16 +97,21 @@ export function getSkillVisibilitySpec(rawSkills: string | undefined): string {
  */
 function parseVisibilitySpec(raw: string): Map<string, SkillVisibility> {
 	const map = new Map<string, SkillVisibility>();
+
 	for (const token of raw.split(",")) {
 		const trimmed = token.trim();
+
 		if (!trimmed) continue;
 		const separator = trimmed.indexOf("=");
+
 		if (separator === -1) continue;
 		const name = trimmed.slice(0, separator);
 		const value = trimmed.slice(separator + 1);
+
 		if (!name || (value !== "auto" && value !== "manual")) continue;
 		map.set(name, value);
 	}
+
 	return map;
 }
 
@@ -117,10 +133,13 @@ function captureOriginalFlags(skills: Skill[]): void {
 
 function renderOriginalSection(skills: Skill[], fileReadTool: SkillFileReadTool): string {
 	const hasCached = skills.some((skill) => originalFlags.has(skill));
+
 	if (!hasCached) return formatSkillsForPrompt(skills, fileReadTool);
+
 	return formatSkillsForPrompt(
 		skills.map((skill) => {
 			const original = originalFlags.get(skill);
+
 			return original === undefined ? skill : { ...skill, disableModelInvocation: original };
 		}),
 		fileReadTool,
@@ -130,8 +149,10 @@ function renderOriginalSection(skills: Skill[], fileReadTool: SkillFileReadTool)
 function applyVisibilityAnnotations(skills: Skill[], annotations: Map<string, SkillVisibility>): void {
 	for (const skill of skills) {
 		const annotation = annotations.get(skill.name);
+
 		if (!annotation) continue;
 		const hidden = annotation === "manual";
+
 		if (skill.disableModelInvocation === hidden) continue;
 		skill.disableModelInvocation = hidden;
 	}
@@ -139,16 +160,20 @@ function applyVisibilityAnnotations(skills: Skill[], annotations: Map<string, Sk
 
 function replaceExactSkillSection(systemPrompt: string, current: string, next: string): string | undefined {
 	if (!current) return undefined;
+
 	if (!systemPrompt.includes(current)) return undefined;
+
 	return systemPrompt.replaceAll(current, () => next);
 }
 
 function replaceDriftedSkillSections(systemPrompt: string, next: string): string {
 	const section =
 		/(?:\n\nThe following skills provide specialized instructions for specific tasks\.\n[^\n]*\n[^\n]*\n\n)?<available_skills>[\s\S]*?<\/available_skills>/g;
+
 	if (section.test(systemPrompt)) {
 		return systemPrompt.replace(section, () => next);
 	}
+
 	return next ? `${systemPrompt}${next}` : systemPrompt;
 }
 
@@ -160,8 +185,11 @@ function reconcileSkillSections(
 ): string {
 	if (current === next) return systemPrompt;
 	const exactReplacement = replaceExactSkillSection(systemPrompt, current, next);
+
 	if (exactReplacement !== undefined) return exactReplacement;
+
 	if (!skillFileTool) return systemPrompt;
+
 	return replaceDriftedSkillSections(systemPrompt, next);
 }
 
@@ -194,6 +222,7 @@ export function applySkillVisibilityToSystemPrompt(
 	skillFileTool?: SkillFileReadTool,
 ): string {
 	const annotations = parseVisibilitySpec(rawVisibility);
+
 	if (annotations.size === 0) return systemPrompt;
 	// Capture each skill's original flag before the first correction, then
 	// render the "before" section from those originals — the live objects are
@@ -208,5 +237,6 @@ export function applySkillVisibilityToSystemPrompt(
 	// pre-correction section, so the reconcile must run every turn. A genuine
 	// no-op annotation makes `current === next` and returns early below.
 	const next = formatSkillsForPrompt(skills, renderTool);
+
 	return reconcileSkillSections(systemPrompt, current, next, skillFileTool);
 }

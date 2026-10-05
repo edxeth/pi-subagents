@@ -5,7 +5,7 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getEntries,
+	readSessionEntryObjects,
 	it,
 	join,
 	MODEL_CHANGE,
@@ -16,8 +16,8 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("launch coordinator", () => {
-	it("forces auto-exit for background launches even when the agent disables it", async () => {
+void describe("launch coordinator", () => {
+	void it("forces auto-exit for background launches even when the agent disables it", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -26,6 +26,7 @@ describe("launch coordinator", () => {
 		);
 		const parentSession = join(cwd, "parent.jsonl");
 		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
+
 		const plan = await buildBackgroundLaunchPlan(
 			{
 				name: "background-worker",
@@ -49,7 +50,7 @@ describe("launch coordinator", () => {
 		assert.doesNotMatch(plan.fullTask, /MUST call the subagent_done tool/);
 	});
 
-	it("prepares, seeds, persists, and returns common launch facts", async () => {
+	void it("prepares, seeds, persists, and returns common launch facts", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -106,14 +107,14 @@ describe("launch coordinator", () => {
 		assert.equal(launch.launchMetadata.trustProject, true);
 		assert.equal(launch.envVars.PI_SUBAGENT_SESSION, launch.prepared.subagentSessionFile);
 		assert.equal(launch.envVars.PI_SUBAGENT_AUTO_EXIT, "1");
-		assert.deepEqual(launch.envVars.PI_DENY_TOOLS.split(",").sort(), [
+		assert.deepEqual(launch.envVars.PI_DENY_TOOLS.split(",").toSorted(), [
 			"bash",
 			"subagent",
 			"subagent_kill",
 			"subagent_resume",
 		]);
 
-		const entries = getEntries(launch.prepared.subagentSessionFile) as Array<Record<string, unknown>>;
+		const entries = readSessionEntryObjects(launch.prepared.subagentSessionFile);
 		assert.equal(entries[0].type, "session");
 		assert.equal(
 			entries.some((entry) => entry.customType === "subagent_boundary"),
@@ -134,7 +135,7 @@ describe("launch coordinator", () => {
 		assert.equal(launch.launchEntryCount, entries.length);
 	});
 
-	it("persists the operator Zellij placement policy and immediate parent group", async () => {
+	void it("persists the operator Zellij placement policy and immediate parent group", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(join(cwd, ".pi", "agents", "scout.md"), "---\nname: scout\nmode: interactive\n---\nScout.");
@@ -165,7 +166,7 @@ describe("launch coordinator", () => {
 		assert.equal(launch.launchMetadata.zellijPlacementGroupKey, parentSession);
 	});
 
-	it("uses an agent env Zellij placement policy for interactive launches", async () => {
+	void it("uses an agent env Zellij placement policy for interactive launches", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -205,7 +206,7 @@ describe("launch coordinator", () => {
 		assert.equal(launch.launchMetadata.zellijPlacementPolicy, "right-stack");
 	});
 
-	it("lets an agent env Zellij placement policy override the parent default", async () => {
+	void it("lets an agent env Zellij placement policy override the parent default", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -245,7 +246,7 @@ describe("launch coordinator", () => {
 		assert.equal(launch.launchMetadata.zellijPlacementPolicy, "down-stack");
 	});
 
-	it("persists distinct policies with the same immediate parent group key", async () => {
+	void it("persists distinct policies with the same immediate parent group key", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -259,6 +260,7 @@ describe("launch coordinator", () => {
 		const parentSession = join(cwd, "parent-mixed-zellij.jsonl");
 		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
 		process.env.ZELLIJ_PANE_ID = "7";
+
 		const context = {
 			cwd,
 			sessionManager: {
@@ -278,6 +280,7 @@ describe("launch coordinator", () => {
 			context,
 			{ mode: "interactive" },
 		);
+
 		const reviewer = await coordinateSubagentLaunch(
 			{
 				name: "mixed-zellij-reviewer",
@@ -295,7 +298,7 @@ describe("launch coordinator", () => {
 		assert.equal(reviewer.launchMetadata.zellijPlacementPolicy, "down-stack");
 	});
 
-	it("lets an agent env Herdr placement policy override the parent default", async () => {
+	void it("lets an agent env Herdr placement policy override the parent default", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -327,6 +330,7 @@ exit 1
 		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
 		process.env.PI_SUBAGENT_MUX = "herdr";
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
+
 		try {
 			const launch = await coordinateSubagentLaunch(
 				{
@@ -355,7 +359,7 @@ exit 1
 		}
 	});
 
-	it("does not parse Herdr placement when tmux is forced inside Herdr", async () => {
+	void it("does not parse Herdr placement when tmux is forced inside Herdr", async () => {
 		const cwd = createTestDir();
 		const binDir = join(cwd, "bin");
 		mkdirSync(binDir, { recursive: true });
@@ -374,6 +378,7 @@ exit 1
 		process.env.PI_SUBAGENT_MUX = "tmux";
 		process.env.TMUX = "fake-tmux-socket";
 		process.env.HERDR_PANE_ID = "w1:p1";
+
 		try {
 			const launch = await coordinateSubagentLaunch(
 				{
@@ -403,7 +408,7 @@ exit 1
 		}
 	});
 
-	it("persists identity system prompt without changing the child session path", async () => {
+	void it("persists identity system prompt without changing the child session path", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -447,13 +452,14 @@ exit 1
 		assert.equal(launch.envVars.PI_SUBAGENT_APPEND_SYSTEM_PROMPT, "");
 		assert.equal(launch.envVars.PI_SUBAGENT_SESSION, launch.prepared.subagentSessionFile);
 
-		const metadataEntries = (getEntries(launch.prepared.subagentSessionFile) as Array<Record<string, unknown>>).filter(
+		const metadataEntries = readSessionEntryObjects(launch.prepared.subagentSessionFile).filter(
 			(entry) => entry.customType === "pi-subagents_launch_metadata",
 		);
+
 		assert.equal(metadataEntries.length, 1);
 	});
 
-	it("routes append-mode identity through the child extension when APPEND_SYSTEM inheritance is enabled", async () => {
+	void it("routes append-mode identity through the child extension when APPEND_SYSTEM inheritance is enabled", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(

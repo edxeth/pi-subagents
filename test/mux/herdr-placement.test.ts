@@ -111,6 +111,7 @@ printf '%s\n' '{"error":{"code":"unknown_command","message":"unsupported fake he
 exit 1
 `,
 	);
+
 	return logFile;
 }
 
@@ -124,11 +125,12 @@ function useFakeHerdr(): string {
 	writeFileSync(process.env.FAKE_HERDR_COUNTER, "0\n");
 	process.env.PI_SUBAGENT_MUX = "herdr";
 	process.env.PI_SUBAGENT_SESSION = `parent-${dir}`;
+
 	return logFile;
 }
 
-describe("Herdr owned placement", () => {
-	it("uses a safe same-tab split by default and names the child pane", async () => {
+void describe("Herdr owned placement", () => {
+	void it("uses a safe same-tab split by default and names the child pane", async () => {
 		const logFile = useFakeHerdr();
 
 		assert.equal(await createSurface("[reviewer] Auth review"), "w1:p2");
@@ -140,7 +142,7 @@ describe("Herdr owned placement", () => {
 		assert.doesNotMatch(log, /tab create/);
 	});
 
-	it("splits the largest live owned pane instead of a foreign pane", async () => {
+	void it("splits the largest live owned pane instead of a foreign pane", async () => {
 		const logFile = useFakeHerdr();
 		process.env.FAKE_HERDR_LAYOUT = "owned-stack";
 
@@ -152,7 +154,7 @@ describe("Herdr owned placement", () => {
 		assert.doesNotMatch(log, /pane split w1:p8/);
 	});
 
-	it("opens a dedicated named tab when the window is too small", async () => {
+	void it("opens a dedicated named tab when the window is too small", async () => {
 		const logFile = useFakeHerdr();
 		process.env.FAKE_HERDR_LAYOUT = "small";
 
@@ -165,7 +167,7 @@ describe("Herdr owned placement", () => {
 		assert.match(log, /tab rename w1:t2 \[scout\] Small window/);
 	});
 
-	it("uses a dedicated tab when no owned pane can remain usable", async () => {
+	void it("uses a dedicated tab when no owned pane can remain usable", async () => {
 		const logFile = useFakeHerdr();
 		process.env.FAKE_HERDR_LAYOUT = "owned-full";
 
@@ -177,7 +179,7 @@ describe("Herdr owned placement", () => {
 		assert.match(log, /tab create --workspace w1/);
 	});
 
-	it("closes a split pane before falling back when pane naming fails", async () => {
+	void it("closes a split pane before falling back when pane naming fails", async () => {
 		const logFile = useFakeHerdr();
 		process.env.FAKE_HERDR_RENAME_FAIL = "1";
 
@@ -190,7 +192,7 @@ describe("Herdr owned placement", () => {
 		assert.ok(log.indexOf("pane close w1:p2") < log.indexOf("tab create"));
 	});
 
-	it("keeps explicit right-stack placement available", async () => {
+	void it("keeps explicit right-stack placement available", async () => {
 		const logFile = useFakeHerdr();
 		process.env.FAKE_HERDR_LAYOUT = "owned-stack";
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "right-stack";
@@ -203,7 +205,7 @@ describe("Herdr owned placement", () => {
 		assert.match(log, /pane split w1:p2 --direction down --ratio 0\.5/);
 	});
 
-	it("honors dedicated-tab placement without inspecting pane geometry", async () => {
+	void it("honors dedicated-tab placement without inspecting pane geometry", async () => {
 		const logFile = useFakeHerdr();
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "tab";
 
@@ -215,7 +217,7 @@ describe("Herdr owned placement", () => {
 		assert.match(log, /tab rename w1:t2 \[reviewer\] Tab child/);
 	});
 
-	it("prefers an explicit Herdr placement context over the parent environment", async () => {
+	void it("prefers an explicit Herdr placement context over the parent environment", async () => {
 		const logFile = useFakeHerdr();
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
 
@@ -231,7 +233,7 @@ describe("Herdr owned placement", () => {
 		assert.match(log, /tab create --workspace w1/);
 	});
 
-	it("rejects invalid placement before creating a Herdr surface", async () => {
+	void it("rejects invalid placement before creating a Herdr surface", async () => {
 		const logFile = useFakeHerdr();
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "sideways";
 
@@ -241,7 +243,7 @@ describe("Herdr owned placement", () => {
 		assert.doesNotMatch(log, /pane layout|pane split|tab create/);
 	});
 
-	it("propagates the real Herdr error from an explicit split failure", () => {
+	void it("propagates the real Herdr error from an explicit split failure", () => {
 		useFakeHerdr();
 		process.env.FAKE_HERDR_SPLIT_FAIL = "1";
 
@@ -252,7 +254,7 @@ describe("Herdr owned placement", () => {
 	});
 
 	for (const policy of ["right", "down"] as const) {
-		it(`splits the parent for explicit ${policy} placement without geometry checks`, async () => {
+		void it(`splits the parent for explicit ${policy} placement without geometry checks`, async () => {
 			const logFile = useFakeHerdr();
 			process.env.PI_SUBAGENT_HERDR_PLACEMENT = policy;
 
@@ -266,7 +268,7 @@ describe("Herdr owned placement", () => {
 		});
 	}
 
-	it("routes child title updates to the Herdr pane without renaming the workspace", () => {
+	void it("routes child title updates to the Herdr pane without renaming the workspace", () => {
 		const logFile = useFakeHerdr();
 		process.env.PI_SUBAGENT_NAME = "reviewer";
 		process.env.PI_SUBAGENT_SURFACE = "w1:p2";

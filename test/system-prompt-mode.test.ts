@@ -6,14 +6,19 @@ import { describe, it } from "node:test";
 
 function parseFrontmatter(content: string) {
 	const match = content.match(/^---\n([\s\S]*?)\n---/);
+
 	if (!match) return null;
 	const frontmatter = match[1];
+
 	const get = (key: string) => {
 		const frontmatterMatch = frontmatter.match(new RegExp(`^${key}:\\s*(.+)$`, "m"));
+
 		return frontmatterMatch ? frontmatterMatch[1].trim() : undefined;
 	};
+
 	const body = content.replace(/^---\n[\s\S]*?\n---\n*/, "").trim();
 	const systemPromptMode = get("system-prompt");
+
 	return {
 		systemPromptMode: systemPromptMode === "replace" ? "replace" : systemPromptMode === "append" ? "append" : undefined,
 		body: body || undefined,
@@ -30,6 +35,7 @@ function simulateRouting(
 	const roleBlock = identity && !identityInSystemPrompt ? `\n\n${identity}` : "";
 
 	let cliFlag: string | null = null;
+
 	if (identityInSystemPrompt && identity) {
 		cliFlag = systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt";
 	}
@@ -65,8 +71,8 @@ system-prompt: foobar
 
 Body here.`;
 
-describe("system-prompt mode", () => {
-	it("parses frontmatter modes correctly", () => {
+void describe("system-prompt mode", () => {
+	void it("parses frontmatter modes correctly", () => {
 		const replace = parseFrontmatter(AGENT_REPLACE);
 		assert.deepEqual(replace, {
 			systemPromptMode: "replace",
@@ -78,7 +84,7 @@ describe("system-prompt mode", () => {
 		assert.equal(parseFrontmatter(AGENT_INVALID)?.systemPromptMode, undefined);
 	});
 
-	it("routes identity into CLI flags only when configured", () => {
+	void it("routes identity into CLI flags only when configured", () => {
 		assert.deepEqual(simulateRouting("You are X.", "replace", undefined), {
 			roleBlock: "",
 			cliFlag: "--system-prompt",
@@ -116,7 +122,7 @@ describe("system-prompt mode", () => {
 		});
 	});
 
-	it("loads agent files from disk with the same parsing rules", () => {
+	void it("loads agent files from disk with the same parsing rules", () => {
 		const tmpDir = mkdtempSync(join(tmpdir(), "pi-test-spm-"));
 		const agentsDir = join(tmpDir, ".pi", "agents");
 		mkdirSync(agentsDir, { recursive: true });
@@ -128,7 +134,9 @@ describe("system-prompt mode", () => {
 
 			const loadFromDir = (name: string) => {
 				const path = join(agentsDir, `${name}.md`);
+
 				if (!existsSync(path)) return null;
+
 				return parseFrontmatter(readFileSync(path, "utf8"));
 			};
 

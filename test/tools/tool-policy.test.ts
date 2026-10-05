@@ -1,3 +1,5 @@
+import type { ExtensionAPI, SourceInfo, ToolInfo } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import {
 	assert,
 	describe,
@@ -15,11 +17,27 @@ import {
 	withToolWarningForTest,
 } from "../support/index.ts";
 
+const FIXTURE_SOURCE_INFO: SourceInfo = { path: "test", source: "test", scope: "temporary", origin: "top-level" };
+
+/** A complete ToolInfo entry for a tool known by name only. */
+function toolInfo(name: string): ToolInfo {
+	return {
+		name,
+		description: name,
+		parameters: Type.Object({}),
+		promptGuidelines: undefined,
+		exposure: "direct",
+		sourceInfo: FIXTURE_SOURCE_INFO,
+	};
+}
+
 function withSetTabTitleEnv<T>(value: string | undefined, run: () => T): T {
 	const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
+
 	try {
 		if (value === undefined) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
 		else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = value;
+
 		return run();
 	} finally {
 		if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
@@ -27,26 +45,26 @@ function withSetTabTitleEnv<T>(value: string | undefined, run: () => T): T {
 	}
 }
 
-describe("tool policy", () => {
-	describe("deny-tools enforcement", () => {
-		it("adds subagent_done to denied tools for auto-exit agents", () => {
+void describe("tool policy", () => {
+	void describe("deny-tools enforcement", () => {
+		void it("adds subagent_done to denied tools for auto-exit agents", () => {
 			assert.deepEqual(getDeniedToolNames(true, "ask_user_question"), ["ask_user_question", "subagent_done"]);
 		});
 
-		it("filters denied tool names and de-duplicates survivors", () => {
+		void it("filters denied tool names and de-duplicates survivors", () => {
 			assert.deepEqual(filterToolNames(["read", "ask_user_question", "read", "bash"], ["ask_user_question"]), [
 				"read",
 				"bash",
 			]);
 		});
 
-		it("keeps required subagent protocol tools available when built-in tools are narrowed", () => {
+		void it("keeps required subagent protocol tools available when built-in tools are narrowed", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), ["bash", "caller_ping", "subagent_done"]);
 			});
 		});
 
-		it("adds set_tab_title to narrowed child launch allowlists only when opted in", () => {
+		void it("adds set_tab_title to narrowed child launch allowlists only when opted in", () => {
 			withSetTabTitleEnv("1", () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), [
 					"bash",
@@ -57,7 +75,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("does not let disabled set_tab_title-only allowlists fall back to default tools", () => {
+		void it("does not let disabled set_tab_title-only allowlists fall back to default tools", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("set_tab_title", []), [
 					"--tools",
@@ -71,7 +89,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("removes denied subagent protocol tools from the launch allowlist", () => {
+		void it("removes denied subagent protocol tools from the launch allowlist", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("bash,read", ["caller_ping"]), [
 					"bash",
@@ -81,7 +99,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("keeps spawning tools available to a narrowed tools list when the agent has a spawn grant", () => {
+		void it("keeps spawning tools available to a narrowed tools list when the agent has a spawn grant", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", [], true), [
 					"exec_command",
@@ -94,7 +112,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("keeps spawning tools out of a narrowed tools list without a spawn grant", () => {
+		void it("keeps spawning tools out of a narrowed tools list without a spawn grant", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent", "subagent_resume"], false), [
 					"exec_command",
@@ -104,7 +122,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("lets deny-tools remove a granted spawning tool from the narrowed allowlist", () => {
+		void it("lets deny-tools remove a granted spawning tool from the narrowed allowlist", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent_resume"], true), [
 					"exec_command",
@@ -116,7 +134,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("passes granted spawning tools into narrowed --tools launch args", () => {
+		void it("passes granted spawning tools into narrowed --tools launch args", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
 					"--tools",
@@ -125,7 +143,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("keeps subagent_kill available so a spawning child can stop its own runs", () => {
+		void it("keeps subagent_kill available so a spawning child can stop its own runs", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_kill"), true);
 				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_kill"), false);
@@ -136,20 +154,20 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("keeps non-requested built-ins out of narrowed child launch allowlists", () => {
+		void it("keeps non-requested built-ins out of narrowed child launch allowlists", () => {
 			assert.deepEqual(getSubagentToolAllowlistForTest("bash").includes("edit"), false);
 			assert.deepEqual(getSubagentToolAllowlistForTest("bash").includes("write"), false);
 			assert.deepEqual(getSubagentToolAllowlistForTest(undefined), []);
 		});
 
-		it("maps omitted and all tools to default launch behavior", () => {
+		void it("maps omitted and all tools to default launch behavior", () => {
 			assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined), []);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("all"), []);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest(" all "), []);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("all", ["bash"]), ["--exclude-tools", "bash"]);
 		});
 
-		it("maps tools none to no built-in tools while preserving extension tools", () => {
+		void it("maps tools none to no built-in tools while preserving extension tools", () => {
 			assert.deepEqual(getSubagentToolAllowlistForTest("none"), []);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("none"), ["--no-builtin-tools"]);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("none", ["read", "subagent"]), [
@@ -168,13 +186,13 @@ describe("tool policy", () => {
 			]);
 		});
 
-		it("maps narrowed built-in tools to a tool allowlist with protocol tools", () => {
+		void it("maps narrowed built-in tools to a tool allowlist with protocol tools", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", []), ["--tools", "bash,caller_ping,subagent_done"]);
 			});
 		});
 
-		it("passes extension and custom tool names through narrowed child launch allowlists", () => {
+		void it("passes extension and custom tool names through narrowed child launch allowlists", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", []), [
 					"--tools",
@@ -183,7 +201,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("keeps a denied custom tool in --exclude-tools even when it appears in the allowlist", () => {
+		void it("keeps a denied custom tool in --exclude-tools even when it appears in the allowlist", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", ["mcp"]), [
 					"--tools",
@@ -194,7 +212,7 @@ describe("tool policy", () => {
 			});
 		});
 
-		it("warns (non-blocking) on a likely built-in typo instead of letting Pi silently drop it", () => {
+		void it("warns (non-blocking) on a likely built-in typo instead of letting Pi silently drop it", () => {
 			const transposition = getSubagentToolsWarningForTest("read,edti");
 			assert.equal(transposition?.suggestion, "edit");
 			assert.equal(transposition?.name, "edti");
@@ -205,7 +223,7 @@ describe("tool policy", () => {
 			assert.equal(getSubagentToolsWarningForTest("wr1te")?.suggestion, "write");
 		});
 
-		it("does not flag legitimate custom/extension tool names as built-in typos", () => {
+		void it("does not flag legitimate custom/extension tool names as built-in typos", () => {
 			assert.equal(getSubagentToolsWarningForTest("read,mcp"), null);
 			assert.equal(getSubagentToolsWarningForTest("reader"), null);
 			assert.equal(getSubagentToolsWarningForTest("caller_ping"), null);
@@ -214,7 +232,7 @@ describe("tool policy", () => {
 			assert.equal(getSubagentToolsWarningForTest(undefined), null);
 		});
 
-		it("reports a warning for plausible near-builtin custom names instead of blocking them", () => {
+		void it("reports a warning for plausible near-builtin custom names instead of blocking them", () => {
 			// exit≈edit, hash≈bash, reads≈read: these are plausible custom tools,
 			// so the guard must only WARN (never block). It still surfaces the hint.
 			assert.equal(getSubagentToolsWarningForTest("exit")?.suggestion, "edit");
@@ -222,7 +240,7 @@ describe("tool policy", () => {
 			assert.equal(getSubagentToolsWarningForTest("reads")?.suggestion, "read");
 		});
 
-		it("preserves terminate and details when prepending a warning to a result", () => {
+		void it("preserves terminate and details when prepending a warning to a result", () => {
 			const result = withToolWarningForTest(
 				{
 					content: [{ type: "text", text: "Sub-agent started." }],
@@ -231,14 +249,17 @@ describe("tool policy", () => {
 				},
 				"Warning: edti may be a typo of edit.",
 			);
-			assert.equal((result as { terminate?: true }).terminate, true);
-			assert.deepEqual((result as { details: unknown }).details, {
+
+			assert.equal(result.terminate, true);
+			assert.deepEqual(result.details, {
 				status: "started",
 			});
-			const text = (result as { content: Array<{ type: string; text: string }> }).content
-				.filter((block) => block.type === "text")
+
+			const text = result.content
+				.filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
 				.map((block) => block.text)
 				.join("\n");
+
 			assert.match(text, /Warning: edti may be a typo of edit\./);
 			assert.match(text, /Sub-agent started\./);
 
@@ -251,46 +272,50 @@ describe("tool policy", () => {
 				},
 				"",
 			);
-			assert.equal((untouched as { terminate?: true }).terminate, true);
+
+			assert.equal(untouched.terminate, true);
 		});
 
-		it("preserves CLI-disabled built-ins while applying denied tool filters", () => {
-			const allTools = [{ name: "read" }, { name: "bash" }, { name: "caller_ping" }];
+		void it("preserves CLI-disabled built-ins while applying denied tool filters", () => {
+			const allTools = [toolInfo("read"), toolInfo("bash"), toolInfo("caller_ping")];
 			let activeTools = ["caller_ping"];
-			const pi = {
+
+			const pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools" | "registerTool"> = {
 				getAllTools: () => allTools,
 				getActiveTools: () => activeTools,
 				setActiveTools: (toolNames: string[]) => {
 					activeTools = [...toolNames];
 				},
 				registerTool(definition: { name: string }) {
-					allTools.push({ name: definition.name });
+					allTools.push(toolInfo(definition.name));
 					activeTools.push(definition.name);
 				},
-			} as any;
+			};
 
 			const { applyDeniedTools } = installDeniedToolGuards(pi, false);
 			assert.deepEqual(applyDeniedTools(), ["caller_ping"]);
 			assert.deepEqual(activeTools, ["caller_ping"]);
 		});
 
-		it("keeps denied tools out of the active set after registration and later setActiveTools calls", () => {
-			const allTools = [{ name: "read" }, { name: "bash" }, { name: "ask_user_question" }];
+		void it("keeps denied tools out of the active set after registration and later setActiveTools calls", () => {
+			const allTools = [toolInfo("read"), toolInfo("bash"), toolInfo("ask_user_question")];
 			let activeTools = allTools.map((tool) => tool.name);
 			const changes: Array<{ active: string[]; denied: string[] }> = [];
-			const pi = {
+
+			const pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools" | "registerTool"> = {
 				getAllTools: () => allTools,
 				getActiveTools: () => activeTools,
 				setActiveTools: (toolNames: string[]) => {
 					activeTools = [...toolNames];
 				},
 				registerTool: (definition: { name: string }) => {
-					allTools.push({ name: definition.name });
+					allTools.push(toolInfo(definition.name));
 				},
-			} as any;
+			};
 
 			const original = process.env.PI_DENY_TOOLS;
 			process.env.PI_DENY_TOOLS = "ask_user_question";
+
 			try {
 				const { applyDeniedTools } = installDeniedToolGuards(pi, false, (active, denied) => {
 					changes.push({ active: [...active], denied: [...denied] });
@@ -311,19 +336,19 @@ describe("tool policy", () => {
 		});
 	});
 
-	describe("child spawn grant detection", () => {
-		it("treats a positive child budget as a spawn grant", () => {
+	void describe("child spawn grant detection", () => {
+		void it("treats a positive child budget as a spawn grant", () => {
 			assert.equal(isPreparedChildSpawningAllowedForTest(1), true);
 		});
 
-		it("treats a null budget or a missing spawn policy as no grant", () => {
+		void it("treats a null budget or a missing spawn policy as no grant", () => {
 			assert.equal(isPreparedChildSpawningAllowedForTest(null), false);
 			assert.equal(isPreparedChildSpawningAllowedForTest(undefined), false);
 		});
 	});
 
-	describe("spawning tool availability behind an extensions allowlist", () => {
-		it("force-loads pi-subagents when an extensions list would drop it from a granted child", () => {
+	void describe("spawning tool availability behind an extensions allowlist", () => {
+		void it("force-loads pi-subagents when an extensions list would drop it from a granted child", () => {
 			assert.deepEqual(getExtensionLaunchArgsForTest(["npm:pi-fancy-footer"], "/tmp/subagent-done.ts", true), [
 				"--no-extensions",
 				"-e",
@@ -335,7 +360,7 @@ describe("tool policy", () => {
 			]);
 		});
 
-		it("leaves the extension list alone for a child without a spawn grant", () => {
+		void it("leaves the extension list alone for a child without a spawn grant", () => {
 			assert.deepEqual(getExtensionLaunchArgsForTest(["npm:pi-fancy-footer"], "/tmp/subagent-done.ts", false), [
 				"--no-extensions",
 				"-e",
@@ -345,7 +370,7 @@ describe("tool policy", () => {
 			]);
 		});
 
-		it("does not force-load pi-subagents twice when the list already names it", () => {
+		void it("does not force-load pi-subagents twice when the list already names it", () => {
 			assert.deepEqual(getExtensionLaunchArgsForTest(["npm:pi-subagents"], "/tmp/subagent-done.ts", true), [
 				"--no-extensions",
 				"-e",
@@ -359,7 +384,7 @@ describe("tool policy", () => {
 			);
 		});
 
-		it("keeps inherited extensions untouched when the agent sets no extensions list", () => {
+		void it("keeps inherited extensions untouched when the agent sets no extensions list", () => {
 			assert.deepEqual(getExtensionLaunchArgsForTest(undefined, "/tmp/subagent-done.ts", true), [
 				"-e",
 				"/tmp/subagent-done.ts",

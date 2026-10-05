@@ -1,15 +1,20 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { shellEscape } from "../mux.ts";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { getEntries } from "../session/session.ts";
 import {
-	isResumeMode,
-	type PersistedSubagentLaunchMetadata,
-	readSubagentLaunchMetadata,
-} from "../session/session-files.ts";
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	readJsonBoolean,
+	readJsonString,
+} from "../session/session-json.ts";
+import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
+import { isResumeMode, type StoredSubagentLaunchMetadata, type ResumeMode } from "../session/session-files.ts";
 import type { ParentClosePolicy } from "../types.ts";
 
-export type ResumeMode = "interactive" | "background";
 type ResumeModeSource = "explicit" | "metadata" | "fallback";
 
 export interface ResumeLaunchMetadata {
@@ -31,11 +36,13 @@ function normalizeSessionFilePath(file: string): string {
 	}
 }
 
-function sameSessionFile(left: unknown, right: string): boolean {
-	return typeof left === "string" && normalizeSessionFilePath(left) === normalizeSessionFilePath(right);
+function sameSessionFile(left: JsonValue | undefined, right: string): boolean {
+	const leftFile = readJsonString(left);
+
+	return leftFile !== undefined && normalizeSessionFilePath(leftFile) === normalizeSessionFilePath(right);
 }
 
-export function getResumeCwd(metadata: PersistedSubagentLaunchMetadata | undefined): string | undefined {
+export function getResumeCwd(metadata: StoredSubagentLaunchMetadata | undefined): string | undefined {
 	return metadata?.cwd || undefined;
 }
 
@@ -43,52 +50,83 @@ export function buildShellChangeDirectoryPrefix(cwd: string | undefined): string
 	return cwd ? `cd ${shellEscape(cwd)} && ` : "";
 }
 
-function findLaunchMetadataInValue(
-	value: unknown,
+const PARENT_CLOSE_POLICY_SCHEMA = Type.Union([Type.Literal("terminate"), Type.Literal("continue")]);
+
+/** The launch record a resume can act on: this session file plus a valid resume mode. */
+function readResumeMetadataRecord(
+	current: JsonValue,
 	sessionFile: string,
 ): Omit<ResumeLaunchMetadata, "modeSource"> | null {
-	if (!value || typeof value !== "object") return null;
-	const stack: unknown[] = [value];
-	const seen = new Set<object>();
+	if (!isJsonObject(current) || !sameSessionFile(current.sessionFile, sessionFile) || !isResumeMode(current.mode)) {
+		return null;
+	}
+
+	return {
+		mode: current.mode,
+		agent: readJsonString(current.agent),
+		name: readJsonString(current.name),
+		autoExit: readJsonBoolean(current.autoExit),
+		parentClosePolicy: Value.Check(PARENT_CLOSE_POLICY_SCHEMA, current.parentClosePolicy)
+			? current.parentClosePolicy
+			: undefined,
+		blocking: readJsonBoolean(current.blocking),
+		async: readJsonBoolean(current.async),
+	};
+}
+
+/** Queue nested objects and arrays for the stack; children are visited last-first. */
+function pushNestedContainers(stack: JsonValue[], current: JsonObject | JsonValue[]): void {
+	for (const child of Object.values(current)) {
+		if (child !== undefined && (Array.isArray(child) || isJsonObject(child))) stack.push(child);
+	}
+}
+
+/**
+ * Find a record that names this session file and a resume mode anywhere inside
+ * a JSON value, nested objects and arrays included. Historical sessions kept
+ * launch details inside tool results and custom messages, not only in the
+ * launch metadata entry. Children are visited last-first.
+ */
+function findLaunchMetadataInValue(
+	value: JsonValue,
+	sessionFile: string,
+): Omit<ResumeLaunchMetadata, "modeSource"> | null {
+	const stack: JsonValue[] = [value];
+	const seen = new Set<JsonObject | JsonValue[]>();
+
 	while (stack.length > 0) {
 		const current = stack.pop();
-		if (!current || typeof current !== "object") continue;
+
+		if (current === undefined || !(Array.isArray(current) || isJsonObject(current))) continue;
+
 		if (seen.has(current)) continue;
 		seen.add(current);
-		const record = current as Record<string, unknown>;
-		if (sameSessionFile(record.sessionFile, sessionFile) && isResumeMode(record.mode)) {
-			return {
-				mode: record.mode,
-				agent: typeof record.agent === "string" ? record.agent : undefined,
-				name: typeof record.name === "string" ? record.name : undefined,
-				autoExit: typeof record.autoExit === "boolean" ? record.autoExit : undefined,
-				parentClosePolicy:
-					record.parentClosePolicy === "terminate" || record.parentClosePolicy === "continue"
-						? record.parentClosePolicy
-						: undefined,
-				blocking: typeof record.blocking === "boolean" ? record.blocking : undefined,
-				async: typeof record.async === "boolean" ? record.async : undefined,
-			};
-		}
-		for (const child of Object.values(record)) {
-			if (child && typeof child === "object") stack.push(child);
-		}
+
+		const metadata = readResumeMetadataRecord(current, sessionFile);
+
+		if (metadata) return metadata;
+
+		pushNestedContainers(stack, current);
 	}
+
 	return null;
 }
 
 function getParentSessionFileFromChildSession(sessionFile: string): string | null {
 	try {
 		for (const entry of getEntries(sessionFile)) {
-			const parentSession = (entry as Record<string, unknown>).parentSession;
-			if (typeof parentSession === "string" && parentSession) return parentSession;
+			const parentSession = isJsonObject(entry) ? readJsonString(entry.parentSession) : undefined;
+
+			if (parentSession) return parentSession;
 		}
 	} catch {}
+
 	return null;
 }
 
 export function resolveResumeLaunchMetadata(sessionFile: string, explicitMode?: ResumeMode): ResumeLaunchMetadata {
 	const launchMetadata = readSubagentLaunchMetadata(sessionFile);
+
 	if (launchMetadata) {
 		return {
 			mode: launchMetadata.mode,
@@ -101,18 +139,22 @@ export function resolveResumeLaunchMetadata(sessionFile: string, explicitMode?: 
 			async: launchMetadata.async,
 		};
 	}
+
 	try {
 		for (const entry of getEntries(sessionFile)) {
 			const direct = findLaunchMetadataInValue(entry, sessionFile);
+
 			if (direct) return { ...direct, modeSource: "metadata" };
 		}
 	} catch {}
 
 	const parentSession = getParentSessionFileFromChildSession(sessionFile);
+
 	if (parentSession && existsSync(parentSession)) {
 		try {
 			for (const entry of getEntries(parentSession)) {
 				const parentMetadata = findLaunchMetadataInValue(entry, sessionFile);
+
 				if (parentMetadata) return { ...parentMetadata, modeSource: "metadata" };
 			}
 		} catch {}
@@ -122,6 +164,7 @@ export function resolveResumeLaunchMetadata(sessionFile: string, explicitMode?: 
 	// only a fallback when no metadata can be inferred, matching the
 	// subagent_resume tool description.
 	if (explicitMode) return { mode: explicitMode, modeSource: "explicit" };
+
 	return { mode: "interactive", modeSource: "fallback" };
 }
 

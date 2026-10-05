@@ -1,6 +1,6 @@
 import { afterEach, beforeEach } from "node:test";
 
-export const TRACKED_ENV_KEYS = [
+const TRACKED_ENV_KEYS = [
 	"CMUX_SOCKET_PATH",
 	"CMUX_SURFACE_ID",
 	"DEEPSEEK_API_KEY",
@@ -57,12 +57,19 @@ export const TRACKED_ENV_KEYS = [
 	"ZELLIJ_SESSION_NAME",
 ] as const;
 
-export const ORIGINAL_ENV = Object.fromEntries(TRACKED_ENV_KEYS.map((key) => [key, process.env[key]])) as Record<
-	(typeof TRACKED_ENV_KEYS)[number],
-	string | undefined
->;
+type TrackedEnvKey = (typeof TRACKED_ENV_KEYS)[number];
 
-export const ISOLATED_SUBAGENT_ENV_KEYS = [
+function snapshotTrackedEnv(): Partial<Record<TrackedEnvKey, string | undefined>> {
+	const snapshot: Partial<Record<TrackedEnvKey, string | undefined>> = {};
+
+	for (const key of TRACKED_ENV_KEYS) snapshot[key] = process.env[key];
+
+	return snapshot;
+}
+
+export const ORIGINAL_ENV = snapshotTrackedEnv();
+
+const ISOLATED_SUBAGENT_ENV_KEYS = [
 	"PI_DENY_TOOLS",
 	"PI_SUBAGENT_AUTO_EXIT",
 	"PI_SUBAGENT_PARENT_SESSION",
@@ -75,9 +82,10 @@ export function clearIsolatedSubagentEnv(): void {
 	for (const key of ISOLATED_SUBAGENT_ENV_KEYS) delete process.env[key];
 }
 
-export function restoreTrackedEnv(): void {
+function restoreTrackedEnv(): void {
 	for (const key of TRACKED_ENV_KEYS) {
 		const value = ORIGINAL_ENV[key];
+
 		if (value === undefined) delete process.env[key];
 		else process.env[key] = value;
 	}

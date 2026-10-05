@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type SpawnOptions } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
@@ -7,21 +7,17 @@ import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-com
 import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary.ts";
 import { parseEnvString } from "../launch/env.ts";
-import {
-	getExtensionLaunchArgs,
-	getPersistedPromptLaunchArgs,
-	getPersistedSessionParityArgs,
-} from "../launch/prep.ts";
+import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../launch/resume.ts";
-import { buildInteractiveShellCommand } from "../launch/shell-command.ts";
+import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
 import { getZellijShellCommand, resolveZellijTarget } from "../mux/zellij-runtime.ts";
 import { closeSurfaceAsync } from "../mux/io.ts";
 import { createSurface, getMuxBackend, sendShellCommand } from "../mux.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
-import { getDoneSentinelFile } from "../session/session-files.ts";
+import { getDoneSentinelFile, type StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
 import {
 	formatTimeoutWarning,
@@ -46,17 +42,21 @@ function throwIfAborted(signal?: AbortSignal): void {
 function waitForDelay(ms: number, signal?: AbortSignal): Promise<void> {
 	if (ms <= 0) {
 		throwIfAborted(signal);
+
 		return Promise.resolve();
 	}
+
 	return new Promise((resolve, reject) => {
 		const onAbort = () => {
 			clearTimeout(timer);
 			reject(signal?.reason instanceof Error ? signal.reason : new Error("Timeout wrap-up restart aborted."));
 		};
+
 		const timer = setTimeout(() => {
 			signal?.removeEventListener("abort", onAbort);
 			resolve();
 		}, ms);
+
 		if (signal?.aborted) onAbort();
 		else signal?.addEventListener("abort", onAbort, { once: true });
 	});
@@ -68,9 +68,11 @@ function rememberTail(current: string | undefined, chunk: Buffer | string): stri
 
 function getWrapUpPrompt(running: RunningSubagent): string {
 	const wrapUp = running.timeoutWrapUp;
+
 	if (!wrapUp) throw new Error("Cannot restart timeout wrap-up before a soft deadline is recorded.");
 	const baseline = wrapUp.kind === "timeout" ? running.startTime : (running.lastProgressAt ?? running.startTime);
 	const spentSeconds = Math.max(0, Math.round((Date.now() - baseline) / 1000));
+
 	return (
 		`${formatTimeoutWarning(wrapUp.kind, wrapUp.seconds, spentSeconds)}\n\n` +
 		"The parent runtime interrupted your previous active operation at the warning threshold so the remaining time is reserved for this report. " +
@@ -79,26 +81,23 @@ function getWrapUpPrompt(running: RunningSubagent): string {
 	);
 }
 
-async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSignal): Promise<{
-	args: string[];
-	env: Record<string, string>;
-	cwd: string | undefined;
-	prompt: string;
-}> {
-	const metadata = running.launchMetadata;
-	if (!metadata) throw new Error("The original launch metadata is unavailable.");
-	const subagentDonePath = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "subagent-done.ts");
-	const invocationMetadata = {
-		...metadata,
-		...(running.modelRef ? { modelRef: running.modelRef } : {}),
-	};
-	const extensionArgs = getExtensionLaunchArgs(invocationMetadata.extensions, subagentDonePath, false);
-	const parityArgs = [
-		...getPersistedPromptLaunchArgs(invocationMetadata),
-		...(await getPersistedSessionParityArgs(invocationMetadata, running.mode, false)),
-	].filter((arg) => arg !== "--no-session");
-	throwIfAborted(signal);
+/** Wrap-up restarts delegate nothing: the persisted deny list plus every
+ * spawning-capable tool is denied outright. */
+function collectWrapUpDeniedTools(invocationMetadata: StoredSubagentLaunchMetadata): Set<string> {
+	const deniedTools = new Set(invocationMetadata.denyTools);
+
+	for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
+
+	return deniedTools;
+}
+
+/**
+ * A wrap-up restart runs with the persisted env plus inherited system config,
+ * then hard-coded report-only limits: no spawn budget, no tools, auto-exit on.
+ */
+function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, running: RunningSubagent) {
 	const env: Record<string, string> = {};
+
 	if (invocationMetadata.env) Object.assign(env, parseEnvString(invocationMetadata.env));
 	Object.assign(
 		env,
@@ -109,25 +108,24 @@ async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSign
 			boundarySystemPrompt: invocationMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
 		}).env,
 	);
+
 	if (invocationMetadata.agentConfigDir) env.PI_CODING_AGENT_DIR = invocationMetadata.agentConfigDir;
+
 	if (invocationMetadata.extensions !== undefined) {
 		env.PI_SUBAGENT_EXTENSIONS = invocationMetadata.extensions.join(",");
 	}
+
 	env[PI_SUBAGENT_SKILL_VISIBILITY] = getSkillVisibilitySpec(invocationMetadata.skills);
-	const deniedTools = new Set(invocationMetadata.denyTools);
-	for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
+	const deniedTools = collectWrapUpDeniedTools(invocationMetadata);
+
 	if (deniedTools.size > 0) env.PI_DENY_TOOLS = [...deniedTools].join(",");
 	env[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = "";
 	env[PI_SUBAGENT_CONTEXT_WARN_STEP] = "";
-	env[PI_SUBAGENT_TIMEOUT] = running.timeoutBudget?.timeoutSeconds
-		? String(running.timeoutBudget.timeoutSeconds)
-		: "";
+	env[PI_SUBAGENT_TIMEOUT] = running.timeoutBudget?.timeoutSeconds ? String(running.timeoutBudget.timeoutSeconds) : "";
 	env[PI_SUBAGENT_IDLE_TIMEOUT] = running.timeoutBudget?.idleTimeoutSeconds
 		? String(running.timeoutBudget.idleTimeoutSeconds)
 		: "";
-	env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = running.timeoutWarnThreshold
-		? String(running.timeoutWarnThreshold)
-		: "";
+	env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = running.timeoutWarnThreshold ? String(running.timeoutWarnThreshold) : "";
 	env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(running.startTime);
 	env[PI_SUBAGENT_TIMEOUT_WRAP_UP] = "1";
 	env.PI_SUBAGENT_NAME = running.name;
@@ -139,6 +137,48 @@ async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSign
 	env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE = "";
 	env.PI_PACKAGE_DIR = "";
 	env.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
+
+	return env;
+}
+
+/**
+ * Migration-added guard: the plain wrap-up surface must exist before the
+ * shell command is delivered; there is nothing to send it to otherwise.
+ */
+function requireCreatedWrapUpSurface(surface: string | undefined): string {
+	if (!surface) throw new Error("The wrap-up surface was not created.");
+
+	return surface;
+}
+
+async function getWrapUpLaunchParts(
+	running: RunningSubagent,
+	signal?: AbortSignal,
+): Promise<{
+	args: string[];
+	env: Record<string, string>;
+	cwd: string | undefined;
+	prompt: string;
+}> {
+	const metadata = running.launchMetadata;
+
+	if (!metadata) throw new Error("The original launch metadata is unavailable.");
+	const subagentDonePath = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "subagent-done.ts");
+
+	const invocationMetadata = { ...metadata };
+
+	if (running.modelRef) invocationMetadata.modelRef = running.modelRef;
+
+	const extensionArgs = getExtensionLaunchArgs(invocationMetadata.extensions, subagentDonePath, false);
+
+	const parityArgs = [
+		...getPersistedPromptLaunchArgs(invocationMetadata),
+		...(await getPersistedSessionParityArgs(invocationMetadata, running.mode, false)),
+	].filter((arg) => arg !== "--no-session");
+
+	throwIfAborted(signal);
+	const env = buildWrapUpEnv(invocationMetadata, running);
+
 	return {
 		args: [...extensionArgs, ...parityArgs],
 		env,
@@ -161,20 +201,20 @@ export async function restartSubagentForTimeoutWrapUp(
 	running.timeoutKillFailed = undefined;
 
 	if (running.mode === "background") {
-		const invocation = getPiInvocation([
-			...buildResumePiArgs(running.sessionFile, "background"),
-			...launch.args,
-		]);
+		const invocation = getPiInvocation([...buildResumePiArgs(running.sessionFile, "background"), ...launch.args]);
+
 		throwIfAborted(signal);
-		const child = spawn(invocation.command, invocation.args, {
-			...(launch.cwd ? { cwd: launch.cwd } : {}),
+
+		const spawnOptions: SpawnOptions = {
 			detached: true,
-			stdio:
-				running.parentClosePolicy === "continue"
-					? (["pipe", "ignore", "ignore"] as const)
-					: (["pipe", "pipe", "pipe"] as const),
+			stdio: running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
 			env: getSubagentChildProcessEnv(invocation, launch.env, resolveDenyEnvPatterns(running.launchMetadata?.denyEnv)),
-		});
+		};
+
+		if (launch.cwd) spawnOptions.cwd = launch.cwd;
+
+		const child = spawn(invocation.command, invocation.args, spawnOptions);
+
 		running.childProcess = child;
 		child.stdin?.end(launch.prompt);
 		child.unref();
@@ -184,14 +224,18 @@ export async function restartSubagentForTimeoutWrapUp(
 		child.stderr?.on("data", (chunk: Buffer) => {
 			running.stderrTail = rememberTail(running.stderrTail, chunk);
 		});
+
 		return;
 	}
 
-	const metadata = running.launchMetadata!;
+	const metadata = running.launchMetadata;
+
+	if (!metadata) throw new Error("The original launch metadata is unavailable.");
 	const backend = getMuxBackend();
 	const zellijTarget = backend === "zellij" ? await resolveZellijTarget() : undefined;
 	throwIfAborted(signal);
 	const parentPaneId = Number(process.env.ZELLIJ_PANE_ID);
+
 	const zellijContext =
 		metadata.zellijPlacementGroupKey && Number.isInteger(parentPaneId)
 			? {
@@ -200,8 +244,10 @@ export async function restartSubagentForTimeoutWrapUp(
 					policy: metadata.zellijPlacementPolicy,
 				}
 			: undefined;
+
 	let surface: string | undefined;
 	let disposeCapsule: (() => void) | undefined;
+
 	try {
 		if (!zellijTarget) {
 			surface = await createSurface(metadata.sessionTitle ?? running.title ?? running.name, {
@@ -211,27 +257,38 @@ export async function restartSubagentForTimeoutWrapUp(
 			running.surface = surface;
 			throwIfAborted(signal);
 		}
+
 		const doneSentinelFile = getDoneSentinelFile(running.sessionFile, `${running.id}-wrap-up`);
 		const piArgs = buildResumePiArgs(running.sessionFile, "interactive");
 		piArgs.push(...launch.args);
+
 		const taskPath = writeResumeTaskArtifact(
 			running.name,
 			launch.prompt,
 			running.sessionFile,
 			launch.cwd ?? process.cwd(),
 		);
+
 		piArgs.push(`@${taskPath}`);
+
 		if (zellijTarget) launch.env.ZELLIJ_SESSION_NAME = zellijTarget.sessionName;
+
 		if (surface) launch.env.PI_SUBAGENT_SURFACE = surface;
-		const { command, dispose } = buildInteractiveShellCommand({
+
+		const shellInput: InteractiveShellCommandInput = {
 			cwd: launch.cwd ?? undefined,
 			piArgs,
 			envOverrides: launch.env,
 			denyEnv: metadata.denyEnv,
 			doneSentinelFile,
-			...(zellijTarget ? { deriveZellijPaneSurface: true } : {}),
-		});
+		};
+
+		if (zellijTarget) shellInput.deriveZellijPaneSurface = true;
+
+		const { command, dispose } = buildInteractiveShellCommand(shellInput);
+
 		disposeCapsule = dispose;
+
 		if (zellijTarget) {
 			surface = await createZellijCommandSurface(
 				metadata.sessionTitle ?? running.title ?? running.name,
@@ -245,21 +302,26 @@ export async function restartSubagentForTimeoutWrapUp(
 		} else {
 			await waitForDelay(runtime.getShellReadyDelayMs(), signal);
 			throwIfAborted(signal);
-			sendShellCommand(surface!, command);
+
+			sendShellCommand(requireCreatedWrapUpSurface(surface), command);
 		}
+
 		running.doneSentinelFile = doneSentinelFile;
 		running.zellijTarget = zellijTarget;
 	} catch (error) {
 		// Nothing consumed the capsule; do not leave credentials behind.
 		disposeCapsule?.();
+
 		if (surface) {
 			try {
 				await closeSurfaceAsync(surface, zellijTarget);
 			} catch {
 				running.timeoutKillFailed = true;
 			}
+
 			if (running.surface === surface) running.surface = undefined;
 		}
+
 		running.doneSentinelFile = undefined;
 		running.zellijTarget = undefined;
 		throw error;

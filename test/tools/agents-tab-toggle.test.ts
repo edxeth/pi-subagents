@@ -1,82 +1,34 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SubagentsOverlay } from "../../src/tools/subagents-view.ts";
+import { createOverlay, renderText } from "./overlay-harness.ts";
 import { afterEach, assert, describe, it, resetSubagentStateForTest } from "../support/index.ts";
 
-const testRuntime = {
-	getShellReadyDelayMs: () => 800,
-	isMuxAvailable: () => false,
-	watchBackgroundSubagent: async () => ({
-		name: "",
-		task: "",
-		summary: "",
-		exitCode: 0,
-		elapsed: 0,
-	}),
-	watchSubagent: async () => ({
-		name: "",
-		task: "",
-		summary: "",
-		exitCode: 0,
-		elapsed: 0,
-	}),
-	getWatcherSignal: (_r: any, c: AbortController) => c.signal,
-	startWidgetRefresh: () => {},
-	getContextWindow: () => undefined,
-	runningSubagents: new Map(),
-	pi: { on() {} } as any,
-	wireSubagentSteerBack: () => {},
-};
-
-function createOverlay(): SubagentsOverlay {
-	const done = () => {};
-	const ctx = {
-		cwd: "/tmp",
-		ui: {
-			confirm: async () => true,
-			input: async () => "test message",
-			notify: () => {},
-		},
-		sessionManager: {
-			getSessionFile: () => null,
-		},
-	} as any;
-	const theme = {
-		fg: (_t: string, text: string) => text,
-		bg: (_c: string, text: string) => text,
-		bold: (text: string) => text,
-	};
-	const tui = { requestRender: () => {}, terminal: { columns: 80 } } as any;
-	return new SubagentsOverlay(done as any, ctx, theme, testRuntime as any, tui);
+interface AgentDirFixture {
+	dir: string;
+	agentFile: string;
 }
 
-function stripAnsi(str: string): string {
-	return str.replace(new RegExp("\\x1b\\[[0-9;]*[a-zA-Z]", "g"), "");
-}
-
-function renderText(overlay: SubagentsOverlay): string {
-	return overlay.render(80).map(stripAnsi).join("\n");
-}
-
-function makeAgentDir(name: string, frontmatter: string): { dir: string; agentFile: string } {
+function makeAgentDir(name: string, frontmatter: string): AgentDirFixture {
 	const dir = mkdtempSync(join(tmpdir(), `pi-subagents-${name}-`));
 	const agentsDir = join(dir, "agents");
 	mkdirSync(agentsDir, { recursive: true });
 	const agentFile = join(agentsDir, `aaa-${name}.md`);
 	writeFileSync(agentFile, `---\nname: aaa-${name}\n${frontmatter}description: ${name} test agent\n---\n\nBody.`);
 	process.env.PI_CODING_AGENT_DIR = dir;
+
 	return { dir, agentFile };
 }
 
-describe("agents tab enabled toggle", () => {
+void describe("agents tab enabled toggle", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("toggles the selected agent's enabled state in its file with Space", () => {
+	void it("toggles the selected agent's enabled state in its file with Space", () => {
 		const { agentFile } = makeAgentDir("togglable", "");
-		const overlay = createOverlay();
+		const { overlay } = createOverlay();
+
 		try {
 			overlay.handleInput("\x1b[C"); // Running -> Completed
 			overlay.handleInput("\x1b[C"); // Completed -> Agents
@@ -99,9 +51,10 @@ describe("agents tab enabled toggle", () => {
 		}
 	});
 
-	it("keeps a disabled agent visible so it can be re-enabled", () => {
+	void it("keeps a disabled agent visible so it can be re-enabled", () => {
 		const { agentFile } = makeAgentDir("paused", "enabled: false\n");
-		const overlay = createOverlay();
+		const { overlay } = createOverlay();
+
 		try {
 			overlay.handleInput("\x1b[C");
 			overlay.handleInput("\x1b[C");

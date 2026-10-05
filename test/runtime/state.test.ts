@@ -17,7 +17,7 @@ function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent 
 		sessionFile: "/tmp/test.jsonl",
 		startTime: Date.now(),
 		...overrides,
-	} as RunningSubagent;
+	};
 }
 
 function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
@@ -32,8 +32,8 @@ function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
 	};
 }
 
-describe("getWatcherSignal", () => {
-	it("is scoped to the child watcher controller", () => {
+void describe("getWatcherSignal", () => {
+	void it("is scoped to the child watcher controller", () => {
 		const watcherAbort = new AbortController();
 
 		const signal = getWatcherSignal(makeRunning(), watcherAbort);
@@ -45,14 +45,14 @@ describe("getWatcherSignal", () => {
 	});
 });
 
-describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () => {
-	it("returns completed when exitCode is 0 and no errorMessage", () => {
+void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () => {
+	void it("returns completed when exitCode is 0 and no errorMessage", () => {
 		const result = buildCompletedSubagentResult(makeRunning(), makeResult());
 		assert.equal(result.status, "completed");
 		assert.equal(result.exitCode, 0);
 	});
 
-	it("treats an operator-closed manual interactive child as completed when it produced output", () => {
+	void it("treats an operator-closed manual interactive child as completed when it produced output", () => {
 		// Manual interactive children (auto-exit: false) complete when the operator
 		// closes the pane. A forced pane close can leave the shell exit trap with a
 		// non-zero status, but the child already wrote a real final assistant message,
@@ -61,10 +61,11 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 			makeRunning({ mode: "interactive", autoExit: false }),
 			makeResult({ exitCode: 1, summary: "TMP_INTERACTIVE_MANUAL_READY" }),
 		);
+
 		assert.equal(result.status, "completed");
 	});
 
-	it("keeps a manual interactive child failed when it produced no output", () => {
+	void it("keeps a manual interactive child failed when it produced no output", () => {
 		// A crash before the child answered still looks like a failure even for
 		// manual interactive children: the operator-close carve-out only applies
 		// when there is a real final message to return.
@@ -76,10 +77,11 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 				summarySource: "runtime",
 			}),
 		);
+
 		assert.equal(result.status, "failed");
 	});
 
-	it("keeps a manual interactive child failed on an explicit provider error", () => {
+	void it("keeps a manual interactive child failed on an explicit provider error", () => {
 		const result = buildCompletedSubagentResult(
 			makeRunning({ mode: "interactive", autoExit: false }),
 			makeResult({
@@ -88,24 +90,27 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 				errorMessage: "529 Overloaded",
 			}),
 		);
+
 		assert.equal(result.status, "failed");
 	});
 
-	it("does not apply the manual-close carve-out to auto-exit or background children", () => {
+	void it("does not apply the manual-close carve-out to auto-exit or background children", () => {
 		const interactiveAutoExit = buildCompletedSubagentResult(
 			makeRunning({ mode: "interactive", autoExit: true }),
 			makeResult({ exitCode: 1, summary: "TMP_INTERACTIVE_AUTO_OK" }),
 		);
+
 		assert.equal(interactiveAutoExit.status, "failed");
 
 		const backgroundManual = buildCompletedSubagentResult(
 			makeRunning({ mode: "background", autoExit: false }),
 			makeResult({ exitCode: 1, summary: "TMP_BACKGROUND_MANUAL_OK" }),
 		);
+
 		assert.equal(backgroundManual.status, "failed");
 	});
 
-	it("keeps a manual interactive child failed when the watcher hit an error path", () => {
+	void it("keeps a manual interactive child failed when the watcher hit an error path", () => {
 		// If the pane was destroyed before the EXIT trap ran, the watcher returns an
 		// error result with an "Subagent error: …" summary. That is not a clean
 		// operator close, so it must stay failed even for manual interactive children.
@@ -117,20 +122,21 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 				error: "Failed to read subagent surface while polling for exit",
 			}),
 		);
+
 		assert.equal(result.status, "failed");
 	});
 
-	it("returns failed when exitCode is non-zero", () => {
+	void it("returns failed when exitCode is non-zero", () => {
 		const result = buildCompletedSubagentResult(makeRunning(), makeResult({ exitCode: 1 }));
 		assert.equal(result.status, "failed");
 	});
 
-	it("returns cancelled when error is 'cancelled'", () => {
+	void it("returns cancelled when error is 'cancelled'", () => {
 		const result = buildCompletedSubagentResult(makeRunning(), makeResult({ error: "cancelled", exitCode: 1 }));
 		assert.equal(result.status, "cancelled");
 	});
 
-	it("returns failed when errorMessage is set even if exitCode is 0", () => {
+	void it("returns failed when errorMessage is set even if exitCode is 0", () => {
 		const result = buildCompletedSubagentResult(
 			makeRunning(),
 			makeResult({
@@ -138,10 +144,11 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 				errorMessage: "Anthropic 529 Overloaded after 3 retries",
 			}),
 		);
+
 		assert.equal(result.status, "failed");
 	});
 
-	it("returns failed when the child stopped before producing a result", () => {
+	void it("returns failed when the child stopped before producing a result", () => {
 		const result = buildCompletedSubagentResult(
 			makeRunning(),
 			makeResult({
@@ -149,10 +156,11 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 				summary: "Subagent stopped before producing a result (stopReason: length)",
 			}),
 		);
+
 		assert.equal(result.status, "failed");
 	});
 
-	it("prefers cancelled over errorMessage", () => {
+	void it("prefers cancelled over errorMessage", () => {
 		const result = buildCompletedSubagentResult(
 			makeRunning(),
 			makeResult({
@@ -161,10 +169,11 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 				errorMessage: "would be ignored",
 			}),
 		);
+
 		assert.equal(result.status, "cancelled");
 	});
 
-	it("threads errorMessage through to CompletedSubagentResult", () => {
+	void it("threads errorMessage through to CompletedSubagentResult", () => {
 		const result = buildCompletedSubagentResult(
 			makeRunning(),
 			makeResult({
@@ -172,6 +181,7 @@ describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () =>
 				errorMessage: "Provider timeout",
 			}),
 		);
+
 		assert.equal(result.errorMessage, "Provider timeout");
 	});
 });

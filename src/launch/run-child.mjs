@@ -13,16 +13,19 @@ import { spawn } from "node:child_process";
 // parent used, in whatever shell the mux pane provided.
 
 const capsulePath = process.argv[2];
+
 if (!capsulePath) {
 	process.stderr.write("run-child: missing capsule path\n");
 	process.exit(2);
 }
 
 let capsuleSource;
+
 try {
 	// One-shot even on malformed input: consume the file before parsing it.
 	capsuleSource = readFileSync(capsulePath, "utf8");
 	unlinkSync(capsulePath);
+
 	try {
 		rmdirSync(dirname(capsulePath));
 	} catch {
@@ -34,6 +37,7 @@ try {
 }
 
 let capsule;
+
 try {
 	capsule = JSON.parse(capsuleSource);
 } catch (error) {
@@ -45,54 +49,78 @@ function envNameMatches(name, pattern) {
 	if (!pattern.includes("*")) return name === pattern;
 	const segments = pattern.split("*");
 	let cursor = 0;
+
 	for (let index = 0; index < segments.length; index++) {
 		const segment = segments[index];
+
 		if (index === 0) {
 			if (!name.startsWith(segment)) return false;
 			cursor = segment.length;
 			continue;
 		}
+
 		if (index === segments.length - 1) {
 			return name.slice(cursor).endsWith(segment);
 		}
+
 		const found = name.indexOf(segment, cursor);
+
 		if (found === -1) return false;
 		cursor = found + segment.length;
 	}
+
 	return true;
+}
+
+// The capsule is untrusted JSON and this launcher may import no validation
+// library, so primitive string checks stay here, in the one place that owns the
+// capsule's child-side validation. Every primitive string check below goes through this.
+function isString(value) {
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- dependency-free launcher: JSON capsule fields and process.env values can only be told apart by primitive type.
+	return typeof value === "string";
 }
 
 function pickPaneIdentity(paneEnv, patterns) {
 	const picked = {};
+
 	if (!Array.isArray(patterns)) return picked;
+
 	for (const [key, value] of Object.entries(paneEnv)) {
-		if (typeof value !== "string" || value === "") continue;
-		if (patterns.some((pattern) => typeof pattern === "string" && envNameMatches(key, pattern))) {
+		if (!isString(value) || value === "") continue;
+
+		if (patterns.some((pattern) => isString(pattern) && envNameMatches(key, pattern))) {
 			picked[key] = value;
 		}
 	}
+
 	return picked;
 }
 
 function mergeEnv(parts) {
 	const env = {};
+
 	for (const part of parts) Object.assign(env, part);
+
 	for (const key of Object.keys(env)) {
-		if (key.includes("=") || key.includes("\0") || typeof env[key] !== "string") delete env[key];
+		if (key.includes("=") || key.includes("\0") || !isString(env[key])) delete env[key];
 	}
+
 	return env;
 }
 
 const env = mergeEnv([capsule.parentEnv, pickPaneIdentity(process.env, capsule.paneIdentityKeys), capsule.overrides]);
-if (capsule.deriveZellijPaneSurface && typeof process.env.ZELLIJ_PANE_ID === "string" && process.env.ZELLIJ_PANE_ID) {
+
+if (capsule.deriveZellijPaneSurface && isString(process.env.ZELLIJ_PANE_ID) && process.env.ZELLIJ_PANE_ID) {
 	env.PI_SUBAGENT_SURFACE = `pane:${process.env.ZELLIJ_PANE_ID}`;
 }
 
-if (typeof capsule.processIdFile === "string" && capsule.processIdFile) {
+if (isString(capsule.processIdFile) && capsule.processIdFile) {
 	writeFileSync(capsule.processIdFile, `${process.pid}\n`, "utf8");
 }
+
 const clearProcessId = () => {
-	if (typeof capsule.processIdFile !== "string" || !capsule.processIdFile) return;
+	if (!isString(capsule.processIdFile) || !capsule.processIdFile) return;
+
 	try {
 		unlinkSync(capsule.processIdFile);
 	} catch {}
@@ -116,6 +144,7 @@ child.on("error", (error) => {
 
 child.on("exit", (code, signal) => {
 	clearProcessId();
+
 	if (signal) {
 		// Re-raise with default handlers so the launcher dies by the same signal;
 		// our forwarders would otherwise swallow the self-kill and exit 0.

@@ -7,8 +7,12 @@ import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { buildAgentItems } from "./agent-items.ts";
 import { buildCompletedItems, buildRunningItems } from "./data.ts";
 import {
-	getOrchestratorActions,
-	getOrchestratorGuardMessage,
+	getOrchestratorSnapshot,
+	handleOrchestratorConfirmInput,
+	handleOrchestratorInput,
+	type OrchestratorInputHost,
+} from "./orchestrator-input.ts";
+import {
 	keepOrchestratorSelectionVisible,
 	renderOrchestrator,
 	renderOrchestratorConfirmation,
@@ -42,6 +46,7 @@ export class SubagentsOverlayController implements Component {
 	private runtime: OverlayRuntime;
 	private theme: Theme;
 	private tui: OverlayTui;
+	private readonly orchestratorHost: OrchestratorInputHost;
 	private finished = false;
 	private state: OverlayState = {
 		activeTab: "running",
@@ -65,6 +70,18 @@ export class SubagentsOverlayController implements Component {
 		this.theme = theme;
 		this.runtime = runtime;
 		this.tui = tui;
+		this.orchestratorHost = {
+			state: this.state,
+			ctx,
+			get orchestrator() {
+				return runtime.orchestrator;
+			},
+			columns: () => tui.terminal?.columns ?? 80,
+			bodyHeight: (width) => this.bodyHeight(width),
+			close: () => this.close(),
+			switchTab: (direction) => this.switchTab(direction),
+			finishWithFreshSession: (targetMode) => this.finish({ kind: "fresh-session", targetMode }),
+		};
 		this.editor = new Editor(tui, createEditorTheme(theme), { paddingX: 1 });
 		this.editor.onSubmit = (text) => this.submitResume(text);
 		runtime.startWidgetRefresh();
@@ -77,6 +94,7 @@ export class SubagentsOverlayController implements Component {
 
 	dispose(): void {
 		this.stopRefreshTimer();
+
 		if (this.finished) return;
 		this.finished = true;
 		this.done(null);
@@ -95,16 +113,19 @@ export class SubagentsOverlayController implements Component {
 
 	handleInput(data: string): void {
 		if (this.finished) return;
+
 		if (matchesKey(data, Key.alt("s"))) {
 			this.close();
+
 			return;
 		}
 
 		if (this.state.view.kind === "detail") this.handleDetailInput(data);
 		else if (this.state.view.kind === "confirm") this.handleConfirmInput(data);
-		else if (this.state.view.kind === "orchestrator-confirm") this.handleOrchestratorConfirmInput(data);
+		else if (this.state.view.kind === "orchestrator-confirm")
+			handleOrchestratorConfirmInput(this.orchestratorHost, data);
 		else if (this.state.view.kind === "editor") this.handleEditorInput(data);
-		else if (this.state.activeTab === "orchestrator") this.handleOrchestratorInput(data);
+		else if (this.state.activeTab === "orchestrator") handleOrchestratorInput(this.orchestratorHost, data);
 		else this.handleListInput(data);
 
 		this.requestRender();
@@ -113,12 +134,20 @@ export class SubagentsOverlayController implements Component {
 	render(width: number): string[] {
 		const lines = renderHeader(this.state, this.visibleTabs(), this.theme, width);
 		const bodyHeight = this.bodyHeight(width);
+
 		if (this.state.activeTab === "orchestrator") {
-			const snapshot = this.getOrchestratorSnapshot();
-			const orchestratorHeight = this.orchestratorBodyHeight(width);
+			const snapshot = getOrchestratorSnapshot(this.orchestratorHost);
+			const orchestratorHeight = this.bodyHeight(width);
+
 			if (snapshot && this.state.view.kind === "orchestrator-confirm") {
 				lines.push(
-					...renderOrchestratorConfirmation(this.state.view.targetMode, this.state.view.confirmed, this.theme, width, orchestratorHeight),
+					...renderOrchestratorConfirmation(
+						this.state.view.targetMode,
+						this.state.view.confirmed,
+						this.theme,
+						width,
+						orchestratorHeight,
+					),
 				);
 			} else if (snapshot) {
 				this.state.orchestrator.scroll = keepOrchestratorSelectionVisible(
@@ -146,14 +175,25 @@ export class SubagentsOverlayController implements Component {
 		} else if (this.state.view.kind === "confirm") {
 			lines.push(...this.renderConfirmView(this.state.view.item, this.state.view.confirmed, width));
 		} else if (this.state.view.kind === "orchestrator-confirm") {
-			lines.push(...renderOrchestratorConfirmation(this.state.view.targetMode, this.state.view.confirmed, this.theme, width, bodyHeight));
+			lines.push(
+				...renderOrchestratorConfirmation(
+					this.state.view.targetMode,
+					this.state.view.confirmed,
+					this.theme,
+					width,
+					bodyHeight,
+				),
+			);
 		} else if (this.state.view.kind === "editor") {
 			const item = this.state.items[this.state.view.itemIndex];
+
 			if (item) lines.push(...this.renderEditorView(item, width));
 		} else {
 			lines.push(...renderList(this.state, this.theme, width, bodyHeight, this.state.listScroll[this.state.activeTab]));
 		}
+
 		lines.push(...renderFooter(getFooterHints(this.state), this.theme, width));
+
 		return lines.map((line) => fitLine(line, width));
 	}
 
@@ -164,39 +204,55 @@ export class SubagentsOverlayController implements Component {
 	private handleListInput(data: string): void {
 		if (matchesKey(data, Key.escape)) {
 			this.close();
+
 			return;
 		}
+
 		if (matchesKey(data, Key.left)) {
 			this.switchTab(-1);
+
 			return;
 		}
+
 		if (matchesKey(data, Key.right)) {
 			this.switchTab(1);
+
 			return;
 		}
+
 		if (matchesKey(data, Key.up)) {
 			this.moveSelection(-1);
+
 			return;
 		}
+
 		if (matchesKey(data, Key.down)) {
 			this.moveSelection(1);
+
 			return;
 		}
 
 		const item = this.selectedItem();
+
 		if (!item) return;
+
 		if (matchesKey(data, Key.enter) || matchesKey(data, "i")) {
 			this.state.view = { kind: "detail", item, scroll: 0 };
+
 			return;
 		}
+
 		if (matchesKey(data, "k") && item.canKill && item.onKill) {
 			this.state.view = { kind: "confirm", item, confirmed: true };
+
 			return;
 		}
+
 		if (matchesKey(data, "m") && item.canResume) {
 			this.editor.setText("");
 			this.state.view = { kind: "editor", itemIndex: this.state.selectedIndex };
 		}
+
 		if (matchesKey(data, Key.space) && item.canToggle && item.onToggle) {
 			try {
 				item.onToggle();
@@ -206,84 +262,37 @@ export class SubagentsOverlayController implements Component {
 					"error",
 				);
 			}
+
 			this.refreshItems();
-			return;
-		}
-	}
 
-	private handleOrchestratorInput(data: string): void {
-		if (matchesKey(data, Key.escape)) {
-			this.close();
 			return;
 		}
-		if (matchesKey(data, Key.left)) {
-			this.switchTab(-1);
-			return;
-		}
-		if (matchesKey(data, Key.right)) {
-			this.switchTab(1);
-			return;
-		}
-		if (matchesKey(data, Key.up)) {
-			this.moveOrchestratorSelection(-1);
-			return;
-		}
-		if (matchesKey(data, Key.down)) {
-			this.moveOrchestratorSelection(1);
-			return;
-		}
-		if (matchesKey(data, Key.enter)) this.activateOrchestratorAction();
-	}
-
-	private handleOrchestratorConfirmInput(data: string): void {
-		if (this.state.view.kind !== "orchestrator-confirm") return;
-		if (matchesKey(data, Key.escape) || matchesKey(data, "n")) {
-			this.state.view = { kind: "list" };
-			return;
-		}
-		if (matchesKey(data, Key.left) || matchesKey(data, Key.up)) {
-			this.state.view = { ...this.state.view, confirmed: false };
-			return;
-		}
-		if (matchesKey(data, Key.right) || matchesKey(data, Key.down) || matchesKey(data, "y")) {
-			this.state.view = { ...this.state.view, confirmed: true };
-			return;
-		}
-		if (!matchesKey(data, Key.enter) || !this.state.view.confirmed) {
-			if (matchesKey(data, Key.enter)) this.state.view = { kind: "list" };
-			return;
-		}
-
-		const snapshot = this.getOrchestratorSnapshot();
-		if (!snapshot) {
-			this.state.view = { kind: "list" };
-			this.state.orchestrator.error = "Orchestrator controls are unavailable in this session.";
-			return;
-		}
-		if (snapshot.blockedReason) {
-			this.state.view = { kind: "list" };
-			this.state.orchestrator.error = getOrchestratorGuardMessage(snapshot);
-			return;
-		}
-
-		const targetMode = this.state.view.targetMode;
-		this.finish({ kind: "fresh-session", targetMode });
 	}
 
 	private handleDetailInput(data: string): void {
 		if (this.state.view.kind !== "detail") return;
+
 		if (matchesKey(data, Key.escape)) {
 			this.state.view = { kind: "list" };
+
 			return;
 		}
+
 		const item = this.state.view.item;
-		const maxScroll = getMaxScroll(item, this.tui.terminal?.columns ?? 80, this.bodyHeight(this.tui.terminal?.columns ?? 80));
+
+		const maxScroll = getMaxScroll(
+			item,
+			this.tui.terminal?.columns ?? 80,
+			this.bodyHeight(this.tui.terminal?.columns ?? 80),
+		);
+
 		if ((matchesKey(data, Key.down) || matchesKey(data, "j")) && this.state.view.scroll < maxScroll) {
 			this.state.view = {
 				...this.state.view,
 				scroll: this.state.view.scroll + 1,
 			};
 		}
+
 		if ((matchesKey(data, Key.up) || matchesKey(data, "k")) && this.state.view.scroll > 0) {
 			this.state.view = {
 				...this.state.view,
@@ -294,22 +303,30 @@ export class SubagentsOverlayController implements Component {
 
 	private handleConfirmInput(data: string): void {
 		if (this.state.view.kind !== "confirm") return;
+
 		if (matchesKey(data, Key.escape) || matchesKey(data, "n")) {
 			this.state.view = { kind: "list" };
+
 			return;
 		}
+
 		if (matchesKey(data, Key.left) || matchesKey(data, Key.up) || matchesKey(data, "y")) {
 			this.state.view = { ...this.state.view, confirmed: true };
+
 			return;
 		}
+
 		if (matchesKey(data, Key.right) || matchesKey(data, Key.down)) {
 			this.state.view = { ...this.state.view, confirmed: false };
+
 			return;
 		}
+
 		if (!matchesKey(data, Key.enter)) return;
 
 		const { item, confirmed } = this.state.view;
 		this.state.view = { kind: "list" };
+
 		if (!confirmed || !item.onKill) return;
 		void item.onKill().finally(() => {
 			this.refreshItems();
@@ -320,66 +337,18 @@ export class SubagentsOverlayController implements Component {
 	private handleEditorInput(data: string): void {
 		if (matchesKey(data, Key.escape)) {
 			this.state.view = { kind: "list" };
+
 			return;
 		}
+
 		this.editor.disableSubmit = false;
 		this.editor.handleInput(data);
 	}
 
-	private moveOrchestratorSelection(direction: -1 | 1): void {
-		const snapshot = this.getOrchestratorSnapshot();
-		if (!snapshot) return;
-		const maxIndex = Math.max(0, getOrchestratorActions(snapshot).length - 1);
-		this.state.orchestrator.selectedIndex = Math.max(0, Math.min(maxIndex, this.state.orchestrator.selectedIndex + direction));
-		this.state.orchestrator.scroll = keepOrchestratorSelectionVisible(
-			snapshot,
-			this.state.orchestrator.selectedIndex,
-			this.state.orchestrator.scroll,
-			this.tui.terminal?.columns ?? 80,
-			this.orchestratorBodyHeight(this.tui.terminal?.columns ?? 80),
-			this.state.orchestrator.error,
-		);
-	}
-
-	private activateOrchestratorAction(): void {
-		const controller = this.runtime.orchestrator;
-		const snapshot = this.getOrchestratorSnapshot();
-		if (!controller || !snapshot) return;
-		const action = getOrchestratorActions(snapshot)[this.state.orchestrator.selectedIndex];
-		if (!action || action.disabled) return;
-
-		if (action.id === "session-fresh") {
-			this.state.view = {
-				kind: "orchestrator-confirm",
-				targetMode: action.targetMode === true,
-				confirmed: false,
-			};
-			return;
-		}
-
-		const result =
-			action.id === "session-toggle"
-				? controller.setMode(action.targetMode === true, this.ctx)
-				: controller.saveGlobalDefault(!snapshot.savedGlobalDefault, this.ctx);
-		this.state.orchestrator.error = result.ok
-			? undefined
-			: (result.error ?? getOrchestratorGuardMessage(result.snapshot) ?? "The orchestrator setting was not changed.");
-		this.state.orchestrator.scroll = keepOrchestratorSelectionVisible(
-			result.snapshot,
-			this.state.orchestrator.selectedIndex,
-			this.state.orchestrator.scroll,
-			this.tui.terminal?.columns ?? 80,
-			this.orchestratorBodyHeight(this.tui.terminal?.columns ?? 80),
-			this.state.orchestrator.error,
-		);
-	}
-
-	private getOrchestratorSnapshot() {
-		return this.runtime.orchestrator?.getSnapshot(this.ctx);
-	}
-
 	private renderConfirmView(item: OverlayItem, confirmed: boolean, width: number): string[] {
-		const selected = (text: string, active: boolean) => (active ? this.theme.bg("selectedBg", ` ${text} `) : ` ${text} `);
+		const selected = (text: string, active: boolean) =>
+			active ? this.theme.bg("selectedBg", ` ${text} `) : ` ${text} `;
+
 		return [
 			` ${this.theme.fg("warning", "Kill subagent?")}`,
 			` Stop ${this.theme.bold(item.name)}?`,
@@ -391,6 +360,7 @@ export class SubagentsOverlayController implements Component {
 	private renderEditorView(item: OverlayItem, width: number): string[] {
 		const innerWidth = Math.max(20, width - 4);
 		const editorLines = this.editor.render(innerWidth);
+
 		const lines = [
 			` ${this.theme.fg("accent", "▸")} Resume ${this.theme.bold(item.name)}`,
 			`   ${this.theme.fg("muted", "Write a follow-up message. Enter sends, Esc cancels.")}`,
@@ -400,9 +370,11 @@ export class SubagentsOverlayController implements Component {
 		for (const line of editorLines) {
 			lines.push(`  ${this.theme.bg("selectedBg", line)}`);
 		}
+
 		if (!this.editor.getText()) {
 			lines.push(`  ${this.theme.fg("dim", "Message…")}`);
 		}
+
 		return lines.map((line) => fitLine(line, width));
 	}
 
@@ -410,6 +382,7 @@ export class SubagentsOverlayController implements Component {
 		const tabs = this.visibleTabs();
 		const currentIndex = tabs.findIndex((tab) => tab.id === this.state.activeTab);
 		const nextIndex = currentIndex + direction;
+
 		if (currentIndex < 0 || nextIndex < 0 || nextIndex >= tabs.length) return;
 		this.state.activeTab = tabs[nextIndex].id;
 		this.state.selectedIndex = 0;
@@ -418,13 +391,13 @@ export class SubagentsOverlayController implements Component {
 	}
 
 	private visibleTabs() {
-		const snapshot = this.getOrchestratorSnapshot();
+		const snapshot = getOrchestratorSnapshot(this.orchestratorHost);
 		const tabs = TABS.filter((tab) => tab.id !== "orchestrator" || Boolean(snapshot && !snapshot.isChildSession));
+
 		if (!snapshot || snapshot.isChildSession) return tabs;
+
 		return tabs.map((tab) =>
-			tab.id === "orchestrator"
-				? { ...tab, label: `Orchestrator: ${snapshot.currentMode ? "On" : "Off"}` }
-				: tab,
+			tab.id === "orchestrator" ? { id: tab.id, label: `Orchestrator: ${snapshot.currentMode ? "On" : "Off"}` } : tab,
 		);
 	}
 
@@ -437,8 +410,10 @@ export class SubagentsOverlayController implements Component {
 		if (this.state.activeTab === "orchestrator") {
 			this.state.items = [];
 			this.state.loading = false;
+
 			return;
 		}
+
 		const overlayCtx: OverlayContext = {
 			ui: this.ctx.ui,
 			cwd: this.ctx.cwd,
@@ -449,24 +424,30 @@ export class SubagentsOverlayController implements Component {
 			this.state.items = buildRunningItems(overlayCtx);
 			this.state.loading = false;
 			this.clampSelection();
+
 			return;
 		}
+
 		if (this.state.activeTab === "agents") {
 			this.state.items = buildAgentItems(overlayCtx);
 			this.state.loading = false;
 			this.clampSelection();
+
 			return;
 		}
 
 		const loadId = ++this.completedLoadId;
 		this.state.loading = this.state.items.length === 0;
-		void buildCompletedItems(overlayCtx).then((items) => {
-			if (loadId !== this.completedLoadId || this.state.activeTab !== "completed") return;
-			this.state.items = items;
-			this.state.loading = false;
-			this.clampSelection();
-			this.requestRender();
-		});
+		void buildCompletedItems(overlayCtx).then((items) => this.applyCompletedItems(loadId, items));
+	}
+
+	/** Drops results of a load that a later refresh or a tab change has superseded. */
+	private applyCompletedItems(loadId: number, items: OverlayItem[]): void {
+		if (loadId !== this.completedLoadId || this.state.activeTab !== "completed") return;
+		this.state.items = items;
+		this.state.loading = false;
+		this.clampSelection();
+		this.requestRender();
 	}
 
 	private clampSelection(): void {
@@ -478,15 +459,19 @@ export class SubagentsOverlayController implements Component {
 		const height = this.bodyHeight();
 		const width = this.tui.terminal?.columns ?? 80;
 		let start = 0;
+
 		for (let i = 0; i < this.state.selectedIndex; i++) {
 			start += getItemRowCount(this.state.items[i], this.state.activeTab, width);
 		}
+
 		const selectedHeight = this.state.items[this.state.selectedIndex]
 			? getItemRowCount(this.state.items[this.state.selectedIndex], this.state.activeTab, width)
 			: 1;
+
 		const end = start + selectedHeight;
 		const current = this.state.listScroll[this.state.activeTab] ?? 0;
 		let next = current;
+
 		if (start < current) next = start;
 		else if (end > current + height) next = Math.max(0, end - height);
 		this.state.listScroll = {
@@ -497,15 +482,10 @@ export class SubagentsOverlayController implements Component {
 
 	private bodyHeight(width = this.tui.terminal?.columns ?? 80): number {
 		const rows = this.tui.terminal?.rows;
-		if (!rows) return FALLBACK_BODY_HEIGHT;
-		const footerHeight = renderFooter(getFooterHints(this.state), this.theme, width).length;
-		return Math.max(1, Math.min(FALLBACK_BODY_HEIGHT, rows - 5 - footerHeight));
-	}
 
-	private orchestratorBodyHeight(width = this.tui.terminal?.columns ?? 80): number {
-		const rows = this.tui.terminal?.rows;
 		if (!rows) return FALLBACK_BODY_HEIGHT;
 		const footerHeight = renderFooter(getFooterHints(this.state), this.theme, width).length;
+
 		return Math.max(1, Math.min(FALLBACK_BODY_HEIGHT, rows - 5 - footerHeight));
 	}
 
@@ -517,27 +497,32 @@ export class SubagentsOverlayController implements Component {
 		if (!rawText.trim() || this.state.view.kind !== "editor") return;
 		const item = this.state.items[this.state.view.itemIndex];
 		this.state.view = { kind: "list" };
+
 		if (!item?.sessionFile) {
 			this.ctx.ui.notify("No session file.", "error");
+
 			return;
 		}
-		void this.doResume(item, rawText);
+
+		void this.doResume(item, item.sessionFile, rawText);
 	}
 
-	private async doResume(item: OverlayItem, message: string): Promise<void> {
+	private async doResume(item: OverlayItem, sessionFile: string, message: string): Promise<void> {
 		try {
 			const running = await resumeSubagentSession(
 				{
-					sessionFile: item.sessionFile!,
+					sessionFile,
 					task: message,
 					name: item.name,
 					agent: item.agent,
 				},
 				this.runtime,
 			);
+
 			if (running.completionPromise) {
 				this.runtime.wireSubagentSteerBack(this.runtime.pi, running, running.completionPromise);
 			}
+
 			completedSubagentResults.delete(item.id);
 			this.ctx.ui.notify(`Resumed ${item.name}.`, "info");
 			this.refreshItems();

@@ -1,4 +1,12 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	parseJson,
+	readJsonObject,
+	readPositiveJsonNumber,
+} from "./session-json.ts";
 import type { SubagentTimeoutBudget, SubagentTimeoutKind } from "../types.ts";
 
 /**
@@ -28,6 +36,10 @@ export interface SubagentTimeoutVerdict {
 	budget?: SubagentTimeoutBudget;
 }
 
+function readTimeoutKind(value: JsonValue | undefined): SubagentTimeoutKind | undefined {
+	return value === "timeout" || value === "idle-timeout" ? value : undefined;
+}
+
 function getSubagentTimeoutSidecarPath(sessionFile: string): string {
 	return `${sessionFile}.timeout`;
 }
@@ -38,27 +50,59 @@ export function writeSubagentTimeoutSidecar(sessionFile: string, verdict: Subage
 	} catch {}
 }
 
+/**
+ * The budget fields a stored sidecar carries, decoded field-by-field: a
+ * malformed one is dropped without discarding the other. Undefined when no
+ * field survived, so the verdict keeps its pre-budget shape.
+ */
+function readSidecarBudget(record: JsonObject): SubagentTimeoutBudget | undefined {
+	const budget: SubagentTimeoutBudget = {};
+	const rawBudget = readJsonObject(record.budget);
+	const timeoutSeconds = readPositiveJsonNumber(rawBudget.timeoutSeconds);
+	const idleTimeoutSeconds = readPositiveJsonNumber(rawBudget.idleTimeoutSeconds);
+
+	if (timeoutSeconds !== undefined) budget.timeoutSeconds = timeoutSeconds;
+
+	if (idleTimeoutSeconds !== undefined) budget.idleTimeoutSeconds = idleTimeoutSeconds;
+
+	return timeoutSeconds !== undefined || idleTimeoutSeconds !== undefined ? budget : undefined;
+}
+
+/** The verdict skeleton a well-formed sidecar stores; null when the record is unusable. */
+function readSidecarVerdictSkeleton(parsed: JsonValue): Pick<SubagentTimeoutVerdict, "kind" | "blocksResume"> | null {
+	if (!isJsonObject(parsed)) return null;
+	const kind = readTimeoutKind(parsed.kind);
+
+	if (kind === undefined) return null;
+
+	return { kind, blocksResume: parsed.blocksResume === true };
+}
+
+/**
+ * Read the verdict recorded for a killed child.
+ *
+ * The `kind` selects the record; a missing or unknown kind means no verdict.
+ * `blocksResume` is a block only when it is exactly `true`, so records that
+ * predate the flag stay unblocked. Each budget field is decoded on its own: a
+ * malformed one is dropped without discarding the verdict or the other budget,
+ * because losing the verdict would let a resume guard allow a runaway child.
+ */
 export function readSubagentTimeoutSidecar(sessionFile: string): SubagentTimeoutVerdict | null {
 	const path = getSubagentTimeoutSidecarPath(sessionFile);
+
 	if (!existsSync(path)) return null;
+
 	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8")) as {
-			kind?: unknown;
-			blocksResume?: unknown;
-			budget?: { timeoutSeconds?: unknown; idleTimeoutSeconds?: unknown };
-		};
-		if (parsed?.kind !== "timeout" && parsed?.kind !== "idle-timeout") return null;
-		const timeoutSeconds = parsed.budget?.timeoutSeconds;
-		const idleTimeoutSeconds = parsed.budget?.idleTimeoutSeconds;
-		const budget: SubagentTimeoutBudget = {
-			...(typeof timeoutSeconds === "number" && timeoutSeconds > 0 ? { timeoutSeconds } : {}),
-			...(typeof idleTimeoutSeconds === "number" && idleTimeoutSeconds > 0 ? { idleTimeoutSeconds } : {}),
-		};
-		return {
-			kind: parsed.kind,
-			blocksResume: parsed.blocksResume === true,
-			...(budget.timeoutSeconds || budget.idleTimeoutSeconds ? { budget } : {}),
-		};
+		const parsed = parseJson(readFileSync(path, "utf8"));
+		const skeleton = readSidecarVerdictSkeleton(parsed);
+
+		if (!skeleton) return null;
+		const verdict: SubagentTimeoutVerdict = skeleton;
+		const budget = readSidecarBudget(readJsonObject(parsed));
+
+		if (budget) verdict.budget = budget;
+
+		return verdict;
 	} catch {
 		return null;
 	}

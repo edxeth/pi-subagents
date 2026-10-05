@@ -7,11 +7,13 @@ import { getEnvAgentConfigDir } from "./env.ts";
 
 export function resolveSubagentCwd(rawCwd: string | null, baseCwd = process.cwd()): string {
 	if (!rawCwd) return baseCwd;
+
 	return rawCwd.startsWith("/") ? rawCwd : join(baseCwd, rawCwd);
 }
 
 export function resolveSubagentConfigDir(rawCwd: string | null, baseCwd = process.cwd()): string | null {
 	const localAgentDir = join(resolveSubagentCwd(rawCwd, baseCwd), ".pi", "agent");
+
 	return existsSync(localAgentDir) ? localAgentDir : null;
 }
 
@@ -29,6 +31,7 @@ function getDefaultSessionDirFor(cwd: string, agentConfigDir: string): string {
 	const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 	const sessionDir = join(agentConfigDir, "sessions", safePath);
 	mkdirSync(sessionDir, { recursive: true });
+
 	return sessionDir;
 }
 
@@ -44,6 +47,7 @@ export function resolveSubagentRuntimePaths(
 	const localAgentConfigDir = getEnvAgentConfigDir(agentDefs?.env) ?? resolveSubagentConfigDir(rawCwd, cwdBase);
 	const effectiveAgentConfigDir = localAgentConfigDir ?? getAgentConfigDir();
 	const targetCwdForSession = effectiveCwd ?? parentCwd;
+
 	return {
 		rawCwd,
 		cwdBase,

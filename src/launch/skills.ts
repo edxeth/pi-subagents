@@ -40,8 +40,10 @@ async function resolveExtensionSkillResources(
 		agentDir,
 		settingsManager,
 	});
+
 	if (extensionSpecs === undefined) {
 		const resolved = await packageManager.resolve();
+
 		return {
 			additionalSkillPaths: [],
 			betterSkillsActive: resolved.extensions.some(
@@ -49,12 +51,15 @@ async function resolveExtensionSkillResources(
 			),
 		};
 	}
+
 	if (extensionSpecs.length === 0) {
 		return { additionalSkillPaths: [], betterSkillsActive: false };
 	}
+
 	const resolved = await packageManager.resolveExtensionSources(extensionSpecs, {
 		temporary: true,
 	});
+
 	return {
 		additionalSkillPaths: resolved.skills.filter((skill) => skill.enabled).map((skill) => skill.path),
 		betterSkillsActive: resolved.extensions.some(
@@ -70,6 +75,7 @@ async function discoverSkills(
 ): Promise<{ skills: Skill[]; betterSkillsActive: boolean }> {
 	const settingsManager = SettingsManager.create(cwd, agentDir);
 	const extensionResources = await resolveExtensionSkillResources(cwd, agentDir, settingsManager, extensionSpecs);
+
 	const loader = new DefaultResourceLoader({
 		cwd,
 		agentDir,
@@ -77,7 +83,9 @@ async function discoverSkills(
 		additionalSkillPaths: extensionResources.additionalSkillPaths,
 		noExtensions: true,
 	});
+
 	await loader.reload();
+
 	return {
 		skills: loader.getSkills().skills,
 		betterSkillsActive: extensionResources.betterSkillsActive,
@@ -87,21 +95,36 @@ async function discoverSkills(
 function resolveSkillNames(names: string[], skills: Skill[]): Skill[] {
 	const byName = new Map(skills.map((skill) => [skill.name, skill]));
 	const missing = names.filter((name) => !byName.has(name));
+
 	if (missing.length > 0) {
 		throw new Error(`Unknown skill${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}`);
 	}
-	return names.map((name) => byName.get(name)!);
+
+	return pickSkillsByName(names, byName);
+}
+
+/** Skills for `names`, in order; callers have already rejected names missing from `byName`. */
+function pickSkillsByName(names: string[], byName: Map<string, Skill>): Skill[] {
+	return names.flatMap((name) => {
+		const skill = byName.get(name);
+
+		return skill ? [skill] : [];
+	});
 }
 
 function resolveAvailability(entries: SkillListEntry[], skills: Skill[]): SkillAvailability {
 	const names = splitSkillNames(entries);
+
 	if (names.length === 0 || (names.length === 1 && names[0] === "all")) {
 		return { mode: "all" };
 	}
+
 	if (names.length === 1 && names[0] === "none") return { mode: "none" };
+
 	if (names.includes("all") || names.includes("none")) {
 		throw new Error("Use `skills: all`, `skills: none`, or a comma-separated skill name list; do not mix these forms.");
 	}
+
 	return {
 		mode: "only",
 		names,
@@ -115,6 +138,7 @@ function resolveInjectSkills(
 	skills: Skill[],
 ): Skill[] {
 	const annotated = injectEntries.filter((entry) => entry.visibility);
+
 	if (annotated.length > 0) {
 		throw new Error(
 			`inject-skills does not accept visibility annotations (got "${annotated
@@ -122,22 +146,30 @@ function resolveInjectSkills(
 				.join(", ")}"). Put them in the skills list instead.`,
 		);
 	}
+
 	const names = splitSkillNames(injectEntries);
+
 	if (names.length === 0 || (names.length === 1 && names[0] === "none")) return [];
+
 	if (names.includes("all") || names.includes("none")) {
 		throw new Error("Use `inject-skills: none` or a comma-separated skill name list.");
 	}
+
 	if (availability.mode === "none") {
 		throw new Error("Cannot inject skills when `skills: none` disables skill loading.");
 	}
+
 	if (availability.mode === "only") {
 		const byName = new Map(availability.skills.map((skill) => [skill.name, skill]));
 		const blocked = names.filter((name) => !byName.has(name));
+
 		if (blocked.length > 0) {
 			throw new Error(`Cannot inject unavailable skill${blocked.length === 1 ? "" : "s"}: ${blocked.join(", ")}`);
 		}
-		return names.map((name) => byName.get(name)!);
+
+		return pickSkillsByName(names, byName);
 	}
+
 	return resolveSkillNames(names, skills);
 }
 
@@ -153,6 +185,7 @@ export async function buildSkillLaunchPlan(
 	const injectEntries = parseSkillListEntries(rawInjectSkills);
 	const injectNamesInput = splitSkillNames(injectEntries);
 	const noInject = injectNamesInput.length === 0 || (injectNamesInput.length === 1 && injectNamesInput[0] === "none");
+
 	if (noInject && (skillNames.length === 0 || (skillNames.length === 1 && skillNames[0] === "all"))) {
 		return {
 			availability: { mode: "all" },
@@ -163,6 +196,7 @@ export async function buildSkillLaunchPlan(
 			visibilitySpec: "",
 		};
 	}
+
 	if (noInject && skillNames.length === 1 && skillNames[0] === "none") {
 		return {
 			availability: { mode: "none" },
@@ -173,16 +207,21 @@ export async function buildSkillLaunchPlan(
 			visibilitySpec: "",
 		};
 	}
+
 	const discovered = await discoverSkills(cwd, agentDir, extensionSpecs);
 	const availability = resolveAvailability(skillEntries, discovered.skills);
 	const injectSkills = resolveInjectSkills(injectEntries, availability, discovered.skills);
 	const injectNames = injectSkills.map((skill) => skill.name);
 	const launchArgs: string[] = [];
+
 	if (availability.mode === "none") launchArgs.push("--no-skills");
+
 	if (availability.mode === "only") {
 		launchArgs.push("--no-skills");
+
 		for (const skill of availability.skills) launchArgs.push("--skill", skill.filePath);
 	}
+
 	return {
 		availability,
 		injectNames,
@@ -201,9 +240,11 @@ export function formatInjectedSkills(skills: Skill[], workspace: string, betterS
 	return skills
 		.map((skill) => {
 			const body = stripFrontmatter(readFileSync(skill.filePath, "utf8")).trim();
+
 			const prefix = betterSkillsActive
 				? formatSkillContext(skill, workspace)
 				: `References are relative to ${skill.baseDir}.`;
+
 			return `<skill name="${skill.name}">\n${prefix}\n\n${body}\n</skill>`;
 		})
 		.join("\n\n");

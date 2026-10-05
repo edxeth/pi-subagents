@@ -1,14 +1,16 @@
 import { MuxRuntimeProbe } from "../../src/mux/runtime-probe.ts";
 import { assert, describe, it } from "../support/index.ts";
 
-describe("mux runtime probe", () => {
-	it("caches command availability per PATH and re-probes after PATH changes", () => {
+void describe("mux runtime probe", () => {
+	void it("caches command availability per PATH and re-probes after PATH changes", () => {
 		let path = "/first";
 		const calls: Array<{ command: string; path: string }> = [];
+
 		const probe = new MuxRuntimeProbe({
 			getPath: () => path,
 			commandExists: (command) => {
 				calls.push({ command, path });
+
 				return path === "/second";
 			},
 		});

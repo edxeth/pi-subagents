@@ -16,21 +16,27 @@ export function installLiveTestCleanup({
 	const cleanup = () => {
 		if (cleaned) return;
 		cleaned = true;
+
 		try {
 			if (hasTmuxSession()) execTmux(["kill-session", "-t", tmuxSession]);
 		} catch {}
+
 		try {
 			ghostty.kill("SIGTERM");
 		} catch {}
+
 		try {
 			ghostty.kill("SIGKILL");
 		} catch {}
+
 		try {
 			execFileSync("pkill", ["-f", tmpRoot], { stdio: "ignore" });
 		} catch {}
+
 		try {
 			releaseLiveWindowLock();
 		} catch {}
+
 		if (!keepTmp) {
 			try {
 				rmSync(tmpRoot, { recursive: true, force: true });
@@ -48,6 +54,7 @@ export function installLiveTestCleanup({
 			process.exit(1);
 		});
 	}
+
 	process.on("uncaughtException", (error) => {
 		cleanup();
 		throw error;

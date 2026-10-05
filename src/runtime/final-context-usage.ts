@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { splitModelRef } from "../agents/model-refs.ts";
 import type { PollResult } from "../mux/poll.ts";
 import { findLatestAssistantContextSnapshot, getNewEntries } from "../session/session.ts";
@@ -28,8 +30,11 @@ export function formatSessionRef(
 	result: FinalContextUsage & { sessionFile?: string; timedOut?: string; timeoutBlocksResume?: boolean },
 ): string {
 	if (!result.sessionFile) return "";
+
 	if (result.contextWarned) return "";
+
 	if (result.timeoutBlocksResume) return "";
+
 	// A raw `pi --session` run is not a tracked child, so it carries no budget:
 	// handing that command to a model right after telling it a resume stays
 	// bounded would advertise the one path that reruns the runaway unbounded.
@@ -40,6 +45,7 @@ export function formatSessionRef(
 			"Do not open this file with a plain pi --session command, because that run has no limit."
 		);
 	}
+
 	return `\n\nSession: ${result.sessionFile}\nResume: pi --session ${result.sessionFile}`;
 }
 
@@ -47,7 +53,9 @@ function formatCompactTokens(tokens: number): string {
 	if (tokens >= 1_000_000) {
 		return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 	}
+
 	if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
+
 	return `${Math.round(tokens)}`;
 }
 
@@ -57,27 +65,33 @@ const CONTEXT_EXIT_NOTICE =
 	"A short or partial report here is expected and not a failure. " +
 	"Do not resume this session; resuming re-does already-summarized work and wastes a turn.";
 
+/** Typebox numbers are finite, so NaN and Infinity are unusable counts as well. */
+const FINITE_NUMBER_SCHEMA = Type.Number();
+
+const USED_TOKENS_SCHEMA = Type.Number({ minimum: 0 });
+
+const CONTEXT_WINDOW_SCHEMA = Type.Number({ exclusiveMinimum: 0 });
+
 export function formatFinalContextUsage(result: FinalContextUsage): string {
 	const used = result.contextTokens;
 	const maximum = result.contextWindow;
-	if (
-		typeof used !== "number" ||
-		typeof maximum !== "number" ||
-		!Number.isFinite(used) ||
-		!Number.isFinite(maximum) ||
-		used < 0 ||
-		maximum <= 0
-	) {
+
+	if (!Value.Check(USED_TOKENS_SCHEMA, used) || !Value.Check(CONTEXT_WINDOW_SCHEMA, maximum)) {
 		// The counts are unusable, but an instructed stop must still be explained.
 		return formatContextExitNotice(result);
 	}
+
 	const percent = Math.floor(Math.min((used / maximum) * 100, 100));
+
 	const usage =
 		`\n\nSub-agent context: ${formatCompactTokens(used)}/` +
 		`${formatCompactTokens(maximum)} tokens (${percent}%) used at finish.`;
+
 	if (!result.contextWarned) return usage;
+
 	// A failed child did not wrap up as instructed, so the reassurance would lie.
 	if (result.errorMessage) return usage;
+
 	// Without this the parent reads a deliberate, policy-driven wrap-up as a
 	// premature exit and resumes the child into a context it cannot work in.
 	return `${usage} It ${CONTEXT_EXIT_NOTICE}`;
@@ -91,6 +105,7 @@ export function formatFinalContextUsage(result: FinalContextUsage): string {
  */
 export function formatContextExitNotice(result: FinalContextUsage): string {
 	if (!result.contextWarned || result.errorMessage) return "";
+
 	return `\n\nSub-agent ${CONTEXT_EXIT_NOTICE}`;
 }
 
@@ -101,12 +116,15 @@ export function resolveFinalContextUsage(
 	// The exit sidecar is authoritative: a `--no-session` child persists nothing,
 	// so its session entries can never carry this.
 	const warned: { contextWarned?: true } =
-		exitSignal?.completionReason === "context-pressure"
-			? { contextWarned: true }
-			: wasContextWarned(running);
+		exitSignal?.completionReason === "context-pressure" ? { contextWarned: true } : wasContextWarned(running);
+
 	const exhausted: { contextExhausted?: true } =
 		exitSignal?.completionReason === "context-pressure-failure" ? { contextExhausted: true } : {};
-	if (typeof exitSignal?.contextTokens === "number" && typeof exitSignal.contextWindow === "number") {
+
+	if (
+		Value.Check(FINITE_NUMBER_SCHEMA, exitSignal?.contextTokens) &&
+		Value.Check(FINITE_NUMBER_SCHEMA, exitSignal?.contextWindow)
+	) {
 		return {
 			contextTokens: exitSignal.contextTokens,
 			contextWindow: exitSignal.contextWindow,
@@ -114,16 +132,21 @@ export function resolveFinalContextUsage(
 			...exhausted,
 		};
 	}
+
 	if (running.noSession || !running.modelContextWindow || !existsSync(running.sessionFile)) {
 		return { ...warned, ...exhausted };
 	}
+
 	try {
 		const snapshot = findLatestAssistantContextSnapshot(
 			getNewEntries(running.sessionFile, running.launchEntryCount ?? 0),
 		);
+
 		const launchModel = running.modelRef ? splitModelRef(running.modelRef).model : undefined;
 		const snapshotModel = snapshot?.provider && snapshot.model ? `${snapshot.provider}/${snapshot.model}` : undefined;
+
 		if (!snapshot || !launchModel || launchModel !== snapshotModel) return { ...warned, ...exhausted };
+
 		return {
 			contextTokens: snapshot.contextTokens,
 			contextWindow: running.modelContextWindow,

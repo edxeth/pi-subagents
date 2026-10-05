@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
-import { resumeSubagentSession } from "../../src/runtime/resume-service.ts";
-import { readSubagentLaunchMetadataEntries } from "../../src/session/session-files.ts";
+import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
+import { readSubagentLaunchMetadataEntries } from "../../src/session/launch-metadata-reader.ts";
 import {
 	assert,
 	createTestDir,
@@ -13,25 +13,51 @@ import {
 	writeFileSync,
 	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
-import "../support/ambient-spawn-grant.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+
+isolateAmbientSpawnGrant();
 
 async function readNonEmptyFileEventually(path: string): Promise<string> {
 	let lastText = "";
+
 	for (let attempt = 0; attempt < 50; attempt++) {
 		if (existsSync(path)) {
 			lastText = readFileSync(path, "utf8");
+
 			if (lastText.trim().length > 0) return lastText;
 		}
+
+		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous delay so the 0.5s budget bounds the wait.
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
+
 	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
 }
 
-describe("subagent_resume env filtering", () => {
-	it("applies persisted deny-env and persists model overrides on background resumes", async () => {
+/** A neutral resume runtime; pass overrides for the model registry the test focuses on. */
+function createResumeRuntime(overrides: Partial<ResumeServiceRuntime> = {}): ResumeServiceRuntime {
+	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
+	const emptyWatch = async () => emptyResult;
+
+	return {
+		isMuxAvailable: () => true,
+		getShellReadyDelayMs: () => 0,
+		watchBackgroundSubagent: emptyWatch,
+		watchSubagent: emptyWatch,
+		getWatcherSignal: (_running, controller) => controller.signal,
+		startWidgetRefresh: () => {},
+		getContextWindow: () => undefined,
+		runningSubagents: new Map(),
+		...overrides,
+	};
+}
+
+void describe("subagent_resume env filtering", () => {
+	void it("applies persisted deny-env and persists model overrides on background resumes", async () => {
 		const dir = createTestDir();
 		const stdinLog = join(dir, "stdin.log");
 		const envLog = join(dir, "env.log");
+
 		const bin = writeExecutable(
 			dir,
 			"capture-pi",
@@ -40,6 +66,7 @@ cat > '${stdinLog}'
 printenv | sort > '${envLog}'
 `,
 		);
+
 		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		process.env.PI_SUBAGENT_PI_COMMAND = bin;
 		const originalDeny = process.env.PI_SUBAGENT_ENV_DENY;
@@ -48,6 +75,7 @@ printenv | sort > '${envLog}'
 		process.env.RESUME_TEST_AGENT_DENY = "agent-denied";
 		const originalKeep = process.env.RESUME_TEST_KEEP;
 		process.env.RESUME_TEST_KEEP = "kept";
+
 		try {
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(
@@ -82,34 +110,13 @@ printenv | sort > '${envLog}'
 				denyEnv: "RESUME_TEST_AGENT_DENY, RESUME_TEST_MISSING_*",
 			});
 
-
 			await resumeSubagentSession(
 				{ sessionFile, task: "Background deny-env probe.", model: "provider/override:high" },
-				{
-					isMuxAvailable: () => true,
-					getShellReadyDelayMs: () => 0,
-					watchBackgroundSubagent: async () => ({
-						name: "",
-						task: "",
-						summary: "",
-						exitCode: 0,
-						elapsed: 0,
-					}),
-					watchSubagent: async () => ({
-						name: "",
-						task: "",
-						summary: "",
-						exitCode: 0,
-						elapsed: 0,
-					}),
-					getWatcherSignal: (_running: any, controller: AbortController) => controller.signal,
-					startWidgetRefresh: () => {},
-					getContextWindow: () => undefined,
-					runningSubagents: new Map<string, any>(),
+				createResumeRuntime({
 					modelRegistry: {
 						getAvailable: () => [{ provider: "provider", id: "override", thinkingLevelMap: { high: "high" } }],
 					},
-				},
+				}),
 			);
 
 			await readNonEmptyFileEventually(envLog);
@@ -125,25 +132,31 @@ printenv | sort > '${envLog}'
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
+
 			if (originalDeny === undefined) delete process.env.PI_SUBAGENT_ENV_DENY;
 			else process.env.PI_SUBAGENT_ENV_DENY = originalDeny;
+
 			if (originalAgentDeny === undefined) delete process.env.RESUME_TEST_AGENT_DENY;
 			else process.env.RESUME_TEST_AGENT_DENY = originalAgentDeny;
+
 			if (originalKeep === undefined) delete process.env.RESUME_TEST_KEEP;
 			else process.env.RESUME_TEST_KEEP = originalKeep;
 		}
 	});
 
-	it("forces auto-exit when persisted background metadata says false", async () => {
+	void it("forces auto-exit when persisted background metadata says false", async () => {
 		const dir = createTestDir();
 		const capturedAutoExit = join(dir, "captured-auto-exit.txt");
+
 		const bin = writeExecutable(
 			dir,
 			"capture-auto-exit",
 			"#!/usr/bin/env bash\nprintf '%s' \"$PI_SUBAGENT_AUTO_EXIT\" > " + JSON.stringify(capturedAutoExit) + "\n",
 		);
+
 		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		process.env.PI_SUBAGENT_PI_COMMAND = bin;
+
 		try {
 			const sessionFile = join(dir, "legacy-background.jsonl");
 			writeFileSync(
@@ -173,20 +186,7 @@ printenv | sort > '${envLog}'
 				boundarySystemPrompt: false,
 			});
 
-			const quietResult = async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 });
-			const running = await resumeSubagentSession(
-				{ sessionFile },
-				{
-					isMuxAvailable: () => true,
-					getShellReadyDelayMs: () => 0,
-					watchBackgroundSubagent: quietResult,
-					watchSubagent: quietResult,
-					getWatcherSignal: (_running: any, controller: AbortController) => controller.signal,
-					startWidgetRefresh: () => {},
-					getContextWindow: () => undefined,
-					runningSubagents: new Map<string, any>(),
-				},
-			);
+			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
 
 			assert.equal(running.mode, "background");
 			assert.equal(running.async, true);
@@ -199,7 +199,7 @@ printenv | sort > '${envLog}'
 		}
 	});
 
-	it("applies persisted deny-env to interactive resumes", async () => {
+	void it("applies persisted deny-env to interactive resumes", async () => {
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
@@ -260,16 +260,7 @@ esac
 
 			const running = await resumeSubagentSession(
 				{ sessionFile, task: "Interactive deny-env probe." },
-				{
-					isMuxAvailable: () => true,
-					getShellReadyDelayMs: () => 0,
-					watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
-					watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
-					getWatcherSignal: (_running: any, controller: AbortController) => controller.signal,
-					startWidgetRefresh: () => {},
-					getContextWindow: () => undefined,
-					runningSubagents: new Map<string, any>(),
-				},
+				createResumeRuntime(),
 			);
 
 			assert.equal(running.autoExit, true, "interactive resumes default auto-exit to true when metadata omits it");
@@ -282,18 +273,26 @@ esac
 			const capsuleMatch = log.match(/run-child\.mjs' '([^']+)'/);
 			assert.ok(capsuleMatch, "expected the resume command to invoke the capsule launcher");
 			const capsule = JSON.parse(readFileSync(capsuleMatch[1], "utf8"));
-			assert.equal(capsule.parentEnv.RESUME_TEST_AGENT_DENY, undefined, "persisted deny-env must filter the resumed child env");
+			assert.equal(
+				capsule.parentEnv.RESUME_TEST_AGENT_DENY,
+				undefined,
+				"persisted deny-env must filter the resumed child env",
+			);
 			assert.equal(capsule.parentEnv.RESUME_TEST_KEEP, "kept", "non-denied env must still flow");
 			assert.equal(capsule.overrides.PI_SUBAGENT_NAME, "resume-child", "controlled overrides must survive");
 		} finally {
 			if (originalPath === undefined) delete process.env.PATH;
 			else process.env.PATH = originalPath;
+
 			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
 			else process.env.PI_SUBAGENT_MUX = originalMux;
+
 			if (originalTmux === undefined) delete process.env.TMUX;
 			else process.env.TMUX = originalTmux;
+
 			if (originalKeep === undefined) delete process.env.RESUME_TEST_KEEP;
 			else process.env.RESUME_TEST_KEEP = originalKeep;
+
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 			delete process.env.FAKE_TMUX_LOG;
@@ -301,7 +300,7 @@ esac
 		}
 	});
 
-	it("deletes the capsule when interactive resume delivery fails", async () => {
+	void it("deletes the capsule when interactive resume delivery fails", async () => {
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
@@ -357,19 +356,7 @@ esac
 			});
 
 			await assert.rejects(
-				resumeSubagentSession(
-					{ sessionFile, task: "Failure probe." },
-					{
-						isMuxAvailable: () => true,
-						getShellReadyDelayMs: () => 0,
-						watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
-						watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
-						getWatcherSignal: (_running: any, controller: AbortController) => controller.signal,
-						startWidgetRefresh: () => {},
-						getContextWindow: () => undefined,
-						runningSubagents: new Map<string, any>(),
-					},
-				),
+				resumeSubagentSession({ sessionFile, task: "Failure probe." }, createResumeRuntime()),
 				/send-keys|Command failed|tmux/i,
 			);
 
@@ -381,10 +368,13 @@ esac
 		} finally {
 			if (originalPath === undefined) delete process.env.PATH;
 			else process.env.PATH = originalPath;
+
 			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
 			else process.env.PI_SUBAGENT_MUX = originalMux;
+
 			if (originalTmux === undefined) delete process.env.TMUX;
 			else process.env.TMUX = originalTmux;
+
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 		}

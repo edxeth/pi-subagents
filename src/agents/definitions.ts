@@ -91,28 +91,40 @@ function parseAgentDefinition(
 ): ResolvedAgentDefinition | null {
 	const content = readFileSync(path, "utf8");
 	const match = content.match(/^---\n([\s\S]*?)\n---/);
+
 	if (!match) return null;
 	const frontmatter = match[1];
+
 	const get = (key: string) => {
 		const m = frontmatter.match(new RegExp(`^${key}:[ \\t]*(.+)$`, "m"));
+
 		return m ? m[1].trim() : undefined;
 	};
+
 	const hasKey = (key: string) => new RegExp(`^${key}:`, "m").test(frontmatter);
+
 	const getBlock = (key: string) => {
 		const inline = get(key);
+
 		if (inline !== "|") return inline;
 		const lines = frontmatter.split(/\r?\n/);
 		const start = lines.findIndex((line) => line.match(new RegExp(`^${key}:\\s*\\|\\s*$`)));
+
 		if (start === -1) return inline;
 		const block: string[] = [];
+
 		for (let i = start + 1; i < lines.length; i++) {
 			const line = lines[i];
+
 			if (line.trim() && !line.match(/^[ \t]/)) break;
 			block.push(line.replace(/^[ \t]{1,2}/, ""));
 		}
+
 		return block.join("\n").trim();
 	};
+
 	const enabledRaw = get("enabled");
+
 	if (enabledRaw === "false" && !includeDisabled) return null;
 	const spawningRaw = get("spawning");
 	const autoExitRaw = get("auto-exit");
@@ -133,21 +145,25 @@ function parseAgentDefinition(
 	const contextWarnStepRaw = get("context-warn-step");
 	const reportContextUsageRaw = get("report-context-usage");
 	const llmAsVerifier = parseLlmAsVerifier(get("llm-as-a-verifier"), hasKey("llm-as-a-verifier"), path);
+
 	const llmAsVerifierCandidates = parseLlmAsVerifierCandidates(
 		get("llm-as-a-verifier-candidates"),
 		hasKey("llm-as-a-verifier-candidates"),
 		path,
 	);
+
 	const llmAsVerifierModel = parseLlmAsVerifierModel(
 		get("llm-as-a-verifier-model"),
 		hasKey("llm-as-a-verifier-model"),
 		path,
 	);
+
 	const llmAsVerifierCriteria = parseLlmAsVerifierCriteria(
 		get("llm-as-a-verifier-criteria"),
 		hasKey("llm-as-a-verifier-criteria"),
 		path,
 	);
+
 	const spawnDepthRaw = get("spawn-depth");
 	const spawnWidthRaw = get("spawn-width");
 
@@ -166,7 +182,8 @@ function parseAgentDefinition(
 	const idleTimeout = parsePositiveInteger("idle-timeout", idleTimeoutRaw, hasKey("idle-timeout"));
 	const onTimeout = parseOnTimeout(onTimeoutRaw, hasKey("on-timeout"), path);
 	const visibleTo = parseVisibleTo(get("visible-to"));
-	return {
+
+	const definition: ResolvedAgentDefinition = {
 		name: get("name") ?? basename(path, ".md"),
 		description: get("description"),
 		source,
@@ -183,8 +200,6 @@ function parseAgentDefinition(
 		thinking: get("thinking"),
 		denyTools: get("deny-tools"),
 		spawning,
-		...(spawnDepth !== undefined ? { spawnDepth } : {}),
-		...(spawnWidth !== undefined ? { spawnWidth } : {}),
 		visibleTo,
 		autoExit: autoExitRaw != null ? autoExitRaw === "true" : undefined,
 		systemPromptMode: systemPromptRaw === "append" || systemPromptRaw === "replace" ? systemPromptRaw : undefined,
@@ -202,14 +217,9 @@ function parseAgentDefinition(
 		trustProject: trustProjectRaw != null ? trustProjectRaw === "true" : undefined,
 		mode: modeRaw === "background" || modeRaw === "interactive" ? modeRaw : undefined,
 		taskExpansion: taskExpansionRaw === "shell" ? "shell" : undefined,
-		...(timeout !== undefined ? { timeout } : {}),
-		...(idleTimeout !== undefined ? { idleTimeout } : {}),
 		timeoutWarnThreshold: timeoutWarnThresholdRaw,
 		onTimeout,
 		llmAsVerifier,
-		...(llmAsVerifierCandidates !== undefined ? { llmAsVerifierCandidates } : {}),
-		...(llmAsVerifierModel !== undefined ? { llmAsVerifierModel } : {}),
-		...(llmAsVerifierCriteria !== undefined ? { llmAsVerifierCriteria } : {}),
 		contextWarnThreshold: contextWarnThresholdRaw,
 		contextWarnStep: contextWarnStepRaw,
 		reportContextUsage: reportContextUsageRaw != null ? reportContextUsageRaw === "true" : undefined,
@@ -220,6 +230,22 @@ function parseAgentDefinition(
 		parentClosePolicy:
 			parentClosePolicyRaw === "terminate" || parentClosePolicyRaw === "continue" ? parentClosePolicyRaw : undefined,
 	};
+
+	if (spawnDepth !== undefined) definition.spawnDepth = spawnDepth;
+
+	if (spawnWidth !== undefined) definition.spawnWidth = spawnWidth;
+
+	if (timeout !== undefined) definition.timeout = timeout;
+
+	if (idleTimeout !== undefined) definition.idleTimeout = idleTimeout;
+
+	if (llmAsVerifierCandidates !== undefined) definition.llmAsVerifierCandidates = llmAsVerifierCandidates;
+
+	if (llmAsVerifierModel !== undefined) definition.llmAsVerifierModel = llmAsVerifierModel;
+
+	if (llmAsVerifierCriteria !== undefined) definition.llmAsVerifierCriteria = llmAsVerifierCriteria;
+
+	return definition;
 }
 
 const RESERVED_SPAWNING_NAMES = new Set(["root", "all", "true", "false"]);
@@ -233,21 +259,26 @@ function parseCommaSeparated(value: string): string[] {
 
 function parseSpawning(raw: string | undefined): true | string[] | false {
 	if (raw === undefined || raw === "false") return false;
+
 	if (raw === "true") return true;
 	const names = parseCommaSeparated(raw);
+
 	for (const name of names) {
 		if (RESERVED_SPAWNING_NAMES.has(name)) {
 			throw new Error(`Invalid spawning value: reserved agent name "${name}" cannot appear in a spawn list.`);
 		}
 	}
+
 	return names;
 }
 
 function parsePositiveInteger(key: string, raw: string | undefined, present: boolean): number | undefined {
 	if (!present) return undefined;
+
 	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) {
 		throw new Error(`${key} must be a positive safe integer greater than 0.`);
 	}
+
 	return Number(raw);
 }
 
@@ -264,6 +295,7 @@ function parseOnTimeout(
 	path: string,
 ): "report" | "block-resume" | undefined {
 	if (!present) return undefined;
+
 	if (raw === "report" || raw === "block-resume") return raw;
 	throw new Error(`on-timeout must be "report" or "block-resume" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
 }
@@ -276,12 +308,9 @@ function parseOnTimeout(
  * guess a count the author meant to put on the sibling field or silently run
  * the default — both wrong, so it fails agent loading instead.
  */
-function parseLlmAsVerifier(
-	raw: string | undefined,
-	present: boolean,
-	path: string,
-): boolean | undefined {
+function parseLlmAsVerifier(raw: string | undefined, present: boolean, path: string): boolean | undefined {
 	if (!present) return undefined;
+
 	if (raw === "true" || raw === "false") return raw === "true";
 	throw new Error(`llm-as-a-verifier must be "true" or "false" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
 }
@@ -291,16 +320,14 @@ function parseLlmAsVerifier(
  * rather than falling back to the default: a typo must never silently turn a
  * 5-candidate fan-out into 3.
  */
-function parseLlmAsVerifierCandidates(
-	raw: string | undefined,
-	present: boolean,
-	path: string,
-): number | undefined {
+function parseLlmAsVerifierCandidates(raw: string | undefined, present: boolean, path: string): number | undefined {
 	if (!present) return undefined;
 	const message = `llm-as-a-verifier-candidates must be an integer >= 2 (got ${JSON.stringify(raw ?? "")}) in ${path}.`;
+
 	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 2) {
 		throw new Error(message);
 	}
+
 	return Number(raw);
 }
 
@@ -309,19 +336,20 @@ function parseLlmAsVerifierCandidates(
  * validated here so an unparseable ref fails agent loading — before any
  * candidate spend — instead of exploding inside the bridge later.
  */
-function parseLlmAsVerifierModel(
-	raw: string | undefined,
-	present: boolean,
-	path: string,
-): string | null | undefined {
+function parseLlmAsVerifierModel(raw: string | undefined, present: boolean, path: string): string | null | undefined {
 	if (!present) return undefined;
+
 	if (raw === undefined || !raw.trim()) {
-		throw new Error(`llm-as-a-verifier-model must be a verifier profile name or provider/model[:thinking] (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
+		throw new Error(
+			`llm-as-a-verifier-model must be a verifier profile name or provider/model[:thinking] (got ${JSON.stringify(raw ?? "")}) in ${path}.`,
+		);
 	}
+
 	try {
 		return normalizeVerifierModelRef(raw).normalizedRef;
 	} catch (error) {
-		throw new Error(`llm-as-a-verifier-model: ${(error as Error).message} in ${path}.`);
+		const message = error instanceof Error ? error.message : String(error);
+		throw new Error(`llm-as-a-verifier-model: ${message} in ${path}.`, { cause: error });
 	}
 }
 
@@ -330,26 +358,26 @@ function parseLlmAsVerifierModel(
  * built-in name or a path — and resolved to an absolute file at pre-flight
  * (ticket 10), where an unresolvable file aborts the launch before any spend.
  */
-function parseLlmAsVerifierCriteria(
-	raw: string | undefined,
-	present: boolean,
-	path: string,
-): string | undefined {
+function parseLlmAsVerifierCriteria(raw: string | undefined, present: boolean, path: string): string | undefined {
 	if (!present) return undefined;
+
 	if (raw === undefined || !raw.trim()) {
 		throw new Error(
 			`llm-as-a-verifier-criteria must be a built-in name (generic, code-change, research) or a path (got ${JSON.stringify(raw ?? "")}) in ${path}.`,
 		);
 	}
+
 	return raw.trim();
 }
 
 function parseVisibleTo(raw: string | undefined): string[] {
 	if (raw === undefined) return ["all"];
 	const names = parseCommaSeparated(raw);
+
 	if (names.includes("all") && names.length > 1) {
 		throw new Error('visible-to cannot mix "all" with other agent names.');
 	}
+
 	return names;
 }
 
@@ -361,6 +389,7 @@ export function getEffectiveAgentDefinitions(
 ): ResolvedAgentDefinition[] {
 	const configDir = getAgentConfigDir();
 	const agents = new Map<string, ResolvedAgentDefinition>();
+
 	const dirs = [
 		{
 			path: join(configDir, "agents"),
@@ -373,17 +402,21 @@ export function getEffectiveAgentDefinitions(
 			cwdBase: baseCwd,
 		},
 	];
+
 	for (const { path: dir, source, cwdBase } of dirs) {
 		if (!existsSync(dir)) continue;
+
 		for (const file of readdirSync(dir)
 			.filter((entry) => entry.endsWith(".md"))
-			.sort((a, b) => a.localeCompare(b))) {
+			.toSorted((a, b) => a.localeCompare(b))) {
 			const definition = parseAgentDefinition(join(dir, file), source, cwdBase, options.includeDisabled === true);
+
 			if (!definition) continue;
 			agents.set(definition.name, definition);
 		}
 	}
-	return [...agents.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+	return [...agents.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -397,10 +430,12 @@ export function getEffectiveAgentDefinitions(
 export function setAgentEnabled(agentPath: string, enabled: boolean): void {
 	const content = readFileSync(agentPath, "utf8");
 	const match = content.match(/^---\n([\s\S]*?)\n---/);
+
 	if (!match || match.index === undefined) throw new Error(`No frontmatter block in ${agentPath}.`);
 	const value = enabled ? "true" : "false";
 	const lines = match[1].split("\n");
-	const enabledIndex = lines.findIndex((line) => /^enabled:/.test(line));
+	const enabledIndex = lines.findIndex((line) => line.startsWith("enabled:"));
+
 	if (enabledIndex === -1) lines.push(`enabled: ${value}`);
 	else lines[enabledIndex] = `enabled: ${value}`;
 	const block = `---\n${lines.join("\n")}\n---`;
@@ -414,5 +449,6 @@ export function loadAgentDefaults(
 	resolveAgentCwd: ResolveAgentCwd,
 ): AgentDefaults | null {
 	const resolvedBaseCwd = resolveAgentCwd(cwdHint ?? null, baseCwd);
+
 	return getEffectiveAgentDefinitions(resolvedBaseCwd).find((agent) => agent.name === agentName) ?? null;
 }

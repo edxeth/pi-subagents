@@ -34,21 +34,29 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("mux.ts", async () => {
-	describe("shellEscape", async () => {
-		it("wraps in single quotes", async () => {
+/** The pane the operator's tmux session exposed when the process started. */
+function tmuxPaneId(): string {
+	const paneId = ORIGINAL_ENV.TMUX_PANE;
+	assert.ok(paneId, "tmux integration tests require TMUX_PANE");
+
+	return paneId;
+}
+
+void describe("mux.ts", async () => {
+	void describe("shellEscape", async () => {
+		void it("wraps in single quotes", async () => {
 			assert.equal(shellEscape("hello"), "'hello'");
 		});
 
-		it("escapes single quotes", async () => {
+		void it("escapes single quotes", async () => {
 			assert.equal(shellEscape("it's"), "'it'\\''s'");
 		});
 
-		it("handles empty string", async () => {
+		void it("handles empty string", async () => {
 			assert.equal(shellEscape(""), "''");
 		});
 
-		it("handles special characters", async () => {
+		void it("handles special characters", async () => {
 			const input = 'echo "hello $world" && rm -rf /';
 			const escaped = shellEscape(input);
 			assert.ok(escaped.startsWith("'"));
@@ -57,8 +65,8 @@ describe("mux.ts", async () => {
 		});
 	});
 
-	describe("environment helpers", async () => {
-		it("detects fish shell and the correct exit status variable", async () => {
+	void describe("environment helpers", async () => {
+		void it("detects fish shell and the correct exit status variable", async () => {
 			process.env.SHELL = "/usr/bin/fish";
 			assert.equal(isFishShell(), true);
 			assert.equal(exitStatusVar(), "$status");
@@ -68,7 +76,7 @@ describe("mux.ts", async () => {
 			assert.equal(exitStatusVar(), "$?");
 		});
 
-		it("selects tmux when it is the available runtime", async () => {
+		void it("selects tmux when it is the available runtime", async () => {
 			const dir = createTestDir();
 			writeExecutable(dir, "tmux", "#!/usr/bin/env bash\nexit 0\n");
 			process.env.PATH = `${dir}:${process.env.PATH ?? ""}`;
@@ -83,7 +91,7 @@ describe("mux.ts", async () => {
 			assert.equal(isMuxAvailable(), true);
 		});
 
-		it("returns null when the preferred backend is unavailable", async () => {
+		void it("returns null when the preferred backend is unavailable", async () => {
 			process.env.PI_SUBAGENT_MUX = "cmux";
 			delete process.env.CMUX_SOCKET_PATH;
 			delete process.env.TMUX;
@@ -95,7 +103,7 @@ describe("mux.ts", async () => {
 			assert.equal(isMuxAvailable(), false);
 		});
 
-		it("returns a setup hint for the selected preference", async () => {
+		void it("returns a setup hint for the selected preference", async () => {
 			process.env.PI_SUBAGENT_MUX = "tmux";
 			assert.match(muxSetupHint(), /tmux new -A -s pi 'pi'/);
 
@@ -106,14 +114,15 @@ describe("mux.ts", async () => {
 			assert.match(muxSetupHint(), /WezTerm/);
 		});
 
-		it("reports cmux availability as a boolean", async () => {
-			const result = isCmuxAvailable();
-			assert.equal(typeof result, "boolean");
+		void it("reports cmux availability as a boolean", async () => {
+			// The machine may or may not have cmux; the contract is only that the
+			// answer is a plain boolean, never undefined or a thrown error.
+			assert.equal([true, false].includes(isCmuxAvailable()), true);
 		});
 	});
 
-	describe("exit sidecar polling", async () => {
-		it("returns a done result from the session exit sidecar", async () => {
+	void describe("exit sidecar polling", async () => {
+		void it("returns a done result from the session exit sidecar", async () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -124,6 +133,7 @@ describe("mux.ts", async () => {
 					interval: 10,
 					sessionFile,
 				});
+
 				assert.equal(result.reason, "done");
 				assert.equal(result.exitCode, 0);
 				assert.equal(existsSync(`${sessionFile}.exit`), false);
@@ -132,7 +142,7 @@ describe("mux.ts", async () => {
 			}
 		});
 
-		it("returns a ping result from the session exit sidecar", async () => {
+		void it("returns a ping result from the session exit sidecar", async () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -150,6 +160,7 @@ describe("mux.ts", async () => {
 					interval: 10,
 					sessionFile,
 				});
+
 				assert.equal(result.reason, "ping");
 				assert.equal(result.exitCode, 0);
 				assert.deepEqual(result.ping, {
@@ -165,10 +176,10 @@ describe("mux.ts", async () => {
 
 	const canRunTmuxIntegration = !!ORIGINAL_ENV.TMUX && !!ORIGINAL_ENV.TMUX_PANE && isTmuxAvailable();
 
-	describe("tmux integration", async () => {
+	void describe("tmux integration", async () => {
 		const maybeIt = canRunTmuxIntegration ? it : it.skip;
 
-		maybeIt("creates panes, sends commands, reads output, and closes them", async () => {
+		void maybeIt("creates panes, sends commands, reads output, and closes them", async () => {
 			let baseSurface: string | undefined;
 			let splitSurface: string | undefined;
 			const marker = `pane-output-${Date.now()}`;
@@ -189,6 +200,7 @@ describe("mux.ts", async () => {
 						closeSurface(splitSurface);
 					} catch {}
 				}
+
 				if (baseSurface) {
 					try {
 						closeSurface(baseSurface);
@@ -197,24 +209,31 @@ describe("mux.ts", async () => {
 			}
 
 			await sleep(150);
+
 			const panes = execFileSync("tmux", ["list-panes", "-a", "-F", "#{pane_id}"], {
 				encoding: "utf8",
 			});
+
 			if (baseSurface) assert.ok(!panes.includes(baseSurface));
+
 			if (splitSurface) assert.ok(!panes.includes(splitSurface));
 		});
 
-		maybeIt("renames the current tmux window and session", async () => {
-			const paneId = ORIGINAL_ENV.TMUX_PANE!;
+		void maybeIt("renames the current tmux window and session", async () => {
+			const paneId = tmuxPaneId();
+
 			const windowId = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{window_id}"], {
 				encoding: "utf8",
 			}).trim();
+
 			const sessionId = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{session_id}"], {
 				encoding: "utf8",
 			}).trim();
+
 			const originalWindowName = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{window_name}"], {
 				encoding: "utf8",
 			}).trim();
+
 			const originalSessionName = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{session_name}"], {
 				encoding: "utf8",
 			}).trim();
@@ -243,12 +262,13 @@ describe("mux.ts", async () => {
 			}
 		});
 
-		maybeIt("polls until the subagent completion sentinel appears", async () => {
+		void maybeIt("polls until the subagent completion sentinel appears", async () => {
 			const surface = await createSurface("Pi Test Poll");
 
 			try {
 				sendCommand(surface, "sleep 0.1; printf '__SUBAGENT_DONE_7__'");
 				const ticks: number[] = [];
+
 				const result = await pollForExit(surface, new AbortController().signal, {
 					interval: 50,
 					onTick(elapsed) {
@@ -265,7 +285,7 @@ describe("mux.ts", async () => {
 			}
 		});
 
-		maybeIt("aborts polling when the caller aborts", async () => {
+		void maybeIt("aborts polling when the caller aborts", async () => {
 			const surface = await createSurface("Pi Test Abort");
 			const controller = new AbortController();
 
@@ -273,6 +293,7 @@ describe("mux.ts", async () => {
 				const pending = pollForExit(surface, controller.signal, {
 					interval: 200,
 				});
+
 				setTimeout(() => controller.abort(), 50);
 				await assert.rejects(pending, /Aborted/);
 			} finally {
@@ -283,8 +304,8 @@ describe("mux.ts", async () => {
 		});
 	});
 
-	describe("fake backend integration", async () => {
-		it("gates tmux window renaming behind PI_SUBAGENT_RENAME_TMUX_WINDOW", async () => {
+	void describe("fake backend integration", async () => {
+		void it("gates tmux window renaming behind PI_SUBAGENT_RENAME_TMUX_WINDOW", async () => {
 			const dir = createTestDir();
 			const logFile = join(dir, "tmux.log");
 			writeFileSync(logFile, "");
@@ -317,7 +338,7 @@ fi
 			assert.match(log, /rename-window/);
 		});
 
-		it("splits tmux surfaces only when measured geometry is safe", async () => {
+		void it("splits tmux surfaces only when measured geometry is safe", async () => {
 			const dir = createTestDir();
 			const logFile = join(dir, "tmux-surface.log");
 			writeFileSync(logFile, "");
@@ -369,7 +390,7 @@ fi
 			assert.match(log, /new-window -d -P -F #\{pane_id\}/);
 		});
 
-		it("exercises the cmux backend with a fake cmux binary", async () => {
+		void it("exercises the cmux backend with a fake cmux binary", async () => {
 			const dir = createTestDir();
 			const logFile = join(dir, "cmux.log");
 			const screenFile = join(dir, "cmux-screen.txt");
@@ -436,7 +457,7 @@ esac
 			assert.match(log, /close-surface/);
 		});
 
-		it("stages long cmux shell commands through a temp script", async () => {
+		void it("stages long cmux shell commands through a temp script", async () => {
 			const dir = createTestDir();
 			const logFile = join(dir, "cmux-stage.log");
 			writeExecutable(
@@ -455,6 +476,7 @@ printf '%s\n' "$*" >> "$FAKE_CMUX_LOG"
 			process.env.SHELL = "/bin/sh";
 
 			let stagedPath: string | null = null;
+
 			try {
 				const longCommand = `FILLER='${"x".repeat(8000)}' pi --session /tmp/session.jsonl @/tmp/prompt.md; echo '__SUBAGENT_DONE_'$?'__'`;
 				sendShellCommand("surface:42", longCommand);
@@ -481,7 +503,7 @@ printf '%s\n' "$*" >> "$FAKE_CMUX_LOG"
 			}
 		});
 
-		it("exercises the wezterm backend with a fake wezterm binary", async () => {
+		void it("exercises the wezterm backend with a fake wezterm binary", async () => {
 			const dir = createTestDir();
 			const logFile = join(dir, "wezterm.log");
 			const screenFile = join(dir, "wezterm-screen.txt");
@@ -524,7 +546,7 @@ fi
 			assert.match(log, /kill-pane/);
 		});
 
-		it("exercises the zellij backend with a fake zellij binary", async () => {
+		void it("exercises the zellij backend with a fake zellij binary", async () => {
 			const dir = createTestDir();
 			const logFile = join(dir, "zellij.log");
 			const screenFile = join(dir, "zellij-screen.txt");

@@ -2,16 +2,29 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ZellijPlacementPolicy } from "./zellij-policy.ts";
+import { type Static, Type } from "typebox";
+import { Value } from "typebox/value";
+import { type ZellijPlacementPolicy, ZELLIJ_PLACEMENT_POLICY_SCHEMA } from "./zellij-policy.ts";
 
-interface ZellijPlacementGroupState {
-	policy: ZellijPlacementPolicy;
-	parentPaneId: number;
-	paneIds: number[];
-	tabId?: number;
-}
+// Only `policy`, `paneIds` and `tabId` are read back. `parentPaneId` is
+// informational and becomes null on disk when the id was not a finite number.
+const ZELLIJ_PLACEMENT_GROUP_STATE_SCHEMA = Type.Object({
+	policy: ZELLIJ_PLACEMENT_POLICY_SCHEMA,
+	parentPaneId: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+	paneIds: Type.Array(Type.Number()),
+	tabId: Type.Optional(Type.Number()),
+});
+
+// Groups are checked one by one, so a corrupt group never discards the
+// ownership recorded for the other groups in the same file.
+const ZELLIJ_PLACEMENT_STATE_ENVELOPE_SCHEMA = Type.Object({
+	version: Type.Literal(1),
+	groups: Type.Record(Type.String(), Type.Unknown()),
+});
 
 const ZELLIJ_PLACEMENT_RUNTIME_ID: string = randomUUID();
+
+type ZellijPlacementGroupState = Static<typeof ZELLIJ_PLACEMENT_GROUP_STATE_SCHEMA>;
 
 interface ZellijPlacementStateFile {
 	version: 1;
@@ -44,10 +57,18 @@ export function readZellijPlacementState(
 ): ZellijPlacementStateFile {
 	try {
 		const parsed = JSON.parse(readFileSync(zellijPlacementStatePath(sessionName), "utf8"));
-		if (parsed?.version === 1 && parsed.groups && typeof parsed.groups === "object") {
-			return parsed as ZellijPlacementStateFile;
+
+		if (Value.Check(ZELLIJ_PLACEMENT_STATE_ENVELOPE_SCHEMA, parsed)) {
+			const state: ZellijPlacementStateFile = { version: 1, groups: {} };
+
+			for (const [groupId, group] of Object.entries(parsed.groups)) {
+				if (Value.Check(ZELLIJ_PLACEMENT_GROUP_STATE_SCHEMA, group)) state.groups[groupId] = group;
+			}
+
+			return state;
 		}
 	} catch {}
+
 	return { version: 1, groups: {} };
 }
 
@@ -63,5 +84,6 @@ export function writeZellijPlacementState(
 
 export function resetZellijPlacementState(sessionName = process.env.ZELLIJ_SESSION_NAME ?? "default"): void {
 	const path = zellijPlacementStatePath(sessionName);
+
 	if (existsSync(path)) rmSync(path, { force: true });
 }

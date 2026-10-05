@@ -31,10 +31,10 @@ function listEntries(dir: string) {
 	return getAgentListEntries(dir, resolveSessionMode, { callerAgent: null, callerSpawnable: true });
 }
 
-describe("roster limit fields", () => {
+void describe("roster limit fields", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	it("renders limit lines and handling rules when the fields are set", () => {
+	void it("renders limit lines and handling rules when the fields are set", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(
 			dir,
@@ -56,7 +56,7 @@ describe("roster limit fields", () => {
 		assert.match(reminder, /Do not resume an agent that stopped this way/);
 	});
 
-	it("omits limit lines and handling rules when no agent sets them", () => {
+	void it("omits limit lines and handling rules when no agent sets them", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "model: provider/model");
 		const reminder = renderAgentListReminder(listEntries(dir));
@@ -67,7 +67,7 @@ describe("roster limit fields", () => {
 		assert.doesNotMatch(reminder, /partial work/);
 	});
 
-	it("does not render report-context-usage when true or absent", () => {
+	void it("does not render report-context-usage when true or absent", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "report-context-usage: true");
 		const reminder = renderAgentListReminder(listEntries(dir));
@@ -75,7 +75,7 @@ describe("roster limit fields", () => {
 		assert.doesNotMatch(reminder, /partial work/);
 	});
 
-	it("skips a context-warn threshold that launch policy would disable", () => {
+	void it("skips a context-warn threshold that launch policy would disable", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "timeout: 60\ncontext-warn-threshold: banana");
 		const reminder = renderAgentListReminder(listEntries(dir));
@@ -84,21 +84,21 @@ describe("roster limit fields", () => {
 		assert.match(reminder, /A stop is not a failure/);
 	});
 
-	it("skips an explicit context-warn off value", () => {
+	void it("skips an explicit context-warn off value", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "context-warn-threshold: off");
 		const reminder = renderAgentListReminder(listEntries(dir));
 		assert.doesNotMatch(reminder, /context-warn/);
 	});
 
-	it("normalizes a context-warn threshold written without a percent sign", () => {
+	void it("normalizes a context-warn threshold written without a percent sign", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "context-warn-threshold: 75");
 		const reminder = renderAgentListReminder(listEntries(dir));
 		assert.match(reminder, /context-warn: 75%/);
 	});
 
-	it("includes limit fields in the signature so edits re-send the roster", () => {
+	void it("includes limit fields in the signature so edits re-send the roster", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "timeout: 900");
 		const before = getAgentListSignature(listEntries(dir));
@@ -107,7 +107,7 @@ describe("roster limit fields", () => {
 		assert.notEqual(before, after);
 	});
 
-	it("keeps the signature stable across raw-equivalent threshold spellings", () => {
+	void it("keeps the signature stable across raw-equivalent threshold spellings", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "context-warn-threshold: 80%");
 		const withPercent = getAgentListSignature(listEntries(dir));
@@ -116,7 +116,7 @@ describe("roster limit fields", () => {
 		assert.equal(withPercent, withoutPercent);
 	});
 
-	it("omits a context-warn schedule that collapsed below three stages", () => {
+	void it("omits a context-warn schedule that collapsed below three stages", () => {
 		const dir = createTestDir();
 		// 95% with the default 5% step yields thresholds [95, 99]: the runtime
 		// never delivers the final stop instruction, so no stop behavior exists.
@@ -133,7 +133,7 @@ describe("roster limit fields", () => {
 		assert.doesNotMatch(renderAgentListReminder(listEntries(dir)), /context-warn/);
 	});
 
-	it("lets an idle-timeout alone drive the time-limit rule", () => {
+	void it("lets an idle-timeout alone drive the time-limit rule", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "idle-timeout: 240");
 		const reminder = renderAgentListReminder(listEntries(dir));
@@ -142,7 +142,7 @@ describe("roster limit fields", () => {
 		assert.match(reminder, /A stop is not a failure/);
 	});
 
-	it("tells the parent a steer does not feed the idle clock", () => {
+	void it("tells the parent a steer does not feed the idle clock", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "idle-timeout: 240");
 		assert.match(renderAgentListReminder(listEntries(dir)), /steer you send is not its output/);
@@ -151,7 +151,7 @@ describe("roster limit fields", () => {
 		assert.doesNotMatch(renderAgentListReminder(listEntries(dir)), /steer you send/);
 	});
 
-	it("warns that a forked context-warn agent starts with a partly full window", () => {
+	void it("warns that a forked context-warn agent starts with a partly full window", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "session-mode: fork\ncontext-warn-threshold: 80%");
 		const reminder = renderAgentListReminder(listEntries(dir));
@@ -166,7 +166,7 @@ describe("roster limit fields", () => {
 		assert.doesNotMatch(renderAgentListReminder(listEntries(dir)), /already using part of its window/);
 	});
 
-	it("changes the signature when a step-only edit collapses the schedule", () => {
+	void it("changes the signature when a step-only edit collapses the schedule", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "context-warn-threshold: 80%\ncontext-warn-step: 10%");
 		const threeStages = getAgentListSignature(listEntries(dir));

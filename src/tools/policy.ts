@@ -30,6 +30,7 @@ const KNOWN_TOOL_NAMES = new Set<string>([
  */
 export function resolveDenyTools(agentDefs: AgentDefaults | null): Set<string> {
 	const denied = new Set<string>();
+
 	if (!agentDefs) return denied;
 
 	// spawning defaults to false → deny all spawning tools unless explicitly enabled
@@ -58,43 +59,51 @@ function parseToolNames(tools: string): string[] {
 }
 
 function damerauLevenshtein(a: string, b: string): number {
-	const aChars = [...a];
-	const bChars = [...b];
+	const aChars = Array.from(a);
+	const bChars = Array.from(b);
 	const aLen = aChars.length;
 	const bLen = bChars.length;
+
 	if (aLen === 0) return bLen;
+
 	if (bLen === 0) return aLen;
 
-	const previousPrevious = new Array<number>(bLen + 1).fill(0);
-	const previous = new Array<number>(bLen + 1);
-	for (let j = 0; j <= bLen; j++) previous[j] = j;
-	const current = new Array<number>(bLen + 1).fill(0);
+	const previousPrevious = Array.from({ length: bLen + 1 }, () => 0);
+	const previous = Array.from({ length: bLen + 1 }, (_, j) => j);
+	const current = Array.from({ length: bLen + 1 }, () => 0);
 
 	for (let i = 1; i <= aLen; i++) {
 		current[0] = i;
+
 		for (let j = 1; j <= bLen; j++) {
 			const cost = aChars[i - 1] === bChars[j - 1] ? 0 : 1;
 			current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+
 			if (i > 1 && j > 1 && aChars[i - 1] === bChars[j - 2] && aChars[i - 2] === bChars[j - 1]) {
 				current[j] = Math.min(current[j], previousPrevious[j - 2] + 1);
 			}
 		}
+
 		previousPrevious.splice(0, bLen + 1, ...previous);
 		previous.splice(0, bLen + 1, ...current);
 	}
+
 	return previous[bLen];
 }
 
 function findLikelyBuiltinTypo(tool: string): string | null {
 	let best: string | null = null;
 	let bestDistance = Number.POSITIVE_INFINITY;
+
 	for (const builtin of BUILTIN_TOOL_NAMES) {
 		const distance = damerauLevenshtein(tool, builtin);
+
 		if (distance < bestDistance) {
 			bestDistance = distance;
 			best = builtin;
 		}
 	}
+
 	return bestDistance === 1 ? best : null;
 }
 
@@ -118,12 +127,15 @@ export interface SubagentToolsWarning {
  */
 export function getSubagentToolsWarning(tools?: string): SubagentToolsWarning | null {
 	if (!tools) return null;
+
 	if (tools.trim().toLowerCase() === "all" || tools.trim().toLowerCase() === "none") {
 		return null;
 	}
+
 	for (const name of parseToolNames(tools)) {
 		if (KNOWN_TOOL_NAMES.has(name)) continue;
 		const suggestion = findLikelyBuiltinTypo(name);
+
 		if (suggestion) {
 			return {
 				name,
@@ -135,6 +147,7 @@ export function getSubagentToolsWarning(tools?: string): SubagentToolsWarning | 
 			};
 		}
 	}
+
 	return null;
 }
 
@@ -143,6 +156,7 @@ export function getBackgroundAutoExitWarning(
 	usesBackgroundLaunch: boolean,
 ): SubagentToolsWarning | null {
 	if (!usesBackgroundLaunch || agentDefs?.autoExit !== false) return null;
+
 	return {
 		name: "auto-exit",
 		suggestion: "true",
@@ -161,28 +175,36 @@ export function applySynchronousLaunchPolicy(
 		params.blocking = true;
 		markSubagentBatchBlocking();
 	}
+
 	return (usesBackgroundLaunch || forceSynchronousLaunch) && agentDefs?.autoExit !== true ? true : undefined;
 }
 
 function normalizeToolMode(tools?: string): "default" | "all" | "none" | "list" {
 	if (!tools) return "default";
 	const normalized = tools.trim().toLowerCase();
+
 	if (normalized === "all") return "all";
+
 	if (normalized === "none") return "none";
+
 	return "list";
 }
 
 function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: boolean): string[] {
 	const protocolTools = [];
+
 	if (!deniedTools.has(CALLER_PING_TOOL_NAME)) {
 		protocolTools.push(CALLER_PING_TOOL_NAME);
 	}
+
 	if (!deniedTools.has(SUBAGENT_DONE_TOOL_NAME)) {
 		protocolTools.push(SUBAGENT_DONE_TOOL_NAME);
 	}
+
 	if (isSetTabTitleToolEnabled() && !deniedTools.has(SET_TAB_TITLE_TOOL_NAME)) {
 		protocolTools.push(SET_TAB_TITLE_TOOL_NAME);
 	}
+
 	// `spawning:` is the switch that grants subagent tools; `tools:` narrows the
 	// child's work tools. A narrowed `tools:` list must not silently revoke a
 	// grant the agent file made, so the spawning tools ride along like the other
@@ -192,6 +214,7 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 			if (!deniedTools.has(spawningTool)) protocolTools.push(spawningTool);
 		}
 	}
+
 	return protocolTools;
 }
 
@@ -201,16 +224,21 @@ export function getSubagentToolAllowlist(
 	spawningAllowed = false,
 ): string[] {
 	if (normalizeToolMode(tools) !== "list" || !tools) return [];
+
 	const allowlist = parseToolNames(tools).filter(
 		(tool) => tool !== SET_TAB_TITLE_TOOL_NAME || isSetTabTitleToolEnabled(),
 	);
+
 	allowlist.push(...getChildProtocolToolNames(deniedTools, spawningAllowed));
+
 	return [...new Set(allowlist)];
 }
 
 export function addToolModeDeniedNames(deniedTools: Set<string>, tools?: string) {
 	if (normalizeToolMode(tools) !== "none") return deniedTools;
+
 	for (const tool of BUILTIN_TOOL_NAMES) deniedTools.add(tool);
+
 	return deniedTools;
 }
 
@@ -221,13 +249,17 @@ export function getSubagentToolLaunchArgs(
 ): string[] {
 	const args: string[] = [];
 	const toolMode = normalizeToolMode(tools);
+
 	if (toolMode === "none") {
 		args.push("--no-builtin-tools");
 	} else if (toolMode === "list") {
 		const allowlist = getSubagentToolAllowlist(tools, deniedTools, spawningAllowed);
+
 		if (allowlist.length > 0) args.push("--tools", allowlist.join(","));
 		else args.push("--no-tools");
 	}
+
 	if (deniedTools.size > 0) args.push("--exclude-tools", [...deniedTools].join(","));
+
 	return args;
 }

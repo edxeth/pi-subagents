@@ -10,20 +10,24 @@ export function resolveArtifactProjectRoot(cwd: string): string {
 		if (existsSync(join(dir, ".git"))) {
 			return dir;
 		}
+
 		if (!packageRoot && existsSync(join(dir, "package.json"))) {
 			packageRoot = dir;
 		}
 
 		const parent = dirname(dir);
+
 		if (parent === dir) {
 			return packageRoot ?? resolve(cwd);
 		}
+
 		dir = parent;
 	}
 }
 
 export function getArtifactStorageRoot(): string {
 	const envRoot = process.env.PI_ARTIFACT_PROJECT_ROOT?.trim();
+
 	return envRoot ? resolve(envRoot) : join(homedir(), ".pi", "history");
 }
 

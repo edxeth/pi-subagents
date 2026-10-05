@@ -20,40 +20,92 @@ import {
 	VERSION,
 } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 
 const BRIDGES = Symbol.for("pi-subagents/cache-runtime-bridges/v1");
+
 type Settings = ReturnType<ExtensionAPI["getSettings"]>;
 
 /** Native pure helpers, kept in Pi rather than copied into this extension. */
 export interface NativeCachePolicy {
-	getCacheWarmingDelayMs(ttlMs: number): number | undefined;
-	getPromptCacheTtlMs(
-		model: Model<Api>,
-		options: SimpleStreamOptions,
-	): number | undefined;
-	isReplayable(model: Model<Api>, options: SimpleStreamOptions): boolean;
+	getCacheWarmingDelayMs: (ttlMs: number) => number | undefined;
+	getPromptCacheTtlMs: (model: Model<Api>, options: SimpleStreamOptions) => number | undefined;
+	isReplayable: (model: Model<Api>, options: SimpleStreamOptions) => boolean;
 }
 
 /** Native request-policy and notice primitives, not extension copies of their implementations. */
 export interface NativeCacheSupport extends NativeCachePolicy {
-	formatCacheWarmingUsage(entry: { usage: Usage; note?: string }): string;
-	getProviderEnvValue(
-		name: string,
-		env?: Record<string, string>,
-	): string | undefined;
-	ThemedText: new (
-		build: () => string,
-		paddingX?: number,
-		paddingY?: number,
-	) => Component;
-	getCacheWarmingMode(settings: Settings): "off" | "streaming" | "idle";
-	showCacheWarmingNotices(settings: Settings): boolean;
+	formatCacheWarmingUsage: (entry: { usage: Usage; note?: string }) => string;
+	getProviderEnvValue: (name: string, env?: Record<string, string>) => string | undefined;
+	ThemedText: new (build: () => string, paddingX?: number, paddingY?: number) => Component;
+	getCacheWarmingMode: (settings: Settings) => "off" | "streaming" | "idle";
+	showCacheWarmingNotices: (settings: Settings) => boolean;
 }
 
 /** Capability result: versions are not allowlisted, but mixed installs and incompatible APIs are rejected. */
 export type NativeCacheCompatibility =
 	| { kind: "supported"; native: NativeCacheSupport }
 	| { kind: "unsupported"; reason: string };
+
+/**
+ * Schemas for the native helper modules. `Type.Function` and `Type.Constructor`
+ * prove only that a value is callable: the declared parameter and return types
+ * are contracts that `probeNativeCacheSupport` exercises with real calls before
+ * any helper is trusted.
+ */
+const CALLABLE_SCHEMA = Type.Function([], Type.Unknown());
+
+const OPTIONAL_NUMBER_SCHEMA = Type.Union([Type.Number(), Type.Undefined()]);
+
+const CACHE_MODULE_SCHEMA = Type.Object({
+	getCacheWarmingDelayMs: Type.Function([Type.Number()], OPTIONAL_NUMBER_SCHEMA),
+	getPromptCacheTtlMs: Type.Function([Type.Unknown(), Type.Unknown()], OPTIONAL_NUMBER_SCHEMA),
+	isReplayable: Type.Function([Type.Unknown(), Type.Unknown()], Type.Boolean()),
+	formatCacheWarmingUsage: Type.Function([Type.Unknown()], Type.String()),
+});
+
+const THEMED_TEXT_MODULE_SCHEMA = Type.Object({
+	ThemedText: Type.Constructor(
+		[Type.Function([], Type.String()), OPTIONAL_NUMBER_SCHEMA, OPTIONAL_NUMBER_SCHEMA],
+		Type.Object({
+			render: Type.Function([Type.Number()], Type.Array(Type.String())),
+			invalidate: CALLABLE_SCHEMA,
+		}),
+	),
+});
+
+const PROVIDER_ENV_MODULE_SCHEMA = Type.Object({
+	getProviderEnvValue: Type.Function([Type.String(), Type.Unknown()], Type.Union([Type.String(), Type.Undefined()])),
+});
+
+const NODE_MODULE_SCHEMA = Type.Object({ findPackageJSON: CALLABLE_SCHEMA });
+
+const PACKAGE_MANIFEST_SCHEMA = Type.Object({ version: Type.Literal(VERSION) });
+
+const SETTINGS_PROTOTYPE_SCHEMA = Type.Object({
+	getCacheWarmingMode: CALLABLE_SCHEMA,
+	getShowCacheMissNotices: CALLABLE_SCHEMA,
+});
+
+const EXTENSION_RUNNER_PROTOTYPE_SCHEMA = Type.Object({
+	emit: CALLABLE_SCHEMA,
+	createContext: CALLABLE_SCHEMA,
+	emitCacheWarmingDecision: CALLABLE_SCHEMA,
+	onError: CALLABLE_SCHEMA,
+});
+
+const MODEL_RUNTIME_PROTOTYPE_SCHEMA = Type.Object({ streamSimple: CALLABLE_SCHEMA });
+
+const STREAM_RESULT_SCHEMA = Type.Object({ result: CALLABLE_SCHEMA });
+
+const RENDERABLE_SCHEMA = Type.Object({ invalidate: CALLABLE_SCHEMA });
+
+const STRING_LIST_SCHEMA = Type.Array(Type.String());
+
+const STRING_SCHEMA = Type.String();
+
+const UNSUPPORTED_MISMATCH = "The running Pi version and installed helper files do not match.";
 
 /** Probe the actual installed helpers instead of inferring compatibility from a patch number. */
 export function loadNativeCacheSupport(): NativeCacheCompatibility {
@@ -62,97 +114,60 @@ export function loadNativeCacheSupport(): NativeCacheCompatibility {
 		// inside this helper, which would otherwise resolve beneath compat.js.
 		const nativeRequire = nodeModule.createRequire(import.meta.url);
 		const packageDir = getPackageDir();
-		const manifest: unknown = nativeRequire(join(packageDir, "package.json"));
-		if (
-			!manifest ||
-			typeof manifest !== "object" ||
-			!("version" in manifest) ||
-			manifest.version !== VERSION
-		)
-			return {
-				kind: "unsupported",
-				reason:
-					"The running Pi version and installed helper files do not match.",
-			};
-		const module: unknown = nativeRequire(
-			join(packageDir, "dist/core/cache-warmer.js"),
-		);
-		if (
-			!module ||
-			typeof module !== "object" ||
-			!("getCacheWarmingDelayMs" in module) ||
-			typeof module.getCacheWarmingDelayMs !== "function" ||
-			!("getPromptCacheTtlMs" in module) ||
-			typeof module.getPromptCacheTtlMs !== "function" ||
-			!("isReplayable" in module) ||
-			typeof module.isReplayable !== "function" ||
-			!("formatCacheWarmingUsage" in module) ||
-			typeof module.formatCacheWarmingUsage !== "function"
-		)
-			return {
-				kind: "unsupported",
-				reason: "Pi's cache helper interfaces are unavailable.",
-			};
-		const ui: unknown = nativeRequire(
-			join(packageDir, "dist/modes/interactive/components/themed-text.js"),
-		);
-		if (
-			!ui ||
-			typeof ui !== "object" ||
-			!("ThemedText" in ui) ||
-			typeof ui.ThemedText !== "function"
-		)
-			return {
-				kind: "unsupported",
-				reason: "Pi's native notice component is unavailable.",
-			};
-		if (typeof nodeModule.findPackageJSON !== "function")
-			return {
-				kind: "unsupported",
-				reason: "The Node package resolver is unavailable.",
-			};
+		const manifest = nativeRequire(join(packageDir, "package.json"));
+
+		if (!Value.Check(PACKAGE_MANIFEST_SCHEMA, manifest)) return { kind: "unsupported", reason: UNSUPPORTED_MISMATCH };
+
+		const module = nativeRequire(join(packageDir, "dist/core/cache-warmer.js"));
+
+		if (!Value.Check(CACHE_MODULE_SCHEMA, module)) {
+			return { kind: "unsupported", reason: "Pi's cache helper interfaces are unavailable." };
+		}
+
+		const ui = nativeRequire(join(packageDir, "dist/modes/interactive/components/themed-text.js"));
+
+		if (!Value.Check(THEMED_TEXT_MODULE_SCHEMA, ui)) {
+			return { kind: "unsupported", reason: "Pi's native notice component is unavailable." };
+		}
+
+		if (!Value.Check(NODE_MODULE_SCHEMA, nodeModule)) {
+			return { kind: "unsupported", reason: "The Node package resolver is unavailable." };
+		}
+
 		const aiManifest = nodeModule.findPackageJSON(
 			"@earendil-works/pi-ai",
 			pathToFileURL(join(packageDir, "package.json")),
 		);
-		if (!aiManifest)
-			return {
-				kind: "unsupported",
-				reason: "Pi's provider helpers could not be located.",
-			};
-		const env: unknown = nativeRequire(
-			join(dirname(aiManifest), "dist/utils/provider-env.js"),
-		);
+
+		if (!aiManifest) return { kind: "unsupported", reason: "Pi's provider helpers could not be located." };
+
+		const env = nativeRequire(join(dirname(aiManifest), "dist/utils/provider-env.js"));
+
+		if (!Value.Check(PROVIDER_ENV_MODULE_SCHEMA, env)) {
+			return { kind: "unsupported", reason: "Pi's provider environment helper is unavailable." };
+		}
+
 		if (
-			!env ||
-			typeof env !== "object" ||
-			!("getProviderEnvValue" in env) ||
-			typeof env.getProviderEnvValue !== "function"
-		)
-			return {
-				kind: "unsupported",
-				reason: "Pi's provider environment helper is unavailable.",
-			};
-		if (
-			typeof SettingsManager?.inMemory !== "function" ||
-			typeof SettingsManager.prototype.getCacheWarmingMode !== "function" ||
-			typeof SettingsManager.prototype.getShowCacheMissNotices !== "function"
-		)
-			return {
-				kind: "unsupported",
-				reason: "Pi's cache settings accessors are unavailable.",
-			};
-		// SAFETY: Callable shapes were checked above; the bounded probes below
-		// check their data contracts before anything can schedule a provider call.
-		const native = {
-			...module,
+			!Value.Check(CALLABLE_SCHEMA, SettingsManager) ||
+			!Value.Check(CALLABLE_SCHEMA, Object.getOwnPropertyDescriptor(SettingsManager, "inMemory")?.value) ||
+			!Value.Check(SETTINGS_PROTOTYPE_SCHEMA, SettingsManager.prototype)
+		) {
+			return { kind: "unsupported", reason: "Pi's cache settings accessors are unavailable." };
+		}
+
+		// The bounded probes below check the data contracts before anything can
+		// schedule a provider call.
+		const native: NativeCacheSupport = {
+			getCacheWarmingDelayMs: module.getCacheWarmingDelayMs,
+			getPromptCacheTtlMs: module.getPromptCacheTtlMs,
+			isReplayable: module.isReplayable,
+			formatCacheWarmingUsage: module.formatCacheWarmingUsage,
 			ThemedText: ui.ThemedText,
 			getProviderEnvValue: env.getProviderEnvValue,
-			getCacheWarmingMode: (settings: Settings) =>
-				SettingsManager.inMemory(settings).getCacheWarmingMode(),
-			showCacheWarmingNotices: (settings: Settings) =>
-				SettingsManager.inMemory(settings).getShowCacheMissNotices(),
-		} as NativeCacheSupport;
+			getCacheWarmingMode: (settings: Settings) => SettingsManager.inMemory(settings).getCacheWarmingMode(),
+			showCacheWarmingNotices: (settings: Settings) => SettingsManager.inMemory(settings).getShowCacheMissNotices(),
+		};
+
 		return probeNativeCacheSupport(native)
 			? { kind: "supported", native }
 			: { kind: "unsupported", reason: "Pi's cache helper contracts changed." };
@@ -164,7 +179,20 @@ export function loadNativeCacheSupport(): NativeCacheCompatibility {
 	}
 }
 
-function probeNativeCacheSupport(native: NativeCacheSupport): boolean {
+/** One named contract the native cache helper must hold for the warmer to trust it. */
+interface NativeCacheProbe {
+	readonly name: string;
+	readonly holds: (native: NativeCacheSupport, harness: ProbeHarness) => boolean;
+}
+
+/** Fixtures the probes share: a probe model, an empty usage record, and one text node. */
+interface ProbeHarness {
+	readonly model: Model<Api>;
+	readonly usage: Usage;
+	readonly text: InstanceType<NativeCacheSupport["ThemedText"]>;
+}
+
+function probeHarness(native: NativeCacheSupport): ProbeHarness {
 	const model: Model<Api> = {
 		id: "cache-probe",
 		name: "Cache contract probe",
@@ -178,6 +206,7 @@ function probeNativeCacheSupport(native: NativeCacheSupport): boolean {
 		promptCache: { short: 300, long: 3600 },
 		cost: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
 	};
+
 	const usage: Usage = {
 		input: 0,
 		output: 0,
@@ -186,32 +215,73 @@ function probeNativeCacheSupport(native: NativeCacheSupport): boolean {
 		totalTokens: 0,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	};
-	const text = new native.ThemedText(() => "probe", 1, 0);
-	return (
-		native.getCacheWarmingDelayMs(300_000) === 270_000 &&
-		native.getCacheWarmingDelayMs(10_000) === undefined &&
-		native.getPromptCacheTtlMs(model, { cacheRetention: "short" }) ===
-			300_000 &&
-		native.getPromptCacheTtlMs(model, { cacheRetention: "long" }) ===
-			3_600_000 &&
-		native.getPromptCacheTtlMs(model, { cacheRetention: "none" }) ===
-			undefined &&
-		!native.isReplayable(model, { reasoning: "high" }) &&
-		native.isReplayable(
-			{ ...model, compat: { forceAdaptiveThinking: true } },
-			{ reasoning: "high" },
-		) &&
-		native.getProviderEnvValue("PI_CACHE_RETENTION", {
-			PI_CACHE_RETENTION: "long",
-		}) === "long" &&
-		typeof native.formatCacheWarmingUsage({ usage }) === "string" &&
-		typeof text.invalidate === "function" &&
-		text.render(20).every((line) => typeof line === "string") &&
-		native.getCacheWarmingMode({ cacheWarming: "streaming" }) === "streaming" &&
-		native.getCacheWarmingMode({ cacheWarming: "off" }) === "off" &&
-		native.showCacheWarmingNotices({ showCacheMissNotices: true }) &&
-		!native.showCacheWarmingNotices({ showCacheMissNotices: false })
-	);
+
+	return { model, usage, text: new native.ThemedText(() => "probe", 1, 0) };
+}
+
+const NATIVE_CACHE_PROBES: readonly NativeCacheProbe[] = [
+	{
+		name: "cache warming delay is 90% of the window",
+		holds: (native) => native.getCacheWarmingDelayMs(300_000) === 270_000,
+	},
+	{
+		name: "short windows get no warming delay",
+		holds: (native) => native.getCacheWarmingDelayMs(10_000) === undefined,
+	},
+	{
+		name: "short retention maps to the short TTL",
+		holds: (native, { model }) => native.getPromptCacheTtlMs(model, { cacheRetention: "short" }) === 300_000,
+	},
+	{
+		name: "long retention maps to the long TTL",
+		holds: (native, { model }) => native.getPromptCacheTtlMs(model, { cacheRetention: "long" }) === 3_600_000,
+	},
+	{
+		name: "none retention disables the cache",
+		holds: (native, { model }) => native.getPromptCacheTtlMs(model, { cacheRetention: "none" }) === undefined,
+	},
+	{
+		name: "high reasoning is not replayable by default",
+		holds: (native, { model }) => !native.isReplayable(model, { reasoning: "high" }),
+	},
+	{
+		name: "adaptive thinking makes high reasoning replayable",
+		holds: (native, { model }) =>
+			native.isReplayable({ ...model, compat: { forceAdaptiveThinking: true } }, { reasoning: "high" }),
+	},
+	{
+		name: "environment values are surfaced",
+		holds: (native) => native.getProviderEnvValue("PI_CACHE_RETENTION", { PI_CACHE_RETENTION: "long" }) === "long",
+	},
+	{
+		name: "usage renders as a string",
+		holds: (native, { usage }) => Value.Check(STRING_SCHEMA, native.formatCacheWarmingUsage({ usage })),
+	},
+	{
+		name: "probe text is renderable",
+		holds: (native, { text }) =>
+			Value.Check(RENDERABLE_SCHEMA, text) && Value.Check(STRING_LIST_SCHEMA, text.render(20)),
+	},
+	{
+		name: "streaming mode is reported",
+		holds: (native) => native.getCacheWarmingMode({ cacheWarming: "streaming" }) === "streaming",
+	},
+	{
+		name: "off mode is reported",
+		holds: (native) => native.getCacheWarmingMode({ cacheWarming: "off" }) === "off",
+	},
+	{
+		name: "cache-miss notices follow the setting",
+		holds: (native) =>
+			native.showCacheWarmingNotices({ showCacheMissNotices: true }) &&
+			!native.showCacheWarmingNotices({ showCacheMissNotices: false }),
+	},
+];
+
+function probeNativeCacheSupport(native: NativeCacheSupport): boolean {
+	const harness = probeHarness(native);
+
+	return NATIVE_CACHE_PROBES.every((probe) => probe.holds(native, harness));
 }
 
 /** Observation of an SDK request before authentication and header callbacks are consumed. */
@@ -244,30 +314,34 @@ interface Bridge {
 }
 
 function registry(): WeakMap<object, Bridge> {
-	const stored: unknown = Reflect.get(globalThis, BRIDGES);
-	if (stored instanceof WeakMap) {
-		// SAFETY: This versioned symbol is owned only by this module, including
-		// copies loaded by Jiti on reload. Entries are keyed by the host prototype.
-		return stored as WeakMap<object, Bridge>;
-	}
+	// This versioned symbol is owned only by this module, including copies
+	// loaded by Jiti on reload. Entries are keyed by the host prototype.
+	const stored = Object.getOwnPropertyDescriptor(globalThis, BRIDGES)?.value;
+
+	if (stored instanceof WeakMap) return stored;
+
 	const bridges = new WeakMap<object, Bridge>();
 	Reflect.set(globalThis, BRIDGES, bridges);
+
 	return bridges;
 }
 
-function installBridge(): Bridge {
-	const originalEmit = ExtensionRunner.prototype.emit;
-	const originalStream = ModelRuntime.prototype.streamSimple;
+/** The host methods as they were before any bridge replaced them. */
+interface HostMethods {
+	emit: ExtensionRunner["emit"];
+	streamSimple: ModelRuntime["streamSimple"];
+}
+
+function installBridge({ emit: originalEmit, streamSimple: originalStream }: HostMethods): Bridge {
 	const clients = new Set<CacheRuntimeObserver>();
-	const runners = new WeakMap<
-		ExtensionContext["sessionManager"],
-		ExtensionRunner
-	>();
-	// SAFETY: The original generic method receives the exact event and its
-	// result is returned unchanged; Function.call loses that conditional type.
-	const emit = function (
+
+	const runners = new WeakMap<ExtensionContext["sessionManager"], ExtensionRunner>();
+
+	// `bind` keeps the original generic signature; `call` would erase the
+	// event-to-result relationship that callers rely on.
+	const emit: ExtensionRunner["emit"] = function <TEvent extends Parameters<ExtensionRunner["emit"]>[0]>(
 		this: ExtensionRunner,
-		event: Parameters<ExtensionRunner["emit"]>[0],
+		event: TEvent,
 	) {
 		if (event.type === "session_start") {
 			try {
@@ -276,16 +350,14 @@ function installBridge(): Bridge {
 				/* Ordinary dispatch still owns its errors. */
 			}
 		}
-		return originalEmit.call(this, event);
-	} as ExtensionRunner["emit"];
-	const stream: ModelRuntime["streamSimple"] = function (
-		this: ModelRuntime,
-		model,
-		context,
-		options,
-	) {
+
+		return originalEmit.bind(this)(event);
+	};
+
+	const stream: ModelRuntime["streamSimple"] = function (this: ModelRuntime, model, context, options) {
 		let observation: CacheRuntimeObservation | undefined;
 		let owner: CacheRuntimeObserver | undefined;
+
 		if (options) {
 			for (const client of clients) {
 				try {
@@ -295,6 +367,7 @@ function installBridge(): Bridge {
 						context,
 						options,
 					});
+
 					if (observation) {
 						owner = client;
 						break;
@@ -304,17 +377,16 @@ function installBridge(): Bridge {
 				}
 			}
 		}
-		const response = originalStream.call(
-			this,
-			model,
-			context,
-			observation?.options ?? options,
-		);
+
+		const response = originalStream.call(this, model, context, observation?.options ?? options);
+
 		if (observation && owner) {
-			if (typeof response?.result !== "function") {
+			if (!Value.Check(STREAM_RESULT_SCHEMA, response)) {
 				stopObserver(owner);
+
 				return response;
 			}
+
 			const captured = observation;
 			const observer = owner;
 			void response
@@ -322,10 +394,13 @@ function installBridge(): Bridge {
 				.then((message) => captured.complete(message))
 				.catch(() => stopObserver(observer));
 		}
+
 		return response;
 	};
+
 	ExtensionRunner.prototype.emit = emit;
 	ModelRuntime.prototype.streamSimple = stream;
+
 	return { clients, runners, emit, stream, originalEmit, originalStream };
 }
 
@@ -344,30 +419,27 @@ function stopObserver(observer: CacheRuntimeObserver): void {
  */
 export function observeCacheRuntime(observer: CacheRuntimeObserver) {
 	if (
-		typeof ExtensionRunner?.prototype?.emit !== "function" ||
-		typeof ModelRuntime?.prototype?.streamSimple !== "function" ||
-		typeof ExtensionRunner?.prototype?.createContext !== "function" ||
-		typeof ExtensionRunner?.prototype?.emitCacheWarmingDecision !==
-			"function" ||
-		typeof ExtensionRunner?.prototype?.onError !== "function"
+		!Value.Check(EXTENSION_RUNNER_PROTOTYPE_SCHEMA, ExtensionRunner?.prototype) ||
+		!Value.Check(MODEL_RUNTIME_PROTOTYPE_SCHEMA, ModelRuntime?.prototype)
 	)
 		return undefined;
-	if (
-		Object.getOwnPropertyDescriptor(ExtensionRunner.prototype, "emit")
-			?.writable !== true ||
-		Object.getOwnPropertyDescriptor(ModelRuntime.prototype, "streamSimple")
-			?.writable !== true
-	)
-		return undefined;
+
+	const emitDescriptor = Object.getOwnPropertyDescriptor(ExtensionRunner.prototype, "emit");
+	const streamDescriptor = Object.getOwnPropertyDescriptor(ModelRuntime.prototype, "streamSimple");
+
+	if (emitDescriptor?.writable !== true || streamDescriptor?.writable !== true) return undefined;
 	const bridges = registry();
 	let bridge = bridges.get(ModelRuntime.prototype);
+
 	if (!bridge) {
-		bridge = installBridge();
+		bridge = installBridge({ emit: emitDescriptor.value, streamSimple: streamDescriptor.value });
 		bridges.set(ModelRuntime.prototype, bridge);
 	}
+
 	const owned = bridge;
 	owned.clients.add(observer);
 	let disposed = false;
+
 	return {
 		/** The captured runner invokes the real existing extension hook chains. */
 		runner(ctx: ExtensionContext): ExtensionRunner | undefined {
@@ -386,9 +458,11 @@ export function observeCacheRuntime(observer: CacheRuntimeObserver) {
 			if (disposed) return;
 			disposed = true;
 			owned.clients.delete(observer);
+
 			if (owned.clients.size !== 0) return;
-			if (ExtensionRunner.prototype.emit === owned.emit)
-				ExtensionRunner.prototype.emit = owned.originalEmit;
+
+			if (ExtensionRunner.prototype.emit === owned.emit) ExtensionRunner.prototype.emit = owned.originalEmit;
+
 			if (ModelRuntime.prototype.streamSimple === owned.stream)
 				ModelRuntime.prototype.streamSimple = owned.originalStream;
 			bridges.delete(ModelRuntime.prototype);

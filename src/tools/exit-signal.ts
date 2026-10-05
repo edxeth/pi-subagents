@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writeSubagentExitSidecar } from "../session/exit-sidecar.ts";
+import type { JsonObject } from "../session/session-json.ts";
 import {
 	SUBAGENT_COMPLETION_ENTRY,
 	SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON,
@@ -33,15 +34,16 @@ interface ExitClassification {
  */
 function classifyExitPayload(
 	deps: ExitSignalWriterDeps,
-	payload: object,
+	payload: JsonObject,
 	opts?: { supersede?: boolean; autonomous?: boolean },
 ): ExitClassification {
-	const type = (payload as { type?: unknown }).type;
+	const type = payload.type;
 	// Only a normal completion the child itself decided can be owned by the
 	// context policy. Errors, pings, and lifecycle shutdowns such as an
 	// operator closing the pane must never be labelled an instructed wrap-up.
 	const isNormalCompletion = type === "done";
 	const finalWarningHeld = deps.hasDeliveredFinalWarning();
+
 	return {
 		isNormalCompletion,
 		contextPressure: isNormalCompletion && opts?.autonomous !== false && finalWarningHeld,
@@ -53,30 +55,32 @@ function classifyExitPayload(
 }
 
 export function createExitSignalWriter(deps: ExitSignalWriterDeps) {
-	return function writeExitSignal(payload: object, opts?: { supersede?: boolean; autonomous?: boolean }) {
+	return function writeExitSignal(payload: JsonObject, opts?: { supersede?: boolean; autonomous?: boolean }) {
 		const sessionFile = process.env.PI_SUBAGENT_SESSION;
+
 		if (!sessionFile) return "no-session" as const;
 		const { isNormalCompletion, contextPressure, failedWhileSpent } = classifyExitPayload(deps, payload, opts);
-		const accepted = writeSubagentExitSidecar(
-			sessionFile,
-			{
-				...payload,
-				...deps.getFinalContextUsage(),
-				...(contextPressure ? { completionReason: SUBAGENT_CONTEXT_PRESSURE_REASON } : {}),
-				...(failedWhileSpent ? { completionReason: SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON } : {}),
-			},
-			{ supersede: opts?.supersede },
-		);
+
+		const sidecar: JsonObject = { ...payload, ...deps.getFinalContextUsage() };
+
+		if (contextPressure) sidecar.completionReason = SUBAGENT_CONTEXT_PRESSURE_REASON;
+
+		if (failedWhileSpent) sidecar.completionReason = SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON;
+		const accepted = writeSubagentExitSidecar(sessionFile, sidecar, { supersede: opts?.supersede });
+
 		// Record only the outcome the parent will actually read. A refused write
 		// means a ping or an earlier completion already owns this child, and
 		// caller_ping in particular promises the parent can resume it.
 		if (!accepted) return "owned" as const;
+
 		if (!isNormalCompletion) return "accepted" as const;
+
 		try {
 			deps.pi.appendEntry(SUBAGENT_COMPLETION_ENTRY, {
 				reason: contextPressure ? SUBAGENT_CONTEXT_PRESSURE_REASON : "normal",
 			});
 		} catch {}
+
 		return "accepted" as const;
 	};
 }

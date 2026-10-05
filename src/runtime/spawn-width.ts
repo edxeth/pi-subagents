@@ -1,12 +1,15 @@
 export const MAX_SPAWN_WIDTH = 16;
 
 let liveSlotCount = 0;
+
 let configuredWidth: number | null | undefined;
+
 const slotOwners = new Set<{ spawnWidthSlotAcquired?: boolean }>();
 
 function parseConfiguredWidth(raw: string | undefined): number | null {
 	if (raw === undefined || !/^\d+$/.test(raw.trim())) return null;
 	const parsed = Number(raw.trim());
+
 	return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -15,18 +18,22 @@ export function getEffectiveSpawnWidthLimit(configured?: number | null): number 
 		if (configuredWidth === undefined) initializeSpawnWidthForSession();
 		configured = configuredWidth ?? null;
 	}
+
 	return Math.min(configured ?? Number.POSITIVE_INFINITY, MAX_SPAWN_WIDTH);
 }
 
 export function initializeSpawnWidthForSession(env: Record<string, string | undefined> = process.env): void {
-	const raw = env.PI_SUBAGENT_AGENT?.trim() && env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE !== undefined
-		? env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE
-		: env.PI_SUBAGENT_SPAWN_WIDTH;
+	const raw =
+		env.PI_SUBAGENT_AGENT?.trim() && env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE !== undefined
+			? env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE
+			: env.PI_SUBAGENT_SPAWN_WIDTH;
+
 	configuredWidth = parseConfiguredWidth(raw);
 }
 
 export function getSpawnWidthLimit(): number {
 	if (configuredWidth === undefined) initializeSpawnWidthForSession();
+
 	return getEffectiveSpawnWidthLimit(configuredWidth ?? null);
 }
 
@@ -37,8 +44,10 @@ export function getSpawnWidthLimit(): number {
 export function tryAcquireSlots(count: number, limit: number | null): boolean {
 	if (count <= 0) return true;
 	const effectiveLimit = limit === null ? null : getEffectiveSpawnWidthLimit(limit);
+
 	if (effectiveLimit !== null && liveSlotCount + count > effectiveLimit) return false;
 	liveSlotCount += count;
+
 	return true;
 }
 

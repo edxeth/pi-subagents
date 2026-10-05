@@ -1,11 +1,14 @@
 import { outstandingWork } from "./outstanding-work.ts";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { getSubagentTerminalStopReason } from "../session/session.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentCompletionStatus, SubagentResult } from "../types.ts";
 import { releaseSpawnWidthSlot, resetSpawnWidthForTest } from "./spawn-width.ts";
 import { SubagentWidgetManager } from "./widget.ts";
 
 export const runningSubagents = outstandingWork.running;
+
 export const completedSubagentResults = new Map<string, CompletedSubagentResult>();
 
 function getSubagentCompletionStatus(
@@ -13,16 +16,21 @@ function getSubagentCompletionStatus(
 	running?: Pick<RunningSubagent, "mode" | "autoExit">,
 ): SubagentCompletionStatus {
 	if (result.error === "cancelled") return "cancelled";
+
 	// A runaway the runtime had to kill is never a completion, whatever it
 	// managed to print before the signal. Without this an interactive child with
 	// `auto-exit: false` and real output falls through to the operator-close
 	// branch below and is filed as a success.
 	if (result.timedOut) return "failed";
+
 	// Provider/network errors may set errorMessage with exitCode 0
 	// (Pi exits cleanly even when model calls fail after retry exhaustion).
 	if (result.errorMessage) return "failed";
+
 	if (getSubagentTerminalStopReason(result.summary)) return "failed";
+
 	if (result.exitCode === 0) return "completed";
+
 	// Manual interactive children (auto-exit: false) complete when the operator
 	// closes the pane. A forced mux/pane close can leave the shell EXIT-trap with a
 	// non-zero status; if the child already produced a real final assistant message
@@ -31,6 +39,7 @@ function getSubagentCompletionStatus(
 	if (running?.mode === "interactive" && running.autoExit === false && !result.error && hasRealSubagentOutput(result)) {
 		return "completed";
 	}
+
 	return "failed";
 }
 
@@ -64,6 +73,7 @@ export function cacheCompletedSubagentResult(
 ): CompletedSubagentResult {
 	const cached = buildCompletedSubagentResult(running, result);
 	completedSubagentResults.set(running.id, cached);
+
 	return cached;
 }
 
@@ -76,22 +86,40 @@ export function clearSubagentShutdownTimer(running: RunningSubagent): void {
 export const widgetManager = new SubagentWidgetManager(() => runningSubagents.values());
 
 const WIDGET_MANAGER_KEY = Symbol.for("pi-subagents/widget-manager");
+
 const MODULE_ABORT_KEY = Symbol.for("pi-subagents/poll-abort-controller");
 
-function initializeModuleReloadState(): AbortController {
-	const previousWidgetManager = (globalThis as Record<PropertyKey, unknown>)[WIDGET_MANAGER_KEY] as
-		| SubagentWidgetManager
-		| undefined;
-	previousWidgetManager?.reset();
+/**
+ * What a previous module load must offer to be torn down. Checked by shape, not
+ * by class: the previous load owns a different class identity, so `instanceof`
+ * against this load's classes would never match.
+ */
+const RESETTABLE_SCHEMA = Type.Object({ reset: Type.Function([], Type.Unknown()) });
 
-	const previousAbortController = (globalThis as Record<PropertyKey, unknown>)[MODULE_ABORT_KEY] as
-		| AbortController
-		| undefined;
-	previousAbortController?.abort();
+const ABORTABLE_SCHEMA = Type.Object({ abort: Type.Function([], Type.Unknown()) });
+
+function readGlobalSlot(key: symbol) {
+	return Object.getOwnPropertyDescriptor(globalThis, key)?.value;
+}
+
+function writeGlobalSlot(key: symbol, value: SubagentWidgetManager | AbortController): void {
+	Object.defineProperty(globalThis, key, { value, configurable: true, enumerable: true, writable: true });
+}
+
+function initializeModuleReloadState(): AbortController {
+	// Tear the previous load down before this one replaces its slots.
+	const previousWidgetManager = readGlobalSlot(WIDGET_MANAGER_KEY);
+
+	if (Value.Check(RESETTABLE_SCHEMA, previousWidgetManager)) previousWidgetManager.reset();
+
+	const previousAbortController = readGlobalSlot(MODULE_ABORT_KEY);
+
+	if (Value.Check(ABORTABLE_SCHEMA, previousAbortController)) previousAbortController.abort();
 
 	const controller = new AbortController();
-	(globalThis as Record<PropertyKey, unknown>)[WIDGET_MANAGER_KEY] = widgetManager;
-	(globalThis as Record<PropertyKey, unknown>)[MODULE_ABORT_KEY] = controller;
+	writeGlobalSlot(WIDGET_MANAGER_KEY, widgetManager);
+	writeGlobalSlot(MODULE_ABORT_KEY, controller);
+
 	return controller;
 }
 
@@ -99,12 +127,14 @@ export type SubagentToolResult = AgentToolResult<unknown> & {
 	terminate?: true;
 };
 
-export function asSubagentToolResult(result: unknown): SubagentToolResult {
-	return result as SubagentToolResult;
+export function asSubagentToolResult(result: SubagentToolResult): SubagentToolResult {
+	return result;
 }
 
 export let moduleAbortController = initializeModuleReloadState();
+
 export let stopAfterCurrentSubagentBatch = false;
+
 let currentSubagentBatchHasBlocking = false;
 
 export function resetSubagentBatchStopRequest(): void {
@@ -133,6 +163,7 @@ export function getCoordinatorOnlyTurnPrompt(): string {
 	if (isCoordinatorOnlyTurnDisabled()) {
 		return "You may continue with non-overlapping work after launching a tool_return=later_message helper. Do not redo delegated work or claim results before the later report appears.";
 	}
+
 	return "For helpers with tool_return=later_message, the runtime may stop after this tool batch so the helper's later report can be inserted into this chat. Do not redo delegated work or claim results before the later report appears.";
 }
 
@@ -148,11 +179,13 @@ export function resetRuntimeStateForTest(resetAmbient: () => void): void {
 	resetAmbient();
 	// A test may abort the module controller; the next test needs a live one.
 	moduleAbortController = initializeModuleReloadState();
+
 	for (const agent of runningSubagents.values()) {
 		clearSubagentShutdownTimer(agent);
 		agent.abortController?.abort();
 		releaseSpawnWidthSlot(agent);
 	}
+
 	runningSubagents.clear();
 	outstandingWork.reset();
 	completedSubagentResults.clear();

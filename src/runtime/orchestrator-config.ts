@@ -1,26 +1,16 @@
 import { randomUUID } from "node:crypto";
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	unlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { isJsonObject, type JsonObject, parseJson, readJsonBoolean } from "../session/session-json.ts";
 
 const ORCHESTRATOR_CONFIG_FILE_NAME = "pi-subagents.json";
+
 const ORCHESTRATOR_DEFAULT_KEY = "orchestratorDefault";
 
 type OrchestratorSavedDefaultSource = "saved" | "missing" | "error";
-type OrchestratorEffectiveDefaultSource =
-	| "env"
-	| "saved"
-	| "missing"
-	| "invalid-env"
-	| "error";
+
+type OrchestratorEffectiveDefaultSource = "env" | "saved" | "missing" | "invalid-env" | "error";
 
 /** Persisted global orchestrator configuration and its read status. */
 export interface OrchestratorGlobalConfig {
@@ -46,7 +36,7 @@ export interface OrchestratorConfigWriteResult {
 
 interface LoadedConfigFile {
 	path: string;
-	data: Record<string, unknown>;
+	data: JsonObject;
 	config: OrchestratorGlobalConfig;
 }
 
@@ -54,16 +44,13 @@ function getOrchestratorConfigPath(agentDir = getAgentDir()): string {
 	return join(agentDir, ORCHESTRATOR_CONFIG_FILE_NAME);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function formatError(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
+function formatError(cause: unknown): string {
+	return cause instanceof Error ? cause.message : String(cause);
 }
 
 function loadConfigFile(agentDir = getAgentDir()): LoadedConfigFile {
 	const path = getOrchestratorConfigPath(agentDir);
+
 	try {
 		if (!existsSync(path)) {
 			return {
@@ -73,29 +60,31 @@ function loadConfigFile(agentDir = getAgentDir()): LoadedConfigFile {
 			};
 		}
 
-		const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-		if (!isRecord(parsed)) {
+		const parsed = parseJson(readFileSync(path, "utf8"));
+
+		if (!isJsonObject(parsed)) {
 			throw new Error("expected a JSON object");
 		}
-		if (
-			parsed[ORCHESTRATOR_DEFAULT_KEY] !== undefined &&
-			typeof parsed[ORCHESTRATOR_DEFAULT_KEY] !== "boolean"
-		) {
+
+		const rawDefault = parsed[ORCHESTRATOR_DEFAULT_KEY];
+		const savedDefault = readJsonBoolean(rawDefault);
+
+		if (rawDefault !== undefined && savedDefault === undefined) {
 			throw new Error(`${ORCHESTRATOR_DEFAULT_KEY} must be a boolean`);
 		}
 
-		const savedDefault = parsed[ORCHESTRATOR_DEFAULT_KEY];
 		return {
 			path,
 			data: parsed,
 			config: {
 				path,
-				savedDefault: typeof savedDefault === "boolean" ? savedDefault : false,
-				source: typeof savedDefault === "boolean" ? "saved" : "missing",
+				savedDefault: savedDefault ?? false,
+				source: savedDefault === undefined ? "missing" : "saved",
 			},
 		};
 	} catch (error) {
 		const message = `Could not read ${path}: ${formatError(error)}`;
+
 		return {
 			path,
 			data: {},
@@ -105,9 +94,7 @@ function loadConfigFile(agentDir = getAgentDir()): LoadedConfigFile {
 }
 
 /** Load the persisted global orchestrator configuration for an agent directory. */
-export function loadOrchestratorGlobalConfig(
-	agentDir = getAgentDir(),
-): OrchestratorGlobalConfig {
+export function loadOrchestratorGlobalConfig(agentDir = getAgentDir()): OrchestratorGlobalConfig {
 	return loadConfigFile(agentDir).config;
 }
 
@@ -118,29 +105,27 @@ export function resolveOrchestratorEffectiveDefault(
 ): OrchestratorEffectiveDefault {
 	const config = loadOrchestratorGlobalConfig(agentDir);
 	const rawEnv = env.PI_ORCHESTRATOR_MODE;
+
 	if (rawEnv !== undefined) {
-		if (rawEnv === "1")
-			return {
-				value: true,
-				source: "env",
-				...(config.error ? { error: config.error } : {}),
-			};
-		if (rawEnv === "0")
-			return {
-				value: false,
-				source: "env",
-				...(config.error ? { error: config.error } : {}),
-			};
+		if (rawEnv === "1" || rawEnv === "0") {
+			const effective: OrchestratorEffectiveDefault = { value: rawEnv === "1", source: "env" };
+
+			if (config.error) effective.error = config.error;
+
+			return effective;
+		}
+
 		return {
 			value: false,
 			source: "invalid-env",
 			error: `PI_ORCHESTRATOR_MODE must be "1" or "0" (got ${JSON.stringify(rawEnv)}).`,
 		};
 	}
-	if (config.source === "saved")
-		return { value: config.savedDefault, source: "saved" };
-	if (config.source === "error")
-		return { value: false, source: "error", error: config.error };
+
+	if (config.source === "saved") return { value: config.savedDefault, source: "saved" };
+
+	if (config.source === "error") return { value: false, source: "error", error: config.error };
+
 	return { value: false, source: "missing" };
 }
 
@@ -150,15 +135,15 @@ export function saveOrchestratorGlobalDefault(
 	agentDir = getAgentDir(),
 ): OrchestratorConfigWriteResult {
 	const loaded = loadConfigFile(agentDir);
+
 	if (loaded.config.source === "error" && existsSync(loaded.path)) {
 		return { ok: false, path: loaded.path, error: loaded.config.error };
 	}
 
 	const next = { ...loaded.data, [ORCHESTRATOR_DEFAULT_KEY]: enabled };
-	const temporaryPath = join(
-		agentDir,
-		`.${basename(loaded.path)}.${process.pid}.${randomUUID()}.tmp`,
-	);
+
+	const temporaryPath = join(agentDir, `.${basename(loaded.path)}.${process.pid}.${randomUUID()}.tmp`);
+
 	try {
 		mkdirSync(agentDir, { recursive: true });
 		writeFileSync(temporaryPath, `${JSON.stringify(next, null, 2)}\n`, {
@@ -168,14 +153,17 @@ export function saveOrchestratorGlobalDefault(
 		});
 		chmodSync(temporaryPath, 0o600);
 		renameSync(temporaryPath, loaded.path);
+
 		return { ok: true, path: loaded.path };
 	} catch (error) {
 		const message = `Could not write ${loaded.path}: ${formatError(error)}`;
+
 		try {
 			unlinkSync(temporaryPath);
 		} catch {
 			// The temporary file may not have been created or may already have been renamed.
 		}
+
 		return { ok: false, path: loaded.path, error: message };
 	}
 }

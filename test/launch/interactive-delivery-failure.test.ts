@@ -11,8 +11,8 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("interactive launch capsule ownership", () => {
-	it("deletes the capsule when command delivery to the pane fails", async () => {
+void describe("interactive launch capsule ownership", () => {
+	void it("deletes the capsule when command delivery to the pane fails", async () => {
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
@@ -74,10 +74,13 @@ esac
 		} finally {
 			if (originalPath === undefined) delete process.env.PATH;
 			else process.env.PATH = originalPath;
+
 			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
 			else process.env.PI_SUBAGENT_MUX = originalMux;
+
 			if (originalTmux === undefined) delete process.env.TMUX;
 			else process.env.TMUX = originalTmux;
+
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 		}

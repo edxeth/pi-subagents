@@ -18,26 +18,40 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
+import { copyLiveConfig, requireLiveTestModel } from "./live-test-config.mjs";
+import { pollUntil } from "./live-test-poll.mjs";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
 
+// Resolve the model before creating any temp dir so a missing ref fails cleanly.
+const LIVE_TEST_MODEL = requireLiveTestModel();
+
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-fm-interactive-"));
+
 const tmuxSocket = join(tmpRoot, "tmux.sock");
+
 const tmuxConfig = join(tmpRoot, "tmux.conf");
+
 const sessionDir = join(tmpRoot, "sessions");
+
 const configDir = join(tmpRoot, "agent");
+
 const agentsDir = join(configDir, "agents");
+
 const workDir = join(tmpRoot, "work");
+
 const tmuxSession = `pi-fm-interactive-${process.pid}`;
+
 const envConfigDir = process.env.PI_CODING_AGENT_DIR;
+
 const sourceConfigDir =
 	envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
+
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
 try {
@@ -47,20 +61,15 @@ try {
 	process.exit(0);
 }
 
-const LIVE_TEST_MODEL = (() => {
-	const model = process.env.PI_SUBAGENT_LIVE_MODEL;
-	if (!model) throw new Error("PI_SUBAGENT_LIVE_MODEL must be set to run frontmatter live tests");
-	return model;
-})();
-
 mkdirSync(sessionDir, { recursive: true });
+
 mkdirSync(agentsDir, { recursive: true });
+
 mkdirSync(workDir, { recursive: true });
+
 writeFileSync(tmuxConfig, "set -g extended-keys on\n", "utf8");
-for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-	const source = join(sourceConfigDir, name);
-	if (existsSync(source)) copyFileSync(source, join(configDir, name));
-}
+
+copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 
 // Write interactive child agent with auto-exit
 writeFileSync(
@@ -71,10 +80,6 @@ writeFileSync(
 
 function shellQuote(value) {
 	return `'${String(value).replace(/'/g, `'\\''`)}'`;
-}
-
-function sleep(ms) {
-	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function execTmux(args, options = {}) {
@@ -92,6 +97,7 @@ function execTmux(args, options = {}) {
 function hasTmuxSession() {
 	try {
 		execTmux(["has-session", "-t", tmuxSession]);
+
 		return true;
 	} catch {
 		return false;
@@ -108,12 +114,15 @@ function getPaneCount() {
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -126,20 +135,23 @@ function getAssistantTexts(events) {
 }
 
 let verified = false;
+
 let cleanupDone = false;
 
-async function cleanup() {
+function cleanup() {
 	if (cleanupDone) return;
 	cleanupDone = true;
+
 	try {
 		if (hasTmuxSession()) execTmux(["kill-session", "-t", tmuxSession]);
 	} catch {}
+
 	try {
 		execFileSync("pkill", ["-f", tmpRoot], { stdio: "ignore" });
 	} catch {}
+
 	if (!keepTmp) {
 		try {
-			const { rmSync } = await import("node:fs");
 			rmSync(tmpRoot, { recursive: true, force: true });
 		} catch {}
 	} else {
@@ -148,12 +160,14 @@ async function cleanup() {
 }
 
 process.on("exit", cleanup);
-process.on("SIGINT", async () => {
-	await cleanup();
+
+process.on("SIGINT", () => {
+	cleanup();
 	process.exit(1);
 });
-process.on("SIGTERM", async () => {
-	await cleanup();
+
+process.on("SIGTERM", () => {
+	cleanup();
 	process.exit(1);
 });
 
@@ -161,7 +175,7 @@ try {
 	const prompt = [
 		"The subagent tool is available in this session.",
 		"Use exactly this sequence.",
-		'Call subagent with name "FM Interactive Child", agent "fm-interactive-child", title "Interactive mode verification", task "Follow your exact built-in instructions.".',
+		'Call subagent with name "fm-interactive-child", agent "fm-interactive-child", title "Interactive mode verification", task "Follow your exact built-in instructions.".',
 		'After the tool returns, reply with exactly "TEST_INTERACTIVE_DONE" and nothing else.',
 		"Do not call any other tools.",
 	].join(" ");
@@ -187,26 +201,23 @@ try {
 
 	// Wait for parent to complete
 	const deadline = Date.now() + 120_000;
-	let parentDone = false;
-	while (Date.now() < deadline) {
-		const { readdirSync } = await import("node:fs");
-		let files;
-		try {
-			files = readdirSync(sessionDir).filter((f) => f.endsWith(".jsonl"));
-		} catch {
-			await sleep(1000);
-			continue;
-		}
-		for (const file of files) {
-			const content = readFileSync(join(sessionDir, file), "utf8");
-			if (content.includes("TEST_INTERACTIVE_DONE")) {
-				parentDone = true;
-				break;
+
+	const parentDone = await pollUntil(
+		() => {
+			let files;
+
+			try {
+				files = readdirSync(sessionDir).filter((f) => f.endsWith(".jsonl"));
+			} catch {
+				return undefined;
 			}
-		}
-		if (parentDone) break;
-		await sleep(1000);
-	}
+
+			return files.some((file) => readFileSync(join(sessionDir, file), "utf8").includes("TEST_INTERACTIVE_DONE"))
+				? true
+				: undefined;
+		},
+		{ timeoutMs: Math.max(0, deadline - Date.now()), intervalMs: 1000 },
+	);
 
 	if (!parentDone) {
 		throw new Error("Parent did not complete with TEST_INTERACTIVE_DONE.");
@@ -215,19 +226,22 @@ try {
 	// In pi -p headless mode, interactive children degrade to background.
 	// Verify no second tmux pane was created.
 	const panesAfter = getPaneCount();
+
 	if (panesAfter > panesBefore) {
 		throw new Error(
 			"Interactive child should NOT open a tmux pane in pi -p headless mode (it should degrade to background).",
 		);
 	}
+
 	console.log(`Pane count unchanged (${panesBefore} → ${panesAfter}) — interactive correctly degraded to background.`);
 
 	// Find any child session to verify it was created
-	const { readdirSync } = await import("node:fs");
 	const allFiles = readdirSync(sessionDir).filter((f) => f.endsWith(".jsonl"));
+
 	// Skip the parent session (containing TEST_INTERACTIVE_DONE)
 	const childSessions = allFiles.filter((f) => {
 		const content = readFileSync(join(sessionDir, f), "utf8");
+
 		return !content.includes("TEST_INTERACTIVE_DONE");
 	});
 
@@ -237,9 +251,11 @@ try {
 
 	// Check at least one child session has activity
 	let childActive = false;
+
 	for (const file of childSessions) {
 		const events = parseJsonl(join(sessionDir, file));
 		const texts = getAssistantTexts(events);
+
 		// Check for any meaningful child output
 		if (texts.some((t) => t.includes("FM_INTERACTIVE_OK") || t.length > 10)) {
 			childActive = true;
@@ -260,7 +276,7 @@ try {
 	verified = true;
 	console.log(`frontmatter "mode: interactive" ok: interactive agent degrades to background in pi -p mode`);
 } finally {
-	await cleanup();
+	cleanup();
 }
 
 if (!verified) process.exit(1);

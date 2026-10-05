@@ -34,9 +34,11 @@ export function findExpiredTimeoutBudget(
 	if (budget.timeoutSeconds && now - startedAt >= budget.timeoutSeconds * 1000) {
 		return { kind: "timeout", seconds: budget.timeoutSeconds };
 	}
+
 	if (budget.idleTimeoutSeconds && now - lastProgressAt >= budget.idleTimeoutSeconds * 1000) {
 		return { kind: "idle-timeout", seconds: budget.idleTimeoutSeconds };
 	}
+
 	return null;
 }
 
@@ -55,12 +57,11 @@ export function findDueTimeoutWrapUp(
 	if (budget.timeoutSeconds && now - startedAt >= (budget.timeoutSeconds * 1000 * threshold) / 100) {
 		return { kind: "timeout", seconds: budget.timeoutSeconds, threshold };
 	}
-	if (
-		budget.idleTimeoutSeconds &&
-		now - lastProgressAt >= (budget.idleTimeoutSeconds * 1000 * threshold) / 100
-	) {
+
+	if (budget.idleTimeoutSeconds && now - lastProgressAt >= (budget.idleTimeoutSeconds * 1000 * threshold) / 100) {
 		return { kind: "idle-timeout", seconds: budget.idleTimeoutSeconds, threshold };
 	}
+
 	return null;
 }
 
@@ -89,7 +90,9 @@ export function observeSubagentProgress(
 ): void {
 	const previous = running.bytes;
 	running.bytes = bytes;
+
 	if (previous === undefined) return;
+
 	if (bytes > previous && producedOutput) running.lastProgressAt = now;
 }
 
@@ -99,18 +102,19 @@ export function observeSubagentProgress(
  */
 export function checkSubagentTimeout(running: RunningSubagent, now: number): ExpiredTimeoutBudget | null {
 	if (!running.timeoutBudget || running.timeoutExpiry) return null;
-	if (
-		running.timeoutBudget.timeoutSeconds &&
-		now - running.startTime >= running.timeoutBudget.timeoutSeconds * 1000
-	) {
+
+	if (running.timeoutBudget.timeoutSeconds && now - running.startTime >= running.timeoutBudget.timeoutSeconds * 1000) {
 		return { kind: "timeout", seconds: running.timeoutBudget.timeoutSeconds };
 	}
+
 	if (running.timeoutWrapUp?.kind === "idle-timeout" && running.timeoutWrapUpDeadlineAt !== undefined) {
 		if (now >= running.timeoutWrapUpDeadlineAt) {
 			return { kind: "idle-timeout", seconds: running.timeoutWrapUp.seconds };
 		}
+
 		return null;
 	}
+
 	return findExpiredTimeoutBudget(
 		running.timeoutBudget,
 		running.startTime,
@@ -125,6 +129,7 @@ export function checkSubagentTimeout(running: RunningSubagent, now: number): Exp
  */
 export function checkSubagentTimeoutWrapUp(running: RunningSubagent, now: number): DueTimeoutWrapUp | null {
 	if (!running.timeoutBudget || !running.timeoutWarnThreshold || running.timeoutWrapUp) return null;
+
 	return findDueTimeoutWrapUp(
 		running.timeoutBudget,
 		running.timeoutWarnThreshold,
@@ -138,9 +143,11 @@ export function checkSubagentTimeoutWrapUp(running: RunningSubagent, now: number
 export function getSubagentHardDeadlineAt(running: RunningSubagent): number | undefined {
 	if (!running.timeoutBudget) return undefined;
 	const deadlines: number[] = [];
+
 	if (running.timeoutBudget.timeoutSeconds) {
 		deadlines.push(running.startTime + running.timeoutBudget.timeoutSeconds * 1000);
 	}
+
 	if (running.timeoutBudget.idleTimeoutSeconds) {
 		deadlines.push(
 			running.timeoutWrapUp?.kind === "idle-timeout" && running.timeoutWrapUpDeadlineAt !== undefined
@@ -148,6 +155,7 @@ export function getSubagentHardDeadlineAt(running: RunningSubagent): number | un
 				: (running.lastProgressAt ?? running.startTime) + running.timeoutBudget.idleTimeoutSeconds * 1000,
 		);
 	}
+
 	return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }
 
@@ -156,14 +164,16 @@ export function getSubagentNextDeadlineAt(running: RunningSubagent): number | un
 	if (!running.timeoutBudget || running.timeoutExpiry) return undefined;
 	const deadlines: number[] = [];
 	const hardDeadline = getSubagentHardDeadlineAt(running);
+
 	if (hardDeadline !== undefined) deadlines.push(hardDeadline);
+
 	if (running.timeoutWarnThreshold && !running.timeoutWrapUp) {
 		if (running.timeoutBudget.timeoutSeconds) {
 			deadlines.push(
-				running.startTime +
-					(running.timeoutBudget.timeoutSeconds * 1000 * running.timeoutWarnThreshold) / 100,
+				running.startTime + (running.timeoutBudget.timeoutSeconds * 1000 * running.timeoutWarnThreshold) / 100,
 			);
 		}
+
 		if (running.timeoutBudget.idleTimeoutSeconds) {
 			deadlines.push(
 				(running.lastProgressAt ?? running.startTime) +
@@ -171,12 +181,15 @@ export function getSubagentNextDeadlineAt(running: RunningSubagent): number | un
 			);
 		}
 	}
+
 	return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }
 
 export function formatTimeoutSeconds(seconds: number): string {
 	if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600}h`;
+
 	if (seconds >= 60 && seconds % 60 === 0) return `${seconds / 60}m`;
+
 	return `${seconds}s`;
 }
 
@@ -189,11 +202,16 @@ export function getTimeoutResultDetails(
 	result: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume">,
 ): Pick<SubagentResultMessageDetails, "timedOut" | "timedOutAfter" | "timeoutBlocksResume"> {
 	if (!result.timedOut) return {};
-	return {
+
+	const details: Pick<SubagentResultMessageDetails, "timedOut" | "timedOutAfter" | "timeoutBlocksResume"> = {
 		timedOut: result.timedOut,
-		...(result.timedOutAfter !== undefined ? { timedOutAfter: result.timedOutAfter } : {}),
-		...(result.timeoutBlocksResume ? { timeoutBlocksResume: true } : {}),
 	};
+
+	if (result.timedOutAfter !== undefined) details.timedOutAfter = result.timedOutAfter;
+
+	if (result.timeoutBlocksResume) details.timeoutBlocksResume = true;
+
+	return details;
 }
 
 export function formatTimeoutWrapUpOutcome(
@@ -203,6 +221,7 @@ export function formatTimeoutWrapUpOutcome(
 	formatElapsed: (elapsed: number) => string,
 ): string {
 	const limit = result.timeoutWrapUp.kind === "timeout" ? "whole-run limit" : "no-output limit";
+
 	return (
 		`Sub-agent "${result.name}" completed its time-limit wrap-up (${formatElapsed(result.elapsed)}). ` +
 		`The parent interrupted its active operation at ${result.timeoutWrapUp.threshold}% of its ${limit} ` +
@@ -235,30 +254,36 @@ export function formatTimeoutOutcome(
 	formatElapsed: (elapsed: number) => string,
 ): string {
 	const budget = result.timedOutAfter !== undefined ? formatTimeoutSeconds(result.timedOutAfter) : "its";
+
 	const headline =
 		result.timedOut === "idle-timeout"
 			? `Sub-agent "${result.name}" stopped producing output, so the system stopped it ` +
 				`after ${formatElapsed(result.elapsed)}. Its agent file sets a limit of ${budget} without output.`
 			: `Sub-agent "${result.name}" ran out of time, so the system stopped it ` +
 				`after ${formatElapsed(result.elapsed)}. Its agent file sets a limit of ${budget} for the whole run.`;
+
 	const body = hasOutput
 		? `Partial work from before it stopped. It is incomplete, so check it before you trust it:\n\n${result.summary}`
 		: "It produced no output before it stopped.";
+
 	const guidance = result.timeoutBlocksResume
 		? "This agent does not allow a resume after a limit stops it. " +
 			"Start a new sub-agent with a smaller task instead."
 		: "A sub-agent that used its whole limit once usually does it again. " +
 			"A resume gets the same limit, so it can stop at the same point. " +
 			"It is usually better to finish the work yourself, or to start a new sub-agent with a smaller task.";
+
 	// An unconfirmed kill must not read as a clean one: the operator may still
 	// have a live pane burning tokens.
 	const killWarning = result.timeoutKillFailed
 		? "\n\nWarning: the system could not confirm that this sub-agent stopped. " +
 			"Its pane can still be running. Check it and close it before you trust this result."
 		: "";
+
 	return `${headline}\n\n${body}\n\n${guidance}${killWarning}`;
 }
-import type { SessionEntry } from "../session/session.ts";
+
+import { isJsonObject, type JsonValue, readJsonObject } from "../session/session-json.ts";
 
 /**
  * True when this entry is the child producing something.
@@ -268,13 +293,14 @@ import type { SessionEntry } from "../session/session.ts";
  * reset the very budget it is warning about, handing the child a fresh full
  * budget while its message claims only 20% remains.
  */
-function isChildProducedEntry(entry: SessionEntry): boolean {
-	if (entry.type !== "message") return false;
-	const role = (entry as { message?: { role?: unknown } }).message?.role;
+function isChildProducedEntry(entry: JsonValue): boolean {
+	if (!isJsonObject(entry) || entry.type !== "message") return false;
+	const role = readJsonObject(entry.message).role;
+
 	return role === "assistant" || role === "toolResult";
 }
 
 /** Whether any of these new session entries counts as child progress. */
-export function hasChildProgress(entries: SessionEntry[]): boolean {
+export function hasChildProgress(entries: readonly JsonValue[]): boolean {
 	return entries.some(isChildProducedEntry);
 }

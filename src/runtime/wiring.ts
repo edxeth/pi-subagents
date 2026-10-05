@@ -1,9 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-	type BackgroundLaunchRuntime,
-	launchBackgroundSubagent as launchBackgroundSubagentWithRuntime,
-} from "../launch/background.ts";
-import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
+import { type BackgroundLaunchRuntime, launchBackgroundSubagentWithRuntime } from "../launch/background.ts";
 import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "../launch/interactive.ts";
 import type { SubagentLaunchContext } from "../launch/prep.ts";
 import { cleanupNoSessionSessionFile } from "../launch/prep.ts";
@@ -16,28 +12,24 @@ import type {
 	SubagentResult,
 	WaitParams,
 } from "../types.ts";
-import {
-	type BackgroundWatchRuntime,
-	watchBackgroundSubagent as watchBackgroundSubagentWithRuntime,
-} from "./background-watch.ts";
-import { type InteractiveWatchRuntime, watchSubagent as watchSubagentWithRuntime } from "./interactive-watch.ts";
+import { type BackgroundWatchRuntime, watchBackgroundSubagentWithRuntime } from "./background-watch.ts";
+import { type InteractiveWatchRuntime, watchSubagentWithRuntime } from "./interactive-watch.ts";
 import {
 	deliverCompletedSubagentResultViaSteer as deliverCompletedSubagentResultViaSteerWithDeps,
 	findTrackedSubagent,
-	getLaunchedSubagentResult as getLaunchedSubagentResultWithRuntime,
+	getLaunchedSubagentResultWithDeps,
 	getStartedSubagentDetails,
 	routeDetachedSubagentCompletion as routeDetachedSubagentCompletionWithDeps,
-	stopRunningSubagent as stopRunningSubagentWithDeps,
-	wireSubagentSteerBack as wireSubagentSteerBackWithDeps,
+	stopRunningSubagentWithDeps,
+	wireSubagentSteerBackWithDeps,
 } from "./running-registry.ts";
 import {
 	type ShutdownRuntime,
 	type ShutdownSubagentsOptions,
-	shutdownSubagentsForParentExit as shutdownSubagentsForParentExitWithRuntime,
+	shutdownSubagentsForParentExitWithRuntime,
 	terminateBackgroundChildProcess,
 } from "./shutdown.ts";
 import {
-	asSubagentToolResult,
 	cacheCompletedSubagentResult,
 	completedSubagentResults,
 	moduleAbortController,
@@ -45,26 +37,17 @@ import {
 	runningSubagents,
 	widgetManager,
 } from "./state.ts";
+import { formatElapsed } from "./elapsed-format.ts";
 import { type WaitRuntime, waitForSubagentResult as waitForSubagentResultWithRuntime } from "./wait.ts";
 import { restartSubagentForTimeoutWrapUp } from "./timeout-wrap-up.ts";
 import { requestVerifiedRunCancel } from "../vf/run/client.ts";
 
-export {
-	getWatcherSignal,
-	moduleAbortController,
-	runningSubagents,
-	widgetManager,
-} from "./state.ts";
-
-export function formatElapsed(seconds: number): string {
-	const s = Math.round(seconds);
-	const m = Math.floor(s / 60);
-	return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
-}
+export { getWatcherSignal, moduleAbortController, runningSubagents, widgetManager } from "./state.ts";
 
 export function getShellReadyDelayMs(): number {
 	const raw = process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
 	const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : 500;
 }
 
@@ -74,17 +57,6 @@ function updateWidget() {
 
 export function startWidgetRefresh() {
 	widgetManager.startRefresh();
-}
-
-export function getPiInvocationForTest(args: string[]) {
-	return getPiInvocation(args);
-}
-
-export function getSubagentChildProcessEnvForTest(
-	invocation: { command: string; args: string[] },
-	envVars: Record<string, string>,
-) {
-	return getSubagentChildProcessEnv(invocation, envVars);
 }
 
 export function getCompletedSubagentResultForTest(id: string) {
@@ -105,12 +77,15 @@ export function renderSubagentWidgetForTest() {
 
 async function closeRunningSurface(running: RunningSubagent): Promise<void> {
 	if (running.surfaceClosePromise) return running.surfaceClosePromise;
+
 	if (!running.surface) return;
 	const surface = running.surface;
 	const closePromise = closeSurfaceAsync(surface, running.zellijTarget);
 	running.surfaceClosePromise = closePromise;
+
 	try {
 		await closePromise;
+
 		if (running.surface === surface) running.surface = undefined;
 	} finally {
 		if (running.surfaceClosePromise === closePromise) running.surfaceClosePromise = undefined;
@@ -132,24 +107,25 @@ export async function stopRunningSubagent(
 					`or resume the run's originating session.`,
 			);
 		}
+
 		try {
 			requestVerifiedRunCancel(running.verifiedRunDir);
 		} catch {
 			// surfaced by the cancelled manifest state instead
 		}
 	}
+
 	await stopRunningSubagentWithDeps(running, closeRunningSurface);
 	updateWidget();
 }
 
 export async function getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal) {
-	return getLaunchedSubagentResultWithRuntime(
+	return getLaunchedSubagentResultWithDeps(
 		running,
 		{
 			formatElapsed,
 			updateWidget,
 			waitForSubagentResult,
-			asSubagentToolResult,
 		},
 		signal,
 	);
@@ -168,7 +144,7 @@ export function routeDetachedSubagentCompletionForTest(
 	running: RunningSubagent,
 	result: SubagentResult,
 ): CompletedSubagentResult {
-	return routeDetachedSubagentCompletion(pi as ExtensionAPI, running, result);
+	return routeDetachedSubagentCompletion(pi, running, result);
 }
 
 function deliverCompletedSubagentResultViaSteer(
@@ -179,7 +155,7 @@ function deliverCompletedSubagentResultViaSteer(
 }
 
 function routeDetachedSubagentCompletion(
-	pi: ExtensionAPI,
+	pi: Pick<ExtensionAPI, "sendMessage">,
 	running: RunningSubagent,
 	result: SubagentResult,
 ): CompletedSubagentResult {
@@ -227,6 +203,7 @@ export async function launchBackgroundSubagent(
 ): Promise<RunningSubagent> {
 	const running = await launchBackgroundSubagentWithRuntime(params, ctx, getBackgroundLaunchRuntime());
 	runningSubagents.set(running.id, running);
+
 	return running;
 }
 
@@ -261,6 +238,7 @@ export async function launchSubagent(
 ): Promise<RunningSubagent> {
 	const running = await launchInteractiveSubagent(params, ctx, getInteractiveLaunchRuntime(), options);
 	runningSubagents.set(running.id, running);
+
 	return running;
 }
 

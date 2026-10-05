@@ -1,31 +1,32 @@
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { createExitSignalWriter } from "../../src/tools/exit-signal.ts";
-import { assert, createTestDir, readFileSync, rmSync, writeFileSync } from "../support/index.ts";
+import { assert, createTestDir, ExtensionRecorder, readFileSync, rmSync, writeFileSync } from "../support/index.ts";
 
 function setup() {
 	const dir = createTestDir();
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(sessionFile, "");
-	const entries: Array<{ customType: string; data: unknown }> = [];
+	const recorder = new ExtensionRecorder();
+
 	const writeExitSignal = createExitSignalWriter({
-		pi: {
-			appendEntry(customType: string, data: unknown) {
-				entries.push({ customType, data });
-			},
-		} as never,
+		pi: recorder.api,
 		getFinalContextUsage: () => undefined,
 		hasDeliveredFinalWarning: () => true,
 	});
+
+	const entries = recorder.appendedEntries;
 	const readSidecar = () => JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8"));
+
 	return { dir, sessionFile, entries, writeExitSignal, readSidecar };
 }
 
-describe("child exit signal", () => {
-	it("reports the tri-state outcome: accepted for done, accepted for ping without a completion marker, owned for refused", () => {
+void describe("child exit signal", () => {
+	void it("reports the tri-state outcome: accepted for done, accepted for ping without a completion marker, owned for refused", () => {
 		const { dir, sessionFile, entries, writeExitSignal } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
 		try {
 			const done = writeExitSignal({ type: "done", outputTokens: 3 });
 			assert.equal(done, "accepted");
@@ -51,10 +52,11 @@ describe("child exit signal", () => {
 		}
 	});
 
-	it("returns no-session outside a subagent context", () => {
+	void it("returns no-session outside a subagent context", () => {
 		const { dir, writeExitSignal } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		delete process.env.PI_SUBAGENT_SESSION;
+
 		try {
 			assert.equal(writeExitSignal({ type: "done", outputTokens: 0 }), "no-session");
 		} finally {
@@ -64,10 +66,11 @@ describe("child exit signal", () => {
 		}
 	});
 
-	it("marks context pressure on a normal completion", () => {
+	void it("marks context pressure on a normal completion", () => {
 		const { dir, sessionFile, entries, writeExitSignal, readSidecar } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
 		try {
 			writeExitSignal({ type: "done", outputTokens: 3 });
 
@@ -83,10 +86,11 @@ describe("child exit signal", () => {
 		}
 	});
 
-	it("records nothing when a ping already owns the outcome", () => {
+	void it("records nothing when a ping already owns the outcome", () => {
 		const { dir, sessionFile, entries, writeExitSignal, readSidecar } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
 		try {
 			// caller_ping writes its outcome and then requests shutdown, which
 			// emits a `done` the sidecar refuses. That refused write must not
@@ -104,10 +108,11 @@ describe("child exit signal", () => {
 		}
 	});
 
-	it("flags a failure that happened while the context was spent", () => {
+	void it("flags a failure that happened while the context was spent", () => {
 		const { dir, sessionFile, entries, writeExitSignal, readSidecar } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
 		try {
 			// A failure is not an instructed wrap-up, but the parent still needs
 			// to know the context was spent. This must not record an outcome that
@@ -123,10 +128,11 @@ describe("child exit signal", () => {
 		}
 	});
 
-	it("does not mark a shutdown the child did not decide", () => {
+	void it("does not mark a shutdown the child did not decide", () => {
 		const { dir, sessionFile, entries, writeExitSignal, readSidecar } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
 		try {
 			// A pane closed by the operator is a lifecycle event, not the child
 			// deciding to stop, even if a final warning is still held.
@@ -144,10 +150,11 @@ describe("child exit signal", () => {
 		}
 	});
 
-	it("still lets a genuine completion supersede an earlier error", () => {
+	void it("still lets a genuine completion supersede an earlier error", () => {
 		const { dir, sessionFile, entries, writeExitSignal, readSidecar } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
 		try {
 			writeExitSignal({ type: "error", errorMessage: "provider down" });
 			writeExitSignal({ type: "done", outputTokens: 1 }, { supersede: true });

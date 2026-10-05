@@ -84,46 +84,62 @@ const reportPrompt = [
 ].join(" ");
 
 let verified = false;
+
 try {
 	runPi(ctx, blockPrompt);
 	const blockParent = findSessionWithMarker(ctx.sessionDir, "TEST_BLOCK_DONE");
+
 	if (!blockParent) throw new Error("Could not find the block-resume parent session.");
 	const blockedDetails = findSubagentChild(blockParent.events, "fm-block-child");
+
 	if (!blockedDetails) throw new Error("Could not find the subagent result for fm-block-child.");
+
 	if (blockedDetails.timedOut !== "timeout") {
 		throw new Error(`Expected the blocked child to time out, got ${JSON.stringify(blockedDetails.timedOut)}.`);
 	}
+
 	const blockedText = getAllSubagentText(blockParent.events);
+
 	if (blockedText.includes("Resume: pi --session")) {
 		throw new Error("block-resume must withhold every resume command from model-visible text.");
 	}
-	if (!blockedText.includes("refuses a resume of this session")) {
+
+	if (!blockedText.includes("This agent does not allow a resume after a limit stops it.")) {
 		console.log(`Parent-visible text: ${JSON.stringify(blockedText)}`);
 		throw new Error("Parent was not told that resume is refused.");
 	}
+
 	if (blockedText.includes("Resume: pi --session")) {
 		throw new Error("block-resume must withhold the resume command from model-visible text.");
 	}
+
 	if (!blockedDetails.sessionFile || !existsSync(blockedDetails.sessionFile)) {
 		throw new Error("The operator still needs the session path in the structured details.");
 	}
+
 	const blockedVerdict = readTimeoutSidecar(blockedDetails.sessionFile);
+
 	if (blockedVerdict?.kind !== "timeout" || blockedVerdict.blocksResume !== true) {
 		throw new Error(`Expected a blocking timeout verdict, got ${JSON.stringify(blockedVerdict)}.`);
 	}
 
 	runPi(ctx, reportPrompt);
 	const reportParent = findSessionWithMarker(ctx.sessionDir, "TEST_REPORT_DONE");
+
 	if (!reportParent) throw new Error("Could not find the report-policy parent session.");
 	const reportedDetails = findSubagentChild(reportParent.events, "fm-report-child");
+
 	if (!reportedDetails) throw new Error("Could not find the subagent result for fm-report-child.");
 	const reportedText = getAllSubagentText(reportParent.events);
+
 	if (!reportedText.includes("Session: ")) {
 		throw new Error("The default policy must leave the session path visible.");
 	}
-	if (!reportedText.includes("Resume only with subagent_resume")) {
+
+	if (!reportedText.includes("To continue this work, use the subagent_resume tool.")) {
 		throw new Error("The default policy must point the parent at subagent_resume.");
 	}
+
 	// A raw pi run is not a tracked child and carries no budget, so that command
 	// must never appear on a timed-out result.
 	if (reportedText.includes("Resume: pi --session")) {
@@ -131,17 +147,22 @@ try {
 	}
 
 	const resumeResults = getToolResults(reportParent.events, "subagent_resume");
+
 	if (resumeResults.length === 0) {
 		throw new Error("The parent never called subagent_resume, so budget inheritance was not exercised.");
 	}
+
 	const resumeDetails = resumeResults.at(-1).details ?? {};
+
 	if (resumeDetails.error) {
 		throw new Error(`The default policy must allow resume, but it failed: ${JSON.stringify(resumeDetails)}.`);
 	}
+
 	if (resumeDetails.timedOut !== "timeout") {
 		console.log(`Resume result details: ${JSON.stringify(resumeDetails)}`);
 		throw new Error("The resumed run was not bounded by the inherited budget.");
 	}
+
 	if (resumeDetails.timedOutAfter !== 12) {
 		throw new Error(`Resumed run used budget ${JSON.stringify(resumeDetails.timedOutAfter)}, expected 12.`);
 	}
@@ -160,13 +181,17 @@ if (!verified) process.exit(1);
 function findSessionWithMarker(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	return null;
 }
 
 function readTimeoutSidecar(sessionFile) {
 	const path = `${sessionFile}.timeout`;
+
 	if (!existsSync(path)) return null;
+
 	return JSON.parse(readFileSync(path, "utf8"));
 }

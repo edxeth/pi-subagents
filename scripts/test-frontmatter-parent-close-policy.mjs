@@ -30,6 +30,7 @@ import {
 } from "./live-test-common.mjs";
 
 const testLabel = "parent-close";
+
 const ctx = setup(testLabel);
 
 // Write continue child agent
@@ -82,18 +83,20 @@ writeAgent(
 const prompt = [
 	"The subagent tool is available in this session.",
 	"In one tool call batch, launch all three children.",
-	"Call subagent with name 'Continue Child', agent 'fm-continue-child', title 'Continue policy test', task 'Follow your exact built-in instructions.'.",
-	"Call subagent with name 'Terminate Child', agent 'fm-terminate-child', title 'Terminate policy test', task 'Follow your exact built-in instructions.'.",
-	"Call subagent with name 'Default Child', agent 'fm-default-child', title 'Default policy test', task 'Follow your exact built-in instructions.'.",
+	"Call subagent with name 'fm-continue-child', agent 'fm-continue-child', title 'Continue policy test', task 'Follow your exact built-in instructions.'.",
+	"Call subagent with name 'fm-terminate-child', agent 'fm-terminate-child', title 'Terminate policy test', task 'Follow your exact built-in instructions.'.",
+	"Call subagent with name 'fm-default-child', agent 'fm-default-child', title 'Default policy test', task 'Follow your exact built-in instructions.'.",
 	"After all tools return, reply with exactly 'TEST_CLOSE_DONE' and nothing else.",
 	"Do not call any other tools.",
 ].join(" ");
 
 let verified = false;
+
 try {
 	runPi(ctx, prompt);
 
 	const parent = findSessionWithMarker(ctx.sessionDir, "TEST_CLOSE_DONE");
+
 	if (!parent) throw new Error("Could not find parent session.");
 
 	// Use getAllSubagentChildren to handle batch/individual formats
@@ -104,15 +107,18 @@ try {
 	}
 
 	const byName = {};
+
 	for (const child of children) {
 		if (child.status !== "completed") throw new Error(`${child.name}: expected completed, got ${child.status}.`);
+
 		if (!child.sessionFile || !existsSync(child.sessionFile)) throw new Error(`${child.name}: missing sessionFile.`);
 		byName[child.name] = child;
 	}
 
-	const continueD = byName["Continue Child"];
-	const terminateD = byName["Terminate Child"];
-	const defaultD = byName["Default Child"];
+	const continueD = byName["fm-continue-child"];
+	const terminateD = byName["fm-terminate-child"];
+	const defaultD = byName["fm-default-child"];
+
 	if (!continueD || !terminateD || !defaultD) {
 		throw new Error(`Missing results. Found: ${Object.keys(byName).join(", ")}`);
 	}
@@ -127,21 +133,26 @@ try {
 		const events = parseJsonl(d.sessionFile);
 		const texts = getAssistantTexts(events);
 		const expected = `FM_${label.toUpperCase()}_OK`;
+
 		if (!texts.some((t) => t.includes(expected))) {
 			throw new Error(`${label} child did not produce ${expected}.`);
 		}
 
 		// Check launch metadata for parentClosePolicy
 		const metadata = events.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
+
 		if (!metadata?.data?.parentClosePolicy) {
 			throw new Error(`${label} child missing parentClosePolicy in launch metadata.`);
 		}
+
 		const expectedPolicy = label === "continue" ? "continue" : "terminate";
+
 		if (metadata.data.parentClosePolicy !== expectedPolicy) {
 			throw new Error(
 				`${label} child expected parentClosePolicy "${expectedPolicy}", got "${metadata.data.parentClosePolicy}"`,
 			);
 		}
+
 		console.log(`${label} child metadata parentClosePolicy: ${metadata.data.parentClosePolicy}`);
 	}
 
@@ -156,7 +167,9 @@ if (!verified) process.exit(1);
 function findSessionWithMarker(sessionDir, marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	return null;
 }

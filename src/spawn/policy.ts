@@ -48,6 +48,7 @@ const SPAWNABLE_ANY = "true";
 function parseNonNegativeInteger(value: string | undefined): number | null {
 	if (value === undefined || !/^\d+$/.test(value.trim())) return null;
 	const parsed = Number(value.trim());
+
 	// A non-safe-integer depth would make `budget - 1` a no-op and break termination,
 	// so treat it as absent (fail to the default/ceiling) rather than honor it.
 	return Number.isSafeInteger(parsed) ? parsed : null;
@@ -60,13 +61,16 @@ function parseNonNegativeInteger(value: string | undefined): number | null {
 function parseSpawnBudget(value: string | undefined): number | null {
 	if (value === undefined) return null;
 	const parsed = parseNonNegativeInteger(value);
+
 	return parsed === null ? 0 : parsed;
 }
 
 function parseSpawnable(value: string | undefined): string[] | true {
 	// Missing is the root-session default; an explicit empty value is a deny-all grant.
 	if (value === undefined) return true;
+
 	if (value.trim() === SPAWNABLE_ANY || value.trim() === "all") return true;
+
 	return value
 		.split(",")
 		.map((name) => name.trim())
@@ -75,7 +79,9 @@ function parseSpawnable(value: string | undefined): string[] | true {
 
 function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]): boolean {
 	if (targetVisibleTo.includes("all")) return true;
+
 	if (callerAgent === null) return targetVisibleTo.includes("root");
+
 	return callerAgent !== "root" && targetVisibleTo.includes(callerAgent);
 }
 
@@ -86,11 +92,13 @@ function isCallerAllowedToSpawn(callerSpawnable: string[] | true, targetAgent: s
 function getChildBudget(input: SpawnPolicyInput): number | null {
 	if (input.targetSpawning === false) return null;
 	const callerBudget = input.callerBudget ?? Number.POSITIVE_INFINITY;
+
 	const budget = Math.min(
 		input.targetSpawnDepth ?? 1,
 		callerBudget - 1,
 		input.envDepthCeiling ?? Number.POSITIVE_INFINITY,
 	);
+
 	return budget > 0 ? budget : null;
 }
 
@@ -100,17 +108,16 @@ function getEffectiveWidth(input: SpawnPolicyInput): number | null {
 		input.envWidthCeiling ?? Number.POSITIVE_INFINITY,
 		MAX_SPAWN_WIDTH,
 	);
+
 	return Number.isFinite(width) ? width : null;
 }
 
 export function resolveSpawnPolicy(input: SpawnPolicyInput): SpawnPolicyResult {
 	const childBudget = getChildBudget(input);
+
 	const spawnableAgents =
-		input.targetSpawning === false
-			? []
-			: input.targetSpawning === true
-				? true
-				: [...input.targetSpawning];
+		input.targetSpawning === false ? [] : input.targetSpawning === true ? true : [...input.targetSpawning];
+
 	const effectiveWidth = getEffectiveWidth(input);
 
 	if (!isCallerAllowedToSpawn(input.callerSpawnable, input.targetAgent)) {
@@ -187,8 +194,7 @@ export function buildResumeSpawnEnv(
 ): ResumeSpawnEnv {
 	return {
 		PI_SUBAGENT_SPAWN_BUDGET: String(narrowedBudget > 0 ? narrowedBudget : 0),
-		PI_SUBAGENT_SPAWNABLE:
-			persisted?.spawnableAgents === true ? "true" : (persisted?.spawnableAgents ?? []).join(","),
+		PI_SUBAGENT_SPAWNABLE: persisted?.spawnableAgents === true ? "true" : (persisted?.spawnableAgents ?? []).join(","),
 		// Like the budget and spawnable grant, width is serialized unconditionally so the
 		// resumed child enforces its own frontmatter width instead of inheriting the
 		// resumer's (or falling back to the MAX_SPAWN_WIDTH default).

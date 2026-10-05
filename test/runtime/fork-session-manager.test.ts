@@ -7,9 +7,13 @@ import { ForkSessionManager } from "../../src/runtime/fork-session-manager.ts";
 import { assert, beforeEach, describe, it } from "../support/index.ts";
 
 const PARENT_SESSION = "/tmp/parent.jsonl";
+
 const CHILD_SESSION = "/tmp/child.jsonl";
+
 const CHILD_CTX_WINDOW = 128_000;
+
 const CANDIDATE_ID = "sc-001";
+
 const CANDIDATE_TEXT =
 	"Refactored auth module — split JWT validation into separate middleware, added integration tests for token refresh.";
 
@@ -55,20 +59,20 @@ function makeForkReady(overrides?: Partial<ForkReadyEventData>): ForkReadyEventD
 	};
 }
 
-describe("ForkSessionManager", () => {
+void describe("ForkSessionManager", () => {
 	let manager: ForkSessionManager;
 
 	beforeEach(() => {
 		manager = new ForkSessionManager();
 	});
 
-	describe("initial state", () => {
-		it("has no stashed summary and no in-flight candidate when created", () => {
+	void describe("initial state", () => {
+		void it("has no stashed summary and no in-flight candidate when created", () => {
 			assert.equal(manager.summaryCandidateStash, null);
 			assert.equal(manager.currentInflightCandidate, null);
 		});
 
-		it("reset() clears all state", () => {
+		void it("reset() clears all state", () => {
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 			manager.handleContextPrune(makeContextPruneWithFork());
 			assert.notEqual(manager.summaryCandidateStash, null);
@@ -82,8 +86,8 @@ describe("ForkSessionManager", () => {
 	// ------------------------------------------------------------------
 	// Scenario 1: summary_candidate interrupted by context_prune + fork
 	// ------------------------------------------------------------------
-	describe("Scenario 1 — summary_candidate interrupted by context_prune+fork", () => {
-		it("stashes the candidate and sets pending=true when context_prune has a fork entry", () => {
+	void describe("Scenario 1 — summary_candidate interrupted by context_prune+fork", () => {
+		void it("stashes the candidate and sets pending=true when context_prune has a fork entry", () => {
 			// Given: a summary candidate is in-flight
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 
@@ -95,16 +99,17 @@ describe("ForkSessionManager", () => {
 
 			const stash = manager.summaryCandidateStash;
 			assert.notEqual(stash, null);
+
 			if (stash) {
 				assert.equal(stash.id, CANDIDATE_ID);
 				assert.equal(stash.text, CANDIDATE_TEXT);
 				assert.equal(stash.pending, true);
-				assert.equal(typeof stash.interruptedAt, "number");
+				assert.ok(Number.isFinite(stash.interruptedAt), "interruptedAt is a finite timestamp");
 				assert.ok(stash.interruptedAt > 0);
 			}
 		});
 
-		it("does NOT stash when context_prune has no fork entry", () => {
+		void it("does NOT stash when context_prune has no fork entry", () => {
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 
 			const wasInterrupted = manager.handleContextPrune(makeContextPrunePlain());
@@ -115,15 +120,16 @@ describe("ForkSessionManager", () => {
 			assert.notEqual(manager.currentInflightCandidate, null);
 		});
 
-		it("does NOT stash when no summary candidate is in-flight", () => {
+		void it("does NOT stash when no summary candidate is in-flight", () => {
 			const wasInterrupted = manager.handleContextPrune(makeContextPruneWithFork());
 
 			assert.equal(wasInterrupted, false);
 			assert.equal(manager.summaryCandidateStash, null);
 		});
 
-		it("replaces a previous in-flight candidate (last-in-wins)", () => {
+		void it("replaces a previous in-flight candidate (last-in-wins)", () => {
 			const first = makeSummaryCandidate({ id: "sc-old", text: "Old summary" });
+
 			const second = makeSummaryCandidate({
 				id: "sc-new",
 				text: "New summary",
@@ -135,13 +141,14 @@ describe("ForkSessionManager", () => {
 
 			const stash = manager.summaryCandidateStash;
 			assert.notEqual(stash, null);
+
 			if (stash) {
 				assert.equal(stash.id, "sc-new");
 				assert.equal(stash.text, "New summary");
 			}
 		});
 
-		it("clears in-flight after stashing", () => {
+		void it("clears in-flight after stashing", () => {
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 			manager.handleContextPrune(makeContextPruneWithFork());
 
@@ -152,8 +159,8 @@ describe("ForkSessionManager", () => {
 	// ------------------------------------------------------------------
 	// Scenario 2: fork_ready replays the stashed candidate
 	// ------------------------------------------------------------------
-	describe("Scenario 2 — fork_ready replays stashed summary candidate in fork payload", () => {
-		it("includes stashed summary in fork payload when stash exists", () => {
+	void describe("Scenario 2 — fork_ready replays stashed summary candidate in fork payload", () => {
+		void it("includes stashed summary in fork payload when stash exists", () => {
 			// Given: a candidate was stashed via context_prune+fork interruption
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 			manager.handleContextPrune(makeContextPruneWithFork());
@@ -169,7 +176,7 @@ describe("ForkSessionManager", () => {
 			assert.equal(payload.stashedSummaryPending, true);
 		});
 
-		it("clears the stash after replaying it in the fork payload", () => {
+		void it("clears the stash after replaying it in the fork payload", () => {
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 			manager.handleContextPrune(makeContextPruneWithFork());
 			manager.handleForkReady(makeForkReady());
@@ -178,7 +185,7 @@ describe("ForkSessionManager", () => {
 			assert.equal(manager.summaryCandidateStash, null);
 		});
 
-		it("includes in-flight candidate (no interruption) in fork payload with pending=false", () => {
+		void it("includes in-flight candidate (no interruption) in fork payload with pending=false", () => {
 			// Given: a summary candidate is in-flight but NO context_prune interrupt
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 
@@ -190,14 +197,14 @@ describe("ForkSessionManager", () => {
 			assert.equal(payload.stashedSummaryPending, false);
 		});
 
-		it("fork payload has no summary when neither stash nor in-flight exist", () => {
+		void it("fork payload has no summary when neither stash nor in-flight exist", () => {
 			const payload = manager.handleForkReady(makeForkReady());
 
 			assert.equal(payload.stashedSummary, undefined);
 			assert.equal(payload.stashedSummaryPending, undefined);
 		});
 
-		it("prefers stashed summary over in-flight when both exist (should not happen in practice)", () => {
+		void it("prefers stashed summary over in-flight when both exist (should not happen in practice)", () => {
 			// Edge case: after stashing, a new in-flight candidate arrives
 			// before fork_ready. The stash should still take priority.
 			manager.handleSummaryCandidate(makeSummaryCandidate({ id: CANDIDATE_ID, text: CANDIDATE_TEXT }));
@@ -211,7 +218,7 @@ describe("ForkSessionManager", () => {
 			assert.equal(payload.stashedSummaryPending, true);
 		});
 
-		it("can replay multiple cycles of stash and fork_ready", () => {
+		void it("can replay multiple cycles of stash and fork_ready", () => {
 			// Cycle 1
 			manager.handleSummaryCandidate(makeSummaryCandidate({ id: "sc-cycle-1", text: "Cycle 1 summary" }));
 			manager.handleContextPrune(makeContextPruneWithFork());
@@ -228,8 +235,8 @@ describe("ForkSessionManager", () => {
 		});
 	});
 
-	describe("context_prune without fork does not interrupt fork_ready path", () => {
-		it("plain context_prune preserves in-flight candidate for later fork_ready", () => {
+	void describe("context_prune without fork does not interrupt fork_ready path", () => {
+		void it("plain context_prune preserves in-flight candidate for later fork_ready", () => {
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 			manager.handleContextPrune(makeContextPrunePlain());
 
@@ -242,7 +249,7 @@ describe("ForkSessionManager", () => {
 			assert.equal(payload.stashedSummaryPending, false);
 		});
 
-		it("multiple context_prune without fork do not cause false stash", () => {
+		void it("multiple context_prune without fork do not cause false stash", () => {
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 			manager.handleContextPrune(makeContextPrunePlain());
 			manager.handleContextPrune(makeContextPrunePlain());
@@ -251,8 +258,8 @@ describe("ForkSessionManager", () => {
 		});
 	});
 
-	describe("fork payload structure", () => {
-		it("preserves all fork metadata fields", () => {
+	void describe("fork payload structure", () => {
+		void it("preserves all fork metadata fields", () => {
 			manager.handleSummaryCandidate(makeSummaryCandidate());
 			manager.handleContextPrune(makeContextPruneWithFork());
 

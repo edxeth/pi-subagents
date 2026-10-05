@@ -1,5 +1,6 @@
 import { getArtifactProjectName, getArtifactStorageRoot } from "../../artifact-storage.ts";
 import { readFileSync } from "node:fs";
+import { isJsonObject, parseJson, readJsonString, type JsonObject } from "../../session/session-json.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { buildParentEnvSnapshot } from "../../launch/child-env.ts";
 import { buildBackgroundLaunchPlan } from "../../launch/background.ts";
@@ -14,21 +15,17 @@ import {
 	tryAcquireSlots,
 } from "../../runtime/spawn-width.ts";
 import { SPAWNING_TOOL_NAMES } from "../../tools/tool-names.ts";
-import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
+import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { resolveVerifiedFanOutLaunch } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
 import { VerifierCriteriaError } from "../criteria.ts";
+import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
 import { WorktreeError } from "../worktrees.ts";
 import { candidateWorktreeBranchName, candidateWorktreeDirName, preflightWorktreeSource } from "../worktrees.ts";
 import { newRunId } from "../supervisor/run-client.ts";
-import { startVerifiedRun, verifiedRunDirFor, waitForVerifiedRunResult } from "./client.ts";
-import {
-	acquireVerifiedRunDeliveryLease,
-	releaseVerifiedRunDeliveryLease,
-	verifiedRunResultGeneration,
-	writeVerifiedRunDeliveryReceipt,
-} from "./types.ts";
-import type { VerifiedCandidateSpec, VerifiedRunManifest, VerifiedRunRequest } from "./types.ts";
+import { waitForVerifiedOutcome } from "./launch-delivery.ts";
+import { startVerifiedRun, verifiedRunDirFor } from "./client.ts";
+import type { VerifiedCandidateSpec, VerifiedRunRequest } from "./types.ts";
 
 /**
  * Parent-side launch of a verified fan-out (ticket 07).
@@ -62,6 +59,7 @@ function denyCandidateSpawning(env: Record<string, string>): void {
 	env.PI_SUBAGENT_SPAWN_BUDGET = "0";
 	env.PI_SUBAGENT_SPAWNABLE = "";
 	const denied = new Set((env.PI_DENY_TOOLS ?? "").split(",").filter(Boolean));
+
 	for (const tool of SPAWNING_TOOL_NAMES) denied.add(tool);
 	env.PI_DENY_TOOLS = [...denied].join(",");
 }
@@ -74,13 +72,27 @@ export interface VerifiedFanOutLaunch {
 
 const MAX_LINEAGE_DEPTH = 8;
 
-function readSessionHeader(file: string): { type?: unknown; id?: unknown; parentSession?: unknown } | null {
+function readSessionHeader(file: string): JsonObject | null {
 	try {
-		const header = JSON.parse(readFileSync(file, "utf8").split("\n", 1)[0] ?? "");
-		return typeof header === "object" && header !== null ? header : null;
+		const header = parseJson(readFileSync(file, "utf8").split("\n", 1)[0] ?? "");
+
+		return isJsonObject(header) ? header : null;
 	} catch {
 		return null;
 	}
+}
+
+/** The mock verifier test seam from its env var: a JSON object or null, the runner's own contract. */
+function parseMockVerifierSetting(text: string): MockVerifierConfig | null {
+	const setting = parseJson(text);
+
+	if (setting === null) return null;
+
+	if (!isJsonObject(setting)) {
+		throw new VerifiedLaunchError(`${MOCK_VERIFIER_ENV} must be a JSON object or null.`, "mock-verifier");
+	}
+
+	return setting;
 }
 
 /**
@@ -98,25 +110,78 @@ export function resolveAuthorizedRecipients(
 	const recipients = [originSessionId];
 	const visited = new Set<string>();
 	let current = originSessionFile;
+
 	if (current) {
 		// Trust the origin file only when it is a session header naming this
 		// very origin; anything else is untrusted lineage and fails closed.
 		const originHeader = readSessionHeader(current);
+
 		if (!originHeader || originHeader.type !== "session" || originHeader.id !== originSessionId) {
 			return recipients;
 		}
 	}
+
 	for (let depth = 0; current && depth < MAX_LINEAGE_DEPTH; depth += 1) {
 		if (visited.has(current)) break;
 		visited.add(current);
 		const header = readSessionHeader(current);
-		if (!header || typeof header.parentSession !== "string" || header.parentSession === "") break;
-		const parentHeader = readSessionHeader(header.parentSession);
-		if (!parentHeader || parentHeader.type !== "session" || typeof parentHeader.id !== "string") break;
-		if (!recipients.includes(parentHeader.id)) recipients.push(parentHeader.id);
-		current = header.parentSession;
+
+		const parentSession = header ? readJsonString(header.parentSession) : undefined;
+
+		if (!parentSession) break;
+		const parentHeader = readSessionHeader(parentSession);
+		const parentId = parentHeader?.type === "session" ? readJsonString(parentHeader.id) : undefined;
+
+		if (parentId === undefined) break;
+
+		if (!recipients.includes(parentId)) recipients.push(parentId);
+		current = parentSession;
 	}
+
 	return recipients;
+}
+
+/**
+ * Freeze the verifier settings every candidate's run shares. The mock override
+ * is applied after the literal so the stored request keeps the real-verifier
+ * fields in the same order the writer always used.
+ */
+function resolveFrozenVerifier(
+	verifier: Pick<VerifiedRunRequest["verifier"], "model" | "thinking" | "env">,
+	criteriaPath: string,
+	mockVerifier: string | undefined,
+): VerifiedRunRequest["verifier"] {
+	const frozen: VerifiedRunRequest["verifier"] = {
+		model: verifier.model,
+		thinking: verifier.thinking,
+		env: verifier.env,
+		criteriaPath,
+	};
+
+	if (mockVerifier !== undefined) frozen.mockVerifier = parseMockVerifierSetting(mockVerifier);
+
+	return frozen;
+}
+
+/**
+ * The frozen candidate-1 plan every later candidate must reproduce byte-for-byte.
+ */
+interface FrozenFanoutPlan {
+	taskArg: string;
+	baseEnv: Record<string, string>;
+}
+
+/**
+ * Candidate 1 always freezes the task arg and env snapshot every later
+ * candidate must reproduce; missing freeze state means the loop planned
+ * nothing. Returns the frozen plan narrowed for direct use.
+ */
+function requireFanoutPlan(taskArg: string | undefined, baseEnv: Record<string, string> | undefined): FrozenFanoutPlan {
+	if (taskArg === undefined || baseEnv === undefined) {
+		throw new VerifiedLaunchError("verified fan-out planned no candidates", "no-candidates");
+	}
+
+	return { taskArg, baseEnv };
 }
 
 export async function launchVerifiedFanOut(
@@ -128,6 +193,7 @@ export async function launchVerifiedFanOut(
 	let fanout: ReturnType<typeof resolveVerifiedFanOutLaunch>;
 	let verifier: ReturnType<typeof resolveVerifierModel>;
 	let preflight: ReturnType<typeof preflightWorktreeSource>;
+
 	try {
 		fanout = resolveVerifiedFanOutLaunch(
 			{
@@ -138,12 +204,14 @@ export async function launchVerifiedFanOut(
 			ctx.cwd,
 		);
 		verifier = resolveVerifierModel({ override: fanout.modelOverride ?? undefined, baseCwd: ctx.cwd });
+
 		if (agentDefs.noSession) {
 			throw new VerifiedLaunchError(
 				`Agent ${params.agent} sets no-session: true; llm-as-a-verifier needs saved session files to rank each attempt.`,
 				"no-session-unsupported",
 			);
 		}
+
 		preflight = preflightWorktreeSource(ctx.cwd);
 	} catch (error) {
 		// Pre-flight rejections are configuration facts, not transient failures:
@@ -158,8 +226,10 @@ export async function launchVerifiedFanOut(
 			error.message +=
 				" No attempt was launched and nothing was paid. Relaunching will fail the same way. Ask the user how to proceed; do not commit, stash, or edit agent or config files on your own.";
 		}
+
 		throw error;
 	}
+
 	const runId = newRunId();
 	const runDir = verifiedRunDirFor(verifiedRunsBaseDir(ctx.cwd), runId);
 	const repoParent = dirname(preflight.repoRoot);
@@ -169,13 +239,16 @@ export async function launchVerifiedFanOut(
 	// tool pre-reserves the full N for verified children (one atomic batch
 	// reservation); direct callers get the same reservation here.
 	const limit = getSpawnWidthLimit();
+
 	if (!options.slotsPreReserved && !tryAcquireSlots(fanout.candidates, limit)) {
 		throw new VerifiedLaunchError(
 			`llm-as-a-verifier needs ${fanout.candidates} subagent slots (limit ${limit}); running subagents hold them.`,
 			"spawn_width",
 		);
 	}
+
 	let reservedExtra = fanout.candidates - 1;
+
 	const releaseReserved = () => {
 		if (reservedExtra > 0) {
 			releaseSlots(reservedExtra);
@@ -193,22 +266,28 @@ export async function launchVerifiedFanOut(
 		let frozenFullTask: string | undefined;
 		let fullTask = "";
 		let piCommand = "";
-	let baseEnv: Record<string, string> | undefined;
-	let denyPatterns: string[] = [];
-	let modelRef: string | undefined;
-	let piCommandArgs: string[] = [];
+		let baseEnv: Record<string, string> | undefined;
+		let denyPatterns: string[] = [];
+		let modelRef: string | undefined;
+		let piCommandArgs: string[] = [];
+
 		for (let index = 1; index <= fanout.candidates; index++) {
 			const worktree = join(repoParent, candidateWorktreeDirName(preflight.repoRoot, runId, index));
+
 			const candidateParams: SubagentParamsInput = {
 				...params,
 				background: true,
 				forcedCwd: worktree,
 			};
+
+			// Candidate 1 freezes the task and env every later candidate must reproduce.
+			// oxlint-disable-next-line no-await-in-loop -- sequential: each plan depends on candidate 1's frozen task.
 			const plan = await buildBackgroundLaunchPlan(candidateParams, candidateCtx, {
 				frozenTaskArg,
 				frozenFullTask,
 				spawningDenied: true,
 			});
+
 			if (index === 1) {
 				frozenTaskArg = plan.taskArg;
 				frozenFullTask = plan.fullTask;
@@ -218,12 +297,16 @@ export async function launchVerifiedFanOut(
 				// prefix so the supervisor can reconstruct the full candidate
 				// command line (wrapper scripts, script-path invocations).
 				const invocationArgs = plan.invocation.args;
-				if (invocationArgs.slice(invocationArgs.length - plan.args.length).join("\u0000") !== plan.args.join("\u0000")) {
+
+				if (
+					invocationArgs.slice(invocationArgs.length - plan.args.length).join("\u0000") !== plan.args.join("\u0000")
+				) {
 					throw new VerifiedLaunchError(
 						"candidate invocation prefix could not be derived from the resolved pi command",
 						"invocation",
 					);
 				}
+
 				piCommandArgs = invocationArgs.slice(0, invocationArgs.length - plan.args.length);
 				denyPatterns = plan.denyPatterns;
 				modelRef = plan.launch.prepared.effectiveModelRef;
@@ -234,6 +317,7 @@ export async function launchVerifiedFanOut(
 					"prompt-drift",
 				);
 			}
+
 			denyCandidateSpawning(plan.launch.envVars);
 			// Ticket 08: candidate sessions are non-resumable once their run is
 			// finalized; this marker lets subagent_resume fail with the precise
@@ -250,34 +334,29 @@ export async function launchVerifiedFanOut(
 			});
 		}
 
+		const frozen = requireFanoutPlan(frozenTaskArg, baseEnv);
+
 		const mockVerifier = process.env[MOCK_VERIFIER_ENV];
+		const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteria.path, mockVerifier);
 		const parentSessionId = ctx.sessionManager.getSessionId?.() ?? null;
+
 		const request: VerifiedRunRequest = {
 			kind: "verified-fanout",
 			name: params.name,
 			title: params.title,
 			piCommand,
 			piCommandArgs,
-			taskArtifact: frozenTaskArg!.slice(1),
+			taskArtifact: frozen.taskArg.slice(1),
 			taskPrompt: fullTask,
 			sourceRepo: preflight.repoRoot,
 			baseCommit: preflight.baseCommit,
 			agent: params.agent,
 			candidateCount: fanout.candidates,
 			candidates: specs,
-			verifier: {
-				model: verifier.model,
-				thinking: verifier.thinking,
-				env: verifier.env,
-				criteriaPath: fanout.criteria.path,
-				...(mockVerifier !== undefined ? { mockVerifier: JSON.parse(mockVerifier) } : {}),
-			},
-			env: baseEnv!,
+			verifier: frozenVerifier,
+			env: frozen.baseEnv,
 			parentSessionId,
-			authorizedRecipients: resolveAuthorizedRecipients(
-				ctx.sessionManager.getSessionFile?.(),
-				parentSessionId,
-			),
+			authorizedRecipients: resolveAuthorizedRecipients(ctx.sessionManager.getSessionFile?.(), parentSessionId),
 			createdAt: new Date().toISOString(),
 		};
 
@@ -286,9 +365,11 @@ export async function launchVerifiedFanOut(
 			runId,
 			request,
 		});
+
 		reservedExtra = 0; // ownership transferred to the completion promise
 
 		const startTime = Date.now();
+
 		const running: RunningSubagent = {
 			id: runId.slice(-8),
 			name: params.name,
@@ -310,6 +391,7 @@ export async function launchVerifiedFanOut(
 			verifiedRunDir: started.runDir,
 			verifiedRunId: runId,
 		};
+
 		const watcherAbort = new AbortController();
 		running.abortController = watcherAbort;
 		running.completionPromise = releaseSpawnWidthSlotOnCompletion(
@@ -325,177 +407,10 @@ export async function launchVerifiedFanOut(
 		);
 		claimSpawnWidthSlot(running);
 		runningSubagents.set(running.id, running);
+
 		return { running, runId, runDir: started.runDir };
 	} catch (error) {
 		releaseReserved();
 		throw error;
 	}
-}
-
-/** Poll the durable manifest; resolve ONE SubagentResult for the whole fan-out. */
-async function waitForVerifiedOutcome(
-	runDir: string,
-	runId: string,
-	params: SubagentParamsInput,
-	startTime: number,
-	options: {
-		signal: AbortSignal;
-		reservedSlots: number;
-		origin: { sessionId: string | null; sessionFile: string | null | undefined };
-	},
-): Promise<SubagentResult> {
-	try {
-		const manifest = await waitForVerifiedRunResult(runDir, { signal: options.signal });
-		return deliverOnce(manifest, runDir, params, startTime, options.origin);
-	} catch (error) {
-		if (options.signal.aborted) {
-			// The wait stopped (kill or parent shutdown), not the run: give the
-			// cancel path a grace window to terminalize, then surface the state.
-			const settled = await waitForVerifiedRunResult(runDir, { timeoutMs: 10_000 }).catch(() => null);
-			if (settled) return deliverOnce(settled, runDir, params, startTime, options.origin);
-		}
-		throw error;
-	} finally {
-		if (options.reservedSlots > 0) releaseSlots(options.reservedSlots);
-	}
-}
-
-/**
- * Deliver the run's result under the lease/receipt handshake: acquire the
- * delivery lease as the origin, tag the result with its deliveryId (the
- * steer carries it), then convert the lease into a durable receipt once the
- * deliveryId has persisted in the origin's own session file. A crash before
- * that persistence leaves the lease reclaimable — never a stranded result.
- */
-function deliverOnce(
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	params: Pick<SubagentParamsInput, "name" | "task">,
-	startTime: number,
-	origin: { sessionId: string | null; sessionFile: string | null | undefined },
-): SubagentResult {
-	const result = verifiedRunToSubagentResult(manifest, runDir, params, startTime);
-	const sessionId = origin.sessionId ?? manifest.request.parentSessionId;
-	if (!sessionId) return result;
-	const lease = acquireVerifiedRunDeliveryLease(runDir, {
-		sessionId,
-		expectedGeneration: verifiedRunResultGeneration(manifest),
-	});
-	if (!lease.acquired) {
-		result.summary = `[llm-as-a-verifier ${manifest.runId}: run complete; its report was already delivered — report and ranking in ${runDir}]`;
-		return result;
-	}
-	result.deliveryId = lease.deliveryId;
-	watchOriginDeliveryPersisted(runDir, lease.deliveryId, sessionId, origin.sessionFile ?? undefined);
-	return result;
-}
-
-/** Fire-and-forget on purpose: if this process dies before the steer
- * persists, no receipt is written and the lease stays reclaimable. */
-function watchOriginDeliveryPersisted(
-	runDir: string,
-	deliveryId: string,
-	sessionId: string,
-	sessionFile: string | undefined,
-): void {
-	if (!sessionFile) {
-		// Nothing to probe (ephemeral parent): the steer is best-effort, and
-		// without a resumable file nobody can reclaim a receipt anyway.
-		return;
-	}
-	const deadline = Date.now() + 10_000;
-	const poll = (): void => {
-		let persisted = false;
-		try {
-			persisted = readFileSync(sessionFile, "utf8").includes(deliveryId);
-		} catch {
-			// not flushed yet
-		}
-		if (persisted) {
-			try {
-				writeVerifiedRunDeliveryReceipt(runDir, { sessionId, deliveryId });
-			} catch {
-				// lost the receipt race or the result rotated: the other
-				// writer proved delivery, or a retry owns the result now
-			}
-			return;
-		}
-		if (Date.now() < deadline) {
-			const next = setTimeout(poll, 200);
-			next.unref?.();
-			return;
-		}
-		// Persistence never confirmed: release our lease so another
-		// authorized session can retry instead of waiting for this pid to die.
-		releaseVerifiedRunDeliveryLease(runDir, { sessionId, deliveryId });
-	};
-	const first = setTimeout(poll, 200);
-	first.unref?.();
-}
-
-export function verifiedRunToSubagentResult(
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	params: Pick<SubagentParamsInput, "name" | "task">,
-	startTime: number,
-): SubagentResult {
-	const result = manifest.result;
-	const elapsed = (Date.now() - startTime) / 1000;
-	if (!result) {
-		return {
-			name: params.name,
-			task: params.task,
-			summary: `llm-as-a-verifier run ${manifest.runId} is ${manifest.state} with no recorded result.`,
-			exitCode: 1,
-			elapsed,
-			errorMessage: `run ${manifest.state} without a result`,
-			sessionFile: manifest.request.candidates[0]?.sessionFile,
-		};
-	}
-	if (result.ok && result.selection) {
-		const selection = result.selection;
-		const footer = verificationFooter(manifest, runDir);
-		return {
-			name: params.name,
-			task: params.task,
-			summary: `${selection.winnerReport}${footer}`,
-			summarySource: "subagent",
-			sessionFile: selection.winnerSessionFile,
-			exitCode: 0,
-			elapsed,
-			outputTokens: undefined,
-		};
-	}
-	return {
-		name: params.name,
-		task: params.task,
-		summary: result.failure?.message ?? `llm-as-a-verifier run ${manifest.runId} failed.`,
-		exitCode: 1,
-		elapsed,
-		errorMessage: result.failure ? `${result.failure.code}: ${result.failure.message}` : "run failed",
-	};
-}
-
-/**
- * Compact verification footer (ticket 08): everything needed to audit the
- * selection — N, winner id, rank, criteria, verifier token usage, artifact
- * path — plus the inspect/undo commands for the applied winner. The rank is
- * the verifier's relative preference between attempts, not a grade.
- */
-function verificationFooter(manifest: VerifiedRunManifest, runDir: string): string {
-	const selection = manifest.result!.selection!;
-	const apply = manifest.result!.apply;
-	const usage = selection.usage;
-	const applyLine = apply?.applied
-		? `winner changes staged — inspect \`git diff --staged\`; undo only if the user asks: \`git reset --hard ${manifest.request.baseCommit}\``
-		: apply
-			? `winner not applied (${apply.code}); kept on branch \`${selection.winnerBranch}\``
-			: `winner kept on branch \`${selection.winnerBranch}\``;
-	return (
-		`\n\n[llm-as-a-verifier ${manifest.runId}: winner w${selection.winnerIndex} of ` +
-		`${manifest.request.candidateCount} attempts (${selection.distinctCandidates} distinct), ` +
-		`rank ${selection.winnerScore.toFixed(3)}, criteria ${selection.criteria.join("+")}, ` +
-		`verifier ${selection.model} (${usage.calls} calls, ${usage.inputTokens} in / ${usage.outputTokens} out tokens)\n` +
-		`${applyLine}; artifacts ${runDir}]`
-	);
 }

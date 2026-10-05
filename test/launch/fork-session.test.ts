@@ -1,14 +1,17 @@
+import { type JsonObject, readJsonString } from "../../src/session/session-json.ts";
+import type { SubagentResult } from "../../src/types.ts";
 import {
 	ASSISTANT_MSG,
 	afterEach,
 	assert,
+	createDeferred,
 	createForkSessionFileForTest,
+	createSendMessageCollector,
 	createTestDir,
 	describe,
 	existsSync,
 	findLastAssistantMessage,
 	getCompletedSubagentResultForTest,
-	getEntries,
 	getLaunchedSubagentResultForTest,
 	getStartedSubagentDetailsForTest,
 	getTerminalAssistantSummaryAfterLaunchForTest,
@@ -16,6 +19,7 @@ import {
 	isMissingOptionalDependencyForTest,
 	it,
 	join,
+	readSessionEntryObjects,
 	MODEL_CHANGE,
 	markSubagentBatchBlockingForTest,
 	renderSubagentWidgetForTest,
@@ -29,20 +33,30 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("fork session launch behavior", () => {
+function readFirstText(result: { content: readonly { type: string; text?: string }[] }): string {
+	const item = result.content[0];
+
+	assert.ok(item?.type === "text" && item.text !== undefined, "tool result should start with a text block");
+
+	return item.text;
+}
+
+void describe("fork session launch behavior", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("forks only the active parent branch", () => {
+	void it("forks only the active parent branch", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
 		const child = join(dir, "child.jsonl");
+
 		const header = {
 			...SESSION_HEADER,
 			cwd: dir,
 			timestamp: "2026-05-08T00:00:00.000Z",
 		};
+
 		const root = {
 			type: "message",
 			id: "root-user",
@@ -50,6 +64,7 @@ describe("fork session launch behavior", () => {
 			timestamp: "2026-05-08T00:00:01.000Z",
 			message: { role: "user", content: [{ type: "text", text: "root" }] },
 		};
+
 		const main = {
 			type: "message",
 			id: "main-assistant",
@@ -57,6 +72,7 @@ describe("fork session launch behavior", () => {
 			timestamp: "2026-05-08T00:00:02.000Z",
 			message: { role: "assistant", content: [{ type: "text", text: "main" }] },
 		};
+
 		const abandoned = {
 			type: "message",
 			id: "abandoned-assistant",
@@ -67,6 +83,7 @@ describe("fork session launch behavior", () => {
 				content: [{ type: "text", text: "abandoned" }],
 			},
 		};
+
 		writeFileSync(parent, `${[header, root, main, abandoned].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
 		seedSubagentSessionFileForTest("fork", parent, child, dir, {
@@ -74,7 +91,7 @@ describe("fork session launch behavior", () => {
 		});
 
 		assert.equal(existsSync(child), true);
-		const entries = getEntries(child) as any[];
+		const entries = readSessionEntryObjects(child);
 		assert.deepEqual(
 			entries.filter((entry) => entry.type === "message").map((entry) => entry.id),
 			["root-user", "main-assistant"],
@@ -82,9 +99,10 @@ describe("fork session launch behavior", () => {
 		assert.equal(JSON.stringify(entries).includes("abandoned"), false);
 	});
 
-	it("does not treat fork seed assistant messages as child completion output", () => {
+	void it("does not treat fork seed assistant messages as child completion output", () => {
 		const oldSummary = "old Discord announcement";
 		const newSummary = "new research answer";
+
 		const seededEntries = [
 			{ type: "session" },
 			{
@@ -110,7 +128,7 @@ describe("fork session launch behavior", () => {
 					content: [{ type: "text", text: newSummary }],
 				},
 			},
-		] as any[];
+		];
 
 		assert.equal(getTerminalAssistantSummaryAfterLaunchForTest(seededEntries, 2), newSummary);
 		assert.equal(findLastAssistantMessage(seededEntries.slice(2)), newSummary);
@@ -118,15 +136,17 @@ describe("fork session launch behavior", () => {
 		assert.equal(getTerminalAssistantSummaryForTest(seededEntries.slice(0, 2)), oldSummary);
 	});
 
-	it("keeps the inherited fork branch fully walkable when entries are dropped", () => {
+	void it("keeps the inherited fork branch fully walkable when entries are dropped", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
 		const child = join(dir, "child.jsonl");
+
 		const header = {
 			...SESSION_HEADER,
 			cwd: dir,
 			timestamp: "2026-08-07T20:00:00.000Z",
 		};
+
 		const entries = [
 			header,
 			{
@@ -212,13 +232,14 @@ describe("fork session launch behavior", () => {
 				message: { role: "assistant", content: [{ type: "text", text: "spawning opus" }] },
 			},
 		];
+
 		writeFileSync(parent, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
 		seedSubagentSessionFileForTest("fork", parent, child, dir, {
 			activeLeafId: "asst-006",
 		});
 
-		const seeded = getEntries(child) as any[];
+		const seeded = readSessionEntryObjects(child);
 		const messages = seeded.filter((entry) => entry.type === "message");
 		assert.deepEqual(
 			messages.map((entry) => entry.id),
@@ -235,23 +256,33 @@ describe("fork session launch behavior", () => {
 		// The full parentId chain must be walkable from the last seeded entry:
 		// dropping an entry must re-link its successor, or the child's inherited
 		// context silently truncates at the stale link.
-		const byId = new Map(messages.map((entry: any) => [entry.id, entry]));
-		const visited: string[] = [];
-		let cursor: any = messages[messages.length - 1];
+		const byId = new Map(messages.map((entry) => [readJsonString(entry.id), entry]));
+		const visited: Array<string | undefined> = [];
+		let cursor: JsonObject | undefined = messages.at(-1);
+
 		while (cursor) {
-			visited.push(cursor.id);
-			cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+			visited.push(readJsonString(cursor.id));
+			const parentId = readJsonString(cursor.parentId);
+			cursor = parentId ? byId.get(parentId) : undefined;
 		}
-		assert.deepEqual(
-			visited,
-			["asst-006", "asst-005", "asst-004", "asst-003", "tool-001", "asst-002", "asst-001", "user-001"],
-		);
+
+		assert.deepEqual(visited, [
+			"asst-006",
+			"asst-005",
+			"asst-004",
+			"asst-003",
+			"tool-001",
+			"asst-002",
+			"asst-001",
+			"user-001",
+		]);
 	});
 
-	it("creates forked child session files directly", () => {
+	void it("creates forked child session files directly", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
 		const child = join(dir, "child.jsonl");
+
 		const triggerUser = {
 			type: "message",
 			id: "user-trigger",
@@ -261,6 +292,7 @@ describe("fork session launch behavior", () => {
 				content: [{ type: "text", text: "Use subagent to fork this session" }],
 			},
 		};
+
 		writeFileSync(
 			parent,
 			`${[SESSION_HEADER, MODEL_CHANGE, USER_MSG, ASSISTANT_MSG, triggerUser]
@@ -269,7 +301,7 @@ describe("fork session launch behavior", () => {
 		);
 
 		createForkSessionFileForTest(parent, child);
-		const entries = getEntries(child) as any[];
+		const entries = readSessionEntryObjects(child);
 
 		assert.equal(entries[0].type, "session");
 		assert.equal(entries[0].parentSession, parent);
@@ -277,8 +309,9 @@ describe("fork session launch behavior", () => {
 		assert.ok(!JSON.stringify(entries).includes("Use subagent to fork this session"));
 	});
 
-	it("returns detached launch metadata and steers same-batch completion once", async () => {
-		const sent: Array<{ message: any; options: any }> = [];
+	void it("returns detached launch metadata and steers same-batch completion once", async () => {
+		const { pi, sent } = createSendMessageCollector();
+
 		const running = {
 			id: "child-123",
 			name: "Detached child",
@@ -292,9 +325,9 @@ describe("fork session launch behavior", () => {
 			sessionFile: "/tmp/child-session.jsonl",
 		};
 
-		const launched = (await getLaunchedSubagentResultForTest(running)) as any;
-		assert.match(launched.content[0].text, /child-123/);
-		assert.match(launched.content[0].text, /resume or stop/);
+		const launched = await getLaunchedSubagentResultForTest(running);
+		assert.match(readFirstText(launched), /child-123/);
+		assert.match(readFirstText(launched), /resume or stop/);
 
 		const started = getStartedSubagentDetailsForTest(running);
 		assert.equal(started.status, "started");
@@ -302,29 +335,23 @@ describe("fork session launch behavior", () => {
 		assert.equal(started.deliveryState, "detached");
 		assert.equal(started.parentClosePolicy, "terminate");
 
-		const cached = routeDetachedSubagentCompletionForTest(
-			{
-				sendMessage(message: any, options: any) {
-					sent.push({ message, options });
-				},
-			},
-			running,
-			{
-				name: running.name,
-				task: running.task,
-				summary: "Detached completion summary",
-				sessionFile: running.sessionFile,
-				exitCode: 0,
-				elapsed: 1,
-			},
-		);
+		const cached = routeDetachedSubagentCompletionForTest(pi, running, {
+			name: running.name,
+			task: running.task,
+			summary: "Detached completion summary",
+			sessionFile: running.sessionFile,
+			exitCode: 0,
+			elapsed: 1,
+		});
 
 		assert.equal(sent.length, 1);
-		assert.equal(sent[0].options.deliverAs, "steer");
-		assert.equal((sent[0].message.details as any).id, running.id);
-		assert.equal((sent[0].message.details as any).deliveryState, "detached");
-		assert.equal((sent[0].message.details as any).parentClosePolicy, "terminate");
-		assert.equal((sent[0].message.details as any).status, "completed");
+		assert.partialDeepStrictEqual(sent[0]?.options, { deliverAs: "steer" });
+		assert.partialDeepStrictEqual(sent[0]?.message.details, {
+			id: running.id,
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			status: "completed",
+		});
 
 		assert.equal(cached.deliveredTo, "steer");
 		assert.equal(cached.deliveryState, "detached");
@@ -333,7 +360,7 @@ describe("fork session launch behavior", () => {
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
 	});
 
-	it("recognizes optional dependency resolution failures from node and bun-style errors", () => {
+	void it("recognizes optional dependency resolution failures from node and bun-style errors", () => {
 		assert.equal(
 			isMissingOptionalDependencyForTest(
 				Object.assign(new Error("Cannot find module '@earendil-works/pi-tui' from '/tmp/ext.ts'"), {
@@ -361,12 +388,10 @@ describe("fork session launch behavior", () => {
 		);
 	});
 
-	it("returns an awaited result immediately when launched as blocking", async () => {
-		const sent: Array<{ message: any; options: any }> = [];
-		let resolveCompletion!: (result: any) => void;
-		const completionPromise = new Promise<any>((resolve) => {
-			resolveCompletion = resolve;
-		});
+	void it("returns an awaited result immediately when launched as blocking", async () => {
+		const { pi, sent } = createSendMessageCollector();
+		const { promise: completionPromise, resolve: resolveCompletion } = createDeferred<SubagentResult>();
+
 		const running = {
 			id: "child-blocking-1",
 			name: "Blocking child",
@@ -382,17 +407,7 @@ describe("fork session launch behavior", () => {
 		};
 
 		setRunningSubagentForTest(running);
-		completionPromise.then((result) => {
-			routeDetachedSubagentCompletionForTest(
-				{
-					sendMessage(message: any, options: any) {
-						sent.push({ message, options });
-					},
-				},
-				running,
-				result,
-			);
-		});
+		void completionPromise.then((result) => routeDetachedSubagentCompletionForTest(pi, running, result));
 
 		const launchedPromise = getLaunchedSubagentResultForTest(running);
 		resolveCompletion({
@@ -405,27 +420,20 @@ describe("fork session launch behavior", () => {
 		});
 
 		const launched = await launchedPromise;
-		assert.equal((launched.details as any).status, "completed");
-		assert.equal((launched.details as any).deliveryState, "awaited");
-		assert.equal((launched.details as any).summary, "Blocking completion summary");
-		assert.match(launched.content[0].text, /Blocking completion summary/);
+		assert.partialDeepStrictEqual(launched.details, {
+			status: "completed",
+			deliveryState: "awaited",
+			summary: "Blocking completion summary",
+		});
+		assert.match(readFirstText(launched), /Blocking completion summary/);
 		assert.equal(sent.length, 0);
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "wait");
 	});
 
-	it("awaits async siblings when a blocking child gates the batch", async () => {
-		let resolveAsyncA!: (result: any) => void;
-		let resolveAsyncB!: (result: any) => void;
-		let resolveBlocking!: (result: any) => void;
-		const asyncAPromise = new Promise<any>((resolve) => {
-			resolveAsyncA = resolve;
-		});
-		const asyncBPromise = new Promise<any>((resolve) => {
-			resolveAsyncB = resolve;
-		});
-		const blockingPromise = new Promise<any>((resolve) => {
-			resolveBlocking = resolve;
-		});
+	void it("awaits async siblings when a blocking child gates the batch", async () => {
+		const { promise: asyncAPromise, resolve: resolveAsyncA } = createDeferred<SubagentResult>();
+		const { promise: asyncBPromise, resolve: resolveAsyncB } = createDeferred<SubagentResult>();
+		const { promise: blockingPromise, resolve: resolveBlocking } = createDeferred<SubagentResult>();
 
 		const asyncA = {
 			id: "child-mix-async-a",
@@ -441,6 +449,7 @@ describe("fork session launch behavior", () => {
 			sessionFile: "/tmp/child-mix-async-a.jsonl",
 			completionPromise: asyncAPromise,
 		};
+
 		const asyncB = {
 			id: "child-mix-async-b",
 			name: "Async B",
@@ -455,6 +464,7 @@ describe("fork session launch behavior", () => {
 			sessionFile: "/tmp/child-mix-async-b.jsonl",
 			completionPromise: asyncBPromise,
 		};
+
 		const blocking = {
 			id: "child-mix-blocking",
 			name: "Blocking gate",
@@ -471,9 +481,11 @@ describe("fork session launch behavior", () => {
 		};
 
 		markSubagentBatchBlockingForTest();
+
 		for (const running of [asyncA, asyncB, blocking]) {
 			setRunningSubagentForTest(running);
 		}
+
 		const launchedPromises = [asyncA, blocking, asyncB].map((running) => getLaunchedSubagentResultForTest(running));
 
 		resolveAsyncA({
@@ -502,23 +514,23 @@ describe("fork session launch behavior", () => {
 		});
 
 		const launched = await Promise.all(launchedPromises);
-		assert.deepEqual(
-			launched.map((result) => (result.details as any).name),
-			["Async A", "Blocking gate", "Async B"],
-		);
-		for (const result of launched) {
-			assert.equal((result.details as any).status, "completed");
-			assert.equal((result.details as any).deliveryState, "awaited");
-			assert.equal((result as any).terminate, undefined);
+		const expected = [{ name: "Async A", async: true }, { name: "Blocking gate" }, { name: "Async B", async: true }];
+
+		for (const [index, result] of launched.entries()) {
+			assert.partialDeepStrictEqual(result.details, {
+				...expected[index],
+				status: "completed",
+				deliveryState: "awaited",
+			});
+			assert.equal(result.terminate, undefined);
 		}
-		assert.equal((launched[0].details as any).async, true);
-		assert.equal((launched[2].details as any).async, true);
+
 		for (const running of [asyncA, asyncB, blocking]) {
 			assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "wait");
 		}
 	});
 
-	it("renders agent badges while preserving detached and awaited styling slots", () => {
+	void it("renders agent badges while preserving detached and awaited styling slots", () => {
 		const base = {
 			mode: "background" as const,
 			executionState: "running" as const,
@@ -550,12 +562,10 @@ describe("fork session launch behavior", () => {
 		assert.doesNotMatch(widget, /\[detached\]|\[awaited\]/);
 	});
 
-	it("waits for one running subagent and suppresses steer delivery", async () => {
-		const sent: Array<{ message: any; options: any }> = [];
-		let resolveCompletion!: (result: any) => void;
-		const completionPromise = new Promise<any>((resolve) => {
-			resolveCompletion = resolve;
-		});
+	void it("waits for one running subagent and suppresses steer delivery", async () => {
+		const { pi, sent } = createSendMessageCollector();
+		const { promise: completionPromise, resolve: resolveCompletion } = createDeferred<SubagentResult>();
+
 		const running = {
 			id: "child-wait-1",
 			name: "Awaited child",
@@ -570,17 +580,7 @@ describe("fork session launch behavior", () => {
 		};
 
 		setRunningSubagentForTest(running);
-		completionPromise.then((result) => {
-			routeDetachedSubagentCompletionForTest(
-				{
-					sendMessage(message: any, options: any) {
-						sent.push({ message, options });
-					},
-				},
-				running,
-				result,
-			);
-		});
+		void completionPromise.then((result) => routeDetachedSubagentCompletionForTest(pi, running, result));
 
 		const waitPromise = waitForSubagentForTest({ id: running.name });
 		assert.equal(running.deliveryState, "awaited");
@@ -595,16 +595,18 @@ describe("fork session launch behavior", () => {
 		});
 
 		const waited = await waitPromise;
-		assert.equal((waited.details as any).id, running.id);
-		assert.equal((waited.details as any).status, "completed");
-		assert.equal((waited.details as any).deliveryState, "awaited");
-		assert.equal((waited.details as any).exitCode, 0);
+		assert.partialDeepStrictEqual(waited.details, {
+			id: running.id,
+			status: "completed",
+			deliveryState: "awaited",
+			exitCode: 0,
+		});
 		assert.equal(sent.length, 0);
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "wait");
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveryState, "awaited");
 	});
 
-	it("returns a ping result instead of completion when an awaited child asks for help", async () => {
+	void it("returns a ping result instead of completion when an awaited child asks for help", async () => {
 		const running = {
 			id: "child-wait-ping",
 			name: "Ping child",
@@ -628,15 +630,17 @@ describe("fork session launch behavior", () => {
 
 		setRunningSubagentForTest(running);
 		const waited = await waitForSubagentForTest({ id: running.id });
-		assert.equal((waited.details as any).id, running.id);
-		assert.equal((waited.details as any).status, "pinged");
-		assert.equal((waited.details as any).deliveryState, "awaited");
-		assert.equal((waited.details as any).sessionFile, running.sessionFile);
-		assert.equal((waited.details as any).message, "Please answer");
+		assert.partialDeepStrictEqual(waited.details, {
+			id: running.id,
+			status: "pinged",
+			deliveryState: "awaited",
+			sessionFile: running.sessionFile,
+			message: "Please answer",
+		});
 		assert.equal(getCompletedSubagentResultForTest(running.id), undefined);
 	});
 
-	it("returns cached result when a wait is repeated", async () => {
+	void it("returns cached result when a wait is repeated", async () => {
 		const running = {
 			id: "child-wait-repeat",
 			name: "Repeated wait child",
@@ -660,8 +664,7 @@ describe("fork session launch behavior", () => {
 		setRunningSubagentForTest(running);
 		const first = await waitForSubagentForTest({ id: running.name });
 		const second = await waitForSubagentForTest({ id: running.name });
-		assert.equal((first.details as any).status, "completed");
-		assert.equal((second.details as any).status, "completed");
-		assert.equal((second.details as any).id, running.id);
+		assert.partialDeepStrictEqual(first.details, { status: "completed" });
+		assert.partialDeepStrictEqual(second.details, { status: "completed", id: running.id });
 	});
 });

@@ -28,10 +28,13 @@ const VOLATILE_SHELL_ENV_KEYS = ["OLDPWD", "PWD", "SHLVL", "_"] as const;
 
 export function parseDenyEnvList(raw: string | undefined): string[] {
 	const names: string[] = [];
+
 	for (const token of (raw ?? "").split(/[,\n]/)) {
 		const name = token.trim();
+
 		if (name && !names.includes(name)) names.push(name);
 	}
+
 	return names;
 }
 
@@ -40,6 +43,7 @@ export function resolveDenyEnvPatterns(
 	env: { PI_SUBAGENT_ENV_DENY?: string | undefined } = process.env,
 ): string[] {
 	const patterns = [...parseDenyEnvList(agentDenyEnv), ...parseDenyEnvList(env.PI_SUBAGENT_ENV_DENY)];
+
 	return [...new Set(patterns)];
 }
 
@@ -52,40 +56,39 @@ export function envNameMatchesPattern(name: string, pattern: string): boolean {
 	if (!pattern.includes("*")) return name === pattern;
 	const segments = pattern.split("*");
 	let cursor = 0;
+
 	for (let index = 0; index < segments.length; index++) {
 		const segment = segments[index];
+
 		if (index === 0) {
 			if (!name.startsWith(segment)) return false;
 			cursor = segment.length;
 			continue;
 		}
+
 		if (index === segments.length - 1) {
 			return name.slice(cursor).endsWith(segment);
 		}
+
 		const found = name.indexOf(segment, cursor);
+
 		if (found === -1) return false;
 		cursor = found + segment.length;
 	}
+
 	return true;
 }
 
-export function filterDeniedEnv<T extends Record<string, string>>(env: T, patterns: string[]): Record<string, string> {
-	if (patterns.length === 0) return { ...env };
-	const filtered: Record<string, string> = {};
-	for (const [key, value] of Object.entries(env)) {
-		if (patterns.some((pattern) => envNameMatchesPattern(key, pattern))) continue;
-		filtered[key] = value;
-	}
-	return filtered;
+export function filterDeniedEnv(env: Record<string, string>, patterns: string[]): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(env).filter(([key]) => !patterns.some((pattern) => envNameMatchesPattern(key, pattern))),
+	);
 }
 
-export function stripVolatileShellEnv<T extends Record<string, string>>(env: T): Record<string, string> {
-	const stripped: Record<string, string> = {};
-	for (const [key, value] of Object.entries(env)) {
-		if ((VOLATILE_SHELL_ENV_KEYS as readonly string[]).includes(key)) continue;
-		stripped[key] = value;
-	}
-	return stripped;
+export function stripVolatileShellEnv(env: Record<string, string>): Record<string, string> {
+	const volatileKeys: readonly string[] = VOLATILE_SHELL_ENV_KEYS;
+
+	return Object.fromEntries(Object.entries(env).filter(([key]) => !volatileKeys.includes(key)));
 }
 
 /**
@@ -94,13 +97,12 @@ export function stripVolatileShellEnv<T extends Record<string, string>>(env: T):
  * env can never override the parent snapshot.
  */
 export function pickPaneIdentityEnv(paneEnv: Record<string, string | undefined>): Record<string, string> {
-	const picked: Record<string, string> = {};
-	for (const [key, value] of Object.entries(paneEnv)) {
-		if (!value) continue;
-		if (!PANE_IDENTITY_ENV_PATTERNS.some((pattern) => envNameMatchesPattern(key, pattern))) continue;
-		picked[key] = value;
-	}
-	return picked;
+	return Object.fromEntries(
+		Object.entries(paneEnv).filter(
+			(entry): entry is [string, string] =>
+				Boolean(entry[1]) && PANE_IDENTITY_ENV_PATTERNS.some((pattern) => envNameMatchesPattern(entry[0], pattern)),
+		),
+	);
 }
 
 /** Build the parent env snapshot for capsule transport: denied names and shell bookkeeping removed. */
@@ -108,9 +110,9 @@ export function buildParentEnvSnapshot(
 	env: Record<string, string | undefined> = process.env,
 	denyPatterns: string[] = [],
 ): Record<string, string> {
-	const present: Record<string, string> = {};
-	for (const [key, value] of Object.entries(env)) {
-		if (typeof value === "string") present[key] = value;
-	}
+	const present = Object.fromEntries(
+		Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+	);
+
 	return stripVolatileShellEnv(filterDeniedEnv(present, denyPatterns));
 }

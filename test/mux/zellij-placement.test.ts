@@ -10,8 +10,9 @@ import {
 	type ZellijPaneSnapshot,
 } from "../../src/mux/zellij-placement.ts";
 
-describe("zellij placement", () => {
-	const pane = (overrides: Partial<ZellijPaneSnapshot>): ZellijPaneSnapshot => ({
+/** A live Zellij terminal pane record with neutral defaults and test overrides. */
+function pane(overrides: Partial<ZellijPaneSnapshot>): ZellijPaneSnapshot {
+	return {
 		id: 1,
 		is_plugin: false,
 		is_floating: false,
@@ -21,23 +22,25 @@ describe("zellij placement", () => {
 		pane_columns: 120,
 		tab_id: 1,
 		...overrides,
-	});
+	};
+}
 
-	it("scopes owned anchor ids to one parent runtime", () => {
+void describe("zellij placement", () => {
+	void it("scopes owned anchor ids to one parent runtime", () => {
 		assert.notEqual(
 			zellijPlacementGroupId("parent", 7, "right-stack", "runtime-a"),
 			zellijPlacementGroupId("parent", 7, "right-stack", "runtime-b"),
 		);
 	});
 
-	it("scopes owned anchor ids by effective placement policy", () => {
+	void it("scopes owned anchor ids by effective placement policy", () => {
 		assert.notEqual(
 			zellijPlacementGroupId("parent", 7, "right-stack", "runtime-a"),
 			zellijPlacementGroupId("parent", 7, "down-stack", "runtime-a"),
 		);
 	});
 
-	it("resolves supported operator policies and rejects invalid values", () => {
+	void it("resolves supported operator policies and rejects invalid values", () => {
 		assert.equal(resolveZellijPlacementPolicy(undefined), "auto");
 		assert.equal(resolveZellijPlacementPolicy("right-stack"), "right-stack");
 		assert.equal(resolveZellijPlacementPolicy("down-stack"), "down-stack");
@@ -46,14 +49,14 @@ describe("zellij placement", () => {
 		assert.throws(() => resolveZellijPlacementPolicy("largest-pane"), /PI_SUBAGENT_ZELLIJ_PLACEMENT.*largest-pane/);
 	});
 
-	it("checks explicit split directions against Pi's usable minimum", () => {
+	void it("checks explicit split directions against Pi's usable minimum", () => {
 		assert.equal(canSplitZellijPaneInDirection(pane({ pane_rows: 20, pane_columns: 100 }), "right", 50, 10), true);
 		assert.equal(canSplitZellijPaneInDirection(pane({ pane_rows: 20, pane_columns: 99 }), "right", 50, 10), false);
 		assert.equal(canSplitZellijPaneInDirection(pane({ pane_rows: 20, pane_columns: 50 }), "down", 50, 10), true);
 		assert.equal(canSplitZellijPaneInDirection(pane({ pane_rows: 19, pane_columns: 50 }), "down", 50, 10), false);
 	});
 
-	it("places the first right-stack child beside the parent, never a foreign pane", () => {
+	void it("places the first right-stack child beside the parent, never a foreign pane", () => {
 		const panes = [
 			pane({ id: 10, pane_rows: 40, pane_columns: 120 }),
 			pane({ id: 11, pane_rows: 100, pane_columns: 300 }),
@@ -67,7 +70,7 @@ describe("zellij placement", () => {
 		});
 	});
 
-	it("supports down-stack and automatic parent-only direction selection", () => {
+	void it("supports down-stack and automatic parent-only direction selection", () => {
 		const tallParent = pane({ id: 10, pane_rows: 60, pane_columns: 100 });
 		assert.deepEqual(selectZellijFirstPlacement([tallParent], 10, "down-stack"), {
 			mode: "split",
@@ -83,7 +86,7 @@ describe("zellij placement", () => {
 		});
 	});
 
-	it("falls back to a dedicated tab when the requested split is too small", () => {
+	void it("falls back to a dedicated tab when the requested split is too small", () => {
 		const smallParent = pane({ id: 10, pane_rows: 18, pane_columns: 90 });
 		assert.deepEqual(selectZellijFirstPlacement([smallParent], 10, "right-stack"), { mode: "tab" });
 		assert.deepEqual(selectZellijFirstPlacement([smallParent], 10, "down-stack"), { mode: "tab" });
@@ -92,7 +95,7 @@ describe("zellij placement", () => {
 		});
 	});
 
-	it("plans floating and tab-stack without inspecting unrelated panes", () => {
+	void it("plans floating and tab-stack without inspecting unrelated panes", () => {
 		const parent = pane({ id: 10 });
 		assert.deepEqual(selectZellijFirstPlacement([parent], 10, "floating"), {
 			mode: "floating",
@@ -104,7 +107,7 @@ describe("zellij placement", () => {
 		});
 	});
 
-	it("reuses only live panes recorded as owned by the parent group", () => {
+	void it("reuses only live panes recorded as owned by the parent group", () => {
 		const panes = [
 			pane({ id: 10, pane_columns: 60 }),
 			pane({ id: 20, pane_columns: 300 }),
@@ -116,12 +119,13 @@ describe("zellij placement", () => {
 		assert.equal(selectLiveOwnedZellijAnchor(panes, [32, 99]), null);
 	});
 
-	it("does not reuse floating, plugin, or unselectable panes as stack anchors", () => {
+	void it("does not reuse floating, plugin, or unselectable panes as stack anchors", () => {
 		const panes = [
 			pane({ id: 31, is_floating: true }),
 			pane({ id: 32, is_plugin: true }),
 			pane({ id: 33, is_selectable: false }),
 		];
+
 		assert.equal(selectLiveOwnedZellijAnchor(panes, [31, 32, 33]), null);
 	});
 });

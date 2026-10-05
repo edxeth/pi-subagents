@@ -18,18 +18,30 @@ function restoreSpawnGrant(saved: SavedSpawnGrant): void {
 	}
 }
 
-// The support module is loaded by the suite's shared test entrypoint. Clear the
-// operator grant for every test so files that exercise spawn policy stay root-like
-// even when npm test inherits PI_SUBAGENT_* variables.
-beforeEach(() => {
-	savedAmbientSpawnGrant = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
-	for (const [name] of savedAmbientSpawnGrant) delete process.env[name];
-});
+let isolationInstalled = false;
 
-afterEach(() => {
-	if (savedAmbientSpawnGrant !== undefined) restoreSpawnGrant(savedAmbientSpawnGrant);
-	savedAmbientSpawnGrant = undefined;
-});
+/**
+ * Registers process-wide hooks that clear the operator's spawn grant around every
+ * test, so files that exercise spawn policy stay root-like even when npm test
+ * inherits PI_SUBAGENT_* variables. The hooks belong to the process's root suite,
+ * so one registration covers every test file the process loads. Call it at the top
+ * of any test file that depends on that isolation; repeated calls register once.
+ */
+export function isolateAmbientSpawnGrant(): void {
+	if (isolationInstalled) return;
+	isolationInstalled = true;
+
+	beforeEach(() => {
+		savedAmbientSpawnGrant = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
+
+		for (const [name] of savedAmbientSpawnGrant) delete process.env[name];
+	});
+
+	afterEach(() => {
+		if (savedAmbientSpawnGrant !== undefined) restoreSpawnGrant(savedAmbientSpawnGrant);
+		savedAmbientSpawnGrant = undefined;
+	});
+}
 
 /**
  * Keep tests that exercise a root-session launch independent of the operator's
@@ -37,7 +49,9 @@ afterEach(() => {
  */
 export function withoutAmbientSpawnGrant<T>(run: () => T): T {
 	const saved = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
+
 	for (const [name] of saved) delete process.env[name];
+
 	try {
 		return run();
 	} finally {

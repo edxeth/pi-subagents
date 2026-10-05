@@ -1,8 +1,10 @@
-import { afterEach, assert, describe, it, resetSubagentStateForTest } from "../support/index.ts";
+import { afterEach, assert, buildPreparedLaunch, describe, it, resetSubagentStateForTest } from "../support/index.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { getBaseSubagentEnvVars } from "../../src/launch/prep.ts";
 import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyInput } from "../../src/spawn/policy.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
-import type { PreparedSubagentLaunch } from "../../src/launch/prep.ts";
+
+isolateAmbientSpawnGrant();
 
 function resolvePolicy(overrides: Partial<SpawnPolicyInput> = {}) {
 	return resolveSpawnPolicy({
@@ -22,25 +24,22 @@ function resolvePolicy(overrides: Partial<SpawnPolicyInput> = {}) {
 
 function preparedEnv(agentDefs: AgentDefaults | null): Record<string, string> {
 	return getBaseSubagentEnvVars(
-		{
+		buildPreparedLaunch({
 			agentDefs,
-			denySet: new Set(),
-			runtimePaths: {},
 			sessionFile: "parent.jsonl",
 			subagentSessionFile: "child.jsonl",
-			skillLaunchPlan: { visibilitySpec: "" },
-		} as PreparedSubagentLaunch,
+		}),
 		{ agent: "target", name: "child", task: "task", title: "Child task" },
 		() => "lineage-only",
 	);
 }
 
-describe("spawn policy", () => {
+void describe("spawn policy", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("decrements the caller budget and stops nested spawning at zero", () => {
+	void it("decrements the caller budget and stops nested spawning at zero", () => {
 		const cases: Array<{ name: string; input: Partial<SpawnPolicyInput>; childBudget: number | null }> = [
 			{
 				name: "root to A",
@@ -52,6 +51,7 @@ describe("spawn policy", () => {
 			{ name: "environment ceiling wins", input: { targetSpawnDepth: 5, envDepthCeiling: 2 }, childBudget: 2 },
 			{ name: "caller budget wins", input: { callerBudget: 2, targetSpawnDepth: 5 }, childBudget: 1 },
 		];
+
 		for (const testCase of cases) {
 			assert.equal(resolvePolicy(testCase.input).childBudget, testCase.childBudget, testCase.name);
 		}
@@ -62,6 +62,7 @@ describe("spawn policy", () => {
 			targetAgent: "agent-b",
 			targetSpawnDepth: 1,
 		});
+
 		assert.equal(cycleEdge.allowed, true);
 		assert.equal(cycleEdge.childBudget, null);
 		const exhausted = resolvePolicy({ callerBudget: 0 });
@@ -69,7 +70,7 @@ describe("spawn policy", () => {
 		assert.equal(exhausted.failingSide, "budget");
 	});
 
-	it("denies a target outside the caller spawnable list", () => {
+	void it("denies a target outside the caller spawnable list", () => {
 		assert.equal(resolvePolicy({ callerSpawnable: ["agent-b"], targetAgent: "agent-b" }).allowed, true);
 		const rejected = resolvePolicy({ callerSpawnable: ["agent-b"], targetAgent: "agent-c" });
 		assert.equal(rejected.allowed, false);
@@ -77,7 +78,7 @@ describe("spawn policy", () => {
 		assert.equal(resolvePolicy({ callerSpawnable: true, targetAgent: "agent-c" }).allowed, true);
 	});
 
-	it("applies target visibility from the caller side", () => {
+	void it("applies target visibility from the caller side", () => {
 		assert.equal(resolvePolicy({ callerAgent: null, targetVisibleTo: ["all"] }).allowed, true);
 		const rootOnly = resolvePolicy({ callerAgent: "child", targetVisibleTo: ["root"] });
 		assert.equal(rootOnly.allowed, false);
@@ -88,7 +89,7 @@ describe("spawn policy", () => {
 		assert.equal(resolvePolicy({ callerAgent: "agent-b", targetVisibleTo: ["agent-a"] }).allowed, false);
 	});
 
-	it("clamps width and represents an unlimited width as null", () => {
+	void it("clamps width and represents an unlimited width as null", () => {
 		assert.equal(resolvePolicy({ targetSpawnWidth: 5, envWidthCeiling: 3 }).effectiveWidth, 3);
 		assert.equal(resolvePolicy({ targetSpawnWidth: 3, envWidthCeiling: 5 }).effectiveWidth, 3);
 		// Above the compiled ceiling it clamps to MAX_SPAWN_WIDTH (16).
@@ -96,14 +97,14 @@ describe("spawn policy", () => {
 		assert.equal(resolvePolicy().effectiveWidth, 16);
 	});
 
-	it("turns a non-spawning target into a child with no spawn grant", () => {
+	void it("turns a non-spawning target into a child with no spawn grant", () => {
 		const result = resolvePolicy({ targetSpawning: false, targetSpawnDepth: 5 });
 		assert.equal(result.allowed, true);
 		assert.equal(result.childBudget, null);
 		assert.deepEqual(result.spawnableAgents, []);
 	});
 
-	it("parses spawn environment values without throwing on garbage", () => {
+	void it("parses spawn environment values without throwing on garbage", () => {
 		assert.deepEqual(
 			parseSpawnEnv({
 				PI_SUBAGENT_AGENT: "agent-a",
@@ -135,7 +136,7 @@ describe("spawn policy", () => {
 		assert.equal(parseSpawnEnv({}).callerSpawnable, true);
 	});
 
-	it("writes computed budget and spawnable values over frontmatter env values", () => {
+	void it("writes computed budget and spawnable values over frontmatter env values", () => {
 		process.env.PI_SUBAGENT_AGENT = "agent-a";
 		process.env.PI_SUBAGENT_SPAWN_BUDGET = "0";
 		process.env.PI_SUBAGENT_SPAWN_DEPTH = "4";
@@ -161,7 +162,7 @@ describe("spawn policy", () => {
 		assert.equal(env.PI_SUBAGENT_SPAWN_WIDTH, undefined);
 	});
 
-	it("uses a child effective width over the inherited operator ceiling", () => {
+	void it("uses a child effective width over the inherited operator ceiling", () => {
 		assert.equal(
 			parseSpawnEnv({
 				PI_SUBAGENT_AGENT: "agent-a",
@@ -179,7 +180,7 @@ describe("spawn policy", () => {
 		);
 	});
 
-	it("always writes zero budget and an empty spawnable list for non-spawning targets", () => {
+	void it("always writes zero budget and an empty spawnable list for non-spawning targets", () => {
 		delete process.env.PI_SUBAGENT_SPAWN_BUDGET;
 		delete process.env.PI_SUBAGENT_SPAWNABLE;
 		const env = preparedEnv({ spawning: false });

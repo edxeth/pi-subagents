@@ -12,33 +12,45 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 const liveModel = process.env.PI_SUBAGENT_LIVE_MODEL;
+
 if (!liveModel) {
 	throw new Error("Set PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] before running this live test.");
 }
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
+
 const tmpRoot = join(tmpdir(), `pi-subagents-live-skill-visibility-${process.pid}`);
+
 const sessionDir = join(tmpRoot, "sessions");
+
 const configDir = join(tmpRoot, "agent");
+
 const agentsDir = join(configDir, "agents");
+
 const extensionsDir = join(configDir, "extensions");
+
 const probeExtensionFile = join(extensionsDir, "live-e2e-skill-vis-probe.ts");
+
 const snapshotsDir = join(tmpRoot, "snapshots");
+
 // Real user skills, reused so the test runs against the same materialized
 // `disable-model-invocation` flags a real child would see.
 const sourceConfigDir = join(homedir(), ".pi", "agent");
+
 const realSkillsDir = join(sourceConfigDir, "skills");
+
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
 const REAL_SKILLS = ["context7", "tdd", "codebase-design"];
+
 const prompt = [
 	"The subagent tool is available in this session.",
 	"Use exactly this sequence.",
@@ -51,17 +63,24 @@ const prompt = [
 ].join(" ");
 
 mkdirSync(sessionDir, { recursive: true });
+
 mkdirSync(agentsDir, { recursive: true });
+
 mkdirSync(extensionsDir, { recursive: true });
+
 mkdirSync(snapshotsDir, { recursive: true });
+
 for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
 	const source = join(sourceConfigDir, name);
+
 	if (existsSync(source)) copyFileSync(source, join(configDir, name));
 }
+
 symlinkSync(realSkillsDir, join(configDir, "skills"), "dir");
 
 for (const agent of REAL_SKILLS) {
 	const skillFile = join(realSkillsDir, agent, "SKILL.md");
+
 	if (!existsSync(skillFile)) throw new Error(`Missing real skill for this live test: ${skillFile}`);
 }
 
@@ -74,7 +93,9 @@ function writeAgent(name, skills) {
 }
 
 writeAgent("live-e2e-sv-auto", "context7=auto, tdd");
+
 writeAgent("live-e2e-sv-manual", "tdd, codebase-design=manual");
+
 writeAgent("live-e2e-sv-plain", "tdd, context7");
 
 // The probe loads after the mandatory subagent-done extension, so its
@@ -103,10 +124,12 @@ export default function (pi: ExtensionAPI) {
 
 function hashSkillFiles() {
 	const hashes = {};
+
 	for (const name of REAL_SKILLS) {
 		const file = join(realSkillsDir, name, "SKILL.md");
 		hashes[name] = createHash("sha256").update(readFileSync(file)).digest("hex");
 	}
+
 	return hashes;
 }
 
@@ -114,22 +137,28 @@ const skillHashesBefore = hashSkillFiles();
 
 function listJsonlFiles(dir) {
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) files.push(...listJsonlFiles(fullPath));
 		else if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -150,38 +179,41 @@ function getAssistantTexts(events) {
 		.map((part) => part.text.trim());
 }
 
-function getToolResults(events, toolName) {
-	return events.filter(
-		(event) => event.type === "message" && event.message?.role === "toolResult" && event.message.toolName === toolName,
-	);
-}
-
 function getParentEvents() {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes("LIVE_E2E_SKILL_VISIBILITY_OK")) return { file, events };
 	}
+
 	return null;
 }
 
 function findChildSession(marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes("LIVE_E2E_SKILL_VISIBILITY_OK")) continue;
+
 		if (!getUserText(events).includes(marker)) continue;
+
 		return { file, events };
 	}
+
 	return null;
 }
 
 function readSnapshot(agentName) {
 	const file = join(snapshotsDir, `${agentName}.txt`);
+
 	if (!existsSync(file)) throw new Error(`Missing child system prompt snapshot for ${agentName}: ${file}`);
+
 	return readFileSync(file, "utf8");
 }
 
-function assertSkill(prompt, name, advertised) {
-	const present = prompt.includes(`<name>${name}</name>`);
+function assertSkill(childPrompt, name, advertised) {
+	const present = childPrompt.includes(`<name>${name}</name>`);
+
 	if (present !== advertised) {
 		throw new Error(
 			`Expected ${name} to be ${advertised ? "advertised in" : "hidden from"} the child prompt, but it was ${
@@ -201,11 +233,13 @@ try {
 	// run from inside a subagent: inherited spawn grants, timeouts, and
 	// orchestrator flags would otherwise reshape the launch under test.
 	const parentEnv = { ...process.env };
+
 	for (const key of Object.keys(parentEnv)) {
 		if (key.startsWith("PI_SUBAGENT_") || key === "PI_DENY_TOOLS" || key === "PI_ORCHESTRATOR_MODE") {
 			delete parentEnv[key];
 		}
 	}
+
 	execFileSync(
 		piBin,
 		[
@@ -244,18 +278,24 @@ try {
 	);
 
 	const parent = getParentEvents();
+
 	if (!parent) throw new Error("Could not find parent session events.");
+
 	if (!getAssistantTexts(parent.events).includes("LIVE_E2E_SKILL_VISIBILITY_OK")) {
 		throw new Error("Parent did not produce LIVE_E2E_SKILL_VISIBILITY_OK.");
 	}
+
 	const childMarkers = {
 		"sv-auto-child": "SV_AUTO_DONE",
 		"sv-manual-child": "SV_MANUAL_DONE",
 		"sv-plain-child": "SV_PLAIN_DONE",
 	};
+
 	for (const [child, marker] of Object.entries(childMarkers)) {
 		const found = findChildSession(marker);
+
 		if (!found) throw new Error(`Missing child session carrying task marker ${marker} (${child}).`);
+
 		if (getAssistantTexts(found.events).length === 0) {
 			throw new Error(`${child} never produced an assistant turn.`);
 		}
@@ -269,6 +309,7 @@ try {
 	assertSkill(readSnapshot("live-e2e-sv-plain"), "context7", false);
 
 	const skillHashesAfter = hashSkillFiles();
+
 	for (const name of REAL_SKILLS) {
 		if (skillHashesBefore[name] !== skillHashesAfter[name]) {
 			throw new Error(`SKILL.md for ${name} was modified during the live test.`);

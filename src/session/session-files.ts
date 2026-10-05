@@ -2,22 +2,21 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import type { HerdrPlacementPolicy } from "../mux/herdr-surfaces.ts";
 import type { ZellijPlacementPolicy } from "../mux/zellij-placement.ts";
-import type { ParentClosePolicy, SubagentParamsInput } from "../types.ts";
-import { getEntries } from "./session.ts";
+import type { ParentClosePolicy, SessionEntryLike, SubagentParamsInput } from "../types.ts";
+import { isJsonObject, type JsonValue, parseJson, readJsonString } from "./session-json.ts";
 
 export type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
 
-export interface ChildContextBoundaryOptions {
+/** The subset of the launch-time boundary options that the persisted boundary entry records. */
+export interface ChildContextBoundaryEntryOptions {
 	name: string;
-	agent?: string;
 	spawningAllowed: boolean;
-	spawnableAgents?: string[] | true;
-	spawnBudget?: number | null;
-	spawnWidth?: number | null;
 }
 
 export type ResumeMode = "interactive" | "background";
@@ -86,25 +85,119 @@ export interface PersistedSubagentLaunchMetadata {
 	denyEnv?: string;
 }
 
-const SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
+/**
+ * A launch metadata record as read back from a session file.
+ *
+ * Only `version` and `mode` select a record. Every other field was written by
+ * some version of this extension and may be missing, or malformed after a
+ * hand edit, so each one is optional and decoded on its own. A field that fails
+ * its decode is omitted; it never rejects the record. That matters for the
+ * spawn grant (`spawnBudget`, `spawnableAgents`, `denyTools`): the first
+ * selected record owns it. An omitted `spawnBudget` or `spawnableAgents` reads
+ * as the restrictive default (zero budget, no spawnable agents), and a list
+ * keeps only its string names, so an unrelated bad field can neither widen the
+ * grant nor hand authority to a later record.
+ *
+ * Execution-policy fields (see `StoredPolicyField`) are different. Absent
+ * means a legacy record and keeps its default. Present but malformed means
+ * the constraint is unknown, and the default would widen capabilities or drop
+ * a budget. Decoding omits the value and names the field in
+ * `invalidPolicyFields` so resume refuses instead of launching. The marker is
+ * read-side only and is never written.
+ */
+export type StoredSubagentLaunchMetadata = { version: 1; mode: ResumeMode } & Partial<
+	Omit<PersistedSubagentLaunchMetadata, "version" | "mode">
+> & { invalidPolicyFields?: StoredPolicyField[] };
+
+/**
+ * Stored fields that resume turns into launch arguments, environment, budgets
+ * or agent and model selection. A present value that fails its decode makes
+ * the whole launch policy unknown.
+ */
+export type StoredPolicyField =
+	| "tools"
+	| "denyTools"
+	| "skills"
+	| "extensions"
+	| "noContextFiles"
+	| "allowModelOverride"
+	| "allowedModels"
+	| "agent"
+	| "model"
+	| "thinking"
+	| "modelRef"
+	| "definitionModel"
+	| "definitionThinking"
+	| "agentConfigDir"
+	| "cwd"
+	| "systemPromptMode"
+	| "systemPrompt"
+	| "boundarySystemPrompt"
+	| "timeout"
+	| "idleTimeout"
+	| "timeoutWarnThreshold"
+	| "onTimeout"
+	| "contextWarnThreshold"
+	| "contextWarnStep"
+	| "flags"
+	| "env"
+	| "denyEnv";
+
+export const SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
+
+/** Matches any object entry, whether parsed from JSONL or already shaped by a caller. */
+const ENTRY_MARKER_SCHEMA = Type.Object({
+	type: Type.Optional(Type.Unknown()),
+	customType: Type.Optional(Type.Unknown()),
+});
 
 /**
  * Generate a unique session file path for a subagent.
  */
 export function generateSubagentSessionFile(sessionDir: string): string {
 	const ts = `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23)}Z`;
+
 	const uuid = [
 		Math.random().toString(16).slice(2, 10),
 		Math.random().toString(16).slice(2, 10),
 		Math.random().toString(16).slice(2, 10),
 		Math.random().toString(16).slice(2, 6),
 	].join("-");
+
 	return join(sessionDir, `${ts}_${uuid}.jsonl`);
 }
 
 export function getDoneSentinelFile(sessionFile: string, id: string): string {
 	const base = basename(sessionFile, ".jsonl");
+
 	return join(tmpdir(), `pi-subagent-done-${base}-${id}.txt`);
+}
+
+/** The session header line a child session file starts with. `name` and `parentSession` are written only when known. */
+interface ChildSessionHeader {
+	type: "session";
+	version: 3;
+	id: string;
+	timestamp: string;
+	cwd: string;
+	name?: string;
+	parentSession?: string;
+}
+
+function buildChildSessionHeader(cwd: string, sessionName?: string, parentSession?: string): ChildSessionHeader {
+	const header: ChildSessionHeader = {
+		type: "session",
+		version: 3,
+		id: randomUUID(),
+		timestamp: new Date().toISOString(),
+		cwd,
+	};
+
+	if (sessionName) header.name = sessionName;
+
+	if (parentSession) header.parentSession = parentSession;
+
+	return header;
 }
 
 function writeHeaderOnlySubagentSessionFile(
@@ -117,15 +210,7 @@ function writeHeaderOnlySubagentSessionFile(
 	mkdirSync(dirname(childSessionFile), { recursive: true });
 	writeFileSync(
 		childSessionFile,
-		`${JSON.stringify({
-			type: "session",
-			version: 3,
-			id: randomUUID(),
-			timestamp: new Date().toISOString(),
-			cwd,
-			...(sessionName ? { name: sessionName } : {}),
-			...(parentSessionFile ? { parentSession: parentSessionFile } : {}),
-		})}\n`,
+		`${JSON.stringify(buildChildSessionHeader(cwd, sessionName, parentSessionFile))}\n`,
 		"utf8",
 	);
 }
@@ -142,81 +227,95 @@ export function seedSubagentSessionFile(
 ): void {
 	void cwd;
 	mkdirSync(dirname(childSessionFile), { recursive: true });
+
 	// Write a session header for lineage-only so the session file exists before
 	// the background child starts. This prevents a race where the parent's
 	// writeSubagentLaunchMetadataEntryWhenReady fallback writes a header that
 	// the child then duplicates when Pi starts.
 	if (mode === "lineage-only") {
 		writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
+
 		return;
 	}
 
 	if (mode === "fork") {
 		const parentManager = SessionManager.open(parentSessionFile, undefined, cwd);
 		const leafId = seedOptions?.activeLeafId ?? parentManager.getLeafId();
+
 		if (!leafId) {
 			writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
+
 			return;
 		}
+
 		// Filter roster reminders out of the inherited branch, then re-chain the
 		// surviving entries. getBranch walks parentId links, so dropping an entry
 		// without re-linking leaves the next entry pointing at a missing id and
 		// silently truncates the fork's inherited context at that point.
 		const rawBranch = parentManager.getBranch(leafId);
-		const branch: Array<Record<string, unknown>> = [];
+		const branch: SessionEntry[] = [];
 		let prevId: string | null = null;
+
 		for (const entry of rawBranch) {
-			if ((entry as { customType?: unknown }).customType === "subagent_roster") continue;
-			const e = entry as unknown as Record<string, unknown> & { id?: unknown; parentId?: unknown };
-			branch.push({ ...e, ...(typeof e.id === "string" ? { parentId: prevId } : {}) });
-			if (typeof e.id === "string") prevId = e.id;
+			if ("customType" in entry && entry.customType === "subagent_roster") continue;
+			branch.push({ ...entry, parentId: prevId });
+			prevId = entry.id;
 		}
+
 		if (branch.length === 0) {
 			writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
+
 			return;
 		}
-		const header = {
-			type: "session",
-			version: 3,
-			id: randomUUID(),
-			timestamp: new Date().toISOString(),
-			cwd,
-			...(seedOptions?.sessionName ? { name: seedOptions.sessionName } : {}),
-			parentSession: parentSessionFile,
-		};
+
+		const header = buildChildSessionHeader(cwd, seedOptions?.sessionName, parentSessionFile);
+
 		writeFileSync(
 			childSessionFile,
 			`${[header, ...branch].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
 			"utf8",
 		);
+
 		return;
 	}
 }
 
+/** The id of the last non-`session` record line, or undefined when the line is not a usable record. */
+function readScannedEntryId(entry: JsonValue): string | undefined {
+	if (!isJsonObject(entry) || entry.type === "session") return undefined;
+
+	return readJsonString(entry.id);
+}
+
 function getLastSessionEntryId(sessionFile: string): string | null {
 	if (!existsSync(sessionFile)) return null;
+
 	const lines = readFileSync(sessionFile, "utf8")
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean);
+
 	for (let i = lines.length - 1; i >= 0; i--) {
 		try {
-			const entry = JSON.parse(lines[i]);
-			if (entry.type !== "session" && typeof entry.id === "string") return entry.id;
+			const id = readScannedEntryId(parseJson(lines[i]));
+
+			if (id !== undefined) return id;
 		} catch {
 			// Ignore malformed historical lines here; session loading will report them later.
 		}
 	}
+
 	return null;
 }
 
 export function writeChildContextBoundaryEntry(
 	childSessionFile: string,
-	options: ChildContextBoundaryOptions,
+	options: ChildContextBoundaryEntryOptions,
 	content: string,
 ): void {
 	if (!existsSync(childSessionFile)) return;
 	const parentId = getLastSessionEntryId(childSessionFile);
+
 	const line = JSON.stringify({
 		type: "custom_message",
 		customType: "subagent_boundary",
@@ -227,6 +326,7 @@ export function writeChildContextBoundaryEntry(
 		parentId,
 		timestamp: new Date().toISOString(),
 	});
+
 	writeFileSync(childSessionFile, `${line}\n`, { flag: "a" });
 }
 
@@ -242,8 +342,10 @@ export function writeSubagentModelStateEntries(
 ): void {
 	if (!metadata.model) return;
 	const slash = metadata.model.indexOf("/");
+
 	if (slash === -1) return;
 	mkdirSync(dirname(path), { recursive: true });
+
 	if (!existsSync(path)) writeHeaderOnlySubagentSessionFile(path);
 	let parentId = getLastSessionEntryId(path);
 	const modelId = randomUUID().slice(0, 8);
@@ -260,6 +362,7 @@ export function writeSubagentModelStateEntries(
 		"utf8",
 	);
 	parentId = modelId;
+
 	if (!metadata.thinking) return;
 	appendFileSync(
 		path,
@@ -274,9 +377,10 @@ export function writeSubagentModelStateEntries(
 	);
 }
 
-export function writeSubagentLaunchMetadataEntry(path: string, metadata: PersistedSubagentLaunchMetadata): void {
+export function writeSubagentLaunchMetadataEntry(path: string, metadata: StoredSubagentLaunchMetadata): void {
 	if (!existsSync(path)) return;
 	const parentId = getLastSessionEntryId(path);
+
 	const line = JSON.stringify({
 		type: "custom",
 		customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE,
@@ -285,16 +389,17 @@ export function writeSubagentLaunchMetadataEntry(path: string, metadata: Persist
 		parentId,
 		timestamp: new Date().toISOString(),
 	});
+
 	appendFileSync(path, `${line}\n`, "utf8");
 }
 
-async function waitForSessionFile(path: string, timeoutMs = 5000): Promise<boolean> {
-	const startedAt = Date.now();
-	while (Date.now() - startedAt < timeoutMs) {
-		if (existsSync(path)) return true;
-		await new Promise<void>((resolve) => setTimeout(resolve, 100));
-	}
-	return existsSync(path);
+async function waitForSessionFile(path: string, timeoutMs = 5000, startedAt = Date.now()): Promise<boolean> {
+	if (existsSync(path)) return true;
+
+	if (Date.now() - startedAt >= timeoutMs) return false;
+	await new Promise<void>((resolve) => setTimeout(resolve, 100));
+
+	return waitForSessionFile(path, timeoutMs, startedAt);
 }
 
 export async function writeSubagentLaunchMetadataEntryWhenReady(
@@ -304,8 +409,10 @@ export async function writeSubagentLaunchMetadataEntryWhenReady(
 ): Promise<void> {
 	if (await waitForSessionFile(path, timeoutMs)) {
 		writeSubagentLaunchMetadataEntry(path, metadata);
+
 		return;
 	}
+
 	writeHeaderOnlySubagentSessionFile(path, metadata.cwd, undefined, metadata.sessionTitle);
 	writeSubagentLaunchMetadataEntry(path, metadata);
 }
@@ -322,47 +429,20 @@ export function isResumeMode(value: unknown): value is ResumeMode {
  * would include inherited parent history. Return the index just after the
  * marker, or 0 for standalone/lineage sessions that have no marker.
  */
-export function getSubagentActivityStartIndex(
-	entries: ReadonlyArray<{ type?: unknown; customType?: unknown }>,
-): number {
+export function getSubagentActivityStartIndex(entries: ReadonlyArray<JsonValue | SessionEntryLike>): number {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
-		if (entry?.type === "custom" && entry.customType === SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE) {
+
+		if (
+			Value.Check(ENTRY_MARKER_SCHEMA, entry) &&
+			entry.type === "custom" &&
+			entry.customType === SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE
+		) {
 			return i + 1;
 		}
 	}
+
 	return 0;
-}
-
-export function readSubagentLaunchMetadataEntries(path: string): PersistedSubagentLaunchMetadata[] {
-	const metadata: PersistedSubagentLaunchMetadata[] = [];
-	try {
-		const entries = getEntries(path) as Array<Record<string, unknown>>;
-		for (const entry of entries) {
-			if (entry?.type !== "custom" || entry.customType !== SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE) continue;
-			const data = entry.data as Partial<PersistedSubagentLaunchMetadata> | undefined;
-			if (!data || data.version !== 1 || !isResumeMode(data.mode)) continue;
-			metadata.push(data as PersistedSubagentLaunchMetadata);
-		}
-	} catch {
-		return [];
-	}
-	return metadata;
-}
-
-/**
- * Returns the first valid launch metadata entry, which the parent writes at
- * launch. Later entries can be appended by the child session, so they never
- * override the launch grants recorded here.
- *
- * This is an ordering guard, not a trust boundary. The child session runs as
- * the same OS user as the parent, so a child that can write files can rewrite
- * this entry in place — and can equally edit its own agent definition. Nothing
- * read here is trustworthy against a hostile child; it only stops later
- * appends from widening an earlier grant.
- */
-export function readSubagentLaunchMetadata(path: string): PersistedSubagentLaunchMetadata | undefined {
-	return readSubagentLaunchMetadataEntries(path)[0];
 }
 
 /**
@@ -372,13 +452,16 @@ export function readSubagentLaunchMetadata(path: string): PersistedSubagentLaunc
 export function readSubagentExtensionEntry(path: string): string[] | undefined {
 	try {
 		const extPath = `${path}.ext`;
+
 		if (!existsSync(extPath)) return undefined;
 		const content = readFileSync(extPath, "utf8");
 		const entry = JSON.parse(content.trim());
+
 		if (Array.isArray(entry?.extensions)) return entry.extensions;
 	} catch {
 		// best-effort; fall back to --no-extensions
 	}
+
 	return undefined;
 }
 
@@ -387,6 +470,7 @@ export function resolveEffectiveSessionMode(
 	agentDefs: AgentDefaults | null,
 ): SubagentSessionMode {
 	if (agentDefs?.sessionMode) return agentDefs.sessionMode;
+
 	return "lineage-only";
 }
 
@@ -398,7 +482,9 @@ export function resolveTaskSessionMode(
 	getNoSessionSeedMode: (sessionMode: SubagentSessionMode) => Exclude<SubagentSessionMode, "standalone"> | null,
 ): SubagentSessionMode {
 	const sessionMode = resolveEffectiveSessionMode({}, agentDefs);
+
 	if (!resolveSubagentNoSession(agentDefs)) return sessionMode;
+
 	return getNoSessionSeedMode(sessionMode) ?? sessionMode;
 }
 
@@ -406,11 +492,12 @@ export function buildPiPromptArgs(skills: string[], taskArg: string, directTask:
 	const skillPrompts = skills.map((skill) => `/skill:${skill}`);
 	const isArtifactTask = taskArg.startsWith("@");
 	const needsSeparator = isArtifactTask && (skillPrompts.length > 0 || directTask);
+
 	return [...(needsSeparator ? [""] : []), ...skillPrompts, taskArg];
 }
 
 export function buildIdentityBlock(agentDefs: AgentDefaults | null, systemPrompt?: string): string {
 	return [agentDefs?.body, systemPrompt]
-		.filter((value): value is string => typeof value === "string" && value.trim() !== "")
+		.filter((value): value is string => value !== undefined && value.trim() !== "")
 		.join("\n\n");
 }

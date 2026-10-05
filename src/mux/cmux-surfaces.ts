@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { type CliJson, type CliJsonObject, isCliJsonObject, parseCliJson, stringField } from "./cli-json.ts";
 
 type CmuxFocusSnapshot = {
 	surfaceRef?: string;
@@ -18,18 +19,16 @@ type CmuxIdentifySnapshot = {
 };
 
 const DEFAULT_INTERACTIVE_MIN_COLUMNS = 50;
+
 const DEFAULT_INTERACTIVE_MIN_ROWS = 10;
 
-function nonEmptyString(value: unknown): value is string {
-	return typeof value === "string" && value.length > 0;
-}
+function positiveNumber(value: CliJson | undefined): number | undefined {
+	const number = Number(value);
 
-function positiveNumber(value: unknown): number | undefined {
-	const number = typeof value === "number" ? value : Number(value);
 	return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
-function parseCmuxColumns(record: Record<string, unknown>): number | undefined {
+function parseCmuxColumns(record: CliJsonObject): number | undefined {
 	return (
 		positiveNumber(record.columns) ??
 		positiveNumber(record.cols) ??
@@ -38,118 +37,77 @@ function parseCmuxColumns(record: Record<string, unknown>): number | undefined {
 	);
 }
 
-function parseCmuxRows(record: Record<string, unknown>): number | undefined {
+function parseCmuxRows(record: CliJsonObject): number | undefined {
 	return positiveNumber(record.rows) ?? positiveNumber(record.height) ?? positiveNumber(record.pane_rows);
 }
 
-function parseCmuxFocusedSnapshot(value: unknown): CmuxFocusSnapshot | null {
-	if (!value || typeof value !== "object") return null;
+/** Read the `focused` or `caller` entry of `cmux identify --json`; null when it names no surface or pane. */
+function parseCmuxFocusSnapshot(value: CliJson | null, key: "focused" | "caller"): CmuxFocusSnapshot | null {
+	if (!isCliJsonObject(value)) return null;
 
-	const focused = (value as { focused?: unknown }).focused;
-	if (!focused || typeof focused !== "object") return null;
+	const record = value[key];
 
-	const record = focused as {
-		surface_ref?: unknown;
-		pane_ref?: unknown;
-		columns?: unknown;
-		cols?: unknown;
-		width?: unknown;
-		pane_columns?: unknown;
-		rows?: unknown;
-		height?: unknown;
-		pane_rows?: unknown;
-	};
-	const surfaceRef = nonEmptyString(record.surface_ref) ? record.surface_ref : undefined;
-	const paneRef = nonEmptyString(record.pane_ref) ? record.pane_ref : undefined;
-	const columns = parseCmuxColumns(record);
-	const rows = parseCmuxRows(record);
+	if (!isCliJsonObject(record)) return null;
+
+	const surfaceRef = stringField(record, "surface_ref");
+	const paneRef = stringField(record, "pane_ref");
 
 	if (!surfaceRef && !paneRef) return null;
-	return { surfaceRef, paneRef, columns, rows };
+
+	return { surfaceRef, paneRef, columns: parseCmuxColumns(record), rows: parseCmuxRows(record) };
 }
 
-function parseCmuxJson(value: string): unknown | null {
+function parseCmuxJson(value: string): CliJson | null {
 	try {
-		return JSON.parse(value);
+		return parseCliJson(value);
 	} catch {
 		return null;
 	}
 }
 
-function parseCmuxCallerSnapshot(value: unknown): CmuxFocusSnapshot | null {
-	if (!value || typeof value !== "object") return null;
-
-	const caller = (value as { caller?: unknown }).caller;
-	if (!caller || typeof caller !== "object") return null;
-
-	const record = caller as {
-		surface_ref?: unknown;
-		pane_ref?: unknown;
-		columns?: unknown;
-		cols?: unknown;
-		width?: unknown;
-		pane_columns?: unknown;
-		rows?: unknown;
-		height?: unknown;
-		pane_rows?: unknown;
-	};
-	const surfaceRef = nonEmptyString(record.surface_ref) ? record.surface_ref : undefined;
-	const paneRef = nonEmptyString(record.pane_ref) ? record.pane_ref : undefined;
-	const columns = parseCmuxColumns(record);
-	const rows = parseCmuxRows(record);
-
-	if (!surfaceRef && !paneRef) return null;
-	return { surfaceRef, paneRef, columns, rows };
-}
-
 function parseCmuxCreatedSurface(output: string, command: string): CmuxCreatedSurface {
 	const surfaceMatch = output.match(/surface:\d+/);
+
 	if (!surfaceMatch) {
 		throw new Error(`Unexpected cmux ${command} output: ${output}`);
 	}
+
 	return {
 		surface: surfaceMatch[0],
 		paneRef: output.match(/pane:\d+/)?.[0],
 	};
 }
 
-function parseCmuxPaneRefForSurface(value: unknown, surface: string): string | null {
-	if (!value || typeof value !== "object") return null;
+function parseCmuxPaneRefForSurface(value: CliJson | null, surface: string): string | null {
+	if (!isCliJsonObject(value)) return null;
 
-	const record = value as {
-		surface_ref?: unknown;
-		pane_ref?: unknown;
-		caller?: unknown;
-	};
-	if (record.surface_ref === surface && nonEmptyString(record.pane_ref)) {
-		return record.pane_ref;
+	if (value.surface_ref === surface) {
+		const paneRef = stringField(value, "pane_ref");
+
+		if (paneRef) return paneRef;
 	}
 
-	const caller = record.caller;
-	if (!caller || typeof caller !== "object") return null;
+	const caller = value.caller;
 
-	const callerRecord = caller as {
-		surface_ref?: unknown;
-		pane_ref?: unknown;
-	};
-	if (callerRecord.surface_ref === surface && nonEmptyString(callerRecord.pane_ref)) {
-		return callerRecord.pane_ref;
-	}
+	if (!isCliJsonObject(caller) || caller.surface_ref !== surface) return null;
 
-	return null;
+	return stringField(caller, "pane_ref") ?? null;
 }
 
 function readCmux(args: string[]): string | null {
 	const result = spawnSync("cmux", args, { encoding: "utf8" });
+
 	if (result.error || result.status !== 0 || !result.stdout.trim()) return null;
+
 	return result.stdout;
 }
 
 function parseCmuxIdentifySnapshot(value: string | null): CmuxIdentifySnapshot {
 	const parsed = value ? parseCmuxJson(value) : null;
+
 	return {
-		focused: parseCmuxFocusedSnapshot(parsed),
-		caller: parseCmuxCallerSnapshot(parsed),
+		focused: parseCmuxFocusSnapshot(parsed, "focused"),
+		caller: parseCmuxFocusSnapshot(parsed, "caller"),
 	};
 }
 
@@ -163,6 +121,7 @@ function captureCmuxFocusSnapshot(): CmuxFocusSnapshot | null {
 
 function readCmuxPaneRefForSurface(surface: string): string | null {
 	const info = readCmux(["identify", "--surface", surface]);
+
 	return info ? parseCmuxPaneRefForSurface(parseCmuxJson(info), surface) : null;
 }
 
@@ -188,7 +147,9 @@ function waitForCmuxFocusSettle(): void {
 
 function cmuxFocusMatchesChild(currentFocus: CmuxFocusSnapshot | null, child: CmuxCreatedSurface): boolean {
 	if (!currentFocus) return false;
+
 	if (currentFocus.surfaceRef === child.surface) return true;
+
 	return !!currentFocus.paneRef && currentFocus.paneRef === child.paneRef;
 }
 
@@ -212,6 +173,7 @@ function restoreCmuxFocusIfLaunchSurfaceFocused(
 
 	waitForCmuxFocusSettle();
 	const currentFocus = captureCmuxFocusSnapshot();
+
 	if (
 		cmuxFocusMatchesChild(currentFocus, child) ||
 		cmuxFocusMatchesSurfaceRef(currentFocus, options?.sourceSurfaceRef) ||
@@ -257,6 +219,7 @@ function createCmuxChildSurface(
 
 function canSplitCmuxPaneRight(snapshot: CmuxFocusSnapshot | null): boolean {
 	if (!snapshot?.columns || !snapshot.rows) return false;
+
 	return (
 		Math.floor(snapshot.columns / 2) >= DEFAULT_INTERACTIVE_MIN_COLUMNS && snapshot.rows >= DEFAULT_INTERACTIVE_MIN_ROWS
 	);
@@ -268,7 +231,9 @@ function createCmuxSplitSurface(
 	fromSurface?: string,
 ): CmuxCreatedSurface {
 	const args = ["new-split", direction];
+
 	if (fromSurface) args.push("--surface", fromSurface);
+
 	return createCmuxChildSurface(name, args, "new-split", {
 		sourceSurfaceRef: fromSurface,
 	});
@@ -277,9 +242,11 @@ function createCmuxSplitSurface(
 export function createCmuxSurface(name: string): string {
 	const snapshot = captureCmuxIdentifySnapshot().focused;
 	const sourceSurface = snapshot?.surfaceRef ?? process.env.CMUX_SURFACE_ID;
+
 	if (canSplitCmuxPaneRight(snapshot)) {
 		return createCmuxSplitSurface(name, "right", sourceSurface).surface;
 	}
+
 	return createCmuxChildSurface(name, ["new-surface"], "new-surface").surface;
 }
 

@@ -3,26 +3,46 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type {
-	Api,
-	AssistantMessage,
-	Model,
-	SimpleStreamOptions,
-	TranscriptContext,
-} from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
+	type CacheWarmingDecisionEvent,
 	createAgentSession,
 	DefaultResourceLoader,
 	type ExtensionFactory,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
+	type TerminalInputHandler,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import subagentsExtension from "../../src/index.ts";
 import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
+
+interface CacheWarmingFixtureState {
+	toolExecutions: number;
+	legacyStop: boolean;
+	veto: boolean;
+	headerCalls: number;
+	payloadCalls: number;
+	vetoCalls: number;
+	decisions: CacheWarmingDecisionEvent[];
+	retention: "short" | "long";
+	hookFailure: "none" | "header" | "payload" | "veto";
+}
+
+const TOOL_GATE_MAX_TURNS = 100;
+
+const TICK_SETTLE_TURNS = 8;
+
+/** Yield to the event loop until `done` holds or `turnsLeft` turns pass. */
+async function flushImmediatesUntil(done: () => boolean, turnsLeft: number): Promise<void> {
+	if (done() || turnsLeft <= 0) return;
+	await new Promise<void>((resolve) => setImmediate(resolve));
+
+	return flushImmediatesUntil(done, turnsLeft - 1);
+}
 
 /** Start an in-memory SDK parent with a terminating mock tool and a network-forbidden provider. */
 export async function cacheWarmingSession(
@@ -43,6 +63,7 @@ export async function cacheWarmingSession(
 	const dir = await mkdtemp(join(tmpdir(), "pi-cache-warming-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const savedEnv = new Map<string, string | undefined>();
+
 	if (options.childIdentity) {
 		// The real extension registers only when a named agent exists.
 		await mkdir(join(dir, "agents"));
@@ -50,20 +71,20 @@ export async function cacheWarmingSession(
 			join(dir, "agents", "worker.md"),
 			"---\nname: worker\ndescription: Offline fixture\n---\nDo nothing.\n",
 		);
-		for (const key of [
-			"PI_CODING_AGENT_DIR",
-			...Object.keys(options.childIdentity),
-		])
+
+		for (const key of ["PI_CODING_AGENT_DIR", ...Object.keys(options.childIdentity)])
 			savedEnv.set(key, process.env[key]);
 		process.env.PI_CODING_AGENT_DIR = dir;
 		Object.assign(process.env, options.childIdentity);
 	}
+
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "streaming",
 		compaction: { enabled: false },
 		retry: { enabled: false },
 		defaultTools: [],
 	});
+
 	const model: Model<Api> = {
 		id: "offline",
 		name: "Offline fixture",
@@ -77,36 +98,37 @@ export async function cacheWarmingSession(
 		promptCache: { short: 300, long: 3600 },
 		cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 	};
+
 	const calls: Array<{
 		context: TranscriptContext;
 		options: SimpleStreamOptions;
 		payload: unknown;
 	}> = [];
+
 	const errors: string[] = [];
 	const notices: string[] = [];
-	const state = {
+
+	const state: CacheWarmingFixtureState = {
 		toolExecutions: 0,
 		legacyStop: false,
 		veto: false,
 		headerCalls: 0,
 		payloadCalls: 0,
 		vetoCalls: 0,
-		decisions: [] as Array<Record<string, unknown>>,
+		decisions: [],
 		retention: options.retention ?? "short",
-		hookFailure: "none" as "none" | "header" | "payload" | "veto",
+		hookFailure: "none",
 	};
+
 	const lifetime = new AbortController();
 	let binding: ReturnType<typeof registerDelegatedCacheWarming>;
-	let terminalInput: ((data: string) => unknown) | undefined;
+	let terminalInput: TerminalInputHandler | undefined;
 	outstandingWork.running.clear();
 	outstandingWork.reset();
 	const manager = SessionManager.inMemory(dir);
-	const rosterId = manager.appendCustomMessageEntry(
-		"subagent_roster",
-		"Unchanged roster",
-		false,
-		{},
-	);
+
+	const rosterId = manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
+
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
 		agentDir: dir,
@@ -121,26 +143,20 @@ export async function cacheWarmingSession(
 			...(options.extension ? [options.extension] : []),
 			(pi) => {
 				if (options.childIdentity) subagentsExtension(pi);
-				else
-					binding = registerDelegatedCacheWarming(
-						pi,
-						lifetime.signal,
-						() => state.legacyStop,
-					);
+				else binding = registerDelegatedCacheWarming(pi, lifetime.signal, () => state.legacyStop);
 				pi.on("before_provider_headers", (event) => {
-					if (state.hookFailure === "header")
-						throw new Error("header hook failed");
+					if (state.hookFailure === "header") throw new Error("header hook failed");
 					event.headers["x-test-dynamic"] = String(++state.headerCalls);
 				});
 				pi.on("before_provider_request", () => {
-					if (state.hookFailure === "payload")
-						throw new Error("payload hook failed");
+					if (state.hookFailure === "payload") throw new Error("payload hook failed");
 					state.payloadCalls++;
 				});
 				pi.on("cache_warming_decision", (event) => {
 					if (state.hookFailure === "veto") throw new Error("veto hook failed");
 					state.decisions.push({ ...event });
 					state.vetoCalls++;
+
 					return state.veto ? { action: "stop" } : undefined;
 				});
 				pi.on("turn_end", () => {});
@@ -164,7 +180,9 @@ export async function cacheWarmingSession(
 							startTime: Date.now(),
 							abortController: new AbortController(),
 						});
+
 						if (options.toolGate) await options.toolGate;
+
 						return {
 							content: [{ type: "text", text: "started" }],
 							details: {},
@@ -177,8 +195,9 @@ export async function cacheWarmingSession(
 					baseUrl: model.baseUrl,
 					apiKey: "offline-key",
 					models: [model],
-					streamSimple(m, requestContext, options = {}) {
+					streamSimple(m, requestContext, streamOptions = {}) {
 						const stream = new AssistantMessageEventStream();
+
 						const message: AssistantMessage = {
 							role: "assistant",
 							api: m.api,
@@ -209,24 +228,23 @@ export async function cacheWarmingSession(
 								},
 							},
 						};
-						queueMicrotask(async () => {
+
+						const deliver = async (): Promise<void> => {
 							try {
 								const payload =
 									m.api === "anthropic-messages"
 										? {
-												cache_control: {
-													type: "ephemeral",
-													...(state.retention === "long" ? { ttl: "1h" } : {}),
-												},
+												cache_control:
+													state.retention === "long" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" },
 											}
 										: {
-												prompt_cache_retention:
-													state.retention === "long" ? "24h" : "in_memory",
+												prompt_cache_retention: state.retention === "long" ? "24h" : "in_memory",
 											};
-								const transformed = await options.onPayload?.(payload, m);
+
+								const transformed = await streamOptions.onPayload?.(payload, m);
 								calls.push({
 									context: requestContext,
-									options,
+									options: streamOptions,
 									payload: transformed ?? payload,
 								});
 								stream.push({ type: "done", reason: "toolUse", message });
@@ -243,15 +261,20 @@ export async function cacheWarmingSession(
 								});
 								stream.end();
 							}
-						});
+						};
+
+						queueMicrotask(() => void deliver());
+
 						return stream;
 					},
 				});
 			},
 		],
 	});
+
 	await loader.reload();
 	assert.equal(loader.getExtensions().errors.length, 0);
+
 	const runtime = await ModelRuntime.create({
 		authPath: join(dir, "auth.json"),
 		modelsPath: null,
@@ -259,6 +282,7 @@ export async function cacheWarmingSession(
 		allowModelNetwork: false,
 		refreshOnCreate: false,
 	});
+
 	const { session } = await createAgentSession({
 		cwd: dir,
 		agentDir: dir,
@@ -270,18 +294,22 @@ export async function cacheWarmingSession(
 		sessionManager: manager,
 		settingsManager: settings,
 	});
+
 	t.after(async () => {
 		binding?.dispose();
+
 		if (options.childIdentity)
 			await session.extensionRunner?.emit({
 				type: "session_shutdown",
 				reason: "quit",
 			});
 		session.dispose();
+
 		for (const [key, value] of savedEnv) {
 			if (value === undefined) delete process.env[key];
 			else process.env[key] = value;
 		}
+
 		outstandingWork.running.clear();
 		outstandingWork.reset();
 		assert.deepEqual(errors, options.expectedErrors ?? []);
@@ -296,6 +324,7 @@ export async function cacheWarmingSession(
 			},
 			onTerminalInput: (handler) => {
 				terminalInput = handler;
+
 				return () => {
 					terminalInput = undefined;
 				};
@@ -304,17 +333,14 @@ export async function cacheWarmingSession(
 	});
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
 	const prompt = session.prompt("Delegate.");
+
 	if (options.toolGate) {
-		for (
-			let attempt = 0;
-			state.toolExecutions === 0 && attempt < 100;
-			attempt++
-		)
-			await new Promise<void>((done) => setImmediate(done));
+		await flushImmediatesUntil(() => state.toolExecutions > 0, TOOL_GATE_MAX_TURNS);
 	} else await prompt;
 	assert.equal(session.isIdle, !options.toolGate);
 	assert.equal(state.toolExecutions, 1);
 	assert.ok(binding || options.childIdentity);
+
 	return {
 		notices,
 		prompt,
@@ -323,10 +349,8 @@ export async function cacheWarmingSession(
 		manager,
 		settings,
 		get warmer() {
-			assert.ok(
-				binding,
-				"Nested fixtures observe session status, not a private warmer",
-			);
+			assert.ok(binding, "Nested fixtures observe session status, not a private warmer");
+
 			return binding.warmer;
 		},
 		calls,
@@ -336,8 +360,8 @@ export async function cacheWarmingSession(
 		escape: () => terminalInput?.("\x1b"),
 		async tick(ms: number) {
 			t.mock.timers.tick(ms);
-			for (let i = 0; i < 8; i++)
-				await new Promise<void>((resolve) => setImmediate(resolve));
+
+			await flushImmediatesUntil(() => false, TICK_SETTLE_TURNS);
 		},
 	};
 }

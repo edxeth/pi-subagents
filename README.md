@@ -949,7 +949,7 @@ Live test knobs:
 - `PI_SUBAGENT_LIVE_MODEL`
 - `PI_SUBAGENT_KEEP_E2E_TMP`
 - `PI_SUBAGENT_LIVE_LOCK_PATH`
-- `PI_SUBAGENT_ALLOW_VERIFIED_E2E` (llm-as-a-verifier live e2e; also needs `DEEPSEEK_API_KEY`)
+- `PI_SUBAGENT_ALLOW_VERIFIED_E2E` (llm-as-a-verifier live e2e; also needs `PI_SUBAGENT_VF_E2E_VERIFIER_MODEL=provider/model[:thinking]` for a logprobs-capable verifier, and `PI_SUBAGENT_VF_E2E_MODEL` or `PI_SUBAGENT_LIVE_MODEL` for the candidates)
 - `PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS` — override the provider-error recovery backoff windows (comma-separated ms, e.g. `10000,11000,12000`) so a live Pi process can exercise the wait → nudge → kill path without waiting the full 30/60/90s. Values below 10000ms are clamped so recovery does not race Pi's own default auto-retry backoff. Defaults to the production `30000,60000,90000`.
 
 ## Herdr placement
@@ -1005,9 +1005,22 @@ Zellij 0.44.x needs a short focus transaction for directional and stacked placem
 Unit tests:
 
 ```bash
-bunx tsc --noEmit
+npm run typecheck
 npm test
 ```
+
+Static checks use local dev-dependency binaries (install with `bun install`):
+
+| Script | Tool | Purpose |
+| --- | --- | --- |
+| `npm run typecheck` | `tsc --noEmit` (TypeScript 6) | Independent typecheck. |
+| `npm run lint` / `npm run lint:fix` | Oxlint 1.86.0 + `oxlint-tsgolint` | Type-aware lint with the vendored anti-slop plugin (`tools/oxlint/anti-slop`, see `tools/oxlint/anti-slop/UPSTREAM.md`). `lint:fix` applies safe autofixes only. |
+| `npm run format` / `npm run format:check` | Oxfmt | Formatting for `src`, `test`, and `scripts`: tabs, double quotes, semicolons, `printWidth` 120. Import sorting is off. |
+| `npm run check:dead-code` | Fallow | Unused files, exports, types, and dependencies, plus circular imports. All at `error` severity. |
+| `npm run size` | `scripts/check-file-sizes.mjs` | `src` ≤ 600 LOC, `test` ≤ 1000 LOC. |
+| `npm run verify` | all of the above plus `npm test` | Stops at the first failing check. |
+
+Configuration lives in `.oxlintrc.json`, `.oxfmtrc.json`, and `.fallowrc.json`. Oxlint enables the `correctness`, `suspicious`, and `perf` categories at `error`, plus `no-floating-promises`, `no-misused-promises`, `no-explicit-any`, `no-non-null-assertion`, native `oxc/no-accumulating-spread`, and all 18 generic anti-slop rules. Pedantic, style, restriction, and nursery rules stay off. Fix findings instead of suppressing them. Fallow treats `src/index.ts` as a manual entry and `src/launch/run-child.mjs` and `scripts/live-vf-candidate-router.mjs` as dynamically loaded files, because they are launched by computed path. Manually run scripts count as entries only when `package.json` names them, so add a `test:*` script for every new manual script. Fallow writes a cache to `.fallow/` (gitignored).
 
 Herdr-focused fake tests:
 
@@ -1022,7 +1035,7 @@ The mux tests cover Herdr detection, adapter errors, geometry-aware placement, s
 Live tests:
 
 ```bash
-PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 DEEPSEEK_API_KEY=... npm run test:e2e-live-verified-fanout
+PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 PI_SUBAGENT_LIVE_MODEL=provider/model:high PI_SUBAGENT_VF_E2E_VERIFIER_MODEL=provider/model npm run test:e2e-live-verified-fanout
 PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:e2e-live-blocking
 PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:e2e-live-mix-blocking
 npm run test:e2e-live-deny-tools
@@ -1071,7 +1084,7 @@ Herdr validation record for this release:
 
 - `node --test test/mux/herdr.test.ts` passes the fake Herdr mux contract suite.
 - `node --test test/launch/herdr-interactive-launch.test.ts` passes the fake Herdr launch parity suite.
-- `bunx tsc --noEmit` passes type checking.
+- `npm run typecheck` passes type checking.
 - `npm test` runs the registered Herdr mux and launch suites through the repository test entrypoint.
 - `npm run test:live-herdr-mux` and `npm run test:live-herdr-pi` pass their skip guards when `PI_SUBAGENT_ALLOW_LIVE_WINDOWS` and `PI_SUBAGENT_LIVE_MODEL` are unset. A real live run requires the opt-in variables above.
 

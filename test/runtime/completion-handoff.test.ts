@@ -4,12 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { test } from "node:test";
-import type {
-	Api,
-	AssistantMessage,
-	Model,
-	TranscriptContext,
-} from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
 	createAgentSession,
@@ -21,10 +16,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { deliverCompletedSubagentResult } from "../../src/runtime/result-router.ts";
-import {
-	requestSubagentBatchStop,
-	resetRuntimeStateForTest,
-} from "../../src/runtime/state.ts";
+import { requestSubagentBatchStop, resetRuntimeStateForTest } from "../../src/runtime/state.ts";
 import type { CompletedSubagentResult } from "../../src/types.ts";
 
 /**
@@ -44,11 +36,12 @@ function completed(id: string): CompletedSubagentResult {
 		deliveryState: "detached",
 		parentClosePolicy: "terminate",
 		async: true,
+		deliveredTo: null,
 		exitCode: 0,
 		elapsed: 1,
 		summary: `report ${id}`,
 		reportContextUsage: false,
-	} as CompletedSubagentResult;
+	};
 }
 
 async function parentSession(t: TestContext) {
@@ -58,12 +51,14 @@ async function parentSession(t: TestContext) {
 	t.mock.method(globalThis, "fetch", () => {
 		throw new Error("Network forbidden in completion handoff tests");
 	});
+
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",
 		compaction: { enabled: false },
 		retry: { enabled: false },
 		defaultTools: [],
 	});
+
 	const model: Model<Api> = {
 		id: "offline",
 		name: "Offline fixture",
@@ -76,9 +71,11 @@ async function parentSession(t: TestContext) {
 		maxTokens: 1000,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	};
+
 	const requests: TranscriptContext[] = [];
 	let api: ExtensionAPI | undefined;
 	let duringLaunch: (() => void) | undefined;
+
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
 		agentDir: dir,
@@ -100,6 +97,7 @@ async function parentSession(t: TestContext) {
 					async execute() {
 						requestSubagentBatchStop();
 						duringLaunch?.();
+
 						return {
 							content: [{ type: "text", text: "launched" }],
 							details: {},
@@ -116,6 +114,7 @@ async function parentSession(t: TestContext) {
 						requests.push(context);
 						const stream = new AssistantMessageEventStream();
 						const launches = requests.length === 1;
+
 						const message: AssistantMessage = {
 							role: "assistant",
 							api: m.api,
@@ -148,6 +147,7 @@ async function parentSession(t: TestContext) {
 								},
 							},
 						};
+
 						queueMicrotask(() => {
 							stream.push({
 								type: "done",
@@ -156,13 +156,16 @@ async function parentSession(t: TestContext) {
 							});
 							stream.end(message);
 						});
+
 						return stream;
 					},
 				});
 			},
 		],
 	});
+
 	await loader.reload();
+
 	const runtime = await ModelRuntime.create({
 		authPath: join(dir, "auth.json"),
 		modelsPath: null,
@@ -170,6 +173,7 @@ async function parentSession(t: TestContext) {
 		allowModelNetwork: false,
 		refreshOnCreate: false,
 	});
+
 	const { session } = await createAgentSession({
 		cwd: dir,
 		agentDir: dir,
@@ -181,6 +185,7 @@ async function parentSession(t: TestContext) {
 		sessionManager: SessionManager.inMemory(dir),
 		settingsManager: settings,
 	});
+
 	t.after(() => {
 		session.dispose();
 		resetRuntimeStateForTest(() => {});
@@ -188,11 +193,11 @@ async function parentSession(t: TestContext) {
 	await session.bindExtensions({ mode: "print" });
 	const pi = api;
 	assert.ok(pi);
+
 	return {
 		session,
 		requests,
-		deliver: (id: string) =>
-			deliverCompletedSubagentResult(pi, completed(id), String),
+		deliver: (id: string) => deliverCompletedSubagentResult(pi, completed(id), String),
 		onLaunch(handler: () => void) {
 			duringLaunch = handler;
 		},
@@ -200,10 +205,15 @@ async function parentSession(t: TestContext) {
 }
 
 async function settle(session: { isStreaming: boolean }) {
-	for (let i = 0; i < 50 && session.isStreaming; i++)
+	for (let i = 0; i < 50 && session.isStreaming; i++) {
+		// oxlint-disable-next-line no-await-in-loop -- settle: each immediate must drain before the next so the streaming flag is observed per turn.
 		await new Promise<void>((done) => setImmediate(done));
-	for (let i = 0; i < 8; i++)
+	}
+
+	for (let i = 0; i < 8; i++) {
+		// oxlint-disable-next-line no-await-in-loop -- settle: queue drains in registration order across immediates.
 		await new Promise<void>((done) => setImmediate(done));
+	}
 }
 
 function sawReport(context: TranscriptContext, id: string): boolean {
@@ -211,8 +221,9 @@ function sawReport(context: TranscriptContext, id: string): boolean {
 }
 
 for (const autoExit of [false, true]) {
-	test(`a report that lands while the launch batch unwinds reaches the model without a human prompt${autoExit ? " (auto-exit)" : ""}`, async (t) => {
+	void test(`a report that lands while the launch batch unwinds reaches the model without a human prompt${autoExit ? " (auto-exit)" : ""}`, async (t) => {
 		const saved = process.env.PI_SUBAGENT_AUTO_EXIT;
+
 		if (autoExit) process.env.PI_SUBAGENT_AUTO_EXIT = "1";
 		else delete process.env.PI_SUBAGENT_AUTO_EXIT;
 		t.after(() => {
@@ -228,7 +239,7 @@ for (const autoExit of [false, true]) {
 	});
 }
 
-test("a report that arrives after the parent settled wakes it even if the batch-stop flag is stale", async (t) => {
+void test("a report that arrives after the parent settled wakes it even if the batch-stop flag is stale", async (t) => {
 	const saved = process.env.PI_SUBAGENT_AUTO_EXIT;
 	delete process.env.PI_SUBAGENT_AUTO_EXIT;
 	t.after(() => {

@@ -7,55 +7,64 @@
 // clean (no core block leaked, no leftovers).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 const liveModel = process.env.PI_SUBAGENT_LIVE_MODEL;
+
 if (!liveModel) {
 	throw new Error("Set PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] before running this live test.");
 }
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
+
 const sourceConfigDir = join(homedir(), ".pi", "agent");
+
 const realSkillsDir = join(sourceConfigDir, "skills");
+
 const codexExtensionSpec = "npm:@howaboua/pi-codex-conversion";
+
 const realNpmDir = join(sourceConfigDir, "npm");
+
 if (!existsSync(join(realNpmDir, "node_modules", "@howaboua", "pi-codex-conversion"))) {
 	throw new Error("Missing installed codex extension under ~/.pi/agent/npm.");
 }
 
 const tmpRoot = join(tmpdir(), `pi-subagents-live-sv-codex-${process.pid}`);
+
 const sessionDir = join(tmpRoot, "sessions");
+
 // The codex package has native dependencies that break when pi re-resolves it
 // under a foreign config root (temporary install, blocked postinstalls), so
 // this test runs against the REAL config root with temporary agent files,
 // following the repo's live-test convention. cleanup() removes them again.
 const configDir = sourceConfigDir;
+
 const agentsDir = join(configDir, "agents");
+
 // The probe lives in the throwaway tmp root, never in the real config dir.
 const extensionsDir = join(tmpRoot, "extensions");
+
 const probeExtensionFile = join(extensionsDir, "live-e2e-sv-codex-probe.ts");
+
 const snapshotsDir = join(tmpRoot, "snapshots");
+
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
+
 // Collision-safe names: the agent files live in the real config dir for one
 // run and are removed in cleanup().
 const AGENT_AUTO = `live-e2e-cx-auto-${process.pid}`;
+
 const AGENT_MANUAL = `live-e2e-cx-manual-${process.pid}`;
 
 const REAL_SKILLS = ["agent-browser", "safari-agent", "tdd"];
+
 for (const name of REAL_SKILLS) {
 	if (!existsSync(join(realSkillsDir, name, "SKILL.md"))) throw new Error(`Missing real skill: ${name}`);
 }
@@ -71,7 +80,9 @@ const prompt = [
 ].join(" ");
 
 mkdirSync(sessionDir, { recursive: true });
+
 mkdirSync(extensionsDir, { recursive: true });
+
 mkdirSync(snapshotsDir, { recursive: true });
 
 // Listed after the codex extension, so this handler sees the final chained
@@ -115,9 +126,13 @@ const MARKER_AGENTS = [
 
 function hashSkillFiles() {
 	const hashes = {};
+
 	for (const name of REAL_SKILLS) {
-		hashes[name] = createHash("sha256").update(readFileSync(join(realSkillsDir, name, "SKILL.md"))).digest("hex");
+		hashes[name] = createHash("sha256")
+			.update(readFileSync(join(realSkillsDir, name, "SKILL.md")))
+			.digest("hex");
 	}
+
 	return hashes;
 }
 
@@ -125,22 +140,28 @@ const before = hashSkillFiles();
 
 function listJsonlFiles(dir) {
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) files.push(...listJsonlFiles(fullPath));
 		else if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -163,7 +184,9 @@ function getAssistantTexts(events) {
 
 function readSnapshot(agentName) {
 	const file = join(snapshotsDir, `${agentName}.txt`);
+
 	if (!existsSync(file)) throw new Error(`Missing snapshot for ${agentName}: ${file}`);
+
 	return readFileSync(file, "utf8");
 }
 
@@ -171,6 +194,7 @@ function cleanup() {
 	for (const name of TEMP_AGENT_NAMES) {
 		rmSync(join(agentsDir, `${name}.md`), { force: true });
 	}
+
 	if (keepTmp) return;
 	rmSync(tmpRoot, { recursive: true, force: true });
 }
@@ -181,11 +205,13 @@ try {
 	// without it an all-filtered leg passes vacuously.
 	writeAgent(AGENT_MANUAL, "agent-browser=manual, safari-agent, tdd");
 	const parentEnv = { ...process.env };
+
 	for (const key of Object.keys(parentEnv)) {
 		if (key.startsWith("PI_SUBAGENT_") || key === "PI_DENY_TOOLS" || key === "PI_ORCHESTRATOR_MODE") {
 			delete parentEnv[key];
 		}
 	}
+
 	execFileSync(
 		piBin,
 		[
@@ -219,20 +245,28 @@ try {
 	);
 
 	let parent = null;
+
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes("LIVE_E2E_SV_CODEX_OK")) parent = { file, events };
 	}
+
 	if (!parent) throw new Error("Could not find the parent session.");
+
 	if (!getAssistantTexts(parent.events).includes("LIVE_E2E_SV_CODEX_OK")) {
 		throw new Error("Parent did not produce LIVE_E2E_SV_CODEX_OK.");
 	}
+
 	for (const [marker, agent] of MARKER_AGENTS) {
 		const found = listJsonlFiles(sessionDir).find((file) => {
 			const events = parseJsonl(file);
+
 			return getUserText(events).includes(marker) && !getUserText(events).includes("LIVE_E2E_SV_CODEX_OK");
 		});
+
 		if (!found) throw new Error(`Missing child session carrying ${marker} (${agent}).`);
+
 		if (getAssistantTexts(parseJsonl(found)).length === 0) throw new Error(`${agent} never produced a turn.`);
 	}
 
@@ -241,6 +275,7 @@ try {
 	// flow through the dialect's own flag filter.
 	const auto = readSnapshot(AGENT_AUTO);
 	const manual = readSnapshot(AGENT_MANUAL);
+
 	const checks = [
 		[auto.includes("<skills_instructions>"), "cx-auto: codex skills block present"],
 		[auto.includes("agent-browser:"), "cx-auto: visible skill listed"],
@@ -252,12 +287,14 @@ try {
 		[!manual.includes("safari-agent:"), "cx-manual: flagged skill stays filtered"],
 		[!manual.includes("<available_skills>"), "cx-manual: no core skills block leaked"],
 	];
+
 	for (const [ok, label] of checks) {
 		if (!ok) throw new Error(`FAILED: ${label}`);
 		console.log(`ok - ${label}`);
 	}
 
 	const after = hashSkillFiles();
+
 	for (const name of REAL_SKILLS) {
 		if (before[name] !== after[name]) throw new Error(`SKILL.md for ${name} was modified during the live test.`);
 	}

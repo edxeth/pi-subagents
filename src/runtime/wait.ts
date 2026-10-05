@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
 
-interface TrackedSubagentMatch {
+/** Result of looking a subagent up by id or name among completed and running children. */
+export interface TrackedSubagentMatch {
 	id?: string;
 	running?: RunningSubagent;
 	cached?: CompletedSubagentResult;

@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findLastSubagentOutputWithSource, getEntries } from "../../session/session.ts";
 import { flattenSessionTrace } from "../flatten.ts";
-import { defaultVerifierCachePath, runVerifierSelect, type MockVerifierConfig, type VerifierSelectResponse } from "../verifier/bridge.ts";
+import { defaultVerifierCachePath, runVerifierSelect } from "../verifier/bridge.ts";
+import type { VerifierSelectResponse } from "../verifier/bridge-contract.ts";
 import { snapshotCandidateWorktree, type CandidateSnapshot, type CandidateWorktree } from "../worktrees.ts";
 import type { VerifiedCandidateRuntime, VerifiedRunManifest, VerifiedRunSelection } from "../run/types.ts";
 
@@ -40,6 +41,7 @@ export class SettleAbort extends Error {
 function extractCandidateReport(sessionFile: string): string {
 	try {
 		const output = findLastSubagentOutputWithSource(getEntries(sessionFile));
+
 		return output?.summary ?? "";
 	} catch {
 		return "";
@@ -48,6 +50,7 @@ function extractCandidateReport(sessionFile: string): string {
 
 function flattenCandidateTrace(sessionFile: string): string {
 	const flattened = flattenSessionTrace(sessionFile);
+
 	return flattened.text;
 }
 
@@ -55,18 +58,25 @@ function flattenCandidateTrace(sessionFile: string): string {
 export function settleCandidates(manifest: VerifiedRunManifest): SettledCandidate[] {
 	return manifest.request.candidates.map((spec) => {
 		const runtime = manifest.candidates.find((entry) => entry.index === spec.index);
+
 		if (!runtime) {
-			throw new SettleAbort("candidate-record-missing", `run ${manifest.runId}: no runtime record for candidate w${spec.index}`);
+			throw new SettleAbort(
+				"candidate-record-missing",
+				`run ${manifest.runId}: no runtime record for candidate w${spec.index}`,
+			);
 		}
+
 		if (!runtime.settled) {
 			throw new SettleAbort("candidate-unsettled", `run ${manifest.runId}: candidate w${spec.index} is not settled`);
 		}
+
 		const exitedOk = runtime.exitCode === 0;
 		const adoptedWithReport = runtime.exitCode === null && runtime.error === undefined;
 		const completed = (exitedOk || adoptedWithReport) && spec.sessionFile.length > 0;
 		const report = completed ? extractCandidateReport(spec.sessionFile) : "";
 		let snapshot: CandidateSnapshot | null = null;
 		let snapshotError: string | undefined;
+
 		if (completed) {
 			try {
 				snapshot = snapshotCandidateWorktree(worktreeFor(manifest, spec));
@@ -74,11 +84,22 @@ export function settleCandidates(manifest: VerifiedRunManifest): SettledCandidat
 				snapshotError = error instanceof Error ? error.message : String(error);
 			}
 		}
+
 		const trace = completed && !snapshotError ? safeTrace(manifest, spec.index, spec.sessionFile) : null;
 		const reportHash = createHash("sha256").update(report).digest("hex");
-		const distinctKey =
-			completed && snapshot && !snapshotError ? `${snapshot.treeHash}:${reportHash}` : null;
-		return { spec, runtime, completed: completed && !snapshotError, report, trace, snapshot, snapshotError, distinctKey };
+
+		const distinctKey = completed && snapshot && !snapshotError ? `${snapshot.treeHash}:${reportHash}` : null;
+
+		return {
+			spec,
+			runtime,
+			completed: completed && !snapshotError,
+			report,
+			trace,
+			snapshot,
+			snapshotError,
+			distinctKey,
+		};
 	});
 }
 
@@ -107,18 +128,22 @@ function safeTrace(manifest: VerifiedRunManifest, index: number, sessionFile: st
 	}
 }
 
-/** Collapse exact duplicates (tree hash + report hash); returns distinct representatives in index order. */
-export function collapseDuplicates(settled: SettledCandidate[]): {
+interface CollapsedCandidates {
 	distinct: SettledCandidate[];
 	collapsed: number[];
 	equivalences: Array<{ candidate: number; equivalentTo: number }>;
-} {
+}
+
+/** Collapse exact duplicates (tree hash + report hash); returns distinct representatives in index order. */
+export function collapseDuplicates(settled: SettledCandidate[]): CollapsedCandidates {
 	const byKey = new Map<string, SettledCandidate>();
 	const collapsed: number[] = [];
 	const equivalences: Array<{ candidate: number; equivalentTo: number }> = [];
+
 	for (const candidate of settled) {
 		if (!candidate.completed || !candidate.distinctKey) continue;
 		const existing = byKey.get(candidate.distinctKey);
+
 		if (existing) {
 			collapsed.push(candidate.spec.index);
 			equivalences.push({ candidate: candidate.spec.index, equivalentTo: existing.spec.index });
@@ -126,11 +151,13 @@ export function collapseDuplicates(settled: SettledCandidate[]): {
 			byKey.set(candidate.distinctKey, candidate);
 		}
 	}
+
 	return { distinct: [...byKey.values()], collapsed, equivalences };
 }
 
 export function writeTraceArtifacts(runDir: string, settled: SettledCandidate[]): string[] {
 	const paths: string[] = [];
+
 	for (const candidate of settled) {
 		if (!candidate.completed || !candidate.trace) continue;
 		const file = join(runDir, "traces", `w${candidate.spec.index}.txt`);
@@ -138,6 +165,7 @@ export function writeTraceArtifacts(runDir: string, settled: SettledCandidate[])
 		writeFileSync(file, candidate.trace, "utf8");
 		paths.push(file);
 	}
+
 	return paths;
 }
 
@@ -147,6 +175,67 @@ export interface SelectionOutcome {
 }
 
 /** Rank distinct completed candidates with the real bridge; any failure aborts the run (never a fabricated winner). */
+/** The bridge asked for fewer than two genuinely different attempts. */
+function insufficientCandidatesError(
+	manifest: VerifiedRunManifest,
+	distinct: SettledCandidate[],
+	collapsed: number[],
+): SettleAbort {
+	const equivalenceNote =
+		collapsed.length > 0
+			? ` All ${distinct.length + collapsed.length} finished attempts made the same code and report.`
+			: "";
+
+	return new SettleAbort(
+		"insufficient-distinct-candidates",
+		`run ${manifest.runId} failed: only ${distinct.length} different finished attempt(s); at least two are required, so nothing was applied.${equivalenceNote}`,
+	);
+}
+
+/** The select request the bridge receives for this run. */
+function selectRequestFor(manifest: VerifiedRunManifest, runDir: string, distinct: SettledCandidate[]) {
+	return {
+		problem: manifest.request.taskPrompt,
+		candidates: distinct.map((candidate) => candidate.trace ?? ""),
+		criteriaPath: manifest.request.verifier.criteriaPath,
+		model: manifest.request.verifier.model,
+		thinking: manifest.request.verifier.thinking,
+		cachePath: defaultVerifierCachePath(runDir),
+		env: manifest.request.verifier.env,
+		mockVerifier: manifest.request.verifier.mockVerifier ?? null,
+	};
+}
+
+/** Ranking orders translated back to spec indices; unknown orders read as -1. */
+function rankingInSpecIndices(distinct: SettledCandidate[], response: VerifierSelectResponse): number[] {
+	const indexMap = new Map(distinct.map((candidate, order) => [order, candidate.spec.index]));
+
+	return response.ranking.map((order) => orDefault(indexMap.get(order), -1));
+}
+
+/** Snapshot facts of the winning attempt, blank when no snapshot was captured. */
+function winnerSnapshotFields(winner: SettledCandidate) {
+	return {
+		winnerCommit: orDefault(winner.snapshot?.commit, ""),
+		winnerTreeHash: orDefault(winner.snapshot?.treeHash, ""),
+		winnerChanged: orDefault(winner.snapshot?.changed, false),
+	};
+}
+
+/** First defined value, or the fallback: the normalization this file repeats on verifier output. */
+function orDefault<T>(value: T | null | undefined, fallback: T): T {
+	return value ?? fallback;
+}
+
+/** Verifier usage normalized to token counts. */
+function selectionUsage(response: VerifierSelectResponse): VerifiedRunSelection["usage"] {
+	return {
+		calls: response.usage.calls,
+		inputTokens: orDefault(response.usage.input_tokens, 0),
+		outputTokens: orDefault(response.usage.output_tokens, 0),
+	};
+}
+
 export async function selectWinner(
 	manifest: VerifiedRunManifest,
 	runDir: string,
@@ -155,61 +244,43 @@ export async function selectWinner(
 	equivalences: Array<{ candidate: number; equivalentTo: number }>,
 	options: { signal?: AbortSignal } = {},
 ): Promise<SelectionOutcome> {
-	if (distinct.length < 2) {
-		const equivalenceNote =
-			collapsed.length > 0
-				? ` All ${distinct.length + collapsed.length} finished attempts made the same code and report.`
-				: "";
-		throw new SettleAbort(
-			"insufficient-distinct-candidates",
-			`run ${manifest.runId} failed: only ${distinct.length} different finished attempt(s); at least two are required, so nothing was applied.${equivalenceNote}`,
-		);
-	}
-	const response = await runVerifierSelect({
-		problem: manifest.request.taskPrompt,
-		candidates: distinct.map((candidate) => candidate.trace!),
-		criteriaPath: manifest.request.verifier.criteriaPath,
-		model: manifest.request.verifier.model,
-		thinking: manifest.request.verifier.thinking,
-		cachePath: defaultVerifierCachePath(runDir),
-		env: manifest.request.verifier.env,
-		mockVerifier: (manifest.request.verifier.mockVerifier as MockVerifierConfig | null | undefined) ?? null,
-	}, {
+	if (distinct.length < 2) throw insufficientCandidatesError(manifest, distinct, collapsed);
+
+	const response = await runVerifierSelect(selectRequestFor(manifest, runDir, distinct), {
 		signal: options.signal,
 		cwd: runDir,
 	});
+
 	const winner = distinct[response.winnerIndex];
+
 	if (!winner) {
-		throw new SettleAbort("winner-out-of-range", `bridge returned winnerIndex ${response.winnerIndex} outside the distinct set`);
+		throw new SettleAbort(
+			"winner-out-of-range",
+			`bridge returned winnerIndex ${response.winnerIndex} outside the distinct set`,
+		);
 	}
-	const indexMap = new Map(distinct.map((candidate, order) => [order, candidate.spec.index]));
-	const ranking = response.ranking.map((order) => indexMap.get(order) ?? -1);
+
 	const selection: VerifiedRunSelection = {
 		winnerIndex: winner.spec.index,
-		ranking,
+		ranking: rankingInSpecIndices(distinct, response),
 		scores: response.scores,
 		criteria: response.criteria,
 		model: response.model,
 		winnerSessionFile: winner.spec.sessionFile,
 		winnerWorktree: winner.spec.worktree,
 		winnerBranch: winner.spec.internalBranch,
-		winnerCommit: winner.snapshot?.commit ?? "",
-		winnerTreeHash: winner.snapshot?.treeHash ?? "",
-		winnerChanged: winner.snapshot?.changed ?? false,
-		winnerScore: response.scores[response.ranking.indexOf(response.winnerIndex)] ?? 0,
+		...winnerSnapshotFields(winner),
+		winnerScore: orDefault(response.scores[response.ranking.indexOf(response.winnerIndex)], 0),
 		winnerReport: winner.report,
-		winnerTrace: winner.trace ?? "",
-		usage: {
-			calls: response.usage.calls,
-			inputTokens: response.usage.input_tokens,
-			outputTokens: response.usage.output_tokens,
-		},
+		winnerTrace: orDefault(winner.trace, ""),
+		usage: selectionUsage(response),
 		distinctCandidates: distinct.length,
 		collapsed,
 		equivalences,
-		runnerUpSessionFiles: distinct
-			.filter((candidate) => candidate.spec.index !== winner.spec.index)
-			.map((candidate) => candidate.spec.sessionFile),
+		runnerUpSessionFiles: distinct.flatMap((candidate) =>
+			candidate.spec.index === winner.spec.index ? [] : [candidate.spec.sessionFile],
+		),
 	};
+
 	return { selection, response };
 }

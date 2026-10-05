@@ -1,7 +1,24 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { Value } from "typebox/value";
+import type { Static, TSchema } from "typebox";
+import {
+	parseJson,
+	readJsonObject,
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+} from "../../session/session-json.ts";
 import { atomicWriteFileSync, isPidAlive } from "../supervisor/manifest.ts";
+import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
+import {
+	CARE_LEASE_SCHEMA,
+	DELIVERY_LEASE_SCHEMA,
+	DELIVERY_RECEIPT_SCHEMA,
+	LEASE_HOLDER_SCHEMA,
+	VERIFIED_RUN_MANIFEST_SCHEMA,
+} from "./manifest-schema.ts";
 
 /**
  * Durable manifest contract for a verified fan-out run (ticket 07).
@@ -15,16 +32,11 @@ import { atomicWriteFileSync, isPidAlive } from "../supervisor/manifest.ts";
 /** Written version. Reader also accepts 2 (pre-recipient-freeze runs); older
  * builds reject 3 and therefore cannot run their ungated adoption on new runs. */
 const VERIFIED_RUN_MANIFEST_VERSION = 3;
+
 const LEGACY_VERIFIED_RUN_MANIFEST_VERSION = 2;
 
-const VERIFIED_RUN_STATES = [
-	"provisioning",
-	"running",
-	"verifying",
-	"completed",
-	"failed",
-	"cancelled",
-] as const;
+const VERIFIED_RUN_STATES = ["provisioning", "running", "verifying", "completed", "failed", "cancelled"] as const;
+
 export type VerifiedRunState = (typeof VERIFIED_RUN_STATES)[number];
 
 export function isTerminalRunState(state: VerifiedRunState): boolean {
@@ -100,7 +112,7 @@ export interface VerifiedRunRequest {
 		env: Record<string, string>;
 		criteriaPath: string;
 		/** Test seam mirroring the ticket-05 bridge mock; never set by production launch paths. */
-		mockVerifier?: unknown;
+		mockVerifier?: MockVerifierConfig | null;
 	};
 	/** Full candidate env (deny-filtered parent snapshot + launch env), frozen. */
 	env: Record<string, string>;
@@ -129,7 +141,7 @@ interface VerifiedRunDeliveryLease {
 
 /** Durable proof the report reached a session; written only after the
  * receiving session persisted the deliveryId. Exactly-once delivery. */
-export interface VerifiedRunDeliveryReceipt {
+interface VerifiedRunDeliveryReceipt {
 	sessionId: string;
 	deliveryId: string;
 	digest: string;
@@ -247,65 +259,110 @@ export function verifiedRunFilePaths(runDir: string) {
 	};
 }
 
+/** Read a JSON file and prove it matches `schema`. Throws on unreadable, malformed, or wrongly shaped content. */
+function readCheckedJsonFile<Schema extends TSchema>(path: string, schema: Schema): Static<Schema> {
+	const value = parseJson(readFileSync(path, "utf8"));
+
+	if (!Value.Check(schema, value)) throw new VerifiedRunError(`${path} does not have the expected shape.`);
+
+	return value;
+}
+
+/**
+ * Fill the fields that older writers never wrote, before the shape check.
+ * The version-2 writer (through ticket 08) predates `request.piCommandArgs`
+ * — its candidates spawned with the bare `piCommand` — and predates
+ * recipient freezing (`authorizedRecipients` stays optional in the schema).
+ * Selection usage can also be stored without its token counts: the verifier
+ * bridge has only ever been required to echo `usage.calls`, those writers
+ * copied the unreported counts as undefined, and JSON.stringify omits
+ * undefined. The defaults restore the old semantics exactly: an empty argv
+ * prefix reproduces the old spawn, and 0 is the current writer's own
+ * normalization for an unreported count. Only absence is filled, so a
+ * stored field with a wrong type still fails the shape check.
+ */
+function applyLegacyWriterDefaults(record: JsonObject): void {
+	const request = record.request;
+
+	if (isJsonObject(request) && request.piCommandArgs === undefined) request.piCommandArgs = [];
+
+	const selection = isJsonObject(record.result) ? record.result.selection : undefined;
+
+	if (!isJsonObject(selection)) return;
+
+	const usage = selection.usage;
+
+	if (!isJsonObject(usage)) return;
+
+	if (usage.inputTokens === undefined) usage.inputTokens = 0;
+
+	if (usage.outputTokens === undefined) usage.outputTokens = 0;
+}
+
+/**
+ * Every non-empty JSONL line of the run manifest, naming a missing file and
+ * bad JSON separately so each failure keeps its own message.
+ */
+function readVerifiedManifestFile(manifest: string): JsonValue {
+	try {
+		return parseJson(readFileSync(manifest, "utf8"));
+	} catch (error) {
+		const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
+		const reason = missing ? "does not exist" : "is not valid JSON";
+		const message = error instanceof Error ? error.message : String(error);
+		throw new VerifiedRunError(`Verified-run manifest at ${manifest} ${reason} (${message}).`);
+	}
+}
+
+/**
+ * Report the first schema error of a record that failed the verified-run shape
+ * check. Called only after `Value.Check` already said no.
+ */
+function throwVerifiedRunSchemaError(manifest: string, record: JsonObject): never {
+	const first = Value.Errors(VERIFIED_RUN_MANIFEST_SCHEMA, record)[0];
+	const where = first ? ` (${first.instancePath || "/"}: ${first.message})` : "";
+	throw new VerifiedRunError(`Verified-run manifest at ${manifest} does not have the verified-run shape${where}.`);
+}
+
 export function readVerifiedRunManifest(runDir: string): VerifiedRunManifest {
 	const { manifest } = verifiedRunFilePaths(runDir);
-	let parsed: VerifiedRunManifest;
-	try {
-		parsed = JSON.parse(readFileSync(manifest, "utf8")) as VerifiedRunManifest;
-	} catch (error) {
-		const reason = (error as { code?: string }).code === "ENOENT" ? "does not exist" : "is not valid JSON";
-		throw new VerifiedRunError(`Verified-run manifest at ${manifest} ${reason} (${(error as Error).message}).`);
-	}
-	if (parsed.version !== VERIFIED_RUN_MANIFEST_VERSION && parsed.version !== LEGACY_VERIFIED_RUN_MANIFEST_VERSION) {
+	const parsed = readVerifiedManifestFile(manifest);
+
+	// Checks run from the cheapest identity facts to the full shape so each
+	// failure keeps its own message: wrong version, wrong directory, missing
+	// request, then a malformed body.
+	const record = readJsonObject(parsed);
+
+	if (record.version !== VERIFIED_RUN_MANIFEST_VERSION && record.version !== LEGACY_VERIFIED_RUN_MANIFEST_VERSION) {
 		throw new VerifiedRunError(
-			`Verified-run manifest at ${manifest} has version ${parsed.version}; this build understands ${VERIFIED_RUN_MANIFEST_VERSION} (and legacy ${LEGACY_VERIFIED_RUN_MANIFEST_VERSION}).`,
+			`Verified-run manifest at ${manifest} has version ${JSON.stringify(record.version)}; this build understands ${VERIFIED_RUN_MANIFEST_VERSION} (and legacy ${LEGACY_VERIFIED_RUN_MANIFEST_VERSION}).`,
 		);
 	}
-	if (parsed.runId !== basename(runDir)) {
-		throw new VerifiedRunError(`Verified-run manifest at ${manifest} names run ${parsed.runId} but lives in ${runDir}.`);
+
+	if (record.runId !== basename(runDir)) {
+		throw new VerifiedRunError(
+			`Verified-run manifest at ${manifest} names run ${JSON.stringify(record.runId)} but lives in ${runDir}.`,
+		);
 	}
-	if (!parsed.request || parsed.request.kind !== "verified-fanout") {
+
+	if (!isJsonObject(record.request) || record.request.kind !== "verified-fanout") {
 		throw new VerifiedRunError(`Verified-run manifest at ${manifest} is missing its verified-fanout request.`);
 	}
-	return parsed;
+
+	// Historical writers may omit fields the interfaces now require; restore
+	// them before the strict whole-record check so previously readable runs
+	// stay readable without loosening the check for anything stored.
+	applyLegacyWriterDefaults(record);
+
+	if (!Value.Check(VERIFIED_RUN_MANIFEST_SCHEMA, record)) throwVerifiedRunSchemaError(manifest, record);
+
+	return record;
 }
 
 export function writeVerifiedRunManifest(runDir: string, manifest: VerifiedRunManifest): void {
 	const paths = verifiedRunFilePaths(runDir);
 	const next: VerifiedRunManifest = { ...manifest, updatedAt: new Date().toISOString() };
 	atomicWriteFileSync(paths.manifest, `${JSON.stringify(next, null, "\t")}\n`);
-}
-
-/**
- * Claim the terminal result for delivery exactly once (O_EXCL). A parent
- * that quits before delivering leaves the claim absent, so the reattaching
- * parent claims and delivers instead; a claim that exists was honored by
- * exactly one parent session.
- */
-export function claimVerifiedRunDelivery(runDir: string): { claimed: boolean; claimedByPid: number } {
-	const paths = verifiedRunFilePaths(runDir);
-	if (existsSync(paths.deliveryClaim)) {
-		try {
-			const prior = JSON.parse(readFileSync(paths.deliveryClaim, "utf8")) as { pid?: number };
-			return { claimed: false, claimedByPid: prior.pid ?? -1 };
-		} catch {
-			return { claimed: false, claimedByPid: -1 };
-		}
-	}
-	const claim = {
-		claimedAt: new Date().toISOString(),
-		pid: process.pid,
-		digest: createHash("sha256")
-			.update(JSON.stringify(readVerifiedRunManifest(runDir).result ?? null))
-			.digest("hex"),
-	};
-	try {
-		writeFileSync(paths.deliveryClaim, `${JSON.stringify(claim, null, "\t")}\n`, { flag: "wx" });
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") return { claimed: false, claimedByPid: -1 };
-		throw error;
-	}
-	return { claimed: true, claimedByPid: process.pid };
 }
 
 export function isVerifiedRunDelivered(runDir: string): boolean {
@@ -338,22 +395,28 @@ export function acquireVerifiedRunDeliveryLease(
 	// before anything was sent, so it stays reclaimable instead of stranding
 	// the report.
 	const currentGeneration = verifiedRunResultGeneration(readVerifiedRunManifest(runDir));
+
 	if (options.expectedGeneration !== undefined && options.expectedGeneration !== currentGeneration) {
 		// The result rotated (retry) between the caller's snapshot and this
 		// acquisition: the caller holds a stale report and must not deliver it.
 		return { acquired: false, reason: "rotated" };
 	}
+
 	const receipt = readVerifiedRunDeliveryReceipt(runDir);
+
 	if (receipt && receipt.deliveryId.endsWith(`-g${currentGeneration}`)) {
 		return { acquired: false, reason: "delivered" };
 	}
+
 	const manifest = readVerifiedRunManifest(runDir);
 	const deliveryId = `${manifest.runId}-g${verifiedRunResultGeneration(manifest)}`;
+
 	if (existsSync(paths.deliveryLease)) {
 		try {
-			const lease = JSON.parse(readFileSync(paths.deliveryLease, "utf8")) as VerifiedRunDeliveryLease;
-			const holderAlive = typeof lease.pid === "number" && lease.pid > 0 && isPidAlive(lease.pid);
+			const lease = readCheckedJsonFile(paths.deliveryLease, DELIVERY_LEASE_SCHEMA);
+			const holderAlive = lease.pid > 0 && isPidAlive(lease.pid);
 			const staleGeneration = lease.generation !== currentGeneration;
+
 			if (holderAlive && !staleGeneration) {
 				// A live holder blocks every contender, including the same
 				// session id in another process. A lease from a rotated
@@ -362,6 +425,7 @@ export function acquireVerifiedRunDeliveryLease(
 				// reclaimable regardless of liveness.
 				return { acquired: false, reason: "live-lease" };
 			}
+
 			// Dead holder: unlink, then exclusive-create. A contender that
 			// wins the unlink→create gap makes our create fail with EEXIST;
 			// the re-read then sees their live lease and we back off.
@@ -371,6 +435,7 @@ export function acquireVerifiedRunDeliveryLease(
 			rmSync(paths.deliveryLease, { force: true });
 		}
 	}
+
 	const lease: VerifiedRunDeliveryLease = {
 		sessionId: options.sessionId,
 		pid: process.pid,
@@ -378,52 +443,60 @@ export function acquireVerifiedRunDeliveryLease(
 		deliveryId,
 		acquiredAt: new Date().toISOString(),
 	};
+
 	try {
 		writeFileSync(paths.deliveryLease, `${JSON.stringify(lease, null, "\t")}\n`, { flag: "wx" });
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+
 		// Lost the takeover race: re-read once; a fresh live holder wins.
 		try {
-			const winner = JSON.parse(readFileSync(paths.deliveryLease, "utf8")) as VerifiedRunDeliveryLease;
-			if (typeof winner.pid === "number" && winner.pid > 0 && isPidAlive(winner.pid)) {
+			const winner = readCheckedJsonFile(paths.deliveryLease, LEASE_HOLDER_SCHEMA);
+
+			if (winner.pid > 0 && isPidAlive(winner.pid)) {
 				return { acquired: false, reason: "live-lease" };
 			}
 		} catch {
 			// unreadable: the next attempt reclaims
 		}
+
 		return { acquired: false, reason: "live-lease" };
 	}
+
 	return { acquired: true, deliveryId };
 }
 
-export function writeVerifiedRunDeliveryReceipt(
-	runDir: string,
-	info: { sessionId: string; deliveryId: string },
-): void {
+export function writeVerifiedRunDeliveryReceipt(runDir: string, info: { sessionId: string; deliveryId: string }): void {
 	const manifest = readVerifiedRunManifest(runDir);
+
 	if (!info.deliveryId.endsWith(`-g${verifiedRunResultGeneration(manifest)}`)) {
 		throw new Error(
 			`Refusing delivery receipt for ${info.deliveryId}: run ${manifest.runId} is at generation ` +
 				`${verifiedRunResultGeneration(manifest)}; a late writer must not block the current result.`,
 		);
 	}
+
 	const receipt: VerifiedRunDeliveryReceipt = {
 		...info,
-		digest: createHash("sha256").update(JSON.stringify(manifest.result ?? null)).digest("hex"),
+		digest: createHash("sha256")
+			.update(JSON.stringify(manifest.result ?? null))
+			.digest("hex"),
 		deliveredAt: new Date().toISOString(),
 	};
-	writeFileSync(verifiedRunFilePaths(runDir).deliveryReceipt, `${JSON.stringify(receipt, null, "\t")}\n`, { flag: "wx" });
+
+	writeFileSync(verifiedRunFilePaths(runDir).deliveryReceipt, `${JSON.stringify(receipt, null, "\t")}\n`, {
+		flag: "wx",
+	});
 }
 
 /** Release a lease this session owns (owner token + delivery id). A lease
  * held by anyone else, or already rotated, is left untouched. */
-export function releaseVerifiedRunDeliveryLease(
-	runDir: string,
-	info: { sessionId: string; deliveryId: string },
-): void {
+export function releaseVerifiedRunDeliveryLease(runDir: string, info: { sessionId: string; deliveryId: string }): void {
 	const paths = verifiedRunFilePaths(runDir);
+
 	try {
-		const lease = JSON.parse(readFileSync(paths.deliveryLease, "utf8")) as VerifiedRunDeliveryLease;
+		const lease = readCheckedJsonFile(paths.deliveryLease, DELIVERY_LEASE_SCHEMA);
+
 		if (lease.sessionId === info.sessionId && lease.deliveryId === info.deliveryId) {
 			rmSync(paths.deliveryLease, { force: true });
 		}
@@ -432,9 +505,9 @@ export function releaseVerifiedRunDeliveryLease(
 	}
 }
 
-export function readVerifiedRunDeliveryReceipt(runDir: string): VerifiedRunDeliveryReceipt | null {
+export function readVerifiedRunDeliveryReceipt(runDir: string): Static<typeof DELIVERY_RECEIPT_SCHEMA> | null {
 	try {
-		return JSON.parse(readFileSync(verifiedRunFilePaths(runDir).deliveryReceipt, "utf8")) as VerifiedRunDeliveryReceipt;
+		return readCheckedJsonFile(verifiedRunFilePaths(runDir).deliveryReceipt, DELIVERY_RECEIPT_SCHEMA);
 	} catch {
 		return null;
 	}
@@ -446,32 +519,50 @@ export function readVerifiedRunDeliveryReceipt(runDir: string): VerifiedRunDeliv
  * may be taken over; the replacement supervisor releases the lease once it
  * owns the run.
  */
-export function takeVerifiedRunCareLease(runDir: string): { taken: boolean; holderPid?: number } {
+interface VerifiedRunCareLeaseOutcome {
+	taken: boolean;
+	holderPid?: number;
+}
+
+/** A recorded prior holder still running: it keeps the care lease. */
+function isLiveCareLeaseHolder(pid: number | undefined): boolean {
+	return pid !== undefined && pid > 0 && isPidAlive(pid);
+}
+
+export function takeVerifiedRunCareLease(runDir: string): VerifiedRunCareLeaseOutcome {
 	const paths = verifiedRunFilePaths(runDir);
 	const lease = { pid: process.pid, takenAt: new Date().toISOString() };
+
 	try {
 		writeFileSync(paths.careLease, `${JSON.stringify(lease, null, "\t")}\n`, { flag: "wx" });
+
 		return { taken: true };
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
 	}
+
 	try {
-		const prior = JSON.parse(readFileSync(paths.careLease, "utf8")) as { pid?: number };
-		if (typeof prior.pid === "number" && prior.pid > 0 && isPidAlive(prior.pid)) {
+		const prior = readCheckedJsonFile(paths.careLease, CARE_LEASE_SCHEMA);
+
+		if (isLiveCareLeaseHolder(prior.pid)) {
 			return { taken: false, holderPid: prior.pid };
 		}
 	} catch {
 		// Unreadable lease: take over rather than block recovery.
 	}
+
 	writeFileSync(paths.careLease, `${JSON.stringify(lease, null, "\t")}\n`);
+
 	// Plain overwrite is last-writer-wins: re-read to detect a concurrent
 	// winner so exactly one contender proceeds to spawn.
 	try {
-		const winner = JSON.parse(readFileSync(paths.careLease, "utf8")) as { pid?: number };
+		const winner = readCheckedJsonFile(paths.careLease, CARE_LEASE_SCHEMA);
+
 		if (winner.pid !== process.pid) return { taken: false, holderPid: winner.pid };
 	} catch {
 		return { taken: false };
 	}
+
 	return { taken: true };
 }
 
@@ -482,7 +573,9 @@ export function takeVerifiedRunCareLease(runDir: string): { taken: boolean; hold
  */
 export function authorizedRecipientIds(manifest: VerifiedRunManifest): string[] {
 	const frozen = manifest.request.authorizedRecipients;
+
 	if (Array.isArray(frozen) && frozen.length > 0) return frozen;
+
 	return manifest.request.parentSessionId ? [manifest.request.parentSessionId] : [];
 }
 
@@ -493,10 +586,12 @@ export function newVerifiedRunLeaseId(): string {
 /** Process-group liveness of a candidate (pgid == pid because spawns are detached). */
 export function isCandidateGroupAlive(pgid: number): boolean {
 	if (!pgid || pgid <= 0) return false;
+
 	try {
 		process.kill(-pgid, 0);
+
 		return true;
 	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
+		return error instanceof Error && "code" in error && error.code === "EPERM";
 	}
 }

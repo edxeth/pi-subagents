@@ -1,10 +1,13 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { keyHint } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
+import { type Static, Type } from "typebox";
+import { Value } from "typebox/value";
+import { formatElapsed as formatElapsedDefault } from "../runtime/elapsed-format.ts";
 import { formatFinalContextUsage } from "../runtime/final-context-usage.ts";
-import type { SubagentPingMessageDetails, SubagentResultMessageDetails } from "../types.ts";
 
 type ThemeLike = Parameters<Parameters<ExtensionAPI["registerMessageRenderer"]>[1]>[2];
+
 type RenderOptions = { expanded: boolean; outputPad?: number };
 
 type BatchChildArgs = {
@@ -14,33 +17,58 @@ type BatchChildArgs = {
 	title?: string;
 };
 
-type SubagentCompletionDetails = SubagentResultMessageDetails & {
-	id?: string;
-	name?: string;
-	status?: string;
-	mode?: "interactive" | "background";
-	deliveryState?: string;
-	blocking?: boolean;
-	async?: boolean;
-	autoExit?: boolean;
-	summary?: string;
-	task?: string;
-	title?: string;
-};
+/**
+ * The completion fields the renderers read. Tool results and persisted custom
+ * messages arrive as untyped wire values, so each is checked against this
+ * projection before use. Extra properties are allowed and ignored.
+ */
+const COMPLETION_DETAILS_SCHEMA = Type.Object({
+	name: Type.Optional(Type.String()),
+	agent: Type.Optional(Type.String()),
+	status: Type.Optional(Type.String()),
+	exitCode: Type.Optional(Type.Number()),
+	elapsed: Type.Optional(Type.Number()),
+	errorMessage: Type.Optional(Type.String()),
+	summary: Type.Optional(Type.String()),
+	sessionFile: Type.Optional(Type.String()),
+	contextTokens: Type.Optional(Type.Number()),
+	contextWindow: Type.Optional(Type.Number()),
+});
 
-type SubagentBatchDetails = {
-	status?: string;
-	children?: SubagentCompletionDetails[];
-};
+type SubagentCompletionDetails = Static<typeof COMPLETION_DETAILS_SCHEMA>;
+
+/** A batch result: `children` stays unchecked here because each child is checked on its own. */
+const BATCH_DETAILS_SCHEMA = Type.Object({ children: Type.Array(Type.Unknown()) });
+
+const RESULT_KIND_SCHEMA = Type.Object({
+	status: Type.Optional(Type.String()),
+	children: Type.Optional(Type.Array(Type.Unknown())),
+});
+
+const PING_DETAILS_SCHEMA = Type.Object({
+	name: Type.Optional(Type.String()),
+	agent: Type.Optional(Type.String()),
+	elapsed: Type.Optional(Type.Number()),
+	sessionFile: Type.Optional(Type.String()),
+	message: Type.Optional(Type.String()),
+});
 
 type SubagentBatchArgs = {
 	children?: BatchChildArgs[];
 };
 
-function formatElapsedDefault(seconds: number): string {
-	const s = Math.round(seconds);
-	const m = Math.floor(s / 60);
-	return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+export interface ToolResultKind {
+	/** The `status` the result's details carry, if any. */
+	status: string | undefined;
+	/** True when the details carry a `children` array, which marks a batch result. */
+	isBatch: boolean;
+}
+
+/** What a tool result's details say about its kind; details of any other shape read as empty. */
+export function getToolResultKind(result: AgentToolResult<unknown>): ToolResultKind {
+	if (!Value.Check(RESULT_KIND_SCHEMA, result.details)) return { status: undefined, isBatch: false };
+
+	return { status: result.details.status, isBatch: result.details.children !== undefined };
 }
 
 function expandHint(): string {
@@ -67,15 +95,18 @@ function stripSessionRef(text: string): string {
  */
 function formatContextUsageLine(details: SubagentCompletionDetails | undefined): string | undefined {
 	if (!details) return undefined;
+
 	const formatted = formatFinalContextUsage({
 		contextTokens: details.contextTokens,
 		contextWindow: details.contextWindow,
 	});
+
 	return formatted ? formatted.trim() : undefined;
 }
 
 function firstTextContent(result: AgentToolResult<unknown>): string {
 	const first = result.content?.[0];
+
 	return first?.type === "text" ? first.text : "";
 }
 
@@ -95,14 +126,11 @@ function getChildName(child: SubagentCompletionDetails, args: SubagentBatchArgs 
 	return child.name ?? getChildArg(args, index)?.name ?? "subagent";
 }
 
-function extractSummary(
-	rawContent: string,
-	details: (SubagentResultMessageDetails & { summary?: string; status?: string }) | undefined,
-	elapsed: string,
-): string {
-	if (typeof details?.summary === "string") return details.summary;
+function extractSummary(rawContent: string, details: SubagentCompletionDetails | undefined, elapsed: string): string {
+	if (details?.summary !== undefined) return details.summary;
 	const name = details?.name ?? "subagent";
 	const exitCode = details?.exitCode ?? 0;
+
 	return stripSessionRef(rawContent)
 		.replace(`Sub-agent "${name}" completed (${elapsed}).\n\n`, "")
 		.replace(`Sub-agent "${name}" completed (exit code ${exitCode}).\n\n`, "")
@@ -111,6 +139,7 @@ function extractSummary(
 		.replace(`Sub-agent "${name}" was cancelled (status cancelled).\n\n`, "")
 		.replace(`Sub-agent "${name}" failed after ${elapsed} (provider/agent error — auto-retry exhausted).\n\n`, "");
 }
+
 function appendExpandableLines(
 	lines: string[],
 	body: string,
@@ -122,10 +151,13 @@ function appendExpandableLines(
 	if (!body) return;
 	const bodyLines = body.split("\n");
 	const visibleLines = options.expanded ? bodyLines : bodyLines.slice(0, maxCollapsedLines);
+
 	for (const line of visibleLines) {
 		lines.push(theme.fg(color, line));
 	}
+
 	const remaining = bodyLines.length - visibleLines.length;
+
 	if (!options.expanded && remaining > 0) {
 		lines.push(theme.fg("muted", `... (${remaining} more lines,`) + ` ${expandHint()}` + theme.fg("muted", ")"));
 	}
@@ -135,6 +167,7 @@ export function formatTaskPreview(task: string | undefined, options: RenderOptio
 	if (!task) return "";
 	const lines: string[] = [];
 	appendExpandableLines(lines, task, options, theme, 10, "toolOutput");
+
 	return lines.length ? `\n${lines.join("\n")}` : "";
 }
 
@@ -152,6 +185,7 @@ function formatSubagentCompletionHeader(
 	const agent = details?.agent ?? fallbackAgent;
 	const agentTag = agent ? theme.fg("dim", ` (${agent})`) : "";
 	const failed = !!errorMessage || exitCode !== 0;
+
 	const status =
 		details?.status === "cancelled"
 			? "cancelled"
@@ -160,7 +194,9 @@ function formatSubagentCompletionHeader(
 				: exitCode === 0
 					? "completed"
 					: `failed (exit ${exitCode})`;
+
 	const icon = failed ? theme.fg("error", "✗") : theme.fg("success", "✓");
+
 	return `${icon} ${theme.fg("toolTitle", theme.bold(name))}${agentTag} ${theme.fg("dim", "—")} ${status} ${theme.fg("dim", `(${elapsed})`)}`;
 }
 
@@ -170,21 +206,24 @@ export function formatSubagentCompletionLines(
 	theme: ThemeLike,
 	formatElapsed: (elapsed: number) => string = formatElapsedDefault,
 ): string[] {
-	const details = result.details as SubagentCompletionDetails | undefined;
+	const details = Value.Check(COMPLETION_DETAILS_SCHEMA, result.details) ? result.details : undefined;
 	const rawContent = firstTextContent(result);
 	const elapsed = details?.elapsed != null ? formatElapsed(details.elapsed) : "?";
 	const lines = [formatSubagentCompletionHeader(details, theme, formatElapsed)];
 	const summary = extractSummary(rawContent, details, elapsed);
 	appendExpandableLines(lines, summary, options, theme);
 	const contextUsage = formatContextUsageLine(details);
+
 	if (contextUsage) {
 		lines.push(theme.fg("dim", contextUsage));
 	}
+
 	if (options.expanded && details?.sessionFile) {
 		lines.push("");
 		lines.push(theme.fg("dim", `Session: ${details.sessionFile}`));
 		lines.push(theme.fg("dim", `Resume:  pi --session ${details.sessionFile}`));
 	}
+
 	return lines;
 }
 
@@ -195,11 +234,12 @@ export function formatSubagentBatchLines(
 	theme: ThemeLike,
 	formatElapsed: (elapsed: number) => string = formatElapsedDefault,
 ): string[] {
-	const details = result.details as SubagentBatchDetails | undefined;
-	const children = Array.isArray(details?.children) ? details.children : [];
+	const children = Value.Check(BATCH_DETAILS_SCHEMA, result.details) ? result.details.children : [];
 	const lines: string[] = [];
 
-	children.forEach((child, index) => {
+	children.forEach((rawChild, index) => {
+		const child: SubagentCompletionDetails = Value.Check(COMPLETION_DETAILS_SCHEMA, rawChild) ? rawChild : {};
+
 		if (index > 0) lines.push("");
 		const fallbackName = getChildName(child, args, index);
 		const fallbackAgent = getChildAgent(child, args, index);
@@ -209,6 +249,7 @@ export function formatSubagentBatchLines(
 		appendExpandableLines(lines, summary, options, theme);
 
 		const contextUsage = formatContextUsageLine(child);
+
 		if (contextUsage) {
 			lines.push(theme.fg("dim", contextUsage));
 		}
@@ -233,40 +274,47 @@ export function renderSubagentCompletionText(
 	const text = component ?? new Text("", 0, 0);
 	const rendered = formatSubagentCompletionLines(result, options, theme).join("\n");
 	text.setText(prefixBlankLine ? `\n${rendered}` : rendered);
+
 	return text;
 }
 
 export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed: (elapsed: number) => string): void {
 	pi.registerMessageRenderer("subagent_result", (message, options, theme) => {
-		const details = message.details as SubagentResultMessageDetails | undefined;
+		const details = Value.Check(COMPLETION_DETAILS_SCHEMA, message.details) ? message.details : undefined;
+
 		if (!details) return undefined;
 
 		return {
 			invalidate() {},
 			render(width: number): string[] {
-				const errorMessage = typeof details.errorMessage === "string" ? details.errorMessage : "";
+				const errorMessage = details.errorMessage ?? "";
 				const failed = !!errorMessage || (details.exitCode ?? 0) !== 0;
+
 				const bgFn = failed
 					? (text: string) => theme.bg("toolErrorBg", text)
 					: (text: string) => theme.bg("toolSuccessBg", text);
+
 				const result = {
 					content: [
 						{
 							type: "text" as const,
-							text: typeof message.content === "string" ? message.content : "",
+							text: Array.isArray(message.content) ? "" : message.content,
 						},
 					],
 					details,
 				};
+
 				const box = new Box(options.outputPad ?? 1, 1, bgFn);
 				box.addChild(new Text(formatSubagentCompletionLines(result, options, theme, formatElapsed).join("\n"), 0, 0));
+
 				return ["", ...box.render(width)];
 			},
 		};
 	});
 
 	pi.registerMessageRenderer("subagent_ping", (message, options, theme) => {
-		const details = message.details as SubagentPingMessageDetails | undefined;
+		const details = Value.Check(PING_DETAILS_SCHEMA, message.details) ? message.details : undefined;
+
 		if (!details) return undefined;
 
 		return {
@@ -276,11 +324,12 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 				const elapsed = details.elapsed != null ? formatElapsed(details.elapsed) : "?";
 				const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
 				const header = `${theme.fg("accent", "?")} ${theme.fg("toolTitle", theme.bold(name))}${agentTag} ${theme.fg("dim", "—")} needs help ${theme.fg("dim", `(${elapsed})`)}`;
-				const rawMessage = details.message ?? (typeof message.content === "string" ? message.content : "");
+				const rawMessage = details.message ?? (Array.isArray(message.content) ? "" : message.content);
 				const body = stripSessionRef(rawMessage);
 				const contentLines = [header];
 
 				appendExpandableLines(contentLines, body, options, theme, 4);
+
 				if (options.expanded && details.sessionFile) {
 					contentLines.push("");
 					contentLines.push(theme.fg("dim", `Session: ${details.sessionFile}`));
@@ -289,6 +338,7 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 
 				const box = new Box(options.outputPad ?? 1, 1, (text: string) => theme.bg("toolPendingBg", text));
 				box.addChild(new Text(contentLines.join("\n"), 0, 0));
+
 				return ["", ...box.render(width)];
 			},
 		};

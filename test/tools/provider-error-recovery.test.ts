@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { extensionContext, recordingUi } from "../support/index.ts";
 import {
 	formatCountdown,
 	formatRecoveryExhaustedMessage,
@@ -17,12 +17,12 @@ function createHarness(options: { idle?: boolean } = {}) {
 	let shutdowns = 0;
 	let idle = options.idle ?? true;
 
-	const ctx = {
+	const ctx = extensionContext({
 		isIdle: () => idle,
-		ui: {
-			setStatus: (key: string, text: string | undefined) => statusUpdates.push({ key, text }),
-		},
-	} as unknown as ExtensionContext;
+		ui: recordingUi({
+			setStatus: (key, text) => statusUpdates.push({ key, text }),
+		}),
+	});
 
 	const controller = new ProviderErrorRecoveryController(
 		{
@@ -64,17 +64,17 @@ function createHarness(options: { idle?: boolean } = {}) {
 	};
 }
 
-describe("resolveProviderRecoveryDelaysMs", () => {
-	it("defaults to the production 30/60/90 windows", () => {
+void describe("resolveProviderRecoveryDelaysMs", () => {
+	void it("defaults to the production 30/60/90 windows", () => {
 		assert.deepEqual(resolveProviderRecoveryDelaysMs(undefined), [30_000, 60_000, 90_000]);
 		assert.deepEqual(PROVIDER_ERROR_RECOVERY_DELAYS_MS, [30_000, 60_000, 90_000]);
 	});
 
-	it("parses a comma-separated override for live tests", () => {
+	void it("parses a comma-separated override for live tests", () => {
 		assert.deepEqual(resolveProviderRecoveryDelaysMs("16000,17000,18000"), [16000, 17000, 18000]);
 	});
 
-	it("clamps override delays above Pi's default auto-retry backoff window", () => {
+	void it("clamps override delays above Pi's default auto-retry backoff window", () => {
 		assert.deepEqual(resolveProviderRecoveryDelaysMs("1500,3000,4500"), [
 			MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS,
 			MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS,
@@ -82,23 +82,23 @@ describe("resolveProviderRecoveryDelaysMs", () => {
 		]);
 	});
 
-	it("ignores junk and falls back to defaults", () => {
+	void it("ignores junk and falls back to defaults", () => {
 		assert.deepEqual(resolveProviderRecoveryDelaysMs("junk,, -1"), [30_000, 60_000, 90_000]);
 	});
 });
 
-describe("formatCountdown", () => {
-	it("labels non-final windows as automatic retry", () => {
+void describe("formatCountdown", () => {
+	void it("labels non-final windows as automatic retry", () => {
 		assert.equal(formatCountdown(1, 28, 3), "Provider error — automatic retry in 28s (1/3)");
 	});
 
-	it("labels the last window as the final recovery attempt", () => {
+	void it("labels the last window as the final recovery attempt", () => {
 		assert.equal(formatCountdown(3, 5, 3), "Provider error — final recovery attempt in 5s (3/3)");
 	});
 });
 
-describe("constructor guard", () => {
-	it("rejects an empty delays list", () => {
+void describe("constructor guard", () => {
+	void it("rejects an empty delays list", () => {
 		assert.throws(
 			() =>
 				new ProviderErrorRecoveryController(
@@ -117,9 +117,10 @@ describe("constructor guard", () => {
 	});
 });
 
-describe("provider error recovery", () => {
-	it("keeps the child open while Pi retry could still land", () => {
+void describe("provider error recovery", () => {
+	void it("keeps the child open while Pi retry could still land", () => {
 		mock.timers.enable({ apis: ["setTimeout"] });
+
 		try {
 			const h = createHarness();
 			h.error();
@@ -135,8 +136,9 @@ describe("provider error recovery", () => {
 		}
 	});
 
-	it("counts retry-attempt errors as one stable completed-on-error failure", () => {
+	void it("counts retry-attempt errors as one stable completed-on-error failure", () => {
 		mock.timers.enable({ apis: ["setTimeout"] });
+
 		try {
 			const h = createHarness();
 			h.error("first retryable provider error");
@@ -156,8 +158,9 @@ describe("provider error recovery", () => {
 		}
 	});
 
-	it("nudges after 30s then 60s for consecutive stable failures", () => {
+	void it("nudges after 30s then 60s for consecutive stable failures", () => {
 		mock.timers.enable({ apis: ["setTimeout"] });
+
 		try {
 			const h = createHarness();
 
@@ -176,13 +179,14 @@ describe("provider error recovery", () => {
 		}
 	});
 
-	it("does NOT reset the chain on a transient successful message between errors", () => {
+	void it("does NOT reset the chain on a transient successful message between errors", () => {
 		// Regression: a flaky provider often lets the agent get off one successful
 		// tool call before the connection drops again. That single non-error
 		// assistant message must not snap the failure counter back to 0, or the
 		// recovery loops forever (always "failure 1"). Escalation is driven only by
 		// error agent_ends; a real recovery resets via the successful agent_end path.
 		mock.timers.enable({ apis: ["setTimeout"] });
+
 		try {
 			const h = createHarness();
 
@@ -201,8 +205,9 @@ describe("provider error recovery", () => {
 		}
 	});
 
-	it("kills after the third consecutive stable failure waits out its 90s window", () => {
+	void it("kills after the third consecutive stable failure waits out its 90s window", () => {
 		mock.timers.enable({ apis: ["setTimeout"] });
+
 		try {
 			const h = createHarness();
 
@@ -233,8 +238,9 @@ describe("provider error recovery", () => {
 		}
 	});
 
-	it("waits for idle before sending a recovery nudge", () => {
+	void it("waits for idle before sending a recovery nudge", () => {
 		mock.timers.enable({ apis: ["setTimeout"] });
+
 		try {
 			const h = createHarness({ idle: false });
 			h.error();
@@ -250,18 +256,22 @@ describe("provider error recovery", () => {
 		}
 	});
 
-	it("cancels delayed idle checks without touching a stale context", () => {
+	void it("cancels delayed idle checks without touching a stale context", () => {
 		mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+
 		try {
 			let stale = false;
 			const h = createHarness();
-			const ctx = {
-				isIdle() {
+
+			const ctx = extensionContext({
+				isIdle: () => {
 					if (stale) throw new Error("stale context");
+
 					return true;
 				},
-				ui: { setStatus() {} },
-			} as unknown as ExtensionContext;
+
+				ui: recordingUi({ setStatus: () => {} }),
+			});
 
 			h.controller.handleProviderError(
 				{
@@ -283,16 +293,19 @@ describe("provider error recovery", () => {
 		}
 	});
 
-	it("treats stale context during idle polling as a cancelled recovery", () => {
+	void it("treats stale context during idle polling as a cancelled recovery", () => {
 		mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+
 		try {
 			const h = createHarness();
-			const ctx = {
-				isIdle() {
+
+			const ctx = extensionContext({
+				isIdle: () => {
 					throw new Error("stale context");
 				},
-				ui: { setStatus() {} },
-			} as unknown as ExtensionContext;
+
+				ui: recordingUi({ setStatus: () => {} }),
+			});
 
 			h.controller.handleProviderError(
 				{
@@ -313,9 +326,10 @@ describe("provider error recovery", () => {
 	});
 });
 
-describe("recovery countdown", () => {
-	it("paints a countdown while a window is armed and clears it when it fires", () => {
+void describe("recovery countdown", () => {
+	void it("paints a countdown while a window is armed and clears it when it fires", () => {
 		mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+
 		try {
 			const h = createHarness();
 			h.error("boom");
@@ -335,8 +349,9 @@ describe("recovery countdown", () => {
 		}
 	});
 
-	it("clears the status when recovery is cancelled (successful agent_end)", () => {
+	void it("clears the status when recovery is cancelled (successful agent_end)", () => {
 		mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+
 		try {
 			const h = createHarness();
 			h.error("boom");
@@ -353,8 +368,9 @@ describe("recovery countdown", () => {
 		}
 	});
 
-	it("labels the last window as the final recovery attempt", () => {
+	void it("labels the last window as the final recovery attempt", () => {
 		mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+
 		try {
 			const h = createHarness();
 			h.error("one");

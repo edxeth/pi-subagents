@@ -15,25 +15,30 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { readJsonString } from "../src/session/session-json.ts";
+import { requireLiveTestModel } from "./live-test-config.mjs";
 
-const PARENT_MODEL = process.env.FORK_LIVE_PARENT_MODEL ?? "nahcrof/deepseek-v4-flash:medium";
+const PARENT_MODEL = process.env.FORK_LIVE_PARENT_MODEL ?? requireLiveTestModel();
+
 const CHILD_AGENT = "fork-compact-probe";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-fork-compact-"));
+
 const sessionDir = join(tmpRoot, "sessions");
 
 mkdirSync(sessionDir, { recursive: true });
 
 // The child agent file must already be installed in ~/.pi/agent/agents/.
 const userAgentsDir = join(homedir(), ".pi", "agent", "agents");
+
 const installedAgentPath = join(userAgentsDir, `${CHILD_AGENT}.md`);
+
 if (!existsSync(installedAgentPath)) {
 	console.error(`[live-fork-compact] missing agent at ${installedAgentPath}`);
 	process.exit(2);
@@ -41,12 +46,17 @@ if (!existsSync(installedAgentPath)) {
 
 const padCmd =
 	'yes "padding line one padding line two padding line three padding line four padding line five padding line six padding line seven padding line eight" | head -3000';
+
 const turnCount = 60;
+
 const sequenceLines = [];
+
 for (let i = 1; i <= turnCount; i++) {
 	sequenceLines.push(`${i}. Call bash with the command. Wait for result.`);
 }
+
 sequenceLines.push(`${turnCount + 1}. Reply with exactly: DONE`);
+
 const childTask = [
 	"You are a test fixture. Run a sequence of bash calls.",
 	"",
@@ -65,15 +75,18 @@ const childTask = [
 	"- Do NOT read any file.",
 	"- Just call bash, get the result, call bash again, repeat.",
 ].join("\n");
+
 const parentPrompt = [
 	`Immediately call the subagent tool with name "fork-compact-trim", agent "${CHILD_AGENT}", title "Fork compaction probe", and task ${JSON.stringify(childTask)}.`,
 	`After the subagent returns, reply with exactly its result line and nothing else.`,
 ].join(" ");
 
 console.log("[live-fork-compact] tmp:", tmpRoot);
+
 console.log("[live-fork-compact] parent model:", PARENT_MODEL);
 
-const piBin = "/home/devkit/.bun/bin/pi";
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const env = {
 	...process.env,
 	PI_PACKAGE_DIR: "",
@@ -81,6 +94,7 @@ const env = {
 	PI_SUBAGENT_FORK_TRIM_DEBUG: "1",
 	PI_SUBAGENT_FORK_TRIM_DEBUG_LOG: join(tmpRoot, "fork-trim.log"),
 };
+
 delete env.PI_CODING_AGENT_DIR;
 
 const args = [
@@ -96,7 +110,9 @@ const args = [
 ];
 
 console.log("[live-fork-compact] running pi…");
+
 const t0 = Date.now();
+
 const result = spawnSync(piBin, args, {
 	env,
 	cwd: tmpRoot,
@@ -104,41 +120,50 @@ const result = spawnSync(piBin, args, {
 	encoding: "utf8",
 	timeout: 540_000,
 });
+
 const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+
 console.log(`[live-fork-compact] pi exited: status=${result.status} signal=${result.signal} elapsed=${elapsed}s`);
 
 if (result.stderr) {
 	const tail = result.stderr.slice(-512);
+
 	if (tail.trim()) console.log("[live-fork-compact] stderr (last 512B):", tail);
 }
 
 const sessions = readdirSync(sessionDir, { withFileTypes: true })
 	.filter((d) => d.isFile() && d.name.endsWith(".jsonl"))
 	.map((d) => join(sessionDir, d.name))
-	.sort();
+	.toSorted();
 
 let childSession = null;
+
 for (const path of sessions) {
 	const firstLine = readFileSync(path, "utf8")
 		.split("\n")
 		.find((l) => l.trim());
+
 	if (!firstLine) continue;
 	let parsed;
+
 	try {
 		parsed = JSON.parse(firstLine);
 	} catch {
 		continue;
 	}
+
 	// Two ways to identify the child: `parentSession` (fork mode) or a
 	// session `name` set by the subagent launcher (standalone mode). The
 	// parent session never has either.
-	if (parsed?.parentSession || (typeof parsed?.name === "string" && parsed.name.includes("agent]"))) {
+	if (parsed?.parentSession || readJsonString(parsed?.name)?.includes("agent]")) {
 		childSession = path;
 	}
 }
+
 console.log("[live-fork-compact] child session:", childSession);
 
 let pass = true;
+
 if (!childSession) {
 	console.log("  FAIL no child session produced");
 	pass = false;
@@ -171,6 +196,7 @@ if (!childSession) {
 	} else {
 		console.log(`  OK   ${compactions.length} compaction entries (pi-core compaction fired in child)`);
 	}
+
 	// The compaction trigger requires the child to have actually crossed the
 	// threshold. If usage stayed below ~150K we have not really tested anything.
 	if (maxUsage < 150_000) {
@@ -181,6 +207,7 @@ if (!childSession) {
 }
 
 const debugPath = join(tmpRoot, "fork-trim.log");
+
 if (existsSync(debugPath)) {
 	console.log("[live-fork-compact] trim debug log:");
 	console.log(readFileSync(debugPath, "utf8"));

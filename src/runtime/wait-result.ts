@@ -1,12 +1,80 @@
 import { randomUUID } from "node:crypto";
 import type { CompletedSubagentResult, DeliveryState, RunningSubagent, SubagentResult, WaitParams } from "../types.ts";
 import { formatContextExitNotice, formatFinalContextUsage, formatSessionRef } from "./final-context-usage.ts";
-import { hasRealSubagentOutput } from "./state.ts";
-import type { WaitRuntime } from "./wait.ts";
+import { hasRealSubagentOutput, type SubagentToolResult } from "./state.ts";
+import type { TrackedSubagentMatch, WaitRuntime } from "./wait.ts";
 import { formatTimeoutOutcome, formatTimeoutWrapUpOutcome, getTimeoutResultDetails } from "./timeout-budget.ts";
-import { formatElapsed } from "./wiring.ts";
+import { formatElapsed } from "./elapsed-format.ts";
 
-function getSubagentWaitPingResult(running: RunningSubagent, result: SubagentResult, deliveryState: DeliveryState) {
+type CompletedWaitDetails = Pick<
+	CompletedSubagentResult,
+	| "id"
+	| "name"
+	| "agent"
+	| "status"
+	| "mode"
+	| "parentClosePolicy"
+	| "async"
+	| "autoExit"
+	| "exitCode"
+	| "elapsed"
+	| "outputTokens"
+	| "contextTokens"
+	| "contextWindow"
+	| "summary"
+	| "sessionFile"
+	| "deliveryId"
+	| "timeoutWrapUp"
+	| "errorMessage"
+> &
+	ReturnType<typeof getTimeoutResultDetails> & { deliveryState: "awaited" };
+
+interface WaitErrorExtra {
+	id?: string;
+	timeout?: number;
+}
+
+interface WaitCompletedRace {
+	kind: "completed";
+	result: SubagentResult;
+}
+
+interface WaitTimeoutRace {
+	kind: "timeout";
+}
+
+interface WaitInterruptedRace {
+	kind: "interrupted";
+}
+
+type WaitRaceOutcome = WaitCompletedRace | WaitTimeoutRace | WaitInterruptedRace;
+
+/** Handles the race arms register so the finally block can clear them. */
+interface WaitRaceHandles {
+	timeout?: ReturnType<typeof setTimeout>;
+	abortCleanup?: () => void;
+}
+
+/** A wait without a positive timeout never races a deadline. */
+function pushWaitTimeoutRace(
+	races: Array<Promise<WaitRaceOutcome>>,
+	seconds: number | undefined,
+	handles: WaitRaceHandles,
+): void {
+	if (!seconds || seconds <= 0) return;
+
+	races.push(
+		new Promise((resolve) => {
+			handles.timeout = setTimeout(() => resolve({ kind: "timeout" as const }), seconds * 1000);
+		}),
+	);
+}
+
+function getSubagentWaitPingResult(
+	running: RunningSubagent,
+	result: SubagentResult,
+	deliveryState: DeliveryState,
+): SubagentToolResult {
 	return {
 		content: [
 			{
@@ -32,11 +100,33 @@ function getSubagentWaitPingResult(running: RunningSubagent, result: SubagentRes
 	};
 }
 
-function getSubagentWaitSuccessResult(cached: CompletedSubagentResult) {
+/** Failure body: what the parent can still do with a session that errored out. */
+function formatWaitFailureBody(cached: CompletedSubagentResult): string {
+	return hasRealSubagentOutput(cached)
+		? `Last output before the failure (may be incomplete — verify before trusting):\n\n${cached.summary}`
+		: cached.contextExhausted
+			? `The subagent did not produce a result, and its context window is spent. ` +
+				`A fresh subagent is usually better than resuming this session.`
+			: `The subagent did not produce a result. You can retry by spawning a new ` +
+				`subagent or resume the session with subagent_resume.`;
+}
+
+function formatWaitPlainOutcome(cached: CompletedSubagentResult, refs: string): string {
+	const verb = cached.status === "completed" ? "completed" : cached.status === "cancelled" ? "was cancelled" : "failed";
+
+	return cached.status === "completed"
+		? `Sub-agent "${cached.name}" completed (${formatElapsed(cached.elapsed)}).\n\n${cached.summary}${refs}`
+		: `Sub-agent "${cached.name}" ${verb} (exit ${cached.exitCode}).\n\n${cached.summary}${refs}`;
+}
+
+function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): SubagentToolResult {
 	const sessionRef = formatSessionRef(cached);
+
 	const contextRef =
 		cached.reportContextUsage === false ? formatContextExitNotice(cached) : formatFinalContextUsage(cached);
+
 	let text: string;
+
 	if (cached.timedOut) {
 		// A budget kill is the dominant fact about this run: without it the parent
 		// reads an ordinary non-zero exit and retries the same runaway.
@@ -46,67 +136,139 @@ function getSubagentWaitSuccessResult(cached: CompletedSubagentResult) {
 			formatElapsed,
 		)}${sessionRef}${contextRef}`;
 	} else if (cached.errorMessage) {
-		const resultBody = hasRealSubagentOutput(cached)
-			? `Last output before the failure (may be incomplete — verify before trusting):\n\n${cached.summary}`
-			: cached.contextExhausted
-				? `The subagent did not produce a result, and its context window is spent. ` +
-					`A fresh subagent is usually better than resuming this session.`
-				: `The subagent did not produce a result. You can retry by spawning a new ` +
-					`subagent or resume the session with subagent_resume.`;
 		text =
 			`Sub-agent "${cached.name}" failed after ${formatElapsed(cached.elapsed)} ` +
 			`(provider/agent error — auto-retry exhausted).\n\n` +
-			`Error: ${cached.errorMessage}\n\n${resultBody}${sessionRef}${contextRef}`;
+			`Error: ${cached.errorMessage}\n\n${formatWaitFailureBody(cached)}${sessionRef}${contextRef}`;
 	} else if (cached.exitCode === 0 && cached.timeoutWrapUp) {
 		text = `${formatTimeoutWrapUpOutcome(
 			{ ...cached, timeoutWrapUp: cached.timeoutWrapUp },
 			formatElapsed,
 		)}${sessionRef}${contextRef}`;
 	} else {
-		const verb =
-			cached.status === "completed" ? "completed" : cached.status === "cancelled" ? "was cancelled" : "failed";
-		text =
-			cached.status === "completed"
-				? `Sub-agent "${cached.name}" completed (${formatElapsed(cached.elapsed)}).\n\n${cached.summary}${sessionRef}${contextRef}`
-				: `Sub-agent "${cached.name}" ${verb} (exit ${cached.exitCode}).\n\n${cached.summary}${sessionRef}${contextRef}`;
+		text = formatWaitPlainOutcome(cached, `${sessionRef}${contextRef}`);
 	}
-	return {
-		content: [{ type: "text", text }],
-		details: {
-			id: cached.id,
-			name: cached.name,
-			agent: cached.agent,
-			status: cached.status,
-			mode: cached.mode,
-			parentClosePolicy: cached.parentClosePolicy,
-			deliveryState: "awaited" as const,
-			async: cached.async,
-			autoExit: cached.autoExit,
-			exitCode: cached.exitCode,
-			elapsed: cached.elapsed,
-			outputTokens: cached.outputTokens,
-			contextTokens: cached.contextTokens,
-			contextWindow: cached.contextWindow,
-			summary: cached.summary,
-			sessionFile: cached.sessionFile,
-			...(cached.deliveryId ? { deliveryId: cached.deliveryId } : {}),
-			...getTimeoutResultDetails(cached),
-			...(cached.timeoutWrapUp ? { timeoutWrapUp: cached.timeoutWrapUp } : {}),
-			...(cached.errorMessage ? { errorMessage: cached.errorMessage } : {}),
-		},
+
+	const details: CompletedWaitDetails = {
+		id: cached.id,
+		name: cached.name,
+		agent: cached.agent,
+		status: cached.status,
+		mode: cached.mode,
+		parentClosePolicy: cached.parentClosePolicy,
+		deliveryState: "awaited",
+		async: cached.async,
+		autoExit: cached.autoExit,
+		exitCode: cached.exitCode,
+		elapsed: cached.elapsed,
+		outputTokens: cached.outputTokens,
+		contextTokens: cached.contextTokens,
+		contextWindow: cached.contextWindow,
+		summary: cached.summary,
+		sessionFile: cached.sessionFile,
+		...getTimeoutResultDetails(cached),
 	};
+
+	if (cached.deliveryId) details.deliveryId = cached.deliveryId;
+
+	if (cached.timeoutWrapUp) details.timeoutWrapUp = cached.timeoutWrapUp;
+
+	if (cached.errorMessage) details.errorMessage = cached.errorMessage;
+
+	return { content: [{ type: "text", text }], details };
 }
 
-function getSubagentWaitErrorResult(message: string, error: string, extra: Record<string, unknown> = {}) {
+function getSubagentWaitErrorResult(message: string, error: string, extra: WaitErrorExtra = {}): SubagentToolResult {
 	return {
 		content: [{ type: "text", text: message }],
 		details: { error, ...extra },
 	};
 }
 
+/**
+ * Preconditions that turn a wait into an immediate error result: unknown id,
+ * a cached result owned by another call, or a live subagent that is already
+ * owned or has lost its completion tracking.
+ */
+function getWaitRejection(match: TrackedSubagentMatch, params: WaitParams): SubagentToolResult | undefined {
+	if (match.error) return getSubagentWaitErrorResult(match.error, "not_found", { id: params.id });
+
+	const cached = match.cached;
+
+	if (cached && cached.deliveryState !== "detached" && !cached.deliveredTo) {
+		return getSubagentWaitErrorResult(
+			`Sub-agent "${cached.name}" is already owned by another synchronization call.`,
+			"already_owned",
+			{ id: cached.id },
+		);
+	}
+
+	const running = match.running;
+
+	if (running?.resultOwner) {
+		return getSubagentWaitErrorResult(
+			`Sub-agent "${running.name}" is already owned by another synchronization call.`,
+			"already_owned",
+			{ id: running.id },
+		);
+	}
+
+	return undefined;
+}
+
+function getWaitCompletionResult(
+	runtime: WaitRuntime,
+	running: RunningSubagent,
+	result: SubagentResult,
+): SubagentToolResult {
+	if (result.ping) return getSubagentWaitPingResult(running, result, "awaited");
+
+	const completed =
+		runtime.completedSubagentResults.get(running.id) ?? runtime.cacheCompletedSubagentResult(running, result);
+
+	completed.deliveryState = "awaited";
+	completed.deliveredTo = "wait";
+
+	return getSubagentWaitSuccessResult(completed);
+}
+
+/** A wait timeout either reports the sub-agent as still running (return-like
+ * policies) or fails the wait. Detach ownership stays with the caller. */
+function getWaitTimeoutResult(params: WaitParams, running: RunningSubagent): SubagentToolResult {
+	if (params.onTimeout === "return_pending" || params.onTimeout === "detach" || params.onTimeout === "return") {
+		return {
+			content: [
+				{
+					type: "text",
+					text: `Sub-agent "${running.name}" is still running.`,
+				},
+			],
+			details: {
+				id: running.id,
+				status: "pending" as const,
+				deliveryState: "detached" as const,
+				timeout: params.timeout,
+			},
+		};
+	}
+
+	return getSubagentWaitErrorResult(`Timed out waiting for sub-agent "${running.name}".`, "timeout", {
+		id: running.id,
+		timeout: params.timeout,
+	});
+}
+
+async function stopInterruptedWait(runtime: WaitRuntime, running: RunningSubagent): Promise<void> {
+	await runtime.stopRunningSubagent(running);
+	runtime.runningSubagents.delete(running.id);
+	runtime.updateWidget();
+}
+
 function releaseSubagentWaitOwnership(runtime: WaitRuntime, running: RunningSubagent, ownerId: string): void {
 	if (runtime.runningSubagents.get(running.id) !== running) return;
+
 	if (running.resultOwner?.kind !== "wait") return;
+
 	if (running.resultOwner.ownerId !== ownerId) return;
 	running.resultOwner = undefined;
 	running.allowSteerDelivery = true;
@@ -114,36 +276,31 @@ function releaseSubagentWaitOwnership(runtime: WaitRuntime, running: RunningSuba
 	runtime.updateWidget();
 }
 
-export async function waitForSubagentResult(params: WaitParams, runtime: WaitRuntime, signal?: AbortSignal) {
+export async function waitForSubagentResult(
+	params: WaitParams,
+	runtime: WaitRuntime,
+	signal?: AbortSignal,
+): Promise<SubagentToolResult> {
 	const match = runtime.findTrackedSubagent(params.id);
-	if (match.error || (!match.cached && !match.running)) {
-		return getSubagentWaitErrorResult(match.error ?? `No subagent matches "${params.id}".`, "not_found", {
-			id: params.id,
-		});
-	}
+	const rejection = getWaitRejection(match, params);
+
+	if (rejection) return rejection;
 
 	const cached = match.cached;
+
 	if (cached) {
-		if (cached.deliveryState !== "detached" && !cached.deliveredTo) {
-			return getSubagentWaitErrorResult(
-				`Sub-agent "${cached.name}" is already owned by another synchronization call.`,
-				"already_owned",
-				{ id: cached.id },
-			);
-		}
 		cached.deliveryState = "awaited";
 		cached.deliveredTo = "wait";
+
 		return getSubagentWaitSuccessResult(cached);
 	}
 
-	const running = match.running!;
-	if (running.resultOwner) {
-		return getSubagentWaitErrorResult(
-			`Sub-agent "${running.name}" is already owned by another synchronization call.`,
-			"already_owned",
-			{ id: running.id },
-		);
+	const running = match.running;
+
+	if (!running) {
+		return getSubagentWaitErrorResult(`No subagent matches "${params.id}".`, "not_found", { id: params.id });
 	}
+
 	if (!running.completionPromise) {
 		return getSubagentWaitErrorResult(`Sub-agent "${running.name}" is missing completion tracking.`, "not_found", {
 			id: running.id,
@@ -156,94 +313,55 @@ export async function waitForSubagentResult(params: WaitParams, runtime: WaitRun
 	running.deliveryState = "awaited";
 	runtime.updateWidget();
 
-	let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-	let abortCleanup = () => {};
+	const handles: WaitRaceHandles = {};
+
 	try {
 		const completionPromise = running.completionPromise.then((result) => ({
 			kind: "completed" as const,
 			result,
 		}));
-		const races: Array<
-			Promise<{ kind: "completed"; result: SubagentResult } | { kind: "timeout" } | { kind: "interrupted" }>
-		> = [completionPromise];
 
-		if (params.timeout && params.timeout > 0) {
-			races.push(
-				new Promise((resolve) => {
-					timeoutHandle = setTimeout(() => resolve({ kind: "timeout" as const }), params.timeout! * 1000);
-				}),
-			);
-		}
+		const races: Array<Promise<WaitRaceOutcome>> = [completionPromise];
+
+		pushWaitTimeoutRace(races, params.timeout, handles);
 
 		if (signal) {
 			if (signal.aborted) {
-				await runtime.stopRunningSubagent(running);
-				runtime.runningSubagents.delete(running.id);
-				runtime.updateWidget();
+				await stopInterruptedWait(runtime, running);
+
 				return getSubagentWaitErrorResult(`Waiting for sub-agent "${running.name}" was interrupted.`, "interrupted", {
 					id: running.id,
 				});
 			}
+
 			races.push(
 				new Promise((resolve) => {
 					const onAbort = () => resolve({ kind: "interrupted" as const });
 					signal.addEventListener("abort", onAbort, { once: true });
-					abortCleanup = () => signal.removeEventListener("abort", onAbort);
+					handles.abortCleanup = () => signal.removeEventListener("abort", onAbort);
 				}),
 			);
 		}
 
 		const outcome = await Promise.race(races);
+
 		if (outcome.kind === "completed") {
-			if (outcome.result.ping) {
-				return getSubagentWaitPingResult(running, outcome.result, "awaited");
-			}
-			const completed =
-				runtime.completedSubagentResults.get(running.id) ??
-				runtime.cacheCompletedSubagentResult(running, outcome.result);
-			if (completed.deliveredTo && completed.deliveredTo !== "wait" && completed.deliveredTo !== "steer") {
-				return getSubagentWaitErrorResult(
-					`Sub-agent result for "${running.id}" was already delivered via ${completed.deliveredTo}.`,
-					"already_delivered",
-					{ id: running.id },
-				);
-			}
-			completed.deliveryState = "awaited";
-			completed.deliveredTo = "wait";
-			return getSubagentWaitSuccessResult(completed);
+			return getWaitCompletionResult(runtime, running, outcome.result);
 		}
 
 		releaseSubagentWaitOwnership(runtime, running, ownerId);
+
 		if (outcome.kind === "interrupted") {
-			await runtime.stopRunningSubagent(running);
-			runtime.runningSubagents.delete(running.id);
-			runtime.updateWidget();
+			await stopInterruptedWait(runtime, running);
+
 			return getSubagentWaitErrorResult(`Waiting for sub-agent "${running.name}" was interrupted.`, "interrupted", {
 				id: running.id,
 			});
 		}
-		if (params.onTimeout === "return_pending" || params.onTimeout === "detach" || params.onTimeout === "return") {
-			return {
-				content: [
-					{
-						type: "text",
-						text: `Sub-agent "${running.name}" is still running.`,
-					},
-				],
-				details: {
-					id: running.id,
-					status: "pending" as const,
-					deliveryState: "detached" as const,
-					timeout: params.timeout,
-				},
-			};
-		}
-		return getSubagentWaitErrorResult(`Timed out waiting for sub-agent "${running.name}".`, "timeout", {
-			id: running.id,
-			timeout: params.timeout,
-		});
+
+		return getWaitTimeoutResult(params, running);
 	} finally {
-		if (timeoutHandle) clearTimeout(timeoutHandle);
-		abortCleanup();
+		if (handles.timeout) clearTimeout(handles.timeout);
+		handles.abortCleanup?.();
 	}
 }

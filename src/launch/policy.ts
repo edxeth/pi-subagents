@@ -21,8 +21,10 @@ export function getSubagentAgentRequirementError(
 			details: { error: "agent_required" },
 		};
 	}
+
 	if (!agentDefs) {
 		const globalDir = join(getAgentConfigDir(), "agents");
+
 		return {
 			content: [
 				{
@@ -33,6 +35,7 @@ export function getSubagentAgentRequirementError(
 			details: { error: "agent_not_found", agent: params.agent },
 		};
 	}
+
 	return null;
 }
 
@@ -85,14 +88,21 @@ export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | nul
  * opt-in: an agent that configures neither runs unbounded, which is the
  * default for every agent.
  */
-function resolveSubagentTimeoutBudget(source: SubagentTimeoutSource | null | undefined): SubagentTimeoutBudget | undefined {
+function resolveSubagentTimeoutBudget(
+	source: SubagentTimeoutSource | null | undefined,
+): SubagentTimeoutBudget | undefined {
 	const timeoutSeconds = source?.timeout;
 	const idleTimeoutSeconds = source?.idleTimeout;
+
 	if (!timeoutSeconds && !idleTimeoutSeconds) return undefined;
-	return {
-		...(timeoutSeconds ? { timeoutSeconds } : {}),
-		...(idleTimeoutSeconds ? { idleTimeoutSeconds } : {}),
-	};
+
+	const budget: SubagentTimeoutBudget = {};
+
+	if (timeoutSeconds) budget.timeoutSeconds = timeoutSeconds;
+
+	if (idleTimeoutSeconds) budget.idleTimeoutSeconds = idleTimeoutSeconds;
+
+	return budget;
 }
 
 /**
@@ -112,13 +122,33 @@ export function resolveSubagentTimeoutState(
 	source: SubagentTimeoutSource | null | undefined,
 ): Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold"> {
 	const timeoutBudget = resolveSubagentTimeoutBudget(source);
+
 	if (!timeoutBudget) return {};
+
+	const state: ReturnType<typeof resolveSubagentTimeoutState> = { timeoutBudget };
+
+	applyTimeoutWarnThreshold(state, source);
+	applyTimeoutResumePolicy(state, source);
+
+	return state;
+}
+
+/** The warn threshold is advisory: it rides along only when it parses. */
+function applyTimeoutWarnThreshold(
+	state: Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold">,
+	source: SubagentTimeoutSource | null | undefined,
+): void {
 	const timeoutWarnThreshold = parseTimeoutWarnThreshold(source?.timeoutWarnThreshold);
-	return {
-		timeoutBudget,
-		...(timeoutWarnThreshold !== null ? { timeoutWarnThreshold } : {}),
-		...(source?.onTimeout === "block-resume" ? { timeoutBlocksResume: true } : {}),
-	};
+
+	if (timeoutWarnThreshold !== null) state.timeoutWarnThreshold = timeoutWarnThreshold;
+}
+
+/** The agent's `on-timeout` policy can refuse a resume after a budget kill. */
+function applyTimeoutResumePolicy(
+	state: Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold">,
+	source: SubagentTimeoutSource | null | undefined,
+): void {
+	if (source?.onTimeout === "block-resume") state.timeoutBlocksResume = true;
 }
 
 /**
@@ -140,50 +170,84 @@ function isSchemeLikePath(value: string): boolean {
 
 function resolveSubagentExtensionSource(source: string, baseDir: string): string {
 	const trimmed = source.trim();
+
 	if (!trimmed) return trimmed;
+
 	if (isSchemeLikePath(trimmed)) return trimmed;
+
 	if (trimmed === "~") return homedir();
+
 	if (trimmed.startsWith("~/")) return join(homedir(), trimmed.slice(2));
+
 	if (trimmed.startsWith("~\\")) return join(homedir(), trimmed.slice(2));
+
 	return resolve(baseDir, trimmed);
 }
 
 export function resolveSubagentExtensions(agentDefs: AgentDefaults | null): string[] | undefined {
 	if (!agentDefs?.extensions) return undefined;
 	const raw = agentDefs.extensions.trim().toLowerCase();
+
 	if (raw === "all") return undefined;
+
 	if (raw === "none") return [];
+
 	if (raw === "false" || raw === "off" || raw === "[]") {
 		throw new Error(
 			`Invalid extensions value "${agentDefs.extensions}". Use "all", "none", or a comma-separated extension allowlist.`,
 		);
 	}
+
 	const baseDir = agentDefs.cwdBase ?? process.cwd();
+
 	const resolved = agentDefs.extensions
 		.split(",")
 		.map((source) => source.trim())
 		.filter(Boolean)
 		.map((source) => resolveSubagentExtensionSource(source, baseDir));
+
 	return resolved.length > 0 ? [...new Set(resolved)] : [];
+}
+
+/** Agent frontmatter can forbid callers from overriding the configured model/thinking. */
+function applyModelOverrideLimits(
+	enforced: SubagentParamsInput,
+	params: SubagentParamsInput,
+	agentDefs: AgentDefaults | null,
+): void {
+	if (agentDefs?.allowModelOverride === false) return;
+
+	if (params.model) enforced.model = params.model;
+
+	if (params.thinking) enforced.thinking = params.thinking;
+}
+
+/**
+ * forcedCwd/launchEnv are internal runtime-only overrides: the model-facing
+ * tool path strips them from caller input (getRequestedChildren), so
+ * preserving them here only carries trusted internal launches through.
+ */
+function applyRuntimeLaunchOverrides(enforced: SubagentParamsInput, params: SubagentParamsInput): void {
+	if (params.forcedCwd) enforced.forcedCwd = params.forcedCwd;
+
+	if (params.launchEnv) enforced.launchEnv = params.launchEnv;
 }
 
 export function enforceAgentFrontmatter(
 	params: SubagentParamsInput,
 	agentDefs: AgentDefaults | null,
 ): SubagentParamsInput {
-	// forcedCwd/launchEnv are internal runtime-only overrides: the model-facing
-	// tool path strips them from caller input (getRequestedChildren), so
-	// preserving them here only carries trusted internal launches through.
-	return {
+	const enforced: SubagentParamsInput = {
 		name: params.name,
 		task: params.task,
 		title: params.title,
 		agent: params.agent,
-		...(agentDefs?.allowModelOverride !== false && params.model ? { model: params.model } : {}),
-		...(agentDefs?.allowModelOverride !== false && params.thinking ? { thinking: params.thinking } : {}),
 		async: resolveSubagentAsync(params, agentDefs),
 		blocking: resolveSubagentBlocking(params, agentDefs),
-		...(params.forcedCwd ? { forcedCwd: params.forcedCwd } : {}),
-		...(params.launchEnv ? { launchEnv: params.launchEnv } : {}),
 	};
+
+	applyModelOverrideLimits(enforced, params, agentDefs);
+	applyRuntimeLaunchOverrides(enforced, params);
+
+	return enforced;
 }

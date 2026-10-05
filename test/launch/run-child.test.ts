@@ -12,24 +12,32 @@ const LAUNCHER_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "..", 
 function runLauncher(capsule: Parameters<typeof writeEnvCapsule>[0], paneEnv: Record<string, string>) {
 	const root = createTestDir();
 	const capsulePath = writeEnvCapsule(capsule, root);
+
 	const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
 		env: paneEnv,
 		encoding: "utf8",
 		timeout: 30_000,
 	});
+
 	return { result, capsulePath, root };
 }
 
-function envDumpCommand(outFile: string): { command: string; args: string[] } {
+interface ChildCommand {
+	command: string;
+	args: string[];
+}
+
+function envDumpCommand(outFile: string): ChildCommand {
 	return {
 		command: process.execPath,
 		args: ["-e", "require('node:fs').writeFileSync(process.argv[1], JSON.stringify(process.env))", outFile],
 	};
 }
 
-describe("run-child launcher", () => {
-	it("merges parent snapshot, pane identity, and overrides in precedence order", () => {
+void describe("run-child launcher", () => {
+	void it("merges parent snapshot, pane identity, and overrides in precedence order", () => {
 		const outFile = join(createTestDir(), "env.json");
+
 		const { result, capsulePath, root } = runLauncher(
 			{
 				...envDumpCommand(outFile),
@@ -54,14 +62,76 @@ describe("run-child launcher", () => {
 		assert.equal(childEnv.TERM, "screen-256color");
 		assert.equal(childEnv.DAEMON_VAR, undefined, "non-identity pane env must not leak into the child");
 		assert.equal(childEnv.PI_SUBAGENT_NAME, "child");
+		assert.equal(childEnv.PI_SUBAGENT_SURFACE, undefined, "surface derivation must stay off unless asked");
 		assert.equal(existsSync(capsulePath), false, "capsule must be unlinked after read");
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	it("derives PI_SUBAGENT_SURFACE from the child pane when asked", () => {
+	void it("keeps surface derivation off when the pane carries no usable ZELLIJ pane id", () => {
+		for (const zellijPaneId of [undefined, ""]) {
+			const dir = createTestDir();
+			const outFile = join(dir, "env.json");
+			const baseEnv = { PATH: process.env.PATH ?? "/usr/bin" };
+			const paneEnv = zellijPaneId === undefined ? baseEnv : { ...baseEnv, ZELLIJ_PANE_ID: zellijPaneId };
+
+			const { result, root } = runLauncher(
+				{
+					...envDumpCommand(outFile),
+					parentEnv: {},
+					overrides: {},
+					paneIdentityKeys: [],
+					deriveZellijPaneSurface: true,
+				},
+				paneEnv,
+			);
+
+			assert.equal(result.status, 0, result.stderr);
+			const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
+			assert.equal(
+				childEnv.PI_SUBAGENT_SURFACE,
+				undefined,
+				`ZELLIJ_PANE_ID=${JSON.stringify(zellijPaneId)} must not yield a derived surface`,
+			);
+			rmSync(dir, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	void it("drops env entries that cannot round-trip through execve without crashing", () => {
+		const dir = createTestDir();
+		const capsuleDir = join(dir, "pi-subagent-env-nul");
+		mkdirSync(capsuleDir);
+		const outFile = join(dir, "env.json");
+		const capsulePath = join(capsuleDir, "capsule.json");
+
+		writeFileSync(
+			capsulePath,
+			JSON.stringify({
+				...envDumpCommand(outFile),
+				parentEnv: { "BAD\u0000KEY": "v", "BAD=KEY": "v", GOOD_KEY: "ok" },
+				overrides: {},
+				paneIdentityKeys: [],
+			}),
+		);
+
+		const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
+			env: { PATH: process.env.PATH ?? "/usr/bin" },
+			encoding: "utf8",
+			timeout: 30_000,
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
+		assert.equal(childEnv.GOOD_KEY, "ok");
+		assert.equal(childEnv.BAD, undefined, "an unspawnable key must be dropped, not truncated");
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	void it("derives PI_SUBAGENT_SURFACE from the child pane when asked", () => {
 		const dir = createTestDir();
 		const outFile = join(dir, "env.json");
 		const processIdFile = join(dir, "launcher.pid");
+
 		const { result, root } = runLauncher(
 			{
 				command: process.execPath,
@@ -89,46 +159,80 @@ describe("run-child launcher", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	it("propagates the child exit code", () => {
+	void it("propagates the child exit code", () => {
 		const { result, root } = runLauncher(
-			{ command: process.execPath, args: ["-e", "process.exit(42)"], parentEnv: {}, overrides: {}, paneIdentityKeys: [] },
+			{
+				command: process.execPath,
+				args: ["-e", "process.exit(42)"],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+			},
 			{ PATH: process.env.PATH ?? "/usr/bin" },
 		);
+
 		assert.equal(result.status, 42);
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	it("exits with an error and no crash when the capsule is missing", () => {
+	void it("mirrors a child's uncatchable SIGKILL termination", () => {
+		// The launcher can re-raise SIGKILL even though it cannot install a handler for it.
+		const { result, root } = runLauncher(
+			{
+				command: process.execPath,
+				args: ["-e", "process.kill(process.pid, 'SIGKILL')"],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+			},
+			{ PATH: process.env.PATH ?? "/usr/bin" },
+		);
+
+		assert.equal(result.signal, "SIGKILL");
+		assert.equal(result.status, null);
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	void it("exits with an error and no crash when the capsule is missing", () => {
 		const result = spawnSync(process.execPath, [LAUNCHER_PATH, "/nonexistent/capsule.json"], {
 			env: { PATH: process.env.PATH ?? "/usr/bin" },
 			encoding: "utf8",
 			timeout: 30_000,
 		});
+
 		assert.equal(result.status, 2);
 		assert.match(result.stderr, /cannot read capsule/);
 	});
 
-	it("exits with an error when no capsule path is given", () => {
+	void it("exits with an error when no capsule path is given", () => {
 		const result = spawnSync(process.execPath, [LAUNCHER_PATH], {
 			env: { PATH: process.env.PATH ?? "/usr/bin" },
 			encoding: "utf8",
 			timeout: 30_000,
 		});
+
 		assert.equal(result.status, 2);
 		assert.match(result.stderr, /missing capsule path/);
 	});
 
-	it("mirrors child termination by signal", () => {
+	void it("mirrors child termination by signal", () => {
 		const { result, root } = runLauncher(
-			{ command: process.execPath, args: ["-e", "process.kill(process.pid, 'SIGTERM')"], parentEnv: {}, overrides: {}, paneIdentityKeys: [] },
+			{
+				command: process.execPath,
+				args: ["-e", "process.kill(process.pid, 'SIGTERM')"],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+			},
 			{ PATH: process.env.PATH ?? "/usr/bin" },
 		);
+
 		assert.equal(result.signal, "SIGTERM");
 		assert.notEqual(result.status, 0);
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	it("unlinks a malformed capsule before exiting with an error", () => {
+	void it("unlinks a malformed capsule before exiting with an error", () => {
 		const dir = join(tmpdir(), `pi-subagent-env-badcaps-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		mkdirSync(dir, { recursive: true });
 		const capsulePath = join(dir, "capsule.json");
@@ -145,8 +249,9 @@ describe("run-child launcher", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	it("drops env keys that cannot round-trip through execve", () => {
+	void it("drops env keys that cannot round-trip through execve", () => {
 		const outFile = join(createTestDir(), "env.json");
+
 		const { result, root } = runLauncher(
 			{
 				...envDumpCommand(outFile),
@@ -162,5 +267,235 @@ describe("run-child launcher", () => {
 		assert.equal(childEnv["BAD=KEY"], undefined);
 		assert.equal(childEnv.FINE_KEY, "ok");
 		rmSync(root, { recursive: true, force: true });
+	});
+
+	void it("matches multi-star pane identity patterns segment by segment", () => {
+		const outFile = join(createTestDir(), "env.json");
+
+		const { result, root } = runLauncher(
+			{
+				...envDumpCommand(outFile),
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: ["HERDR_*_TAB", "HERDR_*WORK*ID", "*MIDDLE*", "A*B*B*D"],
+			},
+			{
+				PATH: process.env.PATH ?? "/usr/bin",
+				HERDR_A_TAB: "picked-suffix",
+				HERDR_ABCWORKDEFID: "picked-middle",
+				SEE_MIDDLE_NOW: "picked-wrapped",
+				ABCD: "overlapping-middle-segments",
+				ABBCD: "distinct-middle-segments",
+				HERDR_TAB: "missing-middle-segment",
+				HERDR_ABCWORKX: "middle-without-suffix",
+				UNRELATED: "ignored",
+			},
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
+		assert.equal(childEnv.HERDR_A_TAB, "picked-suffix");
+		assert.equal(childEnv.HERDR_ABCWORKDEFID, "picked-middle");
+		assert.equal(childEnv.SEE_MIDDLE_NOW, "picked-wrapped");
+		assert.equal(childEnv.ABCD, undefined, "each middle segment must consume a distinct occurrence");
+		assert.equal(childEnv.ABBCD, "distinct-middle-segments");
+		assert.equal(childEnv.HERDR_TAB, undefined, "a name missing a middle segment must not match");
+		assert.equal(childEnv.HERDR_ABCWORKX, undefined, "a name without the pattern's suffix must not match");
+		assert.equal(childEnv.UNRELATED, undefined);
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	void it("anchors a starless pattern to the exact name and stars to their segment edges", () => {
+		const outFile = join(createTestDir(), "env.json");
+
+		const { result, root } = runLauncher(
+			{
+				...envDumpCommand(outFile),
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: ["TERM", "HERDR_*_TAB"],
+			},
+			{
+				PATH: process.env.PATH ?? "/usr/bin",
+				TERM: "picked-exact",
+				TERM_EXTENSION: "prefix-extension",
+				XHERDR_A_TAB: "must-not-match-prefix",
+				HERDR_A_TABX: "must-not-match-suffix",
+			},
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
+		assert.equal(childEnv.TERM, "picked-exact");
+		assert.equal(childEnv.TERM_EXTENSION, undefined, "a starless pattern is not a prefix match");
+		assert.equal(childEnv.XHERDR_A_TAB, undefined, "the first segment is anchored at the name's start");
+		assert.equal(childEnv.HERDR_A_TABX, undefined, "the last segment is anchored at the name's end");
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	void it("treats a non-array paneIdentityKeys capsule field as no patterns", () => {
+		const dir = createTestDir();
+		const capsuleDir = join(dir, "pi-subagent-env-badpatterns");
+		mkdirSync(capsuleDir);
+		const outFile = join(dir, "env.json");
+		const capsulePath = join(capsuleDir, "capsule.json");
+
+		writeFileSync(
+			capsulePath,
+			JSON.stringify({
+				...envDumpCommand(outFile),
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: "ZELLIJ*",
+			}),
+		);
+
+		const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
+			env: { PATH: process.env.PATH ?? "/usr/bin", ZELLIJ_PANE_ID: "7" },
+			encoding: "utf8",
+			timeout: 30_000,
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
+		assert.equal(childEnv.ZELLIJ_PANE_ID, undefined, "a malformed pattern list must not pick pane identity");
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	void it("picks only non-empty string pane values and ignores non-string patterns", () => {
+		const dir = createTestDir();
+		const capsuleDir = join(dir, "pi-subagent-env-raw");
+		mkdirSync(capsuleDir);
+		const outFile = join(dir, "env.json");
+		const capsulePath = join(capsuleDir, "capsule.json");
+
+		// Raw capsule with a non-string pattern entry; the launcher validates it itself.
+		writeFileSync(
+			capsulePath,
+			JSON.stringify({
+				...envDumpCommand(outFile),
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: ["TERM", 7, "EMPTY_VAR"],
+			}),
+		);
+
+		const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
+			env: {
+				PATH: process.env.PATH ?? "/usr/bin",
+				TERM: "screen-256color",
+				EMPTY_VAR: "",
+			},
+			encoding: "utf8",
+			timeout: 30_000,
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
+		assert.equal(childEnv.TERM, "screen-256color");
+		assert.equal(childEnv.EMPTY_VAR, undefined, "an empty pane value must not be picked");
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	void it("spawns the child in the capsule's working directory", () => {
+		const cwd = createTestDir();
+		const outFile = join(createTestDir(), "env.json");
+
+		const { result, root } = runLauncher(
+			{
+				command: process.execPath,
+				args: ["-e", "require('node:fs').writeFileSync(process.argv[1], process.cwd())", outFile],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+				cwd,
+			},
+			{ PATH: process.env.PATH ?? "/usr/bin" },
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(readFileSync(outFile, "utf8"), cwd);
+		rmSync(root, { recursive: true, force: true });
+		rmSync(cwd, { recursive: true, force: true });
+	});
+
+	void it("ignores a non-string truthy processIdFile from the untrusted capsule", () => {
+		const dir = createTestDir();
+		const capsuleDir = join(dir, "pi-subagent-env-raw");
+		mkdirSync(capsuleDir);
+		const outFile = join(dir, "env.json");
+		const capsulePath = join(capsuleDir, "capsule.json");
+
+		// Raw capsule: the launcher must validate capsule fields itself.
+		writeFileSync(
+			capsulePath,
+			JSON.stringify({
+				...envDumpCommand(outFile),
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+				processIdFile: 7,
+			}),
+		);
+
+		const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
+			env: { PATH: process.env.PATH ?? "/usr/bin" },
+			encoding: "utf8",
+			timeout: 30_000,
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(existsSync(outFile), true, "the child must still run");
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	void it("reports a spawn failure and clears the pid file instead of crashing", () => {
+		const dir = createTestDir();
+		const processIdFile = join(dir, "launcher.pid");
+
+		const { result, root } = runLauncher(
+			{
+				command: join(dir, "no-such-binary"),
+				args: [],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+				processIdFile,
+			},
+			{ PATH: process.env.PATH ?? "/usr/bin" },
+		);
+
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(result.stderr, /run-child:/);
+		assert.equal(existsSync(processIdFile), false, "a failed spawn must clear the pid file");
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	void it("consumes the capsule even when its directory holds other files", () => {
+		const dir = createTestDir();
+
+		const capsulePath = writeEnvCapsule(
+			{
+				command: process.execPath,
+				args: ["-e", "process.exit(0)"],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+			},
+			dir,
+		);
+
+		// A sibling file keeps the capsule directory from being removed after the unlink.
+		writeFileSync(join(dirname(capsulePath), "sibling.txt"), "blocks the dir removal");
+
+		const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
+			env: { PATH: process.env.PATH ?? "/usr/bin" },
+			encoding: "utf8",
+			timeout: 30_000,
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(existsSync(capsulePath), false, "capsule must still be consumed");
+		rmSync(dir, { recursive: true, force: true });
 	});
 });

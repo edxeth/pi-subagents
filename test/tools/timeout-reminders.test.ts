@@ -9,7 +9,8 @@ import {
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 } from "../../src/tools/timeout-reminders.ts";
-import { afterEach, assert, describe, it, sleep } from "../support/index.ts";
+import { afterEach, assert, describe, extensionContext, it, sleep, ExtensionRecorder } from "../support/index.ts";
+import { beforeAgentStartEvent, toolCallEvent } from "./extension-events.ts";
 
 const TIMEOUT_ENV = [
 	PI_SUBAGENT_TIMEOUT,
@@ -23,31 +24,8 @@ function clearTimeoutEnv(): void {
 	for (const name of TIMEOUT_ENV) delete process.env[name];
 }
 
-interface FakePi {
-	sent: string[];
-	handlers: Map<string, Array<(...args: any[]) => unknown>>;
-	sendUserMessage(message: string, options?: unknown): void;
-	on(event: string, handler: (...args: any[]) => unknown): void;
-}
-
-function makeFakePi(): FakePi {
-	const handlers = new Map<string, Array<(...args: any[]) => unknown>>();
-	return {
-		sent: [],
-		handlers,
-		sendUserMessage(message: string) {
-			this.sent.push(message);
-		},
-		on(event: string, handler: () => void) {
-			const list = handlers.get(event) ?? [];
-			list.push(handler);
-			handlers.set(event, list);
-		},
-	};
-}
-
-describe("timeout warn threshold parsing", () => {
-	it("is off unless the agent opted in", () => {
+void describe("timeout warn threshold parsing", () => {
+	void it("is off unless the agent opted in", () => {
 		assert.equal(parseTimeoutWarnThreshold(undefined), null);
 		assert.equal(parseTimeoutWarnThreshold(""), null);
 		assert.equal(parseTimeoutWarnThreshold("   "), null);
@@ -55,31 +33,31 @@ describe("timeout warn threshold parsing", () => {
 		assert.equal(parseTimeoutWarnThreshold("off"), null);
 	});
 
-	it("takes 80% for the bare true sentinel", () => {
+	void it("takes 80% for the bare true sentinel", () => {
 		assert.equal(parseTimeoutWarnThreshold("true"), 80);
 		assert.equal(parseTimeoutWarnThreshold("TRUE"), 80);
 	});
 
-	it("accepts whole percentages from 1 to 99, with or without the sign", () => {
+	void it("accepts whole percentages from 1 to 99, with or without the sign", () => {
 		assert.equal(parseTimeoutWarnThreshold("1"), 1);
 		assert.equal(parseTimeoutWarnThreshold("50%"), 50);
 		assert.equal(parseTimeoutWarnThreshold("99%"), 99);
 	});
 
-	it("rounds decimals down", () => {
+	void it("rounds decimals down", () => {
 		assert.equal(parseTimeoutWarnThreshold("80.9%"), 80);
 		assert.equal(parseTimeoutWarnThreshold("1.99"), 1);
 	});
 
-	it("turns anything else off rather than guessing", () => {
+	void it("turns anything else off rather than guessing", () => {
 		for (const bad of ["0", "0.4%", "100", "100%", "-20%", "eighty", "80 percent", "8 0"]) {
 			assert.equal(parseTimeoutWarnThreshold(bad), null, `expected ${bad} to disable the warning`);
 		}
 	});
 });
 
-describe("timeout budget env parsing", () => {
-	it("reads only whole positive seconds", () => {
+void describe("timeout budget env parsing", () => {
+	void it("reads only whole positive seconds", () => {
 		assert.equal(parseTimeoutSeconds("30"), 30);
 		assert.equal(parseTimeoutSeconds(" 30 "), 30);
 		assert.equal(parseTimeoutSeconds("0"), null);
@@ -90,8 +68,8 @@ describe("timeout budget env parsing", () => {
 	});
 });
 
-describe("timeout warning text", () => {
-	it("states time spent and time left for the wall clock", () => {
+void describe("timeout warning text", () => {
+	void it("states time spent and time left for the wall clock", () => {
 		const text = formatTimeoutWarning("timeout", 900, 720);
 		assert.match(text, /Time limit: you have been running for 720s, and your limit is 900s/);
 		assert.match(text, /About 180s remain/);
@@ -103,7 +81,7 @@ describe("timeout warning text", () => {
 		assert.match(text, /the system stops you/);
 	});
 
-	it("states time spent and time left for the idle budget", () => {
+	void it("states time spent and time left for the idle budget", () => {
 		const text = formatTimeoutWarning("idle-timeout", 300, 240);
 		assert.match(text, /Idle limit: you have produced no output for 240s, and your limit is 300s without output/);
 		assert.match(text, /Output means a message from you or a completed tool result/);
@@ -111,78 +89,80 @@ describe("timeout warning text", () => {
 		assert.match(text, /About 60s remain/);
 	});
 
-	it("never promises negative time on a late timer", () => {
+	void it("never promises negative time on a late timer", () => {
 		assert.match(formatTimeoutWarning("timeout", 60, 75), /About 0s remain/);
 	});
 });
 
-describe("timeout reminder installation", () => {
+void describe("timeout reminder installation", () => {
 	afterEach(clearTimeoutEnv);
 
-	it("stays inert when the agent set no warn threshold", async () => {
+	void it("stays inert when the agent set no warn threshold", async () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT] = "1";
-		const pi = makeFakePi();
-		installSubagentTimeoutReminders(pi as never);
+		const recorder = new ExtensionRecorder();
+		installSubagentTimeoutReminders(recorder.api);
 		await sleep(300);
-		assert.deepEqual(pi.sent, []);
-		assert.equal(pi.handlers.size, 0);
+		assert.deepEqual(recorder.sentUserMessages, []);
+		assert.equal(recorder.handlers.size, 0);
 	});
 
-	it("stays inert when a threshold is set but no budget is", async () => {
+	void it("stays inert when a threshold is set but no budget is", async () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "80%";
-		const pi = makeFakePi();
-		installSubagentTimeoutReminders(pi as never);
+		const recorder = new ExtensionRecorder();
+		installSubagentTimeoutReminders(recorder.api);
 		await sleep(300);
-		assert.deepEqual(pi.sent, []);
+		assert.deepEqual(recorder.sentUserMessages, []);
 	});
 
-	it("injects an authoritative launch-time budget contract from the parent's clock", async () => {
+	void it("injects an authoritative launch-time budget contract from the parent's clock", async () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
 		process.env[PI_SUBAGENT_TIMEOUT] = "2";
 		const startedAt = Date.now() - 900;
 		process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startedAt);
-		const pi = makeFakePi();
-		installSubagentTimeoutReminders(pi as never);
+		const recorder = new ExtensionRecorder();
+		installSubagentTimeoutReminders(recorder.api);
 
-		const handler = pi.handlers.get("before_agent_start")?.[0];
-		assert.ok(handler, "the child must know its clock before it starts work");
-		const result = (await handler({ systemPrompt: "base" }, {})) as { systemPrompt?: string };
-		assert.match(result.systemPrompt ?? "", new RegExp(new Date(startedAt).toISOString().slice(0, 19)));
-		assert.match(result.systemPrompt ?? "", /process restart.*will not reset/i);
-		assert.match(result.systemPrompt ?? "", /conversation inherited or forked.*consumed zero seconds/i);
-		assert.match(result.systemPrompt ?? "", /parent runtime will interrupt.*50%/i);
-		assert.deepEqual(pi.sent, []);
+		const results = await recorder.emitAndCollect(beforeAgentStartEvent("base"), extensionContext());
+		const result = results.at(-1);
+		assert.ok(result, "the child must know its clock before it starts work");
+		const prompt = "systemPrompt" in result ? result.systemPrompt : undefined;
+		assert.match(prompt ?? "", new RegExp(new Date(startedAt).toISOString().slice(0, 19)));
+		assert.match(prompt ?? "", /process restart.*will not reset/i);
+		assert.match(prompt ?? "", /conversation inherited or forked.*consumed zero seconds/i);
+		assert.match(prompt ?? "", /parent runtime will interrupt.*50%/i);
+		assert.deepEqual(recorder.sentUserMessages, []);
 	});
 
-	it("does not rely on a child timer to deliver the warning", async () => {
+	void it("does not rely on a child timer to deliver the warning", async () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
 		process.env[PI_SUBAGENT_IDLE_TIMEOUT] = "1";
-		const pi = makeFakePi();
-		installSubagentTimeoutReminders(pi as never);
+		const recorder = new ExtensionRecorder();
+		installSubagentTimeoutReminders(recorder.api);
 
 		await sleep(700);
-		assert.deepEqual(pi.sent, [], "the parent-owned deadline must not be blocked by this event loop");
+		assert.deepEqual(recorder.sentUserMessages, [], "the parent-owned deadline must not be blocked by this event loop");
 	});
 
-	it("blocks new tools in a forced wrap-up continuation", async () => {
+	void it("blocks new tools in a forced wrap-up continuation", async () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
 		process.env[PI_SUBAGENT_TIMEOUT] = "1";
 		process.env[PI_SUBAGENT_TIMEOUT_WRAP_UP] = "1";
-		const pi = makeFakePi();
-		installSubagentTimeoutReminders(pi as never);
+		const recorder = new ExtensionRecorder();
+		installSubagentTimeoutReminders(recorder.api);
 
-		const handler = pi.handlers.get("tool_call")?.[0];
-		assert.ok(handler, "wrap-up mode must install a tool gate");
-		assert.deepEqual(await handler({}, {}), {
-			block: true,
-			reason: "Time-limit wrap-up mode only allows the final report; do not start or retry tools.",
-		});
+		const results = await recorder.emitAndCollect(toolCallEvent("bash", {}), extensionContext());
+		const result = results.at(-1);
+		assert.ok(result, "wrap-up mode must install a tool gate");
+		assert.deepEqual(
+			{ block: "block" in result ? result.block : undefined, reason: "reason" in result ? result.reason : undefined },
+			{ block: true, reason: "Time-limit wrap-up mode only allows the final report; do not start or retry tools." },
+		);
 		await sleep(900);
-		assert.deepEqual(pi.sent, [], "a restarted wrap-up must not queue another warning");
+		assert.deepEqual(recorder.sentUserMessages, [], "a restarted wrap-up must not queue another warning");
 	});
 });

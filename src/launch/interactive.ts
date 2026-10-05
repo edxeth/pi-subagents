@@ -2,17 +2,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle, isSetTabTitleToolEnabled } from "../agents/titles.ts";
 import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
-import { getZellijShellCommand, resolveZellijTarget } from "../mux/zellij-runtime.ts";
+import { getZellijShellCommand, resolveZellijTarget, type ZellijTarget } from "../mux/zellij-runtime.ts";
 import { createSurface, getMuxBackend, sendShellCommand } from "../mux.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { buildPiPromptArgs, getDoneSentinelFile } from "../session/session-files.ts";
+import type { PersistedSubagentLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import { SET_TAB_TITLE_TOOL_NAME } from "../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
-import { buildAppendSystemInheritancePlan } from "./append-system.ts";
+import { buildAppendSystemInheritancePlan, type AppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { coordinateSubagentLaunch } from "./launch-coordinator.ts";
-import { buildInteractiveShellCommand } from "./shell-command.ts";
+import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "./shell-command.ts";
 import { PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../tools/timeout-reminders.ts";
 import {
 	resolveSubagentNoContextFiles,
@@ -31,6 +32,7 @@ import {
 	getPreparedSkillLaunchArgs,
 	getPreparedSkillList,
 	isPreparedChildSpawningAllowed,
+	type PreparedSubagentLaunch,
 	type SubagentLaunchContext,
 } from "./prep.ts";
 import { writeSystemPromptArtifact, writeTaskArtifact } from "./prompt-artifacts.ts";
@@ -42,6 +44,243 @@ export interface InteractiveLaunchRuntime {
 	getShellReadyDelayMs(): number;
 }
 
+/** Pane-placement context the multiplexer adapters need to seat the child. */
+function interactivePlacement(launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>) {
+	const parentPaneId = Number(process.env.ZELLIJ_PANE_ID);
+
+	const zellijContext =
+		launch.launchMetadata.zellijPlacementGroupKey && Number.isInteger(parentPaneId)
+			? {
+					groupKey: launch.launchMetadata.zellijPlacementGroupKey,
+					parentPaneId,
+					policy: launch.launchMetadata.zellijPlacementPolicy,
+				}
+			: undefined;
+
+	return { herdrContext: { policy: launch.launchMetadata.herdrPlacementPolicy }, zellijContext };
+}
+
+/** The tab-title instruction, empty when the title tool is unavailable or denied for this child. */
+function tabTitleInstruction(params: SubagentParamsInput, prepared: PreparedSubagentLaunch): string {
+	if (!isSetTabTitleToolEnabled() || prepared.denySet.has(SET_TAB_TITLE_TOOL_NAME)) return "";
+
+	const agentType = params.agent ?? params.name;
+
+	return (
+		`As your FIRST action, set the tab title using set_tab_title. ` +
+		`The title MUST start with [${agentType}] followed by a short description of your current task. ` +
+		`Example: "[${agentType}] Analyzing auth module". Keep it concise.`
+	);
+}
+
+/** Lifecycle instructions the pane prompt opens and closes with. */
+interface PanePromptInstructions {
+	modeHint: string;
+	summaryInstruction: string;
+}
+
+function interactiveLifecycleInstructions(prepared: PreparedSubagentLaunch): PanePromptInstructions {
+	if (prepared.agentDefs?.autoExit) {
+		return {
+			modeHint: "Complete your task autonomously.",
+			summaryInstruction: "Your FINAL assistant message should summarize what you accomplished.",
+		};
+	}
+
+	return {
+		modeHint:
+			"Manual lifecycle: the operator must close this foreground pane when done. Stay in this pane and wait for the operator to interact with you. Do not exit on your own. The operator can interact with you at any time.",
+		summaryInstruction:
+			"After writing your response, stay in this pane for operator interaction. Do not exit. The operator will close the pane when finished.",
+	};
+}
+
+/** Compose the full prompt text the child pane receives. */
+async function interactiveTask(
+	params: SubagentParamsInput,
+	prepared: PreparedSubagentLaunch,
+	ctx: SubagentLaunchContext,
+	directTask: boolean,
+): Promise<string> {
+	const { modeHint, summaryInstruction } = interactiveLifecycleInstructions(prepared);
+
+	const roleBlock = getPreparedRoleBlock(prepared);
+
+	const expandedTask = await expandSubagentTask(params.task, {
+		enabled: prepared.agentDefs?.taskExpansion === "shell",
+		cwd: prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
+	});
+
+	let fullTask = directTask
+		? expandedTask
+		: `${roleBlock}\n\n${modeHint}\n\n${tabTitleInstruction(params, prepared)}\n\n${expandedTask}\n\n${summaryInstruction}`;
+
+	const skillInjection = getPreparedSkillInjection(prepared);
+
+	if (skillInjection) fullTask = `${skillInjection}\n\n${fullTask}`;
+
+	return fullTask;
+}
+
+/** System-prompt inheritance flags, materializing --system-prompt text as a launch artifact. */
+function pushAppendSystemPromptArgs(
+	piArgs: string[],
+	plan: AppendSystemInheritancePlan,
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+): void {
+	for (let i = 0; i < plan.promptArgs.length; i += 2) {
+		const flag = plan.promptArgs[i];
+		const text = plan.promptArgs[i + 1] ?? "";
+		const value = flag === "--system-prompt" ? writeSystemPromptArtifact(params.name, text, ctx) : text;
+
+		piArgs.push(flag, value);
+	}
+}
+
+/** Every pi CLI argument except the final prompt: extensions, model, tool and skill wiring. */
+function interactivePiArgs(
+	prepared: PreparedSubagentLaunch,
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	launchMetadata: PersistedSubagentLaunchMetadata,
+	boundarySystemPrompt: boolean,
+): string[] {
+	const piArgs = getPreparedSessionLaunchArgs(prepared);
+	const subagentDonePath = join(dirname(dirname(fileURLToPath(import.meta.url))), "tools", "subagent-done.ts");
+
+	piArgs.push(...getPreparedExtensionLaunchArgs(prepared, subagentDonePath));
+
+	const model = getPreparedModel(prepared);
+
+	if (model) piArgs.push("--model", model);
+
+	if (resolveSubagentNoContextFiles(prepared.agentDefs)) piArgs.push("--no-context-files");
+
+	const appendSystemPlan = buildAppendSystemInheritancePlan({
+		inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
+		systemPromptMode: launchMetadata.systemPromptMode,
+		systemPrompt: launchMetadata.systemPrompt,
+		boundarySystemPrompt: boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
+	});
+
+	pushAppendSystemPromptArgs(piArgs, appendSystemPlan, params, ctx);
+	piArgs.push(...getApprovalLaunchArgs(prepared.agentDefs, "interactive"));
+	piArgs.push(
+		...getSubagentToolLaunchArgs(prepared.effectiveTools, prepared.denySet, isPreparedChildSpawningAllowed(prepared)),
+	);
+	piArgs.push(...getPreparedSkillLaunchArgs(prepared));
+	piArgs.push(...getFlagsLaunchArgs(prepared.agentDefs?.flags));
+
+	return piArgs;
+}
+
+/** Environment the child pane runs with; the parent's clock owns the timeout deadline. */
+function interactiveEnvVars(
+	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>,
+	prepared: PreparedSubagentLaunch,
+	zellijTarget: { sessionName: string } | undefined,
+	ordinarySurface: string | undefined,
+	startTime: number,
+): InteractiveShellCommandInput["envOverrides"] {
+	const envVars = { ...launch.envVars };
+
+	if (zellijTarget) envVars.ZELLIJ_SESSION_NAME = zellijTarget.sessionName;
+
+	if (ordinarySurface) envVars.PI_SUBAGENT_SURFACE = ordinarySurface;
+
+	// The child receives the parent's clock, not its own: pane startup time
+	// belongs to the same deadline the watcher enforces.
+	if (prepared.agentDefs?.timeout || prepared.agentDefs?.idleTimeout) {
+		envVars[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startTime);
+	}
+
+	return envVars;
+}
+
+/** Create the pane, trace it, wait for the shell, and send the command. */
+async function openInteractiveSurface(options: {
+	surfaceName: string;
+	zellijTarget: ZellijTarget | undefined;
+	zellijContext: ReturnType<typeof interactivePlacement>["zellijContext"];
+	ordinarySurface: string | undefined;
+	command: string;
+	surfacePreCreated: boolean;
+	runtime: InteractiveLaunchRuntime;
+	id: string;
+	params: SubagentParamsInput;
+	sessionFile: string;
+	doneSentinelFile: string;
+	piArgs: string[];
+	capsulePath: string;
+	envKeys: string[];
+	dispose: () => void;
+}): Promise<string> {
+	const { surfaceName, zellijTarget, zellijContext, ordinarySurface, command, surfacePreCreated, runtime } = options;
+	let surface: string;
+
+	try {
+		if (ordinarySurface !== undefined) {
+			surface = ordinarySurface;
+		} else if (zellijTarget) {
+			surface = await createZellijCommandSurface(
+				surfaceName,
+				zellijTarget,
+				getZellijShellCommand(command),
+				zellijContext,
+			);
+		} else {
+			// Unreachable: no zellijTarget means createSurface produced ordinarySurface.
+			throw new Error("Interactive launch resolved neither a surface nor a Zellij target.");
+		}
+
+		traceSubagentLaunch("interactive.surface", {
+			id: options.id,
+			name: options.params.name,
+			surface,
+			surfacePreCreated,
+		});
+
+		if (!surfacePreCreated && !zellijTarget) {
+			await new Promise<void>((resolve) => setTimeout(resolve, runtime.getShellReadyDelayMs()));
+		}
+
+		traceSubagentLaunch("interactive.send", {
+			id: options.id,
+			name: options.params.name,
+			surface,
+			sessionFile: options.sessionFile,
+			doneSentinelFile: options.doneSentinelFile,
+			piArgs: options.piArgs,
+			capsulePath: options.capsulePath,
+			envKeys: options.envKeys,
+		});
+
+		if (!zellijTarget) sendShellCommand(surface, command);
+
+		return surface;
+	} catch (error) {
+		// The pane never received the command, so nothing will consume the
+		// capsule. Delete it rather than leaving credentials on disk.
+		options.dispose();
+		throw error;
+	}
+}
+
+/** Whether the launch was asked to run asynchronously when no explicit choice was made. */
+function isAsyncLaunch(params: SubagentParamsInput): boolean {
+	return params.async ?? !(params.blocking ?? false);
+}
+
+/** Delivery flags a detached interactive child starts with. */
+function interactiveDeliveryFlags(params: SubagentParamsInput, prepared: PreparedSubagentLaunch) {
+	return {
+		blocking: params.blocking ?? false,
+		async: isAsyncLaunch(params),
+		autoExit: prepared.agentDefs?.autoExit ?? false,
+	};
+}
+
 export async function launchInteractiveSubagent(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
@@ -49,9 +288,11 @@ export async function launchInteractiveSubagent(
 	options?: { surface?: string },
 ): Promise<RunningSubagent> {
 	const id = Math.random().toString(16).slice(2, 10);
+
 	const launch = await coordinateSubagentLaunch(params, ctx, {
 		mode: "interactive",
 	});
+
 	const { prepared, sessionMode, noSession, directTask } = launch;
 	traceSubagentLaunch("interactive.prepared", {
 		id,
@@ -66,86 +307,13 @@ export async function launchInteractiveSubagent(
 	});
 	const surfacePreCreated = !!options?.surface;
 	const surfaceName = prepared.sessionTitle ?? params.name;
-	const herdrContext = {
-		policy: launch.launchMetadata.herdrPlacementPolicy,
-	};
-	const parentPaneId = Number(process.env.ZELLIJ_PANE_ID);
-	const zellijContext =
-		launch.launchMetadata.zellijPlacementGroupKey && Number.isInteger(parentPaneId)
-			? {
-					groupKey: launch.launchMetadata.zellijPlacementGroupKey,
-					parentPaneId,
-					policy: launch.launchMetadata.zellijPlacementPolicy,
-				}
-			: undefined;
+	const { herdrContext, zellijContext } = interactivePlacement(launch);
 	const doneSentinelFile = getDoneSentinelFile(prepared.subagentSessionFile, id);
-	const modeHint = prepared.agentDefs?.autoExit
-		? "Complete your task autonomously."
-		: "Manual lifecycle: the operator must close this foreground pane when done. Stay in this pane and wait for the operator to interact with you. Do not exit on your own. The operator can interact with you at any time.";
-	const summaryInstruction = prepared.agentDefs?.autoExit
-		? "Your FINAL assistant message should summarize what you accomplished."
-		: "After writing your response, stay in this pane for operator interaction. Do not exit. The operator will close the pane when finished.";
-	const agentType = params.agent ?? params.name;
-	const tabTitleInstruction =
-		!isSetTabTitleToolEnabled() || prepared.denySet.has(SET_TAB_TITLE_TOOL_NAME)
-			? ""
-			: `As your FIRST action, set the tab title using set_tab_title. ` +
-				`The title MUST start with [${agentType}] followed by a short description of your current task. ` +
-				`Example: "[${agentType}] Analyzing auth module". Keep it concise.`;
-	const roleBlock = getPreparedRoleBlock(prepared);
-	const expandedTask = await expandSubagentTask(params.task, {
-		enabled: prepared.agentDefs?.taskExpansion === "shell",
-		cwd: prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
-	});
-	let fullTask = directTask
-		? expandedTask
-		: `${roleBlock}\n\n${modeHint}\n\n${tabTitleInstruction}\n\n${expandedTask}\n\n${summaryInstruction}`;
-	const skillInjection = getPreparedSkillInjection(prepared);
-	if (skillInjection) fullTask = `${skillInjection}\n\n${fullTask}`;
-
-	const piArgs = getPreparedSessionLaunchArgs(prepared);
-	const subagentDonePath = join(dirname(dirname(fileURLToPath(import.meta.url))), "tools", "subagent-done.ts");
-	for (const arg of getPreparedExtensionLaunchArgs(prepared, subagentDonePath)) {
-		piArgs.push(arg);
-	}
-
-	const model = getPreparedModel(prepared);
-	if (model) piArgs.push("--model", model);
-	if (resolveSubagentNoContextFiles(prepared.agentDefs)) {
-		piArgs.push("--no-context-files");
-	}
-
-	const appendSystemPlan = buildAppendSystemInheritancePlan({
-		inheritAppendSystem: launch.launchMetadata.inheritAppendSystem === true,
-		systemPromptMode: launch.launchMetadata.systemPromptMode,
-		systemPrompt: launch.launchMetadata.systemPrompt,
-		boundarySystemPrompt: launch.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-	});
-	for (let i = 0; i < appendSystemPlan.promptArgs.length; i += 2) {
-		const flag = appendSystemPlan.promptArgs[i];
-		const text = appendSystemPlan.promptArgs[i + 1] ?? "";
-		const value = flag === "--system-prompt" ? writeSystemPromptArtifact(params.name, text, ctx) : text;
-		piArgs.push(flag, value);
-	}
-	for (const arg of getApprovalLaunchArgs(prepared.agentDefs, "interactive")) {
-		piArgs.push(arg);
-	}
-	for (const arg of getSubagentToolLaunchArgs(
-		prepared.effectiveTools,
-		prepared.denySet,
-		isPreparedChildSpawningAllowed(prepared),
-	)) {
-		piArgs.push(arg);
-	}
-	for (const arg of getPreparedSkillLaunchArgs(prepared)) {
-		piArgs.push(arg);
-	}
-	for (const flag of getFlagsLaunchArgs(prepared.agentDefs?.flags)) {
-		piArgs.push(flag);
-	}
-
+	const fullTask = await interactiveTask(params, prepared, ctx, directTask);
+	const piArgs = interactivePiArgs(prepared, params, ctx, launch.launchMetadata, launch.boundarySystemPrompt);
 	const startTime = Date.now();
 	const zellijTarget = !surfacePreCreated && getMuxBackend() === "zellij" ? await resolveZellijTarget() : undefined;
+
 	const ordinarySurface = zellijTarget
 		? undefined
 		: (options?.surface ??
@@ -153,17 +321,8 @@ export async function launchInteractiveSubagent(
 				herdr: herdrContext,
 				zellij: zellijContext,
 			})));
-	const envVars = {
-		...launch.envVars,
-		...(zellijTarget ? { ZELLIJ_SESSION_NAME: zellijTarget.sessionName } : {}),
-		...(ordinarySurface ? { PI_SUBAGENT_SURFACE: ordinarySurface } : {}),
-		// The child receives the parent's clock, not its own: pane startup time
-		// belongs to the same deadline the watcher enforces.
-		...(prepared.agentDefs?.timeout || prepared.agentDefs?.idleTimeout
-			? { [PI_SUBAGENT_TIMEOUT_STARTED_AT]: String(startTime) }
-			: {}),
-	};
 
+	const envVars = interactiveEnvVars(launch, prepared, zellijTarget, ordinarySurface, startTime);
 	const taskArg = `@${writeTaskArtifact(params.name, fullTask, ctx)}`;
 	const promptArgs = buildPiPromptArgs(getPreparedSkillList(prepared), taskArg, directTask);
 	traceSubagentLaunch("interactive.promptArgs", {
@@ -177,45 +336,36 @@ export async function launchInteractiveSubagent(
 
 	const { launchEntryCount } = launch;
 	clearSubagentExitSidecar(prepared.subagentSessionFile);
-	const { command, capsulePath, dispose } = buildInteractiveShellCommand({
+
+	const shellCommandInput: InteractiveShellCommandInput = {
 		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
 		piArgs,
 		envOverrides: envVars,
 		denyEnv: prepared.agentDefs?.denyEnv,
 		doneSentinelFile,
-		...(zellijTarget ? { deriveZellijPaneSurface: true } : {}),
+	};
+
+	if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
+	const { command, capsulePath, dispose } = buildInteractiveShellCommand(shellCommandInput);
+
+	const surface = await openInteractiveSurface({
+		surfaceName,
+		zellijTarget,
+		zellijContext,
+		ordinarySurface,
+		command,
+		surfacePreCreated,
+		runtime,
+		id,
+		params,
+		sessionFile: prepared.subagentSessionFile,
+		doneSentinelFile,
+		piArgs,
+		capsulePath,
+		envKeys: Object.keys(envVars).toSorted(),
+		dispose,
 	});
-	let surface: string;
-	try {
-		surface =
-			ordinarySurface ??
-			(await createZellijCommandSurface(surfaceName, zellijTarget!, getZellijShellCommand(command), zellijContext));
-		traceSubagentLaunch("interactive.surface", {
-			id,
-			name: params.name,
-			surface,
-			surfacePreCreated,
-		});
-		if (!surfacePreCreated && !zellijTarget) {
-			await new Promise<void>((resolve) => setTimeout(resolve, runtime.getShellReadyDelayMs()));
-		}
-		traceSubagentLaunch("interactive.send", {
-			id,
-			name: params.name,
-			surface,
-			sessionFile: prepared.subagentSessionFile,
-			doneSentinelFile,
-			piArgs,
-			capsulePath,
-			envKeys: Object.keys(envVars).sort(),
-		});
-		if (!zellijTarget) sendShellCommand(surface, command);
-	} catch (error) {
-		// The pane never received the command, so nothing will consume the
-		// capsule. Delete it rather than leaving credentials on disk.
-		dispose();
-		throw error;
-	}
+
 	return {
 		id,
 		name: params.name,
@@ -226,9 +376,7 @@ export async function launchInteractiveSubagent(
 		executionState: "running",
 		deliveryState: "detached",
 		parentClosePolicy: resolveSubagentParentClosePolicy(prepared.agentDefs),
-		blocking: params.blocking ?? false,
-		async: params.async ?? !(params.blocking ?? false),
-		autoExit: prepared.agentDefs?.autoExit ?? false,
+		...interactiveDeliveryFlags(params, prepared),
 		noSession,
 		reportContextUsage: resolveSubagentReportContextUsage(prepared.agentDefs),
 		...resolveSubagentTimeoutState(prepared.agentDefs),

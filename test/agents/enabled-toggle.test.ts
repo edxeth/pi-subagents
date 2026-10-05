@@ -12,12 +12,12 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("agent enabled toggle persistence", () => {
+void describe("agent enabled toggle persistence", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("lists disabled definitions only when includeDisabled is set", () => {
+	void it("lists disabled definitions only when includeDisabled is set", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -31,15 +31,21 @@ describe("agent enabled toggle persistence", () => {
 
 		const projectCwd = join(dir, "empty-project");
 		const effective = getEffectiveAgentDefinitions(projectCwd);
-		assert.deepEqual(effective.map((d) => d.name), ["active"]);
+		assert.deepEqual(
+			effective.map((d) => d.name),
+			["active"],
+		);
 
 		const listing = getEffectiveAgentDefinitions(projectCwd, { includeDisabled: true });
-		assert.deepEqual(listing.map((d) => d.name), ["active", "paused"]);
+		assert.deepEqual(
+			listing.map((d) => d.name),
+			["active", "paused"],
+		);
 		assert.equal(listing.find((d) => d.name === "paused")?.enabled, false);
 		assert.equal(listing.find((d) => d.name === "active")?.enabled, undefined);
 	});
 
-	it("appends enabled: false when the key is absent and preserves the rest", () => {
+	void it("appends enabled: false when the key is absent and preserves the rest", () => {
 		const dir = createTestDir();
 		const file = join(dir, "agent.md");
 		writeFileSync(file, "---\nname: tester\ndescription: Tester\n---\n\nYou are the tester.\n");
@@ -50,13 +56,10 @@ describe("agent enabled toggle persistence", () => {
 		);
 	});
 
-	it("flips an existing enabled line, preserving comments and key order", () => {
+	void it("flips an existing enabled line, preserving comments and key order", () => {
 		const dir = createTestDir();
 		const file = join(dir, "agent.md");
-		writeFileSync(
-			file,
-			"---\nname: tester\n# comment stays\nenabled:    true\nmode: background\n---\n\nBody.\n",
-		);
+		writeFileSync(file, "---\nname: tester\n# comment stays\nenabled:    true\nmode: background\n---\n\nBody.\n");
 		setAgentEnabled(file, false);
 		assert.equal(
 			readFileSync(file, "utf8"),
@@ -69,7 +72,7 @@ describe("agent enabled toggle persistence", () => {
 		);
 	});
 
-	it("throws for a file without frontmatter", () => {
+	void it("throws for a file without frontmatter", () => {
 		const dir = createTestDir();
 		const file = join(dir, "agent.md");
 		writeFileSync(file, "no frontmatter here\n");

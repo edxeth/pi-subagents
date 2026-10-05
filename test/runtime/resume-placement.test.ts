@@ -1,7 +1,7 @@
 import {
 	resolveResumeHerdrPlacementPolicy,
 	resolveResumeZellijPlacementPolicy,
-} from "../../src/runtime/resume-service.ts";
+} from "../../src/runtime/resume-invocation.ts";
 import {
 	assert,
 	createTestDir,
@@ -14,114 +14,104 @@ import {
 	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
 
-describe("subagent_resume Herdr placement", () => {
-	it("keeps the persisted per-agent policy over the current parent default", () => {
+void describe("subagent_resume Herdr placement", () => {
+	void it("keeps the persisted per-agent policy over the current parent default", () => {
 		assert.equal(
 			resolveResumeHerdrPlacementPolicy(
-				{
-					env: "PI_SUBAGENT_HERDR_PLACEMENT=tab",
-					herdrPlacementPolicy: "tab",
-				} as Parameters<typeof resolveResumeHerdrPlacementPolicy>[0],
+				{ version: 1, mode: "background", env: "PI_SUBAGENT_HERDR_PLACEMENT=tab", herdrPlacementPolicy: "tab" },
 				"auto",
 			),
 			"tab",
 		);
 	});
 
-	it("lets the current parent default override a persisted operator policy", () => {
+	void it("lets the current parent default override a persisted operator policy", () => {
 		assert.equal(
-			resolveResumeHerdrPlacementPolicy(
-				{ herdrPlacementPolicy: "down-stack" } as Parameters<typeof resolveResumeHerdrPlacementPolicy>[0],
-				"tab",
-			),
+			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "down-stack" }, "tab"),
 			"tab",
 		);
 	});
 
-	it("treats an empty persisted agent value as an explicit auto override", () => {
+	void it("treats an empty persisted agent value as an explicit auto override", () => {
 		assert.equal(
 			resolveResumeHerdrPlacementPolicy(
-				{
-					env: "PI_SUBAGENT_HERDR_PLACEMENT=",
-					herdrPlacementPolicy: "tab",
-				} as Parameters<typeof resolveResumeHerdrPlacementPolicy>[0],
+				{ version: 1, mode: "background", env: "PI_SUBAGENT_HERDR_PLACEMENT=", herdrPlacementPolicy: "tab" },
 				"down",
 			),
 			"auto",
 		);
 	});
 
-	it("uses the current parent default when old metadata has no persisted policy", () => {
+	void it("uses the current parent default when old metadata has no persisted policy", () => {
 		assert.equal(resolveResumeHerdrPlacementPolicy(undefined, "right-stack"), "right-stack");
 	});
 
-	it("treats an empty current parent value as an explicit auto override", () => {
+	void it("treats an empty current parent value as an explicit auto override", () => {
 		assert.equal(
-			resolveResumeHerdrPlacementPolicy(
-				{ herdrPlacementPolicy: "tab" } as Parameters<typeof resolveResumeHerdrPlacementPolicy>[0],
-				"",
-			),
+			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "tab" }, ""),
 			"auto",
 		);
 	});
 });
 
-describe("subagent_resume Zellij placement", () => {
-	it("keeps the persisted per-agent policy over the current parent default", () => {
+void describe("subagent_resume Zellij placement", () => {
+	void it("keeps the persisted per-agent policy over the current parent default", () => {
 		assert.equal(
 			resolveResumeZellijPlacementPolicy(
 				{
+					version: 1,
+					mode: "background",
 					env: "PI_SUBAGENT_ZELLIJ_PLACEMENT=down-stack",
 					zellijPlacementPolicy: "down-stack",
-				} as Parameters<typeof resolveResumeZellijPlacementPolicy>[0],
+				},
 				"floating",
 			),
 			"down-stack",
 		);
 	});
 
-	it("lets the current parent default override a persisted operator policy", () => {
+	void it("lets the current parent default override a persisted operator policy", () => {
 		assert.equal(
 			resolveResumeZellijPlacementPolicy(
-				{ zellijPlacementPolicy: "down-stack" } as Parameters<typeof resolveResumeZellijPlacementPolicy>[0],
+				{ version: 1, mode: "background", zellijPlacementPolicy: "down-stack" },
 				"floating",
 			),
 			"floating",
 		);
 	});
 
-	it("treats an empty persisted agent value as an explicit auto override", () => {
+	void it("treats an empty persisted agent value as an explicit auto override", () => {
 		assert.equal(
 			resolveResumeZellijPlacementPolicy(
 				{
+					version: 1,
+					mode: "background",
 					env: "PI_SUBAGENT_ZELLIJ_PLACEMENT=",
 					zellijPlacementPolicy: "down-stack",
-				} as Parameters<typeof resolveResumeZellijPlacementPolicy>[0],
+				},
 				"floating",
 			),
 			"auto",
 		);
 	});
 
-	it("uses the current parent default when old metadata has no persisted policy", () => {
+	void it("uses the current parent default when old metadata has no persisted policy", () => {
 		assert.equal(resolveResumeZellijPlacementPolicy(undefined, "right-stack"), "right-stack");
 	});
 
-	it("treats an empty current parent value as an explicit auto override", () => {
+	void it("treats an empty current parent value as an explicit auto override", () => {
 		assert.equal(
-			resolveResumeZellijPlacementPolicy(
-				{ zellijPlacementPolicy: "down-stack" } as Parameters<typeof resolveResumeZellijPlacementPolicy>[0],
-				"",
-			),
+			resolveResumeZellijPlacementPolicy({ version: 1, mode: "background", zellijPlacementPolicy: "down-stack" }, ""),
 			"auto",
 		);
 	});
 });
 
-describe("subagent_resume name identity", () => {
-	it("resolves canonical name from persisted launch metadata", async () => {
+void describe("subagent_resume name identity", () => {
+	void it("resolves canonical name from persisted launch metadata", async () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
+
 		const header = {
 			type: "session",
 			version: 3,
@@ -129,6 +119,7 @@ describe("subagent_resume name identity", () => {
 			timestamp: new Date().toISOString(),
 			cwd: dir,
 		};
+
 		writeFileSync(sessionFile, `${JSON.stringify(header)}\n`);
 
 		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
@@ -153,13 +144,13 @@ describe("subagent_resume name identity", () => {
 
 		const launchMetadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(launchMetadata);
-		assert.equal(launchMetadata!.name, "magician");
+		assert.equal(launchMetadata.name, "magician");
 
 		const metadata = resolveResumeLaunchMetadataForTest(sessionFile);
 		assert.equal(metadata.name, "magician");
 	});
 
-	it("resolves canonical name overrides user-provided name via params.name fallback", async () => {
+	void it("resolves canonical name overrides user-provided name via params.name fallback", async () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		writeFileSync(
@@ -201,7 +192,7 @@ describe("subagent_resume name identity", () => {
 		assert.notEqual(canonicalName, userProvidedName);
 	});
 
-	it("falls back to Resume when no metadata is available", () => {
+	void it("falls back to Resume when no metadata is available", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "empty-child.jsonl");
 		writeFileSync(

@@ -29,7 +29,9 @@ export interface EnvCapsule {
 }
 
 export const ENV_CAPSULE_DIR_PREFIX = "pi-subagent-env-";
+
 const ENV_CAPSULE_FILE_NAME = "capsule.json";
+
 export const DEFAULT_ENV_CAPSULE_MAX_AGE_MS = 60 * 60 * 1000;
 
 /**
@@ -39,24 +41,30 @@ export const DEFAULT_ENV_CAPSULE_MAX_AGE_MS = 60 * 60 * 1000;
  */
 function resolveEnvCapsuleRoot(): string {
 	const redirect = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR?.trim();
+
 	return redirect || tmpdir();
 }
 
 /** Remove capsule dirs older than maxAge. Returns how many were removed. */
 export function sweepStaleEnvCapsules(maxAgeMs = DEFAULT_ENV_CAPSULE_MAX_AGE_MS, dir = tmpdir()): number {
 	let entries: string[];
+
 	try {
 		entries = readdirSync(dir);
 	} catch {
 		return 0;
 	}
+
 	const cutoff = Date.now() - maxAgeMs;
 	let removed = 0;
+
 	for (const entry of entries) {
 		if (!entry.startsWith(ENV_CAPSULE_DIR_PREFIX)) continue;
 		const path = join(dir, entry);
+
 		try {
 			const stats = statSync(path);
+
 			if (stats.isDirectory() && stats.mtimeMs < cutoff) {
 				rmSync(path, { recursive: true, force: true });
 				removed++;
@@ -65,6 +73,7 @@ export function sweepStaleEnvCapsules(maxAgeMs = DEFAULT_ENV_CAPSULE_MAX_AGE_MS,
 			// A capsule dir disappearing mid-sweep is fine; it was consumed.
 		}
 	}
+
 	return removed;
 }
 
@@ -81,8 +90,11 @@ export function disposeEnvCapsule(capsulePath: string): void {
 	} catch {
 		// Already consumed or never readable; nothing to protect.
 	}
+
 	const dir = dirname(capsulePath);
+
 	if (!basename(dir).startsWith(ENV_CAPSULE_DIR_PREFIX)) return;
+
 	try {
 		rmdirSync(dir);
 	} catch {
@@ -98,5 +110,6 @@ export function writeEnvCapsule(capsule: EnvCapsule, dir = tmpdir()): string {
 	const capsulePath = join(capsuleDir, ENV_CAPSULE_FILE_NAME);
 	writeFileSync(capsulePath, `${JSON.stringify(capsule)}\n`, { mode: 0o600 });
 	chmodSync(capsulePath, 0o600);
+
 	return capsulePath;
 }

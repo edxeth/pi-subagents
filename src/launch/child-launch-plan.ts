@@ -52,19 +52,25 @@ export interface ChildLaunchPlanOptions {
 	mode?: ResumeMode;
 }
 
-export function splitModelRefThinking(
-	model: string | undefined,
-	fallbackThinking: string | undefined,
-): {
+interface SplitModelRefThinking {
 	model: string | undefined;
 	thinking: string | undefined;
 	explicitThinking: boolean;
-} {
+}
+
+function splitModelRefThinking(model: string | undefined, fallbackThinking: string | undefined): SplitModelRefThinking {
 	if (!model) return { model, thinking: fallbackThinking, explicitThinking: false };
 	const split = splitModelRef(model);
+
 	return split.thinking === undefined
 		? { model, thinking: fallbackThinking, explicitThinking: false }
 		: { model: split.model, thinking: split.thinking, explicitThinking: true };
+}
+
+export interface NormalizedModelRef {
+	effectiveModel: string | undefined;
+	effectiveThinking: string | undefined;
+	effectiveModelRef: string | undefined;
 }
 
 /**
@@ -75,14 +81,7 @@ export function splitModelRefThinking(
  *    explicit thinking level is also set, strip the embedded suffix.
  * 2. When no model is available at all, suppress both thinking and modelRef.
  */
-export function normalizeModelRef(
-	model: string | undefined,
-	thinking: string | undefined,
-): {
-	effectiveModel: string | undefined;
-	effectiveThinking: string | undefined;
-	effectiveModelRef: string | undefined;
-} {
+export function normalizeModelRef(model: string | undefined, thinking: string | undefined): NormalizedModelRef {
 	if (!model) {
 		return {
 			effectiveModel: undefined,
@@ -90,14 +89,22 @@ export function normalizeModelRef(
 			effectiveModelRef: undefined,
 		};
 	}
+
 	let baseModel = model;
+
 	if (thinking) baseModel = splitModelRef(model).model;
 	const ref = thinking ? `${baseModel}:${thinking}` : baseModel;
+
 	return {
 		effectiveModel: baseModel,
 		effectiveThinking: thinking,
 		effectiveModelRef: ref,
 	};
+}
+
+export interface ResolvedModelRef {
+	model: string | undefined;
+	thinking: string | undefined;
 }
 
 export function resolveAvailableModelRef(
@@ -106,23 +113,27 @@ export function resolveAvailableModelRef(
 	explicitThinking: boolean,
 	modelRegistry: ModelRegistryLike | undefined,
 	parentModelRef?: string,
-): { model: string | undefined; thinking: string | undefined } {
+): ResolvedModelRef {
 	if (!model || !modelRegistry) return { model, thinking };
 	const available = modelRegistry.getAvailable();
+
 	if (available.length === 0) return { model, thinking };
 	const [parentProvider] = parentModelRef?.split("/") ?? [];
 	let resolved = model;
 	let provider: string | undefined;
 	let id: string;
 	const slash = model.indexOf("/");
+
 	if (slash === -1) {
 		id = model;
 		const matches = available.filter((candidate) => candidate.id === id);
+
 		if (matches.length === 1) {
 			provider = matches[0]?.provider;
 			resolved = `${provider}/${id}`;
 		} else if (matches.length > 1 && parentProvider) {
 			const parentProviderMatch = matches.find((candidate) => candidate.provider === parentProvider);
+
 			if (parentProviderMatch) {
 				provider = parentProviderMatch.provider;
 				resolved = `${provider}/${id}`;
@@ -138,14 +149,19 @@ export function resolveAvailableModelRef(
 		provider = model.slice(0, slash);
 		id = model.slice(slash + 1);
 		const match = available.find((candidate) => candidate.provider === provider && candidate.id === id);
+
 		if (!match) throw new Error(`Unknown model override '${model}'.`);
 	}
+
 	const match = available.find((candidate) => `${candidate.provider}/${candidate.id}` === resolved);
+
 	if (thinking && match) {
-		const supported = getSupportedThinkingLevels({
-			...match,
-			reasoning: match.reasoning !== false,
-		} as Parameters<typeof getSupportedThinkingLevels>[0]) as string[];
+		const registryModel = { ...match, reasoning: match.reasoning !== false };
+		// SAFETY: getSupportedThinkingLevels reads only `reasoning` and `thinkingLevelMap`, and a registry entry carries both; no other Model field is accessed.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK requires a full Model for a function that reads two fields of it.
+		const sdkModel = registryModel as Parameters<typeof getSupportedThinkingLevels>[0];
+		const supported: string[] = getSupportedThinkingLevels(sdkModel);
+
 		if (!supported.includes(thinking)) {
 			if (!explicitThinking) return { model: resolved, thinking: undefined };
 			throw new Error(
@@ -154,12 +170,14 @@ export function resolveAvailableModelRef(
 			);
 		}
 	}
+
 	return { model: resolved, thinking };
 }
 
 export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions): Promise<ChildLaunchPlan> {
 	const { params, agentDefs, parentCwd, parentSessionDir } = options;
 	const hasAllowedModels = !!agentDefs?.allowedModels?.trim();
+
 	const resolveRef = (
 		model: string | undefined,
 		fallbackThinking: string | undefined,
@@ -176,13 +194,16 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions): Pro
 		// pass it through untouched so agents without the feature keep Pi's native
 		// model resolution.
 		const shouldResolve = !!split.model && (opts.resolveAlways || (hasAllowedModels && !split.model.includes("/")));
+
 		const available = shouldResolve
 			? resolveAvailableModelRef(split.model, split.thinking, explicit, options.modelRegistry, options.parentModelRef)
 			: split;
+
 		return normalizeModelRef(available.model, available.thinking);
 	};
 
 	const requestedModel = params.model ?? agentDefs?.model ?? options.parentModelRef;
+
 	const { effectiveModel, effectiveThinking, effectiveModelRef } = resolveRef(
 		requestedModel,
 		params.thinking ?? agentDefs?.thinking ?? options.parentThinking,
@@ -191,12 +212,14 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions): Pro
 			explicitThinking: params.thinking != null,
 		},
 	);
+
 	if (hasAllowedModels) {
 		const defaultModelRef = resolveRef(
 			agentDefs?.model ?? options.parentModelRef,
 			agentDefs?.thinking ?? options.parentThinking,
 			{ resolveAlways: false, explicitThinking: false },
 		).effectiveModelRef;
+
 		assertModelAllowed(
 			effectiveModelRef,
 			agentDefs?.allowedModels,
@@ -206,20 +229,25 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions): Pro
 	}
 
 	const runtimePaths = resolveSubagentRuntimePaths(params, agentDefs, parentCwd, parentSessionDir);
+
 	const subagentSessionFile = generateSubagentSessionFile(
 		resolveSubagentNoSession(agentDefs) ? join(tmpdir(), "pi-subagents", "sessions") : runtimePaths.sessionDir,
 	);
+
 	const tools = params.tools ?? agentDefs?.tools;
 	const skills = params.skills ?? agentDefs?.skills;
 	const injectSkills = agentDefs?.injectSkills;
 	const extensionSources = resolveSubagentExtensions(agentDefs);
+
 	const extensions = resolveConfiguredExtensionSources(extensionSources, {
 		cwd: runtimePaths.effectiveCwd ?? parentCwd,
 		agentDir: runtimePaths.effectiveAgentConfigDir,
 		agentDefs,
 		mode: options.mode ?? "background",
 	});
+
 	const denySet = addToolModeDeniedNames(resolveDenyTools(agentDefs), tools);
+
 	const skillLaunchPlan = await buildSkillLaunchPlan(
 		skills,
 		injectSkills,

@@ -23,10 +23,14 @@ async function readNonEmptyFileEventually(path: string): Promise<string> {
 	for (let attempt = 0; attempt < 100; attempt++) {
 		if (existsSync(path)) {
 			const value = readFileSync(path, "utf8");
+
 			if (value) return value;
 		}
+
+		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous delay so the 1s budget bounds the wait.
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
+
 	throw new Error(`Timed out waiting for ${path}`);
 }
 
@@ -57,6 +61,7 @@ function makeMetadata(dir: string): PersistedSubagentLaunchMetadata {
 
 function makeRunning(dir: string, sessionFile: string): RunningSubagent {
 	const startTime = Date.now() - 8_000;
+
 	return {
 		id: "timeout-child",
 		name: "timeout-child",
@@ -79,17 +84,18 @@ function makeRunning(dir: string, sessionFile: string): RunningSubagent {
 	};
 }
 
-describe("timeout wrap-up restart", () => {
+void describe("timeout wrap-up restart", () => {
 	afterEach(() => {
 		if (savedPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = savedPiCommand;
 	});
 
-	it("restarts the same background session with the original deadline and a report-only prompt", async () => {
+	void it("restarts the same background session with the original deadline and a report-only prompt", async () => {
 		const dir = createTestDir();
 		const stdinFile = join(dir, "stdin.txt");
 		const envFile = join(dir, "env.txt");
 		const argvFile = join(dir, "argv.txt");
+
 		const pi = writeExecutable(
 			dir,
 			"capture-pi",
@@ -99,6 +105,7 @@ printf '%s\n' "$@" > "${argvFile}"
 cat > "${stdinFile}"
 `,
 		);
+
 		process.env.PI_SUBAGENT_PI_COMMAND = pi;
 
 		const sessionFile = join(dir, "child.jsonl");
@@ -110,7 +117,7 @@ cat > "${stdinFile}"
 
 		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
 		assert.ok(running.childProcess);
-		await once(running.childProcess!, "exit");
+		await once(running.childProcess, "exit");
 
 		assert.equal(
 			await readNonEmptyFileEventually(envFile),
@@ -131,7 +138,7 @@ cat > "${stdinFile}"
 		assert.match(prompt, /Report your result now/i);
 	});
 
-	it("closes an interactive pane when restart fails after surface creation", async () => {
+	void it("closes an interactive pane when restart fails after surface creation", async () => {
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
@@ -168,7 +175,10 @@ esac
 			);
 			const running = makeRunning(dir, sessionFile);
 			running.mode = "interactive";
-			running.launchMetadata = { ...running.launchMetadata!, mode: "interactive" };
+
+			const metadata = running.launchMetadata;
+			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
+			running.launchMetadata = { ...metadata, mode: "interactive" };
 
 			await assert.rejects(
 				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
@@ -186,18 +196,22 @@ esac
 		} finally {
 			if (originalPath === undefined) delete process.env.PATH;
 			else process.env.PATH = originalPath;
+
 			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
 			else process.env.PI_SUBAGENT_MUX = originalMux;
+
 			if (originalTmux === undefined) delete process.env.TMUX;
 			else process.env.TMUX = originalTmux;
+
 			if (originalShell === undefined) delete process.env.SHELL;
 			else process.env.SHELL = originalShell;
+
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 		}
 	});
 
-	it("applies persisted deny-env to interactive wrap-up children", async () => {
+	void it("applies persisted deny-env to interactive wrap-up children", async () => {
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
@@ -236,7 +250,10 @@ esac
 			);
 			const running = makeRunning(dir, sessionFile);
 			running.mode = "interactive";
-			running.launchMetadata = { ...running.launchMetadata!, mode: "interactive", denyEnv: "WRAP_TEST_DENIED" };
+
+			const metadata = running.launchMetadata;
+			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
+			running.launchMetadata = { ...metadata, mode: "interactive", denyEnv: "WRAP_TEST_DENIED" };
 
 			await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
 
@@ -244,22 +261,32 @@ esac
 			const capsuleMatch = log.match(/run-child\.mjs' '([^']+)'/);
 			assert.ok(capsuleMatch, "expected the wrap-up command to invoke the capsule launcher");
 			const capsule = JSON.parse(readFileSync(capsuleMatch[1], "utf8"));
-			assert.equal(capsule.parentEnv.WRAP_TEST_DENIED, undefined, "persisted deny-env must filter the wrap-up child env");
+			assert.equal(
+				capsule.parentEnv.WRAP_TEST_DENIED,
+				undefined,
+				"persisted deny-env must filter the wrap-up child env",
+			);
 			assert.equal(capsule.parentEnv.WRAP_TEST_KEEP, "kept", "non-denied env must still flow");
 			assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "1", "wrap-up overrides must survive");
 		} finally {
 			if (originalPath === undefined) delete process.env.PATH;
 			else process.env.PATH = originalPath;
+
 			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
 			else process.env.PI_SUBAGENT_MUX = originalMux;
+
 			if (originalTmux === undefined) delete process.env.TMUX;
 			else process.env.TMUX = originalTmux;
+
 			if (originalShell === undefined) delete process.env.SHELL;
 			else process.env.SHELL = originalShell;
+
 			if (originalKeep === undefined) delete process.env.WRAP_TEST_KEEP;
 			else process.env.WRAP_TEST_KEEP = originalKeep;
+
 			if (originalDenied === undefined) delete process.env.WRAP_TEST_DENIED;
 			else process.env.WRAP_TEST_DENIED = originalDenied;
+
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 			rmSync(capsuleRoot, { recursive: true, force: true });

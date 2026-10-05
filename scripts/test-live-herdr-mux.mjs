@@ -2,28 +2,29 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
+import { pollUntil, sleep } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-mux";
+
 const OPT_IN_ENV = "PI_SUBAGENT_ALLOW_LIVE_WINDOWS";
+
 const HERDR_TIMEOUT_MS = 10_000;
+
 const INNER_RESULT_TIMEOUT_MS = 45_000;
+
 const SCREEN_TIMEOUT_MS = 15_000;
+
 const POLL_INTERVAL_MS = 250;
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const repoRoot = resolve(__dirname, "..");
-
-function sleep(ms) {
-	return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
+const repoRoot = resolve(import.meta.dirname, "..");
 
 function trimForError(text) {
 	const trimmed = String(text ?? "").trim();
+
 	return trimmed.length > 800 ? `${trimmed.slice(0, 800)}…` : trimmed;
 }
 
@@ -57,6 +58,7 @@ function parseHerdrJson(operation, output) {
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(
 			`herdr ${operation} returned malformed JSON: ${message}; output: ${trimForError(output) || "(empty)"}`,
+			{ cause: error },
 		);
 	}
 }
@@ -64,44 +66,54 @@ function parseHerdrJson(operation, output) {
 function runHerdrJson(operation, args, options = {}) {
 	const output = runHerdrRaw(args, options);
 	const parsed = parseHerdrJson(operation, output);
-	if (parsed && typeof parsed === "object" && "error" in parsed) {
+
+	if (isJsonObject(parsed) && "error" in parsed) {
 		const error = parsed.error;
-		const code = error && typeof error === "object" && typeof error.code === "string" ? error.code : "unknown";
-		const message =
-			error && typeof error === "object" && typeof error.message === "string" ? error.message : trimForError(output);
+		const code = (isJsonObject(error) ? readJsonString(error.code) : undefined) ?? "unknown";
+
+		const message = (isJsonObject(error) ? readJsonString(error.message) : undefined) ?? trimForError(output);
+
 		throw new Error(`herdr ${operation} failed: ${code}: ${message}`);
 	}
+
 	return parsed;
 }
 
 function herdrResult(operation, args) {
 	const envelope = runHerdrJson(operation, args);
-	if (!envelope || typeof envelope !== "object" || !envelope.result || typeof envelope.result !== "object") {
+
+	if (!isJsonObject(envelope) || !isJsonObject(envelope.result)) {
 		throw new Error(`herdr ${operation} returned malformed API envelope`);
 	}
+
 	return envelope.result;
 }
 
 function paneFromResult(operation, args) {
 	const result = herdrResult(operation, args);
 	const pane = result.pane;
-	if (!pane || typeof pane !== "object" || typeof pane.pane_id !== "string") {
+
+	if (!isJsonObject(pane) || readJsonString(pane.pane_id) === undefined) {
 		throw new Error(`herdr ${operation} returned no pane_id`);
 	}
+
 	return pane;
 }
 
 function workspaceFromResult(operation, args) {
 	const result = herdrResult(operation, args);
 	const workspace = result.workspace;
-	if (!workspace || typeof workspace !== "object" || typeof workspace.workspace_id !== "string") {
+
+	if (!isJsonObject(workspace) || readJsonString(workspace.workspace_id) === undefined) {
 		throw new Error(`herdr ${operation} returned no workspace_id`);
 	}
+
 	return workspace;
 }
 
 function listTabs() {
 	const result = herdrResult("tab list", ["tab", "list"]);
+
 	return Array.isArray(result.tabs) ? result.tabs : [];
 }
 
@@ -117,6 +129,7 @@ function closeTabQuiet(tabId) {
 
 function restoreWorkspaceQuiet(workspaceId, label) {
 	if (!workspaceId || !label) return;
+
 	try {
 		herdrResult("workspace rename", ["workspace", "rename", workspaceId, label]);
 	} catch {}
@@ -124,7 +137,7 @@ function restoreWorkspaceQuiet(workspaceId, label) {
 
 function sweepMarkedTabs(marker) {
 	for (const tab of listTabs()) {
-		if (typeof tab?.label === "string" && tab.label.includes(marker) && typeof tab.tab_id === "string") {
+		if (readJsonString(tab?.label)?.includes(marker) && readJsonString(tab.tab_id) !== undefined) {
 			closeTabQuiet(tab.tab_id);
 		}
 	}
@@ -132,37 +145,45 @@ function sweepMarkedTabs(marker) {
 
 function requireCompatibleHerdrServer() {
 	let status;
+
 	try {
 		status = runHerdrJson("status server", ["status", "server", "--json"]);
 	} catch (error) {
 		if (error?.code === "ENOENT") {
-			throw new Error("herdr is not on PATH");
+			throw new Error("herdr is not on PATH", { cause: error });
 		}
+
 		throw error;
 	}
 
-	if (!status || typeof status !== "object") {
+	if (!isJsonObject(status)) {
 		throw new Error("herdr status server returned a non-object status");
 	}
+
 	if (status.running !== true) {
 		throw new Error(`herdr server is not running: ${JSON.stringify(status)}`);
 	}
+
 	if (status.compatible !== true) {
 		throw new Error(`herdr server protocol is not compatible: ${JSON.stringify(status)}`);
 	}
+
 	return status;
 }
 
 async function waitForResultFile(resultPath, parentPaneId) {
-	const deadline = Date.now() + INNER_RESULT_TIMEOUT_MS;
-	while (Date.now() < deadline) {
-		if (existsSync(resultPath)) {
-			return JSON.parse(readFileSync(resultPath, "utf8"));
-		}
-		await sleep(POLL_INTERVAL_MS);
-	}
+	const result = await pollUntil(
+		() => (existsSync(resultPath) ? JSON.parse(readFileSync(resultPath, "utf8")) : undefined),
+		{
+			timeoutMs: INNER_RESULT_TIMEOUT_MS,
+			intervalMs: POLL_INTERVAL_MS,
+		},
+	);
+
+	if (result !== undefined) return result;
 
 	let parentScreen = "";
+
 	try {
 		parentScreen = runHerdrRaw([
 			"pane",
@@ -186,23 +207,31 @@ async function waitForResultFile(resultPath, parentPaneId) {
 
 function writeInnerResult(payload) {
 	const resultPath = process.env.PI_SUBAGENT_HERDR_SMOKE_RESULT;
+
 	if (!resultPath) throw new Error("PI_SUBAGENT_HERDR_SMOKE_RESULT is not set");
 	writeFileSync(resultPath, JSON.stringify(payload, null, 2), "utf8");
 }
 
 async function waitForScreen(readFn, paneId, needle) {
-	const deadline = Date.now() + SCREEN_TIMEOUT_MS;
 	let lastScreen = "";
-	while (Date.now() < deadline) {
-		lastScreen = await readFn(paneId, 120);
-		if (lastScreen.includes(needle)) return lastScreen;
-		await sleep(POLL_INTERVAL_MS);
-	}
+
+	const matched = await pollUntil(
+		async () => {
+			lastScreen = await readFn(paneId, 120);
+
+			return lastScreen.includes(needle) ? lastScreen : undefined;
+		},
+		{ timeoutMs: SCREEN_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
+	);
+
+	if (matched !== undefined) return matched;
+
 	throw new Error(`Timed out waiting for ${needle} in Herdr pane ${paneId}. Last screen:\n${trimForError(lastScreen)}`);
 }
 
 async function runInner() {
 	const marker = process.env.PI_SUBAGENT_HERDR_SMOKE_MARKER;
+
 	if (!marker) throw new Error("PI_SUBAGENT_HERDR_SMOKE_MARKER is not set");
 
 	const {
@@ -216,6 +245,7 @@ async function runInner() {
 		sendCommand,
 		sendShellCommand,
 	} = await import("../src/mux.ts");
+
 	const { getHerdrCurrentPane, getHerdrTab, getHerdrWorkspace } = await import("../src/mux/herdr.ts");
 
 	let childPaneId = "";
@@ -232,9 +262,11 @@ async function runInner() {
 		}
 
 		const parentPane = getHerdrCurrentPane();
+
 		if (!parentPane.paneId || !parentPane.tabId || !parentPane.workspaceId) {
 			throw new Error(`Current Herdr pane metadata was incomplete: ${JSON.stringify(parentPane)}`);
 		}
+
 		workspaceId = parentPane.workspaceId;
 		const workspaceBefore = getHerdrWorkspace(workspaceId);
 		originalWorkspaceLabel = workspaceBefore.label ?? "";
@@ -242,65 +274,87 @@ async function runInner() {
 		const renamedTabLabel = `${marker} parent renamed`;
 		renameCurrentTab(renamedTabLabel);
 		const parentTabAfterRename = getHerdrTab(parentPane.tabId);
+
 		if (parentTabAfterRename.label !== renamedTabLabel) {
 			throw new Error(`Expected parent tab label ${renamedTabLabel}, got ${parentTabAfterRename.label ?? "(missing)"}`);
 		}
 
 		let workspaceRenameVerified = false;
+
 		if (originalWorkspaceLabel) {
 			const renamedWorkspaceLabel = `${marker} workspace renamed`;
 			renameWorkspace(renamedWorkspaceLabel);
 			const workspaceAfterRename = getHerdrWorkspace(workspaceId);
+
 			if (workspaceAfterRename.label !== renamedWorkspaceLabel) {
 				throw new Error(
 					`Expected workspace label ${renamedWorkspaceLabel}, got ${workspaceAfterRename.label ?? "(missing)"}`,
 				);
 			}
+
 			renameWorkspace(originalWorkspaceLabel);
 			const workspaceAfterRestore = getHerdrWorkspace(workspaceId);
+
 			if (workspaceAfterRestore.label !== originalWorkspaceLabel) {
 				throw new Error(
 					`Expected restored workspace label ${originalWorkspaceLabel}, got ${workspaceAfterRestore.label ?? "(missing)"}`,
 				);
 			}
+
 			workspaceRenameVerified = true;
 		}
 
 		childPaneId = await createSurface(`${marker} child`);
 		const childPane = paneFromResult("pane get", ["pane", "get", childPaneId]);
-		childTabId = childPane.tab_id;
+		childTabId = readJsonString(childPane.tab_id) ?? "";
+
 		if (!childTabId || childTabId !== parentPane.tabId) {
 			throw new Error(
 				`Expected default Herdr auto placement to keep the child in parent tab ${parentPane.tabId}; child pane: ${JSON.stringify(childPane)}`,
 			);
 		}
+
 		if (childPane.workspace_id !== workspaceId) {
-			throw new Error(`Expected child workspace ${workspaceId}, got ${childPane.workspace_id ?? "(missing)"}`);
+			throw new Error(
+				`Expected child workspace ${workspaceId}, got ${readJsonString(childPane.workspace_id) ?? "(missing)"}`,
+			);
 		}
-		const childTitle = childPane.label ?? childPane.terminal_title_stripped ?? childPane.terminal_title ?? "";
+
+		const childTitle =
+			readJsonString(childPane.label) ??
+			readJsonString(childPane.terminal_title_stripped) ??
+			readJsonString(childPane.terminal_title) ??
+			"";
+
 		if (!childTitle.includes(marker)) {
 			throw new Error(`Expected child pane title to include ${marker}, got ${childTitle || "(missing)"}`);
 		}
 
 		splitPaneId = createSurfaceSplit(`${marker} split`, "right", childPaneId);
 		const splitPane = paneFromResult("pane get", ["pane", "get", splitPaneId]);
+
 		if (splitPane.tab_id !== childTabId) {
 			throw new Error(
-				`Expected explicit Herdr split to stay in child tab ${childTabId}, got ${splitPane.tab_id ?? "(missing)"}`,
+				`Expected explicit Herdr split to stay in child tab ${childTabId}, got ${readJsonString(splitPane.tab_id) ?? "(missing)"}`,
 			);
 		}
+
 		if (splitPane.workspace_id !== workspaceId) {
-			throw new Error(`Expected split workspace ${workspaceId}, got ${splitPane.workspace_id ?? "(missing)"}`);
+			throw new Error(
+				`Expected split workspace ${workspaceId}, got ${readJsonString(splitPane.workspace_id) ?? "(missing)"}`,
+			);
 		}
 
 		process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS = "100000";
 		overflowPaneId = await createSurface(`${marker} overflow`);
 		delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
 		const overflowPane = paneFromResult("pane get", ["pane", "get", overflowPaneId]);
-		overflowTabId = overflowPane.tab_id ?? "";
+		overflowTabId = readJsonString(overflowPane.tab_id) ?? "";
+
 		if (!overflowTabId || overflowTabId === parentPane.tabId) {
 			throw new Error(`Expected unsafe auto placement to use a dedicated tab: ${JSON.stringify(overflowPane)}`);
 		}
+
 		closeSurface(overflowPaneId);
 		overflowPaneId = "";
 
@@ -308,11 +362,13 @@ async function runInner() {
 		const commandNeedle = `cmd-${shortToken}`;
 		const shellNeedle = `sh-${shortToken}`;
 		sendCommand(childPaneId, `printf '${commandNeedle}\\n'`);
+
 		const syncScreen = await waitForScreen(
 			(pane, lines) => Promise.resolve(readScreen(pane, lines)),
 			childPaneId,
 			commandNeedle,
 		);
+
 		sendCommand(childPaneId, "");
 		sendShellCommand(childPaneId, `printf '${shellNeedle}\\n'`);
 		const asyncScreen = await waitForScreen(readScreenAsync, childPaneId, shellNeedle);
@@ -346,8 +402,11 @@ async function runInner() {
 	} catch (error) {
 		if (originalWorkspaceLabel) restoreWorkspaceQuiet(workspaceId, originalWorkspaceLabel);
 		delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
+
 		if (overflowPaneId) closePaneQuiet(overflowPaneId);
+
 		if (splitPaneId) closePaneQuiet(splitPaneId);
+
 		if (childPaneId) closePaneQuiet(childPaneId);
 		writeInnerResult({
 			status: "error",
@@ -365,6 +424,7 @@ async function runOuter() {
 		console.log(
 			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 to run the real live Herdr mux smoke. No Herdr panes or tabs were created.`,
 		);
+
 		return;
 	}
 
@@ -379,6 +439,7 @@ async function runOuter() {
 
 	try {
 		const status = requireCompatibleHerdrServer();
+
 		const created = herdrResult("tab create", [
 			"tab",
 			"create",
@@ -388,23 +449,29 @@ async function runOuter() {
 			`${marker} parent`,
 			"--no-focus",
 		]);
+
 		const parentPane = created.root_pane ?? created.pane;
 		const parentTab = created.tab;
-		if (!parentPane || typeof parentPane.pane_id !== "string") {
+
+		if (!isJsonObject(parentPane) || readJsonString(parentPane.pane_id) === undefined) {
 			throw new Error(`herdr tab create did not return a parent root pane: ${JSON.stringify(created)}`);
 		}
-		if (!parentTab || typeof parentTab.tab_id !== "string") {
+
+		if (!isJsonObject(parentTab) || readJsonString(parentTab.tab_id) === undefined) {
 			throw new Error(`herdr tab create did not return a parent tab: ${JSON.stringify(created)}`);
 		}
+
 		parentPaneId = parentPane.pane_id;
 		parentTabId = parentTab.tab_id;
 		workspaceId = parentPane.workspace_id || parentTab.workspace_id || "";
+
 		if (workspaceId) {
 			const workspace = workspaceFromResult("workspace get", ["workspace", "get", workspaceId]);
 			originalWorkspaceLabel = workspace.label ?? "";
 		}
 
 		await sleep(500);
+
 		const innerEnv = [
 			`${OPT_IN_ENV}=1`,
 			"PI_SUBAGENT_MUX=herdr",
@@ -413,19 +480,24 @@ async function runOuter() {
 			`PI_SUBAGENT_HERDR_SMOKE_MARKER=${shellQuote(marker)}`,
 			`PI_SUBAGENT_HERDR_SMOKE_RESULT=${shellQuote(resultPath)}`,
 		].join(" ");
-		const innerCommand = `cd ${shellQuote(repoRoot)} && ${innerEnv} node ${shellQuote(__filename)} --inner`;
+
+		const innerCommand = `cd ${shellQuote(repoRoot)} && ${innerEnv} node ${shellQuote(import.meta.filename)} --inner`;
 		runHerdrRaw(["pane", "run", parentPaneId, innerCommand]);
 
 		const result = await waitForResultFile(resultPath, parentPaneId);
+
 		if (result.status !== "ok") {
 			throw new Error(`Inner Herdr mux smoke failed: ${JSON.stringify(result, null, 2)}`);
 		}
+
 		if (result.parentTabId !== parentTabId) {
 			throw new Error(`Inner smoke ran in unexpected parent tab ${result.parentTabId}; expected ${parentTabId}`);
 		}
+
 		if (result.sameTabPlacementVerified !== true || result.childTabId !== parentTabId) {
 			throw new Error(`Herdr createSurface did not prove same-tab auto placement: ${JSON.stringify(result, null, 2)}`);
 		}
+
 		if (
 			!result.smallWindowFallbackVerified ||
 			!result.commandReadVerified ||
@@ -470,6 +542,7 @@ async function runOuter() {
 		closeTabQuiet(parentTabId);
 		closePaneQuiet(parentPaneId);
 		releaseLock();
+
 		if (process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1") {
 			console.error(`kept temp dir: ${tmpRoot}`);
 		} else {

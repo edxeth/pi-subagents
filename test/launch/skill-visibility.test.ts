@@ -16,11 +16,12 @@ function writeSkill(root: string, name: string, description = `${name} skill.`):
 	mkdirSync(skillDir, { recursive: true });
 	const filePath = join(skillDir, "SKILL.md");
 	writeFileSync(filePath, `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}`);
+
 	return filePath;
 }
 
-describe("skill visibility annotations", () => {
-	it("parses =auto and =manual annotations while keeping plain names working", async () => {
+void describe("skill visibility annotations", () => {
+	void it("parses =auto and =manual annotations while keeping plain names working", async () => {
 		const dir = createTestDir();
 		const context7 = writeSkill(dir, "context7");
 		const torpathy = writeSkill(dir, "torpathy");
@@ -28,24 +29,12 @@ describe("skill visibility annotations", () => {
 
 		const plan = await buildSkillLaunchPlanForTest("context7=auto, torpathy=manual, tdd", undefined, dir, dir);
 
-		assert.deepEqual(plan.availability.mode === "only" ? plan.availability.names : [], [
-			"context7",
-			"torpathy",
-			"tdd",
-		]);
-		assert.deepEqual(plan.launchArgs, [
-			"--no-skills",
-			"--skill",
-			context7,
-			"--skill",
-			torpathy,
-			"--skill",
-			tdd,
-		]);
+		assert.deepEqual(plan.availability.mode === "only" ? plan.availability.names : [], ["context7", "torpathy", "tdd"]);
+		assert.deepEqual(plan.launchArgs, ["--no-skills", "--skill", context7, "--skill", torpathy, "--skill", tdd]);
 		assert.equal(plan.visibilitySpec, "context7=auto,torpathy=manual");
 	});
 
-	it("keeps all and none free of annotations", async () => {
+	void it("keeps all and none free of annotations", async () => {
 		const dir = createTestDir();
 		assert.equal((await buildSkillLaunchPlanForTest("all", undefined, dir, dir)).visibilitySpec, "");
 		assert.equal((await buildSkillLaunchPlanForTest(undefined, undefined, dir, dir)).visibilitySpec, "");
@@ -54,7 +43,7 @@ describe("skill visibility annotations", () => {
 		assert.equal(plain.visibilitySpec, "");
 	});
 
-	it("rejects unknown annotation values with a clear error", async () => {
+	void it("rejects unknown annotation values with a clear error", async () => {
 		const dir = createTestDir();
 		writeSkill(dir, "context7");
 		await assert.rejects(
@@ -67,7 +56,7 @@ describe("skill visibility annotations", () => {
 		);
 	});
 
-	it("rejects annotations on all and none", async () => {
+	void it("rejects annotations on all and none", async () => {
 		const dir = createTestDir();
 		await assert.rejects(
 			() => buildSkillLaunchPlanForTest("all=auto", undefined, dir, dir),
@@ -79,7 +68,7 @@ describe("skill visibility annotations", () => {
 		);
 	});
 
-	it("rejects conflicting annotations for the same skill", async () => {
+	void it("rejects conflicting annotations for the same skill", async () => {
 		const dir = createTestDir();
 		writeSkill(dir, "tdd");
 		await assert.rejects(
@@ -88,7 +77,7 @@ describe("skill visibility annotations", () => {
 		);
 	});
 
-	it("still resolves annotated names against discovered skills", async () => {
+	void it("still resolves annotated names against discovered skills", async () => {
 		const dir = createTestDir();
 		writeSkill(dir, "tdd");
 		await assert.rejects(
@@ -97,7 +86,7 @@ describe("skill visibility annotations", () => {
 		);
 	});
 
-	it("rejects annotations in inject-skills", async () => {
+	void it("rejects annotations in inject-skills", async () => {
 		const dir = createTestDir();
 		writeSkill(dir, "tdd");
 		await assert.rejects(
@@ -106,54 +95,50 @@ describe("skill visibility annotations", () => {
 		);
 	});
 
-	it("forwards resolved visibility to the child environment", () => {
+	void it("forwards resolved visibility to the child environment", () => {
 		const env = getBaseSubagentEnvVarsForTest({
 			skills: "context7=auto, torpathy=manual, tdd",
 		});
+
 		assert.equal(env.PI_SUBAGENT_SKILL_VISIBILITY, "context7=auto,torpathy=manual");
 	});
 
-	it("clears the visibility env var without annotations", () => {
+	void it("clears the visibility env var without annotations", () => {
 		const env = getBaseSubagentEnvVarsForTest({ skills: "tdd, torpathy" });
 		assert.equal(env.PI_SUBAGENT_SKILL_VISIBILITY, "");
 		assert.equal(getBaseSubagentEnvVarsForTest(null).PI_SUBAGENT_SKILL_VISIBILITY, "");
 	});
 
-	it("drops malformed persisted visibility instead of throwing", () => {
+	void it("drops malformed persisted visibility instead of throwing", () => {
 		assert.equal(getSkillVisibilitySpec("context7=banana"), "");
 		assert.equal(getSkillVisibilitySpec("=auto"), "");
 		assert.equal(getSkillVisibilitySpec(" , context7=auto"), "context7=auto");
 		assert.equal(getSkillVisibilitySpec("context7=auto"), "context7=auto");
 	});
 
-	it("overrides an inherited or frontmatter-injected visibility env value", () => {
+	void it("overrides an inherited or frontmatter-injected visibility env value", () => {
 		const env = getBaseSubagentEnvVarsForTest({
 			skills: "tdd",
 			env: "PI_SUBAGENT_SKILL_VISIBILITY=context7=auto",
 		});
+
 		assert.equal(env.PI_SUBAGENT_SKILL_VISIBILITY, "");
 	});
 
-	it("still rejects mixed forms like all,all and none,none", async () => {
+	void it("still rejects mixed forms like all,all and none,none", async () => {
 		const dir = createTestDir();
-		await assert.rejects(
-			() => buildSkillLaunchPlanForTest("all,all", undefined, dir, dir),
-			/do not mix these forms/,
-		);
-		await assert.rejects(
-			() => buildSkillLaunchPlanForTest("none,none", undefined, dir, dir),
-			/do not mix these forms/,
-		);
+		await assert.rejects(() => buildSkillLaunchPlanForTest("all,all", undefined, dir, dir), /do not mix these forms/);
+		await assert.rejects(() => buildSkillLaunchPlanForTest("none,none", undefined, dir, dir), /do not mix these forms/);
 	});
 
-	it("preserves duplicate plain entries in launch args as before", async () => {
+	void it("preserves duplicate plain entries in launch args as before", async () => {
 		const dir = createTestDir();
 		const tdd = writeSkill(dir, "tdd");
 		const plan = await buildSkillLaunchPlanForTest("tdd, tdd", undefined, dir, dir);
 		assert.deepEqual(plan.launchArgs, ["--no-skills", "--skill", tdd, "--skill", tdd]);
 	});
 
-	it("accepts identical duplicate annotations and rejects plain-plus-annotated conflicts", async () => {
+	void it("accepts identical duplicate annotations and rejects plain-plus-annotated conflicts", async () => {
 		const dir = createTestDir();
 		writeSkill(dir, "tdd");
 		const plan = await buildSkillLaunchPlanForTest("tdd=auto, tdd=auto", undefined, dir, dir);

@@ -23,10 +23,12 @@ export class MuxRuntimeProbe {
 	hasCommand(command: string): boolean {
 		const path = this.getPath();
 		const cached = this.commandAvailability.get(command);
+
 		if (cached && cached.path === path) return cached.available;
 
 		const available = this.commandExists(command);
 		this.commandAvailability.set(command, { path, available });
+
 		return available;
 	}
 }
@@ -37,17 +39,20 @@ function defaultCommandExists(command: string): boolean {
 	if (process.platform === "win32") {
 		try {
 			execFileSync("where.exe", [command], { stdio: "ignore" });
+
 			return true;
 		} catch {
 			return shellCommandExists(command);
 		}
 	}
+
 	return shellCommandExists(command);
 }
 
 function shellCommandExists(command: string): boolean {
 	try {
 		execSync(`command -v ${command}`, { stdio: "ignore" });
+
 		return true;
 	} catch {
 		return false;

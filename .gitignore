@@ -11,3 +11,4 @@ docs/*
 docs/adr/*
 !docs/adr/0004-delegated-cache-warming.md
 .audit/
+.fallow/

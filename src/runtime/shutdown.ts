@@ -15,6 +15,7 @@ export interface ShutdownRuntime {
 
 export function terminateBackgroundChildProcess(running: RunningSubagent, signal: NodeJS.Signals): void {
 	if (!running.childProcess?.pid) return;
+
 	try {
 		process.kill(-running.childProcess.pid, signal);
 	} catch {
@@ -25,10 +26,12 @@ export function terminateBackgroundChildProcess(running: RunningSubagent, signal
 function abortBackgroundSubagent(running: RunningSubagent, escalationMs: number): void {
 	if (running.abortController) {
 		running.abortController.abort();
+
 		return;
 	}
 
 	terminateBackgroundChildProcess(running, "SIGTERM");
+
 	if (!running.childProcess?.pid) return;
 	clearSubagentShutdownTimer(running);
 	running.shutdownTimer = setTimeout(() => {
@@ -40,12 +43,13 @@ function abortBackgroundSubagent(running: RunningSubagent, escalationMs: number)
 
 async function terminateInteractiveSubagent(running: RunningSubagent, runtime: ShutdownRuntime): Promise<void> {
 	running.abortController?.abort();
+
 	try {
 		await runtime.closeRunningSurface(running);
 	} catch {}
 }
 
-export async function shutdownSubagentsForParentExit(
+export async function shutdownSubagentsForParentExitWithRuntime(
 	runtime: ShutdownRuntime,
 	options: ShutdownSubagentsOptions = {},
 ): Promise<
@@ -56,6 +60,7 @@ export async function shutdownSubagentsForParentExit(
 	}>
 > {
 	const escalationMs = options.escalationMs ?? runtime.parentCloseEscalationMs;
+
 	const actions: Array<{
 		id: string;
 		policy: ParentClosePolicy;
@@ -82,7 +87,9 @@ export async function shutdownSubagentsForParentExit(
 			policy: agent.parentClosePolicy,
 			action: "terminate",
 		});
+
 		if (agent.mode === "interactive") {
+			// oxlint-disable-next-line eslint/no-await-in-loop -- Children close one at a time; each action is recorded before its surface is closed.
 			await terminateInteractiveSubagent(agent, runtime);
 		} else {
 			abortBackgroundSubagent(agent, escalationMs);
@@ -92,5 +99,6 @@ export async function shutdownSubagentsForParentExit(
 	runtime.runningSubagents.clear();
 	runtime.completedSubagentResults.clear();
 	runtime.updateWidget();
+
 	return actions;
 }

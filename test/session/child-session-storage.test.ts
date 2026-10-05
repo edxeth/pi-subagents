@@ -1,4 +1,5 @@
 import { ChildSessionStorage } from "../../src/session/child-session-storage.ts";
+import { isJsonObject } from "../../src/session/session-json.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import {
 	ASSISTANT_MSG,
@@ -44,8 +45,8 @@ function launchMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 	};
 }
 
-describe("child session storage", () => {
-	it("seeds a child session and persists launch facts through one module", async () => {
+void describe("child session storage", () => {
+	void it("seeds a child session and persists launch facts through one module", async () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
 		const child = join(dir, "child.jsonl");
@@ -64,7 +65,7 @@ describe("child session storage", () => {
 		await storage.writeLaunchMetadataWhenReady(metadata, 0);
 		storage.writeExtensionEntry(metadata.extensions);
 
-		const entries = getEntries(child) as Array<Record<string, unknown>>;
+		const entries = getEntries(child).filter(isJsonObject);
 		assert.equal(entries[0].type, "session");
 		assert.equal(entries[0].parentSession, parent);
 		assert.equal(entries[0].name, metadata.sessionTitle);
@@ -80,10 +81,11 @@ describe("child session storage", () => {
 		assert.deepEqual(storage.readExtensionEntry(), []);
 	});
 
-	it("strips inherited subagent rosters from fork seeds", () => {
+	void it("strips inherited subagent rosters from fork seeds", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent-roster.jsonl");
 		const child = join(dir, "child-roster.jsonl");
+
 		const roster = {
 			type: "custom_message",
 			customType: "subagent_roster",
@@ -91,6 +93,7 @@ describe("child session storage", () => {
 			parentId: "asst-001",
 			content: "hidden agent names",
 		};
+
 		writeFileSync(
 			parent,
 			`${[SESSION_HEADER, USER_MSG, ASSISTANT_MSG, roster].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
@@ -102,7 +105,7 @@ describe("child session storage", () => {
 		assert.doesNotMatch(seeded, /subagent_roster/);
 	});
 
-	it("re-chains parentId when a roster sits mid-branch so no context is truncated", () => {
+	void it("re-chains parentId when a roster sits mid-branch so no context is truncated", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent-mid.jsonl");
 		const child = join(dir, "child-mid.jsonl");
@@ -115,12 +118,17 @@ describe("child session storage", () => {
 
 		new ChildSessionStorage(child).seed("fork", parent, dir, { activeLeafId: "m3" });
 
-		const entries = readFileSync(child, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+		const entries = readFileSync(child, "utf8")
+			.trim()
+			.split("\n")
+			.map((l) => JSON.parse(l));
+
 		const byId = new Map(entries.filter((e) => e.id).map((e) => [e.id, e]));
 		assert.ok(!byId.has("r1"), "roster stripped");
 		// m2 must be re-pointed at m1 (not the dropped r1), m3 at m2 — the walk reaches m1.
 		assert.equal(byId.get("m2")?.parentId, "m1");
 		assert.equal(byId.get("m3")?.parentId, "m2");
+
 		// Every entry's parentId resolves to a retained entry (or null) — no dangling refs.
 		for (const e of byId.values()) {
 			if (e.parentId != null) assert.ok(byId.has(e.parentId), `dangling parentId ${e.parentId}`);

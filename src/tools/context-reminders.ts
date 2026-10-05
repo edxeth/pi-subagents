@@ -1,4 +1,34 @@
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { loadOptionalTypebox } from "./optional-dependency.ts";
+
+// Validated through the optional loader, never a static import: this module is
+// part of the child extension graph, which must still load when typebox cannot
+// be resolved.
+const typebox = loadOptionalTypebox();
+
+/** Persisted payload of a context-reminder entry; elements are filtered to numbers on read. */
+const PERSISTED_REMINDER_SCHEMA = typebox?.Type?.Object({ sentThresholds: typebox.Type.Array(typebox.Type.Unknown()) });
+
+const NUMBER_SCHEMA = typebox?.Type?.Number();
+
+function isPersistedReminderPayload(value: unknown): value is { sentThresholds: unknown[] } {
+	if (PERSISTED_REMINDER_SCHEMA && typebox?.Value?.Check) {
+		return typebox.Value.Check(PERSISTED_REMINDER_SCHEMA, value);
+	}
+
+	// Plain-JSON fallback: exact for persisted JSON — object envelope, array payload.
+	return value instanceof Object && "sentThresholds" in value && Array.isArray(value.sentThresholds);
+}
+
+function isReminderThreshold(value: unknown): value is number {
+	if (NUMBER_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(NUMBER_SCHEMA, value);
+
+	// Plain-JSON fallback: Number.isFinite alone rejects every non-number in the JSON domain.
+	return Number.isFinite(value);
+}
+
 export const PI_SUBAGENT_CONTEXT_WARN_THRESHOLD = "PI_SUBAGENT_CONTEXT_WARN_THRESHOLD";
+
 export const PI_SUBAGENT_CONTEXT_WARN_STEP = "PI_SUBAGENT_CONTEXT_WARN_STEP";
 
 export const SUBAGENT_CONTEXT_REMINDER_ENTRY = "pi-subagent-context-reminders";
@@ -34,10 +64,13 @@ export interface SelectedContextReminder {
 export function parseContextWarnThreshold(raw: string | undefined): number | null {
 	if (!raw) return null;
 	const normalized = raw.trim().toLowerCase();
+
 	if (!normalized || normalized === "off") return null;
 	const match = normalized.match(/^(\d+(?:\.\d+)?)%?$/);
+
 	if (!match) return null;
 	const threshold = Math.floor(Number.parseFloat(match[1]));
+
 	return threshold >= 1 && threshold <= 99 ? threshold : null;
 }
 
@@ -50,8 +83,10 @@ export function parseContextWarnThreshold(raw: string | undefined): number | nul
 export function parseContextWarnStep(raw: string | undefined): number {
 	if (!raw) return DEFAULT_CONTEXT_WARN_STEP;
 	const match = raw.trim().match(/^(\d+(?:\.\d+)?)%?$/);
+
 	if (!match) return DEFAULT_CONTEXT_WARN_STEP;
 	const step = Math.floor(Number.parseFloat(match[1]));
+
 	return step >= 1 && step <= 99 ? step : DEFAULT_CONTEXT_WARN_STEP;
 }
 
@@ -59,10 +94,13 @@ export function getContextReminderThresholds(startingThreshold: number, step: nu
 	const scheduled = [startingThreshold, startingThreshold + step, startingThreshold + 2 * step].map((threshold) =>
 		Math.min(threshold, 99),
 	);
+
 	const unique: number[] = [];
+
 	for (const threshold of scheduled) {
 		if (!unique.includes(threshold)) unique.push(threshold);
 	}
+
 	return unique;
 }
 
@@ -74,7 +112,8 @@ export function getContextReminderThresholds(startingThreshold: number, step: nu
  * nothing was rearmed.
  */
 export function rearmContextThresholds(percent: number, sentThresholds: ReadonlySet<number>): number[] | null {
-	const held = [...sentThresholds].filter((threshold) => percent >= threshold).sort((a, b) => a - b);
+	const held = [...sentThresholds].filter((threshold) => percent >= threshold).toSorted((a, b) => a - b);
+
 	return held.length === sentThresholds.size ? null : held;
 }
 
@@ -82,9 +121,11 @@ function formatCompactTokens(tokens: number): string {
 	if (tokens >= 1_000_000) {
 		return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 	}
+
 	if (tokens >= 1_000) {
 		return `${Math.round(tokens / 1_000)}K`;
 	}
+
 	return `${Math.round(tokens)}`;
 }
 
@@ -96,18 +137,21 @@ function formatUsage(usage: SubagentContextUsage): string {
 
 function getReminderMessage(stage: number, usage: SubagentContextUsage): string {
 	const currentUsage = formatUsage(usage);
+
 	if (stage === 0) {
 		return (
 			`Your own context window is at ${currentUsage}; compaction is approaching. ` +
 			"Avoid new scope and start bringing the current work to a close."
 		);
 	}
+
 	if (stage === 1) {
 		return (
 			`Your own context window is at ${currentUsage}; compaction is close. ` +
 			"Wrap up now, even if the work is partially finished — still complete and report per your instructions."
 		);
 	}
+
 	return (
 		`Your own context window is critically full (${currentUsage}); compaction is imminent. ` +
 		"Stop taking new actions and deliver your result now per your instructions, even if incomplete."
@@ -128,11 +172,13 @@ export function selectContextReminder(
 	if (startingThreshold === null) return null;
 	const thresholds = getContextReminderThresholds(startingThreshold, step);
 	const crossed = thresholds.filter((threshold) => usage.percent >= threshold && !sentThresholds.has(threshold));
-	if (crossed.length === 0) return null;
 
-	const threshold = crossed.at(-1)!;
+	const threshold = crossed.at(-1);
+
+	if (threshold === undefined) return null;
 	const stage = thresholds.indexOf(threshold);
 	const nextSent = new Set(sentThresholds);
+
 	for (const candidate of thresholds) {
 		if (candidate <= threshold) nextSent.add(candidate);
 	}
@@ -140,7 +186,7 @@ export function selectContextReminder(
 	return {
 		threshold,
 		message: getReminderMessage(stage, usage),
-		sentThresholds: [...nextSent].sort((a, b) => a - b),
+		sentThresholds: [...nextSent].toSorted((a, b) => a - b),
 	};
 }
 
@@ -161,26 +207,24 @@ export function installSubagentContextReminders(pi: ExtensionAPI): SubagentConte
 	const pendingThresholds = new Set<number>();
 	const pendingMessages = new Map<string, number[]>();
 
-	const restoreSentThresholds = (entries: unknown[]) => {
+	const restoreSentThresholds = (entries: readonly SessionEntry[]) => {
 		sentThresholds.clear();
 		pendingThresholds.clear();
 		pendingMessages.clear();
+
 		for (const entry of entries) {
-			const persisted = entry as {
-				type?: unknown;
-				customType?: unknown;
-				data?: { sentThresholds?: unknown };
-			};
 			if (
-				persisted.type !== "custom" ||
-				persisted.customType !== SUBAGENT_CONTEXT_REMINDER_ENTRY ||
-				!Array.isArray(persisted.data?.sentThresholds)
+				entry.type !== "custom" ||
+				entry.customType !== SUBAGENT_CONTEXT_REMINDER_ENTRY ||
+				!isPersistedReminderPayload(entry.data)
 			) {
 				continue;
 			}
+
 			sentThresholds.clear();
-			for (const threshold of persisted.data.sentThresholds) {
-				if (typeof threshold === "number") sentThresholds.add(threshold);
+
+			for (const threshold of entry.data.sentThresholds) {
+				if (isReminderThreshold(threshold)) sentThresholds.add(threshold);
 			}
 		}
 	};
@@ -191,10 +235,12 @@ export function installSubagentContextReminders(pi: ExtensionAPI): SubagentConte
 		const tokens = usage?.tokens;
 		const contextWindow = usage?.contextWindow;
 		const percent = usage?.percent;
+
+		// `tokens` and `percent` are null while usage is unknown (after compaction).
 		if (
-			typeof tokens !== "number" ||
-			typeof contextWindow !== "number" ||
-			typeof percent !== "number" ||
+			tokens == null ||
+			contextWindow == null ||
+			percent == null ||
 			!Number.isFinite(tokens) ||
 			!Number.isFinite(contextWindow) ||
 			!Number.isFinite(percent) ||
@@ -207,8 +253,10 @@ export function installSubagentContextReminders(pi: ExtensionAPI): SubagentConte
 		// trimmed. Release the warnings the child is no longer above, so it is
 		// never left running with every warning spent.
 		const rearmed = rearmContextThresholds(percent, sentThresholds);
+
 		if (rearmed) {
 			sentThresholds.clear();
+
 			for (const threshold of rearmed) sentThresholds.add(threshold);
 			pi.appendEntry(SUBAGENT_CONTEXT_REMINDER_ENTRY, { sentThresholds: rearmed });
 		}
@@ -219,10 +267,12 @@ export function installSubagentContextReminders(pi: ExtensionAPI): SubagentConte
 			{ tokens, contextWindow, percent },
 			new Set([...sentThresholds, ...pendingThresholds]),
 		);
+
 		if (!reminder) return;
 
 		pi.sendUserMessage(reminder.message, { deliverAs: "steer" });
 		pendingMessages.set(reminder.message, reminder.sentThresholds);
+
 		for (const threshold of reminder.sentThresholds) {
 			if (!sentThresholds.has(threshold)) pendingThresholds.add(threshold);
 		}
@@ -233,45 +283,52 @@ export function installSubagentContextReminders(pi: ExtensionAPI): SubagentConte
 	});
 
 	pi.on("message_end", (event) => {
-		const message = event.message as {
-			role?: unknown;
-			content?: Array<{ type?: unknown; text?: unknown }>;
-		};
+		const message = event.message;
+
 		if (message.role !== "user" || !Array.isArray(message.content)) return;
-		const text = message.content
-			.filter((block) => block.type === "text" && typeof block.text === "string")
-			.map((block) => block.text)
-			.join("\n");
+
+		const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+
 		const deliveredThresholds = pendingMessages.get(text);
+
 		if (!deliveredThresholds) return;
 		pendingMessages.delete(text);
+
 		for (const threshold of deliveredThresholds) {
-			if (typeof threshold !== "number") continue;
 			sentThresholds.add(threshold);
 			pendingThresholds.delete(threshold);
 		}
+
 		pi.appendEntry(SUBAGENT_CONTEXT_REMINDER_ENTRY, {
-			sentThresholds: [...sentThresholds].sort((a, b) => a - b),
+			sentThresholds: [...sentThresholds].toSorted((a, b) => a - b),
 		});
 	});
 
 	pi.on("turn_end", (event, ctx) => {
-		const stopReason = (event.message as { stopReason?: unknown }).stopReason;
-		if (stopReason === "error" || stopReason === "aborted") return;
+		const turnMessage = event.message;
+
+		if (
+			turnMessage.role === "assistant" &&
+			(turnMessage.stopReason === "error" || turnMessage.stopReason === "aborted")
+		) {
+			return;
+		}
+
 		// Tool-result hooks run before Pi commits their messages. Turn end is the
 		// first boundary where the complete tool batch is visible to context usage.
 		queueReminder(ctx);
 	});
 
 	pi.on("agent_end", (event, ctx) => {
-		const assistant = [...event.messages].reverse().find((message) => message.role === "assistant") as
-			| { stopReason?: unknown }
-			| undefined;
+		const assistant = event.messages.findLast((message) => message.role === "assistant");
+
 		if (assistant?.stopReason === "error" || assistant?.stopReason === "aborted") {
 			pendingThresholds.clear();
 			pendingMessages.clear();
+
 			return;
 		}
+
 		if (assistant?.stopReason === "toolUse") return;
 		queueReminder(ctx);
 	});
@@ -283,9 +340,8 @@ export function installSubagentContextReminders(pi: ExtensionAPI): SubagentConte
 	// be mistaken for an instruction to stop.
 	const scheduled = startingThreshold === null ? [] : getContextReminderThresholds(startingThreshold, step);
 	const finalThreshold = scheduled.length === 3 ? scheduled[2] : null;
+
 	return {
 		hasDeliveredFinalWarning: () => finalThreshold !== null && sentThresholds.has(finalThreshold),
 	};
 }
-
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";

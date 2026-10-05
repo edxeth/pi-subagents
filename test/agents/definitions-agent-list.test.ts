@@ -9,7 +9,7 @@ import {
 	getExtensionLaunchArgsForTest,
 	it,
 	join,
-	loadAgentDefaults,
+	loadAgentDefaultsForTest,
 	mkdirSync,
 	renderAgentListReminderForTest,
 	resetSubagentStateForTest,
@@ -18,16 +18,18 @@ import {
 	resolveSubagentBlockingForTest,
 	resolveSubagentExtensionsForTest,
 	resolveTaskSessionModeForTest,
+	extensionContext,
 	subagentsExtension,
+	SubagentsExtensionHost,
 	writeFileSync,
 } from "../support/index.ts";
 
-describe("agent definitions and catalog", () => {
+void describe("agent definitions and catalog", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("reads extensions from extensions frontmatter", () => {
+	void it("reads extensions from extensions frontmatter", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -38,7 +40,7 @@ describe("agent definitions and catalog", () => {
 		);
 		process.env.PI_CODING_AGENT_DIR = configDir;
 
-		const defs = loadAgentDefaults("tester");
+		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "./extensions/caveman.ts, npm:@foo/bar, https://example.com/ext.ts");
 		assert.deepEqual(resolveSubagentExtensionsForTest(defs), [
 			join(configDir, "extensions", "caveman.ts"),
@@ -58,7 +60,7 @@ describe("agent definitions and catalog", () => {
 		]);
 	});
 
-	it("allows extensions none to launch child with only mandatory internal extension", () => {
+	void it("allows extensions none to launch child with only mandatory internal extension", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -69,7 +71,7 @@ describe("agent definitions and catalog", () => {
 		);
 		process.env.PI_CODING_AGENT_DIR = configDir;
 
-		const defs = loadAgentDefaults("tester");
+		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "none");
 		assert.deepEqual(resolveSubagentExtensionsForTest(defs), []);
 		assert.deepEqual(getExtensionLaunchArgsForTest(resolveSubagentExtensionsForTest(defs), "/tmp/subagent-done.ts"), [
@@ -79,7 +81,7 @@ describe("agent definitions and catalog", () => {
 		]);
 	});
 
-	it("treats extensions all as the default extension set", () => {
+	void it("treats extensions all as the default extension set", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -87,7 +89,7 @@ describe("agent definitions and catalog", () => {
 		writeFileSync(join(agentsDir, "tester.md"), `---\nname: tester\nextensions: all\n---\n\nYou are the tester.`);
 		process.env.PI_CODING_AGENT_DIR = configDir;
 
-		const defs = loadAgentDefaults("tester");
+		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "all");
 		assert.equal(resolveSubagentExtensionsForTest(defs), undefined);
 		assert.deepEqual(getExtensionLaunchArgsForTest(resolveSubagentExtensionsForTest(defs), "/tmp/subagent-done.ts"), [
@@ -96,7 +98,7 @@ describe("agent definitions and catalog", () => {
 		]);
 	});
 
-	it("rejects legacy extensions disable aliases", () => {
+	void it("rejects legacy extensions disable aliases", () => {
 		for (const value of ["false", "off", "[]"]) {
 			assert.throws(
 				() =>
@@ -108,7 +110,7 @@ describe("agent definitions and catalog", () => {
 		}
 	});
 
-	it("reads skills and inject-skills from frontmatter", () => {
+	void it("reads skills and inject-skills from frontmatter", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -119,12 +121,12 @@ describe("agent definitions and catalog", () => {
 		);
 		process.env.PI_CODING_AGENT_DIR = configDir;
 
-		const defs = loadAgentDefaults("tester");
+		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.skills, "pua");
 		assert.equal(defs?.injectSkills, "pua, torpathy");
 	});
 
-	it("parses session-mode frontmatter", () => {
+	void it("parses session-mode frontmatter", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -136,7 +138,7 @@ describe("agent definitions and catalog", () => {
 			`---\nname: tester\nsession-mode: lineage-only\n---\n\nYou are the tester.`,
 		);
 
-		const defs = loadAgentDefaults("tester");
+		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.sessionMode, "lineage-only");
 		assert.equal(resolveEffectiveSessionModeForTest({ agent: "tester" }, defs), "lineage-only");
 		assert.equal(resolveTaskSessionModeForTest(defs), "lineage-only");
@@ -152,7 +154,7 @@ describe("agent definitions and catalog", () => {
 		);
 	});
 
-	it("ignores the removed fork and blocking frontmatter keys while reading timeout", () => {
+	void it("ignores the removed fork and blocking frontmatter keys while reading timeout", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -164,20 +166,20 @@ describe("agent definitions and catalog", () => {
 			`---\nname: legacy\nfork: true\nblocking: true\ntimeout: 30\n---\n\nLegacy body.`,
 		);
 
-		const defs = loadAgentDefaults("legacy");
+		const defs = loadAgentDefaultsForTest("legacy");
 		assert.ok(defs);
 		assert.equal(defs?.sessionMode, undefined);
 		assert.equal(resolveEffectiveSessionModeForTest({ agent: "legacy" }, defs), "lineage-only");
 		assert.equal(resolveSubagentBlockingForTest({}, defs), false);
 		assert.equal(
-			Object.keys(defs as Record<string, unknown>).some((key) => ["fork", "blocking"].includes(key)),
+			Object.keys(defs).some((key) => ["fork", "blocking"].includes(key)),
 			false,
 		);
 		// `timeout` came back as a real budget; the other two stayed removed.
 		assert.equal(defs?.timeout, 30);
 	});
 
-	it("skips disabled agents and falls back to the next available definition", () => {
+	void it("skips disabled agents and falls back to the next available definition", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -194,12 +196,12 @@ describe("agent definitions and catalog", () => {
 		);
 		process.env.PI_CODING_AGENT_DIR = configDir;
 
-		const defs = loadAgentDefaults("tester", null, dir);
+		const defs = loadAgentDefaultsForTest("tester", null, dir);
 		assert.equal(defs?.mode, "background");
 		assert.equal(defs?.cwdBase, configDir);
 	});
 
-	it("discovers project-scoped agents only from .pi/agents in cwd", () => {
+	void it("discovers project-scoped agents only from .pi/agents in cwd", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		mkdirSync(join(configDir, "agents"), { recursive: true });
@@ -226,7 +228,7 @@ describe("agent definitions and catalog", () => {
 		assert.equal(defs[0].cwdBase, dir);
 	});
 
-	it("resolves the effective agent set deterministically after overrides", () => {
+	void it("resolves the effective agent set deterministically after overrides", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -265,7 +267,7 @@ describe("agent definitions and catalog", () => {
 		assert.equal(defs.at(-1)?.mode, "interactive");
 	});
 
-	it("uses descriptions for ambient catalog eligibility", () => {
+	void it("uses descriptions for ambient catalog eligibility", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -327,7 +329,7 @@ describe("agent definitions and catalog", () => {
 		);
 	});
 
-	it("renders compact allowed model choices in the ambient catalog", () => {
+	void it("renders compact allowed model choices in the ambient catalog", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -343,7 +345,7 @@ describe("agent definitions and catalog", () => {
 			`---\nname: scout\ndescription: Inspect files\nmode: background\n---\n\nScout body.`,
 		);
 
-		const defs = loadAgentDefaults("reviewer");
+		const defs = loadAgentDefaultsForTest("reviewer");
 		assert.equal(defs?.allowedModels, "openai-ws/gpt-5.5:low, nahcrof/glm-5.1:off");
 
 		const entries = getAgentListEntriesForTest(dir);
@@ -361,7 +363,7 @@ describe("agent definitions and catalog", () => {
 		assert.notEqual(firstSignature, getAgentListSignatureForTest(getAgentListEntriesForTest(dir)));
 	});
 
-	it("renders open model overrides when allow-model-override is true without allowed-models", () => {
+	void it("renders open model overrides when allow-model-override is true without allowed-models", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -379,7 +381,7 @@ describe("agent definitions and catalog", () => {
 		assert.match(reminder, /`models: any model ref` accepts any available model/);
 	});
 
-	it("hides selectable models when allow-model-override is false", () => {
+	void it("hides selectable models when allow-model-override is false", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -396,7 +398,7 @@ describe("agent definitions and catalog", () => {
 		assert.match(reminder, /no `models:` line ignores model and thinking overrides/);
 	});
 
-	it("renders the completion contract to match each child's actual exit path", () => {
+	void it("renders the completion contract to match each child's actual exit path", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -425,11 +427,13 @@ describe("agent definitions and catalog", () => {
 		);
 
 		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir));
+
 		// Bound each assertion to one agent block. Unbounded `[\s\S]*?` regexes
 		// matched across the blank-line block boundary into the next agent's
 		// completion line, so they passed even against the old renderer.
 		const blockFor = (name: string) =>
 			reminder.match(new RegExp(`^- \`${name}\`:[\\s\\S]*?(?=\\n\\n|\\n</subagent-roster>)`, "m"))?.[0] ?? "";
+
 		// Interactive children without `auto-exit` are told to stay open for the
 		// operator and never receive `subagent_done`, so their results only
 		// arrive after the pane is closed. The roster must not promise otherwise.
@@ -443,7 +447,7 @@ describe("agent definitions and catalog", () => {
 		assert.match(blockFor("pinned-open"), /completion: human_or_agent_must_finish/);
 	});
 
-	it("defaults spawning to false for named agent definitions", () => {
+	void it("defaults spawning to false for named agent definitions", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -461,7 +465,7 @@ describe("agent definitions and catalog", () => {
 		const coordinator = defs.find((entry) => entry.name === "coordinator");
 		assert.equal(worker?.spawning, false);
 		assert.equal(coordinator?.spawning, true);
-		assert.deepEqual([...resolveDenyToolsForTest(worker ?? null)].sort(), [
+		assert.deepEqual([...resolveDenyToolsForTest(worker ?? null)].toSorted(), [
 			"subagent",
 			"subagent_kill",
 			"subagent_resume",
@@ -469,7 +473,7 @@ describe("agent definitions and catalog", () => {
 		assert.deepEqual([...resolveDenyToolsForTest(coordinator ?? null)], []);
 	});
 
-	it("keeps catalog signatures stable until the effective ambient catalog changes", () => {
+	void it("keeps catalog signatures stable until the effective ambient catalog changes", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -494,22 +498,13 @@ describe("agent definitions and catalog", () => {
 		assert.notEqual(getAgentListSignatureForTest(first), getAgentListSignatureForTest(changed));
 	});
 
-	it("registers conservative delegation guidance on the subagent tool", () => {
-		const tools = new Map<string, any>();
+	void it("registers conservative delegation guidance on the subagent tool", async () => {
+		const host = new SubagentsExtensionHost();
+		subagentsExtension(host.api);
 
-		subagentsExtension({
-			on() {},
-			registerCommand() {},
-			registerMessageRenderer() {},
-			sendMessage() {},
-			registerTool(definition: any) {
-				tools.set(definition.name, definition);
-				return definition;
-			},
-		} as any);
-
-		const tool = tools.get("subagent");
+		const tool = host.tools.get("subagent");
 		assert.ok(tool);
+		assert.ok(tool.promptSnippet);
 		assert.match(tool.description, /named helper agents from the subagent roster/);
 		assert.match(tool.promptSnippet, /separate helper processes you can launch to do work outside this chat turn/);
 		assert.match(
@@ -537,58 +532,48 @@ describe("agent definitions and catalog", () => {
 		);
 		assert.match(tool.promptSnippet, /Do not redo delegated work or claim results before the later report appears/);
 		assert.doesNotMatch(tool.promptSnippet, /PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN/);
+
+		await host.shutdownSession(extensionContext());
 	});
 
-	it("registers opt-out delegation guidance when coordinator-only turn stop is disabled", () => {
+	void it("registers opt-out delegation guidance when coordinator-only turn stop is disabled", async () => {
 		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-		const tools = new Map<string, any>();
+		const host = new SubagentsExtensionHost();
+		subagentsExtension(host.api);
 
-		subagentsExtension({
-			on() {},
-			registerCommand() {},
-			registerMessageRenderer() {},
-			sendMessage() {},
-			registerTool(definition: any) {
-				tools.set(definition.name, definition);
-				return definition;
-			},
-		} as any);
-
-		const tool = tools.get("subagent");
+		const tool = host.tools.get("subagent");
 		assert.ok(tool);
+		assert.ok(tool.promptSnippet);
 		assert.match(
 			tool.promptSnippet,
 			/You may continue with non-overlapping work after launching a tool_return=later_message helper/,
 		);
 		assert.match(tool.promptSnippet, /Do not redo delegated work/);
 		assert.doesNotMatch(tool.promptSnippet, /For helpers with tool_return=later_message, the runtime may stop/);
+
+		await host.shutdownSession(extensionContext());
 	});
 
-	it("tells a one-shot pi -p parent that every launch waits and returns the report inline", () => {
+	void it("tells a one-shot pi -p parent that every launch waits and returns the report inline", async () => {
 		const originalArgv = process.argv;
 		process.argv = ["node", "pi", "-p", "@task.md"];
-		const tools = new Map<string, any>();
+		const host = new SubagentsExtensionHost();
+
 		try {
-			subagentsExtension({
-				on() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				sendMessage() {},
-				registerTool(definition: any) {
-					tools.set(definition.name, definition);
-					return definition;
-				},
-			} as any);
+			subagentsExtension(host.api);
 		} finally {
 			process.argv = originalArgv;
 		}
 
-		const tool = tools.get("subagent");
+		const tool = host.tools.get("subagent");
 		assert.ok(tool);
+		assert.ok(tool.promptSnippet);
 		assert.match(
 			tool.promptSnippet,
 			/every launch waits for the helper and returns its report as the tool result\. Read the report and continue; do not redo delegated work/,
 		);
 		assert.doesNotMatch(tool.promptSnippet, /later_message|later report|steer message/);
+
+		await host.shutdownSession(extensionContext());
 	});
 });

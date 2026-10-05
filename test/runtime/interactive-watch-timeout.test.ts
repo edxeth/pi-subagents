@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
-import { watchSubagent } from "../../src/runtime/interactive-watch.ts";
-import { stopRunningSubagent } from "../../src/runtime/running-registry.ts";
+import { watchSubagentWithRuntime } from "../../src/runtime/interactive-watch.ts";
+import { stopRunningSubagentWithDeps } from "../../src/runtime/running-registry.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
@@ -17,6 +17,7 @@ import {
 } from "../support/index.ts";
 
 const dirs: string[] = [];
+
 let savedMux: string | undefined;
 
 function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -32,6 +33,7 @@ function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promis
 function makeSession(): string {
 	const dir = createTestDir();
 	dirs.push(dir);
+
 	return createSessionFile(dir, [
 		{ type: "session", id: "sess", version: 3 },
 		{
@@ -69,7 +71,7 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = 
  * shapes a result from a real PollResult — is covered by the live pane repro,
  * not by this file. Do not read a green run here as proof the pane dies.
  */
-describe("interactive watcher timeout outcome", () => {
+void describe("interactive watcher timeout outcome", () => {
 	beforeEach(() => {
 		savedMux = process.env.PI_SUBAGENT_MUX;
 		// Pin the backend away from zellij so the file-polling branch is not taken
@@ -80,18 +82,21 @@ describe("interactive watcher timeout outcome", () => {
 	afterEach(() => {
 		if (savedMux == null) delete process.env.PI_SUBAGENT_MUX;
 		else process.env.PI_SUBAGENT_MUX = savedMux;
+
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	it("reports the spent budget rather than a surface error", async () => {
+	void it("reports the spent budget rather than a surface error", async () => {
 		const sessionFile = makeSession();
+
 		const running = makeRunning(sessionFile, {
 			timeoutBudget: { timeoutSeconds: 1 },
 			timeoutExpiry: { kind: "timeout", seconds: 1 },
 		});
+
 		let closed = 0;
 
-		const result = await watchSubagent(
+		const result = await watchSubagentWithRuntime(
 			running,
 			{
 				cleanupNoSessionSessionFile() {},
@@ -114,15 +119,63 @@ describe("interactive watcher timeout outcome", () => {
 		});
 	});
 
-	it("reports the spent idle budget and the agent's resume block", async () => {
+	void it("lets a child that reported its own done keep its clean exit when the deadline crosses late", async () => {
 		const sessionFile = makeSession();
+		// The child published its own completion before the budget ran out; the
+		// watcher tick that notices the expired deadline must not overwrite that
+		// outcome with a timeout.
+		writeSubagentExitSidecar(sessionFile, { type: "done" });
+
+		const running = makeRunning(sessionFile, {
+			timeoutBudget: { timeoutSeconds: 1 },
+			startTime: Date.now() - 5_000,
+		});
+
+		let ticks = 0;
+
+		const result = await settleWithin(
+			watchSubagentWithRuntime(
+				running,
+				{
+					cleanupNoSessionSessionFile() {},
+					async closeRunningSurface() {},
+					// Fake only the mux poll: deliver one watcher tick exactly as
+					// the real poll loop does each interval, then report the
+					// child's own done sentinel.
+					pollForExit: async (_surface, _signal, options) => {
+						ticks += 1;
+						options.onTick?.(1);
+
+						return { reason: "sentinel", exitCode: 0 };
+					},
+				},
+				new AbortController().signal,
+			),
+			5_000,
+			"clean exit after the child's own done",
+		);
+
+		assert.equal(ticks, 1, "the watcher tick must have run");
+		assert.equal(
+			running.timeoutExpiry,
+			undefined,
+			"the crossed deadline must not be recorded over a self-reported done",
+		);
+		assert.equal(result.timedOut, undefined);
+		assert.equal(result.exitCode, 0);
+		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
+	});
+
+	void it("reports the spent idle budget and the agent's resume block", async () => {
+		const sessionFile = makeSession();
+
 		const running = makeRunning(sessionFile, {
 			timeoutBudget: { idleTimeoutSeconds: 5 },
 			timeoutExpiry: { kind: "idle-timeout", seconds: 5 },
 			timeoutBlocksResume: true,
 		});
 
-		const result = await watchSubagent(
+		const result = await watchSubagentWithRuntime(
 			running,
 			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
 			new AbortController().signal,
@@ -137,17 +190,18 @@ describe("interactive watcher timeout outcome", () => {
 		});
 	});
 
-	it("reports the kill even though the closing pane publishes a done sidecar", async () => {
+	void it("reports the kill even though the closing pane publishes a done sidecar", async () => {
 		const sessionFile = makeSession();
 		// Closing the surface makes the child's Pi process shut down and record an
 		// ordinary completion. That must not erase the timeout.
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
+
 		const running = makeRunning(sessionFile, {
 			timeoutBudget: { timeoutSeconds: 1 },
 			timeoutExpiry: { kind: "timeout", seconds: 1 },
 		});
 
-		const result = await watchSubagent(
+		const result = await watchSubagentWithRuntime(
 			running,
 			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
 			new AbortController().signal,
@@ -162,15 +216,16 @@ describe("interactive watcher timeout outcome", () => {
 		});
 	});
 
-	it("lets a pane child that asked for help keep its ping", async () => {
+	void it("lets a pane child that asked for help keep its ping", async () => {
 		const sessionFile = makeSession();
 		writeSubagentExitSidecar(sessionFile, { type: "ping", name: "pane-child", message: "stuck" });
+
 		const running = makeRunning(sessionFile, {
 			timeoutBudget: { timeoutSeconds: 1 },
 			timeoutExpiry: { kind: "timeout", seconds: 1 },
 		});
 
-		const result = await watchSubagent(
+		const result = await watchSubagentWithRuntime(
 			running,
 			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
 			new AbortController().signal,
@@ -181,11 +236,11 @@ describe("interactive watcher timeout outcome", () => {
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 	});
 
-	it("still reports a plain surface failure as an error when no budget was spent", async () => {
+	void it("still reports a plain surface failure as an error when no budget was spent", async () => {
 		const sessionFile = makeSession();
 		const running = makeRunning(sessionFile);
 
-		const result = await watchSubagent(
+		const result = await watchSubagentWithRuntime(
 			running,
 			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
 			new AbortController().signal,
@@ -196,19 +251,21 @@ describe("interactive watcher timeout outcome", () => {
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 	});
 
-	it("closes a blocked pane at the warning threshold and continues the same session for wrap-up", async () => {
+	void it("closes a blocked pane at the warning threshold and continues the same session for wrap-up", async () => {
 		const sessionFile = makeSession();
+
 		const running = makeRunning(sessionFile, {
 			startTime: Date.now(),
 			timeoutBudget: { timeoutSeconds: 2 },
 			timeoutWarnThreshold: 50,
 		});
+
 		let generation = 0;
 		let restarts = 0;
 		let releaseFirstPoll: (() => void) | undefined;
 		let firstSurfaceClosed = false;
 
-		const result = await watchSubagent(
+		const result = await watchSubagentWithRuntime(
 			running,
 			{
 				cleanupNoSessionSessionFile() {},
@@ -219,6 +276,7 @@ describe("interactive watcher timeout outcome", () => {
 				async restartForTimeoutWrapUp(current: RunningSubagent) {
 					restarts += 1;
 					current.surface = "wrap-up-surface";
+
 					const entries = [
 						{
 							type: "message",
@@ -229,28 +287,30 @@ describe("interactive watcher timeout outcome", () => {
 							},
 						},
 					];
+
 					for (const entry of entries) appendFileSync(sessionFile, `${JSON.stringify(entry)}\n`);
 				},
-				async pollForExit(
-					_surface: string,
-					_signal: AbortSignal,
-					options: { onTick?: () => void },
-				) {
+				async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
 					generation += 1;
+
 					if (generation === 1) {
 						await sleep(1050);
+
 						if (!firstSurfaceClosed) {
 							const closed = new Promise<void>((resolve) => {
 								releaseFirstPoll = resolve;
 							});
-							options.onTick?.();
+
+							options.onTick?.(0);
 							await closed;
 						}
+
 						return { reason: "sentinel", exitCode: 0 };
 					}
+
 					return { reason: "done", exitCode: 0 };
 				},
-			} as never,
+			},
 			new AbortController().signal,
 		);
 
@@ -261,19 +321,51 @@ describe("interactive watcher timeout outcome", () => {
 		assert.ok(result.elapsed < 2, "the pane continuation must keep the original deadline");
 	});
 
-	it("honors a short pane soft deadline before the hard timeout", async () => {
+	void it("fails the watch when the wrap-up restart is unavailable", async () => {
 		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			startTime: Date.now(),
+			// A due wrap-up already recorded; the next finished generation must
+			// restart into wrap-up mode or fail loudly.
+			timeoutWrapUp: { kind: "timeout", seconds: 2, threshold: 50 },
+		});
+
+		const result = await settleWithin(
+			watchSubagentWithRuntime(
+				running,
+				{
+					cleanupNoSessionSessionFile() {},
+					async closeRunningSurface() {},
+					// No restartForTimeoutWrapUp: the runtime cannot continue.
+					pollForExit: async () => ({ reason: "sentinel", exitCode: 0 }),
+				},
+				new AbortController().signal,
+			),
+			5_000,
+			"wrap-up restart unavailable failure",
+		);
+
+		assert.equal(result.exitCode, 1);
+		assert.equal(result.error, "Timeout wrap-up restart is unavailable.");
+		assert.match(result.summary, /wrap-up continuation failed to start/);
+	});
+
+	void it("honors a short pane soft deadline before the hard timeout", async () => {
+		const sessionFile = makeSession();
+
 		const running = makeRunning(sessionFile, {
 			startTime: Date.now(),
 			timeoutBudget: { timeoutSeconds: 1 },
 			timeoutWarnThreshold: 50,
 		});
+
 		let generation = 0;
 		let releaseFirstPoll: (() => void) | undefined;
 		let firstSurfaceClosed = false;
 
 		const result = await settleWithin(
-			watchSubagent(
+			watchSubagentWithRuntime(
 				running,
 				{
 					cleanupNoSessionSessionFile() {},
@@ -294,17 +386,20 @@ describe("interactive watcher timeout outcome", () => {
 					},
 					async pollForExit() {
 						generation += 1;
+
 						if (generation === 1) {
 							if (!firstSurfaceClosed) {
 								await new Promise<void>((resolve) => {
 									releaseFirstPoll = resolve;
 								});
 							}
+
 							return { reason: "sentinel", exitCode: 0 };
 						}
+
 						return { reason: "done", exitCode: 0 };
 					},
-				} as never,
+				},
 				new AbortController().signal,
 			),
 			2500,
@@ -315,14 +410,16 @@ describe("interactive watcher timeout outcome", () => {
 		assert.deepEqual(result.timeoutWrapUp, { kind: "timeout", seconds: 1, threshold: 50 });
 	});
 
-	it("does not let an old close retry target the replacement pane", async () => {
+	void it("does not let an old close retry target the replacement pane", async () => {
 		const sessionFile = makeSession();
+
 		const running = makeRunning(sessionFile, {
 			startTime: Date.now(),
 			timeoutBudget: { timeoutSeconds: 2 },
 			timeoutWarnThreshold: 50,
 			surface: "original-surface",
 		});
+
 		let generation = 0;
 		let originalCloseCalls = 0;
 		let releaseFirstPoll: (() => void) | undefined;
@@ -330,7 +427,7 @@ describe("interactive watcher timeout outcome", () => {
 		let replacementClosedEarly = false;
 
 		const result = await settleWithin(
-			watchSubagent(
+			watchSubagentWithRuntime(
 				running,
 				{
 					cleanupNoSessionSessionFile() {},
@@ -338,11 +435,14 @@ describe("interactive watcher timeout outcome", () => {
 						if (current.surface === "original-surface") {
 							originalCloseCalls += 1;
 							releaseFirstPoll?.();
+
 							if (originalCloseCalls === 1) {
 								throw new Error("transient close failure");
 							}
+
 							return;
 						}
+
 						if (current.surface === "replacement-surface" && !replacementFinished) {
 							replacementClosedEarly = true;
 						}
@@ -358,22 +458,28 @@ describe("interactive watcher timeout outcome", () => {
 							})}\n`,
 						);
 					},
-					async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: () => void }) {
+					async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
 						generation += 1;
+
 						if (generation === 1) {
 							await sleep(1050);
+
 							const closed = new Promise<void>((resolve) => {
 								releaseFirstPoll = resolve;
 							});
-							options.onTick?.();
+
+							options.onTick?.(0);
 							await closed;
+
 							return { reason: "sentinel", exitCode: 0 };
 						}
+
 						await sleep(400);
 						replacementFinished = true;
+
 						return { reason: "done", exitCode: 0 };
 					},
-				} as never,
+				},
 				new AbortController().signal,
 			),
 			4000,
@@ -384,9 +490,10 @@ describe("interactive watcher timeout outcome", () => {
 		assert.equal(replacementClosedEarly, false, "an old retry must stay bound to the original pane");
 	});
 
-	it("cancels an interactive replacement created after manual stop during restart", async () => {
+	void it("cancels an interactive replacement created after manual stop during restart", async () => {
 		const sessionFile = makeSession();
 		const controller = new AbortController();
+
 		const running = makeRunning(sessionFile, {
 			startTime: Date.now(),
 			timeoutBudget: { timeoutSeconds: 4 },
@@ -394,23 +501,28 @@ describe("interactive watcher timeout outcome", () => {
 			surface: "original-surface",
 			abortController: controller,
 		});
+
 		let generation = 0;
 		let releaseFirstPoll: (() => void) | undefined;
 		let restartEntered!: () => void;
+
 		const entered = new Promise<void>((resolve) => {
 			restartEntered = resolve;
 		});
+
 		let replacementClosed = false;
 		let originalClosed = false;
+
 		const closeSurface = async (current: RunningSubagent) => {
 			if (current.surface === "original-surface") {
 				originalClosed = true;
 				releaseFirstPoll?.();
 			}
+
 			if (current.surface === "replacement-surface") replacementClosed = true;
 		};
 
-		const resultPromise = watchSubagent(
+		const resultPromise = watchSubagentWithRuntime(
 			running,
 			{
 				cleanupNoSessionSessionFile() {},
@@ -428,27 +540,32 @@ describe("interactive watcher timeout outcome", () => {
 						})}\n`,
 					);
 				},
-				async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: () => void }) {
+				async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
 					generation += 1;
+
 					if (generation === 1) {
 						await sleep(1050);
+
 						if (!originalClosed) {
 							const closed = new Promise<void>((resolve) => {
 								releaseFirstPoll = resolve;
 							});
-							options.onTick?.();
+
+							options.onTick?.(0);
 							await closed;
 						}
+
 						return { reason: "sentinel", exitCode: 0 };
 					}
+
 					return { reason: "done", exitCode: 0 };
 				},
-			} as never,
+			},
 			controller.signal,
 		);
 
 		await settleWithin(entered, 2500, "interactive restart entry");
-		await stopRunningSubagent(running, closeSurface);
+		await stopRunningSubagentWithDeps(running, closeSurface);
 		const result = await settleWithin(resultPromise, 3000, "interactive manual stop during restart");
 
 		assert.equal(result.error, "cancelled");

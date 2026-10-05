@@ -13,9 +13,11 @@ import { getAgentConfigDir } from "../agents/definitions.ts";
  */
 
 export const BUILTIN_VERIFIER_CRITERIA_NAMES = ["generic", "code-change", "research"] as const;
+
 type BuiltinVerifierCriteriaName = (typeof BUILTIN_VERIFIER_CRITERIA_NAMES)[number];
 
 export const DEFAULT_VERIFIER_CANDIDATES = 3;
+
 export const VERIFIER_CANDIDATES_ENV_VAR = "PI_SUBAGENT_LLM_VERIFIER_CANDIDATES";
 
 export class VerifierCriteriaError extends Error {
@@ -31,7 +33,12 @@ export function getPackagedCriteriaDir(): string {
 }
 
 /** Criteria-file locations a bare name is tried in, project first. */
-export function getVerifierCriteriaDirs(baseCwd: string): { project: string; global: string } {
+interface VerifierCriteriaDirs {
+	project: string;
+	global: string;
+}
+
+function getVerifierCriteriaDirs(baseCwd: string): VerifierCriteriaDirs {
 	return {
 		project: join(baseCwd, ".pi", "agents", "criteria"),
 		global: join(getAgentConfigDir(), "agents", "criteria"),
@@ -54,11 +61,13 @@ function assertReadableCriteriaFile(path: string, raw: string): void {
 			`llm-as-a-verifier-criteria ${JSON.stringify(raw)} does not resolve to an existing file (tried ${path}). Built-in names: ${BUILTIN_VERIFIER_CRITERIA_NAMES.join(", ")}. Relative paths resolve against the launch cwd.`,
 		);
 	}
+
 	if (!statSync(path).isFile()) {
 		throw new VerifierCriteriaError(
 			`llm-as-a-verifier-criteria ${JSON.stringify(raw)} resolves to ${path}, which is not a file.`,
 		);
 	}
+
 	if (readFileSync(path, "utf8").trim().length === 0) {
 		throw new VerifierCriteriaError(
 			`llm-as-a-verifier-criteria ${JSON.stringify(raw)} resolves to ${path}, which is empty.`,
@@ -74,39 +83,49 @@ function assertReadableCriteriaFile(path: string, raw: string): void {
  */
 export function resolveVerifierCriteria(raw: string | undefined, baseCwd: string): ResolvedVerifierCriteria {
 	const value = raw?.trim();
+
 	if (!value) {
 		const name = "generic";
 		const path = join(getPackagedCriteriaDir(), `${name}.md`);
 		assertReadableCriteriaFile(path, "(default: generic)");
+
 		return { kind: "builtin", name, path, default: true };
 	}
+
 	// A bare name (no "/", no "."): a criteria file, resolved exactly like a
 	// verifier profile — project .pi/agents/criteria/<name>.md over the global
 	// agents/criteria/<name>.md. It even shadows a built-in rubric name.
 	if (!value.includes("/") && !value.includes(".")) {
 		const dirs = getVerifierCriteriaDirs(baseCwd);
 		const tried = [join(dirs.project, `${value}.md`), join(dirs.global, `${value}.md`)];
+
 		for (const path of tried) {
 			if (existsSync(path)) {
 				assertReadableCriteriaFile(path, value);
+
 				return { kind: "path", path, default: false };
 			}
 		}
-		const isBuiltin = (BUILTIN_VERIFIER_CRITERIA_NAMES as readonly string[]).includes(value);
-		if (isBuiltin) {
-			const name = value as BuiltinVerifierCriteriaName;
+
+		const name = BUILTIN_VERIFIER_CRITERIA_NAMES.find((builtin) => builtin === value);
+
+		if (name !== undefined) {
 			const path = join(getPackagedCriteriaDir(), `${name}.md`);
 			assertReadableCriteriaFile(path, value);
+
 			return { kind: "builtin", name, path, default: false };
 		}
+
 		throw new VerifierCriteriaError(
 			`llm-as-a-verifier-criteria ${JSON.stringify(raw)} matches no criteria file (tried ${tried.join(", ")}) ` +
 				`and no built-in rubric (${BUILTIN_VERIFIER_CRITERIA_NAMES.join(", ")}). ` +
-				"A value with \"/\" or a file extension is resolved as a path against the launch cwd.",
+				'A value with "/" or a file extension is resolved as a path against the launch cwd.',
 		);
 	}
+
 	const path = isAbsolute(value) ? value : resolve(baseCwd, value);
 	assertReadableCriteriaFile(path, value);
+
 	return { kind: "path", path, default: false };
 }
 
@@ -124,17 +143,22 @@ export function resolveVerifierCandidateCount(
 		if (!Number.isSafeInteger(explicit) || explicit < 2) {
 			throw new VerifierCriteriaError(`llm-as-a-verifier-candidates must be an integer >= 2 (got ${explicit}).`);
 		}
+
 		return explicit;
 	}
+
 	const raw = env[VERIFIER_CANDIDATES_ENV_VAR]?.trim();
+
 	if (raw) {
 		if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 2) {
 			throw new VerifierCriteriaError(
 				`${VERIFIER_CANDIDATES_ENV_VAR} must be an integer >= 2 (got ${JSON.stringify(raw)}).`,
 			);
 		}
+
 		return Number(raw);
 	}
+
 	return DEFAULT_VERIFIER_CANDIDATES;
 }
 

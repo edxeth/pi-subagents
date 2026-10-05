@@ -9,35 +9,47 @@ import { mock } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
 const packageRoot = process.argv[2] ? resolve(process.argv[2]) : undefined;
-const manifest = packageRoot
-	? JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
-	: undefined;
+
+const manifest = packageRoot ? JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) : undefined;
+
 const sdkEntry = packageRoot
 	? pathToFileURL(join(packageRoot, manifest.exports["."].import)).href
 	: import.meta.resolve("@earendil-works/pi-coding-agent");
+
 const sdk = await import(sdkEntry);
+
 const overlay = process.argv[3] ? resolve(process.argv[3]) : undefined;
+
 const provider = overlay ? "anthropic" : "cache-offline";
+
 const freshKey = overlay ? "sk-ant-oat-fresh-offline-key" : "fresh-offline-key";
+
 const dir = await mkdtemp(join(tmpdir(), "pi-cache-sdk-"));
+
 const originalFetch = globalThis.fetch;
+
 const originalStream = sdk.ModelRuntime.prototype.streamSimple;
+
 const originalEmit = sdk.ExtensionRunner.prototype.emit;
+
 globalThis.fetch = () => {
 	throw new Error("NETWORK FORBIDDEN");
 };
+
 let session;
+
 let close = () => {};
+
 try {
 	const events = sdk.createEventBus();
 	close = () => events.emit("cache-test:close", {});
 	const calls = [];
 	const wireBodies = [];
 	const transportErrors = [];
-	events.on("cache-test:transport-error", (error) =>
-		transportErrors.push(error),
-	);
+	events.on("cache-test:transport-error", (error) => transportErrors.push(error));
+
 	if (overlay)
 		globalThis.fetch = async (input, init) => {
 			try {
@@ -50,11 +62,12 @@ try {
 					nonce: request.headers.get("x-offline-nonce"),
 					cap: body.max_tokens,
 				});
-				const tool = body.tools.find((entry) =>
-					entry.name.toLowerCase().includes("offline_delegate"),
-				);
+
+				const tool = body.tools.find((entry) => entry.name.toLowerCase().includes("offline_delegate"));
+
 				assert.ok(tool, "the real encoder must include the test tool");
-				const events = [
+
+				const streamEvents = [
 					{
 						type: "message_start",
 						message: {
@@ -94,13 +107,9 @@ try {
 					},
 					{ type: "message_stop" },
 				];
+
 				return new Response(
-					events
-						.map(
-							(event) =>
-								`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
-						)
-						.join(""),
+					streamEvents.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
 					{ headers: { "content-type": "text/event-stream" } },
 				);
 			} catch (error) {
@@ -108,6 +117,7 @@ try {
 				throw error;
 			}
 		};
+
 	let tools = 0;
 	let headers = 0;
 	let payloads = 0;
@@ -123,6 +133,7 @@ try {
 	events.on("cache-test:payload", () => {
 		payloads++;
 	});
+
 	const model = {
 		id: overlay ? "claude-offline-fixture" : "fixture",
 		provider,
@@ -137,6 +148,7 @@ try {
 		compat: { supportsLongCacheRetention: true },
 		cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 	};
+
 	const extension = join(dir, "offline.ts");
 	await writeFile(
 		extension,
@@ -210,12 +222,14 @@ export default function(pi) {
 }
 `,
 	);
+
 	const settings = sdk.SettingsManager.inMemory({
 		cacheWarming: "streaming",
 		retry: { enabled: false },
 		compaction: { enabled: false },
 		defaultTools: [],
 	});
+
 	const loader = new sdk.DefaultResourceLoader({
 		cwd: dir,
 		agentDir: dir,
@@ -229,8 +243,10 @@ export default function(pi) {
 		noContextFiles: true,
 		systemPrompt: "Offline test.",
 	});
+
 	await loader.reload();
 	assert.deepEqual(loader.getExtensions().errors, []);
+
 	const runtime = await sdk.ModelRuntime.create({
 		authPath: join(dir, "auth.json"),
 		modelsPath: null,
@@ -238,13 +254,9 @@ export default function(pi) {
 		allowModelNetwork: false,
 		refreshOnCreate: false,
 	});
+
 	const manager = sdk.SessionManager.inMemory(dir);
-	manager.appendCustomMessageEntry(
-		"subagent_roster",
-		"Unchanged roster",
-		false,
-		{},
-	);
+	manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
 	({ session } = await sdk.createAgentSession({
 		cwd: dir,
 		agentDir: dir,
@@ -279,10 +291,16 @@ export default function(pi) {
 		}),
 	);
 	await runtime.setRuntimeApiKey(provider, freshKey);
-	const longRetention =
-		overlay && JSON.stringify(wireBodies[0]).includes('"ttl":"1h"');
+
+	const longRetention = overlay && JSON.stringify(wireBodies[0]).includes('"ttl":"1h"');
+
 	mock.timers.tick(longRetention ? 3_240_000 : 270_000);
-	for (let i = 0; i < 10; i++) await new Promise((done) => setImmediate(done));
+
+	for (let i = 0; i < 10; i++) {
+		// oxlint-disable-next-line no-await-in-loop -- each turn must run before the next so queued callbacks settle in order
+		await new Promise((done) => setImmediate(done));
+	}
+
 	assert.equal(
 		calls.length,
 		2,
@@ -300,13 +318,8 @@ export default function(pi) {
 	assert.equal(payloads, 2);
 	assert.equal(tools, 1);
 	assert.equal(
-		manager
-			.getBranch()
-			.filter(
-				(entry) =>
-					entry.type === "custom" &&
-					entry.customType === "subagent_cache_warm_usage",
-			).length,
+		manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
+			.length,
 		1,
 	);
 	events.emit("cache-test:close", {});
@@ -316,6 +329,7 @@ export default function(pi) {
 	console.log(
 		`PASS Pi ${sdk.VERSION}${overlay ? ` + Claude overlay (${longRetention ? "long" : "short"} retention)` : ""}: file-loaded adapter, fresh auth, dynamic headers, payload hooks, usage and cleanup; no network calls.`,
 	);
+
 	if (!overlay) {
 		const cli = spawnSync(
 			process.execPath,
@@ -353,15 +367,11 @@ export default function(pi) {
 				},
 			},
 		);
+
 		assert.equal(cli.status, 0, cli.stderr);
 		// Print mode can route extension diagnostics to stderr to keep model stdout clean.
-		assert.match(
-			`${cli.stdout}\n${cli.stderr}`,
-			/^PASS bundled CLI offline cache replay$/m,
-		);
-		console.log(
-			`PASS Pi ${sdk.VERSION}: bundled CLI, no skills, minimal prompt, mock provider only.`,
-		);
+		assert.match(`${cli.stdout}\n${cli.stderr}`, /^PASS bundled CLI offline cache replay$/m);
+		console.log(`PASS Pi ${sdk.VERSION}: bundled CLI, no skills, minimal prompt, mock provider only.`);
 	}
 } finally {
 	close();

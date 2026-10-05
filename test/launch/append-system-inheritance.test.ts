@@ -5,22 +5,22 @@ import { getPersistedPromptLaunchArgs } from "../../src/launch/prep.ts";
 
 const BOUNDARY = "Child boundary instructions.";
 
-describe("APPEND_SYSTEM inheritance launch policy", () => {
-	it("suppresses discovered APPEND_SYSTEM content by default", () => {
+void describe("APPEND_SYSTEM inheritance launch policy", () => {
+	void it("suppresses discovered APPEND_SYSTEM content by default", () => {
 		assert.deepEqual(buildAppendSystemInheritancePlan({ inheritAppendSystem: false }), {
 			promptArgs: ["--append-system-prompt", ""],
 			env: { [PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: "" },
 		});
 	});
 
-	it("leaves native Pi discovery untouched when inheritance is enabled", () => {
+	void it("leaves native Pi discovery untouched when inheritance is enabled", () => {
 		assert.deepEqual(buildAppendSystemInheritancePlan({ inheritAppendSystem: true }), {
 			promptArgs: [],
 			env: { [PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: "" },
 		});
 	});
 
-	it("preserves append-mode identity and boundary without replacing native discovery", () => {
+	void it("preserves append-mode identity and boundary without replacing native discovery", () => {
 		assert.deepEqual(
 			buildAppendSystemInheritancePlan({
 				inheritAppendSystem: true,
@@ -37,7 +37,7 @@ describe("APPEND_SYSTEM inheritance launch policy", () => {
 		);
 	});
 
-	it("keeps replace-mode identity native while injecting only additional child text", () => {
+	void it("keeps replace-mode identity native while injecting only additional child text", () => {
 		assert.deepEqual(
 			buildAppendSystemInheritancePlan({
 				inheritAppendSystem: true,
@@ -54,20 +54,22 @@ describe("APPEND_SYSTEM inheritance launch policy", () => {
 		);
 	});
 
-	it("restores the same policy when resuming child sessions", () => {
+	void it("restores the same policy when resuming child sessions", () => {
 		assert.deepEqual(getPersistedPromptLaunchArgs(undefined), ["--append-system-prompt", ""]);
 		assert.deepEqual(
 			getPersistedPromptLaunchArgs({
+				version: 1,
+				mode: "background",
 				inheritAppendSystem: true,
 				systemPromptMode: "append",
 				systemPrompt: "Reviewer identity.",
 				boundarySystemPrompt: true,
-			} as any),
+			}),
 			[],
 		);
 	});
 
-	it("uses Pi append flags when inheritance is disabled", () => {
+	void it("uses Pi append flags when inheritance is disabled", () => {
 		assert.deepEqual(
 			buildAppendSystemInheritancePlan({
 				inheritAppendSystem: false,

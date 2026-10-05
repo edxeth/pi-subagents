@@ -33,14 +33,17 @@ export function readVerifiedRunDisplay(runDir: string): VerifiedRunDisplay | nul
 	try {
 		const mtimeMs = statSync(verifiedRunFilePaths(runDir).manifest).mtimeMs;
 		const cached = displayCache.get(runDir);
+
 		if (cached && cached.mtimeMs === mtimeMs) return cached.display;
 		const manifest = readVerifiedRunManifest(runDir);
+
 		const display: VerifiedRunDisplay = {
 			runId: manifest.runId,
 			state: manifest.state,
 			candidateCount: manifest.request.candidateCount,
 			candidates: manifest.request.candidates.map((spec) => {
 				const runtime = manifest.candidates.find((candidate) => candidate.index === spec.index);
+
 				return {
 					index: spec.index,
 					sessionFile: spec.sessionFile,
@@ -50,10 +53,13 @@ export function readVerifiedRunDisplay(runDir: string): VerifiedRunDisplay | nul
 				};
 			}),
 		};
+
 		displayCache.set(runDir, { mtimeMs, display });
+
 		return display;
 	} catch {
 		displayCache.set(runDir, { mtimeMs: -1, display: null });
+
 		return null;
 	}
 }

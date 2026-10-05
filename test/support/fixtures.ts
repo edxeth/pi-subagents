@@ -1,7 +1,11 @@
+import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../../src/agents/definitions.ts";
+import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
 import { getEntries } from "../../src/session/session.ts";
+import { isJsonObject, type JsonObject, type JsonValue } from "../../src/session/session-json.ts";
 
 export function createTestDir(): string {
 	return mkdtempSync(join(tmpdir(), "subagents-test-"));
@@ -11,17 +15,78 @@ export function createSessionFile(dir: string, entries: object[]): string {
 	const file = join(dir, "test-session.jsonl");
 	const content = `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`;
 	writeFileSync(file, content);
+
 	return file;
+}
+
+export interface Deferred<T> {
+	promise: Promise<T>;
+	resolve: (value: T) => void;
+}
+
+/** A promise plus the function that resolves it, for tests that settle work at a chosen moment. */
+export function createDeferred<T>(): Deferred<T> {
+	const settlers: Array<(value: T) => void> = [];
+
+	const promise = new Promise<T>((settle) => {
+		settlers.push(settle);
+	});
+
+	return {
+		promise,
+		resolve: (value) => {
+			for (const settle of settlers) settle(value);
+		},
+	};
 }
 
 export function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const FILE_POLL_ATTEMPTS = 50;
+
+const FILE_POLL_INTERVAL_MS = 10;
+
+export function hasNonWhitespace(text: string): boolean {
+	return text.trim().length > 0;
+}
+
+function hasAnyText(text: string): boolean {
+	return text.length > 0;
+}
+
+/**
+ * Poll every 10 ms, at most 50 times, until the file's text satisfies `isReady`
+ * (default: non-empty). Throws with the last content when the budget runs out.
+ * Pass `hasNonWhitespace` when a partial write of only whitespace must not count.
+ */
+export async function readNonEmptyFileEventually(
+	path: string,
+	isReady: (text: string) => boolean = hasAnyText,
+): Promise<string> {
+	let lastText = "";
+
+	for (let attempt = 0; attempt < FILE_POLL_ATTEMPTS; attempt++) {
+		if (existsSync(path)) {
+			lastText = readFileSync(path, "utf8");
+
+			if (isReady(lastText)) return lastText;
+		}
+
+		// Polling is inherently sequential: each attempt must follow the previous delay.
+		// oxlint-disable-next-line no-await-in-loop
+		await sleep(FILE_POLL_INTERVAL_MS);
+	}
+
+	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
+}
+
 export function writeExecutable(dir: string, name: string, content: string): string {
 	const file = join(dir, name);
 	writeFileSync(file, content);
 	chmodSync(file, 0o755);
+
 	return file;
 }
 
@@ -31,59 +96,35 @@ export function getAgentConfigDirForTest(): string {
 
 export function resolveSubagentCwdForTest(rawCwd: string | null, baseCwd = process.cwd()): string {
 	if (!rawCwd) return baseCwd;
+
 	return rawCwd.startsWith("/") ? rawCwd : join(baseCwd, rawCwd);
 }
 
-export function _loadAgentDefaultsForTest(agentName: string, cwdHint?: string | null) {
-	const baseCwd = resolveSubagentCwdForTest(cwdHint ?? null);
-	const configDir = getAgentConfigDirForTest();
-	const paths = [
-		{
-			path: join(baseCwd, ".pi", "agents", `${agentName}.md`),
-			cwdBase: baseCwd,
-		},
-		{ path: join(configDir, "agents", `${agentName}.md`), cwdBase: configDir },
-	];
-	for (const { path, cwdBase } of paths) {
-		if (!existsSync(path)) continue;
-		const content = readFileSync(path, "utf8");
-		const match = content.match(/^---\n([\s\S]*?)\n---/);
-		if (!match) continue;
-		const frontmatter = match[1];
-		const get = (key: string) => {
-			const m = frontmatter.match(new RegExp(`^${key}:\\s*(.+)$`, "m"));
-			return m ? m[1].trim() : undefined;
-		};
-		const systemPromptRaw = get("system-prompt");
-		const noContextFilesRaw = get("no-context-files");
-		const noSessionRaw = get("no-session");
-		const extensionsRaw = get("extensions");
-		const modeRaw = get("mode");
-		return {
-			systemPromptMode: systemPromptRaw === "append" || systemPromptRaw === "replace" ? systemPromptRaw : undefined,
-			cwd: get("cwd"),
-			cwdBase,
-			extensions: extensionsRaw,
-			noContextFiles: noContextFilesRaw === "true" ? true : noContextFilesRaw === "false" ? false : undefined,
-			noSession: noSessionRaw === "true" ? true : noSessionRaw === "false" ? false : undefined,
-			mode: modeRaw === "background" || modeRaw === "interactive" ? modeRaw : undefined,
-		};
-	}
-	return null;
+export function loadAgentDefaultsForTest(agentName: string, cwdHint?: string | null, baseCwd = process.cwd()) {
+	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, baseCwd, resolveSubagentCwd);
+}
+
+/** Read a session JSONL file whose every line is a JSON object. Throws on any other line. */
+export function readSessionEntryObjects(sessionFile: string): JsonObject[] {
+	return getEntries(sessionFile).map((entry) => {
+		assert.ok(isJsonObject(entry), `Expected a JSON object line in ${sessionFile}: ${JSON.stringify(entry)}`);
+
+		return entry;
+	});
+}
+
+function isUserMessageEntry(entry: JsonValue): boolean {
+	if (!isJsonObject(entry) || entry.type !== "message") return false;
+
+	return isJsonObject(entry.message) && entry.message.role === "user";
 }
 
 export function createForkSessionFileForTest(parentSessionFile: string, childSessionFile: string): void {
-	const entries = getEntries(parentSessionFile) as any[];
-	let truncateAt = entries.length;
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
-		if (entry.type === "message" && entry.message?.role === "user") {
-			truncateAt = i;
-			break;
-		}
-	}
-	const cleanEntries = entries.slice(0, truncateAt);
-	const contentEntries = cleanEntries.filter((entry) => entry?.type !== "session");
+	const entries = getEntries(parentSessionFile);
+	const lastUserIndex = entries.findLastIndex(isUserMessageEntry);
+	const cleanEntries = lastUserIndex === -1 ? entries : entries.slice(0, lastUserIndex);
+	const contentEntries = cleanEntries.filter((entry) => !isJsonObject(entry) || entry.type !== "session");
+
 	const header = {
 		type: "session",
 		version: 3,
@@ -92,15 +133,18 @@ export function createForkSessionFileForTest(parentSessionFile: string, childSes
 		cwd: process.cwd(),
 		parentSession: parentSessionFile,
 	};
+
 	writeFileSync(childSessionFile, `${[header, ...contentEntries].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 }
 
 export const SESSION_HEADER = { type: "session", id: "sess-001", version: 3 };
+
 export const MODEL_CHANGE = {
 	type: "model_change",
 	id: "mc-001",
 	parentId: null,
 };
+
 export const USER_MSG = {
 	type: "message",
 	id: "user-001",
@@ -110,6 +154,7 @@ export const USER_MSG = {
 		content: [{ type: "text", text: "Hello, sketch something" }],
 	},
 };
+
 export const ASSISTANT_MSG = {
 	type: "message",
 	id: "asst-001",
@@ -119,6 +164,7 @@ export const ASSISTANT_MSG = {
 		content: [{ type: "text", text: "Here is my outline..." }],
 	},
 };
+
 export const ASSISTANT_MSG_2 = {
 	type: "message",
 	id: "asst-002",
@@ -131,6 +177,7 @@ export const ASSISTANT_MSG_2 = {
 		],
 	},
 };
+
 export const TOOL_RESULT = {
 	type: "message",
 	id: "tool-001",

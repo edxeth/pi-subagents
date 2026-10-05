@@ -6,7 +6,7 @@ Read `README.md` before doing anything. It documents the model, frontmatter, pla
 
 - This is a Pi package extension. Extension entrypoint is `src/index.ts`.
 - Tests run on plain `node --test` (see `package.json` scripts). `npm test` and `bun test` both work.
-- One-off checks (`tsc`, `biome`, `knip`) run via `bunx` so no extra deps are declared.
+- Static checks (`tsc`, Oxlint with `oxlint-tsgolint`, Oxfmt, Fallow) run through `package.json` scripts. Oxlint, `@oxlint/plugins`, `oxlint-tsgolint`, Oxfmt, and Fallow are exact-pinned dev dependencies; `typescript` uses a caret range. `bun.lock` is authoritative; `package-lock.json` is ignored. Biome and Knip are no longer used.
 - The former `@earendil-works/pi-server` devDependency pin is gone: since pi 0.99.2 the `pi-coding-agent` root barrel no longer imports `pi-server` (verified against the published 0.99.2 `dist/`), so do not re-add the pin.
 
 ## Project structure contract
@@ -28,7 +28,7 @@ Source layout:
 Test layout:
 
 - Use `test/`, not `tests/`; `node --test` scripts already target `test/`.
-- Mirror source ownership in tests. Each domain suite must be imported by `test/test.ts`, or `npm test` will not run it.
+- Mirror source ownership in tests. Each domain suite must be loaded by an `await import(...)` line in `test/test.ts`, or `npm test` will not run it. Importing a suite registers its tests. Register tests with `void it(...)`, `void describe(...)`, or `void test(...)`: node:test returns a Promise that the runner tracks itself, so callers do not await top-level registrations. Await `t.test(...)` subtests inside a test body.
 - `test/support/` is split by ownership; do not recreate a fat `test/support.ts`. Check the current files with `ls` rather than assuming.
 - Never name split files `part-*`, `chunk-*`, or similar. File names must describe the behavior/domain they test.
 
@@ -46,29 +46,15 @@ Test layout:
 
 ## Validation gates
 
-For ordinary code changes, run:
+Run the full gate (stops at the first failure):
 
 ```bash
-bunx tsc --noEmit
-npm test
+npm run verify
 ```
 
-For structure/cleanup changes, also run the one-off checks:
+It runs `typecheck`, `lint`, `format:check`, `check:dead-code`, `size`, then `npm test`. Run `npm run format` after edits; run `npm run lint:fix` only for safe autofixes. Do not suppress, downgrade, or baseline findings. Configuration: `.oxlintrc.json`, `.oxfmtrc.json`, `.fallowrc.json`. Vendored plugin `tools/oxlint/anti-slop/` is excluded from lint and format, and Fallow ignores only its `effect/**` subdirectory, so Fallow still analyzes the generic plugin files. The vendored generic plugin is repository-owned code, but `anti-slop.sha256` and the pristine archive record the installed BASE. `cd tools/oxlint && sha256sum -c anti-slop.sha256` must fail only on `anti-slop/shared/dictionary-types.ts`, the one named deviation in `UPSTREAM.md`; record any further local change there; provenance and the pristine archive are in `tools/oxlint/anti-slop/UPSTREAM.md`. Fallow follows `package.json` scripts, so add a `test:*` script for every new manual script in `scripts/`.
 
-```bash
-bunx @biomejs/biome check .
-bunx knip
-```
-
-`bunx biome` resolves an unrelated npm package named `biome` and exits 0 without checking anything; always use the scoped `@biomejs/biome`. The repo has no `biome.json`, so real Biome reports default-formatting findings across untouched files; compare the touched files against a stash of the baseline rather than expecting a clean run.
-
-Before handoff after structural work, verify file sizes:
-
-```bash
-node scripts/check-file-sizes.mjs
-```
-
-That script enforces `src/**` <= 600 LOC and `test/**` <= 1000 LOC and exits non-zero on the first violation.
+`npm run size` enforces `src/**` <= 600 LOC and `test/**` <= 1000 LOC and exits non-zero on the first violation.
 
 ## Live behavior validation
 

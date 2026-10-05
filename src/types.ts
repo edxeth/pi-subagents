@@ -1,12 +1,18 @@
 import type { ChildProcess } from "node:child_process";
-import type { PersistedSubagentLaunchMetadata } from "./session/session-files.ts";
+import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
 
 export type DeliveryState = "detached" | "awaited";
+
 export type ParentClosePolicy = "terminate" | "continue";
+
 type CompletedDelivery = "steer" | "wait";
+
 export type SubagentCompletionStatus = "completed" | "failed" | "cancelled";
+
 export type SubagentSummarySource = "subagent" | "runtime";
+
 export type ParentShutdownAction = "terminate" | "continue";
+
 /** Which runtime budget a killed child exceeded. */
 export type SubagentTimeoutKind = "timeout" | "idle-timeout";
 
@@ -170,7 +176,7 @@ export interface RunningSubagent {
 	/** Resolved provider/model:thinking ref for this child, for display in the widget/overlay. */
 	modelRef?: string;
 	/** Exact launch contract reused by an internal timeout wrap-up restart. */
-	launchMetadata?: PersistedSubagentLaunchMetadata;
+	launchMetadata?: StoredSubagentLaunchMetadata;
 	contextLabel?: string;
 	activity?: string;
 	taskPreview?: string;

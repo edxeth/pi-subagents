@@ -14,10 +14,14 @@ import {
 	afterEach,
 	assert,
 	describe,
+	ExtensionRecorder,
 	it,
+	type RecordedTool,
 	resetSubagentStateForTest,
 	setRunningSubagentForTest,
+	toolContext,
 } from "../support/index.ts";
+import { textOf } from "./report-details.ts";
 
 function makeRunning(id: string): RunningSubagent {
 	return {
@@ -47,8 +51,9 @@ function makeResult(): SubagentResult {
 	};
 }
 
-function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> = {}) {
-	const tools = new Map<string, any>();
+function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> = {}): RecordedTool {
+	const recorder = new ExtensionRecorder();
+
 	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => ({ spawning: true }),
 		resolveEffectiveSessionMode: () => "lineage-only",
@@ -65,29 +70,14 @@ function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> 
 		muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux" }], details: {} }),
 		...runtimeOverrides,
 	};
-	registerSubagentCoreTools(
-		{
-			registerTool(definition: any) {
-				tools.set(definition.name, definition);
-				return definition;
-			},
-			getThinkingLevel: () => "low",
-		} as any,
-		() => true,
-		runtime,
-	);
-	return tools.get("subagent");
-}
 
-function toolContext() {
-	return {
-		hasUI: false,
-		cwd: process.cwd(),
-		sessionManager: {
-			getSessionFile: () => "/tmp/parent.jsonl",
-			getSessionId: () => "parent",
-		},
-	};
+	registerSubagentCoreTools(recorder, () => true, runtime);
+
+	const tool = recorder.tools.get("subagent");
+
+	if (!tool) throw new Error("subagent tool was not registered");
+
+	return tool;
 }
 
 const child = (name: string) => ({
@@ -97,10 +87,10 @@ const child = (name: string) => ({
 	agent: "worker-a",
 });
 
-describe("spawn width semaphore", () => {
+void describe("spawn width semaphore", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	it("counts acquired slots and releases them without going below zero", () => {
+	void it("counts acquired slots and releases them without going below zero", () => {
 		assert.equal(tryAcquireSlots(2, 3), true);
 		assert.equal(getLiveSlotCount(), 2);
 		assert.equal(tryAcquireSlots(2, 3), false);
@@ -112,7 +102,7 @@ describe("spawn width semaphore", () => {
 		assert.equal(getLiveSlotCount(), 0);
 	});
 
-	it("applies the width backstop to configured and unlimited sessions", () => {
+	void it("applies the width backstop to configured and unlimited sessions", () => {
 		process.env.PI_SUBAGENT_SPAWN_WIDTH = "99";
 		initializeSpawnWidthForSession();
 		assert.equal(getEffectiveSpawnWidthLimit(), MAX_SPAWN_WIDTH);
@@ -124,31 +114,42 @@ describe("spawn width semaphore", () => {
 		assert.equal(tryAcquireSlots(1, getEffectiveSpawnWidthLimit()), false);
 	});
 
-	it("returns a recoverable refusal with a kill remedy at the live limit", async () => {
+	void it("returns a recoverable refusal with a kill remedy at the live limit", async () => {
 		process.env.PI_SUBAGENT_SPAWN_WIDTH = "1";
 		initializeSpawnWidthForSession();
 		assert.equal(tryAcquireSlots(1, getEffectiveSpawnWidthLimit()), true);
 		let launches = 0;
+
 		const tool = registerToolWithRuntime({
 			launchBackgroundSubagent: async (params) => {
 				launches++;
+
 				return makeRunning(params.name);
 			},
 		});
 
-		const result = await tool.execute("call-1", child("worker-a"), undefined, undefined, toolContext());
-		assert.match(result.content[0].text, /Spawn width limit reached \(1\/1 slots busy\)/);
-		assert.match(result.content[0].text, /subagent_kill/);
+		const result = await tool.execute(
+			"call-1",
+			child("worker-a"),
+			undefined,
+			undefined,
+			toolContext({ hasUI: false, cwd: process.cwd() }),
+		);
+
+		assert.match(textOf(result), /Spawn width limit reached \(1\/1 slots busy\)/);
+		assert.match(textOf(result), /subagent_kill/);
 		assert.equal(launches, 0);
 	});
 
-	it("rejects an oversized batch before launching or acquiring slots", async () => {
+	void it("rejects an oversized batch before launching or acquiring slots", async () => {
 		process.env.PI_SUBAGENT_SPAWN_WIDTH = "2";
 		initializeSpawnWidthForSession();
 		let launches = 0;
+
 		const tool = registerToolWithRuntime({
 			launchBackgroundSubagent: async (params) => {
 				launches++;
+
 				return makeRunning(params.name);
 			},
 		});
@@ -158,21 +159,25 @@ describe("spawn width semaphore", () => {
 			{ children: [child("worker-a"), child("worker-b"), child("worker-c")] },
 			undefined,
 			undefined,
-			toolContext(),
+			toolContext({ hasUI: false, cwd: process.cwd() }),
 		);
-		assert.match(result.content[0].text, /batch of 3.*width limit.*2/i);
+
+		assert.match(textOf(result), /batch of 3.*width limit.*2/i);
 		assert.equal(launches, 0);
 		assert.equal(getLiveSlotCount(), 0);
 	});
 
-	it("rolls back reservations for children that were not launched", async () => {
+	void it("rolls back reservations for children that were not launched", async () => {
 		process.env.PI_SUBAGENT_SPAWN_WIDTH = "3";
 		initializeSpawnWidthForSession();
 		let launches = 0;
+
 		const tool = registerToolWithRuntime({
 			launchBackgroundSubagent: async (params) => {
 				launches++;
+
 				if (launches === 2) throw new Error("launch failed");
+
 				return makeRunning(params.name);
 			},
 		});
@@ -183,7 +188,7 @@ describe("spawn width semaphore", () => {
 				{ children: [child("worker-a"), child("worker-b"), child("worker-c")] },
 				undefined,
 				undefined,
-				toolContext(),
+				toolContext({ hasUI: false, cwd: process.cwd() }),
 			),
 			/launch failed/,
 		);
@@ -191,7 +196,7 @@ describe("spawn width semaphore", () => {
 		assert.equal(getLiveSlotCount(), 1);
 	});
 
-	it("releases a claimed slot through the completion routing path", () => {
+	void it("releases a claimed slot through the completion routing path", () => {
 		assert.equal(tryAcquireSlots(1, 1), true);
 		const running = makeRunning("completed-child");
 		claimSpawnWidthSlot(running);

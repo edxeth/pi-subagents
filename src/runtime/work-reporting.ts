@@ -38,26 +38,33 @@ export function registerOutstandingWorkReporting(
 		if (connecting || reporter) return;
 		connecting = true;
 		let failed = false;
+
 		try {
 			const connected = await connect(ctx);
+
 			if (stopped) {
 				await connected?.stop();
+
 				return;
 			}
+
 			if (!connected) {
 				// Definitive: this environment never reports. No retry, and no
 				// reporting state to retain.
 				startCtx = undefined;
 				unsubscribe?.();
 				outstandingWork.reset();
+
 				return;
 			}
+
 			reporter = connected;
 		} catch {
 			retryAt = Date.now() + retryAfterMs;
 			failed = true;
 		} finally {
 			connecting = false;
+
 			// Keep retrying while work is waiting on a dead connect; an idle
 			// count=0 session stops here until the next Pi event re-arms it.
 			// Scheduled after the flag clears, or the guard would eat it.
@@ -67,24 +74,30 @@ export function registerOutstandingWorkReporting(
 
 	function scheduleReconnect(): void {
 		if (retryTimer || connecting || stopped || reporter || !startCtx) return;
-		retryTimer = setTimeout(() => {
-			retryTimer = undefined;
-			if (stopped || !startCtx || reporter) return;
-			void attempt(startCtx).then(() => {
-				if (reporter) void publish();
-			});
-		}, Math.max(0, retryAt - Date.now()));
+		retryTimer = setTimeout(
+			() => {
+				retryTimer = undefined;
+
+				if (stopped || !startCtx || reporter) return;
+				void attempt(startCtx).then(() => (reporter ? publish() : undefined));
+			},
+			Math.max(0, retryAt - Date.now()),
+		);
 		retryTimer.unref?.();
 	}
 
 	function publish(): Promise<void> {
 		// Read the current count when this serialized write runs, not when queued.
-		pending = pending.then(async () => {
-			// A publish with no reporter and work to report is the wakeup that
-			// arms the one-shot reconnect; the attempt itself never runs here.
-			if (!stopped && !reporter && startCtx) scheduleReconnect();
-			if (!stopped) await reporter?.publish(outstandingWork.count);
-		}).catch(() => {});
+		pending = pending
+			.then(() => {
+				// A publish with no reporter and work to report is the wakeup that
+				// arms the one-shot reconnect; the attempt itself never runs here.
+				if (!stopped && !reporter && startCtx) scheduleReconnect();
+
+				return stopped ? undefined : reporter?.publish(outstandingWork.count);
+			})
+			.catch(() => {});
+
 		return pending;
 	}
 
@@ -93,8 +106,12 @@ export function registerOutstandingWorkReporting(
 		await publish();
 	}
 
-	pi.on("tool_result", async () => { await flush(); });
-	pi.on("context", (event) => { if (!stopped) outstandingWork.consume(event.messages); });
+	pi.on("tool_result", async () => {
+		await flush();
+	});
+	pi.on("context", (event) => {
+		if (!stopped) outstandingWork.consume(event.messages);
+	});
 	pi.on("agent_settled", async (_event, ctx) => {
 		if (!stopped && ctx.isIdle()) outstandingWork.settle();
 		await flush();
@@ -104,16 +121,21 @@ export function registerOutstandingWorkReporting(
 		start(ctx: ExtensionContext): Promise<void> {
 			stopped = false;
 			startCtx = ctx;
-			unsubscribe = outstandingWork.subscribe(() => { void publish(); });
+			unsubscribe = outstandingWork.subscribe(() => {
+				void publish();
+			});
 			ready = attempt(ctx).then(() => (reporter ? publish() : undefined));
+
 			return ready;
 		},
 		async stop(): Promise<void> {
 			stopped = true;
+
 			if (retryTimer) {
 				clearTimeout(retryTimer);
 				retryTimer = undefined;
 			}
+
 			unsubscribe?.();
 			unsubscribe = undefined;
 			startCtx = undefined;

@@ -1,9 +1,15 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, Theme as PiTheme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 
+/** Foreground color names Pi's theme accepts. */
+export type ThemeTone = Parameters<PiTheme["fg"]>[0];
+
+/** Background color names Pi's theme accepts. */
+export type ThemeBackground = Parameters<PiTheme["bg"]>[0];
+
 export type Theme = {
-	fg(tone: string, text: string): string;
-	bg(color: string, text: string): string;
+	fg(tone: ThemeTone, text: string): string;
+	bg(color: ThemeBackground, text: string): string;
 	bold(text: string): string;
 };
 
@@ -26,12 +32,12 @@ export const TABS: TabDef[] = [
 export interface OverlayItem {
 	id: string;
 	icon: string;
-	iconColor: string;
+	iconColor: ThemeTone;
 	name: string;
 	agent?: string;
 	modelRef?: string;
 	status?: string;
-	statusColor?: string;
+	statusColor?: ThemeTone;
 	enabled?: boolean;
 	stats: string[];
 	activity: string;

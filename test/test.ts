@@ -1,111 +1,269 @@
-import "./auto-exit.test.ts";
-import "./session/session.test.ts";
-import "./session/child-session-storage.test.ts";
-import "./session/exit-sidecar.test.ts";
+// Each suite registers its tests with node:test while it loads, so importing it is the registration.
+// Imports run one after another to keep suite registration in this exact order.
+await import("./auto-exit.test.ts");
 
-import "./tools/subagent-done.test.ts";
-import "./tools/caller-ping.test.ts";
-import "./tools/skill-visibility.test.ts";
-import "./vf/verifier-profile.test.ts";
-import "./vf/supervisor.test.ts";
-import "./vf/worktrees.test.ts";
-import "./vf/flatten.test.ts";
-import "./vf/criteria.test.ts";
-import "./vf/verifier-bridge.test.ts";
-import "./vf/verified-run.test.ts";
-import "./vf/delivery-protocol.test.ts";
-import "./vf/capability-gate.test.ts";
-import "./vf/apply-gate.test.ts";
-import "./tools/tool-policy.test.ts";
-import "./tools/subagent-done-autoexit-notify.test.ts";
-import "./tools/subagent-context-reminders.test.ts";
-import "./tools/timeout-reminders.test.ts";
-import "./tools/exit-signal.test.ts";
-import "./session/completion-reason.test.ts";
-import "./tools/subagent-done-recovery.test.ts";
-import "./tools/provider-error-recovery.test.ts";
-import "./tools/subagents-view.test.ts";
-import "./tools/agents-tab-toggle.test.ts";
-import "./tools/orchestrator-view.test.ts";
-import "./tools/message-renderers.test.ts";
-import "./artifacts/storage.test.ts";
-import "./launch/append-system-inheritance.test.ts";
-import "./launch/autoexit-persistence.test.ts";
-import "./launch/child-launch-plan.test.ts";
-import "./launch/child-env.test.ts";
-import "./launch/env-capsule.test.ts";
-import "./launch/run-child.test.ts";
-import "./launch/shell-command.test.ts";
-import "./launch/interactive-delivery-failure.test.ts";
-import "./launch/launch-coordinator.test.ts";
-import "./launch/launch-overrides.test.ts";
-import "./launch/task-expansion.test.ts";
-import "./launch/herdr-interactive-launch.test.ts";
-import "./launch/config.test.ts";
-import "./launch/skill-visibility.test.ts";
-import "./launch/resume-model-config.test.ts";
-import "./launch/env-frontmatter.test.ts";
-import "./agents/definitions-agent-list.test.ts";
-import "./agents/agent-list-runtime-contract.test.ts";
-import "./agents/spawn-fields.test.ts";
-import "./agents/timeout-fields.test.ts";
-import "./agents/verified-field.test.ts";
-import "./agents/verified-field-split.test.ts";
-import "./agents/enabled-toggle.test.ts";
-import "./spawn/policy.test.ts";
-import "./runtime/launch-results.test.ts";
-import "./runtime/result-router.test.ts";
-import "./runtime/coordinator-turn-hardening.test.ts";
-import "./runtime/background-watch.test.ts";
-import "./runtime/background-watch-timeout.test.ts";
-import "./runtime/timeout-budget.test.ts";
-import "./runtime/timeout-wrap-up.test.ts";
-import "./runtime/timeout-result-delivery.test.ts";
-import "./runtime/state.test.ts";
-import "./runtime/elapsed-format.test.ts";
-import "./runtime/fork-session-manager.test.ts";
-import "./runtime/orchestrator-controller.test.ts";
-import "./runtime/orchestrator-wiring.test.ts";
+await import("./session/session.test.ts");
 
-import "./agents/ambient-runtime-paths.test.ts";
-import "./launch/fork-session.test.ts";
-import "./runtime/wait.test.ts";
-import "./runtime/shutdown-policy.test.ts";
-import "./runtime/resume-tool.test.ts";
-import "./runtime/resume-env-deny.test.ts";
-import "./runtime/skill-visibility-env.test.ts";
-import "./runtime/resume-placement.test.ts";
-import "./runtime/resume-context-guard.test.ts";
-import "./runtime/resume-timeout-guard.test.ts";
-import "./runtime/resume-headless-await.test.ts";
-import "./runtime/final-context-usage.test.ts";
-import "./runtime/interactive-watch-usage-source.test.ts";
-import "./runtime/interactive-watch-timeout.test.ts";
-import "./runtime/resume-grant.test.ts";
-import "./runtime/spawn-width.test.ts";
-import "./runtime/mixed-batch-classifier.test.ts";
-import "./launch/helpers.test.ts";
-import "./mux/mux.test.ts";
-import "./mux/poll.test.ts";
-import "./mux/herdr.test.ts";
-import "./mux/herdr-placement.test.ts";
-import "./mux/runtime-probe.test.ts";
-import "./mux/zellij-placement.test.ts";
-import "./mux/zellij-owned-placement.test.ts";
-import "./agents/roster-filtering.test.ts";
-import "./agents/roster-limit-fields.test.ts";
-import "./agents/registration-gating.test.ts";
+await import("./session/session-wire-reader.test.ts");
 
-import "./runtime/outstanding-work.test.ts";
-import "./runtime/cache-warming-work.test.ts";
-import "./runtime/cache-warming-policy.test.ts";
-import "./runtime/delegated-cache-warmer.test.ts";
-import "./runtime/cache-warming-lifecycle.test.ts";
-import "./runtime/cache-warming-provider.test.ts";
-import "./runtime/cache-warming-usage.test.ts";
-import "./runtime/cache-warming-retention.test.ts";
-import "./runtime/cache-warming-replacement.test.ts";
-import "./runtime/cache-warming-compatibility.test.ts";
-import "./runtime/completion-handoff.test.ts";
-import "./runtime/cache-warming-extension-loading.test.ts";
-import "./mux/herdr-work.test.ts";
+await import("./session/session-json-fallback.test.ts");
+
+await import("./session/child-session-storage.test.ts");
+
+await import("./session/exit-sidecar.test.ts");
+
+await import("./session/timeout-sidecar.test.ts");
+
+await import("./session/launch-metadata-reader.test.ts");
+
+await import("./session/orchestrator-state.test.ts");
+
+await import("./tools/subagent-done.test.ts");
+
+await import("./tools/caller-ping.test.ts");
+
+await import("./tools/optional-dependency.test.ts");
+
+await import("./tools/optional-typebox-registration.test.ts");
+
+await import("./tools/title-tool-registration-order.test.ts");
+
+await import("./tools/title-tool-execute.test.ts");
+
+await import("./tools/set-tab-title-fallback.test.ts");
+
+await import("./tools/subagent-tool-input.test.ts");
+
+await import("./tools/subagent-launch-errors.test.ts");
+
+await import("./tools/skill-visibility.test.ts");
+
+await import("./vf/verifier-profile.test.ts");
+
+await import("./vf/supervisor.test.ts");
+
+await import("./vf/worktrees.test.ts");
+
+await import("./vf/flatten.test.ts");
+
+await import("./vf/criteria.test.ts");
+
+await import("./vf/verifier-bridge.test.ts");
+
+await import("./vf/bridge-contract.test.ts");
+
+await import("./vf/run-manifest-reader.test.ts");
+
+await import("./vf/verified-run.test.ts");
+
+await import("./vf/delivery-protocol.test.ts");
+
+await import("./vf/capability-gate.test.ts");
+
+await import("./vf/apply-gate.test.ts");
+
+await import("./tools/tool-policy.test.ts");
+
+await import("./tools/subagent-done-autoexit-notify.test.ts");
+
+await import("./tools/subagent-context-reminders.test.ts");
+
+await import("./tools/timeout-reminders.test.ts");
+
+await import("./tools/exit-signal.test.ts");
+
+await import("./session/completion-reason.test.ts");
+
+await import("./tools/subagent-done-recovery.test.ts");
+
+await import("./tools/provider-error-recovery.test.ts");
+
+await import("./tools/subagents-view.test.ts");
+
+await import("./tools/agents-tab-toggle.test.ts");
+
+await import("./tools/orchestrator-view.test.ts");
+
+await import("./tools/overlay-detail-sections.test.ts");
+
+await import("./tools/overlay-completed-session.test.ts");
+
+await import("./tools/message-renderers.test.ts");
+
+await import("./tools/resume-renderers.test.ts");
+
+await import("./artifacts/storage.test.ts");
+
+await import("./launch/append-system-inheritance.test.ts");
+
+await import("./launch/autoexit-persistence.test.ts");
+
+await import("./launch/child-launch-plan.test.ts");
+
+await import("./launch/child-env.test.ts");
+
+await import("./launch/env-capsule.test.ts");
+
+await import("./launch/run-child.test.ts");
+
+await import("./launch/shell-command.test.ts");
+
+await import("./launch/interactive-delivery-failure.test.ts");
+
+await import("./launch/launch-coordinator.test.ts");
+
+await import("./launch/launch-overrides.test.ts");
+
+await import("./launch/task-expansion.test.ts");
+
+await import("./launch/resume-artifact-and-expansion.test.ts");
+
+await import("./launch/herdr-interactive-launch.test.ts");
+
+await import("./launch/config.test.ts");
+
+await import("./launch/skill-visibility.test.ts");
+
+await import("./launch/resume-model-config.test.ts");
+
+await import("./launch/env-frontmatter.test.ts");
+
+await import("./agents/definitions-agent-list.test.ts");
+
+await import("./agents/agent-list-runtime-contract.test.ts");
+
+await import("./agents/spawn-fields.test.ts");
+
+await import("./agents/timeout-fields.test.ts");
+
+await import("./agents/verified-field.test.ts");
+
+await import("./agents/verified-field-split.test.ts");
+
+await import("./agents/enabled-toggle.test.ts");
+
+await import("./spawn/policy.test.ts");
+
+await import("./runtime/launch-results.test.ts");
+
+await import("./runtime/result-router.test.ts");
+
+await import("./runtime/coordinator-turn-hardening.test.ts");
+
+await import("./runtime/background-watch.test.ts");
+
+await import("./runtime/background-watch-timeout.test.ts");
+
+await import("./runtime/timeout-budget.test.ts");
+
+await import("./runtime/timeout-wrap-up.test.ts");
+
+await import("./runtime/timeout-result-delivery.test.ts");
+
+await import("./runtime/state.test.ts");
+
+await import("./runtime/running-registry-lookup.test.ts");
+
+await import("./runtime/transcript-delivery.test.ts");
+
+await import("./runtime/elapsed-format.test.ts");
+
+await import("./runtime/fork-session-manager.test.ts");
+
+await import("./runtime/orchestrator-controller.test.ts");
+
+await import("./runtime/orchestrator-wiring.test.ts");
+
+await import("./agents/ambient-runtime-paths.test.ts");
+
+await import("./launch/fork-session.test.ts");
+
+await import("./runtime/wait.test.ts");
+
+await import("./runtime/shutdown-policy.test.ts");
+
+await import("./runtime/resume-tool.test.ts");
+
+await import("./runtime/resume-prompt-delivery.test.ts");
+
+await import("./runtime/resume-env-deny.test.ts");
+
+await import("./runtime/skill-visibility-env.test.ts");
+
+await import("./runtime/resume-placement.test.ts");
+
+await import("./runtime/resume-context-guard.test.ts");
+
+await import("./runtime/resume-timeout-guard.test.ts");
+
+await import("./runtime/resume-headless-await.test.ts");
+
+await import("./runtime/final-context-usage.test.ts");
+
+await import("./runtime/interactive-watch-usage-source.test.ts");
+
+await import("./runtime/interactive-watch-timeout.test.ts");
+
+await import("./runtime/resume-grant.test.ts");
+
+await import("./runtime/spawn-width.test.ts");
+
+await import("./runtime/mixed-batch-classifier.test.ts");
+
+await import("./launch/helpers.test.ts");
+
+await import("./launch/file-polling.test.ts");
+
+await import("./mux/mux.test.ts");
+
+await import("./mux/poll.test.ts");
+
+await import("./mux/herdr.test.ts");
+
+await import("./mux/herdr-placement.test.ts");
+
+await import("./mux/runtime-probe.test.ts");
+
+await import("./mux/zellij-placement.test.ts");
+
+await import("./mux/zellij-owned-placement.test.ts");
+
+await import("./mux/zellij-panes.test.ts");
+
+await import("./mux/zellij-anchor-state.test.ts");
+
+await import("./mux/cli-json.test.ts");
+
+await import("./agents/roster-filtering.test.ts");
+
+await import("./agents/roster-limit-fields.test.ts");
+
+await import("./agents/registration-gating.test.ts");
+
+await import("./runtime/outstanding-work.test.ts");
+
+await import("./runtime/cache-warming-work.test.ts");
+
+await import("./runtime/cache-warming-policy.test.ts");
+
+await import("./runtime/delegated-cache-warmer.test.ts");
+
+await import("./runtime/cache-warming-lifecycle.test.ts");
+
+await import("./runtime/cache-warming-provider.test.ts");
+
+await import("./runtime/cache-warming-usage.test.ts");
+
+await import("./runtime/cache-warming-retention.test.ts");
+
+await import("./runtime/cache-warming-replacement.test.ts");
+
+await import("./runtime/cache-warming-compatibility.test.ts");
+
+await import("./runtime/completion-handoff.test.ts");
+
+await import("./runtime/cache-warming-extension-loading.test.ts");
+
+await import("./mux/herdr-work.test.ts");
+
+await import("./tooling/anti-slop-oxlint.test.ts");

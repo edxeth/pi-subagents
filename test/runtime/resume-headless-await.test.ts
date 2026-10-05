@@ -1,18 +1,23 @@
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import { writeSubagentLaunchMetadataEntry } from "../../src/session/session-files.ts";
-import { registerSubagentResumeTool } from "../../src/tools/resume-tool.ts";
+import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { detailsOf } from "./report-details.ts";
 import {
 	assert,
 	createTestDir,
+	ExtensionRecorder,
 	getSubagentBatchStopMetadataForTest,
+	type RecordedTool,
 	resetSubagentStateForTest,
+	toolContext,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
-import "../support/ambient-spawn-grant.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+
+isolateAmbientSpawnGrant();
 
 function writeAsyncChildSession(dir: string): string {
 	const sessionFile = join(dir, "async-child.jsonl");
@@ -41,89 +46,89 @@ function writeAsyncChildSession(dir: string): string {
 		agentConfigDir: dir,
 		cwd: dir,
 		boundarySystemPrompt: false,
-	} as PersistedSubagentLaunchMetadata);
+	});
+
 	return sessionFile;
 }
 
-function registerResumeTool() {
+interface AwaitTrackingRuntime {
+	tool: RecordedTool;
+	awaited: RunningSubagent[];
+}
+
+function registerResumeTool(): AwaitTrackingRuntime {
 	const awaited: RunningSubagent[] = [];
-	const empty = async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 });
-	const runtime = {
+	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
+	const emptyWatch = async () => emptyResult;
+
+	const runtime: ResumeToolRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
-		watchBackgroundSubagent: empty,
-		watchSubagent: empty,
-		getWatcherSignal: (_running: unknown, controller: AbortController) => controller.signal,
+		watchBackgroundSubagent: emptyWatch,
+		watchSubagent: emptyWatch,
+		getWatcherSignal: (_running, controller) => controller.signal,
 		startWidgetRefresh: () => {},
 		getContextWindow: () => undefined,
-		runningSubagents: new Map<string, unknown>(),
+		runningSubagents: new Map(),
 		wireSubagentSteerBack: () => {},
-		getLaunchedSubagentResult: async (running: RunningSubagent) => {
+		getLaunchedSubagentResult: async (running) => {
 			awaited.push(running);
+
 			return { content: [{ type: "text", text: "completed" }], details: { status: "completed" } };
 		},
 	};
-	const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
-	registerSubagentResumeTool(
-		{
-			registerTool(definition: { name: string }) {
-				tools.set(definition.name, definition as never);
-				return definition;
-			},
-		} as never,
-		() => true,
-		runtime as never,
-	);
-	return { tool: tools.get("subagent_resume")!, awaited };
+
+	const recorder = new ExtensionRecorder();
+	registerSubagentResumeTool(recorder, () => true, runtime);
+	const tool = recorder.tools.get("subagent_resume");
+
+	if (!tool) throw new Error("subagent_resume tool was not registered");
+
+	return { tool, awaited };
 }
 
 function withFakePi<T>(bin: string, run: () => Promise<T>): Promise<T> {
 	const original = process.env.PI_SUBAGENT_PI_COMMAND;
 	process.env.PI_SUBAGENT_PI_COMMAND = bin;
+
 	return run().finally(() => {
 		if (original == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = original;
 	});
 }
 
-describe("subagent_resume from a headless parent", () => {
+void describe("subagent_resume from a headless parent", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	it("awaits an async resume and does not end the turn when the parent has no UI", async () => {
+	void it("awaits an async resume and does not end the turn when the parent has no UI", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {
 			const sessionFile = writeAsyncChildSession(dir);
 			const { tool, awaited } = registerResumeTool();
 
-			const result = (await tool.execute("call-1", { sessionFile }, undefined, undefined, { hasUI: false })) as {
-				details: { status?: string };
-				terminate?: true;
-			};
+			const result = await tool.execute("call-1", { sessionFile }, undefined, undefined, toolContext({ hasUI: false }));
 
 			assert.equal(awaited.length, 1, "a headless parent must wait for the resumed child");
 			assert.equal(awaited[0].blocking, true);
 			assert.equal(awaited[0].async, false);
 			assert.deepEqual(getSubagentBatchStopMetadataForTest(), {});
-			assert.equal(result.details.status, "completed");
+			assert.equal(detailsOf(result).status, "completed");
 			assert.equal(result.terminate, undefined);
 		});
 	});
 
-	it("keeps an async resume detached when the parent has a UI", async () => {
+	void it("keeps an async resume detached when the parent has a UI", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {
 			const sessionFile = writeAsyncChildSession(dir);
 			const { tool, awaited } = registerResumeTool();
 
-			const result = (await tool.execute("call-1", { sessionFile }, undefined, undefined, { hasUI: true })) as {
-				details: { status?: string };
-				terminate?: true;
-			};
+			const result = await tool.execute("call-1", { sessionFile }, undefined, undefined, toolContext({ hasUI: true }));
 
 			assert.equal(awaited.length, 0);
-			assert.equal(result.details.status, "started");
+			assert.equal(detailsOf(result).status, "started");
 			assert.equal(result.terminate, true);
 		});
 	});

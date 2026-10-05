@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { isJsonObject, type JsonObject, parseJson } from "./session-json.ts";
 
 export function getSubagentExitSidecarPath(sessionFile: string): string {
 	return `${sessionFile}.exit`;
@@ -24,22 +25,26 @@ export function clearSubagentExitSidecar(sessionFile: string): void {
  */
 export function writeSubagentExitSidecar(
 	sessionFile: string,
-	payload: object,
+	payload: JsonObject,
 	opts?: { supersede?: boolean },
 ): boolean {
 	const exitFile = getSubagentExitSidecarPath(sessionFile);
+
 	if (existsSync(exitFile)) {
 		if (!opts?.supersede) return false;
+
 		try {
-			const existing = JSON.parse(readFileSync(exitFile, "utf8")) as {
-				type?: unknown;
-			};
-			if (existing.type !== "error") return false;
+			const existing = parseJson(readFileSync(exitFile, "utf8"));
+
+			// A literal `null` carries no verdict, like an unreadable file.
+			if (existing !== null && (!isJsonObject(existing) || existing.type !== "error")) return false;
 		} catch {
 			// A consumed or unreadable sidecar carries no verdict worth protecting.
 			// Let a genuine completion replace it.
 		}
 	}
+
 	writeFileSync(exitFile, JSON.stringify(payload), "utf8");
+
 	return true;
 }

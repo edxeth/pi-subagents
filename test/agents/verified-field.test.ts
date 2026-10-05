@@ -7,7 +7,7 @@ import {
 	getAgentListSignatureForTest,
 	it,
 	join,
-	loadAgentDefaults,
+	loadAgentDefaultsForTest,
 	mkdirSync,
 	renderAgentListReminderForTest,
 	resetSubagentStateForTest,
@@ -20,7 +20,8 @@ function loadDefinition(frontmatter: string) {
 	mkdirSync(join(configDir, "agents"), { recursive: true });
 	writeFileSync(join(configDir, "agents", "tester.md"), `---\nname: tester\n${frontmatter}\n---\n\nTester body.`);
 	process.env.PI_CODING_AGENT_DIR = configDir;
-	return loadAgentDefaults("tester");
+
+	return loadAgentDefaultsForTest("tester");
 }
 
 function writeRosterAgents(markTester: boolean) {
@@ -35,39 +36,35 @@ function writeRosterAgents(markTester: boolean) {
 			markTester ? "llm-as-a-verifier: true\n" : ""
 		}---\n\nTester body.`,
 	);
-	writeFileSync(
-		join(agentsDir, "plain.md"),
-		`---\nname: plain\ndescription: Does ordinary work\n---\n\nPlain body.`,
-	);
+	writeFileSync(join(agentsDir, "plain.md"), `---\nname: plain\ndescription: Does ordinary work\n---\n\nPlain body.`);
+
 	return dir;
 }
 
-describe("llm-as-a-verifier field", () => {
+void describe("llm-as-a-verifier field", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
-	it("marks a definition verified only on an explicit true", () => {
+	void it("marks a definition verified only on an explicit true", () => {
 		assert.equal(loadDefinition("llm-as-a-verifier: true")?.llmAsVerifier, true);
 		assert.equal(loadDefinition("llm-as-a-verifier: false")?.llmAsVerifier, false);
 		assert.equal(loadDefinition("model: provider/model")?.llmAsVerifier, undefined);
 	});
 
-	it("rejects an integer or any non-boolean value instead of guessing a count", () => {
+	void it("rejects an integer or any non-boolean value instead of guessing a count", () => {
 		for (const bad of ["3", "5", "0", "1", "yes", "no", "True", "true-ish", ""]) {
-			assert.throws(
-				() => loadDefinition(`llm-as-a-verifier: ${bad}`),
-				/llm-as-a-verifier must be "true" or "false"/,
-			);
+			assert.throws(() => loadDefinition(`llm-as-a-verifier: ${bad}`), /llm-as-a-verifier must be "true" or "false"/);
 		}
 	});
 
-	it("keeps the sibling fields from flipping the boolean marker", () => {
+	void it("keeps the sibling fields from flipping the boolean marker", () => {
 		// Ticket 10 parses the siblings into their own fields; none of them may
 		// set the boolean, which stays true/false only.
 		const defs = loadDefinition(
 			"llm-as-a-verifier-candidates: 5\nllm-as-a-verifier-model: provider/model\nllm-as-a-verifier-criteria: code-change",
 		);
+
 		assert.equal(defs?.llmAsVerifier, undefined);
 		assert.equal(defs?.llmAsVerifierCandidates, 5);
 		const marked = loadDefinition("llm-as-a-verifier: true\nllm-as-a-verifier-candidates: 5");
@@ -75,7 +72,7 @@ describe("llm-as-a-verifier field", () => {
 		assert.equal(marked?.llmAsVerifierCandidates, 5);
 	});
 
-	it("surfaces a verified marker in the ambient roster only for marked definitions", () => {
+	void it("surfaces a verified marker in the ambient roster only for marked definitions", () => {
 		writeRosterAgents(true);
 		const entries = getAgentListEntriesForTest("/tmp");
 		const tester = entries.find((entry) => entry.name === "tester");
@@ -93,6 +90,8 @@ describe("llm-as-a-verifier field", () => {
 		writeRosterAgents(false);
 		const unmarked = renderAgentListReminderForTest(getAgentListEntriesForTest("/tmp"));
 		assert.doesNotMatch(unmarked, /verified-fan-out/);
-		assert.ok(!JSON.stringify(getAgentListSignatureForTest(getAgentListEntriesForTest("/tmp"))).includes("llmAsVerifier"));
+		assert.ok(
+			!JSON.stringify(getAgentListSignatureForTest(getAgentListEntriesForTest("/tmp"))).includes("llmAsVerifier"),
+		);
 	});
 });

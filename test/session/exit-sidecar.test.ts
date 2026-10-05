@@ -9,8 +9,8 @@ import {
 } from "../../src/session/exit-sidecar.ts";
 import { assert, createTestDir } from "../support/index.ts";
 
-describe("subagent exit sidecars", () => {
-	it("stores exit sidecars next to the child session and consumes them once", () => {
+void describe("subagent exit sidecars", () => {
+	void it("stores exit sidecars next to the child session and consumes them once", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		const exitFile = getSubagentExitSidecarPath(sessionFile);
@@ -27,7 +27,7 @@ describe("subagent exit sidecars", () => {
 		assert.equal(consumeSubagentExitSignal(sessionFile), null);
 	});
 
-	it("supersedes only existing error signals when requested", () => {
+	void it("supersedes only existing error signals when requested", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		const exitFile = getSubagentExitSidecarPath(sessionFile);
@@ -42,7 +42,7 @@ describe("subagent exit sidecars", () => {
 		}
 	});
 
-	it("never supersedes existing done or ping signals", () => {
+	void it("never supersedes existing done or ping signals", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		const exitFile = getSubagentExitSidecarPath(sessionFile);
@@ -54,7 +54,7 @@ describe("subagent exit sidecars", () => {
 		}
 	});
 
-	it("replaces an unreadable sidecar with a genuine completion", () => {
+	void it("replaces an unreadable sidecar with a genuine completion", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		const exitFile = getSubagentExitSidecarPath(sessionFile);
@@ -66,7 +66,7 @@ describe("subagent exit sidecars", () => {
 		assert.deepEqual(JSON.parse(readFileSync(exitFile, "utf8")), completion);
 	});
 
-	it("keeps first-write-wins behavior by default", () => {
+	void it("keeps first-write-wins behavior by default", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		const exitFile = getSubagentExitSidecarPath(sessionFile);
@@ -78,7 +78,7 @@ describe("subagent exit sidecars", () => {
 		assert.deepEqual(JSON.parse(readFileSync(exitFile, "utf8")), error);
 	});
 
-	it("clears stale sidecars before reusing a session path", () => {
+	void it("clears stale sidecars before reusing a session path", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "resumed-child.jsonl");
 		const exitFile = getSubagentExitSidecarPath(sessionFile);

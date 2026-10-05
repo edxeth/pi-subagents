@@ -4,7 +4,7 @@ import { shellEscape } from "../mux.ts";
 import { getInteractiveProcessFile } from "../session/interactive-process.ts";
 import { getPiInvocation } from "./child-command.ts";
 import { buildParentEnvSnapshot, PANE_IDENTITY_ENV_PATTERNS, resolveDenyEnvPatterns } from "./child-env.ts";
-import { disposeEnvCapsule, writeEnvCapsule } from "./env-capsule.ts";
+import { disposeEnvCapsule, type EnvCapsule, writeEnvCapsule } from "./env-capsule.ts";
 import { buildInteractiveSentinelShellCommands } from "./interactive-sentinel.ts";
 import { buildShellChangeDirectoryPrefix } from "./resume.ts";
 
@@ -46,20 +46,27 @@ export function getRunChildLauncherPath(): string {
  */
 export function buildInteractiveShellCommand(input: InteractiveShellCommandInput): InteractiveShellCommand {
 	const invocation = getPiInvocation(input.piArgs);
-	const capsulePath = writeEnvCapsule({
+
+	const capsule: EnvCapsule = {
 		command: invocation.command,
 		args: invocation.args,
-		...(input.cwd ? { cwd: input.cwd } : {}),
 		parentEnv: buildParentEnvSnapshot(process.env, resolveDenyEnvPatterns(input.denyEnv)),
 		overrides: input.envOverrides,
 		paneIdentityKeys: [...PANE_IDENTITY_ENV_PATTERNS],
 		processIdFile: getInteractiveProcessFile(input.doneSentinelFile),
-		...(input.deriveZellijPaneSurface ? { deriveZellijPaneSurface: true } : {}),
-	});
+	};
+
+	if (input.cwd) capsule.cwd = input.cwd;
+
+	if (input.deriveZellijPaneSurface) capsule.deriveZellijPaneSurface = true;
+	const capsulePath = writeEnvCapsule(capsule);
+
 	const sentinel = buildInteractiveSentinelShellCommands(input.doneSentinelFile);
 	const launcher = `${shellEscape(process.execPath)} ${shellEscape(getRunChildLauncherPath())} ${shellEscape(capsulePath)}`;
+
 	const command =
 		`trap ${shellEscape(sentinel.exitTrap)} EXIT; ` +
 		`${buildShellChangeDirectoryPrefix(input.cwd)}${launcher}; ${sentinel.direct}`;
+
 	return { command, capsulePath, dispose: () => disposeEnvCapsule(capsulePath) };
 }

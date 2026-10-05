@@ -1,40 +1,41 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
-import { LIVE_TEST_MODEL } from "./live-test-guard.mjs";
+import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel } from "./live-test-config.mjs";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(import.meta.dirname, "..");
+
 const extensionSource = join(repoRoot, "src", "index.ts");
+
+// Resolve the model before creating any temp dir so a missing ref fails cleanly.
+const LIVE_TEST_MODEL = requireLiveTestModel();
+
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-terminal-stop-"));
+
 const configDir = join(tmpRoot, "agent");
+
 const sessionDir = join(tmpRoot, "sessions");
+
 const workDir = join(tmpRoot, "work");
+
 const agentsDir = join(workDir, ".pi", "agents");
+
 const fakePi = join(tmpRoot, "fake-pi.mjs");
+
 const sourceConfigDir = join(homedir(), ".pi", "agent");
+
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
 mkdirSync(configDir, { recursive: true });
+
 mkdirSync(sessionDir, { recursive: true });
+
 mkdirSync(agentsDir, { recursive: true });
-for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-	const source = join(sourceConfigDir, name);
-	if (existsSync(source)) copyFileSync(source, join(configDir, name));
-}
+
+copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 
 writeFileSync(
 	join(agentsDir, "terminal-stop.md"),
@@ -90,22 +91,28 @@ for (const entry of entries) appendFileSync(sessionFile, JSON.stringify(entry) +
 
 function listJsonlFiles(dir) {
 	const files = [];
+
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const fullPath = join(dir, entry.name);
+
 		if (entry.isDirectory()) files.push(...listJsonlFiles(fullPath));
 		else if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
 	}
+
 	return files;
 }
 
 function parseJsonl(file) {
 	const events = [];
+
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (!line) continue;
+
 		try {
 			events.push(JSON.parse(line));
 		} catch {}
 	}
+
 	return events;
 }
 
@@ -138,13 +145,16 @@ function getToolResults(events, toolName) {
 function findParentSession(marker) {
 	for (const file of listJsonlFiles(sessionDir)) {
 		const events = parseJsonl(file);
+
 		if (getUserText(events).includes(marker)) return { file, events };
 	}
+
 	throw new Error(`Could not find parent session for ${marker}.`);
 }
 
 try {
 	const marker = "LIVE_TERMINAL_STOP_MARKER";
+
 	const stdout = execFileSync(
 		"pi",
 		[
@@ -166,6 +176,8 @@ try {
 			cwd: workDir,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
+			timeout: LIVE_PI_RUN_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 			env: {
 				...process.env,
 				PI_PACKAGE_DIR: "",
@@ -183,26 +195,32 @@ try {
 
 	const parent = findParentSession(marker);
 	const subagentResults = getToolResults(parent.events, "subagent");
+
 	if (subagentResults.length !== 1) {
 		throw new Error(`Expected one subagent result, got ${subagentResults.length}.`);
 	}
+
 	const resultText =
 		subagentResults[0].content
 			?.filter((part) => part.type === "text")
 			.map((part) => part.text)
 			.join("\n") ?? "";
+
 	const resultDetails = subagentResults[0].details ?? {};
 	const parentText = `${stdout}\n${getAssistantTexts(parent.events).join("\n")}`;
 
 	if (!resultText.includes("Subagent stopped before producing a result (stopReason: length)")) {
 		throw new Error(`Expected terminal stop summary, got: ${resultText}`);
 	}
+
 	if (resultDetails.status !== "failed") {
 		throw new Error(`Expected failed subagent status, got: ${JSON.stringify(resultDetails)}`);
 	}
+
 	if (resultText.includes("I'll review the diff now.") || parentText.includes("I'll review the diff now.")) {
 		throw new Error(`Parent used stale child status as completion: ${parentText}`);
 	}
+
 	console.log(`live terminal-stop ok: terminal no-text stop surfaced (${LIVE_TEST_MODEL})`);
 } finally {
 	if (keepTmp) {

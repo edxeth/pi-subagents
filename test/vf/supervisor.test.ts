@@ -1,8 +1,19 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+	chmodSync,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve as resolvePath } from "node:path";
 import { describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
+import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
 import {
 	atomicWriteFileSync,
 	claimDelivery,
@@ -11,14 +22,22 @@ import {
 	isTerminalState,
 	readManifest,
 	runFilePaths,
+	updateManifest,
 	writeManifest,
 	type SupervisorManifest,
 	type SupervisorRequest,
 } from "../../src/vf/supervisor/manifest.ts";
-import { attachRun, cancelRun, claimRunResult, startSupervisedRun, waitForRunResult } from "../../src/vf/supervisor/run-client.ts";
+import {
+	attachRun,
+	cancelRun,
+	claimRunResult,
+	startSupervisedRun,
+	waitForRunResult,
+} from "../../src/vf/supervisor/run-client.ts";
 import { getSupervisorMainPath } from "../../src/vf/supervisor/spawn.ts";
 
 const NODE = process.execPath;
+
 const MAIN = getSupervisorMainPath();
 
 function processRequest(script: string, extra: Partial<SupervisorRequest> = {}): SupervisorRequest {
@@ -30,16 +49,22 @@ function processRequest(script: string, extra: Partial<SupervisorRequest> = {}):
 	};
 }
 
-function spawnSupervisor(
-	args: string[],
-): { status: number | null; stdout: string; stderr: string } {
+interface SupervisorProcessResult {
+	status: number | null;
+	stdout: string;
+	stderr: string;
+}
+
+function spawnSupervisor(args: string[]): SupervisorProcessResult {
 	const result = spawnSync(NODE, args, { encoding: "utf8", timeout: 60_000 });
+
 	return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
-describe("supervisor manifest primitives", () => {
-	it("writes and reads a manifest atomically", () => {
+void describe("supervisor manifest primitives", () => {
+	void it("writes and reads a manifest atomically", () => {
 		const runDir = createTestDir();
+
 		const manifest: SupervisorManifest = {
 			version: 1,
 			runId: "vf-test",
@@ -51,6 +76,7 @@ describe("supervisor manifest primitives", () => {
 			request: processRequest("process.exit(0)"),
 			result: null,
 		};
+
 		writeManifest(runDir, manifest);
 		const read = readManifest(runDir);
 		assert.equal(read.runId, "vf-test");
@@ -59,7 +85,7 @@ describe("supervisor manifest primitives", () => {
 		assert.equal(isTerminalState(read.state), false);
 	});
 
-	it("rejects manifests with the wrong version and reports a missing one", () => {
+	void it("rejects manifests with the wrong version and reports a missing one", () => {
 		const runDir = createTestDir();
 		mkdirSync(runDir, { recursive: true });
 		writeFileSync(runFilePaths(runDir).manifest, '{"version": 99}');
@@ -68,7 +94,132 @@ describe("supervisor manifest primitives", () => {
 		assert.throws(() => readManifest(runDir), /No supervised-run manifest/);
 	});
 
-	it("atomic writes leave no temp files behind", () => {
+	void it("tells corrupt, mis-shaped, and unidentified manifests apart", () => {
+		const runDir = createTestDir();
+		mkdirSync(runDir, { recursive: true });
+		const manifestPath = runFilePaths(runDir).manifest;
+
+		const valid = {
+			version: 1,
+			runId: "vf-shape",
+			createdAt: "2026-01-01T00:00:00.000Z",
+			state: "running",
+			leaseId: "l1",
+			lease: null,
+			body: null,
+			request: { kind: "process", command: "node", args: [] },
+			result: null,
+		};
+
+		writeFileSync(manifestPath, '{"version": 1, "runId"');
+		assert.throws(() => readManifest(runDir), /is not valid JSON/);
+
+		for (const garbage of ["null", "[]", '"text"', "5"]) {
+			writeFileSync(manifestPath, garbage);
+			assert.throws(
+				() => readManifest(runDir),
+				/has version undefined/,
+				`JSON ${garbage} is a version fault, not a crash`,
+			);
+		}
+
+		writeFileSync(manifestPath, JSON.stringify({ ...valid, runId: "" }));
+		assert.throws(() => readManifest(runDir), /missing runId, leaseId, or request/);
+		writeFileSync(manifestPath, JSON.stringify({ ...valid, request: {} }));
+		assert.throws(() => readManifest(runDir), /missing runId, leaseId, or request/);
+
+		for (const broken of [
+			{ ...valid, state: "paused" },
+			{ ...valid, lease: { pid: "1" } },
+			{ ...valid, body: { pid: 1 } },
+			{ ...valid, request: { kind: "other", command: "node", args: [] } },
+			{ ...valid, request: { kind: "process", command: "node", args: [1] } },
+			{ ...valid, request: { kind: "process", command: "node", args: [], env: { A: 1 } } },
+			{ ...valid, request: { kind: "process", command: "node", args: [], timeoutMs: "5000" } },
+			{ ...valid, result: { ok: true } },
+		]) {
+			writeFileSync(manifestPath, JSON.stringify(broken));
+			assert.throws(() => readManifest(runDir), /does not have the supervised-run manifest shape/);
+		}
+
+		// Optional request fields are accepted whole: a string-record env, a string cwd, a numeric timeout.
+		writeFileSync(
+			manifestPath,
+			JSON.stringify({
+				...valid,
+				request: { kind: "process", command: "node", args: [], cwd: "/work", env: { A: "x" }, timeoutMs: 5_000 },
+			}),
+		);
+		assert.equal(readManifest(runDir).request.kind, "process");
+	});
+
+	void it("reads a manifest an earlier writer left without lease, body, or result, and keeps extra fields on update", () => {
+		const runDir = createTestDir();
+		mkdirSync(runDir, { recursive: true });
+
+		writeFileSync(
+			runFilePaths(runDir).manifest,
+			JSON.stringify({
+				version: 1,
+				runId: "vf-legacy",
+				createdAt: "2026-01-01T00:00:00.000Z",
+				state: "running",
+				leaseId: "l1",
+				request: { kind: "process", command: "node", args: [], futureRequestField: 1 },
+				futureField: { nested: true },
+			}),
+		);
+
+		const read = readManifest(runDir);
+		assert.equal(read.lease, null);
+		assert.equal(read.body, null);
+		assert.equal(read.result, null);
+
+		updateManifest(runDir, (current) => {
+			current.state = "cancelled";
+		});
+
+		const stored = JSON.parse(readFileSync(runFilePaths(runDir).manifest, "utf8"));
+		assert.equal(stored.state, "cancelled");
+		assert.deepEqual(stored.futureField, { nested: true });
+		assert.equal(stored.request.futureRequestField, 1);
+	});
+
+	void it("fails loudly on a corrupt delivery claim instead of reporting it as someone else's", () => {
+		const runDir = createTestDir();
+		mkdirSync(runDir, { recursive: true });
+		const claimPath = runFilePaths(runDir).deliveryClaim;
+
+		writeFileSync(claimPath, "");
+		assert.throws(() => claimDelivery(runDir, null), SyntaxError);
+		writeFileSync(claimPath, '{"claimedAt": "now"}');
+		assert.throws(() => claimDelivery(runDir, null), /Delivery claim at .* is malformed/);
+	});
+
+	void it("keeps the generic supervisor entrypoint free of non-builtin imports", () => {
+		// The detached process resolves modules outside the host (no Typebox, no SDK).
+		const seen = new Set<string>();
+		const external: string[] = [];
+
+		const visit = (file: string): void => {
+			if (seen.has(file)) return;
+			seen.add(file);
+			const source = readFileSync(file, "utf8");
+
+			// Type-only imports are erased before the process loads the module.
+			for (const match of source.matchAll(/^(?:import|export)\s+(?!type\s)[^;]*?from\s+"([^"]+)"/gms)) {
+				const specifier = match[1];
+
+				if (specifier.startsWith(".")) visit(resolvePath(dirname(file), specifier));
+				else if (!specifier.startsWith("node:")) external.push(`${specifier} (from ${file})`);
+			}
+		};
+
+		visit(MAIN);
+		assert.deepEqual(external, []);
+	});
+
+	void it("atomic writes leave no temp files behind", () => {
 		const dir = createTestDir();
 		const path = join(dir, "f.json");
 		atomicWriteFileSync(path, '{"a":1}');
@@ -77,7 +228,43 @@ describe("supervisor manifest primitives", () => {
 		assert.deepEqual(readdirSync(dir), ["f.json"]);
 	});
 
-	it("claims delivery exactly once; later claimants see the first claim", () => {
+	void it("reports a rename failure and cleans its temp file when the target cannot be replaced", () => {
+		const dir = createTestDir();
+		const blocked = join(dir, "blocked.json");
+		mkdirSync(blocked);
+		writeFileSync(join(blocked, "occupant"), "a directory cannot be renamed over");
+
+		assert.throws(() => atomicWriteFileSync(blocked, "{}"), /rename|is a directory|EISDIR|ENOTEMPTY|EPERM/i);
+		assert.deepEqual(readdirSync(dir), ["blocked.json"], "no temp file may survive the failure");
+	});
+
+	void it("treats an unfyncable directory as best-effort instead of failing the write", () => {
+		const dir = createTestDir();
+
+		// Write+execute without read: the post-rename directory fsync cannot open the
+		// directory for reading, which only platforms/filesystems without directory
+		// fsync normally hit.
+		chmodSync(dir, 0o300);
+
+		try {
+			writeManifest(dir, {
+				version: 1,
+				runId: "vf-fsync",
+				createdAt: new Date().toISOString(),
+				state: "running",
+				leaseId: "l",
+				lease: null,
+				body: null,
+				request: processRequest("1"),
+				result: null,
+			});
+			assert.equal(readManifest(dir).runId, "vf-fsync", "the write must still land");
+		} finally {
+			chmodSync(dir, 0o700);
+		}
+	});
+
+	void it("claims delivery exactly once; later claimants see the first claim", () => {
 		const runDir = createTestDir();
 		const result = { ok: true, stdoutBytes: 0, stderrBytes: 0, finishedAt: new Date().toISOString() };
 		const first = claimDelivery(runDir, result);
@@ -90,8 +277,23 @@ describe("supervisor manifest primitives", () => {
 		assert.equal(second.claim.pid, first.claim.pid);
 	});
 
-	it("treats a lease as stale only when the supervisor is dead AND the heartbeat is old", () => {
+	void it("never claims when the O_EXCL create loses, even though existsSync saw no claim", () => {
 		const runDir = createTestDir();
+
+		// A dangling claim symlink reads as absent to existsSync but still makes the
+		// exclusive create fail with EEXIST — the deterministic stand-in for losing
+		// the create race against another claimer. The loser must fall back to
+		// reading the existing claim, not report its own claim.
+		symlinkSync(join(runDir, "absent-claim.json"), runFilePaths(runDir).deliveryClaim);
+
+		assert.throws(() => claimDelivery(runDir, null), /ENOENT|no such file/);
+		assert.ok(
+			lstatSync(runFilePaths(runDir).deliveryClaim).isSymbolicLink(),
+			"the existing claim link stays untouched",
+		);
+	});
+
+	void it("treats a lease as stale only when the supervisor is dead AND the heartbeat is old", () => {
 		const base: SupervisorManifest = {
 			version: 1,
 			runId: "vf-x",
@@ -103,7 +305,9 @@ describe("supervisor manifest primitives", () => {
 			request: processRequest("1"),
 			result: null,
 		};
+
 		assert.equal(isLeaseStale(base), true, "no lease at all is stale");
+
 		const live: SupervisorManifest = {
 			...base,
 			lease: {
@@ -114,25 +318,43 @@ describe("supervisor manifest primitives", () => {
 				heartbeatAt: new Date().toISOString(),
 			},
 		};
+
 		assert.equal(isLeaseStale(live), false, "this test process is alive");
+		const liveLease = live.lease;
+		assert.ok(liveLease, "live lease recorded");
 		const deadPid = 3_999_999;
+
 		const dead: SupervisorManifest = {
 			...base,
-			lease: { ...(live.lease as NonNullable<typeof live.lease>), pid: deadPid },
+			lease: { ...liveLease, pid: deadPid },
 		};
+
 		assert.equal(isLeaseStale(dead, Date.now() + 120_000), true, "dead pid + old heartbeat");
 		assert.equal(isLeaseStale(dead, Date.now()), false, "dead pid but fresh heartbeat");
 		assert.equal(isPidAlive(deadPid), false);
+
+		// A heartbeat that cannot be parsed is never fresh, and a lease without a usable pid is unowned.
+		const unparsable: SupervisorManifest = {
+			...base,
+			lease: { ...liveLease, pid: deadPid, heartbeatAt: "not-a-timestamp" },
+		};
+
+		assert.equal(isLeaseStale(unparsable, Date.now()), true, "unparsable heartbeat is stale immediately");
+		assert.equal(isPidAlive(0), false, "pid 0 owns nothing");
+		assert.equal(isPidAlive(-3), false, "a negative pid owns nothing");
+		assert.equal(isPidAlive(undefined), false, "a missing pid owns nothing");
 	});
 });
 
-describe("detached supervisor process (live)", () => {
-	it("runs a body process to completion and records the result", async () => {
+void describe("detached supervisor process (live)", () => {
+	void it("runs a body process to completion and records the result", async () => {
 		const baseDir = createTestDir();
+
 		const started = startSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('hello from body'); process.exit(0)"),
 		});
+
 		const manifest = await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		assert.equal(manifest.state, "completed");
 		assert.equal(manifest.result?.ok, true);
@@ -142,12 +364,14 @@ describe("detached supervisor process (live)", () => {
 		assert.ok(existsSync(started.supervisorLogPath));
 	});
 
-	it("records a failing body as failed with its exit code", async () => {
+	void it("records a failing body as failed with its exit code", async () => {
 		const baseDir = createTestDir();
+
 		const started = startSupervisedRun({
 			baseDir,
 			request: processRequest("process.stderr.write('boom\\n'); process.exit(3)"),
 		});
+
 		const manifest = await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		assert.equal(manifest.state, "failed");
 		assert.equal(manifest.result?.ok, false);
@@ -156,27 +380,31 @@ describe("detached supervisor process (live)", () => {
 		assert.ok((manifest.result?.stderrBytes ?? 0) > 0);
 	});
 
-	it("keeps supervisor logs separate from body output", async () => {
+	void it("keeps supervisor logs separate from body output", async () => {
 		const baseDir = createTestDir();
+
 		const started = startSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('BODY-STDOUT'); process.exit(0)"),
 		});
+
 		await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		const supervisorLog = readFileSync(started.supervisorLogPath, "utf8");
 		const bodyStdout = readFileSync(join(started.runDir, "stdout.log"), "utf8");
 		assert.match(supervisorLog, /claimed run/);
 		assert.match(supervisorLog, /finished: outcome=exit/);
+
 		// Every supervisor log line is a supervisor line; body output is not
 		// interleaved (the spawn echo quoting the command is still a
 		// supervisor line).
 		for (const line of supervisorLog.split("\n")) {
 			if (line.trim()) assert.match(line, /^\[vf-supervisor /);
 		}
+
 		assert.match(bodyStdout, /BODY-STDOUT/);
 	});
 
-	it("delivers the result exactly once across claims and re-attach", async () => {
+	void it("delivers the result exactly once across claims and re-attach", async () => {
 		const baseDir = createTestDir();
 		const started = startSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
 		await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
@@ -190,28 +418,37 @@ describe("detached supervisor process (live)", () => {
 		const snapshot = attachRun(started.runDir);
 		assert.equal(snapshot.delivered, true);
 		assert.equal(snapshot.claim?.pid, first.claim?.pid);
+
 		// The supervisor is one-shot: it must exit shortly after the
 		// terminal write (the write can land a tick before process exit).
 		for (let i = 0; i < 100 && attachRun(started.runDir).supervisorAlive; i++) {
+			// oxlint-disable-next-line no-await-in-loop -- poll: each liveness probe must follow the previous delay.
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
+
 		assert.equal(attachRun(started.runDir).supervisorAlive, false, "supervisor exits after one run");
 	});
 
-	it("cancels via sentinel + SIGTERM and marks the run cancelled", async () => {
+	void it("cancels via sentinel + SIGTERM and marks the run cancelled", async () => {
 		const baseDir = createTestDir();
+
 		const started = startSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('long body starting'); setInterval(()=>{},1000)"),
 		});
+
 		let sawBody = false;
+
 		for (let i = 0; i < 150; i++) {
 			if (readManifest(started.runDir).body?.pid) {
 				sawBody = true;
 				break;
 			}
+
+			// oxlint-disable-next-line no-await-in-loop -- poll: each manifest read must follow the previous delay.
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
+
 		assert.ok(sawBody, "body should spawn");
 		const { outcome } = await cancelRun(started.runDir, { timeoutMs: 30_000 });
 		assert.equal(outcome, "cancelled");
@@ -224,8 +461,9 @@ describe("detached supervisor process (live)", () => {
 		assert.equal(again.outcome, "already-terminal");
 	});
 
-	it("enforces the body timeout by killing the process group", async () => {
+	void it("enforces the body timeout by killing the process group", async () => {
 		const baseDir = createTestDir();
+
 		const started = startSupervisedRun({
 			baseDir,
 			request: {
@@ -235,31 +473,39 @@ describe("detached supervisor process (live)", () => {
 				timeoutMs: 1500,
 			},
 		});
+
 		const manifest = await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		assert.equal(manifest.state, "failed");
 		assert.match(manifest.result?.error ?? "", /timed out after 1500ms/);
 	});
 
-	it("rejects a wrong lease id and refuses to steal a live lease", async () => {
+	void it("rejects a wrong lease id and refuses to steal a live lease", async () => {
 		const baseDir = createTestDir();
+
 		const started = startSupervisedRun({
 			baseDir,
 			request: processRequest("setInterval(()=>{},1000)"), // long body keeps the real supervisor alive
 		});
+
 		const wrong = spawnSupervisor([MAIN, started.runDir, "wrong-lease"]);
 		assert.equal(wrong.status, 5);
 		assert.match(wrong.stderr, /lease mismatch/);
 
 		// Wait for the real supervisor to claim, then try to steal its lease.
 		let claimedPid = 0;
+
 		for (let i = 0; i < 150; i++) {
 			const lease = readManifest(started.runDir).lease;
+
 			if (lease?.pid) {
 				claimedPid = lease.pid;
 				break;
 			}
+
+			// oxlint-disable-next-line no-await-in-loop -- poll: each manifest read must follow the previous delay.
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
+
 		assert.ok(claimedPid > 0, "real supervisor should claim the lease");
 		const refuse = spawnSupervisor([MAIN, started.runDir, started.leaseId]);
 		assert.equal(refuse.status, 5);
@@ -270,7 +516,7 @@ describe("detached supervisor process (live)", () => {
 		assert.equal(isPidAlive(claimedPid), false);
 	});
 
-	it("is a no-op when the run is already terminal", async () => {
+	void it("is a no-op when the run is already terminal", async () => {
 		const baseDir = createTestDir();
 		const started = startSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
 		await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
@@ -280,11 +526,12 @@ describe("detached supervisor process (live)", () => {
 	});
 });
 
-describe("supervisor survives parent exit and takeover", () => {
-	it("completes the run after the spawning parent process is gone", async () => {
+void describe("supervisor survives parent exit and takeover", () => {
+	void it("completes the run after the spawning parent process is gone", async () => {
 		const baseDir = createTestDir();
 		// A short-lived parent: starts the run, hands off the run dir, exits.
 		const runClientUrl = new URL("../../src/vf/supervisor/run-client.ts", import.meta.url).href;
+
 		const parentScript = `
 const { startSupervisedRun } = await import(${JSON.stringify(runClientUrl)});
 const { writeFileSync } = await import("node:fs");
@@ -294,32 +541,38 @@ const started = startSupervisedRun({
 });
 writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stringify({ runDir: started.runDir }));
 `;
+
 		const parent = spawn(NODE, ["--input-type=module", "-e", parentScript], { stdio: "inherit" });
 		const parentExit = new Promise<number>((resolve) => parent.on("exit", (code) => resolve(code ?? -1)));
 		assert.equal(await parentExit, 0, "short-lived parent must exit cleanly");
-		const handoff = JSON.parse(readFileSync(join(baseDir, "parent-handoff.json"), "utf8")) as {
-			runDir: string;
-		};
+
+		const handoffValue = parseJson(readFileSync(join(baseDir, "parent-handoff.json"), "utf8"));
+		assert.ok(isJsonObject(handoffValue), "parent handoff is a JSON object");
+		const handoffRunDir = readJsonString(handoffValue.runDir);
+		assert.ok(handoffRunDir, "parent handoff records the run dir");
+
 		// Parent gone; the detached supervisor must still finish the body.
-		const manifest = await waitForRunResult(handoff.runDir, { timeoutMs: 30_000 });
+		const manifest = await waitForRunResult(handoffRunDir, { timeoutMs: 30_000 });
 		assert.equal(manifest.state, "completed");
 		assert.equal(manifest.result?.ok, true);
-		assert.match(readFileSync(join(handoff.runDir, "stdout.log"), "utf8"), /late finish/);
+		assert.match(readFileSync(join(handoffRunDir, "stdout.log"), "utf8"), /late finish/);
 		// The replacement parent delivers exactly once.
-		const claim = claimRunResult(handoff.runDir);
+		const claim = claimRunResult(handoffRunDir);
 		assert.equal(claim.claimed, true);
 	});
 
-	it("kills an orphaned body left by a crashed supervisor on takeover", async () => {
+	void it("kills an orphaned body left by a crashed supervisor on takeover", async () => {
 		const baseDir = createTestDir();
 		const runId = "vf-takeover-test";
 		const runDir = join(baseDir, runId);
 		mkdirSync(runDir, { recursive: true });
+
 		// Simulate a crashed supervisor: stale dead lease + still-running orphan body.
 		const orphan = spawn(NODE, ["-e", "console.log('orphan body'); setInterval(()=>{},1000)"], {
 			stdio: "ignore",
 			detached: true,
 		});
+
 		const orphanPid = orphan.pid ?? 0;
 		// Keep the exit listener attached so this test process reaps the
 		// orphan; an unreaped zombie would keep `kill(pid, 0)` succeeding.
@@ -344,9 +597,12 @@ writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stri
 		const takeover = spawnSupervisor([MAIN, runDir, "lease-takeover"]);
 		assert.equal(takeover.status, 0);
 		assert.match(takeover.stdout, /killing stale body/);
+
 		for (let i = 0; i < 150 && isPidAlive(orphanPid); i++) {
+			// oxlint-disable-next-line no-await-in-loop -- poll: each liveness probe must follow the previous delay.
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
+
 		assert.equal(isPidAlive(orphanPid), false, "orphaned body must be killed on takeover");
 		const final = readManifest(runDir);
 		assert.equal(final.state, "completed");
