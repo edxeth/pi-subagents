@@ -25,6 +25,39 @@ function isPidAlive(pid) {
 	}
 }
 
+/** Parsed lock payload, or throws when the file is missing or corrupt. */
+function readLiveWindowLock() {
+	return JSON.parse(readFileSync(LIVE_WINDOW_LOCK, "utf8"));
+}
+
+/**
+ * EEXIST handler: refuses while a live holder is running (message and
+ * `cause` are the diagnostic contract), and takes over a stale (dead pid)
+ * or corrupt/unreadable lock by removing it so the caller retries.
+ */
+function refuseWhileLiveWindowHeld(script, createError) {
+	let current;
+
+	try {
+		current = readLiveWindowLock();
+	} catch {
+		rmSync(LIVE_WINDOW_LOCK, { force: true });
+
+		return;
+	}
+
+	if (!isPidAlive(current?.pid)) {
+		rmSync(LIVE_WINDOW_LOCK, { force: true });
+
+		return;
+	}
+
+	throw new Error(
+		`Refusing to spawn another live terminal window while ${current?.script ?? "another live script"} is still running (pid ${current?.pid ?? "unknown"}).`,
+		{ cause: createError },
+	);
+}
+
 export function acquireLiveWindowLock(script) {
 	while (true) {
 		try {
@@ -47,28 +80,7 @@ export function acquireLiveWindowLock(script) {
 		} catch (error) {
 			if (error?.code !== "EEXIST") throw error;
 
-			try {
-				const current = JSON.parse(readFileSync(LIVE_WINDOW_LOCK, "utf8"));
-
-				if (!isPidAlive(current?.pid)) {
-					rmSync(LIVE_WINDOW_LOCK, { force: true });
-					continue;
-				}
-
-				throw new Error(
-					`Refusing to spawn another live terminal window while ${current?.script ?? "another live script"} is still running (pid ${current?.pid ?? "unknown"}).`,
-					{ cause: error },
-				);
-			} catch (readError) {
-				if (
-					readError instanceof Error &&
-					readError.message.startsWith("Refusing to spawn another live terminal window")
-				) {
-					throw readError;
-				}
-
-				rmSync(LIVE_WINDOW_LOCK, { force: true });
-			}
+			refuseWhileLiveWindowHeld(script, error);
 		}
 	}
 }

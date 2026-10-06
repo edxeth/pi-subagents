@@ -5,8 +5,10 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
+import { rootIsolationUnsetFlags } from "./live-test-common.mjs";
 import { copyLiveConfig, liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
+import { getLaunchMetadata, validateChildSession, validateParentOutcome } from "./live-test-herdr-validators.mjs";
 import { pollUntil, sleep } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-pi";
@@ -222,36 +224,6 @@ function getSubagentToolResults(events) {
 		.filter((event) => event.type === "message" && event.message?.role === "toolResult")
 		.map((event) => event.message)
 		.filter((message) => message.toolName === "subagent");
-}
-
-function getLaunchMetadata(events) {
-	for (let i = events.length - 1; i >= 0; i--) {
-		const entry = events[i];
-
-		if (entry?.type === "custom" && entry.customType === "pi-subagents_launch_metadata") {
-			return entry.data;
-		}
-	}
-
-	return undefined;
-}
-
-function hasAssistantToolCall(events, toolName) {
-	return events.some((event) => {
-		if (event.type !== "message" || event.message?.role !== "assistant") return false;
-
-		return (event.message.content ?? []).some((part) => part.type === "toolCall" && part.name === toolName);
-	});
-}
-
-function hasToolResult(events, toolName) {
-	return events.some(
-		(event) => event.type === "message" && event.message?.role === "toolResult" && event.message.toolName === toolName,
-	);
-}
-
-function getSessionHeader(events) {
-	return events.find((entry) => entry?.type === "session");
 }
 
 function findParentSession(sessionDir, doneText) {
@@ -491,8 +463,15 @@ function writeChildAgent(ctx, scenario, liveModel) {
 	const lifecycleInstruction = scenario.autoExit
 		? `Then reply with exactly \`${scenario.childDoneText}\` and nothing else.`
 		: scenario.childMode === "background"
-			? `Then write a final assistant message containing exactly \`${scenario.childDoneText}\` and no other text. Immediately after that final message, call the subagent_done tool.`
+			? `Then write a final assistant message containing exactly \`${scenario.childDoneText}\` and no other text. Then end your turn; do not call caller_ping.`
 			: `Then reply with exactly \`${scenario.childDoneText}\` and nothing else. Stay in this Herdr pane and wait for the operator to close it; do not exit on your own.`;
+
+	// Background (headless) children always run with the auto-exit override
+	// (src/launch/prep.ts forces autoExit for background mode), so subagent_done
+	// is not registered for them and the final assistant message is the
+	// completion signal. caller_ping stays denied so reporting stays
+	// deterministic: the child ends its turn instead of pinging the parent.
+	const denyToolsLine = scenario.childMode === "background" ? "deny-tools: caller_ping\n" : "";
 
 	writeFileSync(
 		join(ctx.agentsDir, `${scenario.agentName}.md`),
@@ -505,7 +484,7 @@ async: false
 parent-close-policy: terminate
 spawning: false
 tools: bash
-model: ${model}
+${denyToolsLine}model: ${model}
 ${thinkingLine}trust-project: true
 cwd: ${childCwd}
 env: |
@@ -531,17 +510,23 @@ function buildParentPrompt(scenario) {
 }
 
 function buildParentCommand(ctx, scenario, liveModel) {
+	// Root-caller hygiene: inherited spawn-grant and lineage variables must be
+	// absent, not blank, so the pane's pi acts as a root session even when this
+	// script runs from inside a live subagent.
 	const unset = [
-		"PI_SUBAGENT_AGENT",
-		"PI_SUBAGENT_NAME",
-		"PI_SUBAGENT_AUTO_EXIT",
-		"PI_DENY_TOOLS",
-		"PI_ARTIFACT_PROJECT_ROOT",
-		"PI_SUBAGENT_SURFACE",
-		"PI_SUBAGENT_MUX",
-	]
-		.map((key) => `-u ${key}`)
-		.join(" ");
+		rootIsolationUnsetFlags(),
+		[
+			"PI_SUBAGENT_AGENT",
+			"PI_SUBAGENT_NAME",
+			"PI_SUBAGENT_AUTO_EXIT",
+			"PI_DENY_TOOLS",
+			"PI_ARTIFACT_PROJECT_ROOT",
+			"PI_SUBAGENT_SURFACE",
+			"PI_SUBAGENT_MUX",
+		]
+			.map((key) => `-u ${key}`)
+			.join(" "),
+	].join(" ");
 
 	const assignments = [
 		"PI_PACKAGE_DIR=",
@@ -569,93 +554,6 @@ function buildParentCommand(ctx, scenario, liveModel) {
 	].join(" ");
 
 	return `cd ${shellQuote(ctx.workDir)} && env ${unset} ${assignments} ${args}`;
-}
-
-function validateParentOutcome(scenario, toolResult) {
-	const details = toolResult.details ?? {};
-
-	if (details.status !== "completed")
-		throw new Error(`Expected completed child status, got ${details.status ?? "missing"}`);
-
-	if (details.mode !== scenario.childMode)
-		throw new Error(`Expected ${scenario.childMode} child mode, got ${details.mode ?? "missing"}`);
-
-	if (details.deliveryState !== "awaited")
-		throw new Error(`Expected awaited delivery, got ${details.deliveryState ?? "missing"}`);
-
-	if (details.async !== false)
-		throw new Error(`Expected blocking child async=false, got ${details.async ?? "missing"}`);
-
-	if (details.autoExit !== scenario.autoExit)
-		throw new Error(`Expected autoExit=${scenario.autoExit}, got ${details.autoExit ?? "missing"}`);
-
-	if (details.parentClosePolicy !== "terminate")
-		throw new Error(`Expected parentClosePolicy=terminate, got ${details.parentClosePolicy ?? "missing"}`);
-
-	if (details.name !== scenario.childName)
-		throw new Error(`Expected child name ${scenario.childName}, got ${details.name ?? "missing"}`);
-
-	if (!details.sessionFile || !existsSync(details.sessionFile))
-		throw new Error("Parent-visible child result missing existing sessionFile");
-
-	return details.sessionFile;
-}
-
-function validateChildSession(ctx, scenario, childSessionFile) {
-	const events = parseJsonl(childSessionFile);
-	const metadata = getLaunchMetadata(events);
-
-	if (!metadata) throw new Error(`Child session ${childSessionFile} missing launch metadata`);
-
-	const expectedChildCwd = join(ctx.workDir, scenario.childWorkspaceName);
-
-	if (metadata.mode !== scenario.childMode) throw new Error(`Child metadata mode was ${metadata.mode ?? "missing"}`);
-
-	if (metadata.autoExit !== scenario.autoExit)
-		throw new Error(`Child metadata autoExit was ${metadata.autoExit ?? "missing"}`);
-
-	if (metadata.async !== false) throw new Error(`Child metadata async was ${metadata.async ?? "missing"}`);
-
-	if (metadata.parentClosePolicy !== "terminate")
-		throw new Error(`Child metadata parentClosePolicy was ${metadata.parentClosePolicy ?? "missing"}`);
-
-	if (metadata.agent !== scenario.agentName) throw new Error(`Child metadata agent was ${metadata.agent ?? "missing"}`);
-
-	if (metadata.name !== scenario.childName) throw new Error(`Child metadata name was ${metadata.name ?? "missing"}`);
-
-	if (metadata.cwd !== expectedChildCwd)
-		throw new Error(`Child metadata cwd ${metadata.cwd ?? "missing"} did not match ${expectedChildCwd}`);
-
-	if (metadata.env !== `LIVE_HERDR_CHILD_ENV=${scenario.name}-env`)
-		throw new Error(`Child metadata env was ${metadata.env ?? "missing"}`);
-
-	if (metadata.trustProject !== true)
-		throw new Error(`Child metadata trustProject was ${metadata.trustProject ?? "missing"}`);
-
-	if (!Array.isArray(metadata.denyTools) || !metadata.denyTools.includes("subagent")) {
-		throw new Error(`Child metadata did not preserve non-spawning deny tools: ${JSON.stringify(metadata.denyTools)}`);
-	}
-
-	if (!getAssistantTexts(events).some((text) => text.includes(scenario.childDoneText))) {
-		throw new Error(`Child session ${childSessionFile} did not include ${scenario.childDoneText}`);
-	}
-
-	if (scenario.childMode === "background" && scenario.autoExit === false) {
-		if (!hasAssistantToolCall(events, "subagent_done")) {
-			throw new Error(`Manual background child ${childSessionFile} did not call subagent_done`);
-		}
-
-		if (!hasToolResult(events, "subagent_done")) {
-			throw new Error(`Manual background child ${childSessionFile} did not complete subagent_done`);
-		}
-	}
-
-	const header = getSessionHeader(events);
-
-	if (header?.cwd !== expectedChildCwd)
-		throw new Error(`Child session cwd ${header?.cwd ?? "missing"} did not match ${expectedChildCwd}`);
-
-	return { metadata, header };
 }
 
 async function validateChildProbe(scenario, expectedCwd) {

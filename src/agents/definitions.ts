@@ -83,6 +83,31 @@ export function getAgentConfigDir(): string {
 	return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 }
 
+/**
+ * Take a frontmatter value only when it is one of the allowed literals.
+ *
+ * Unrecognized values must resolve to `undefined`, never to a default: a typo
+ * like `mode: backgroun` must not silently enable a launch mode.
+ */
+function oneOf<T extends string>(raw: string | undefined, allowed: readonly T[]): T | undefined {
+	return allowed.find((value) => value === raw);
+}
+
+/** Resolve an optional boolean frontmatter flag; only the literal "true" enables. */
+function parseOptionalBoolean(raw: string | undefined): boolean | undefined {
+	if (raw === undefined) return undefined;
+
+	return raw === "true";
+}
+
+/**
+ * Assign an optional field only when a value was decided, so the key stays
+ * absent rather than present-with-undefined (serialization and readers rely on absence).
+ */
+function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined): void {
+	if (value !== undefined) target[key] = value;
+}
+
 function parseAgentDefinition(
 	path: string,
 	source: "project" | "global",
@@ -192,7 +217,7 @@ function parseAgentDefinition(
 		enabled: enabledRaw === undefined ? undefined : enabledRaw !== "false",
 		model: get("model"),
 		allowedModels: get("allowed-models"),
-		allowModelOverride: allowModelOverrideRaw != null ? allowModelOverrideRaw === "true" : undefined,
+		allowModelOverride: parseOptionalBoolean(allowModelOverrideRaw),
 		tools: get("tools"),
 		skills: get("skills"),
 		injectSkills: injectSkillsRaw,
@@ -201,49 +226,39 @@ function parseAgentDefinition(
 		denyTools: get("deny-tools"),
 		spawning,
 		visibleTo,
-		autoExit: autoExitRaw != null ? autoExitRaw === "true" : undefined,
-		systemPromptMode: systemPromptRaw === "append" || systemPromptRaw === "replace" ? systemPromptRaw : undefined,
+		autoExit: parseOptionalBoolean(autoExitRaw),
+		systemPromptMode: oneOf(systemPromptRaw, ["append", "replace"]),
 		cwd: get("cwd"),
 		cwdBase,
 		body: body || undefined,
-		sessionMode:
-			sessionModeRaw === "standalone" || sessionModeRaw === "lineage-only" || sessionModeRaw === "fork"
-				? sessionModeRaw
-				: undefined,
-		async: asyncRaw != null ? asyncRaw === "true" : undefined,
-		noContextFiles: noContextFilesRaw != null ? noContextFilesRaw === "true" : undefined,
+		sessionMode: oneOf(sessionModeRaw, ["standalone", "lineage-only", "fork"]),
+		async: parseOptionalBoolean(asyncRaw),
+		noContextFiles: parseOptionalBoolean(noContextFilesRaw),
 		inheritAppendSystem: inheritAppendSystemRaw === "true",
-		noSession: noSessionRaw != null ? noSessionRaw === "true" : undefined,
-		trustProject: trustProjectRaw != null ? trustProjectRaw === "true" : undefined,
-		mode: modeRaw === "background" || modeRaw === "interactive" ? modeRaw : undefined,
-		taskExpansion: taskExpansionRaw === "shell" ? "shell" : undefined,
+		noSession: parseOptionalBoolean(noSessionRaw),
+		trustProject: parseOptionalBoolean(trustProjectRaw),
+		mode: oneOf(modeRaw, ["background", "interactive"]),
+		taskExpansion: oneOf(taskExpansionRaw, ["shell"]),
 		timeoutWarnThreshold: timeoutWarnThresholdRaw,
 		onTimeout,
 		llmAsVerifier,
 		contextWarnThreshold: contextWarnThresholdRaw,
 		contextWarnStep: contextWarnStepRaw,
-		reportContextUsage: reportContextUsageRaw != null ? reportContextUsageRaw === "true" : undefined,
+		reportContextUsage: parseOptionalBoolean(reportContextUsageRaw),
 
 		flags: flagsRaw,
 		env: getBlock("env"),
 		denyEnv: getBlock("deny-env"),
-		parentClosePolicy:
-			parentClosePolicyRaw === "terminate" || parentClosePolicyRaw === "continue" ? parentClosePolicyRaw : undefined,
+		parentClosePolicy: oneOf(parentClosePolicyRaw, ["terminate", "continue"]),
 	};
 
-	if (spawnDepth !== undefined) definition.spawnDepth = spawnDepth;
-
-	if (spawnWidth !== undefined) definition.spawnWidth = spawnWidth;
-
-	if (timeout !== undefined) definition.timeout = timeout;
-
-	if (idleTimeout !== undefined) definition.idleTimeout = idleTimeout;
-
-	if (llmAsVerifierCandidates !== undefined) definition.llmAsVerifierCandidates = llmAsVerifierCandidates;
-
-	if (llmAsVerifierModel !== undefined) definition.llmAsVerifierModel = llmAsVerifierModel;
-
-	if (llmAsVerifierCriteria !== undefined) definition.llmAsVerifierCriteria = llmAsVerifierCriteria;
+	setOptionalField(definition, "spawnDepth", spawnDepth);
+	setOptionalField(definition, "spawnWidth", spawnWidth);
+	setOptionalField(definition, "timeout", timeout);
+	setOptionalField(definition, "idleTimeout", idleTimeout);
+	setOptionalField(definition, "llmAsVerifierCandidates", llmAsVerifierCandidates);
+	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
+	setOptionalField(definition, "llmAsVerifierCriteria", llmAsVerifierCriteria);
 
 	return definition;
 }

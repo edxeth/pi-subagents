@@ -1,11 +1,28 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { isJsonObject, parseJson } from "../src/session/session-json.ts";
 
 let releases: Array<() => void> = [];
+
+let liveLockPath = "";
+
+function lockFilePath(): string {
+	return liveLockPath;
+}
 
 let testDir = "";
 
@@ -15,7 +32,8 @@ let requireLiveWindowOptIn: (scriptName: string) => void;
 
 beforeEach(async () => {
 	testDir = mkdtempSync(join(tmpdir(), "live-test-guard-"));
-	process.env.PI_SUBAGENT_LIVE_LOCK_PATH = join(testDir, "window.lock");
+	liveLockPath = join(testDir, "window.lock");
+	process.env.PI_SUBAGENT_LIVE_LOCK_PATH = liveLockPath;
 	({ acquireLiveWindowLock, requireLiveWindowOptIn } = await import(`../scripts/live-test-guard.mjs?ts=${Date.now()}`));
 });
 
@@ -28,6 +46,7 @@ afterEach(() => {
 
 	releases = [];
 	delete process.env.PI_SUBAGENT_LIVE_LOCK_PATH;
+	liveLockPath = "";
 
 	if (testDir) rmSync(testDir, { recursive: true, force: true });
 	testDir = "";
@@ -59,6 +78,70 @@ void describe("live-test-guard", () => {
 
 		// The reacquired lock is a real lock: a third caller is refused until it is released.
 		assert.throws(() => acquireLiveWindowLock("third-test"), /Refusing to spawn another live terminal window/);
+	});
+
+	// A pid far above the kernel's default pid_max is never alive, so this
+	// stubs a stale holder without spawning anything.
+	const deadPid = 2 ** 22;
+
+	void it("takes over a stale lock whose holder pid is dead", () => {
+		writeFileSync(lockFilePath(), JSON.stringify({ pid: deadPid, script: "ghost-script" }));
+
+		const release = acquireLiveWindowLock("stale-takeover");
+		releases.push(release);
+
+		const lock = parseJson(readFileSync(lockFilePath(), "utf8"));
+
+		assert.ok(isJsonObject(lock));
+		assert.equal(lock.pid, process.pid);
+		assert.equal(lock.script, "stale-takeover");
+
+		// The takeover wrote a real lock: a second contender is refused.
+		assert.throws(() => acquireLiveWindowLock("contender"), /Refusing to spawn another live terminal window/);
+	});
+
+	void it("takes over a corrupt lock file", () => {
+		writeFileSync(lockFilePath(), "{not json");
+
+		const release = acquireLiveWindowLock("corrupt-takeover");
+		releases.push(release);
+
+		const lock = parseJson(readFileSync(lockFilePath(), "utf8"));
+
+		assert.ok(isJsonObject(lock));
+		assert.equal(lock.pid, process.pid);
+		assert.equal(lock.script, "corrupt-takeover");
+	});
+
+	void it("refuses while a live holder runs, names its script and pid, keeps the cause, and preserves the lock", () => {
+		// This test process is the live holder, so liveness is real, not stubbed.
+		const holder = { pid: process.pid, script: "holder-script", startedAt: new Date().toISOString() };
+
+		writeFileSync(lockFilePath(), JSON.stringify(holder));
+
+		assert.throws(
+			() => acquireLiveWindowLock("contender"),
+			(error: NodeJS.ErrnoException) =>
+				error.message ===
+					`Refusing to spawn another live terminal window while holder-script is still running (pid ${process.pid}).` &&
+				error.cause instanceof Error &&
+				"code" in error.cause &&
+				error.cause.code === "EEXIST",
+		);
+
+		assert.deepEqual(JSON.parse(readFileSync(lockFilePath(), "utf8")), holder);
+	});
+
+	void it("surfaces non-EEXIST create failures as-is instead of treating them as contention", () => {
+		// A directory at the lock path: openSync "wx" hits EEXIST (O_EXCL), the
+		// reader and cleanup then fail with EISDIR, which must surface instead of
+		// being reported as a held lock.
+		mkdirSync(lockFilePath(), { recursive: true });
+
+		assert.throws(
+			() => acquireLiveWindowLock("blocked"),
+			(error: NodeJS.ErrnoException) => /EISDIR/.test(error.code ?? error.message),
+		);
 	});
 });
 
@@ -120,8 +203,15 @@ void describe("live script model contract", () => {
 		copyLiveConfig: (source: string, target: string, names: string[]) => void;
 	};
 
+	let common: {
+		rootIsolationUnsetFlags: () => string;
+		rootIsolationBlankAssignments: () => string;
+		buildRootPiEnv: (configDir: string, baseEnv: NodeJS.ProcessEnv, extraEnv?: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
+	};
+
 	beforeEach(async () => {
 		config = await import(`../scripts/live-test-config.mjs?ts=${Date.now()}`);
+		common = await import(`../scripts/live-test-common.mjs?ts=${Date.now()}`);
 	});
 
 	void it("fails clearly when no model ref is supplied and never falls back", () => {
@@ -165,6 +255,52 @@ void describe("live script model contract", () => {
 
 			assert.throws(() => config.copyLiveConfig(brokenSource, brokenTarget, ["auth.json"]));
 			assert.throws(() => statSync(brokenTarget), /ENOENT/);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	void it("copies settings.json normalized: no inherited packages and quiet startup off", () => {
+		const root = mkdtempSync(join(tmpdir(), "live-config-settings-"));
+
+		try {
+			const source = join(root, "source");
+			mkdirSync(source);
+			writeFileSync(
+				join(source, "settings.json"),
+				JSON.stringify({ packages: ["npm:some-user-pkg"], quietStartup: true, theme: "dark" }),
+			);
+
+			const target = join(root, "agent");
+			config.copyLiveConfig(source, target, ["settings.json"]);
+
+			const written = parseJson(readFileSync(join(target, "settings.json"), "utf8"));
+			assert.ok(isJsonObject(written));
+
+			// quietStartup: true suppresses pi's startup header, which is what
+			// herdr/TUI readiness gates match on; copied packages add
+			// network-dependent install time to every fresh-config start.
+			assert.equal(written.quietStartup, false);
+			assert.equal("packages" in written, false);
+			assert.equal(written.theme, "dark");
+			assert.equal(statSync(join(target, "settings.json")).mode & 0o777, 0o600);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	void it("copies an unparseable settings.json raw instead of failing setup", () => {
+		const root = mkdtempSync(join(tmpdir(), "live-config-settings-"));
+
+		try {
+			const source = join(root, "source");
+			mkdirSync(source);
+			writeFileSync(join(source, "settings.json"), "{not json");
+
+			const target = join(root, "agent");
+			config.copyLiveConfig(source, target, ["settings.json"]);
+
+			assert.equal(readFileSync(join(target, "settings.json"), "utf8"), "{not json");
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -224,7 +360,221 @@ void describe("live script model contract", () => {
 		assert.match(noModel.output, /^SKIP .*PI_SUBAGENT_LIVE_MODEL/);
 		assert.deepEqual(noModel.leftovers, []);
 	});
+
+	void it("strips inherited spawn-grant and lineage env from a root pi run, keeping explicit overrides", () => {
+		// The spawn-grant keys come from the runtime's grant env (src/spawn), the
+		// lineage keys from launch injection (src/launch/prep.ts). Pinned here by
+		// value so a new grant or lineage variable must extend the live-test
+		// boundary deliberately. Absent beats blank: an empty
+		// PI_SUBAGENT_SPAWNABLE is a deny-all grant.
+		const rootLineageKeys = [
+			"PI_SUBAGENT_SPAWNABLE",
+			"PI_SUBAGENT_SPAWN_BUDGET",
+			"PI_SUBAGENT_SPAWN_DEPTH",
+			"PI_SUBAGENT_SPAWN_WIDTH",
+			"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
+			"PI_SUBAGENT_PARENT_SESSION",
+			"PI_SUBAGENT_SESSION",
+		];
+
+		const dirtyBase: NodeJS.ProcessEnv = {
+			PATH: "/bin",
+			PI_SUBAGENT_SPAWNABLE: "some-agent",
+			PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: "2",
+			PI_SUBAGENT_PARENT_SESSION: "/outer/session.jsonl",
+			PI_SUBAGENT_SESSION: "/outer/child.jsonl",
+			PI_SUBAGENT_AGENT: "outer",
+			PI_DENY_TOOLS: "bash",
+		};
+
+		const env = common.buildRootPiEnv("/tmp/live-agent", dirtyBase);
+
+		for (const key of rootLineageKeys) {
+			assert.equal(key in env, false, key);
+		}
+
+		assert.equal(env.PI_CODING_AGENT_DIR, "/tmp/live-agent");
+		assert.equal(env.PI_SUBAGENT_AGENT, "");
+		assert.equal(env.PI_DENY_TOOLS, "");
+
+		// A test that deliberately exercises a grant keeps its negative behavior.
+		const optedIn = common.buildRootPiEnv("/tmp/live-agent", dirtyBase, { PI_SUBAGENT_SPAWNABLE: "other-agent" });
+
+		assert.equal(optedIn.PI_SUBAGENT_SPAWNABLE, "other-agent");
+	});
+
+	void it("renders env -u flags for every root lineage key and blanks every identity/denial key", () => {
+		const flags = common.rootIsolationUnsetFlags();
+
+		for (const key of [
+			"PI_SUBAGENT_SPAWNABLE",
+			"PI_SUBAGENT_SPAWN_BUDGET",
+			"PI_SUBAGENT_SPAWN_DEPTH",
+			"PI_SUBAGENT_SPAWN_WIDTH",
+			"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
+			"PI_SUBAGENT_PARENT_SESSION",
+			"PI_SUBAGENT_SESSION",
+		]) {
+			assert.match(flags, new RegExp(`-u ${key}\\b`), key);
+		}
+
+		const blanks = common.rootIsolationBlankAssignments();
+
+		for (const key of [
+			"PI_PACKAGE_DIR",
+			"PI_SUBAGENT_AGENT",
+			"PI_SUBAGENT_NAME",
+			"PI_SUBAGENT_AUTO_EXIT",
+			"PI_SUBAGENT_EXTENSIONS",
+			"PI_DENY_TOOLS",
+			"PI_ARTIFACT_PROJECT_ROOT",
+		]) {
+			assert.match(blanks, new RegExp(`(?:^| )${key}=`), key);
+		}
+	});
+
+	void it("delivers a root-sanitized env to the pi process launched through the tmux shell boundary", () => {
+		// Executes the actual launch path of test-frontmatter-mode-interactive.mjs
+		// with no network and no real pi/tmux: fake tmux runs the pane command in
+		// its own environment exactly as a fresh tmux server would, fake pi
+		// records the PI_* env it receives (marker keys only, no secrets) and
+		// writes the session files the script polls for, and fake pkill keeps the
+		// script's cleanup from signaling anything outside the scratch dir.
+		const scratch = mkdtempSync(join(tmpdir(), "fm-shell-probe-"));
+
+		try {
+			const bin = join(scratch, "bin");
+			const scratchTmp = join(scratch, "tmp");
+			const sourceConfig = join(scratch, "source-config");
+			mkdirSync(bin);
+			mkdirSync(scratchTmp);
+			mkdirSync(sourceConfig);
+			writeFileSync(join(bin, "tmux"), FAKE_TMUX_SH, { mode: 0o755 });
+			writeFileSync(join(bin, "pi"), FAKE_PI_SH, { mode: 0o755 });
+			writeFileSync(join(bin, "pkill"), FAKE_PKILL_SH, { mode: 0o755 });
+			// The script composes its pane command with env(1); provide the real
+			// one inside the isolated bin so nothing else on PATH is reachable.
+			symlinkSync("/usr/bin/env", join(bin, "env"));
+			writeFileSync(join(sourceConfig, "auth.json"), "{}");
+			writeFileSync(join(sourceConfig, "models.json"), "{}");
+			writeFileSync(join(sourceConfig, "settings.json"), "{}");
+
+			const capture = join(scratch, "child-pi-env.txt");
+
+			const result = spawnSync(process.execPath, [join(scriptsDir, "test-frontmatter-mode-interactive.mjs")], {
+				encoding: "utf8",
+				timeout: SPAWN_TIMEOUT_MS,
+				env: {
+					PATH: bin,
+					HOME: scratch,
+					TMPDIR: scratchTmp,
+					PI_SUBAGENT_LIVE_MODEL: "fake/model-x",
+					PI_CODING_AGENT_DIR: sourceConfig,
+					PI_TEST_ENV_CAPTURE: capture,
+					// Poisoned caller env: a non-spawning subagent exports tool
+					// denials that include subagent plus its caller identity;
+					// the spawned root parent must not inherit either.
+					PI_DENY_TOOLS: "subagent,subagent_resume",
+					PI_SUBAGENT_AGENT: "outer-child",
+					PI_SUBAGENT_NAME: "outer",
+					PI_SUBAGENT_AUTO_EXIT: "1",
+					PI_SUBAGENT_EXTENSIONS: "npm:outer-ext",
+					PI_ARTIFACT_PROJECT_ROOT: "/outer/artifacts",
+					PI_PACKAGE_DIR: "/outer/pkg",
+					PI_SUBAGENT_SPAWNABLE: "outer-agent",
+					PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: "2",
+					PI_SUBAGENT_PARENT_SESSION: "/outer/parent.jsonl",
+					PI_SUBAGENT_SESSION: "/outer/child.jsonl",
+				},
+			});
+
+			assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+
+			const delivered = Object.fromEntries(
+				readFileSync(capture, "utf8")
+					.split("\n")
+					.filter((line) => line.includes("="))
+					.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+			);
+
+			// Identity/denial blanks mirror buildRootPiEnv for a root parent.
+			for (const key of [
+				"PI_PACKAGE_DIR",
+				"PI_SUBAGENT_AGENT",
+				"PI_SUBAGENT_NAME",
+				"PI_SUBAGENT_AUTO_EXIT",
+				"PI_SUBAGENT_EXTENSIONS",
+				"PI_DENY_TOOLS",
+				"PI_ARTIFACT_PROJECT_ROOT",
+			]) {
+				assert.equal(delivered[key], "", `${key} must be blank for a root parent`);
+			}
+
+			// Lineage and grant keys must be absent, not blank: an empty
+			// PI_SUBAGENT_SPAWNABLE is a deny-all grant.
+			for (const key of [
+				"PI_SUBAGENT_SPAWNABLE",
+				"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
+				"PI_SUBAGENT_PARENT_SESSION",
+				"PI_SUBAGENT_SESSION",
+			]) {
+				assert.equal(key in delivered, false, `${key} must be absent for a root parent`);
+			}
+
+			// The script's own explicit assignments still win over the blanks.
+			assert.equal(delivered.PI_SUBAGENT_MUX, "tmux");
+			assert.equal(delivered.PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS, "1");
+			assert.ok(delivered.PI_CODING_AGENT_DIR?.startsWith(scratchTmp), "config dir must stay in the scratch TMPDIR");
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
 });
+
+/**
+ * No-network fake tmux: `-V` must succeed for the availability probe, and
+ * new-session runs the pane command in this process's environment, matching a
+ * fresh tmux server (which inherits the launching client's environment).
+ */
+const FAKE_TMUX_SH = `#!/bin/sh
+# execTmux always passes -S <socket> first; drop it before dispatching.
+[ "$1" = "-S" ] && shift 2
+case "$1" in
+-V) echo "tmux fake" ;;
+has-session) exit 0 ;;
+new-session)
+	prev=""
+	cmd=""
+	for a in "$@"; do
+		[ "$prev" = "-c" ] && cmd="$a"
+		prev="$a"
+	done
+	[ -n "$cmd" ] || exit 1
+	/bin/sh -c "$cmd"
+	;;
+list-panes) echo "%0" ;;
+kill-session) exit 0 ;;
+*) exit 0 ;;
+esac
+`;
+
+/**
+ * No-network fake pi: records the PI_* environment actually delivered to the
+ * launched process and writes the session files the live script polls for.
+ */
+const FAKE_PI_SH = `#!/bin/sh
+prev=""
+for a in "$@"; do
+	[ "$prev" = "--session-dir" ] && dir="$a"
+	prev="$a"
+done
+[ -n "$PI_TEST_ENV_CAPTURE" ] && /usr/bin/env | /usr/bin/grep '^PI_' | /usr/bin/sort > "$PI_TEST_ENV_CAPTURE"
+echo '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"TEST_INTERACTIVE_DONE"}]}}' > "$dir/parent-fake.jsonl"
+echo '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"FM_INTERACTIVE_OK background degradation output"}]}}' > "$dir/child-fake.jsonl"
+`;
+
+/** No-op pkill so the script's cleanup cannot signal real processes. */
+const FAKE_PKILL_SH = "#!/bin/sh\nexit 0\n";
 
 void describe("live script launch names", () => {
 	void it("uses lower-kebab 2-4 word machine handles in every scripted subagent launch", () => {
@@ -357,6 +707,106 @@ void describe("live script polling", () => {
 });
 
 void describe("live verified fan-out verifier contract", () => {
+	void it("carries models-store.json into the isolated private config so store-only endpoints resolve", () => {
+		// Fake credentials and a fake provider throughout: the launch ref names
+		// a model the store does not list, so the launch preflight fails closed
+		// before any worktree, candidate, or backend call, after the private
+		// config dir was created. PI_SUBAGENT_KEEP_E2E_TMP keeps that dir for
+		// inspection; this test owns and removes the scratch root.
+		const scratch = mkdtempSync(join(tmpdir(), "vf-config-probe-"));
+
+		try {
+			const bin = join(scratch, "bin");
+			const scratchTmp = join(scratch, "tmp");
+			const sourceConfig = join(scratch, "source-config");
+			mkdirSync(bin);
+			mkdirSync(scratchTmp);
+			mkdirSync(sourceConfig);
+			// The fixture repo step needs git; nothing else on PATH is reachable.
+			symlinkSync("/usr/bin/git", join(bin, "git"));
+			writeFileSync(
+				join(sourceConfig, "auth.json"),
+				JSON.stringify({ fakeprov: { type: "api_key", key: "FAKE-NOT-A-SECRET" } }),
+			);
+			writeFileSync(join(sourceConfig, "models.json"), "{}");
+			writeFileSync(join(sourceConfig, "settings.json"), "{}");
+			writeFileSync(
+				join(sourceConfig, "models-store.json"),
+				JSON.stringify({
+					fakeprov: {
+						models: [{ id: "present-verifier", baseUrl: "http://127.0.0.1:9/v1" }],
+					},
+				}),
+			);
+
+			const result = spawnSync(process.execPath, [join(scriptsDir, "test-e2e-live-verified-fanout.mjs")], {
+				encoding: "utf8",
+				timeout: SPAWN_TIMEOUT_MS,
+				env: {
+					PATH: bin,
+					HOME: scratch,
+					TMPDIR: scratchTmp,
+					PI_SUBAGENT_ALLOW_VERIFIED_E2E: "1",
+					PI_SUBAGENT_VF_E2E_MODEL: "fakeprov/candidate-1",
+					PI_SUBAGENT_VF_E2E_VERIFIER_MODEL: "fakeprov/absent-verifier",
+					PI_SUBAGENT_KEEP_E2E_TMP: "1",
+					PI_CODING_AGENT_DIR: sourceConfig,
+				},
+			});
+
+			const output = `${result.stdout}${result.stderr}`;
+
+			assert.notEqual(result.status, 0, output);
+			assert.match(output, /no usable endpoint/);
+			assert.match(output, /No attempt was launched/);
+
+			// The isolated config keeps a private copy of every resolver input,
+			// including the store-only endpoint source, at owner-only modes.
+			const keptRoot = readdirSync(scratchTmp).find((entry) => entry.startsWith("pi-vf-e2e-"));
+
+			assert.ok(keptRoot, "kept tmp root not found");
+
+			const configDir = join(scratchTmp, keptRoot, "agent");
+
+			assert.equal(statSync(configDir).mode & 0o777, 0o700);
+
+			for (const name of ["auth.json", "models.json", "settings.json", "models-store.json"]) {
+				assert.equal(statSync(join(configDir, name)).mode & 0o777, 0o600, name);
+			}
+
+			assert.match(readFileSync(join(configDir, "models-store.json"), "utf8"), /fakeprov/);
+
+			// Resolve a model that exists only in the copied store. Resolution is
+			// local config reading, not a capability probe or backend request.
+			const resolverUrl = new URL("../src/vf/verifier-profile.ts", import.meta.url).href;
+
+			const resolveProbe = spawnSync(
+				process.execPath,
+				[
+					"--input-type=module",
+					"-e",
+					`import { resolveVerifierModel } from ${JSON.stringify(resolverUrl)};
+const resolved = resolveVerifierModel({ override: "fakeprov/present-verifier", baseCwd: process.cwd(), env: {} });
+process.stdout.write(JSON.stringify(resolved.env));`,
+				],
+				{
+					cwd: scratch,
+					encoding: "utf8",
+					timeout: SPAWN_TIMEOUT_MS,
+					env: { PATH: bin, HOME: scratch, TMPDIR: scratchTmp, PI_CODING_AGENT_DIR: configDir },
+				},
+			);
+
+			assert.equal(resolveProbe.status, 0, resolveProbe.stderr);
+			assert.deepEqual(parseJson(resolveProbe.stdout), {
+				OPENAI_BASE_URL: "http://127.0.0.1:9/v1",
+				OPENAI_API_KEY: "FAKE-NOT-A-SECRET",
+			});
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	});
+
 	void it("needs an explicit verifier model only once the live opt-in is present, and fails before creating resources", () => {
 		const script = "test-e2e-live-verified-fanout.mjs";
 

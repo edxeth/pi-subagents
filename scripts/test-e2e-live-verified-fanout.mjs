@@ -32,20 +32,11 @@
  */
 
 import { spawnSync } from "node:child_process";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeVerifierModelRef } from "../src/vf/model-ref.ts";
-import { requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
+import { copyLiveConfig, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
 
 function assert(condition, message) {
 	if (!condition) throw new Error(`assert failed: ${message}`);
@@ -108,18 +99,18 @@ console.error(`[vf-e2e] tmp root: ${tmpRoot}`);
 
 console.error(`[vf-e2e] candidate model: ${CANDIDATE_MODEL} (broken fixture in slot w${BROKEN_SLOT})`);
 
-// Isolated pi config for the real candidate sessions: the user's credentials
-// and model catalog, but no ambient extensions/MCP servers.
+// Isolated pi config for the real candidate sessions: the caller's
+// credentials and model catalog, but no ambient extensions/MCP servers.
+// models-store.json must come along: a verifier provider can have its working
+// endpoint only there (models.json may not list it), and the endpoint
+// resolver reads the store from this config dir. copyLiveConfig keeps the
+// copies owner-only and removes the dir if a copy fails.
 const sourceConfigDir =
 	process.env.PI_CODING_AGENT_DIR && existsSync(join(process.env.PI_CODING_AGENT_DIR, "auth.json"))
 		? process.env.PI_CODING_AGENT_DIR
 		: join(homedir(), ".pi", "agent");
 
-for (const name of ["auth.json", "settings.json", "models.json"]) {
-	const source = join(sourceConfigDir, name);
-
-	if (existsSync(source)) copyFileSync(source, join(configDir, name));
-}
+copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "models-store.json"]);
 
 // Reuse the pre-provisioned verifier venv when it exists (the temp
 // PI_CODING_AGENT_DIR would otherwise re-provision a fresh one).
@@ -137,6 +128,8 @@ for (const name of [
 	"PI_SUBAGENT_SPAWN_DEPTH",
 	"PI_SUBAGENT_SPAWN_WIDTH",
 	"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
+	"PI_SUBAGENT_PARENT_SESSION",
+	"PI_SUBAGENT_SESSION",
 	"PI_SUBAGENT_EXTENSIONS",
 	"PI_SUBAGENT_AGENT",
 	"PI_SUBAGENT_NAME",

@@ -18,27 +18,13 @@ import {
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
-import { readJsonString } from "../src/session/session-json.ts";
+import { findRosterContent } from "./live-test-session-queries.mjs";
 
 const results = [];
 
 function check(label, ok, detail = "") {
 	results.push({ label, ok, detail });
 	console.error(`${ok ? "PASS" : "FAIL"}: ${label}${detail ? ` — ${detail}` : ""}`);
-}
-
-function findRosterContent(sessionDir) {
-	for (const file of listJsonlFiles(sessionDir)) {
-		for (const event of parseJsonl(file)) {
-			const message = event?.message ?? event;
-
-			const content = readJsonString(message?.content);
-
-			if (message?.customType === "subagent_roster" && content !== undefined) return content;
-		}
-	}
-
-	return null;
 }
 
 function sliceBetween(text, startMarker, endMarker) {
