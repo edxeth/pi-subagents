@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
-import { assert, createTestDir, join } from "../support/index.ts";
+import { assert, createTestDir, join, removeCreatedTestDir } from "../support/index.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { isJsonObject, parseJson, readJsonBoolean, readJsonString } from "../../src/session/session-json.ts";
 import type { RunBridgeOptions } from "../../src/vf/verifier/bridge.ts";
 import { type MockVerifierConfig, VerifierBridgeError } from "../../src/vf/verifier/bridge-contract.ts";
@@ -18,6 +19,8 @@ import {
 	RUNNER_SCRIPT_PATH,
 	VerifierRuntimeError,
 } from "../../src/vf/verifier/venv.ts";
+
+isolateAmbientSpawnGrant();
 
 const CRITERIA = `# Test rubric
 
@@ -70,6 +73,9 @@ void describe("managed verifier venv", () => {
 	after(() => {
 		if (savedRoot === undefined) delete process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
 		else process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = savedRoot;
+		// The provisioned venvs are large; remove the suite's fixture root
+		// instead of waiting for the process-exit sweep.
+		removeCreatedTestDir(root);
 	});
 
 	void it("provisions a pinned, validated venv (uv preferred, python3-venv fallback) and reports repair steps on failure", () => {
@@ -678,5 +684,11 @@ print(json.dumps([runner.inspect_cache(path) for path in cases]))
 		assert.match(results[2][1], /unreadable/);
 		assert.strictEqual(results[3][0], false);
 		assert.strictEqual(results[3][1], "missing");
+	});
+
+	after(() => {
+		// The venv root provisioned in `before` is large; remove the suite's
+		// fixture root instead of waiting for the process-exit sweep.
+		removeCreatedTestDir(dir);
 	});
 });

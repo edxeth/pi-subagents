@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { runningSubagents } from "../../src/runtime/state.ts";
+import { completedSubagentResults, runningSubagents } from "../../src/runtime/state.ts";
 import { buildCompletedItems } from "../../src/tools/overlay/data.ts";
 import { wrapPlainText } from "../../src/tools/overlay/render-helpers.ts";
 import { registerSubagentsView, SubagentsOverlay } from "../../src/tools/subagents-view.ts";
@@ -793,5 +793,85 @@ void describe("subagents-view registration", () => {
 		assert.equal(runtime.recorder.sentUserMessages.length, 1);
 		assert.equal(runtime.recorder.sentUserMessages[0]?.content, "/subagents");
 		assert.deepEqual(runtime.recorder.sentUserMessages[0]?.options, { expandPromptTemplates: true });
+	});
+});
+
+void describe("resume editor submission and fresh-session failure reporting", () => {
+	void it("submits a resume for a completed run from the Completed tab and reports failures", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "subagents-resume-"));
+		const sessionFile = join(dir, "child.jsonl");
+
+		writeFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "session", version: 3, id: "s", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+		);
+		completedSubagentResults.set("c1", {
+			id: "c1",
+			name: "scout",
+			task: "",
+			summary: "",
+			exitCode: 0,
+			elapsed: 1000,
+			agent: "worker",
+			mode: "background",
+			status: "completed",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			async: true,
+			deliveredTo: null,
+			// A path that does not exist: the resume must surface the service's rejection.
+			sessionFile: join(dir, "missing.jsonl"),
+		});
+
+		const h = createOverlay();
+
+		try {
+			simulateKey(h.overlay, "\x1b[C"); // switch to the Completed tab
+
+			// Completed items build asynchronously after the tab entry; the tab shows Loading… until then.
+			let listed = false;
+
+			for (let waited = 0; waited < 2000 && !listed; waited += 25) {
+				listed = /scout/.test(renderLines(h.overlay).join("\n"));
+
+				if (!listed) await new Promise((resolve) => setTimeout(resolve, 25));
+			}
+
+			assert.match(renderLines(h.overlay).join("\n"), /scout/);
+			simulateKey(h.overlay, "\x1b[B"); // select the completed run
+
+			simulateKey(h.overlay, "m"); // open the resume editor for the completed run
+			simulateKey(h.overlay, "\r"); // empty submit: no-op
+			assert.equal(h.ui.notifications.length, 0);
+
+			for (const ch of "fix it") h.overlay.handleInput(ch);
+			simulateKey(h.overlay, "\r"); // submit; the resume service rejects the unknown file
+			await new Promise((resolve) => setTimeout(resolve, 100));
+
+			assert.match(h.ui.notifications.map((entry) => entry.message).join("\n"), /Failed: Session file not found/);
+		} finally {
+			h.overlay.dispose();
+			completedSubagentResults.delete("c1");
+			resetSubagentStateForTest();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("alt+s closes the overlay through handleInput, which then ignores input", () => {
+		const h = createOverlay();
+
+		try {
+			simulateKey(h.overlay, "\x1bs"); // escape-prefixed alt+s
+
+			assert.equal(h.closed(), true);
+
+			const notificationsBefore = h.ui.notifications.length;
+			simulateKey(h.overlay, "i"); // input after finish: the guard swallows it
+
+			assert.equal(h.ui.notifications.length, notificationsBefore);
+			assert.equal(h.closed(), true);
+		} finally {
+			h.overlay.dispose();
+		}
 	});
 });

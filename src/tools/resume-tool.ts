@@ -1,4 +1,4 @@
-import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
@@ -50,6 +50,101 @@ function forceSynchronousResumeIfNeeded(running: RunningSubagent, hasUI: boolean
 	running.async = false;
 	running.blocking = true;
 	markSubagentBatchBlocking();
+}
+
+/** The call args the resume renderers read. */
+interface ResumeCallArgs {
+	sessionFile?: string;
+	name?: string;
+	agent?: string;
+	task?: string;
+}
+
+/** The render context pi hands tool renderers, derived from the tool-definition shape. */
+type ResumeRenderContext = Parameters<NonNullable<Parameters<ExtensionAPI["registerTool"]>[0]["renderCall"]>>[2];
+
+/** The stored launch metadata for a resume target; undefined when absent or unreadable. */
+function readResumeLaunchMetadata(sessionFile: string | undefined) {
+	if (!sessionFile) return undefined;
+
+	try {
+		return readSubagentLaunchMetadata(sessionFile);
+	} catch {
+		return undefined;
+	}
+}
+
+/** The header handle: accepted metadata names win; without one, the requested name or "subagent". */
+function resumeDisplayName(args: ResumeCallArgs, stored: ReturnType<typeof readResumeLaunchMetadata>): string {
+	const requested = args.name && args.name !== "Resume" ? args.name : "subagent";
+
+	return stored?.name || requested;
+}
+
+/** Header identity for the resume call line; an empty stored agent must not erase the caller's badge. */
+function resumeCallIdentity(args: ResumeCallArgs) {
+	const stored = readResumeLaunchMetadata(args.sessionFile);
+
+	return {
+		name: resumeDisplayName(args, stored),
+		agent: stored?.agent || args.agent,
+	};
+}
+
+/** The resume call header: arrow, title, handle, agent badge, task preview. */
+function renderResumeCall(args: ResumeCallArgs, theme: Theme, context: ResumeRenderContext) {
+	const { name, agent } = resumeCallIdentity(args);
+	const agentBadge = agent ? theme.fg("dim", ` (${agent})`) : "";
+	const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
+	text.setText(
+		"▸ " +
+			theme.fg("toolTitle", theme.bold("Resume")) +
+			" " +
+			theme.fg("accent", theme.bold(name)) +
+			agentBadge +
+			formatTaskPreview(args.task ?? "", context, theme),
+	);
+
+	return text;
+}
+
+/** The statuses the completion renderer owns; a started resume stays an empty placeholder. */
+function isTerminalResumeStatus(status: string | undefined): boolean {
+	return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+/** The first content block's text; non-text content renders as no text. */
+function firstResultText(result: AgentToolResult<unknown>): string {
+	const firstContent = result.content?.[0];
+
+	return firstContent?.type === "text" ? firstContent.text : "";
+}
+
+/** The resume result: empty while starting, the completion block when finished, dimmed text otherwise. */
+function renderResumeResult(
+	result: AgentToolResult<unknown>,
+	opts: Parameters<typeof renderSubagentCompletionText>[1],
+	theme: Theme,
+	context: ResumeRenderContext,
+) {
+	const { status } = getToolResultKind(result);
+
+	if (status === "started") return new Text("", 0, 0);
+
+	if (isTerminalResumeStatus(status)) {
+		return renderSubagentCompletionText(
+			result,
+			opts,
+			theme,
+			context.lastComponent instanceof Text ? context.lastComponent : undefined,
+			true,
+		);
+	}
+
+	const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
+	component.setText(theme.fg("dim", firstResultText(result)));
+
+	return component;
 }
 
 export function registerSubagentResumeTool(
@@ -112,55 +207,8 @@ export function registerSubagentResumeTool(
 				}),
 			),
 		}),
-		renderCall(args, theme, context) {
-			let name = args.name && args.name !== "Resume" ? args.name : "subagent";
-			let agent = args.agent;
-
-			if (args.sessionFile) {
-				try {
-					const lm = readSubagentLaunchMetadata(args.sessionFile);
-
-					if (lm?.name) name = lm.name;
-
-					if (lm?.agent) agent = lm.agent;
-				} catch {}
-			}
-
-			const agentBadge = agent ? theme.fg("dim", ` (${agent})`) : "";
-			const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
-			text.setText(
-				"▸ " +
-					theme.fg("toolTitle", theme.bold("Resume")) +
-					" " +
-					theme.fg("accent", theme.bold(name)) +
-					agentBadge +
-					formatTaskPreview(args.task ?? "", context, theme),
-			);
-
-			return text;
-		},
-		renderResult(result, opts, theme, context) {
-			const { status } = getToolResultKind(result);
-
-			if (status === "started") return new Text("", 0, 0);
-
-			if (status === "completed" || status === "failed" || status === "cancelled") {
-				return renderSubagentCompletionText(
-					result,
-					opts,
-					theme,
-					context.lastComponent instanceof Text ? context.lastComponent : undefined,
-					true,
-				);
-			}
-
-			const firstContent = result.content?.[0];
-			const text = firstContent?.type === "text" ? firstContent.text : "";
-			const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
-			component.setText(theme.fg("dim", text));
-
-			return component;
-		},
+		renderCall: renderResumeCall,
+		renderResult: renderResumeResult,
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			const sessionFile = params.sessionFile;
 

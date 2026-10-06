@@ -1,6 +1,7 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { isJsonObject } from "../src/session/session-json.ts";
 
 /** Thinking levels pi accepts after the last `:` of a model ref. */
 const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
@@ -64,9 +65,41 @@ export function liveThinkingLine(ref) {
 }
 
 /**
+ * Rewrite copied user settings so a live test boots a controlled pi surface.
+ *
+ * - `packages` is dropped: copied user packages make every fresh-config pi
+ *   start run bun installs and git clones, adding tens of network-dependent
+ *   seconds that the live tests neither control nor test.
+ * - `quietStartup` is forced off: pi hides its startup header and model-scope
+ *   text when it is true, and herdr/TUI readiness gates match on that text, so
+ *   a copied true value makes those gates time out no matter how long they
+ *   wait (verified live 2026-10-05: TUI fully rendered, zero markers at 60s).
+ *
+ * Everything else is preserved. An unparseable file is copied raw so setup
+ * behaves as it did before this normalization existed.
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+function normalizeLiveSettings(raw) {
+	try {
+		const settings = JSON.parse(raw);
+
+		if (!isJsonObject(settings)) return raw;
+		delete settings.packages;
+		settings.quietStartup = false;
+
+		return JSON.stringify(settings, null, "\t");
+	} catch {
+		return raw;
+	}
+}
+
+/**
  * Copy the named config files into a private config dir. Files that carry
  * credentials (auth.json) stay owner-only even when the source is more open.
- * On failure the config dir is removed and the error rethrown.
+ * settings.json is written normalized (see normalizeLiveSettings). On failure
+ * the config dir is removed and the error rethrown.
  *
  * @param {string} sourceDir
  * @param {string} configDir
@@ -83,7 +116,15 @@ export function copyLiveConfig(sourceDir, configDir, names) {
 			if (!existsSync(source)) continue;
 			const target = join(configDir, name);
 
-			copyFileSync(source, target);
+			// settings.json is written normalized; see normalizeLiveSettings for
+			// why a live test must not inherit the caller's packages or
+			// quietStartup value.
+			if (name === "settings.json") {
+				writeFileSync(target, normalizeLiveSettings(readFileSync(source, "utf8")));
+			} else {
+				copyFileSync(source, target);
+			}
+
 			chmodSync(target, PRIVATE_FILE_MODE);
 		}
 	} catch (error) {

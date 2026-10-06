@@ -94,13 +94,16 @@ function managedBool(
 
 /** The "90s / idle 30s (report)" timeout line, or "none" when no budget is set. */
 function formatBudgetLine(defs: AgentDetailDefaults | null, meta: StoredSubagentLaunchMetadata | undefined): string {
-	const wallClock = firstDefined(meta?.timeout, defs?.timeout);
-	const idle = firstDefined(meta?.idleTimeout, defs?.idleTimeout);
+	// Read each side once: an absent record and a null definition both behave as empty.
+	const metaFields: Partial<StoredSubagentLaunchMetadata> = meta ?? {};
+	const defFields: Partial<AgentDetailDefaults> = defs ?? {};
+	const wallClock = firstDefined(metaFields.timeout, defFields.timeout);
+	const idle = firstDefined(metaFields.idleTimeout, defFields.idleTimeout);
 	const budgets = [wallClock ? `${wallClock}s` : "", idle ? `idle ${idle}s` : ""].filter(Boolean);
 
 	if (budgets.length === 0) return "none";
 
-	const onTimeout = firstDefined(meta?.onTimeout, defs?.onTimeout, "report");
+	const onTimeout = firstDefined(metaFields.onTimeout, defFields.onTimeout, "report");
 
 	return `${budgets.join(" / ")} (${onTimeout})`;
 }

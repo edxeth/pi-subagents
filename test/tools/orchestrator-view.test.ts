@@ -1,4 +1,5 @@
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { rmSync } from "node:fs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 /** The read-only session-manager surface extension contexts expose. */
@@ -702,5 +703,136 @@ void describe("orchestrator guard messages", () => {
 			getOrchestratorGuardMessage(guardSnapshot("context-unavailable")),
 			"Session changes unavailable: pending messages are queued; wait or stop explicitly.",
 		);
+	});
+});
+
+void describe("orchestrator confirm key actions", () => {
+	void it("moves focus, dismisses, and submits fresh-session confirmation", () => {
+		const off = createOverlay();
+
+		try {
+			openOrchestrator(off.overlay);
+			off.overlay.handleInput("\x1b[B"); // select session-fresh
+			off.overlay.handleInput("\r"); // open confirmation; Cancel is the default
+			assert.match(renderText(off.overlay), /\[ Cancel \]/);
+
+			off.overlay.handleInput("\x1b[D"); // left keeps Cancel focused
+			off.overlay.handleInput("\r"); // enter on Cancel dismisses to the list
+			off.overlay.handleInput("\r"); // reopen
+			off.overlay.handleInput("\x1b[C"); // right focuses Start
+			assert.match(renderText(off.overlay), /\[ Start \]/);
+			off.overlay.handleInput("\r"); // submit
+			assert.deepEqual(off.getResult(), { kind: "fresh-session", targetMode: true });
+		} finally {
+			off.overlay.dispose();
+		}
+	});
+
+	void it("escape closes the overlay from the orchestrator tab", () => {
+		const off = createOverlay();
+
+		try {
+			openOrchestrator(off.overlay);
+			off.overlay.handleInput("\x1b");
+
+			assert.equal(off.getResult(), null);
+		} finally {
+			off.overlay.dispose();
+		}
+	});
+});
+
+void describe("fresh-session failure reporting", () => {
+	void it("reports newSession failures with the target-mode wording", async () => {
+		const dir = createTestDir();
+		const oldSession = SessionManager.create(dir, dir);
+		const { runtime } = createRuntime();
+		const recorder = new ExtensionRecorder();
+		registerSubagentsView(recorder.api, runtime);
+		const command = recorder.commands.get("subagents");
+		assert.ok(command);
+
+		try {
+			for (const targetMode of [true, false]) {
+				const ctx = commandContext({
+					cwd: dir,
+					sessionManager: oldSession,
+					ui: recordingUi({ custom: customResolving({ kind: "fresh-session", targetMode }) }),
+					newSession: async () => {
+						throw new Error("boom");
+					},
+				});
+
+				await command.handler("", ctx);
+
+				const messages = ctx.ui.notifications.map((entry) => entry.message).join("\n");
+				const wording = targetMode ? "orchestrator" : "normal";
+
+				assert.match(messages, new RegExp(`Could not start a fresh ${wording} session: boom`));
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+void describe("fresh-session confirm key actions", () => {
+	void it("cancels with n and escape, ignores unbound keys, and focuses with arrows", () => {
+		const off = createOverlay();
+
+		try {
+			openOrchestrator(off.overlay);
+			off.overlay.handleInput("\x1b[B"); // select session-fresh
+			off.overlay.handleInput("\r"); // open confirmation; Cancel is the default
+			assert.match(renderText(off.overlay), /\[ Cancel \]/);
+
+			off.overlay.handleInput("n"); // n cancels back to the list
+			assert.match(renderText(off.overlay), /Session actions/);
+
+			off.overlay.handleInput("\r"); // reopen
+			off.overlay.handleInput("x"); // unbound key: no-op, still confirming
+			assert.match(renderText(off.overlay), /\[ Cancel \]/);
+
+			off.overlay.handleInput("\x1b[A"); // up focuses Cancel
+			assert.match(renderText(off.overlay), /\[ Cancel \]/);
+
+			off.overlay.handleInput("\x1b"); // escape cancels back to the list
+			assert.match(renderText(off.overlay), /Session actions/);
+
+			off.overlay.handleInput("\r"); // reopen
+			off.overlay.handleInput("\x1b[B"); // down focuses Start
+			assert.match(renderText(off.overlay), /\[ Start \]/);
+
+			off.overlay.handleInput("y"); // y keeps Start focused
+			assert.match(renderText(off.overlay), /\[ Start \]/);
+			off.overlay.handleInput("\r"); // submit
+			assert.deepEqual(off.getResult(), { kind: "fresh-session", targetMode: true });
+		} finally {
+			off.overlay.dispose();
+		}
+	});
+
+	void it("switches tabs with left from the orchestrator tab and moves selection with up", () => {
+		const off = createOverlay();
+
+		try {
+			openOrchestrator(off.overlay);
+
+			off.overlay.handleInput("\x1b[A"); // up at the first row: clamps, stays on the tab
+			assert.match(renderText(off.overlay), /Delegate-only/);
+
+			off.overlay.handleInput("\x1b[D"); // left: back to the previous tab
+			assert.doesNotMatch(renderText(off.overlay), /Delegate-only/);
+
+			off.overlay.handleInput("\x1b[C"); // right: forward again
+			off.overlay.handleInput("\x1b[C"); // right: onto Orchestrator
+			assert.match(renderText(off.overlay), /Delegate-only/);
+
+			off.overlay.handleInput("\x1b[B"); // down moves the action selection
+			off.overlay.handleInput("\x1b[A"); // up moves it back
+			assert.match(renderText(off.overlay), /Delegate-only/);
+		} finally {
+			off.overlay.dispose();
+		}
 	});
 });

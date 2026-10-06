@@ -191,50 +191,56 @@ export function renderOrchestratorConfirmation(
 	return [fitted[0], fitted.at(-1) ?? buttons].slice(0, height);
 }
 
-function buildLayout(snapshot: OrchestratorSnapshot, width: number, localError?: string): OrchestratorLayout {
-	const statusLines: LayoutLine[] = [];
-	const lines: LayoutLine[] = [];
-	const actionRanges: Array<{ start: number; end: number }> = [];
+/** Wrap+push primitive for the fixed status header. */
+function appendStatusLine(statusLines: LayoutLine[], width: number, text: string, tone?: ThemeTone): void {
+	const wrapped = wrapPlainText(text, Math.max(8, width), MAX_WRAP_LINES);
 
-	const addStatus = (text: string, tone?: ThemeTone) => {
-		const wrapped = wrapPlainText(text, Math.max(8, width), MAX_WRAP_LINES);
+	for (const line of wrapped) statusLines.push({ text: line, tone });
+}
 
-		for (const line of wrapped) statusLines.push({ text: line, tone });
-	};
+/** Wrap+push primitive for body lines, indenting continuation lines to the prefix width. */
+function appendWrappedLine(
+	lines: LayoutLine[],
+	width: number,
+	text: string,
+	tone?: ThemeTone,
+	actionIndex?: number,
+	prefix = "",
+): void {
+	const wrapped = wrapPlainText(text, Math.max(8, width - prefix.length), MAX_WRAP_LINES);
 
-	const addWrapped = (text: string, tone?: ThemeTone, actionIndex?: number, prefix = "") => {
-		const wrapped = wrapPlainText(text, Math.max(8, width - prefix.length), MAX_WRAP_LINES);
+	for (let i = 0; i < wrapped.length; i++) {
+		lines.push({
+			text: (i === 0 ? prefix : " ".repeat(prefix.length)) + wrapped[i],
+			tone,
+			actionIndex,
+		});
+	}
+}
 
-		for (let i = 0; i < wrapped.length; i++) {
-			lines.push({
-				text: (i === 0 ? prefix : " ".repeat(prefix.length)) + wrapped[i],
-				tone,
-				actionIndex,
-			});
-		}
-	};
+/** The parent status line in the four width variants, compact forms first. */
+function parentStatusLine(snapshot: OrchestratorSnapshot, width: number): string {
+	const state = snapshot.parentIdle === true ? "idle" : "busy";
 
-	addStatus("Current session: " + modeLabel(snapshot.currentMode), "accent");
-	const guard = getOrchestratorGuardMessage(snapshot);
+	if (width < 20) return `P:${state} k:${snapshot.runningSubagents}`;
 
-	if (guard) addStatus(renderGuardStatus(snapshot, width), "warning");
-	addStatus(
-		width < 20
-			? `P:${snapshot.parentIdle === true ? "idle" : "busy"} k:${snapshot.runningSubagents}`
-			: width < 32
-				? `Parent ${snapshot.parentIdle === true ? "idle" : "busy"} · kids ${snapshot.runningSubagents}`
-				: width < 40
-					? `Parent ${snapshot.parentIdle === true ? "idle" : "busy"} · children ${snapshot.runningSubagents}`
-					: "Parent: " +
-						(snapshot.parentIdle === true ? "idle" : "busy") +
-						" · Running children: " +
-						snapshot.runningSubagents,
-	);
+	if (width < 32) return `Parent ${state} · kids ${snapshot.runningSubagents}`;
 
-	if (width >= 32) addStatus("Delegate-only: coordination tools only.", "muted");
+	if (width < 40) return `Parent ${state} · children ${snapshot.runningSubagents}`;
 
-	addWrapped("Session actions", "accent");
+	return "Parent: " + state + " · Running children: " + snapshot.runningSubagents;
+}
 
+/** The appender signatures the layout sections share. */
+type WrappedLineAppender = (text: string, tone?: ThemeTone, actionIndex?: number, prefix?: string) => void;
+
+/** The session action list with each action's selectable line range. */
+function appendSessionActionLines(
+	snapshot: OrchestratorSnapshot,
+	lines: LayoutLine[],
+	actionRanges: Array<{ start: number; end: number }>,
+	addWrapped: WrappedLineAppender,
+): void {
 	for (const [index, action] of getOrchestratorActions(snapshot).entries()) {
 		if (action.id === "default-toggle") continue;
 		const start = lines.length;
@@ -245,20 +251,36 @@ function buildLayout(snapshot: OrchestratorSnapshot, width: number, localError?:
 		if (action.description) addWrapped(action.description, "muted", index, "    ");
 		actionRanges[index] = { start, end: labelEnd };
 	}
+}
 
-	lines.push({ text: "" });
+/** The global-default block and its selectable range. */
+function appendGlobalPreferenceLines(
+	snapshot: OrchestratorSnapshot,
+	width: number,
+	lines: LayoutLine[],
+	actionRanges: Array<{ start: number; end: number }>,
+	addWrapped: WrappedLineAppender,
+): void {
 	addWrapped("Global preference", "accent");
 	const globalAction = getOrchestratorActions(snapshot)[2];
 
-	if (globalAction) {
-		const start = lines.length;
+	if (!globalAction) return;
 
-		const globalLabel = width < 20 ? `Default: ${modeLabel(snapshot.savedGlobalDefault)}` : globalAction.label;
+	const start = lines.length;
 
-		addWrapped(globalLabel, "text", 2, "  ");
-		actionRanges[2] = { start, end: lines.length };
-	}
+	const globalLabel = width < 20 ? `Default: ${modeLabel(snapshot.savedGlobalDefault)}` : globalAction.label;
 
+	addWrapped(globalLabel, "text", 2, "  ");
+	actionRanges[2] = { start, end: lines.length };
+}
+
+/** Error line, saved/effective summary, env-override warnings, and the closing note. */
+function appendPreferenceFooterLines(
+	snapshot: OrchestratorSnapshot,
+	localError: string | undefined,
+	lines: LayoutLine[],
+	addWrapped: WrappedLineAppender,
+): void {
 	const error = getOrchestratorError(snapshot, localError);
 
 	if (error) addWrapped("Error: " + error, "error", 2);
@@ -275,6 +297,31 @@ function buildLayout(snapshot: OrchestratorSnapshot, width: number, localError?:
 	}
 
 	addWrapped("Changing this default does not switch the current session.", "muted");
+}
+
+function buildLayout(snapshot: OrchestratorSnapshot, width: number, localError?: string): OrchestratorLayout {
+	const statusLines: LayoutLine[] = [];
+	const lines: LayoutLine[] = [];
+	const actionRanges: Array<{ start: number; end: number }> = [];
+	const addStatus = (text: string, tone?: ThemeTone) => appendStatusLine(statusLines, width, text, tone);
+
+	const addWrapped: WrappedLineAppender = (text, tone, actionIndex, prefix = "") =>
+		appendWrappedLine(lines, width, text, tone, actionIndex, prefix);
+
+	addStatus("Current session: " + modeLabel(snapshot.currentMode), "accent");
+	const guard = getOrchestratorGuardMessage(snapshot);
+
+	if (guard) addStatus(renderGuardStatus(snapshot, width), "warning");
+	addStatus(parentStatusLine(snapshot, width));
+
+	if (width >= 32) addStatus("Delegate-only: coordination tools only.", "muted");
+
+	addWrapped("Session actions", "accent");
+	appendSessionActionLines(snapshot, lines, actionRanges, addWrapped);
+
+	lines.push({ text: "" });
+	appendGlobalPreferenceLines(snapshot, width, lines, actionRanges, addWrapped);
+	appendPreferenceFooterLines(snapshot, localError, lines, addWrapped);
 
 	return { statusLines, lines, actionRanges };
 }

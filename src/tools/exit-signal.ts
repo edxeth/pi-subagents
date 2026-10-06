@@ -54,6 +54,15 @@ function classifyExitPayload(
 	};
 }
 
+/** Best-effort durable completion marker; a failed append must not fail the exit write. */
+function appendCompletionEntry(deps: ExitSignalWriterDeps, contextPressure: boolean): void {
+	try {
+		deps.pi.appendEntry(SUBAGENT_COMPLETION_ENTRY, {
+			reason: contextPressure ? SUBAGENT_CONTEXT_PRESSURE_REASON : "normal",
+		});
+	} catch {}
+}
+
 export function createExitSignalWriter(deps: ExitSignalWriterDeps) {
 	return function writeExitSignal(payload: JsonObject, opts?: { supersede?: boolean; autonomous?: boolean }) {
 		const sessionFile = process.env.PI_SUBAGENT_SESSION;
@@ -75,11 +84,7 @@ export function createExitSignalWriter(deps: ExitSignalWriterDeps) {
 
 		if (!isNormalCompletion) return "accepted" as const;
 
-		try {
-			deps.pi.appendEntry(SUBAGENT_COMPLETION_ENTRY, {
-				reason: contextPressure ? SUBAGENT_CONTEXT_PRESSURE_REASON : "normal",
-			});
-		} catch {}
+		appendCompletionEntry(deps, contextPressure);
 
 		return "accepted" as const;
 	};

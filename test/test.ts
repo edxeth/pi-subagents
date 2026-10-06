@@ -20,6 +20,10 @@ await import("./session/orchestrator-state.test.ts");
 
 await import("./tools/subagent-done.test.ts");
 
+await import("./tools/startup-invocation.test.ts");
+
+await import("./tools/subagent-tool-renderers.test.ts");
+
 await import("./tools/caller-ping.test.ts");
 
 await import("./tools/optional-dependency.test.ts");
@@ -267,3 +271,7 @@ await import("./runtime/cache-warming-extension-loading.test.ts");
 await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
+
+await import("./support/fixture-roots.test.ts");
+
+await import("./support/ambient-spawn-grant.test.ts");
