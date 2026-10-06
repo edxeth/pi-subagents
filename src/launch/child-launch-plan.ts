@@ -107,6 +107,71 @@ export interface ResolvedModelRef {
 	thinking: string | undefined;
 }
 
+type AvailableModels = ReturnType<ModelRegistryLike["getAvailable"]>;
+
+/**
+ * Resolve a bare id (no provider) through the registry. A single match wins;
+ * several matches resolve through the parent's own provider or fail closed.
+ */
+function resolveBareModelId(id: string, available: AvailableModels, parentProvider: string | undefined): string {
+	const matches = available.filter((candidate) => candidate.id === id);
+
+	if (matches.length === 1) return `${matches[0].provider}/${id}`;
+
+	if (matches.length > 1) {
+		if (parentProvider) {
+			const parentProviderMatch = matches.find((candidate) => candidate.provider === parentProvider);
+
+			if (parentProviderMatch) return `${parentProviderMatch.provider}/${id}`;
+		}
+
+		throw new Error(`Ambiguous model override '${id}'. Use provider/model.`);
+	}
+
+	throw new Error(`Unknown model override '${id}'.`);
+}
+
+/** Validate an already provider-qualified ref against the registry; the ref passes through unchanged. */
+function resolveQualifiedModelRef(model: string, available: AvailableModels): string {
+	const slash = model.indexOf("/");
+	const provider = model.slice(0, slash);
+	const id = model.slice(slash + 1);
+	const match = available.find((candidate) => candidate.provider === provider && candidate.id === id);
+
+	if (!match) throw new Error(`Unknown model override '${model}'.`);
+
+	return model;
+}
+
+/** Drop an inherited thinking level the resolved model does not support; explicit overrides must be valid. */
+function resolveSupportedThinking(
+	resolved: string,
+	thinking: string | undefined,
+	explicitThinking: boolean,
+	available: AvailableModels,
+): ResolvedModelRef {
+	if (!thinking) return { model: resolved, thinking };
+
+	const match = available.find((candidate) => `${candidate.provider}/${candidate.id}` === resolved);
+
+	if (!match) return { model: resolved, thinking };
+
+	const registryModel = { ...match, reasoning: match.reasoning !== false };
+	// SAFETY: getSupportedThinkingLevels reads only `reasoning` and `thinkingLevelMap`, and a registry entry carries both; no other Model field is accessed.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK requires a full Model for a function that reads two fields of it.
+	const sdkModel = registryModel as Parameters<typeof getSupportedThinkingLevels>[0];
+	const supported: string[] = getSupportedThinkingLevels(sdkModel);
+
+	if (supported.includes(thinking)) return { model: resolved, thinking };
+
+	if (!explicitThinking) return { model: resolved, thinking: undefined };
+
+	throw new Error(
+		`Model '${resolved}' does not support thinking level '${thinking}'. ` +
+			`Supported levels: ${supported.join(", ")}.`,
+	);
+}
+
 export function resolveAvailableModelRef(
 	model: string | undefined,
 	thinking: string | undefined,
@@ -118,60 +183,14 @@ export function resolveAvailableModelRef(
 	const available = modelRegistry.getAvailable();
 
 	if (available.length === 0) return { model, thinking };
+
 	const [parentProvider] = parentModelRef?.split("/") ?? [];
-	let resolved = model;
-	let provider: string | undefined;
-	let id: string;
-	const slash = model.indexOf("/");
 
-	if (slash === -1) {
-		id = model;
-		const matches = available.filter((candidate) => candidate.id === id);
+	const resolved = model.includes("/")
+		? resolveQualifiedModelRef(model, available)
+		: resolveBareModelId(model, available, parentProvider);
 
-		if (matches.length === 1) {
-			provider = matches[0]?.provider;
-			resolved = `${provider}/${id}`;
-		} else if (matches.length > 1 && parentProvider) {
-			const parentProviderMatch = matches.find((candidate) => candidate.provider === parentProvider);
-
-			if (parentProviderMatch) {
-				provider = parentProviderMatch.provider;
-				resolved = `${provider}/${id}`;
-			} else {
-				throw new Error(`Ambiguous model override '${model}'. Use provider/model.`);
-			}
-		} else if (matches.length > 1) {
-			throw new Error(`Ambiguous model override '${model}'. Use provider/model.`);
-		} else {
-			throw new Error(`Unknown model override '${model}'.`);
-		}
-	} else {
-		provider = model.slice(0, slash);
-		id = model.slice(slash + 1);
-		const match = available.find((candidate) => candidate.provider === provider && candidate.id === id);
-
-		if (!match) throw new Error(`Unknown model override '${model}'.`);
-	}
-
-	const match = available.find((candidate) => `${candidate.provider}/${candidate.id}` === resolved);
-
-	if (thinking && match) {
-		const registryModel = { ...match, reasoning: match.reasoning !== false };
-		// SAFETY: getSupportedThinkingLevels reads only `reasoning` and `thinkingLevelMap`, and a registry entry carries both; no other Model field is accessed.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK requires a full Model for a function that reads two fields of it.
-		const sdkModel = registryModel as Parameters<typeof getSupportedThinkingLevels>[0];
-		const supported: string[] = getSupportedThinkingLevels(sdkModel);
-
-		if (!supported.includes(thinking)) {
-			if (!explicitThinking) return { model: resolved, thinking: undefined };
-			throw new Error(
-				`Model '${resolved}' does not support thinking level '${thinking}'. ` +
-					`Supported levels: ${supported.join(", ")}.`,
-			);
-		}
-	}
-
-	return { model: resolved, thinking };
+	return resolveSupportedThinking(resolved, thinking, explicitThinking, available);
 }
 
 export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions): Promise<ChildLaunchPlan> {

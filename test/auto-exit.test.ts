@@ -3,6 +3,7 @@ import {
 	findLatestAssistantError,
 	isOperatorInput,
 	shouldDeferErrorForPiRecovery,
+	shouldAutoExitOnAgentEnd,
 	shouldRecoverProviderErrorMessage,
 } from "../src/auto-exit.ts";
 import { assert, describe, it } from "./support/index.ts";
@@ -196,5 +197,23 @@ void describe("endedAtToolUseBoundary", () => {
 		assert.equal(endedAtToolUseBoundary([assistantMessage("toolUse"), assistantMessage("stop")]), false);
 		assert.equal(endedAtToolUseBoundary([userMessage(), customMessage()]), false);
 		assert.equal(endedAtToolUseBoundary(undefined), false);
+	});
+});
+
+void describe("shouldAutoExitOnAgentEnd", () => {
+	void it("is true without messages or without any assistant message", () => {
+		assert.equal(shouldAutoExitOnAgentEnd(undefined), true);
+		assert.equal(shouldAutoExitOnAgentEnd([]), true);
+		assert.equal(shouldAutoExitOnAgentEnd([userMessage()]), true);
+	});
+
+	void it("is false only when the latest assistant message was aborted", () => {
+		assert.equal(shouldAutoExitOnAgentEnd([assistantMessage("aborted")]), false);
+		assert.equal(shouldAutoExitOnAgentEnd([assistantMessage("aborted"), toolResultMessage()]), false);
+	});
+
+	void it("is true when the latest assistant message finished, even with an error stop reason", () => {
+		assert.equal(shouldAutoExitOnAgentEnd([assistantMessage("stop")]), true);
+		assert.equal(shouldAutoExitOnAgentEnd([assistantMessage("error", "Provider unavailable")]), true);
 	});
 });

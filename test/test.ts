@@ -267,3 +267,13 @@ await import("./runtime/cache-warming-extension-loading.test.ts");
 await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
+
+await import("./subagents-wiring.test.ts");
+
+await import("./session/session-files.test.ts");
+
+await import("./testing/launch-args.test.ts");
+
+await import("./support/fixture-roots.test.ts");
+
+await import("./support/ambient-spawn-grant.test.ts");

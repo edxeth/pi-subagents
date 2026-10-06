@@ -30,6 +30,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
+import { CALLER_PING_TOOL_NAME } from "../../src/tools/tool-names.ts";
 
 /** The `id` of a raw JSONL record, or undefined when the line is not an object. */
 function idOf(entry: JsonValue | undefined): JsonValue | undefined {
@@ -468,6 +469,49 @@ void describe("session.ts", () => {
 
 			assert.deepEqual(mergeNewEntries(sourceFile, targetFile, 2), []);
 			assert.equal(readFileSync(targetFile, "utf8"), readFileSync(sourceFile, "utf8"));
+		});
+	});
+
+	void describe("findLastSubagentOutputWithSource tool-result skips", () => {
+		void it("skips caller_ping results and reports the earlier real tool result", () => {
+			const entries = [
+				{
+					type: "message",
+					message: {
+						role: "toolResult",
+						toolName: "bash",
+						content: [{ type: "text", text: "Actual child output." }],
+					},
+				},
+				{
+					type: "message",
+					message: {
+						role: "toolResult",
+						toolName: CALLER_PING_TOOL_NAME,
+						content: [{ type: "text", text: "Child asks for help." }],
+					},
+				},
+			];
+
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Actual child output.",
+				summarySource: "subagent",
+			});
+		});
+
+		void it("returns null when only textless tool results exist", () => {
+			const entries = [
+				{
+					type: "message",
+					message: {
+						role: "toolResult",
+						toolName: "bash",
+						content: [{ type: "text", text: "" }],
+					},
+				},
+			];
+
+			assert.equal(findLastSubagentOutputWithSource(entries), null);
 		});
 	});
 });

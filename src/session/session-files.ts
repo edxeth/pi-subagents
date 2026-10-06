@@ -215,6 +215,56 @@ function writeHeaderOnlySubagentSessionFile(
 	);
 }
 
+/** The parent branch a fork child inherits, roster-free and re-chained, or undefined when nothing survives. */
+function inheritForkBranch(parentManager: SessionManager, leafId: string): SessionEntry[] | undefined {
+	// Filter roster reminders out of the inherited branch, then re-chain the
+	// surviving entries. getBranch walks parentId links, so dropping an entry
+	// without re-linking leaves the next entry pointing at a missing id and
+	// silently truncates the fork's inherited context at that point.
+	const rawBranch = parentManager.getBranch(leafId);
+	const branch: SessionEntry[] = [];
+	let prevId: string | null = null;
+
+	for (const entry of rawBranch) {
+		if ("customType" in entry && entry.customType === "subagent_roster") continue;
+		branch.push({ ...entry, parentId: prevId });
+		prevId = entry.id;
+	}
+
+	return branch.length > 0 ? branch : undefined;
+}
+
+function seedForkSubagentSessionFile(
+	parentSessionFile: string,
+	childSessionFile: string,
+	cwd: string,
+	seedOptions?: {
+		sessionName?: string;
+		activeLeafId?: string | null;
+	},
+): void {
+	const parentManager = SessionManager.open(parentSessionFile, undefined, cwd);
+	const leafId = seedOptions?.activeLeafId ?? parentManager.getLeafId();
+
+	if (!leafId) {
+		writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
+
+		return;
+	}
+
+	const branch = inheritForkBranch(parentManager, leafId);
+
+	if (!branch) {
+		writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
+
+		return;
+	}
+
+	const header = buildChildSessionHeader(cwd, seedOptions?.sessionName, parentSessionFile);
+
+	writeFileSync(childSessionFile, `${[header, ...branch].map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8");
+}
+
 export function seedSubagentSessionFile(
 	mode: Exclude<SubagentSessionMode, "standalone">,
 	parentSessionFile: string,
@@ -225,7 +275,6 @@ export function seedSubagentSessionFile(
 		activeLeafId?: string | null;
 	},
 ): void {
-	void cwd;
 	mkdirSync(dirname(childSessionFile), { recursive: true });
 
 	// Write a session header for lineage-only so the session file exists before
@@ -238,46 +287,7 @@ export function seedSubagentSessionFile(
 		return;
 	}
 
-	if (mode === "fork") {
-		const parentManager = SessionManager.open(parentSessionFile, undefined, cwd);
-		const leafId = seedOptions?.activeLeafId ?? parentManager.getLeafId();
-
-		if (!leafId) {
-			writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
-
-			return;
-		}
-
-		// Filter roster reminders out of the inherited branch, then re-chain the
-		// surviving entries. getBranch walks parentId links, so dropping an entry
-		// without re-linking leaves the next entry pointing at a missing id and
-		// silently truncates the fork's inherited context at that point.
-		const rawBranch = parentManager.getBranch(leafId);
-		const branch: SessionEntry[] = [];
-		let prevId: string | null = null;
-
-		for (const entry of rawBranch) {
-			if ("customType" in entry && entry.customType === "subagent_roster") continue;
-			branch.push({ ...entry, parentId: prevId });
-			prevId = entry.id;
-		}
-
-		if (branch.length === 0) {
-			writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
-
-			return;
-		}
-
-		const header = buildChildSessionHeader(cwd, seedOptions?.sessionName, parentSessionFile);
-
-		writeFileSync(
-			childSessionFile,
-			`${[header, ...branch].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
-			"utf8",
-		);
-
-		return;
-	}
+	seedForkSubagentSessionFile(parentSessionFile, childSessionFile, cwd, seedOptions);
 }
 
 /** The id of the last non-`session` record line, or undefined when the line is not a usable record. */

@@ -18,6 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { readJsonString } from "../src/session/session-json.ts";
+import { buildRootPiEnv } from "./live-test-common.mjs";
 import { requireLiveTestModel } from "./live-test-config.mjs";
 
 const PARENT_MODEL = process.env.FORK_LIVE_PARENT_MODEL ?? requireLiveTestModel();
@@ -87,14 +88,14 @@ console.log("[live-fork-compact] parent model:", PARENT_MODEL);
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
-const env = {
-	...process.env,
-	PI_PACKAGE_DIR: "",
+const env = buildRootPiEnv("", process.env, {
 	PI_CODING_AGENT_SESSION_DIR: sessionDir,
 	PI_SUBAGENT_FORK_TRIM_DEBUG: "1",
 	PI_SUBAGENT_FORK_TRIM_DEBUG_LOG: join(tmpRoot, "fork-trim.log"),
-};
+});
 
+// This script drives the parent through PI_CODING_AGENT_SESSION_DIR instead of
+// a full agent dir, so the default PI_CODING_AGENT_DIR must stay absent.
 delete env.PI_CODING_AGENT_DIR;
 
 const args = [

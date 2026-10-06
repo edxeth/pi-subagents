@@ -22,6 +22,8 @@ import {
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { registerSetTabTitleTool, shouldRegisterSetTabTitleTool } from "./set-tab-title.ts";
 import {
+	type CallerPingDeps,
+	type CallerPingState,
 	createCallerPingState,
 	registerCallerPingTool,
 	rearmCallerPingExitAfterReenable,
@@ -64,10 +66,32 @@ function requestShutdown(ctx: { shutdown: () => void }) {
 	}, 0);
 }
 
-export default function (pi: ExtensionAPI) {
-	const doneParams = typebox?.Type?.Object
+/** `subagent_done` takes no parameters; schema via typebox when available, plain JSON otherwise. */
+function createDoneToolParams() {
+	return typebox?.Type?.Object
 		? typebox.Type.Object({})
 		: { type: "object", properties: {}, additionalProperties: false };
+}
+
+/**
+ * caller_ping lets an unattended child (a background `pi -p` run, or an
+ * auto-exit session whose operator has taken over) still ask its parent for
+ * help. Attended interactive sessions have the operator in the pane and skip it.
+ */
+function registerCallerPingWhenUnattended(
+	pi: ExtensionAPI,
+	callerPingState: CallerPingState,
+	deps: CallerPingDeps,
+	isInteractive: boolean,
+	autoExit: boolean,
+): void {
+	if (!isInteractive || autoExit) {
+		registerCallerPingTool(pi, callerPingState, deps);
+	}
+}
+
+export default function (pi: ExtensionAPI) {
+	const doneParams = createDoneToolParams();
 
 	const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
 	const isInteractive = !!process.env.PI_SUBAGENT_SURFACE;
@@ -512,13 +536,13 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	if (!isInteractive || autoExit) {
-		registerCallerPingTool(pi, callerPingState, {
-			writeExitSignal,
-			requestShutdown,
-			getOutputTokens: () => outputTokens,
-		});
-	}
+	registerCallerPingWhenUnattended(
+		pi,
+		callerPingState,
+		{ writeExitSignal, requestShutdown, getOutputTokens: () => outputTokens },
+		isInteractive,
+		autoExit,
+	);
 
 	if (shouldRegisterSubagentDone(autoExit, denied, isInteractive)) {
 		pi.registerTool({
