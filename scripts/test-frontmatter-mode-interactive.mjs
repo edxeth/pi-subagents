@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { copyLiveConfig, requireLiveTestModel } from "./live-test-config.mjs";
+import { rootIsolationBlankAssignments, rootIsolationUnsetFlags } from "./live-test-common.mjs";
 import { pollUntil } from "./live-test-poll.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -192,7 +193,12 @@ try {
 	].join(" ");
 
 	// Start tmux session containing the pi -p parent
-	const piCmdStr = `cd ${shellQuote(workDir)} && env PI_SUBAGENT_MUX=tmux PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1 ${piCommand}`;
+	// Root-caller hygiene: the dedicated tmux server inherits this runner's
+	// env, so inherited spawn-grant and lineage variables must be stripped and
+	// caller-identity/tool-denial variables blanked here, matching what
+	// buildRootPiEnv does for direct spawns. Explicit assignments after the
+	// blanks still win, so the script's own PI_SUBAGENT_MUX stays in force.
+	const piCmdStr = `cd ${shellQuote(workDir)} && env ${rootIsolationUnsetFlags()} ${rootIsolationBlankAssignments()} PI_SUBAGENT_MUX=tmux PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1 ${piCommand}`;
 	execTmux(["new-session", "-d", "-s", tmuxSession, "-x", "120", "-y", "40", "bash", "-c", piCmdStr]);
 	console.log(`Started tmux session ${tmuxSession}`);
 

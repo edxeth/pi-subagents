@@ -14,6 +14,9 @@ import {
 	resetSubagentStateForTest,
 	toolContext,
 } from "../support/index.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+
+isolateAmbientSpawnGrant();
 
 function makeRunning(params: SubagentParamsInput): RunningSubagent {
 	return {

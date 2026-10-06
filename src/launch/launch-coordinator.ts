@@ -12,10 +12,10 @@ import type { SubagentParamsInput } from "../types.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
+import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, type LaunchRuntimeOverrides, resolveForcedChildCwd } from "./launch-overrides.ts";
 import { resolveSubagentNoSession } from "./policy.ts";
 import {
-	buildPersistedSubagentLaunchMetadata,
 	getBaseSubagentEnvVars,
 	type PreparedSubagentLaunch,
 	prepareSubagentLaunch,
@@ -93,6 +93,42 @@ function buildPlacementMetadata(
 	return placement;
 }
 
+/** Write the persisted launch decision into the child session once it can receive it. */
+async function persistLaunchMetadata(
+	prepared: PreparedSubagentLaunch,
+	seedMode: Exclude<SubagentSessionMode, "standalone"> | null,
+	launchMetadata: PersistedSubagentLaunchMetadata,
+): Promise<void> {
+	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
+
+	if (existsSync(prepared.subagentSessionFile)) {
+		if (seedMode === "fork") storage.writeModelState(launchMetadata);
+		await storage.writeLaunchMetadataWhenReady(launchMetadata, 0);
+	}
+}
+
+/** The child session env: base launch vars plus system-prompt inheritance and session wiring. */
+function applyChildSessionEnv(
+	prepared: PreparedSubagentLaunch,
+	params: SubagentParamsInput,
+	launchMetadata: PersistedSubagentLaunchMetadata,
+): Record<string, string> {
+	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
+
+	const appendSystemPlan = buildAppendSystemInheritancePlan({
+		inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
+		systemPromptMode: launchMetadata.systemPromptMode,
+		systemPrompt: launchMetadata.systemPrompt,
+		boundarySystemPrompt: launchMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
+	});
+
+	Object.assign(envVars, appendSystemPlan.env);
+	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
+	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
+
+	return envVars;
+}
+
 export async function coordinateSubagentLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
@@ -139,25 +175,10 @@ export async function coordinateSubagentLaunch(
 		placement,
 	);
 
-	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
+	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
 
-	if (existsSync(prepared.subagentSessionFile)) {
-		if (seedMode === "fork") storage.writeModelState(launchMetadata);
-		await storage.writeLaunchMetadataWhenReady(launchMetadata, 0);
-	}
+	const envVars = applyChildSessionEnv(prepared, params, launchMetadata);
 
-	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
-
-	const appendSystemPlan = buildAppendSystemInheritancePlan({
-		inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
-		systemPromptMode: launchMetadata.systemPromptMode,
-		systemPrompt: launchMetadata.systemPrompt,
-		boundarySystemPrompt: launchMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-	});
-
-	Object.assign(envVars, appendSystemPlan.env);
-	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
-	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 
 	return {

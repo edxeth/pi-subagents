@@ -132,11 +132,8 @@ function resolveAvailability(entries: SkillListEntry[], skills: Skill[]): SkillA
 	};
 }
 
-function resolveInjectSkills(
-	injectEntries: SkillListEntry[],
-	availability: SkillAvailability,
-	skills: Skill[],
-): Skill[] {
+/** inject-skills never carries visibility annotations; annotations belong in the skills list. */
+function assertPlainInjectEntries(injectEntries: SkillListEntry[]): void {
 	const annotated = injectEntries.filter((entry) => entry.visibility);
 
 	if (annotated.length > 0) {
@@ -146,6 +143,29 @@ function resolveInjectSkills(
 				.join(", ")}"). Put them in the skills list instead.`,
 		);
 	}
+}
+
+/** Resolve names inside the allowlist the skills list established; errors keep their exact wording. */
+function resolveInjectSkillsWithinAllowlist(
+	names: string[],
+	allowlist: Extract<SkillAvailability, { mode: "only" }>,
+): Skill[] {
+	const byName = new Map(allowlist.skills.map((skill) => [skill.name, skill]));
+	const blocked = names.filter((name) => !byName.has(name));
+
+	if (blocked.length > 0) {
+		throw new Error(`Cannot inject unavailable skill${blocked.length === 1 ? "" : "s"}: ${blocked.join(", ")}`);
+	}
+
+	return pickSkillsByName(names, byName);
+}
+
+function resolveInjectSkills(
+	injectEntries: SkillListEntry[],
+	availability: SkillAvailability,
+	skills: Skill[],
+): Skill[] {
+	assertPlainInjectEntries(injectEntries);
 
 	const names = splitSkillNames(injectEntries);
 
@@ -159,16 +179,7 @@ function resolveInjectSkills(
 		throw new Error("Cannot inject skills when `skills: none` disables skill loading.");
 	}
 
-	if (availability.mode === "only") {
-		const byName = new Map(availability.skills.map((skill) => [skill.name, skill]));
-		const blocked = names.filter((name) => !byName.has(name));
-
-		if (blocked.length > 0) {
-			throw new Error(`Cannot inject unavailable skill${blocked.length === 1 ? "" : "s"}: ${blocked.join(", ")}`);
-		}
-
-		return pickSkillsByName(names, byName);
-	}
+	if (availability.mode === "only") return resolveInjectSkillsWithinAllowlist(names, availability);
 
 	return resolveSkillNames(names, skills);
 }

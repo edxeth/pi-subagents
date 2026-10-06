@@ -101,6 +101,7 @@ await import("./launch/autoexit-persistence.test.ts");
 await import("./launch/child-launch-plan.test.ts");
 
 await import("./launch/child-env.test.ts");
+await import("./launch/child-context-boundary.test.ts");
 
 await import("./launch/env-capsule.test.ts");
 
@@ -267,3 +268,7 @@ await import("./runtime/cache-warming-extension-loading.test.ts");
 await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
+
+await import("./support/fixture-roots.test.ts");
+
+await import("./support/ambient-spawn-grant.test.ts");

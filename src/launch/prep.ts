@@ -30,13 +30,7 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
-import {
-	resolveSubagentNoContextFiles,
-	resolveSubagentNoSession,
-	resolveSubagentParentClosePolicy,
-	resolveSubagentReportContextUsage,
-	shouldPersistNoSessionForTimeoutWrapUp,
-} from "./policy.ts";
+import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
 import { buildSkillLaunchPlan, formatInjectedSkills, type SkillLaunchPlan } from "./skills.ts";
 
@@ -353,128 +347,6 @@ export function getPreparedRoleBlock(prepared: PreparedSubagentLaunch): string {
 	return prepared.identity && !prepared.identityInSystemPrompt ? `\n\n${prepared.identity}` : "";
 }
 
-/**
- * Assign an optional field only when a truthy value was decided. Readers see
- * omitted fields, never empty ones.
- */
-function putTruthy<K extends keyof PersistedSubagentLaunchMetadata>(
-	metadata: PersistedSubagentLaunchMetadata,
-	field: K,
-	value: PersistedSubagentLaunchMetadata[K] | undefined,
-): void {
-	if (value) metadata[field] = value;
-}
-
-/** Assign an optional field whenever it was decided, including explicit empty values. */
-function putDefined<K extends keyof PersistedSubagentLaunchMetadata>(
-	metadata: PersistedSubagentLaunchMetadata,
-	field: K,
-	value: PersistedSubagentLaunchMetadata[K] | undefined,
-): void {
-	if (value !== undefined) metadata[field] = value;
-}
-
-/** Where the effective model came from: an explicit launch override, the agent definition, or the parent. */
-function resolveMetadataModelSource(
-	params: SubagentParamsInput,
-	prepared: PreparedSubagentLaunch,
-): PersistedSubagentLaunchMetadata["modelSource"] {
-	if (params.model || params.thinking) return "launch-override";
-
-	if (prepared.agentDefs?.model) return "agent";
-
-	return prepared.effectiveModel ? "parent" : undefined;
-}
-
-/** The context warning threshold and its step, which is only written alongside its threshold. */
-function putContextWarning(defs: AgentDefaults | null, metadata: PersistedSubagentLaunchMetadata): void {
-	if (!defs?.contextWarnThreshold) return;
-
-	metadata.contextWarnThreshold = defs.contextWarnThreshold;
-	putTruthy(metadata, "contextWarnStep", defs.contextWarnStep);
-}
-
-export function buildPersistedSubagentLaunchMetadata(
-	prepared: PreparedSubagentLaunch,
-	params: SubagentParamsInput,
-	mode: ResumeMode,
-	sessionMode: SubagentSessionMode,
-	boundarySystemPrompt: boolean,
-	systemPrompt?: string,
-	placement?: Pick<
-		PersistedSubagentLaunchMetadata,
-		"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
-	>,
-): PersistedSubagentLaunchMetadata {
-	const defs = prepared.agentDefs;
-
-	const metadata: PersistedSubagentLaunchMetadata = {
-		version: 1,
-		timestamp: new Date().toISOString(),
-		name: params.name,
-		mode,
-		sessionMode,
-		parentClosePolicy: resolveSubagentParentClosePolicy(defs),
-		reportContextUsage: resolveSubagentReportContextUsage(defs),
-		async: params.async !== false,
-		allowModelOverride: prepared.agentDefs?.allowModelOverride !== false,
-		denyTools: [...prepared.denySet],
-		noContextFiles: resolveSubagentNoContextFiles(defs),
-		inheritAppendSystem: defs?.inheritAppendSystem === true,
-		noSession: resolveSubagentNoSession(defs),
-		trustProject: defs?.trustProject === true,
-		agentConfigDir: prepared.runtimePaths.effectiveAgentConfigDir,
-		cwd: prepared.runtimePaths.targetCwdForSession,
-		boundarySystemPrompt,
-	};
-
-	// Optional fields are omitted, never written as undefined, so readers see
-	// exactly the facts that were decided at launch.
-	putTruthy(metadata, "title", params.title);
-	putTruthy(metadata, "sessionTitle", prepared.sessionTitle);
-	putTruthy(metadata, "agent", params.agent);
-
-	if (mode === "background") metadata.autoExit = true;
-	else if (prepared.agentAutoExit !== undefined) metadata.autoExit = prepared.agentAutoExit;
-
-	putTruthy(metadata, "model", prepared.effectiveModel);
-	putTruthy(metadata, "thinking", prepared.effectiveThinking);
-	putTruthy(metadata, "modelRef", prepared.effectiveModelRef);
-	putTruthy(metadata, "definitionModel", defs?.model);
-	putTruthy(metadata, "definitionThinking", defs?.thinking);
-	putTruthy(metadata, "allowedModels", defs?.allowedModels);
-	putTruthy(metadata, "modelSource", resolveMetadataModelSource(params, prepared));
-	putTruthy(metadata, "requestedModelOverride", params.model);
-	putTruthy(metadata, "requestedThinkingOverride", params.thinking);
-	putTruthy(metadata, "tools", prepared.effectiveTools);
-	putTruthy(metadata, "skills", prepared.effectiveSkills);
-	putTruthy(metadata, "injectSkills", prepared.effectiveInjectSkills);
-
-	if (prepared.spawnPolicy) {
-		metadata.spawnableAgents = prepared.spawnPolicy.spawnableAgents;
-		metadata.spawnBudget = prepared.spawnPolicy.childBudget;
-	}
-
-	putDefined(metadata, "extensions", prepared.effectiveExtensions);
-	putTruthy(metadata, "systemPromptMode", defs?.systemPromptMode);
-	putTruthy(metadata, "systemPrompt", systemPrompt);
-	putTruthy(metadata, "taskExpansion", defs?.taskExpansion);
-	putTruthy(metadata, "timeout", defs?.timeout);
-
-	putTruthy(metadata, "idleTimeout", defs?.idleTimeout);
-	putTruthy(metadata, "timeoutWarnThreshold", defs?.timeoutWarnThreshold);
-	putTruthy(metadata, "onTimeout", defs?.onTimeout);
-	putContextWarning(defs, metadata);
-	putTruthy(metadata, "herdrPlacementPolicy", placement?.herdrPlacementPolicy);
-	putTruthy(metadata, "zellijPlacementPolicy", placement?.zellijPlacementPolicy);
-	putTruthy(metadata, "zellijPlacementGroupKey", placement?.zellijPlacementGroupKey);
-	putTruthy(metadata, "flags", defs?.flags);
-	putTruthy(metadata, "env", defs?.env);
-	putTruthy(metadata, "denyEnv", defs?.denyEnv);
-
-	return metadata;
-}
-
 /** The launch facts the child env is derived from. */
 export type BaseSubagentEnvLaunch = Pick<
 	PreparedSubagentLaunch,
@@ -484,40 +356,90 @@ export type BaseSubagentEnvLaunch = Pick<
 	skillLaunchPlan: Pick<SkillLaunchPlan, "visibilitySpec">;
 };
 
+type ChildEnvVars = Record<string, string>;
+
+/** Frontmatter `env:` vars merge first; reserved spawn keys cannot pass through them. */
+function applyFrontmatterEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | null): void {
+	if (!agentDefs?.env) return;
+	const configuredEnv = parseEnvString(agentDefs.env);
+	deleteReservedSpawnKeys(configuredEnv);
+	Object.assign(envVars, configuredEnv);
+}
+
+/** Internal per-candidate launchEnv merges on top of frontmatter env and wins on collision, with a warning. */
+function applyLaunchEnvVars(
+	envVars: ChildEnvVars,
+	agentDefs: AgentDefaults | null,
+	launchEnv: Record<string, string> | undefined,
+): void {
+	if (!launchEnv || Object.keys(launchEnv).length === 0) return;
+	const copied = { ...launchEnv };
+	deleteReservedSpawnKeys(copied);
+	const collisions = getLaunchEnvCollisions(copied, agentDefs?.env);
+
+	if (collisions.length > 0) {
+		console.warn(`[pi-subagents] launchEnv overrides frontmatter env: ${collisions.join(", ")}`);
+	}
+
+	Object.assign(envVars, copied);
+}
+
+/** The child's Pi config dir: the launch-resolved one, or the parent's inherited dir when unresolved. */
+function applyAgentConfigDirEnvVar(envVars: ChildEnvVars, localAgentConfigDir: string | null): void {
+	if (localAgentConfigDir) {
+		envVars.PI_CODING_AGENT_DIR = localAgentConfigDir;
+	} else if (process.env.PI_CODING_AGENT_DIR) {
+		envVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
+	}
+}
+
+/** A decided value is written verbatim; an undecided one is blank. */
+function putVerbatimEnvVar(envVars: ChildEnvVars, key: string, value: string | undefined): void {
+	envVars[key] = value ?? "";
+}
+
+/** A numeric budget is stringified when set; blank when undecided. */
+function putNumericEnvVar(envVars: ChildEnvVars, key: string, value: number | undefined): void {
+	envVars[key] = value ? String(value) : "";
+}
+
+/** Timeout and context-warning budgets surface as empty strings when undecided. */
+function applyTimeoutEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | null): void {
+	putVerbatimEnvVar(envVars, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD, agentDefs?.contextWarnThreshold);
+	putVerbatimEnvVar(envVars, PI_SUBAGENT_CONTEXT_WARN_STEP, agentDefs?.contextWarnStep);
+	putNumericEnvVar(envVars, PI_SUBAGENT_TIMEOUT, agentDefs?.timeout);
+	putNumericEnvVar(envVars, PI_SUBAGENT_IDLE_TIMEOUT, agentDefs?.idleTimeout);
+	putVerbatimEnvVar(envVars, PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD, agentDefs?.timeoutWarnThreshold);
+}
+
+function applySpawnEnvVars(envVars: ChildEnvVars, denySet: Set<string>, spawnPolicy: SpawnPolicyResult): void {
+	envVars.PI_SUBAGENT_SPAWN_BUDGET = String(spawnPolicy.childBudget ?? 0);
+	envVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE =
+		spawnPolicy.effectiveWidth === null ? "" : String(spawnPolicy.effectiveWidth);
+	envVars.PI_SUBAGENT_SPAWNABLE = spawnPolicy.spawnableAgents === true ? "true" : spawnPolicy.spawnableAgents.join(",");
+	// A null child budget removes the spawning capability entirely.
+	const deniedTools = new Set(denySet);
+
+	if (spawnPolicy.childBudget === null) {
+		for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
+	}
+
+	if (deniedTools.size > 0) envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
+}
+
 export function getBaseSubagentEnvVars(
 	prepared: BaseSubagentEnvLaunch,
 	params: SubagentParamsInput,
 	resolveEffectiveSessionMode: (params: SubagentParamsInput, agentDefs: AgentDefaults | null) => SubagentSessionMode,
 ) {
-	const envVars: Record<string, string> = {};
+	const envVars: ChildEnvVars = {};
 	envVars.PI_PACKAGE_DIR = "";
 
-	// Merge user-configured env vars from frontmatter first, then the internal
-	// per-candidate launchEnv on top (it wins on collision, with a warning), so
-	// internal PI vars below can still override both if needed.
-	if (prepared.agentDefs?.env) {
-		const configuredEnv = parseEnvString(prepared.agentDefs.env);
-		deleteReservedSpawnKeys(configuredEnv);
-		Object.assign(envVars, configuredEnv);
-	}
-
-	if (params.launchEnv && Object.keys(params.launchEnv).length > 0) {
-		const launchEnv = { ...params.launchEnv };
-		deleteReservedSpawnKeys(launchEnv);
-		const collisions = getLaunchEnvCollisions(launchEnv, prepared.agentDefs?.env);
-
-		if (collisions.length > 0) {
-			console.warn(`[pi-subagents] launchEnv overrides frontmatter env: ${collisions.join(", ")}`);
-		}
-
-		Object.assign(envVars, launchEnv);
-	}
-
-	if (prepared.runtimePaths.localAgentConfigDir) {
-		envVars.PI_CODING_AGENT_DIR = prepared.runtimePaths.localAgentConfigDir;
-	} else if (process.env.PI_CODING_AGENT_DIR) {
-		envVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
-	}
+	// Frontmatter env merges first, then per-candidate launchEnv on top (it wins
+	// on collision, with a warning), so internal PI vars below can still override both.
+	applyFrontmatterEnvVars(envVars, prepared.agentDefs);
+	applyLaunchEnvVars(envVars, prepared.agentDefs, params.launchEnv);
+	applyAgentConfigDirEnvVar(envVars, prepared.runtimePaths.localAgentConfigDir);
 
 	if (prepared.effectiveExtensions !== undefined) {
 		envVars.PI_SUBAGENT_EXTENSIONS = prepared.effectiveExtensions.join(",");
@@ -533,28 +455,14 @@ export function getBaseSubagentEnvVars(
 		envVars.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
 	}
 
-	envVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = prepared.agentDefs?.contextWarnThreshold ?? "";
-	envVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = prepared.agentDefs?.contextWarnStep ?? "";
-	envVars[PI_SUBAGENT_TIMEOUT] = prepared.agentDefs?.timeout ? String(prepared.agentDefs.timeout) : "";
-	envVars[PI_SUBAGENT_IDLE_TIMEOUT] = prepared.agentDefs?.idleTimeout ? String(prepared.agentDefs.idleTimeout) : "";
-	envVars[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = prepared.agentDefs?.timeoutWarnThreshold ?? "";
+	applyTimeoutEnvVars(envVars, prepared.agentDefs);
 	envVars.PI_SUBAGENT_NAME = params.name;
 	envVars.PI_SUBAGENT_AGENT = params.agent ?? "";
 	const spawnPolicy = prepared.spawnPolicy ?? resolvePreparedSpawnPolicy(params, prepared.agentDefs);
-	envVars.PI_SUBAGENT_SPAWN_BUDGET = String(spawnPolicy.childBudget ?? 0);
-	envVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE =
-		spawnPolicy.effectiveWidth === null ? "" : String(spawnPolicy.effectiveWidth);
-	envVars.PI_SUBAGENT_SPAWNABLE = spawnPolicy.spawnableAgents === true ? "true" : spawnPolicy.spawnableAgents.join(",");
-	const deniedTools = new Set(prepared.denySet);
-
-	if (spawnPolicy.childBudget === null) {
-		for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
-	}
-
-	if (deniedTools.size > 0) envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
+	applySpawnEnvVars(envVars, prepared.denySet, spawnPolicy);
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 
-	if (sessionMode !== "standalone") if (prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
+	if (sessionMode !== "standalone" && prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
 	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 
 	return envVars;
