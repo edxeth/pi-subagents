@@ -46,6 +46,60 @@ export type CacheWarmPlan =
 				| "insufficient-savings";
 	  };
 
+type IneligibleReason = Extract<CacheWarmPlan, { kind: "ineligible" }>["reason"];
+
+function ineligible(reason: IneligibleReason): CacheWarmPlan {
+	return { kind: "ineligible", reason };
+}
+
+/** Lifetime metadata alone does not certify replay; the adapter declares support separately. */
+function replaySupported(native: NativeCachePolicy, model: Model<Api>, request: CacheWarmRequestPolicy): boolean {
+	return request.replay === "supported" && native.isReplayable(model, { reasoning: request.reasoning });
+}
+
+/** The cache window and its derived warming delay must be finite and schedulable. */
+function cacheLifetime(
+	native: NativeCachePolicy,
+	model: Model<Api>,
+	request: CacheWarmRequestPolicy,
+): { valid: true; ttlMs: number; intervalMs: number } | { valid: false } {
+	const ttlMs = native.getPromptCacheTtlMs(model, {
+		cacheRetention: request.retention,
+	});
+
+	const intervalMs = ttlMs === undefined ? undefined : native.getCacheWarmingDelayMs(ttlMs);
+
+	if (
+		ttlMs === undefined ||
+		intervalMs === undefined ||
+		!Number.isFinite(ttlMs) ||
+		!Number.isFinite(intervalMs) ||
+		intervalMs <= 0
+	) {
+		return { valid: false };
+	}
+
+	return { valid: true, ttlMs, intervalMs };
+}
+
+/** All three prices must be real numbers, and pricing must not be degenerate. */
+function costsArePriced(hitCost: number, missPrice: number, warmCost: number): boolean {
+	const finiteCosts = [hitCost, missPrice, warmCost].every((cost) => Number.isFinite(cost) && cost >= 0);
+	const degenerateZeroPricing = hitCost === 0 && missPrice === 0;
+
+	return finiteCosts && !degenerateZeroPricing;
+}
+
+function warmEconomics(model: Model<Api>, promptTokens: number) {
+	const hitCost = price(model, { cacheRead: promptTokens });
+
+	const missPrice = price(model, model.cost.cacheWrite > 0 ? { cacheWrite: promptTokens } : { input: promptTokens });
+
+	const warmCost = price(model, { cacheRead: promptTokens, output: 1 });
+
+	return { hitCost, missPrice, warmCost, priced: costsArePriced(hitCost, missPrice, warmCost) };
+}
+
 /** Reuse Pi's lifetime/replay helpers and prices with the approved delegated-wait economics. */
 export function createCacheWarmPlanner(native: NativeCachePolicy) {
 	return function planDelegatedCacheWarm(
@@ -53,58 +107,35 @@ export function createCacheWarmPlanner(native: NativeCachePolicy) {
 		request: CacheWarmRequestPolicy,
 		promptTokens: number,
 	): CacheWarmPlan {
-		if (request.replay !== "supported" || !native.isReplayable(model, { reasoning: request.reasoning })) {
-			return { kind: "ineligible", reason: "unsupported-replay" };
-		}
+		if (!replaySupported(native, model, request)) return ineligible("unsupported-replay");
 
-		if (request.retention === "none") return { kind: "ineligible", reason: "retention-disabled" };
+		if (request.retention === "none") return ineligible("retention-disabled");
 
-		const ttlMs = native.getPromptCacheTtlMs(model, {
-			cacheRetention: request.retention,
-		});
+		const lifetime = cacheLifetime(native, model, request);
 
-		const intervalMs = ttlMs === undefined ? undefined : native.getCacheWarmingDelayMs(ttlMs);
-
-		if (
-			ttlMs === undefined ||
-			intervalMs === undefined ||
-			!Number.isFinite(ttlMs) ||
-			!Number.isFinite(intervalMs) ||
-			intervalMs <= 0
-		) {
-			return { kind: "ineligible", reason: "lifetime-unavailable" };
-		}
+		if (!lifetime.valid) return ineligible("lifetime-unavailable");
 
 		if (!Number.isFinite(promptTokens) || promptTokens <= 0) {
-			return { kind: "ineligible", reason: "economics-unavailable" };
+			return ineligible("economics-unavailable");
 		}
 
-		const hitCost = price(model, { cacheRead: promptTokens });
+		const economics = warmEconomics(model, promptTokens);
 
-		const missPrice = price(model, model.cost.cacheWrite > 0 ? { cacheWrite: promptTokens } : { input: promptTokens });
+		if (!economics.priced) return ineligible("economics-unavailable");
 
-		const warmCost = price(model, { cacheRead: promptTokens, output: 1 });
+		const missCost = Math.max(0, economics.missPrice - economics.hitCost);
 
-		if (
-			![hitCost, missPrice, warmCost].every((cost) => Number.isFinite(cost) && cost >= 0) ||
-			(hitCost === 0 && missPrice === 0)
-		) {
-			return { kind: "ineligible", reason: "economics-unavailable" };
-		}
-
-		const missCost = Math.max(0, missPrice - hitCost);
-
-		const expectedSavings = DELEGATED_WAIT_CONTINUATION_PROBABILITY * missCost - warmCost;
+		const expectedSavings = DELEGATED_WAIT_CONTINUATION_PROBABILITY * missCost - economics.warmCost;
 
 		if (expectedSavings < MINIMUM_EXPECTED_SAVINGS_USD) {
-			return { kind: "ineligible", reason: "insufficient-savings" };
+			return ineligible("insufficient-savings");
 		}
 
 		return {
 			kind: "eligible",
-			ttlMs,
-			intervalMs,
-			warmCost,
+			ttlMs: lifetime.ttlMs,
+			intervalMs: lifetime.intervalMs,
+			warmCost: economics.warmCost,
 			missCost,
 			expectedSavings,
 		};

@@ -119,25 +119,35 @@ export function registerDelegatedCacheWarming(
 
 	registerCacheWarmUsageRenderer(pi, native);
 
+	function bindSession(context: ExtensionContext): ExtensionRunner | undefined {
+		ctx = context;
+
+		return bridge?.runner(context);
+	}
+
+	function armSessionPlanner(context: ExtensionContext): void {
+		planner = native ? createCacheWarmPlanner(native) : undefined;
+		usage = native ? createCacheWarmUsageRecorder(pi, context) : undefined;
+		unsubscribeErrors?.();
+		unsubscribeErrors = runner?.onError(invalidate);
+	}
+
+	function sessionFallbackReason(): string {
+		return compatibility.kind === "unsupported"
+			? compatibility.reason
+			: "Pi's request interception interfaces are unavailable or have been replaced.";
+	}
+
 	// This runs before lifecycle's session_start callback. Native helper loading
 	// happens in the factory so history renderers are ready when Pi binds the UI.
 	subscriptions.push(
 		pi.on("session_start", (_event, context) => {
-			ctx = context;
-			runner = bridge?.runner(context);
+			runner = bindSession(context);
 
 			if (disposed) return;
-			planner = native ? createCacheWarmPlanner(native) : undefined;
-			usage = native ? createCacheWarmUsageRecorder(pi, context) : undefined;
-			unsubscribeErrors?.();
-			unsubscribeErrors = runner?.onError(invalidate);
+			armSessionPlanner(context);
 
-			if (!bridge?.intact() || !runner || !planner)
-				fallbackToNative(
-					compatibility.kind === "unsupported"
-						? compatibility.reason
-						: "Pi's request interception interfaces are unavailable or have been replaced.",
-				);
+			if (!bridge?.intact() || !runner || !planner) fallbackToNative(sessionFallbackReason());
 		}),
 	);
 
@@ -188,37 +198,44 @@ export function registerDelegatedCacheWarming(
 		}
 	}
 
-	function current(capture: Capture): boolean {
-		if (compatible && !disposed && !bridge?.intact())
-			fallbackToNative("Pi's request interception methods were replaced.");
+	function bridgeReplaced(): boolean {
+		return compatible && !disposed && !bridge?.intact();
+	}
 
+	function live(capture: Capture): boolean {
+		return !disposed && compatible && last === capture && !capture.blocked && bridge?.intact() === true && !!ctx;
+	}
+
+	function registrationUnchanged(capture: Capture): boolean {
 		return (
-			!disposed &&
-			compatible &&
-			last === capture &&
-			!capture.blocked &&
-			bridge?.intact() === true &&
-			!!ctx &&
-			ctx.modelRegistry.getRegisteredProviderConfig(capture.model.provider) === capture.providerConfig &&
-			ctx.modelRegistry.getRegisteredNativeProvider(capture.model.provider) === capture.nativeProvider
+			ctx?.modelRegistry.getRegisteredProviderConfig(capture.model.provider) === capture.providerConfig &&
+			ctx?.modelRegistry.getRegisteredNativeProvider(capture.model.provider) === capture.nativeProvider
 		);
 	}
 
+	function current(capture: Capture): boolean {
+		if (bridgeReplaced()) fallbackToNative("Pi's request interception methods were replaced.");
+
+		return live(capture) && registrationUnchanged(capture);
+	}
+
+	/** The session-bound collaborators a publish needs; any missing one keeps the capture unpublished. */
+	function warmAdapters() {
+		if (!planner || !runner || !ctx || !usage || !native) return undefined;
+
+		return { planner, runner, ctx, usage, native };
+	}
+
 	function publish(capture: Capture): void {
-		if (
-			!current(capture) ||
-			!capture.message ||
-			capture.retention === undefined ||
-			!planner ||
-			!runner ||
-			!ctx ||
-			!usage ||
-			!native
-		)
-			return;
+		if (!current(capture)) return;
+
+		const adapters = warmAdapters();
+
+		if (!adapters || !capture.message || capture.retention === undefined) return;
+
 		const { input, cacheRead, cacheWrite } = capture.message.usage;
 
-		const plan = planner(
+		const plan = adapters.planner(
 			capture.model,
 			{
 				retention: capture.retention,
@@ -228,9 +245,7 @@ export function registerDelegatedCacheWarming(
 			input + cacheRead + cacheWrite,
 		);
 
-		const owner = ctx;
-		const hooks = runner;
-		const recorder = usage;
+		const { ctx: owner, runner: hooks, usage: recorder, native: warmNative } = adapters;
 
 		const request: DelegatedWarmRequest = {
 			startedAt: capture.startedAt,
@@ -280,7 +295,7 @@ export function registerDelegatedCacheWarming(
 
 						if (
 							!current(capture) ||
-							retentionForOutgoingPayload(native, model, options, transformed ?? payload) !== capture.retention
+							retentionForOutgoingPayload(warmNative, model, options, transformed ?? payload) !== capture.retention
 						) {
 							throw new Error("Cache warming retention or hook policy changed");
 						}
@@ -299,56 +314,78 @@ export function registerDelegatedCacheWarming(
 		lifecycle.capture(request);
 	}
 
-	function observe(request: CacheRuntimeRequest) {
-		if (
-			disposed ||
-			!compatible ||
-			!ctx ||
-			!runner ||
-			!planner ||
-			!native ||
-			!bridge?.intact() ||
-			mode() !== "streaming" ||
-			Object.getOwnPropertyDescriptor(request.options, REPLAY)?.value
-		)
-			return undefined;
+	/** The request-session-bound collaborators a capture depends on, checked before any request work. */
+	function adapterUnavailable(): boolean {
+		return !ctx || !runner || !planner || !usage || !native || !bridge?.intact();
+	}
 
-		if (request.options.sessionId !== ctx.sessionManager.getSessionId()) return undefined;
+	function observeUnavailable(request: CacheRuntimeRequest): boolean {
+		return disposed || !compatible || adapterUnavailable() || mode() !== "streaming" || isOwnReplay(request);
+	}
+
+	function observe(request: CacheRuntimeRequest) {
+		if (observeUnavailable(request)) return undefined;
+
+		// The unavailable guard above proved both are present for this synchronous section.
+		const host = ctx;
+		const warmNative = native;
+
+		if (!host || !warmNative) return undefined;
+
+		if (request.options.sessionId !== host.sessionManager.getSessionId()) return undefined;
+
 		const previous = last;
 
 		// Match the original native replay by context and callback identity as well
 		// as its own signal and cap. A legitimate one-token parent request is not
 		// excluded merely because maxTokens happens to be one.
-		if (
-			previous &&
+		if (previous && isOneTokenReplay(previous, request)) return replayObservation(previous, request);
+
+		return captureObservationOr(request, host, warmNative);
+	}
+
+	function isOneTokenReplay(previous: Capture, request: CacheRuntimeRequest): boolean {
+		return (
 			request.runtime === previous.request.runtime &&
 			request.context === previous.request.context &&
 			request.options.transformHeaders === previous.request.options.transformHeaders &&
 			request.options.signal !== previous.request.options.signal &&
 			request.options.maxTokens === 1 &&
 			request.options.maxRetries === 0
-		) {
-			const dispatchedAt = Date.now();
+		);
+	}
 
-			return {
-				options: request.options,
-				complete: (message: AssistantMessage) => {
-					if (
-						!current(previous) ||
-						request.options.signal?.aborted ||
-						message.stopReason === "error" ||
-						message.stopReason === "aborted"
-					)
-						return;
-					previous.cacheWrittenAt = dispatchedAt;
-					publish(previous);
-				},
-			};
-		}
+	function replayObservation(previous: Capture, request: CacheRuntimeRequest) {
+		const dispatchedAt = Date.now();
 
-		if (request.options.signal !== ctx.signal || ctx.isIdle()) return undefined;
+		return {
+			options: request.options,
+			complete: (message: AssistantMessage) => {
+				if (
+					!current(previous) ||
+					request.options.signal?.aborted ||
+					message.stopReason === "error" ||
+					message.stopReason === "aborted"
+				)
+					return;
+				previous.cacheWrittenAt = dispatchedAt;
+				publish(previous);
+			},
+		};
+	}
 
-		if (!request.model.promptCache || request.options.cacheRetention === "none") {
+	function modelContextChanged(request: CacheRuntimeRequest): boolean {
+		return !ctx?.model || request.model.provider !== ctx.model.provider || request.model.id !== ctx.model.id;
+	}
+
+	function sessionModelAllowed(request: CacheRuntimeRequest): boolean {
+		return supportedSessionModel(request) && !modelContextChanged(request);
+	}
+
+	function captureObservationOr(request: CacheRuntimeRequest, host: ExtensionContext, warmNative: NativeCacheSupport) {
+		if (request.options.signal !== host.signal || host.isIdle()) return undefined;
+
+		if (!retentionAllowed(request)) {
 			invalidate();
 
 			return undefined;
@@ -356,26 +393,27 @@ export function registerDelegatedCacheWarming(
 
 		const transformHeaders = request.options.transformHeaders;
 
-		if (!Value.Check(CALLABLE_SCHEMA, transformHeaders)) {
+		if (!headerCallbackAllowed(transformHeaders)) {
 			fallbackToNative("Pi did not expose the request's header callback.");
 
 			return undefined;
 		}
 
-		if (
-			!SUPPORTED_APIS.has(request.model.api) ||
-			!ctx.model ||
-			request.model.provider !== ctx.model.provider ||
-			request.model.id !== ctx.model.id ||
-			request.options.apiKey !== undefined ||
-			request.options.headers !== undefined ||
-			request.options.env !== undefined
-		) {
+		if (!sessionModelAllowed(request) || carriesOwnCredentials(request.options)) {
 			invalidate();
 
 			return undefined;
 		}
 
+		return createCapture(request, transformHeaders, host, warmNative);
+	}
+
+	function createCapture(
+		request: CacheRuntimeRequest,
+		transformHeaders: NonNullable<ModelsSimpleStreamOptions["transformHeaders"]>,
+		host: ExtensionContext,
+		warmNative: NativeCacheSupport,
+	) {
 		const capture: Capture = {
 			request,
 			model: structuredClone(request.model),
@@ -383,46 +421,73 @@ export function registerDelegatedCacheWarming(
 			startedAt: Date.now(),
 			cacheWrittenAt: Date.now(),
 			blocked: false,
-			providerConfig: ctx.modelRegistry.getRegisteredProviderConfig(request.model.provider),
-			nativeProvider: ctx.modelRegistry.getRegisteredNativeProvider(request.model.provider),
+			providerConfig: host.modelRegistry.getRegisteredProviderConfig(request.model.provider),
+			nativeProvider: host.modelRegistry.getRegisteredNativeProvider(request.model.provider),
 		};
 
 		last = capture;
 		const original = request.options;
 
+		return captureObservation(capture, original, transformHeaders, warmNative);
+	}
+
+	function captureObservation(
+		capture: Capture,
+		original: ModelsSimpleStreamOptions,
+		transformHeaders: NonNullable<ModelsSimpleStreamOptions["transformHeaders"]>,
+		warmNative: NativeCacheSupport,
+	) {
 		return {
 			options: {
 				...original,
-				transformHeaders: async (headers: ProviderHeaders) => {
-					const transformed = await transformHeaders(headers);
-
-					if (hasResponsesLiteHeader(transformed)) capture.blocked = true;
-
-					return transformed;
-				},
-				onPayload: async (payload: HookPayload, model: Model<Api>) => {
-					const transformed = await original.onPayload?.(payload, model);
-
-					try {
-						capture.retention = retentionForOutgoingPayload(native, model, original, transformed ?? payload);
-					} catch {
-						capture.blocked = true;
-					}
-
-					return transformed;
-				},
+				transformHeaders: async (headers: ProviderHeaders) =>
+					captureTransformHeaders(capture, transformHeaders, headers),
+				onPayload: async (payload: HookPayload, model: Model<Api>) =>
+					captureOnPayload(capture, original, warmNative, payload, model),
 			},
-			complete: (message: AssistantMessage) => {
-				if (message.stopReason === "error" || message.stopReason === "aborted") {
-					capture.blocked = true;
-
-					return;
-				}
-
-				capture.message = message;
-				publish(capture);
-			},
+			complete: (message: AssistantMessage) => completeCapture(capture, message),
 		};
+	}
+
+	async function captureTransformHeaders(
+		capture: Capture,
+		transformHeaders: NonNullable<ModelsSimpleStreamOptions["transformHeaders"]>,
+		headers: ProviderHeaders,
+	) {
+		const transformed = await transformHeaders(headers);
+
+		if (hasResponsesLiteHeader(transformed)) capture.blocked = true;
+
+		return transformed;
+	}
+
+	async function captureOnPayload(
+		capture: Capture,
+		original: ModelsSimpleStreamOptions,
+		warmNative: NativeCacheSupport,
+		payload: HookPayload,
+		model: Model<Api>,
+	) {
+		const transformed = await original.onPayload?.(payload, model);
+
+		try {
+			capture.retention = retentionForOutgoingPayload(warmNative, model, original, transformed ?? payload);
+		} catch {
+			capture.blocked = true;
+		}
+
+		return transformed;
+	}
+
+	function completeCapture(capture: Capture, message: AssistantMessage): void {
+		if (message.stopReason === "error" || message.stopReason === "aborted") {
+			capture.blocked = true;
+
+			return;
+		}
+
+		capture.message = message;
+		publish(capture);
 	}
 
 	function dispose(): void {
@@ -442,6 +507,29 @@ export function registerDelegatedCacheWarming(
 	}
 
 	return { warmer, dispose };
+}
+
+/** A capture's own supplemental replay requests are never re-observed. */
+function isOwnReplay(request: CacheRuntimeRequest): boolean {
+	return !!Object.getOwnPropertyDescriptor(request.options, REPLAY)?.value;
+}
+
+function retentionAllowed(request: CacheRuntimeRequest): boolean {
+	return !!request.model.promptCache && request.options.cacheRetention !== "none";
+}
+
+function headerCallbackAllowed(
+	transformHeaders: unknown,
+): transformHeaders is NonNullable<ModelsSimpleStreamOptions["transformHeaders"]> {
+	return Value.Check(CALLABLE_SCHEMA, transformHeaders);
+}
+
+function supportedSessionModel(request: CacheRuntimeRequest): boolean {
+	return SUPPORTED_APIS.has(request.model.api);
+}
+
+function carriesOwnCredentials(options: ModelsSimpleStreamOptions): boolean {
+	return options.apiKey !== undefined || options.headers !== undefined || options.env !== undefined;
 }
 
 function hasResponsesLiteHeader(headers: ProviderHeaders): boolean {

@@ -83,6 +83,28 @@ function stripSessionRef(text: string): string {
 	return text.replace(/\n\nSub-agent context: .+ used at finish\.$/, "").replace(/\n\nSession: .+\nResume: .+$/, "");
 }
 
+/** Model-facing text of a custom message; block-array content carries none. */
+function getContentText(content: string | unknown[]): string {
+	return Array.isArray(content) ? "" : content;
+}
+
+/**
+ * Expanded views end with the child's session reference so the operator can
+ * resume it. Collapsed views omit it to keep the box compact.
+ */
+function appendSessionResumeFooter(
+	lines: string[],
+	options: RenderOptions,
+	sessionFile: string | undefined,
+	theme: ThemeLike,
+): void {
+	if (!options.expanded || !sessionFile) return;
+
+	lines.push("");
+	lines.push(theme.fg("dim", `Session: ${sessionFile}`));
+	lines.push(theme.fg("dim", `Resume:  pi --session ${sessionFile}`));
+}
+
 /**
  * Render the final context-usage line for the TUI from structured details.
  *
@@ -218,11 +240,7 @@ export function formatSubagentCompletionLines(
 		lines.push(theme.fg("dim", contextUsage));
 	}
 
-	if (options.expanded && details?.sessionFile) {
-		lines.push("");
-		lines.push(theme.fg("dim", `Session: ${details.sessionFile}`));
-		lines.push(theme.fg("dim", `Resume:  pi --session ${details.sessionFile}`));
-	}
+	appendSessionResumeFooter(lines, options, details?.sessionFile, theme);
 
 	return lines;
 }
@@ -254,11 +272,7 @@ export function formatSubagentBatchLines(
 			lines.push(theme.fg("dim", contextUsage));
 		}
 
-		if (options.expanded && child.sessionFile) {
-			lines.push("");
-			lines.push(theme.fg("dim", `Session: ${child.sessionFile}`));
-			lines.push(theme.fg("dim", `Resume:  pi --session ${child.sessionFile}`));
-		}
+		appendSessionResumeFooter(lines, options, child.sessionFile, theme);
 	});
 
 	return lines;
@@ -298,7 +312,7 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 					content: [
 						{
 							type: "text" as const,
-							text: Array.isArray(message.content) ? "" : message.content,
+							text: getContentText(message.content),
 						},
 					],
 					details,
@@ -324,17 +338,13 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 				const elapsed = details.elapsed != null ? formatElapsed(details.elapsed) : "?";
 				const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
 				const header = `${theme.fg("accent", "?")} ${theme.fg("toolTitle", theme.bold(name))}${agentTag} ${theme.fg("dim", "—")} needs help ${theme.fg("dim", `(${elapsed})`)}`;
-				const rawMessage = details.message ?? (Array.isArray(message.content) ? "" : message.content);
+				const rawMessage = details.message ?? getContentText(message.content);
 				const body = stripSessionRef(rawMessage);
 				const contentLines = [header];
 
 				appendExpandableLines(contentLines, body, options, theme, 4);
 
-				if (options.expanded && details.sessionFile) {
-					contentLines.push("");
-					contentLines.push(theme.fg("dim", `Session: ${details.sessionFile}`));
-					contentLines.push(theme.fg("dim", `Resume:  pi --session ${details.sessionFile}`));
-				}
+				appendSessionResumeFooter(contentLines, options, details.sessionFile, theme);
 
 				const box = new Box(options.outputPad ?? 1, 1, (text: string) => theme.bg("toolPendingBg", text));
 				box.addChild(new Text(contentLines.join("\n"), 0, 0));

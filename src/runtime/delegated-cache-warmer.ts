@@ -84,6 +84,16 @@ interface WarmRun {
 	unsubscribe?: () => void;
 }
 
+/** Settlement history must be ordered and bounded by the scheduling moment. */
+function warmTimesValid(request: DelegatedWarmRequest, now: number): boolean {
+	return (
+		Number.isFinite(request.startedAt) &&
+		Number.isFinite(request.cacheWrittenAt) &&
+		request.startedAt <= request.cacheWrittenAt &&
+		request.cacheWrittenAt <= now
+	);
+}
+
 /** One bounded replay schedule per settled parent, independent of child count. */
 export class DelegatedCacheWarmer {
 	private owner: DelegatedWarmOwner;
@@ -123,12 +133,7 @@ export class DelegatedCacheWarmer {
 
 		const now = this.clock.now();
 
-		if (
-			!Number.isFinite(request.startedAt) ||
-			!Number.isFinite(request.cacheWrittenAt) ||
-			request.startedAt > request.cacheWrittenAt ||
-			request.cacheWrittenAt > now
-		) {
+		if (!warmTimesValid(request, now)) {
 			this.cancel("invalid-request-time");
 
 			return;
@@ -173,22 +178,26 @@ export class DelegatedCacheWarmer {
 		run?.controller.abort();
 	}
 
+	/** Why this run may no longer dispatch, in fail-fast evaluation order. */
+	private invalidReason(run: WarmRun): string | undefined {
+		return this.owner.getMode() !== "streaming"
+			? "not-streaming-mode"
+			: !this.owner.isIdle()
+				? "parent-active"
+				: this.owner.work.delegatedRunningCount === 0
+					? "no-owned-work"
+					: this.clock.now() >= run.expiresAt
+						? "horizon-reached"
+						: !run.request.isCurrent()
+							? "request-changed"
+							: undefined;
+	}
+
 	private valid(run: WarmRun): boolean {
 		if (this.run !== run) return false;
 
 		try {
-			const reason =
-				this.owner.getMode() !== "streaming"
-					? "not-streaming-mode"
-					: !this.owner.isIdle()
-						? "parent-active"
-						: this.owner.work.delegatedRunningCount === 0
-							? "no-owned-work"
-							: this.clock.now() >= run.expiresAt
-								? "horizon-reached"
-								: !run.request.isCurrent()
-									? "request-changed"
-									: undefined;
+			const reason = this.invalidReason(run);
 
 			if (reason) {
 				this.cancel(reason);
@@ -234,10 +243,15 @@ export class DelegatedCacheWarmer {
 		});
 	}
 
+	/** Still ownable and inside the transport dispatch budget; `valid` first, as the caller ordered. */
+	private settled(run: WarmRun): boolean {
+		return this.valid(run) && this.withinDispatchWindow(run);
+	}
+
 	private async refresh(run: WarmRun): Promise<void> {
 		run.timer = undefined;
 
-		if (!this.valid(run) || !this.withinDispatchWindow(run)) return;
+		if (!this.settled(run)) return;
 		this.currentStatus = {
 			state: "refreshing",
 			nextWarmAt: run.nextWarmAt,
@@ -247,7 +261,7 @@ export class DelegatedCacheWarmer {
 		try {
 			const decision = await run.request.decide(run.controller.signal);
 
-			if (!this.valid(run) || !this.withinDispatchWindow(run)) return;
+			if (!this.settled(run)) return;
 
 			if (decision !== "warm") {
 				this.cancel("provider-veto");
@@ -255,42 +269,56 @@ export class DelegatedCacheWarmer {
 				return;
 			}
 
-			const attemptedAt = this.clock.now();
-
-			const response = await run.request.replay({
-				signal: run.controller.signal,
-				maxTokens: 1,
-				maxRetries: 0,
-			});
-
-			const current = this.valid(run);
-
-			const failed = response.stopReason === "error" || response.stopReason === "aborted";
-
-			// Aborting a dispatched request does not refund it. Account even a late
-			// response through the captured session's sink, without reviving its timer.
-			const warmUsage = {
-				provider: response.provider,
-				model: response.responseModel ?? response.model,
-				usage: response.usage,
-				requestStartedAt: run.request.startedAt,
-				attemptedAt,
-				cancelled: !current || run.controller.signal.aborted,
-			};
-
-			run.request.recordUsage(failed ? { ...warmUsage, failed: true } : warmUsage);
-
-			if (!this.valid(run)) return;
-
-			if (failed) {
-				this.cancel("replay-failed");
-
-				return;
-			}
-
-			this.schedule(run, attemptedAt);
+			await this.replayWarm(run);
 		} catch {
 			if (this.run === run) this.cancel("replay-failed");
 		}
+	}
+
+	private async replayWarm(run: WarmRun): Promise<void> {
+		const attemptedAt = this.clock.now();
+
+		const response = await run.request.replay({
+			signal: run.controller.signal,
+			maxTokens: 1,
+			maxRetries: 0,
+		});
+
+		this.recordWarmUsage(run, response, attemptedAt);
+
+		if (!this.valid(run)) return;
+
+		const failed = response.stopReason === "error" || response.stopReason === "aborted";
+
+		if (failed) {
+			this.cancel("replay-failed");
+
+			return;
+		}
+
+		this.schedule(run, attemptedAt);
+	}
+
+	private recordWarmUsage(
+		run: WarmRun,
+		response: Awaited<ReturnType<DelegatedWarmRequest["replay"]>>,
+		attemptedAt: number,
+	): void {
+		const current = this.valid(run);
+
+		const failed = response.stopReason === "error" || response.stopReason === "aborted";
+
+		// Aborting a dispatched request does not refund it. Account even a late
+		// response through the captured session's sink, without reviving its timer.
+		const warmUsage = {
+			provider: response.provider,
+			model: response.responseModel ?? response.model,
+			usage: response.usage,
+			requestStartedAt: run.request.startedAt,
+			attemptedAt,
+			cancelled: !current || run.controller.signal.aborted,
+		};
+
+		run.request.recordUsage(failed ? { ...warmUsage, failed: true } : warmUsage);
 	}
 }

@@ -484,40 +484,80 @@ export type BaseSubagentEnvLaunch = Pick<
 	skillLaunchPlan: Pick<SkillLaunchPlan, "visibilitySpec">;
 };
 
+type ChildEnvVars = Record<string, string>;
+
+/** Frontmatter `env:` vars merge first; reserved spawn keys cannot pass through them. */
+function applyFrontmatterEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | null): void {
+	if (!agentDefs?.env) return;
+	const configuredEnv = parseEnvString(agentDefs.env);
+	deleteReservedSpawnKeys(configuredEnv);
+	Object.assign(envVars, configuredEnv);
+}
+
+/** Internal per-candidate launchEnv merges on top of frontmatter env and wins on collision, with a warning. */
+function applyLaunchEnvVars(
+	envVars: ChildEnvVars,
+	agentDefs: AgentDefaults | null,
+	launchEnv: Record<string, string> | undefined,
+): void {
+	if (!launchEnv || Object.keys(launchEnv).length === 0) return;
+	const copied = { ...launchEnv };
+	deleteReservedSpawnKeys(copied);
+	const collisions = getLaunchEnvCollisions(copied, agentDefs?.env);
+
+	if (collisions.length > 0) {
+		console.warn(`[pi-subagents] launchEnv overrides frontmatter env: ${collisions.join(", ")}`);
+	}
+
+	Object.assign(envVars, copied);
+}
+
+/** The child's Pi config dir: the launch-resolved one, or the parent's inherited dir when unresolved. */
+function applyAgentConfigDirEnvVar(envVars: ChildEnvVars, localAgentConfigDir: string | null): void {
+	if (localAgentConfigDir) {
+		envVars.PI_CODING_AGENT_DIR = localAgentConfigDir;
+	} else if (process.env.PI_CODING_AGENT_DIR) {
+		envVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
+	}
+}
+
+/** Timeout and context-warning budgets surface as empty strings when undecided. */
+function applyTimeoutEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | null): void {
+	envVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = agentDefs?.contextWarnThreshold ?? "";
+	envVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = agentDefs?.contextWarnStep ?? "";
+	envVars[PI_SUBAGENT_TIMEOUT] = agentDefs?.timeout ? String(agentDefs.timeout) : "";
+	envVars[PI_SUBAGENT_IDLE_TIMEOUT] = agentDefs?.idleTimeout ? String(agentDefs.idleTimeout) : "";
+	envVars[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = agentDefs?.timeoutWarnThreshold ?? "";
+}
+
+function applySpawnEnvVars(envVars: ChildEnvVars, denySet: Set<string>, spawnPolicy: SpawnPolicyResult): void {
+	envVars.PI_SUBAGENT_SPAWN_BUDGET = String(spawnPolicy.childBudget ?? 0);
+	envVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE =
+		spawnPolicy.effectiveWidth === null ? "" : String(spawnPolicy.effectiveWidth);
+	envVars.PI_SUBAGENT_SPAWNABLE = spawnPolicy.spawnableAgents === true ? "true" : spawnPolicy.spawnableAgents.join(",");
+	// A null child budget removes the spawning capability entirely.
+	const deniedTools = new Set(denySet);
+
+	if (spawnPolicy.childBudget === null) {
+		for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
+	}
+
+	if (deniedTools.size > 0) envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
+}
+
 export function getBaseSubagentEnvVars(
 	prepared: BaseSubagentEnvLaunch,
 	params: SubagentParamsInput,
 	resolveEffectiveSessionMode: (params: SubagentParamsInput, agentDefs: AgentDefaults | null) => SubagentSessionMode,
 ) {
-	const envVars: Record<string, string> = {};
+	const envVars: ChildEnvVars = {};
 	envVars.PI_PACKAGE_DIR = "";
 
-	// Merge user-configured env vars from frontmatter first, then the internal
-	// per-candidate launchEnv on top (it wins on collision, with a warning), so
-	// internal PI vars below can still override both if needed.
-	if (prepared.agentDefs?.env) {
-		const configuredEnv = parseEnvString(prepared.agentDefs.env);
-		deleteReservedSpawnKeys(configuredEnv);
-		Object.assign(envVars, configuredEnv);
-	}
-
-	if (params.launchEnv && Object.keys(params.launchEnv).length > 0) {
-		const launchEnv = { ...params.launchEnv };
-		deleteReservedSpawnKeys(launchEnv);
-		const collisions = getLaunchEnvCollisions(launchEnv, prepared.agentDefs?.env);
-
-		if (collisions.length > 0) {
-			console.warn(`[pi-subagents] launchEnv overrides frontmatter env: ${collisions.join(", ")}`);
-		}
-
-		Object.assign(envVars, launchEnv);
-	}
-
-	if (prepared.runtimePaths.localAgentConfigDir) {
-		envVars.PI_CODING_AGENT_DIR = prepared.runtimePaths.localAgentConfigDir;
-	} else if (process.env.PI_CODING_AGENT_DIR) {
-		envVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
-	}
+	// Frontmatter env merges first, then per-candidate launchEnv on top (it wins
+	// on collision, with a warning), so internal PI vars below can still override both.
+	applyFrontmatterEnvVars(envVars, prepared.agentDefs);
+	applyLaunchEnvVars(envVars, prepared.agentDefs, params.launchEnv);
+	applyAgentConfigDirEnvVar(envVars, prepared.runtimePaths.localAgentConfigDir);
 
 	if (prepared.effectiveExtensions !== undefined) {
 		envVars.PI_SUBAGENT_EXTENSIONS = prepared.effectiveExtensions.join(",");
@@ -533,28 +573,14 @@ export function getBaseSubagentEnvVars(
 		envVars.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
 	}
 
-	envVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = prepared.agentDefs?.contextWarnThreshold ?? "";
-	envVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = prepared.agentDefs?.contextWarnStep ?? "";
-	envVars[PI_SUBAGENT_TIMEOUT] = prepared.agentDefs?.timeout ? String(prepared.agentDefs.timeout) : "";
-	envVars[PI_SUBAGENT_IDLE_TIMEOUT] = prepared.agentDefs?.idleTimeout ? String(prepared.agentDefs.idleTimeout) : "";
-	envVars[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = prepared.agentDefs?.timeoutWarnThreshold ?? "";
+	applyTimeoutEnvVars(envVars, prepared.agentDefs);
 	envVars.PI_SUBAGENT_NAME = params.name;
 	envVars.PI_SUBAGENT_AGENT = params.agent ?? "";
 	const spawnPolicy = prepared.spawnPolicy ?? resolvePreparedSpawnPolicy(params, prepared.agentDefs);
-	envVars.PI_SUBAGENT_SPAWN_BUDGET = String(spawnPolicy.childBudget ?? 0);
-	envVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE =
-		spawnPolicy.effectiveWidth === null ? "" : String(spawnPolicy.effectiveWidth);
-	envVars.PI_SUBAGENT_SPAWNABLE = spawnPolicy.spawnableAgents === true ? "true" : spawnPolicy.spawnableAgents.join(",");
-	const deniedTools = new Set(prepared.denySet);
-
-	if (spawnPolicy.childBudget === null) {
-		for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
-	}
-
-	if (deniedTools.size > 0) envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
+	applySpawnEnvVars(envVars, prepared.denySet, spawnPolicy);
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 
-	if (sessionMode !== "standalone") if (prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
+	if (sessionMode !== "standalone" && prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
 	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 
 	return envVars;
