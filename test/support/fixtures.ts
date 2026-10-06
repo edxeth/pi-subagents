@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../../src/agents/definitions.ts";
@@ -7,9 +7,32 @@ import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
 import { getEntries } from "../../src/session/session.ts";
 import { isJsonObject, type JsonObject, type JsonValue } from "../../src/session/session-json.ts";
 
+/** Fixture roots this process created through `createTestDir` and has not removed yet. */
+const createdTestDirs = new Set<string>();
+
+/**
+ * Create a fresh fixture root under the system tmpdir. The root is registered
+ * for removal, so a test process leaves no `subagents-test-*` roots behind:
+ * `removeCreatedTestDir` removes one early (for a suite's own teardown), and
+ * the exit hook below sweeps whatever is left when the process ends.
+ */
 export function createTestDir(): string {
-	return mkdtempSync(join(tmpdir(), "subagents-test-"));
+	const dir = mkdtempSync(join(tmpdir(), "subagents-test-"));
+	createdTestDirs.add(dir);
+
+	return dir;
 }
+
+/** Remove one fixture root created by `createTestDir` and drop it from the sweep set. */
+export function removeCreatedTestDir(dir: string): void {
+	rmSync(dir, { recursive: true, force: true });
+	createdTestDirs.delete(dir);
+}
+
+process.on("exit", () => {
+	for (const dir of createdTestDirs) rmSync(dir, { recursive: true, force: true });
+	createdTestDirs.clear();
+});
 
 export function createSessionFile(dir: string, entries: object[]): string {
 	const file = join(dir, "test-session.jsonl");

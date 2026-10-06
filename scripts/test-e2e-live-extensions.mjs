@@ -14,6 +14,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { readJsonString } from "../src/session/session-json.ts";
+import { buildRootPiEnv } from "./live-test-common.mjs";
 import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, liveThinkingLine, requireLiveTestModel } from "./live-test-config.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
@@ -312,19 +313,10 @@ try {
 			stdio: ["ignore", "pipe", "pipe"],
 			timeout: LIVE_PI_RUN_TIMEOUT_MS,
 			killSignal: "SIGKILL",
-			env: {
-				...process.env,
-				PI_PACKAGE_DIR: "",
-				PI_CODING_AGENT_DIR: configDir,
+			env: buildRootPiEnv(configDir, process.env, {
 				PI_E2E_EXT_SNAPSHOT_DIR: snapshotsDir,
-				PI_SUBAGENT_AGENT: "",
-				PI_SUBAGENT_NAME: "",
-				PI_SUBAGENT_AUTO_EXIT: "",
-				PI_SUBAGENT_EXTENSIONS: "",
-				PI_DENY_TOOLS: "",
 				PI_SUBAGENT_PI_COMMAND: piBin,
-				PI_ARTIFACT_PROJECT_ROOT: "",
-			},
+			}),
 		},
 	);
 

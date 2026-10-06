@@ -228,6 +228,8 @@ await import("./mux/zellij-placement.test.ts");
 
 await import("./mux/zellij-owned-placement.test.ts");
 
+await import("./mux/zellij-placement-recovery.test.ts");
+
 await import("./mux/zellij-panes.test.ts");
 
 await import("./mux/zellij-anchor-state.test.ts");
@@ -267,3 +269,7 @@ await import("./runtime/cache-warming-extension-loading.test.ts");
 await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
+
+await import("./support/fixture-roots.test.ts");
+
+await import("./support/ambient-spawn-grant.test.ts");

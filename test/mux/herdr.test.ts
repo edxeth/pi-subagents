@@ -1,4 +1,10 @@
-import { getHerdrCurrentPane, getHerdrServerStatus, getHerdrTab, getHerdrWorkspace } from "../../src/mux/herdr.ts";
+import {
+	getHerdrCurrentPane,
+	getHerdrServerStatus,
+	getHerdrTab,
+	getHerdrWorkspace,
+	readHerdrPaneScreenAsync,
+} from "../../src/mux/herdr.ts";
 import {
 	assert,
 	closeSurface,
@@ -83,6 +89,22 @@ if [ "$cmd" = "pane current --current" ]; then
       printf '%s\n' '{"error":{"code":"boom","message":"fake current failed"},"id":"cli:pane:current"}'
       exit 1
       ;;
+    api-error-message-only)
+      printf '%s\n' '{"error":{"message":"just message"},"id":"cli:pane:current"}'
+      exit 1
+      ;;
+    api-error-code-only)
+      printf '%s\n' '{"error":{"code":"only_code"},"id":"cli:pane:current"}'
+      exit 1
+      ;;
+    api-error-empty)
+      printf '%s\n' '{"error":{},"id":"cli:pane:current"}'
+      exit 1
+      ;;
+    api-error-scalar)
+      printf '%s\n' '{"error":"scalar","id":"cli:pane:current"}'
+      exit 1
+      ;;
     malformed-current)
       printf '%s\n' 'this is not json'
       exit 0
@@ -152,6 +174,10 @@ if [ "$1" = "pane" ] && [ "$2" = "run" ]; then
       printf '%s\n' 'not-json'
       exit 0
       ;;
+    run-malformed-failure)
+      printf '%s\n' 'not-json'
+      exit 1
+      ;;
     run-empty-failure)
       exit 1
       ;;
@@ -170,6 +196,10 @@ if [ "$1" = "pane" ] && [ "$2" = "send-keys" ]; then
 fi
 
 if [ "$1" = "pane" ] && [ "$2" = "read" ]; then
+  if [ "$mode" = "read-failure" ]; then
+    printf 'boom stderr' >&2
+    exit 1
+  fi
   while IFS= read -r line; do
     printf '%s\n' "$line"
   done < "$FAKE_HERDR_SCREEN"
@@ -526,6 +556,58 @@ void describe("Herdr mux backend", async () => {
 			useFakeHerdr("api-error");
 
 			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current failed: boom: fake current failed/);
+		});
+
+		for (const [mode, expected, expectedCode] of [
+			["api-error-message-only", /Herdr pane current failed: just message$/, undefined],
+			["api-error-code-only", /Herdr pane current failed: only_code$/, "only_code"],
+			["api-error-empty", /Herdr pane current failed: \{"error":\{\}/, undefined],
+			["api-error-scalar", /Herdr pane current failed: \{"error":"scalar"/, undefined],
+		] as const) {
+			void it(`reports ${mode} Herdr API errors with the fallback detail`, async () => {
+				useFakeHerdr(mode);
+
+				try {
+					getHerdrCurrentPane();
+					assert.fail("expected getHerdrCurrentPane to throw");
+				} catch (error) {
+					assert.ok(error instanceof Error);
+					assert.match(error.message, expected);
+					// SAFETY: Herdr API errors are HerdrCommandError, which carries the optional code tag.
+					assert.equal((error as Error & { code?: string }).code, expectedCode);
+				}
+			});
+		}
+
+		void it("wraps malformed void-command output with the exit code and keeps the parse error as cause", async () => {
+			const { logFile } = useFakeHerdr("run-malformed-failure");
+			process.env.PI_SUBAGENT_MUX = "herdr";
+
+			try {
+				sendCommand("w1:p2", "echo herdr");
+				assert.fail("expected sendCommand to throw");
+			} catch (error) {
+				assert.ok(error instanceof Error);
+				assert.match(error.message, /Herdr pane run failed with exit code 1: not-json$/);
+				// SAFETY: the exit-code wrapper always carries the parse error as cause.
+				assert.ok((error as Error & { cause?: unknown }).cause instanceof Error);
+			}
+
+			assert.match(readFileSync(logFile, "utf8"), /pane run w1:p2 echo herdr/);
+		});
+
+		void it("reports async pane-read failures with the stderr diagnostics", async () => {
+			useFakeHerdr("read-failure");
+
+			await assert.rejects(readHerdrPaneScreenAsync("w1:p1", 5), /Herdr pane read failed: boom stderr$/);
+		});
+
+		void it("reports an async pane read as failed to start when herdr is missing", async () => {
+			const dir = createTestDir();
+			clearMuxRuntimeEnv();
+			process.env.PATH = dir;
+
+			await assert.rejects(readHerdrPaneScreenAsync("w1:p1", 5), /Herdr pane read failed to start: /);
 		});
 
 		void it("reports malformed JSON with the failing operation name", async () => {

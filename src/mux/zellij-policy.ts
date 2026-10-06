@@ -107,6 +107,17 @@ export function selectLiveOwnedZellijAnchor(
 	return null;
 }
 
+function zellijStackDirection(
+	policy: ZellijPlacementPolicy,
+	parentPane: ZellijPaneSnapshot,
+): ZellijSplitDirection | null {
+	return policy === "right-stack"
+		? "right"
+		: policy === "down-stack"
+			? "down"
+			: predictZellijSplitDirection(parentPane);
+}
+
 export function selectZellijFirstPlacement(
 	panes: ZellijPaneSnapshot[],
 	parentPaneId: number,
@@ -123,8 +134,7 @@ export function selectZellijFirstPlacement(
 		return { mode: "floating", parentPaneId, tabId: parentPane.tab_id };
 	}
 
-	const direction =
-		policy === "right-stack" ? "right" : policy === "down-stack" ? "down" : predictZellijSplitDirection(parentPane);
+	const direction = zellijStackDirection(policy, parentPane);
 
 	if (direction && canSplitZellijPaneInDirection(parentPane, direction, minColumns, minRows)) {
 		return {

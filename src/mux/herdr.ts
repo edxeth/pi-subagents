@@ -96,12 +96,42 @@ function formatHerdrApiError(operation: string, error: CliJson | undefined, fall
 	return new HerdrCommandError(operation, `Herdr ${operation} failed: ${fallback}`);
 }
 
-function runHerdrJson(operation: string, args: string[]): CliJson {
-	const result = spawnSync("herdr", args, { encoding: "utf8" });
-
+function requireHerdrSpawn(operation: string, result: HerdrProcessResult): void {
 	if (result.error) {
 		throw new Error(`Herdr ${operation} failed to start: ${result.error.message}`);
 	}
+}
+
+function throwHerdrExitCode(operation: string, status: number, detail: string, cause?: unknown): Error {
+	const message = `Herdr ${operation} failed with exit code ${status}: ${detail}`;
+
+	if (cause === undefined) return new Error(message);
+
+	return new Error(message, { cause });
+}
+
+function throwHerdrApiError(operation: string, parsed: CliJson, fallback: string): void {
+	if (!isCliJsonObject(parsed) || !("error" in parsed)) return;
+
+	throw formatHerdrApiError(operation, parsed.error, fallback);
+}
+
+function parseHerdrCommandOutput(operation: string, result: HerdrProcessResult, output: string): CliJson {
+	try {
+		return parseHerdrJson(operation, output);
+	} catch (error) {
+		if (result.status && result.status !== 0) {
+			throw throwHerdrExitCode(operation, result.status, trimForError(output), error);
+		}
+
+		throw error;
+	}
+}
+
+function runHerdrJson(operation: string, args: string[]): CliJson {
+	const result = spawnSync("herdr", args, { encoding: "utf8" });
+
+	requireHerdrSpawn(operation, result);
 
 	const output = getOutput(result);
 
@@ -109,26 +139,12 @@ function runHerdrJson(operation: string, args: string[]): CliJson {
 		throw new Error(`Herdr ${operation} returned no JSON output`);
 	}
 
-	let parsed: CliJson;
+	const parsed = parseHerdrCommandOutput(operation, result, output);
 
-	try {
-		parsed = parseHerdrJson(operation, output);
-	} catch (error) {
-		if (result.status && result.status !== 0) {
-			throw new Error(`Herdr ${operation} failed with exit code ${result.status}: ${trimForError(output)}`, {
-				cause: error,
-			});
-		}
-
-		throw error;
-	}
-
-	if (isCliJsonObject(parsed) && "error" in parsed) {
-		throw formatHerdrApiError(operation, parsed.error, trimForError(output));
-	}
+	throwHerdrApiError(operation, parsed, trimForError(output));
 
 	if (result.status && result.status !== 0) {
-		throw new Error(`Herdr ${operation} failed with exit code ${result.status}: ${trimForError(output)}`);
+		throw throwHerdrExitCode(operation, result.status, trimForError(output));
 	}
 
 	return parsed;
@@ -169,34 +185,16 @@ function runHerdrVoid(operation: string, args: string[]): void {
 	// Structured JSON output is optional here and exists only on failures or future CLI variants.
 	const result = spawnSync("herdr", args, { encoding: "utf8" });
 
-	if (result.error) {
-		throw new Error(`Herdr ${operation} failed to start: ${result.error.message}`);
-	}
+	requireHerdrSpawn(operation, result);
 
 	const output = getOutput(result);
 
 	if (output) {
-		let parsed: CliJson;
-
-		try {
-			parsed = parseHerdrJson(operation, output);
-		} catch (error) {
-			if (result.status && result.status !== 0) {
-				throw new Error(`Herdr ${operation} failed with exit code ${result.status}: ${trimForError(output)}`, {
-					cause: error,
-				});
-			}
-
-			throw error;
-		}
-
-		if (isCliJsonObject(parsed) && "error" in parsed) {
-			throw formatHerdrApiError(operation, parsed.error, trimForError(output));
-		}
+		throwHerdrApiError(operation, parseHerdrCommandOutput(operation, result, output), trimForError(output));
 	}
 
 	if (result.status !== null && result.status !== 0) {
-		throw new Error(`Herdr ${operation} failed with exit code ${result.status}: ${trimForError(output) || "(empty)"}`);
+		throw throwHerdrExitCode(operation, result.status, trimForError(output) || "(empty)");
 	}
 }
 

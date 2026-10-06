@@ -197,6 +197,95 @@ export default function (pi: ExtensionAPI) {
 }
 
 /**
+ * Variables that mark a pi process as a subagent child or carry spawn grants.
+ * A live script spawns ROOT sessions, so when the script itself runs inside a
+ * subagent these inherited values would make the spawned parent act as a
+ * child: lineage header, spawn denials, caller-ping wiring, and surface
+ * grouping into the outer session's workspace. They must be absent from the
+ * spawned environment, not blank — an empty PI_SUBAGENT_SPAWNABLE is a
+ * deny-all grant, not the root default.
+ *
+ * The live-test-guard suite pins this list by value; extend it there when the
+ * runtime adds a new grant or lineage variable.
+ */
+const ROOT_PI_LINEAGE_ENV_KEYS = [
+	"PI_SUBAGENT_SPAWNABLE",
+	"PI_SUBAGENT_SPAWN_BUDGET",
+	"PI_SUBAGENT_SPAWN_DEPTH",
+	"PI_SUBAGENT_SPAWN_WIDTH",
+	"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
+	"PI_SUBAGENT_PARENT_SESSION",
+	"PI_SUBAGENT_SESSION",
+];
+
+/**
+ * Child-identity and tool-denial variables that mark a pi process as a caller
+ * with restricted tools or an inherited agent name. A root session must run
+ * with these blank, so `buildRootPiEnv` blanks them and shell-command launch
+ * boundaries emit the same blanks via rootIsolationBlankAssignments. The
+ * live-test-guard suite pins this list by value; extend it there when the
+ * runtime adds a new caller-identity or denial variable.
+ */
+const ROOT_PI_IDENTITY_ENV_KEYS = [
+	"PI_PACKAGE_DIR",
+	"PI_SUBAGENT_AGENT",
+	"PI_SUBAGENT_NAME",
+	"PI_SUBAGENT_AUTO_EXIT",
+	"PI_SUBAGENT_EXTENSIONS",
+	"PI_DENY_TOOLS",
+	"PI_ARTIFACT_PROJECT_ROOT",
+];
+
+/**
+ * `env -u` flags for ROOT_PI_LINEAGE_ENV_KEYS, for scripts that launch a root
+ * parent through a shell command string (`pane run`, tmux send-keys).
+ *
+ * @returns {string}
+ */
+export function rootIsolationUnsetFlags() {
+	return ROOT_PI_LINEAGE_ENV_KEYS.map((key) => `-u ${key}`).join(" ");
+}
+
+/**
+ * `NAME=` assignments blanking ROOT_PI_IDENTITY_ENV_KEYS, the shell-command
+ * counterpart of the blanks buildRootPiEnv applies. Explicit assignments
+ * placed after these still win, so a test can keep a deliberate denial or
+ * caller identity on the launched command.
+ *
+ * @returns {string}
+ */
+export function rootIsolationBlankAssignments() {
+	return ROOT_PI_IDENTITY_ENV_KEYS.map((key) => `${key}=`).join(" ");
+}
+
+/**
+ * Environment for one spawned root pi session: blanks the child-identity
+ * variables and strips inherited spawn-grant and lineage variables. Keys set
+ * explicitly in `extraEnv` win, so a test that deliberately exercises a grant
+ * or lineage value keeps its negative/opt-out behavior.
+ *
+ * @param {string} configDir - Temp config dir handed to PI_CODING_AGENT_DIR.
+ * @param {NodeJS.ProcessEnv} baseEnv - Usually process.env of the runner.
+ * @param {NodeJS.ProcessEnv} [extraEnv]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function buildRootPiEnv(configDir, baseEnv, extraEnv = {}) {
+	const envOverride = {
+		...baseEnv,
+		PI_CODING_AGENT_DIR: configDir,
+		PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS: "1",
+		...Object.fromEntries(ROOT_PI_IDENTITY_ENV_KEYS.map((name) => [name, ""])),
+		...extraEnv,
+	};
+
+	for (const name of ROOT_PI_LINEAGE_ENV_KEYS) {
+		if (!(name in extraEnv)) delete envOverride[name];
+	}
+
+	return envOverride;
+}
+
+/**
  * Run a pi -p (headless) session with the given setup and prompt.
  *
  * @param {object} ctx - The context from setup()
@@ -205,35 +294,6 @@ export default function (pi: ExtensionAPI) {
  * @returns {string} stdout from pi
  */
 export function runPi(ctx, prompt, extraEnv = {}) {
-	const envOverride = {
-		...process.env,
-		PI_PACKAGE_DIR: "",
-		PI_CODING_AGENT_DIR: ctx.configDir,
-		PI_SUBAGENT_AGENT: "",
-		PI_SUBAGENT_NAME: "",
-		PI_SUBAGENT_AUTO_EXIT: "",
-		PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS: "1",
-		PI_SUBAGENT_EXTENSIONS: "",
-		PI_DENY_TOOLS: "",
-		PI_ARTIFACT_PROJECT_ROOT: "",
-		...extraEnv,
-	};
-
-	// The run under test is a root session. Spawn-grant variables must be absent
-	// rather than blank: an empty PI_SUBAGENT_SPAWNABLE is a deny-all grant, not
-	// the root default. Inheriting them — which happens whenever these scripts
-	// are run from inside a subagent — makes every child launch fail with
-	// "Spawn whitelist does not include target agent".
-	for (const name of [
-		"PI_SUBAGENT_SPAWNABLE",
-		"PI_SUBAGENT_SPAWN_BUDGET",
-		"PI_SUBAGENT_SPAWN_DEPTH",
-		"PI_SUBAGENT_SPAWN_WIDTH",
-		"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
-	]) {
-		if (!(name in extraEnv)) delete envOverride[name];
-	}
-
 	return execFileSync(
 		"pi",
 		["-p", "--model", ctx.model, "--no-extensions", "-e", extensionSource, "--session-dir", ctx.sessionDir, prompt],
@@ -241,7 +301,7 @@ export function runPi(ctx, prompt, extraEnv = {}) {
 			cwd: repoRoot,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
-			env: envOverride,
+			env: buildRootPiEnv(ctx.configDir, process.env, extraEnv),
 			timeout: LIVE_PI_RUN_TIMEOUT_MS,
 			killSignal: "SIGKILL",
 		},
