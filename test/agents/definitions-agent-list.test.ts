@@ -154,6 +154,38 @@ void describe("agent definitions and catalog", () => {
 		);
 	});
 
+	void it("keeps unrecognized enum and boolean frontmatter values off", () => {
+		// Fail-closed contract: a misspelled literal must not silently enable a
+		// launch mode, lifecycle flag, or parent-close policy.
+		const dir = createTestDir();
+		const configDir = join(dir, "agent-root");
+		const agentsDir = join(configDir, "agents");
+		mkdirSync(agentsDir, { recursive: true });
+		process.env.PI_CODING_AGENT_DIR = configDir;
+
+		writeFileSync(
+			join(agentsDir, "fuzzy.md"),
+			`---\nname: fuzzy\nmode: backgroun\nsession-mode: standalonee\nparent-close-policy: termaite\nsystem-prompt-mode: replce\ntask-expansion: shll\nenabled: maybe\nasync: yes\nauto-exit: 1\nallow-model-override: TRUE\nno-context-files: on\nno-session: y\ntrust-project: affirmative\nreport-context-usage: enabled\n---\n\nYou are fuzzy.`,
+		);
+
+		const defs = loadAgentDefaultsForTest("fuzzy");
+		assert.ok(defs);
+		assert.equal(defs?.mode, undefined);
+		assert.equal(defs?.sessionMode, undefined);
+		assert.equal(defs?.parentClosePolicy, undefined);
+		assert.equal(defs?.systemPromptMode, undefined);
+		assert.equal(defs?.taskExpansion, undefined);
+		// Only the literal "false" disables; only the literal "true" enables.
+		assert.equal(defs?.enabled, true);
+		assert.equal(defs?.async, false);
+		assert.equal(defs?.autoExit, false);
+		assert.equal(defs?.allowModelOverride, false);
+		assert.equal(defs?.noContextFiles, false);
+		assert.equal(defs?.noSession, false);
+		assert.equal(defs?.trustProject, false);
+		assert.equal(defs?.reportContextUsage, false);
+	});
+
 	void it("ignores the removed fork and blocking frontmatter keys while reading timeout", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");

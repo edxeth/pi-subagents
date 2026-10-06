@@ -116,6 +116,42 @@ function parseFrontmatter(content: string): ParsedFrontmatter {
 
 const ALLOWED_PROFILE_KEYS = new Set(["model", "thinking", "env"]);
 
+function parseProfileThinking(path: string, thinkingRaw: string | undefined): LibraryReasoningEffort | null {
+	if (!thinkingRaw) return null;
+
+	const thinking = parseLibraryReasoningEffort(thinkingRaw) ?? null;
+
+	if (!thinking) {
+		throw new VerifierProfileError(
+			`verifier profile ${path}: thinking must be one of off, low, high, max (got ${JSON.stringify(thinkingRaw)}).`,
+		);
+	}
+
+	return thinking;
+}
+
+/** The normalized profile model triple. */
+interface NormalizedProfileModel {
+	provider: string | null;
+	model: string;
+	thinking: LibraryReasoningEffort | null;
+}
+
+/** A `provider/model` profile model is normalized through the model-ref rules; a bare model passes through. Profile thinking wins over the ref suffix. */
+function normalizeProfileModel(path: string, modelRaw: string, thinking: LibraryReasoningEffort | null): NormalizedProfileModel {
+	if (!modelRaw.includes("/")) return { provider: null, model: modelRaw, thinking };
+
+	try {
+		const ref = normalizeVerifierModelRef(modelRaw);
+
+		return { provider: ref.provider, model: ref.modelId, thinking: thinking ?? ref.thinking };
+	} catch (error) {
+		throw new VerifierProfileError(
+			`verifier profile ${path}: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+}
+
 export function parseVerifierProfileSource(
 	name: string,
 	content: string,
@@ -134,38 +170,12 @@ export function parseVerifierProfileSource(
 	const modelRaw = values.get("model");
 
 	if (!modelRaw) throw new VerifierProfileError(`verifier profile ${path} must set model.`);
-	const thinkingRaw = values.get("thinking");
-	let thinking: LibraryReasoningEffort | null = null;
 
-	if (thinkingRaw) {
-		thinking = parseLibraryReasoningEffort(thinkingRaw) ?? null;
-
-		if (!thinking) {
-			throw new VerifierProfileError(
-				`verifier profile ${path}: thinking must be one of off, low, high, max (got ${JSON.stringify(thinkingRaw)}).`,
-			);
-		}
-	}
-
-	let provider: string | null = null;
-	let model = modelRaw;
-
-	if (modelRaw.includes("/")) {
-		try {
-			const ref = normalizeVerifierModelRef(modelRaw);
-			provider = ref.provider;
-			model = ref.modelId;
-			thinking = thinking ?? ref.thinking;
-		} catch (error) {
-			throw new VerifierProfileError(
-				`verifier profile ${path}: ${error instanceof Error ? error.message : String(error)}`,
-			);
-		}
-	}
-
+	const thinking = parseProfileThinking(path, values.get("thinking"));
+	const { provider, model, thinking: mergedThinking } = normalizeProfileModel(path, modelRaw, thinking);
 	const env = envBlock ? parseEnvString(envBlock) : {};
 
-	return { name, source, path, model, thinking, provider, env };
+	return { name, source, path, model, thinking: mergedThinking, provider, env };
 }
 
 class VerifierProfileNotFoundError extends VerifierProfileError {

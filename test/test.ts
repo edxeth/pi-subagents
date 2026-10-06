@@ -42,6 +42,8 @@ await import("./vf/verifier-profile.test.ts");
 
 await import("./vf/supervisor.test.ts");
 
+await import("./vf/supervisor-runtime.test.ts");
+
 await import("./vf/worktrees.test.ts");
 
 await import("./vf/flatten.test.ts");
@@ -57,6 +59,8 @@ await import("./vf/run-manifest-reader.test.ts");
 await import("./vf/verified-run.test.ts");
 
 await import("./vf/delivery-protocol.test.ts");
+
+await import("./vf/run-result-shapes.test.ts");
 
 await import("./vf/capability-gate.test.ts");
 
@@ -267,3 +271,7 @@ await import("./runtime/cache-warming-extension-loading.test.ts");
 await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
+
+await import("./support/fixture-roots.test.ts");
+
+await import("./support/ambient-spawn-grant.test.ts");

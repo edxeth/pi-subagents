@@ -52,46 +52,61 @@ export function normalizeVerifierModelRef(ref: string): NormalizedVerifierModelR
 	const trimmed = ref.trim();
 
 	if (!trimmed) throw new VerifierModelError("Verifier model ref is empty.");
-	let main = trimmed;
-	let thinking: LibraryReasoningEffort | null = null;
-	const colon = trimmed.lastIndexOf(":");
 
-	if (colon !== -1) {
-		const suffix = trimmed.slice(colon + 1).trim();
-		const effort = parseLibraryReasoningEffort(suffix);
-
-		if (!effort) {
-			throw new VerifierModelError(
-				`Verifier model ref ${JSON.stringify(ref)} has an invalid :thinking suffix. Use one of ${LIBRARY_REASONING_EFFORTS.join(", ")}.`,
-			);
-		}
-
-		thinking = effort;
-		main = trimmed.slice(0, colon).trim();
-	}
-
-	let provider: string | null = null;
-	let modelId = main;
-
-	if (main.includes("/")) {
-		const parts = main.split("/").map((part) => part.trim());
-
-		if (parts.length !== 2) {
-			throw new VerifierModelError(
-				`Verifier model ref ${JSON.stringify(ref)} must be provider/model or model (got ${parts.length} "/"-separated parts).`,
-			);
-		}
-
-		if (!parts[0] || !parts[1]) {
-			throw new VerifierModelError(`Verifier model ref ${JSON.stringify(ref)} has an empty provider or model id.`);
-		}
-
-		provider = parts[0];
-		modelId = parts[1];
-	}
+	const { main, thinking } = splitThinkingSuffix(ref, trimmed);
+	const { provider, modelId } = splitProviderModel(ref, main);
 
 	if (!modelId) throw new VerifierModelError(`Verifier model ref ${JSON.stringify(ref)} has an empty model id.`);
 	const normalizedRef = `${provider ? `${provider}/` : ""}${modelId}${thinking ? `:${thinking}` : ""}`;
 
 	return { provider, modelId, thinking, normalizedRef };
+}
+
+/** The model ref with its `:thinking` suffix peeled off. */
+interface SplitThinking {
+	main: string;
+	thinking: LibraryReasoningEffort | null;
+}
+
+/** Split a trailing `:thinking` suffix into its reasoning effort; the absence of a colon means no suffix. */
+function splitThinkingSuffix(ref: string, trimmed: string): SplitThinking {
+	const colon = trimmed.lastIndexOf(":");
+
+	if (colon === -1) return { main: trimmed, thinking: null };
+
+	const suffix = trimmed.slice(colon + 1).trim();
+	const effort = parseLibraryReasoningEffort(suffix);
+
+	if (!effort) {
+		throw new VerifierModelError(
+			`Verifier model ref ${JSON.stringify(ref)} has an invalid :thinking suffix. Use one of ${LIBRARY_REASONING_EFFORTS.join(", ")}.`,
+		);
+	}
+
+	return { main: trimmed.slice(0, colon).trim(), thinking: effort };
+}
+
+/** The provider-scoped model id. */
+interface SplitProviderModel {
+	provider: string | null;
+	modelId: string;
+}
+
+/** Split `provider/model`; a bare model keeps a null provider. */
+function splitProviderModel(ref: string, main: string): SplitProviderModel {
+	if (!main.includes("/")) return { provider: null, modelId: main };
+
+	const parts = main.split("/").map((part) => part.trim());
+
+	if (parts.length !== 2) {
+		throw new VerifierModelError(
+			`Verifier model ref ${JSON.stringify(ref)} must be provider/model or model (got ${parts.length} "/"-separated parts).`,
+		);
+	}
+
+	if (!parts[0] || !parts[1]) {
+		throw new VerifierModelError(`Verifier model ref ${JSON.stringify(ref)} has an empty provider or model id.`);
+	}
+
+	return { provider: parts[0], modelId: parts[1] };
 }

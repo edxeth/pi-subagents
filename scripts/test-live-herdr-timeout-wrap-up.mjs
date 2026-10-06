@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
+import { rootIsolationUnsetFlags } from "./live-test-common.mjs";
 import { copyLiveConfig } from "./live-test-config.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
 import { pollUntil, sleep } from "./live-test-poll.mjs";
@@ -267,19 +268,15 @@ If a later instruction puts you in report-only mode, do not retry the tool; repo
 }
 
 function buildParentCommand(ctx, model, tracePath) {
+	// Root-caller hygiene: inherited spawn-grant and lineage variables must be
+	// absent, not blank, so the pane's pi acts as a root session even when this
+	// script runs from inside a live subagent.
 	const unset = [
-		"PI_SUBAGENT_AGENT",
-		"PI_SUBAGENT_NAME",
-		"PI_SUBAGENT_AUTO_EXIT",
-		"PI_SUBAGENT_SPAWNABLE",
-		"PI_SUBAGENT_SPAWN_BUDGET",
-		"PI_SUBAGENT_SPAWN_DEPTH",
-		"PI_SUBAGENT_SPAWN_WIDTH",
-		"PI_DENY_TOOLS",
-		"PI_SUBAGENT_SURFACE",
-	]
-		.map((key) => `-u ${key}`)
-		.join(" ");
+		rootIsolationUnsetFlags(),
+		["PI_SUBAGENT_AGENT", "PI_SUBAGENT_NAME", "PI_SUBAGENT_AUTO_EXIT", "PI_DENY_TOOLS", "PI_SUBAGENT_SURFACE"]
+			.map((key) => `-u ${key}`)
+			.join(" "),
+	].join(" ");
 
 	const env = [
 		"PI_PACKAGE_DIR=",

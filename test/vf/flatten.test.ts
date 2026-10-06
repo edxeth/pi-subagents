@@ -326,3 +326,43 @@ function getEntriesFrom(entries: Entry[]) {
 
 	return parsed;
 }
+
+void describe("flatten trace assistant rendering", () => {
+	let dir = "";
+
+	before(() => {
+		dir = createTestDir();
+	});
+
+	after(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	void it("renders a patch tool call as one [Command] block carrying its input", () => {
+		const fixture = writeSession(dir, "patch.jsonl", [
+			userEntry("user-1", null, "Apply the fix"),
+			toolCallEntry("asst-1", "user-1", "apply-patch", {
+				input: "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-const alpha = 1;\n+const beta = 2;",
+			}),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.match(trace.text, /\[Command\] apply-patch\n--- a\/src\/a\.ts/);
+		assert.match(trace.text, /\+const beta = 2;/);
+	});
+
+	void it("drops assistant messages whose content is a bare string instead of a block array", () => {
+		const fixture = writeSession(dir, "string-assistant.jsonl", [
+			userEntry("user-1", null, "Go"),
+			entry("asst-1", "user-1", {
+				type: "message",
+				message: { role: "assistant", content: "raw string content, not blocks" },
+			}),
+			textEntry("asst-2", "asst-1", "Visible answer."),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.doesNotMatch(trace.text, /raw string content/);
+		assert.match(trace.text, /Visible answer\./);
+	});
+});

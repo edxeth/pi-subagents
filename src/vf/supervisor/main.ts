@@ -9,6 +9,7 @@ import {
 	updateManifest,
 	type SupervisorManifest,
 } from "./manifest.ts";
+import { outcomeErrorMessage, type BodyOutcome } from "./outcome-message.ts";
 
 /**
  * Detached supervisor entrypoint: one process owns one run end-to-end.
@@ -144,11 +145,6 @@ log(`claimed run ${manifest.runId} (pid ${process.pid}, runtime ${runtimeLabel})
 // ---------------------------------------------------------------------------
 // Body execution
 // ---------------------------------------------------------------------------
-
-type BodyOutcome =
-	| { kind: "exit"; code: number | null; signal: NodeJS.Signals | null; spawnError?: string }
-	| { kind: "cancelled" }
-	| { kind: "timeout"; timeoutMs: number };
 
 const request = manifest.request;
 
@@ -303,7 +299,7 @@ const result = {
 		? "cancelled"
 		: timedOut
 			? `body timed out after ${request.timeoutMs ?? 0}ms`
-			: outcomeErrorMessage(outcome),
+			: outcomeErrorMessage(outcome, request.timeoutMs),
 	stdoutBytes,
 	stderrBytes,
 	finishedAt,
@@ -321,17 +317,3 @@ updateManifest(runDir, (current) => {
 log(`run ${manifest.runId} finished: outcome=${outcome.kind} ok=${result.ok}`);
 
 process.exit(0);
-
-function outcomeErrorMessage(bodyOutcome: BodyOutcome): string | undefined {
-	if (bodyOutcome.kind === "cancelled") return "cancelled";
-
-	if (bodyOutcome.kind === "timeout") return `body timed out after ${request.timeoutMs ?? 0}ms`;
-
-	if (bodyOutcome.spawnError) return `body spawn failed: ${bodyOutcome.spawnError}`;
-
-	if (bodyOutcome.code !== null && bodyOutcome.code !== 0) return `body exited with code ${bodyOutcome.code}`;
-
-	if (bodyOutcome.signal) return `body killed by ${bodyOutcome.signal}`;
-
-	return undefined;
-}
