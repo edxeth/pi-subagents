@@ -678,7 +678,11 @@ void describe("background watcher timeout budgets", () => {
 				new AbortController().signal,
 				{ timeoutKillEscalationMs: 200 },
 			),
-			4000,
+			// 8s settle window: the 2s hard budget plus signal escalation leaves
+			// ~1.5s slack at 4s, which missed under concurrent host load (two
+			// mutate.py baseline failures at 4007ms; the asserted contract —
+			// signal sequence, no restart over a live group — is unchanged).
+			8000,
 			"stubborn descendant wrap-up",
 		);
 

@@ -109,7 +109,7 @@ void describe("background exit summary and reap", () => {
 		const reapDeadline = Date.now() + 6000;
 
 		while (signals.length === 0 && Date.now() < reapDeadline) {
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Reaping: each probe follows the previous interval elapsing.
+			// oxlint-disable-next-line eslint/no-await-in-loop -- Reaping: each probe follows the previous interval elapsing.
 			await sleep(100);
 		}
 

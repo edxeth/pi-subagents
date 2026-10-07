@@ -460,6 +460,180 @@ void describe("interactive watcher timeout outcome", () => {
 		}
 	});
 
+	void it("does not report an expiry the exit sidecar already owns", async () => {
+		const sessionFile = makeSession();
+		writeSubagentExitSidecar(sessionFile, { type: "done" });
+
+		const running = makeRunning(sessionFile, {
+			startTime: Date.now() - 2000,
+			timeoutBudget: { timeoutSeconds: 1 },
+		});
+
+		const expirations: Array<{ kind: string; seconds?: number }> = [];
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			(e) => {
+				expirations.push({ kind: e.kind, seconds: e.seconds });
+			},
+			() => {},
+		);
+
+		await sleep(50);
+		clock.dispose();
+
+		// The sidecar owns the verdict: the deadline callback must never fire.
+		assert.deepEqual(expirations, []);
+	});
+
+	void it("reports the hard expiry once when the deadline crosses without a sidecar", async () => {
+		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			startTime: Date.now() - 2000,
+			timeoutBudget: { timeoutSeconds: 1 },
+		});
+
+		const expirations: Array<{ kind: string; seconds?: number }> = [];
+		const wrapUps: unknown[] = [];
+
+		const realSetTimeout = globalThis.setTimeout;
+
+		let armedTimers = 0;
+
+		type RealSetTimeout = typeof setTimeout;
+
+		const wait = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
+
+		// SAFETY: the deadline clock reads setTimeout from globalThis; a counting
+		// delegate with the same call shape is the only way to observe rearming.
+		const counting = ((...args: Parameters<RealSetTimeout>) => {
+			armedTimers += 1;
+
+			return realSetTimeout(...args);
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
+		}) as RealSetTimeout;
+
+		globalThis.setTimeout = counting;
+
+		try {
+			const clock = createInteractiveDeadlineClock(
+				running,
+				(e) => {
+					expirations.push({ kind: e.kind, seconds: e.seconds });
+				},
+				(w) => {
+					wrapUps.push(w);
+				},
+			);
+
+			await wait(50);
+			clock.dispose();
+
+			// Hard expiry takes precedence: one timeout report, no wrap-up report,
+			// and the expiry is recorded so later ticks cannot re-report it. With
+			// no deadline left, arming must also stop: a spent budget must not
+			// rearm itself into a 1ms self-tick loop.
+			assert.deepEqual(expirations, [{ kind: "timeout", seconds: 1 }]);
+			assert.deepEqual(wrapUps, []);
+			assert.equal(running.timeoutExpiry && running.timeoutExpiry.kind, "timeout");
+			assert.ok(armedTimers <= 3, `a spent budget must not rearm itself (${armedTimers} timers armed in 50ms)`);
+		} finally {
+			globalThis.setTimeout = realSetTimeout;
+		}
+	});
+
+	void it("does not fire a tick into a settled watch after dispose", async () => {
+		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			startTime: Date.now(),
+			timeoutBudget: { timeoutSeconds: 0.05 },
+		});
+
+		const expirations: unknown[] = [];
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {
+				expirations.push("expire");
+			},
+			() => {},
+		);
+
+		clock.dispose();
+		await sleep(120);
+
+		// Dispose owns the single live timer: the pending deadline must not
+		// fire into a watch that already returned its result.
+		assert.deepEqual(expirations, []);
+	});
+
+	void it("does not report an expiry while the hard budget is unspent", () => {
+		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			startTime: Date.now(),
+			timeoutBudget: { timeoutSeconds: 60 },
+		});
+
+		const expirations: unknown[] = [];
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {
+				expirations.push("expire");
+			},
+			() => {},
+		);
+
+		clock.tick();
+		clock.dispose();
+
+		assert.deepEqual(expirations, []);
+	});
+
+	void it("does not count runtime-written session traffic as child progress", () => {
+		const dir = createTestDir();
+		dirs.push(dir);
+
+		const sessionFile = createSessionFile(dir, [
+			{ type: "session", id: "sess", version: 3 },
+			{ type: "message", id: "u1", message: { role: "user", content: [{ type: "text", text: "prompt" }] } },
+			{ type: "message", id: "a1", message: { role: "assistant", content: [{ type: "text", text: "work" }] } },
+		]);
+
+		const running = makeRunning(sessionFile, { timeoutBudget: { timeoutSeconds: 60 } });
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {},
+			() => {},
+		);
+
+		clock.tick();
+		const before = running.lastProgressAt;
+		appendFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "message", id: "u2", message: { role: "user", content: [{ type: "text", text: "runtime wrote this" }] } })}\n`,
+		);
+		clock.tick();
+
+		// Only the child's own output restarts the idle clock; a prompt the
+		// runtime wrote into the session is not child progress.
+		assert.equal(running.lastProgressAt, before);
+
+		// The child's own output does restart it.
+		appendFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "message", id: "a2", message: { role: "assistant", content: [{ type: "text", text: "child output" }] } })}\n`,
+		);
+		clock.tick();
+		clock.dispose();
+
+		assert.notEqual(running.lastProgressAt, before);
+	});
+
 	void it("records the kill failure and aborts when the pane refuses to close", async () => {
 		const sessionFile = makeSession();
 
