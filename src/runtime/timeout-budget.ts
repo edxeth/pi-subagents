@@ -103,16 +103,14 @@ export function observeSubagentProgress(
 export function checkSubagentTimeout(running: RunningSubagent, now: number): ExpiredTimeoutBudget | null {
 	if (!running.timeoutBudget || running.timeoutExpiry) return null;
 
-	if (running.timeoutBudget.timeoutSeconds && now - running.startTime >= running.timeoutBudget.timeoutSeconds * 1000) {
-		return { kind: "timeout", seconds: running.timeoutBudget.timeoutSeconds };
-	}
+	const hard = spentHardTimeout(running, now);
 
-	if (running.timeoutWrapUp?.kind === "idle-timeout" && running.timeoutWrapUpDeadlineAt !== undefined) {
-		if (now >= running.timeoutWrapUpDeadlineAt) {
-			return { kind: "idle-timeout", seconds: running.timeoutWrapUp.seconds };
-		}
+	if (hard) return hard;
 
-		return null;
+	const idleDeadline = idleWrapUpDeadline(running);
+
+	if (idleDeadline !== undefined) {
+		return now >= idleDeadline.deadlineAt ? { kind: "idle-timeout", seconds: idleDeadline.seconds } : null;
 	}
 
 	return findExpiredTimeoutBudget(
@@ -121,6 +119,23 @@ export function checkSubagentTimeout(running: RunningSubagent, now: number): Exp
 		running.lastProgressAt ?? running.startTime,
 		now,
 	);
+}
+
+/** The spent wall-clock budget, if the fixed timeout already elapsed. */
+function spentHardTimeout(running: RunningSubagent, now: number): ExpiredTimeoutBudget | undefined {
+	const seconds = running.timeoutBudget?.timeoutSeconds;
+
+	return seconds !== undefined && now - running.startTime >= seconds * 1000 ? { kind: "timeout", seconds } : undefined;
+}
+
+/** The idle wrap-up deadline, only while the run sits in an idle wrap-up that
+ * pinned one. Once pinned, only this deadline matters for the hard verdict. */
+function idleWrapUpDeadline(running: RunningSubagent): { seconds: number; deadlineAt: number } | undefined {
+	const wrapUp = running.timeoutWrapUp;
+
+	if (wrapUp?.kind !== "idle-timeout" || running.timeoutWrapUpDeadlineAt === undefined) return undefined;
+
+	return { seconds: wrapUp.seconds, deadlineAt: running.timeoutWrapUpDeadlineAt };
 }
 
 /**
@@ -148,15 +163,23 @@ export function getSubagentHardDeadlineAt(running: RunningSubagent): number | un
 		deadlines.push(running.startTime + running.timeoutBudget.timeoutSeconds * 1000);
 	}
 
-	if (running.timeoutBudget.idleTimeoutSeconds) {
-		deadlines.push(
-			running.timeoutWrapUp?.kind === "idle-timeout" && running.timeoutWrapUpDeadlineAt !== undefined
-				? running.timeoutWrapUpDeadlineAt
-				: (running.lastProgressAt ?? running.startTime) + running.timeoutBudget.idleTimeoutSeconds * 1000,
-		);
-	}
+	const idleDeadline = idleHardDeadline(running);
+
+	if (idleDeadline !== undefined) deadlines.push(idleDeadline);
 
 	return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
+}
+
+/** An idle budget expires from the pinned wrap-up deadline once idle wrap-up
+ * started, otherwise from the last observed child progress. */
+function idleHardDeadline(running: RunningSubagent): number | undefined {
+	const seconds = running.timeoutBudget?.idleTimeoutSeconds;
+
+	if (!seconds) return undefined;
+
+	return running.timeoutWrapUp?.kind === "idle-timeout" && running.timeoutWrapUpDeadlineAt !== undefined
+		? running.timeoutWrapUpDeadlineAt
+		: (running.lastProgressAt ?? running.startTime) + seconds * 1000;
 }
 
 /** Absolute time of the next soft or hard deadline the parent should inspect. */
@@ -168,21 +191,28 @@ export function getSubagentNextDeadlineAt(running: RunningSubagent): number | un
 	if (hardDeadline !== undefined) deadlines.push(hardDeadline);
 
 	if (running.timeoutWarnThreshold && !running.timeoutWrapUp) {
-		if (running.timeoutBudget.timeoutSeconds) {
-			deadlines.push(
-				running.startTime + (running.timeoutBudget.timeoutSeconds * 1000 * running.timeoutWarnThreshold) / 100,
-			);
-		}
-
-		if (running.timeoutBudget.idleTimeoutSeconds) {
-			deadlines.push(
-				(running.lastProgressAt ?? running.startTime) +
-					(running.timeoutBudget.idleTimeoutSeconds * 1000 * running.timeoutWarnThreshold) / 100,
-			);
-		}
+		pushWarnDeadlines(deadlines, running);
 	}
 
 	return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
+}
+
+/** Soft warn thresholds fire at a percentage of each configured budget. */
+function pushWarnDeadlines(deadlines: number[], running: RunningSubagent): void {
+	const budget = running.timeoutBudget;
+
+	if (!budget || !running.timeoutWarnThreshold || running.timeoutWrapUp) return;
+
+	if (budget.timeoutSeconds) {
+		deadlines.push(running.startTime + (budget.timeoutSeconds * 1000 * running.timeoutWarnThreshold) / 100);
+	}
+
+	if (budget.idleTimeoutSeconds) {
+		deadlines.push(
+			(running.lastProgressAt ?? running.startTime) +
+				(budget.idleTimeoutSeconds * 1000 * running.timeoutWarnThreshold) / 100,
+		);
+	}
 }
 
 export function formatTimeoutSeconds(seconds: number): string {

@@ -1,4 +1,5 @@
 import { appendFileSync } from "node:fs";
+import { createInteractiveDeadlineClock } from "../../src/runtime/interactive-deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/runtime/interactive-watch.ts";
 import { stopRunningSubagentWithDeps } from "../../src/runtime/running-registry.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -408,6 +409,168 @@ void describe("interactive watcher timeout outcome", () => {
 
 		assert.equal(result.timedOut, undefined);
 		assert.deepEqual(result.timeoutWrapUp, { kind: "timeout", seconds: 1, threshold: 50 });
+	});
+
+	void it("does not rearm the deadline clock after the child completed its own outcome", async () => {
+		const sessionFile = makeSession();
+		// The child published its completion, then the deadline crossed: the
+		// sidecar owns the verdict, and the already-past deadline must not
+		// rearm itself into a 1 ms self-tick loop.
+		writeSubagentExitSidecar(sessionFile, { type: "done" });
+
+		const running = makeRunning(sessionFile, {
+			startTime: Date.now() - 2000,
+			timeoutBudget: { timeoutSeconds: 1 },
+		});
+
+		const realSetTimeout = globalThis.setTimeout;
+		let armedTimers = 0;
+		const wait = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
+
+		type RealSetTimeout = typeof setTimeout;
+
+		// SAFETY: the watcher reads setTimeout from globalThis; a counting
+		// delegate with the same call shape is the only way to observe the
+		// deadline clock's timer arming from a test.
+		const counting = ((...args: Parameters<RealSetTimeout>) => {
+			armedTimers += 1;
+
+			return realSetTimeout(...args);
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
+		}) as RealSetTimeout;
+
+		globalThis.setTimeout = counting;
+
+		try {
+			const clock = createInteractiveDeadlineClock(
+				running,
+				() => {},
+				() => {},
+			);
+
+			await wait(80);
+			clock.dispose();
+
+			assert.ok(
+				armedTimers <= 3,
+				`a sidecar-suppressed expiry must not rearm the deadline clock (${armedTimers} timers armed in 80ms)`,
+			);
+		} finally {
+			globalThis.setTimeout = realSetTimeout;
+		}
+	});
+
+	void it("records the kill failure and aborts when the pane refuses to close", async () => {
+		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			timeoutBudget: { timeoutSeconds: 1 },
+		});
+
+		let aborted = false;
+		running.abortController = new AbortController();
+		running.abortController.signal.addEventListener("abort", () => {
+			aborted = true;
+		});
+
+		const result = await settleWithin(
+			watchSubagentWithRuntime(
+				running,
+				{
+					cleanupNoSessionSessionFile() {},
+					async closeRunningSurface() {
+						throw new Error("pane refuses to die");
+					},
+					async pollForExit(_surface, signal) {
+						await new Promise<void>((resolve, reject) => {
+							const timer = setTimeout(resolve, 5000);
+							timer.unref?.();
+							signal.addEventListener(
+								"abort",
+								() => {
+									clearTimeout(timer);
+									reject(new Error("Aborted"));
+								},
+								{ once: true },
+							);
+						});
+
+						return { reason: "done", exitCode: 0 };
+					},
+				},
+				new AbortController().signal,
+			),
+			6000,
+			"unclosable pane close retries",
+		);
+
+		assert.equal(result.timedOut, "timeout");
+		assert.equal(result.timeoutKillFailed, true);
+		assert.equal(aborted, true, "an unclosable pane must abort the wait so the poll cannot outlive it");
+	});
+
+	void it("reports the original hard timeout when the wrap-up restart misses its reserve", async () => {
+		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			timeoutBudget: { timeoutSeconds: 1 },
+			timeoutWarnThreshold: 50,
+		});
+
+		let generation = 0;
+		let releaseFirstPoll: (() => void) | undefined;
+		let firstSurfaceClosed = false;
+
+		const result = await settleWithin(
+			watchSubagentWithRuntime(
+				running,
+				{
+					cleanupNoSessionSessionFile() {},
+					async closeRunningSurface() {
+						firstSurfaceClosed = true;
+						releaseFirstPoll?.();
+					},
+					async restartForTimeoutWrapUp(_current, restartSignal) {
+						// The wrap-up continuation never finishes inside its reserve; it
+						// still honors the restart abort the deadline fires.
+						await new Promise<void>((resolve) => {
+							const timer = setTimeout(resolve, 10_000);
+							timer.unref?.();
+							restartSignal.addEventListener(
+								"abort",
+								() => {
+									clearTimeout(timer);
+									resolve();
+								},
+								{ once: true },
+							);
+						});
+					},
+					async pollForExit() {
+						generation += 1;
+
+						if (generation === 1) {
+							if (!firstSurfaceClosed) {
+								await new Promise<void>((resolve) => {
+									releaseFirstPoll = resolve;
+								});
+							}
+
+							return { reason: "sentinel", exitCode: 0 };
+						}
+
+						return { reason: "done", exitCode: 0 };
+					},
+				},
+				new AbortController().signal,
+			),
+			6000,
+			"interactive restart reserve timeout",
+		);
+
+		assert.equal(result.timedOut, "timeout");
+		assert.equal(result.timedOutAfter, 1);
+		assert.match(result.summary, /Halfway through the sweep\./);
 	});
 
 	void it("does not let an old close retry target the replacement pane", async () => {

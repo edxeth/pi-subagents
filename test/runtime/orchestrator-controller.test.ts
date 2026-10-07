@@ -143,6 +143,53 @@ void describe("orchestrator runtime persistence", () => {
 		assert.deepEqual(restarted.getActiveTools(), ["read", "subagent"]);
 	});
 
+	void it("restores the previous tools when applying the mode change throws", () => {
+		const runtime = createRuntime(["read", "bash", "subagent"]);
+
+		const controller = createOrchestratorController(runtime.pi, {
+			agentDir: createTestDir(),
+			environment: {},
+		});
+
+		controller.handleSessionStart(runtime.ctx);
+
+		// The mode was persisted; only the live tool application fails.
+		runtime.pi.setActiveTools = () => {
+			throw new Error("tool apply exploded");
+		};
+
+		const result = controller.setMode(true, runtime.ctx);
+
+		assert.equal(result.ok, false);
+		assert.equal(result.reason, "persistence-error");
+		assert.equal(result.error, "tool apply exploded");
+		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
+		assert.deepEqual(runtime.getActiveTools(), ["read", "bash", "subagent"]);
+	});
+
+	void it("rejects a config default that is not a boolean", () => {
+		const agentDir = createTestDir();
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		const configPath = join(agentDir, "pi-subagents.json");
+		writeFileSync(configPath, JSON.stringify({ orchestratorDefault: "yes" }));
+
+		const config = loadOrchestratorGlobalConfig();
+
+		assert.equal(config.source, "error");
+		assert.match(config.error ?? "", /orchestratorDefault must be a boolean/);
+	});
+
+	void it("rejects a config file that is not a JSON object", () => {
+		const agentDir = createTestDir();
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		writeFileSync(join(agentDir, "pi-subagents.json"), '["not", "an", "object"]');
+
+		const config = loadOrchestratorGlobalConfig();
+
+		assert.equal(config.source, "error");
+		assert.match(config.error ?? "", /expected a JSON object/);
+	});
+
 	void it("persists off/on/off transitions from the live normal tool snapshot", () => {
 		const runtime = createRuntime(["read", "bash", "subagent"]);
 

@@ -2,6 +2,7 @@ import {
 	checkSubagentTimeout,
 	checkSubagentTimeoutWrapUp,
 	findDueTimeoutWrapUp,
+	getSubagentNextDeadlineAt,
 	findExpiredTimeoutBudget,
 	formatTimeoutOutcome,
 	formatTimeoutSeconds,
@@ -159,6 +160,38 @@ void describe("timeout budget math", () => {
 		assert.equal(formatTimeoutSeconds(120), "2m");
 		assert.equal(formatTimeoutSeconds(3600), "1h");
 	});
+});
+
+void it("warns against the last child progress while an idle budget is armed", () => {
+	const running = makeRunning({
+		timeoutBudget: { idleTimeoutSeconds: 60 },
+		timeoutWarnThreshold: 50,
+		lastProgressAt: 1_030_000,
+	});
+
+	assert.equal(getSubagentNextDeadlineAt(running), 1_030_000 + 30_000);
+});
+
+void it("warns from the start time when an idle budget has seen no progress yet", () => {
+	const running = makeRunning({
+		timeoutBudget: { idleTimeoutSeconds: 60 },
+		timeoutWarnThreshold: 50,
+	});
+
+	assert.equal(getSubagentNextDeadlineAt(running), 1_000_000 + 30_000);
+});
+
+void it("keeps warning deadlines out once a wrap-up phase is running", () => {
+	const running = makeRunning({
+		timeoutBudget: { idleTimeoutSeconds: 60 },
+		timeoutWarnThreshold: 50,
+		timeoutWrapUp: { kind: "idle-timeout", seconds: 60, threshold: 50 },
+		lastProgressAt: 1_030_000,
+	});
+
+	// The idle warn mark (1_060_000) is gone; only the hard idle deadline
+	// from the last child progress remains to arm.
+	assert.equal(getSubagentNextDeadlineAt(running), 1_090_000);
 });
 
 void describe("timeout launch state", () => {

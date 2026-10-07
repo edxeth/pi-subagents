@@ -19,7 +19,10 @@ import {
 	saveOrchestratorGlobalDefault,
 } from "./orchestrator-config.ts";
 import {
+	branchStateNeedsPersist,
 	chooseOrchestratorBaseline,
+	orchestratorModeActiveTools,
+	normalToolsAfterFailedPersist,
 	currentToolsAreControllerRestricted,
 	deriveNormalToolsOnDisable,
 	filterOrchestratorTools,
@@ -363,16 +366,10 @@ export function createOrchestratorController(
 
 		const enabled = persisted?.enabled ?? effectiveDefault.value;
 
-		const shouldPersist =
-			persistMissing &&
-			(!persisted?.activeTools ||
-				!sameOrchestratorTools(persisted.activeTools, baseline) ||
-				persisted.enabled !== enabled);
+		const missingState = persistMissing && branchStateNeedsPersist(persisted, baseline, enabled);
 
-		if (shouldPersist && !persistSessionState(ctx, enabled, baseline)) {
-			// Keep the live runtime in its previous state when session persistence is
-			// unavailable. A mode that cannot be represented in the branch is unsafe.
-			normalActiveTools = currentMode ? [...normalActiveTools] : [...currentTools];
+		if (missingState && !persistSessionState(ctx, enabled, baseline)) {
+			normalActiveTools = normalToolsAfterFailedPersist(currentMode, normalActiveTools, currentTools);
 
 			return;
 		}
@@ -383,7 +380,7 @@ export function createOrchestratorController(
 		const desiredTools = resolveDesiredOrchestratorTools(enabled, previousMode, currentTools, baseline);
 
 		setCurrentTools(desiredTools);
-		modeActiveTools = enabled ? [...desiredTools] : [];
+		modeActiveTools = orchestratorModeActiveTools(enabled, desiredTools);
 		baselineDirty = false;
 	}
 
@@ -401,6 +398,24 @@ export function createOrchestratorController(
 		} catch {
 			// The runtime may already be tearing down; preserve the operation error.
 		}
+	}
+
+	function resolveSetModeStart(
+		enabled: boolean,
+		nextContext: OrchestratorContext | undefined,
+		liveContext: OrchestratorContext,
+	) {
+		const previousActiveTools = getCurrentTools();
+
+		return {
+			previousMode: currentMode,
+			previousActiveTools,
+			previousNormalTools: [...normalActiveTools],
+			nextNormalTools: enabled
+				? [...previousActiveTools]
+				: deriveNormalToolsOnDisable(previousActiveTools, normalActiveTools, modeActiveTools),
+			operationContext: nextContext ?? liveContext,
+		};
 	}
 
 	refreshGlobalDefaults();
@@ -431,17 +446,9 @@ export function createOrchestratorController(
 
 			if (enabled === currentMode) return { ok: true, changed: false, snapshot: before };
 
-			const previousMode = currentMode;
-			const previousActiveTools = getCurrentTools();
-			const previousNormalTools = [...normalActiveTools];
+			const start = resolveSetModeStart(enabled, nextContext, context);
 
-			const nextNormalTools = enabled
-				? [...previousActiveTools]
-				: deriveNormalToolsOnDisable(previousActiveTools, normalActiveTools, modeActiveTools);
-
-			const operationContext = nextContext ?? context;
-
-			if (!persistSessionState(operationContext, enabled, nextNormalTools)) {
+			if (!persistSessionState(start.operationContext, enabled, start.nextNormalTools)) {
 				return {
 					ok: false,
 					changed: false,
@@ -454,11 +461,11 @@ export function createOrchestratorController(
 			return commitModeChange(
 				enabled,
 				nextContext,
-				operationContext,
-				previousMode,
-				previousActiveTools,
-				previousNormalTools,
-				nextNormalTools,
+				start.operationContext,
+				start.previousMode,
+				start.previousActiveTools,
+				start.previousNormalTools,
+				start.nextNormalTools,
 			);
 		},
 		saveGlobalDefault(enabled, nextContext) {
