@@ -131,45 +131,53 @@ export class SubagentsOverlayController implements Component {
 		this.requestRender();
 	}
 
+	/**
+	 * Body of the orchestrator tab: the confirmation overlay when a fresh-session
+	 * confirm is armed and a snapshot exists, else the orchestrator panel itself.
+	 * With no snapshot there is nothing to render below the header.
+	 */
+	private renderOrchestratorTab(lines: string[], width: number, bodyHeight: number): void {
+		const snapshot = getOrchestratorSnapshot(this.orchestratorHost);
+
+		if (snapshot && this.state.view.kind === "orchestrator-confirm") {
+			lines.push(
+				...renderOrchestratorConfirmation(
+					this.state.view.targetMode,
+					this.state.view.confirmed,
+					this.theme,
+					width,
+					bodyHeight,
+				),
+			);
+		} else if (snapshot) {
+			this.state.orchestrator.scroll = keepOrchestratorSelectionVisible(
+				snapshot,
+				this.state.orchestrator.selectedIndex,
+				this.state.orchestrator.scroll,
+				width,
+				bodyHeight,
+				this.state.orchestrator.error,
+			);
+			lines.push(
+				...renderOrchestrator(
+					snapshot,
+					this.state.orchestrator.selectedIndex,
+					this.state.orchestrator.scroll,
+					this.theme,
+					width,
+					bodyHeight,
+					this.state.orchestrator.error,
+				),
+			);
+		}
+	}
+
 	render(width: number): string[] {
 		const lines = renderHeader(this.state, this.visibleTabs(), this.theme, width);
 		const bodyHeight = this.bodyHeight(width);
 
 		if (this.state.activeTab === "orchestrator") {
-			const snapshot = getOrchestratorSnapshot(this.orchestratorHost);
-			const orchestratorHeight = this.bodyHeight(width);
-
-			if (snapshot && this.state.view.kind === "orchestrator-confirm") {
-				lines.push(
-					...renderOrchestratorConfirmation(
-						this.state.view.targetMode,
-						this.state.view.confirmed,
-						this.theme,
-						width,
-						orchestratorHeight,
-					),
-				);
-			} else if (snapshot) {
-				this.state.orchestrator.scroll = keepOrchestratorSelectionVisible(
-					snapshot,
-					this.state.orchestrator.selectedIndex,
-					this.state.orchestrator.scroll,
-					width,
-					orchestratorHeight,
-					this.state.orchestrator.error,
-				);
-				lines.push(
-					...renderOrchestrator(
-						snapshot,
-						this.state.orchestrator.selectedIndex,
-						this.state.orchestrator.scroll,
-						this.theme,
-						width,
-						orchestratorHeight,
-						this.state.orchestrator.error,
-					),
-				);
-			}
+			this.renderOrchestratorTab(lines, width, bodyHeight);
 		} else if (this.state.view.kind === "detail") {
 			lines.push(...renderDetail(this.state.view.item, this.state.view.scroll, this.theme, width, bodyHeight));
 		} else if (this.state.view.kind === "confirm") {

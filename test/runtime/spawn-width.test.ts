@@ -21,7 +21,10 @@ import {
 	setRunningSubagentForTest,
 	toolContext,
 } from "../support/index.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { textOf } from "./report-details.ts";
+
+isolateAmbientSpawnGrant();
 
 function makeRunning(id: string): RunningSubagent {
 	return {

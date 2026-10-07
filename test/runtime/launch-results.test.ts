@@ -29,12 +29,15 @@ import {
 	waitForSubagentForTest,
 	writeFileSync,
 } from "../support/index.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
 import { detailsOf, textOf } from "./report-details.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+
+isolateAmbientSpawnGrant();
 
 const ROSTER_DETAILS_SCHEMA = Type.Object({
 	entries: Type.Array(Type.Object({ name: Type.String() })),

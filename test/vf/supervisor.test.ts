@@ -11,9 +11,18 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
-import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
+import {
+	isProcessAlive,
+	ownedBodyMarkerPath,
+	ownedBodyRequest,
+	ownedBodyToken,
+	registerOwnedRun,
+	startOwnedSupervisedRun,
+	teardownOwnedSupervisors,
+} from "../support/supervisor-teardown.ts";
+import { isJsonObject, parseJson, readJsonString, readPositiveJsonNumber } from "../../src/session/session-json.ts";
 import {
 	atomicWriteFileSync,
 	claimDelivery,
@@ -27,13 +36,7 @@ import {
 	type SupervisorManifest,
 	type SupervisorRequest,
 } from "../../src/vf/supervisor/manifest.ts";
-import {
-	attachRun,
-	cancelRun,
-	claimRunResult,
-	startSupervisedRun,
-	waitForRunResult,
-} from "../../src/vf/supervisor/run-client.ts";
+import { attachRun, cancelRun, claimRunResult, waitForRunResult } from "../../src/vf/supervisor/run-client.ts";
 import { getSupervisorMainPath } from "../../src/vf/supervisor/spawn.ts";
 
 const NODE = process.execPath;
@@ -347,10 +350,15 @@ void describe("supervisor manifest primitives", () => {
 });
 
 void describe("detached supervisor process (live)", () => {
+	// Every launch below is registered: the teardown after each test reaps
+	// any supervisor or owned body the test left behind, including when an
+	// assertion fails mid-test.
+	afterEach(() => teardownOwnedSupervisors());
+
 	void it("runs a body process to completion and records the result", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('hello from body'); process.exit(0)"),
 		});
@@ -367,7 +375,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("records a failing body as failed with its exit code", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("process.stderr.write('boom\\n'); process.exit(3)"),
 		});
@@ -383,7 +391,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("keeps supervisor logs separate from body output", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('BODY-STDOUT'); process.exit(0)"),
 		});
@@ -406,7 +414,7 @@ void describe("detached supervisor process (live)", () => {
 
 	void it("delivers the result exactly once across claims and re-attach", async () => {
 		const baseDir = createTestDir();
-		const started = startSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
+		const started = startOwnedSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
 		await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		const first = claimRunResult(started.runDir);
 		const second = claimRunResult(started.runDir);
@@ -432,7 +440,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("cancels via sentinel + SIGTERM and marks the run cancelled", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('long body starting'); setInterval(()=>{},1000)"),
 		});
@@ -464,14 +472,21 @@ void describe("detached supervisor process (live)", () => {
 	void it("enforces the body timeout by killing the process group", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		// The indefinite body is owned-wrapped: it writes its own {pid, token}
+		// marker so teardown can reap it even when a mutation makes this
+		// supervisor exit right after spawning the body. The timeout stays at
+		// 1500ms: this fixture is about the timeout group kill.
+		const started = startOwnedSupervisedRun({
 			baseDir,
-			request: {
-				kind: "process",
-				command: NODE,
-				args: ["-e", "console.log('loop'); setInterval(()=>{},1000)"],
-				timeoutMs: 1500,
-			},
+			request: ownedBodyRequest(
+				{
+					kind: "process",
+					command: NODE,
+					args: ["-e", "console.log('loop'); setInterval(()=>{},1000)"],
+					timeoutMs: 1500,
+				},
+				{ markerPath: ownedBodyMarkerPath(baseDir), token: ownedBodyToken() },
+			),
 		});
 
 		const manifest = await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
@@ -482,7 +497,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("rejects a wrong lease id and refuses to steal a live lease", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("setInterval(()=>{},1000)"), // long body keeps the real supervisor alive
 		});
@@ -518,7 +533,7 @@ void describe("detached supervisor process (live)", () => {
 
 	void it("is a no-op when the run is already terminal", async () => {
 		const baseDir = createTestDir();
-		const started = startSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
+		const started = startOwnedSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
 		await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		const replay = spawnSupervisor([MAIN, started.runDir, started.leaseId]);
 		assert.equal(replay.status, 0);
@@ -527,6 +542,8 @@ void describe("detached supervisor process (live)", () => {
 });
 
 void describe("supervisor survives parent exit and takeover", () => {
+	afterEach(() => teardownOwnedSupervisors());
+
 	void it("completes the run after the spawning parent process is gone", async () => {
 		const baseDir = createTestDir();
 		// A short-lived parent: starts the run, hands off the run dir, exits.
@@ -539,7 +556,7 @@ const started = startSupervisedRun({
   baseDir: ${JSON.stringify(baseDir)},
   request: { kind: "process", command: process.execPath, args: ["-e", "setTimeout(()=>{console.log('late finish');process.exit(0)},1500)"] },
 });
-writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stringify({ runDir: started.runDir }));
+writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stringify({ runDir: started.runDir, supervisorPid: started.supervisorPid }));
 `;
 
 		const parent = spawn(NODE, ["--input-type=module", "-e", parentScript], { stdio: "inherit" });
@@ -550,6 +567,18 @@ writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stri
 		assert.ok(isJsonObject(handoffValue), "parent handoff is a JSON object");
 		const handoffRunDir = readJsonString(handoffValue.runDir);
 		assert.ok(handoffRunDir, "parent handoff records the run dir");
+		const handoffPid = readPositiveJsonNumber(handoffValue.supervisorPid);
+		assert.ok(handoffPid, "parent handoff records the captured supervisor pid");
+
+		// The run outlives the short-lived parent; register the captured
+		// identity so the describe-level teardown owns it even when the wait
+		// below fails.
+		registerOwnedRun({
+			runDir: handoffRunDir,
+			supervisorPid: handoffPid,
+			leaseId: readManifest(handoffRunDir).leaseId,
+			bodyMarkerPath: null,
+		});
 
 		// Parent gone; the detached supervisor must still finish the body.
 		const manifest = await waitForRunResult(handoffRunDir, { timeoutMs: 30_000 });
@@ -577,35 +606,46 @@ writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stri
 		// Keep the exit listener attached so this test process reaps the
 		// orphan; an unreaped zombie would keep `kill(pid, 0)` succeeding.
 		orphan.on("exit", () => {});
-		writeManifest(runDir, {
-			version: 1,
-			runId,
-			createdAt: new Date(Date.now() - 60_000).toISOString(),
-			state: "running",
-			leaseId: "lease-takeover",
-			lease: {
-				pid: 3_999_999,
+
+		try {
+			writeManifest(runDir, {
+				version: 1,
+				runId,
+				createdAt: new Date(Date.now() - 60_000).toISOString(),
+				state: "running",
 				leaseId: "lease-takeover",
-				runtime: "node",
-				startedAt: new Date(Date.now() - 60_000).toISOString(),
-				heartbeatAt: new Date(Date.now() - 60_000).toISOString(),
-			},
-			body: { pid: orphanPid, pgid: orphanPid, startedAt: new Date(Date.now() - 60_000).toISOString() },
-			request: processRequest("console.log('fresh body'); process.exit(0)"),
-			result: null,
-		});
-		const takeover = spawnSupervisor([MAIN, runDir, "lease-takeover"]);
-		assert.equal(takeover.status, 0);
-		assert.match(takeover.stdout, /killing stale body/);
+				lease: {
+					pid: 3_999_999,
+					leaseId: "lease-takeover",
+					runtime: "node",
+					startedAt: new Date(Date.now() - 60_000).toISOString(),
+					heartbeatAt: new Date(Date.now() - 60_000).toISOString(),
+				},
+				body: { pid: orphanPid, pgid: orphanPid, startedAt: new Date(Date.now() - 60_000).toISOString() },
+				request: processRequest("console.log('fresh body'); process.exit(0)"),
+				result: null,
+			});
+			const takeover = spawnSupervisor([MAIN, runDir, "lease-takeover"]);
+			assert.equal(takeover.status, 0);
+			assert.match(takeover.stdout, /killing stale body/);
 
-		for (let i = 0; i < 150 && isPidAlive(orphanPid); i++) {
-			// oxlint-disable-next-line no-await-in-loop -- poll: each liveness probe must follow the previous delay.
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			for (let i = 0; i < 150 && isPidAlive(orphanPid); i++) {
+				// oxlint-disable-next-line no-await-in-loop -- poll: each liveness probe must follow the previous delay.
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+
+			assert.equal(isPidAlive(orphanPid), false, "orphaned body must be killed on takeover");
+			const final = readManifest(runDir);
+			assert.equal(final.state, "completed");
+			assert.match(readFileSync(join(runDir, "stdout.log"), "utf8"), /fresh body/);
+		} finally {
+			// Cleanup must not depend on the manifest module's liveness probe:
+			// a liveness mutation could otherwise skip this kill. The behavior
+			// assertions above keep isPidAlive; only this cleanup goes through
+			// the fixture's built-in probe.
+			if (orphanPid > 0 && isProcessAlive(orphanPid)) {
+				process.kill(orphanPid, "SIGKILL");
+			}
 		}
-
-		assert.equal(isPidAlive(orphanPid), false, "orphaned body must be killed on takeover");
-		const final = readManifest(runDir);
-		assert.equal(final.state, "completed");
-		assert.match(readFileSync(join(runDir, "stdout.log"), "utf8"), /fresh body/);
 	});
 });

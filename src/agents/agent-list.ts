@@ -65,6 +65,14 @@ export function getAgentListEntries(
 		.map((agent) => toAgentListEntry(agent, resolveSessionMode));
 }
 
+/**
+ * Assign an optional field only when a value was decided, so the key stays
+ * absent rather than present-with-undefined (serialization and readers rely on absence).
+ */
+function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined): void {
+	if (value !== undefined) target[key] = value;
+}
+
 /** Absent limit fields stay absent from the entry; they are not set to undefined. */
 function toAgentListEntry(
 	agent: ResolvedAgentDefinition,
@@ -85,23 +93,15 @@ function toAgentListEntry(
 		spawning: agent.spawning ?? false,
 	};
 
-	if (agent.spawnDepth !== undefined) entry.spawnDepth = agent.spawnDepth;
-
-	if (agent.spawnWidth !== undefined) entry.spawnWidth = agent.spawnWidth;
-
-	if (agent.timeout !== undefined) entry.timeout = agent.timeout;
-
-	if (agent.idleTimeout !== undefined) entry.idleTimeout = agent.idleTimeout;
-
-	if (agent.llmAsVerifier !== undefined) entry.llmAsVerifier = agent.llmAsVerifier;
-
-	if (agent.llmAsVerifierCandidates !== undefined) entry.llmAsVerifierCandidates = agent.llmAsVerifierCandidates;
-
-	if (agent.contextWarnThreshold !== undefined) entry.contextWarnThreshold = agent.contextWarnThreshold;
-
-	if (agent.contextWarnStep !== undefined) entry.contextWarnStep = agent.contextWarnStep;
-
-	if (agent.reportContextUsage !== undefined) entry.reportContextUsage = agent.reportContextUsage;
+	setOptionalField(entry, "spawnDepth", agent.spawnDepth);
+	setOptionalField(entry, "spawnWidth", agent.spawnWidth);
+	setOptionalField(entry, "timeout", agent.timeout);
+	setOptionalField(entry, "idleTimeout", agent.idleTimeout);
+	setOptionalField(entry, "llmAsVerifier", agent.llmAsVerifier);
+	setOptionalField(entry, "llmAsVerifierCandidates", agent.llmAsVerifierCandidates);
+	setOptionalField(entry, "contextWarnThreshold", agent.contextWarnThreshold);
+	setOptionalField(entry, "contextWarnStep", agent.contextWarnStep);
+	setOptionalField(entry, "reportContextUsage", agent.reportContextUsage);
 
 	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] };
 }
