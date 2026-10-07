@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { buildRootPiEnv } from "./live-test-common.mjs";
 import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel } from "./live-test-config.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -178,18 +179,9 @@ try {
 			stdio: ["ignore", "pipe", "pipe"],
 			timeout: LIVE_PI_RUN_TIMEOUT_MS,
 			killSignal: "SIGKILL",
-			env: {
-				...process.env,
-				PI_PACKAGE_DIR: "",
-				PI_CODING_AGENT_DIR: configDir,
-				PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS: "1",
-				PI_SUBAGENT_AGENT: "",
-				PI_SUBAGENT_NAME: "",
-				PI_SUBAGENT_AUTO_EXIT: "",
-				PI_DENY_TOOLS: "",
+			env: buildRootPiEnv(configDir, process.env, {
 				PI_SUBAGENT_PI_COMMAND: `node ${fakePi}`,
-				PI_ARTIFACT_PROJECT_ROOT: "",
-			},
+			}),
 		},
 	);
 

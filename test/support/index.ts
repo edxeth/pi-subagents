@@ -1,3 +1,6 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the recursion guard must evaluate before any support export
+import "./pi-child-recursion-guard.ts";
+
 export * from "./env.ts";
 
 export * from "./capsule-root.ts";
