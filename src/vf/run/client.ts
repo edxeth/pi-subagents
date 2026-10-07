@@ -11,12 +11,12 @@ import {
 	newVerifiedRunLeaseId,
 	readVerifiedRunManifest,
 	RETRYABLE_VERIFICATION_FAILURE_CODES,
-	takeVerifiedRunCareLease,
 	verifiedRunFilePaths,
 	verifiedRunResultGeneration,
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
 } from "./types.ts";
+import { takeVerifiedRunCareLease } from "./care-lease.ts";
 
 /**
  * Parent-side API for verified fan-out runs (ticket 07).

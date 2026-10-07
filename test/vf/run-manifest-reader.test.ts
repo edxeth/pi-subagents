@@ -7,12 +7,12 @@ import {
 	authorizedRecipientIds,
 	isVerifiedRunDelivered,
 	readVerifiedRunManifest,
-	takeVerifiedRunCareLease,
 	verifiedRunFilePaths,
 	verifiedRunResultGeneration,
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
+import { takeVerifiedRunCareLease } from "../../src/vf/run/care-lease.ts";
 import { isJsonObject, type JsonObject } from "../../src/session/session-json.ts";
 import { storedLegacyManifest } from "../support/verified-runs.ts";
 

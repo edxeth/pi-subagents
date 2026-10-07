@@ -138,7 +138,11 @@ interface NormalizedProfileModel {
 }
 
 /** A `provider/model` profile model is normalized through the model-ref rules; a bare model passes through. Profile thinking wins over the ref suffix. */
-function normalizeProfileModel(path: string, modelRaw: string, thinking: LibraryReasoningEffort | null): NormalizedProfileModel {
+function normalizeProfileModel(
+	path: string,
+	modelRaw: string,
+	thinking: LibraryReasoningEffort | null,
+): NormalizedProfileModel {
 	if (!modelRaw.includes("/")) return { provider: null, model: modelRaw, thinking };
 
 	try {
