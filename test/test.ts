@@ -101,6 +101,7 @@ await import("./launch/autoexit-persistence.test.ts");
 await import("./launch/child-launch-plan.test.ts");
 
 await import("./launch/child-env.test.ts");
+
 await import("./launch/child-context-boundary.test.ts");
 
 await import("./launch/env-capsule.test.ts");
@@ -114,6 +115,8 @@ await import("./launch/interactive-delivery-failure.test.ts");
 await import("./launch/launch-coordinator.test.ts");
 
 await import("./launch/launch-overrides.test.ts");
+
+await import("./launch/launch-metadata.test.ts");
 
 await import("./launch/task-expansion.test.ts");
 
