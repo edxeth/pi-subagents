@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { ContextUsage, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { loadOptionalTypebox } from "./optional-dependency.ts";
 
 // Validated through the optional loader, never a static import: this module is
@@ -159,6 +159,22 @@ function getReminderMessage(stage: number, usage: SubagentContextUsage): string 
 }
 
 /**
+ * True when the snapshot can drive reminder decisions: finite token count and
+ * percentage (both are null while usage is unknown, e.g. right after
+ * compaction) and a finite positive window.
+ */
+function hasUsableContextUsage(usage: ContextUsage | undefined): usage is SubagentContextUsage {
+	if (!usage) return false;
+
+	return (
+		Number.isFinite(usage.tokens) &&
+		Number.isFinite(usage.contextWindow) &&
+		Number.isFinite(usage.percent) &&
+		usage.contextWindow > 0
+	);
+}
+
+/**
  * Select at most one reminder for the current usage snapshot. When usage jumps
  * across multiple levels, the most urgent crossed level wins and all lower
  * crossed levels are marked sent so stale reminders are not queued later.
@@ -229,42 +245,31 @@ export function installSubagentContextReminders(pi: ExtensionAPI): SubagentConte
 		}
 	};
 
+	// Usage can fall back down — compaction, or a resumed session that was
+	// trimmed. Release the warnings the child is no longer above, so it is
+	// never left running with every warning spent.
+	const rearmSentThresholds = (percent: number) => {
+		const rearmed = rearmContextThresholds(percent, sentThresholds);
+
+		if (!rearmed) return;
+
+		sentThresholds.clear();
+
+		for (const threshold of rearmed) sentThresholds.add(threshold);
+		pi.appendEntry(SUBAGENT_CONTEXT_REMINDER_ENTRY, { sentThresholds: rearmed });
+	};
+
 	const queueReminder = (ctx: ExtensionContext) => {
 		if (startingThreshold === null) return;
 		const usage = ctx.getContextUsage();
-		const tokens = usage?.tokens;
-		const contextWindow = usage?.contextWindow;
-		const percent = usage?.percent;
 
-		// `tokens` and `percent` are null while usage is unknown (after compaction).
-		if (
-			tokens == null ||
-			contextWindow == null ||
-			percent == null ||
-			!Number.isFinite(tokens) ||
-			!Number.isFinite(contextWindow) ||
-			!Number.isFinite(percent) ||
-			contextWindow <= 0
-		) {
-			return;
-		}
-
-		// Usage can fall back down — compaction, or a resumed session that was
-		// trimmed. Release the warnings the child is no longer above, so it is
-		// never left running with every warning spent.
-		const rearmed = rearmContextThresholds(percent, sentThresholds);
-
-		if (rearmed) {
-			sentThresholds.clear();
-
-			for (const threshold of rearmed) sentThresholds.add(threshold);
-			pi.appendEntry(SUBAGENT_CONTEXT_REMINDER_ENTRY, { sentThresholds: rearmed });
-		}
+		if (!hasUsableContextUsage(usage)) return;
+		rearmSentThresholds(usage.percent);
 
 		const reminder = selectContextReminder(
 			startingThreshold,
 			step,
-			{ tokens, contextWindow, percent },
+			usage,
 			new Set([...sentThresholds, ...pendingThresholds]),
 		);
 

@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
+import { rootIsolationUnsetFlags } from "./live-test-common.mjs";
 import { copyLiveConfig, liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
 import { pollUntil, sleep } from "./live-test-poll.mjs";
@@ -234,20 +235,6 @@ function getLaunchMetadata(events) {
 	}
 
 	return undefined;
-}
-
-function hasAssistantToolCall(events, toolName) {
-	return events.some((event) => {
-		if (event.type !== "message" || event.message?.role !== "assistant") return false;
-
-		return (event.message.content ?? []).some((part) => part.type === "toolCall" && part.name === toolName);
-	});
-}
-
-function hasToolResult(events, toolName) {
-	return events.some(
-		(event) => event.type === "message" && event.message?.role === "toolResult" && event.message.toolName === toolName,
-	);
 }
 
 function getSessionHeader(events) {
@@ -491,8 +478,15 @@ function writeChildAgent(ctx, scenario, liveModel) {
 	const lifecycleInstruction = scenario.autoExit
 		? `Then reply with exactly \`${scenario.childDoneText}\` and nothing else.`
 		: scenario.childMode === "background"
-			? `Then write a final assistant message containing exactly \`${scenario.childDoneText}\` and no other text. Immediately after that final message, call the subagent_done tool.`
+			? `Then write a final assistant message containing exactly \`${scenario.childDoneText}\` and no other text. Then end your turn; do not call caller_ping.`
 			: `Then reply with exactly \`${scenario.childDoneText}\` and nothing else. Stay in this Herdr pane and wait for the operator to close it; do not exit on your own.`;
+
+	// Background (headless) children always run with the auto-exit override
+	// (src/launch/prep.ts forces autoExit for background mode), so subagent_done
+	// is not registered for them and the final assistant message is the
+	// completion signal. caller_ping stays denied so reporting stays
+	// deterministic: the child ends its turn instead of pinging the parent.
+	const denyToolsLine = scenario.childMode === "background" ? "deny-tools: caller_ping\n" : "";
 
 	writeFileSync(
 		join(ctx.agentsDir, `${scenario.agentName}.md`),
@@ -505,7 +499,7 @@ async: false
 parent-close-policy: terminate
 spawning: false
 tools: bash
-model: ${model}
+${denyToolsLine}model: ${model}
 ${thinkingLine}trust-project: true
 cwd: ${childCwd}
 env: |
@@ -531,17 +525,23 @@ function buildParentPrompt(scenario) {
 }
 
 function buildParentCommand(ctx, scenario, liveModel) {
+	// Root-caller hygiene: inherited spawn-grant and lineage variables must be
+	// absent, not blank, so the pane's pi acts as a root session even when this
+	// script runs from inside a live subagent.
 	const unset = [
-		"PI_SUBAGENT_AGENT",
-		"PI_SUBAGENT_NAME",
-		"PI_SUBAGENT_AUTO_EXIT",
-		"PI_DENY_TOOLS",
-		"PI_ARTIFACT_PROJECT_ROOT",
-		"PI_SUBAGENT_SURFACE",
-		"PI_SUBAGENT_MUX",
-	]
-		.map((key) => `-u ${key}`)
-		.join(" ");
+		rootIsolationUnsetFlags(),
+		[
+			"PI_SUBAGENT_AGENT",
+			"PI_SUBAGENT_NAME",
+			"PI_SUBAGENT_AUTO_EXIT",
+			"PI_DENY_TOOLS",
+			"PI_ARTIFACT_PROJECT_ROOT",
+			"PI_SUBAGENT_SURFACE",
+			"PI_SUBAGENT_MUX",
+		]
+			.map((key) => `-u ${key}`)
+			.join(" "),
+	].join(" ");
 
 	const assignments = [
 		"PI_PACKAGE_DIR=",
@@ -574,6 +574,10 @@ function buildParentCommand(ctx, scenario, liveModel) {
 function validateParentOutcome(scenario, toolResult) {
 	const details = toolResult.details ?? {};
 
+	// Background children always run headless with the auto-exit override
+	// (src/launch/prep.ts), whatever the agent file's auto-exit says.
+	const expectedAutoExit = scenario.childMode === "background" ? true : scenario.autoExit;
+
 	if (details.status !== "completed")
 		throw new Error(`Expected completed child status, got ${details.status ?? "missing"}`);
 
@@ -586,8 +590,8 @@ function validateParentOutcome(scenario, toolResult) {
 	if (details.async !== false)
 		throw new Error(`Expected blocking child async=false, got ${details.async ?? "missing"}`);
 
-	if (details.autoExit !== scenario.autoExit)
-		throw new Error(`Expected autoExit=${scenario.autoExit}, got ${details.autoExit ?? "missing"}`);
+	if (details.autoExit !== expectedAutoExit)
+		throw new Error(`Expected autoExit=${expectedAutoExit}, got ${details.autoExit ?? "missing"}`);
 
 	if (details.parentClosePolicy !== "terminate")
 		throw new Error(`Expected parentClosePolicy=terminate, got ${details.parentClosePolicy ?? "missing"}`);
@@ -611,8 +615,12 @@ function validateChildSession(ctx, scenario, childSessionFile) {
 
 	if (metadata.mode !== scenario.childMode) throw new Error(`Child metadata mode was ${metadata.mode ?? "missing"}`);
 
-	if (metadata.autoExit !== scenario.autoExit)
-		throw new Error(`Child metadata autoExit was ${metadata.autoExit ?? "missing"}`);
+	// Background children always report the headless auto-exit override, not the
+	// agent file's auto-exit (src/launch/prep.ts).
+	const expectedAutoExit = scenario.childMode === "background" ? true : scenario.autoExit;
+
+	if (metadata.autoExit !== expectedAutoExit)
+		throw new Error(`Child metadata autoExit was ${metadata.autoExit ?? "missing"}, expected ${expectedAutoExit}`);
 
 	if (metadata.async !== false) throw new Error(`Child metadata async was ${metadata.async ?? "missing"}`);
 
@@ -636,19 +644,17 @@ function validateChildSession(ctx, scenario, childSessionFile) {
 		throw new Error(`Child metadata did not preserve non-spawning deny tools: ${JSON.stringify(metadata.denyTools)}`);
 	}
 
+	if (scenario.childMode === "background" && !metadata.denyTools.includes("caller_ping")) {
+		throw new Error(`Background child fixture did not deny caller_ping: ${JSON.stringify(metadata.denyTools)}`);
+	}
+
 	if (!getAssistantTexts(events).some((text) => text.includes(scenario.childDoneText))) {
 		throw new Error(`Child session ${childSessionFile} did not include ${scenario.childDoneText}`);
 	}
 
-	if (scenario.childMode === "background" && scenario.autoExit === false) {
-		if (!hasAssistantToolCall(events, "subagent_done")) {
-			throw new Error(`Manual background child ${childSessionFile} did not call subagent_done`);
-		}
-
-		if (!hasToolResult(events, "subagent_done")) {
-			throw new Error(`Manual background child ${childSessionFile} did not complete subagent_done`);
-		}
-	}
+	// Note: subagent_done is never registered for background (headless)
+	// children — the auto-exit override applies — so there is no done-tool
+	// assertion here; the childDoneText message above is the completion signal.
 
 	const header = getSessionHeader(events);
 

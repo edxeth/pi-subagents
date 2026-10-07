@@ -1,8 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { getSubagentActivityStartIndex } from "../session/session-files.ts";
 import {
 	describeActivity,
@@ -12,18 +10,16 @@ import {
 	getTerminalColumns,
 	renderAgentBadge,
 } from "./widget-format.ts";
+import {
+	contextTokensOf,
+	lastAssistantTextOf,
+	parseSessionEntries,
+	pendingToolCalls,
+	summarizeMessages,
+	terminalActivity,
+} from "./widget-session-stats.ts";
 import { readVerifiedRunDisplay, type VerifiedCandidateDisplay } from "../vf/widget.ts";
-import type {
-	RunningSubagent,
-	SessionContentBlock,
-	SessionEntryLike,
-	SessionMessageLike,
-	SessionUsage,
-	WidgetThemeLike,
-	WidgetTuiLike,
-} from "../types.ts";
-
-const STRING_SCHEMA = Type.String();
+import type { RunningSubagent, SessionUsage, WidgetThemeLike, WidgetTuiLike } from "../types.ts";
 
 /** Lines for one verified fan-out group, and whether its attempt rows were cut to fit the budget. */
 interface VerifiedGroupRender {
@@ -31,11 +27,90 @@ interface VerifiedGroupRender {
 	truncated: boolean;
 }
 
+/** One candidate row inside a verified group. */
+interface AttemptRow {
+	label: string;
+	detail: string[];
+	dim: boolean;
+}
+
 const SPINNER = ["◜", "◠", "◝", "◞", "◡", "◟"];
 
 const MAX_WIDGET_LINES = 10;
 
 const LINES_PER_AGENT = 3;
+
+/** Group phase label; a provisioning fan-out is announced as "starting". */
+function verifiedPhase(display: { state: string }): string {
+	return display.state === "provisioning" ? "starting" : display.state === "verifying" ? "verifying" : display.state;
+}
+
+/** Settled candidates show their exit; running ones show the live activity. */
+function candidateState(candidate: VerifiedCandidateDisplay, stats: RunningSubagent): string {
+	return candidate.settled
+		? candidate.exitCode === null || candidate.exitCode === 0
+			? "done"
+			: `exit ${candidate.exitCode}`
+		: (stats.activity ?? "starting…");
+}
+
+/** One attempt row under its group's child connector; the last row closes the tree. */
+function attemptRowLine(theme: WidgetThemeLike, childConnector: string, row: AttemptRow, isLastRow: boolean): string {
+	const rowConnector = isLastRow ? "└─" : "├─";
+	const tone = row.dim ? "muted" : "dim";
+
+	return (
+		theme.fg("dim", childConnector) +
+		theme.fg("dim", `  ${rowConnector}`) +
+		` ${theme.fg(tone, row.label)} ${theme.fg("dim", `· ${row.detail.join(" · ")}`)}`
+	);
+}
+
+/** Tree rails for the agent at `index` of `count`: the row prefix and its child-rail prefix. */
+function agentConnectors(index: number, count: number) {
+	const isLast = index === count - 1;
+
+	return { connector: isLast ? "└─" : "├─", childConnector: isLast ? "   " : "│  " };
+}
+
+/** Stats segments after the badge: tool uses, then context (label or snapshot). */
+function ordinaryStatsParts(agent: RunningSubagent): string[] {
+	const stats: string[] = [];
+
+	const toolUses = agent.toolUses ?? 0;
+
+	if (toolUses > 0) {
+		stats.push(`${toolUses} tool use${toolUses === 1 ? "" : "s"}`);
+	}
+
+	if (agent.contextLabel) {
+		stats.push(agent.contextLabel);
+	} else {
+		// No resolvable context window: show the last-message snapshot, not
+		// the cumulative totalTokens sum (which balloons past any window).
+		const snapshot = agent.contextTokens ?? 0;
+
+		if (snapshot > 0) stats.push(`${formatCompactCount(snapshot)} tokens`);
+	}
+
+	return stats;
+}
+
+/**
+ * One hint for the whole widget: hidden agents, or truncated candidate rows —
+ * never both.
+ */
+function overflowHint(theme: WidgetThemeLike, hiddenCount: number, candidatesTruncated: boolean): string | undefined {
+	if (hiddenCount > 0) {
+		const noun = hiddenCount === 1 ? "subagent" : "subagents";
+
+		return theme.fg("muted", `... (+${hiddenCount} more ${noun} — Alt+S to show all)`);
+	}
+
+	if (candidatesTruncated) return theme.fg("muted", "... — Alt+S to show all");
+
+	return undefined;
+}
 
 export class SubagentWidgetManager {
 	private latestCtx: ExtensionContext | null = null;
@@ -238,123 +313,46 @@ export class SubagentWidgetManager {
 
 			agent.lastSessionSize = stat.size;
 
-			const lines = readFileSync(agent.sessionFile, "utf8")
-				.split("\n")
-				.filter((line: string) => line.trim());
-
-			const entries: SessionEntryLike[] = [];
-
-			for (const line of lines) {
-				try {
-					entries.push(JSON.parse(line));
-				} catch {
-					break;
-				}
-			}
-
-			let messageCount = 0;
-			let toolUses = 0;
-			let totalTokens = 0;
-			let lastAssistant: SessionMessageLike | null = null;
-			let lastAssistantWithUsage: SessionMessageLike | null = null;
-			let lastAssistantIndex = -1;
-
-			const activityStartIndex = getSubagentActivityStartIndex(entries);
-
-			for (let i = activityStartIndex; i < entries.length; i++) {
-				const entry = entries[i];
-
-				if (entry?.type !== "message") continue;
-
-				const message = entry.message;
-
-				if (message?.role === "toolResult") {
-					toolUses++;
-					continue;
-				}
-
-				messageCount++;
-
-				if (message?.role === "assistant") {
-					lastAssistant = message;
-					lastAssistantIndex = i;
-					const usage = message.usage;
-
-					if (usage) {
-						lastAssistantWithUsage = message;
-						totalTokens +=
-							usage.totalTokens ??
-							(usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
-					}
-				}
-			}
-
-			const pendingTools = new Map<string, string>();
-
-			if (lastAssistantIndex >= 0 && Array.isArray(lastAssistant?.content)) {
-				for (const block of lastAssistant.content) {
-					if (block?.type !== "toolCall" || !Value.Check(STRING_SCHEMA, block.id)) continue;
-					pendingTools.set(block.id, Value.Check(STRING_SCHEMA, block.name) ? block.name : "tool");
-				}
-
-				for (let i = Math.max(lastAssistantIndex + 1, activityStartIndex); i < entries.length; i++) {
-					const entry = entries[i];
-					const message = entry?.message;
-
-					if (
-						entry?.type === "message" &&
-						message?.role === "toolResult" &&
-						Value.Check(STRING_SCHEMA, message.toolCallId)
-					) {
-						pendingTools.delete(message.toolCallId);
-					}
-				}
-			}
-
-			const lastAssistantText = Array.isArray(lastAssistant?.content)
-				? lastAssistant.content
-						.flatMap((block: SessionContentBlock) =>
-							block?.type === "text" && Value.Check(STRING_SCHEMA, block.text) ? [block.text.trim()] : [],
-						)
-						.filter(Boolean)
-						.join("\n")
-				: "";
-
-			const contextSource = lastAssistantWithUsage ?? lastAssistant;
-			const stopReason = lastAssistant?.stopReason;
-
-			const terminalActivity =
-				stopReason === "aborted"
-					? "interrupted"
-					: stopReason === "error"
-						? lastAssistant?.errorMessage
-							? `error: ${firstNonEmptyLine(lastAssistant.errorMessage, 60)}`
-							: "error"
-						: undefined;
-
-			agent.entries = messageCount;
-			agent.messageCount = messageCount;
-			agent.toolUses = toolUses;
-			agent.totalTokens = totalTokens;
-			agent.contextTokens = contextSource?.usage
-				? (contextSource.usage.totalTokens ??
-					(contextSource.usage.input ?? 0) +
-						(contextSource.usage.output ?? 0) +
-						(contextSource.usage.cacheRead ?? 0) +
-						(contextSource.usage.cacheWrite ?? 0))
-				: undefined;
-			agent.contextLabel = this.resolveContextLabel(
-				contextSource?.provider,
-				contextSource?.model,
-				contextSource?.usage,
-				agent.modelContextWindow,
-			);
-			agent.lastAssistantText = lastAssistantText;
-			agent.pendingToolCount = pendingTools.size;
-			agent.activity = terminalActivity ?? describeActivity([...pendingTools.values()], lastAssistantText);
+			this.applySessionStats(agent);
 		} catch {
 			agent.activity ??= "starting…";
 		}
+	}
+
+	/** Re-read the session transcript and overwrite the agent's derived stats. */
+	private applySessionStats(agent: RunningSubagent): void {
+		const lines = readFileSync(agent.sessionFile, "utf8")
+			.split("\n")
+			.filter((line: string) => line.trim());
+
+		const entries = parseSessionEntries(lines);
+		const activityStartIndex = getSubagentActivityStartIndex(entries);
+		const summary = summarizeMessages(entries, activityStartIndex);
+
+		const pendingTools = pendingToolCalls(
+			entries,
+			summary.lastAssistant,
+			summary.lastAssistantIndex,
+			activityStartIndex,
+		);
+
+		const contextSource = summary.lastAssistantWithUsage ?? summary.lastAssistant;
+
+		agent.entries = summary.messageCount;
+		agent.messageCount = summary.messageCount;
+		agent.toolUses = summary.toolUses;
+		agent.totalTokens = summary.totalTokens;
+		agent.contextTokens = contextTokensOf(contextSource);
+		agent.contextLabel = this.resolveContextLabel(
+			contextSource?.provider,
+			contextSource?.model,
+			contextSource?.usage,
+			agent.modelContextWindow,
+		);
+		agent.lastAssistantText = lastAssistantTextOf(summary.lastAssistant);
+		agent.pendingToolCount = pendingTools.size;
+		agent.activity =
+			terminalActivity(summary.lastAssistant) ?? describeActivity([...pendingTools.values()], agent.lastAssistantText);
 	}
 
 	private renderSubagentWidget(tui: WidgetTuiLike, theme: WidgetThemeLike): string[] {
@@ -364,6 +362,12 @@ export class SubagentWidgetManager {
 		if (agents.length === 0) return [];
 
 		const width = tui?.terminal?.columns ?? getTerminalColumns();
+
+		return this.renderAgentRows(agents, theme).map((line) => truncateToWidth(line, Math.max(1, width - 4)));
+	}
+
+	/** Header plus one block of rows per visible agent, under the shared line budget. */
+	private renderAgentRows(agents: RunningSubagent[], theme: WidgetThemeLike): string[] {
 		const lines: string[] = [];
 		const maxVisibleAgents = Math.floor((MAX_WIDGET_LINES - 2) / LINES_PER_AGENT);
 		const visibleAgents = agents.length > maxVisibleAgents ? agents.slice(0, maxVisibleAgents) : agents;
@@ -385,93 +389,79 @@ export class SubagentWidgetManager {
 		let verifiedBudgetUsed = 0;
 		let candidatesTruncated = false;
 
-		// Show running subagents section
-		if (agents.length > 0) {
-			const spinner = SPINNER[this.widgetFrame % SPINNER.length] ?? "●";
-			const oldestStartTime = Math.min(...agents.map((agent) => agent.startTime));
-			lines.push(
-				theme.fg("accent", "●") +
-					" " +
-					theme.fg("accent", "Agents") +
-					theme.fg("dim", ` · ${agents.length} running · ${formatElapsedMs(oldestStartTime)}`),
-			);
+		const spinner = SPINNER[this.widgetFrame % SPINNER.length] ?? "●";
+		const oldestStartTime = Math.min(...agents.map((agent) => agent.startTime));
+		lines.push(
+			theme.fg("accent", "●") +
+				" " +
+				theme.fg("accent", "Agents") +
+				theme.fg("dim", ` · ${agents.length} running · ${formatElapsedMs(oldestStartTime)}`),
+		);
 
-			for (const [i, agent] of visibleAgents.entries()) {
-				const isLast = i === visibleAgents.length - 1;
-				const connector = isLast ? "└─" : "├─";
-				const childConnector = isLast ? "   " : "│  ";
+		for (const [i, agent] of visibleAgents.entries()) {
+			const { connector, childConnector } = agentConnectors(i, visibleAgents.length);
+			const display = displays[i];
 
-				const display = displays[i];
+			if (display && agent.verifiedRunDir) {
+				const groupBudget = Math.max(2, Math.floor((verifiedGroupBudget - verifiedBudgetUsed) / verifiedGroupsLeft));
 
-				if (display && agent.verifiedRunDir) {
-					const groupBudget = Math.max(2, Math.floor((verifiedGroupBudget - verifiedBudgetUsed) / verifiedGroupsLeft));
+				verifiedGroupsLeft--;
 
-					verifiedGroupsLeft--;
+				const group = this.renderVerifiedGroup(
+					theme,
+					spinner,
+					agent,
+					agent.verifiedRunDir,
+					display,
+					connector,
+					childConnector,
+					groupBudget,
+				);
 
-					const group = this.renderVerifiedGroup(
-						theme,
-						spinner,
-						agent,
-						agent.verifiedRunDir,
-						display,
-						connector,
-						childConnector,
-						groupBudget,
-					);
-
-					candidatesTruncated ||= group.truncated;
-					const groupLines = group.lines;
-					verifiedBudgetUsed += groupLines.length;
-					lines.push(...groupLines);
-					continue;
-				}
-
-				const stats: string[] = [];
-
-				const toolUses = agent.toolUses ?? 0;
-
-				if (toolUses > 0) {
-					stats.push(`${toolUses} tool use${toolUses === 1 ? "" : "s"}`);
-				}
-
-				if (agent.contextLabel) {
-					stats.push(agent.contextLabel);
-				} else {
-					// No resolvable context window: show the last-message snapshot, not
-					// the cumulative totalTokens sum (which balloons past any window).
-					const snapshot = agent.contextTokens ?? 0;
-
-					if (snapshot > 0) stats.push(`${formatCompactCount(snapshot)} tokens`);
-				}
-
-				const header =
-					theme.fg("dim", connector) +
-					` ${theme.fg("accent", spinner)} ${theme.bold(agent.name)} ${renderAgentBadge(theme, agent)}` +
-					(stats.length > 0 ? ` ${theme.fg("dim", "·")} ${theme.fg("dim", stats.join(" · "))}` : "");
-
-				lines.push(header);
-
-				const displayTitle = agent.taskPreview ?? firstNonEmptyLine(agent.title ?? agent.task, 46);
-
-				if (displayTitle) {
-					const modelSuffix = agent.modelRef ? theme.fg("dim", ` · ${agent.modelRef}`) : "";
-					lines.push(theme.fg("dim", childConnector) + theme.fg("muted", `  ${displayTitle}`) + modelSuffix);
-				}
-
-				const activity = agent.activity ?? "starting…";
-				lines.push(theme.fg("dim", childConnector) + theme.fg("dim", `  ${activity}`));
+				candidatesTruncated ||= group.truncated;
+				verifiedBudgetUsed += group.lines.length;
+				lines.push(...group.lines);
+				continue;
 			}
 
-			if (hiddenCount > 0) {
-				const noun = hiddenCount === 1 ? "subagent" : "subagents";
-				lines.push(theme.fg("muted", `... (+${hiddenCount} more ${noun} — Alt+S to show all)`));
-			} else if (candidatesTruncated) {
-				// One hint for the whole widget, never per group.
-				lines.push(theme.fg("muted", "... — Alt+S to show all"));
-			}
+			lines.push(...this.ordinaryAgentLines(agent, theme, connector, childConnector, spinner));
 		}
 
-		return lines.map((line) => truncateToWidth(line, Math.max(1, width - 4)));
+		const hint = overflowHint(theme, hiddenCount, candidatesTruncated);
+
+		if (hint) lines.push(hint);
+
+		return lines;
+	}
+
+	/** Header, title and activity rows for one ordinary (non-verified) agent. */
+	private ordinaryAgentLines(
+		agent: RunningSubagent,
+		theme: WidgetThemeLike,
+		connector: string,
+		childConnector: string,
+		spinner: string,
+	): string[] {
+		const stats = ordinaryStatsParts(agent);
+
+		const header =
+			theme.fg("dim", connector) +
+			` ${theme.fg("accent", spinner)} ${theme.bold(agent.name)} ${renderAgentBadge(theme, agent)}` +
+			(stats.length > 0 ? ` ${theme.fg("dim", "·")} ${theme.fg("dim", stats.join(" · "))}` : "");
+
+		const lines = [header];
+
+		const displayTitle = agent.taskPreview ?? firstNonEmptyLine(agent.title ?? agent.task, 46);
+
+		if (displayTitle) {
+			const modelSuffix = agent.modelRef ? theme.fg("dim", ` · ${agent.modelRef}`) : "";
+			lines.push(theme.fg("dim", childConnector) + theme.fg("muted", `  ${displayTitle}`) + modelSuffix);
+		}
+
+		const activity = agent.activity ?? "starting…";
+		lines.push(theme.fg("dim", childConnector) + theme.fg("dim", `  ${activity}`));
+
+		return lines;
 	}
 
 	/**
@@ -489,32 +479,51 @@ export class SubagentWidgetManager {
 		childConnector: string,
 		linesLeft: number,
 	): VerifiedGroupRender {
-		const phase =
-			display.state === "provisioning" ? "starting" : display.state === "verifying" ? "verifying" : display.state;
-
 		const header =
 			theme.fg("dim", connector) +
 			` ${theme.fg("accent", spinner)} ${theme.bold(agent.name)} ${renderAgentBadge(theme, agent)}` +
-			` ${theme.fg("dim", "·")} ${theme.fg("dim", `${display.candidateCount} attempts · ${phase}`)}`;
+			` ${theme.fg("dim", "·")} ${theme.fg("dim", `${display.candidateCount} attempts · ${verifiedPhase(display)}`)}`;
 
 		const lines = [header];
 
 		// The group shares the widget budget with the other visible agents.
 		const baseRows = Math.max(1, linesLeft - 1);
+		const rows = this.candidateRows(agent, runDir, display);
 
-		const rows: Array<{ label: string; detail: string[]; dim: boolean }> = [];
+		if (display.state === "verifying") {
+			rows.push({ label: "verifier", detail: [`ranking ${display.candidateCount} traces…`], dim: false });
+		}
+
+		const visibleRows = rows.slice(0, rows.length > baseRows ? baseRows - 1 : baseRows);
+
+		for (const [i, row] of visibleRows.entries()) {
+			lines.push(
+				attemptRowLine(theme, childConnector, row, i === visibleRows.length - 1 && visibleRows.length === rows.length),
+			);
+		}
+
+		const hiddenRows = rows.length - visibleRows.length;
+
+		if (hiddenRows > 0) {
+			const noun = hiddenRows === 1 ? "attempt" : "attempts";
+			lines.push(theme.fg("muted", `${childConnector}  ... (+${hiddenRows} more ${noun})`));
+		}
+
+		return { lines, truncated: hiddenRows > 0 };
+	}
+
+	/** Live rows for the group's candidates, in manifest order. */
+	private candidateRows(
+		agent: RunningSubagent,
+		runDir: string,
+		display: NonNullable<ReturnType<typeof readVerifiedRunDisplay>>,
+	): AttemptRow[] {
+		const rows: AttemptRow[] = [];
 
 		for (const candidate of display.candidates) {
 			const stats = this.candidateStats(agent, runDir, candidate);
-			const detail: string[] = [];
+			const detail: string[] = [candidateState(candidate, stats)];
 
-			const state = candidate.settled
-				? candidate.exitCode === null || candidate.exitCode === 0
-					? "done"
-					: `exit ${candidate.exitCode}`
-				: (stats.activity ?? "starting…");
-
-			detail.push(state);
 			const toolUses = stats.toolUses ?? 0;
 
 			if (toolUses > 0) detail.push(`${toolUses} tool use${toolUses === 1 ? "" : "s"}`);
@@ -527,31 +536,7 @@ export class SubagentWidgetManager {
 			});
 		}
 
-		if (display.state === "verifying") {
-			rows.push({ label: "verifier", detail: [`ranking ${display.candidateCount} traces…`], dim: false });
-		}
-
-		const visibleRows = rows.slice(0, rows.length > baseRows ? baseRows - 1 : baseRows);
-
-		for (const [i, row] of visibleRows.entries()) {
-			const isLastRow = i === visibleRows.length - 1 && visibleRows.length === rows.length;
-			const rowConnector = isLastRow ? "└─" : "├─";
-			const tone = row.dim ? "muted" : "dim";
-			lines.push(
-				theme.fg("dim", childConnector) +
-					theme.fg("dim", `  ${rowConnector}`) +
-					` ${theme.fg(tone, row.label)} ${theme.fg("dim", `· ${row.detail.join(" · ")}`)}`,
-			);
-		}
-
-		const hiddenRows = rows.length - visibleRows.length;
-
-		if (hiddenRows > 0) {
-			const noun = hiddenRows === 1 ? "attempt" : "attempts";
-			lines.push(theme.fg("muted", `${childConnector}  ... (+${hiddenRows} more ${noun})`));
-		}
-
-		return { lines, truncated: hiddenRows > 0 };
+		return rows;
 	}
 
 	private renderWidgetNow(): void {
