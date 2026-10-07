@@ -609,6 +609,7 @@ void describe("session_start subagent widget label", () => {
 
 			// The test registers a custom widget factory, never a bare string[].
 			const factory = widget.content;
+
 			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
 
 			const tui = new FixtureTui(80, 24);
@@ -639,6 +640,7 @@ void describe("session_start subagent widget label", () => {
 
 			// The test registers a custom widget factory, never a bare string[].
 			const factory = widget.content;
+
 			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
 
 			const tui = new FixtureTui(12, 24);

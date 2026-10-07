@@ -48,7 +48,10 @@ const spawnTool = (() => {
 
 /** The batch args the spawn call carries; only the per-child identity/agent names are read. */
 interface SpawnRenderArgs {
-	children?: Array<{ name?: string; agent?: string; task?: string }>;
+	children?: unknown;
+	name?: string;
+	agent?: string;
+	task?: string;
 }
 
 function renderResult(
@@ -85,6 +88,114 @@ function renderResult(
 		.join("\n")
 		.replace(/\s+$/, "");
 }
+
+function renderCall(args: SpawnRenderArgs): string {
+	const render = spawnTool.renderCall;
+
+	if (!render) throw new Error("subagent tool must register a call renderer");
+
+	// SAFETY: the recorded definition carries its own parameter schema statically; the loose SpawnRenderArgs view is what the tests deliberately feed (including garbage).
+
+	const context = {
+		args,
+		toolCallId: "call-1",
+		invalidate: () => {},
+		lastComponent: undefined,
+		state: undefined,
+		cwd: "/tmp",
+		executionStarted: true,
+		argsComplete: true,
+		isPartial: false,
+		expanded: false,
+		showImages: false,
+		isError: false,
+	};
+
+	const component = render(args, theme, context);
+
+	return component
+		.render(200)
+		.map((line) => stripAnsi(line).replace(/\s+$/, ""))
+		.join("\n");
+}
+
+void describe("subagent spawn renderCall", () => {
+	void it("renders a batch header plus per-child name, agent, and task preview lines", () => {
+		const reused = new Text("", 0, 0);
+		const render = spawnTool.renderCall;
+
+		if (!render) throw new Error("subagent tool must register a call renderer");
+
+		const context = {
+			args: {
+				children: [
+					{ name: "batch-one", agent: "worker-a", task: "Probe the auth flow" },
+					{ task: "Second unamed child" },
+					{ name: "batch-three", agent: "worker-a", task: "Third task" },
+				],
+			},
+			toolCallId: "call-1",
+			invalidate: () => {},
+			lastComponent: reused,
+			state: undefined,
+			cwd: "/tmp",
+			executionStarted: true,
+			argsComplete: true,
+			isPartial: false,
+			expanded: false,
+			showImages: false,
+			isError: false,
+		};
+
+		const component = render(context.args, theme, context);
+
+		const text = component
+			.render(200)
+			.map((line) => stripAnsi(line).replace(/\s+$/, ""))
+			.join("\n");
+
+		assert.equal(component, reused, "renderCall must reuse the caller's last Text component");
+		assert.match(text, /Spawn/);
+		assert.match(text, /3 agents/);
+		assert.match(text, /batch-one/);
+		assert.match(text, /\(worker-a\)/);
+		assert.match(text, /Probe the auth flow/);
+		// Exactly one blank line between adjacent child blocks, none before the first.
+		assert.match(text, /Probe the auth flow\n\nsubagent/);
+		assert.match(text, /Second unamed child\n\nbatch-three/);
+		assert.doesNotMatch(text, /\n\n\n/);
+		// A child without a name falls back to the generic label; one without an
+		// agent omits the parenthetical instead of rendering "(undefined)".
+		assert.match(text, /subagent/);
+		assert.match(text, /Second unamed child/);
+		assert.doesNotMatch(text, /\(undefined\)/);
+	});
+
+	void it("renders a single launch call even when children carries non-array garbage", () => {
+		const text = renderCall({
+			name: "solo-scout",
+			agent: "worker-a",
+			task: "Scout it",
+			children: "garbage",
+		});
+
+		assert.match(text, /Spawn/);
+		assert.match(text, /solo-scout/);
+		assert.match(text, /\(worker-a\)/);
+		assert.match(text, /Scout it/);
+		assert.doesNotMatch(text, /agents/);
+	});
+
+	void it("renders a single launch call with name, agent, and task preview", () => {
+		const text = renderCall({ name: "solo-scout", agent: "worker-a", task: "Scout it" });
+
+		assert.match(text, /Spawn/);
+		assert.match(text, /solo-scout/);
+		assert.match(text, /\(worker-a\)/);
+		assert.match(text, /Scout it/);
+		assert.doesNotMatch(text, /agents/);
+	});
+});
 
 void describe("subagent spawn renderResult", () => {
 	void it("renders one header and summary per batch child from details and call args", () => {
@@ -125,6 +236,21 @@ void describe("subagent spawn renderResult", () => {
 	void it("renders an empty placeholder for non-terminal single-launch statuses", () => {
 		assert.equal(renderResult({ content: [{ type: "text", text: "started" }], details: { status: "started" } }), "");
 		assert.equal(renderResult({ content: [], details: {} }), "");
+	});
+
+	void it("routes every terminal status, including failures and cancels, through the completion renderer", () => {
+		for (const status of ["completed", "failed", "cancelled"]) {
+			const text = renderResult({
+				content: [{ type: "text", text: "done" }],
+				details: { status, name: "scout", exitCode: 0, elapsed: 4, summary: "Ended." },
+			});
+
+			// The rendered status word is derived downstream by the shared completion
+			// renderer; what this tool owns is the terminal-status gate, so pin that
+			// every terminal status renders content instead of the empty placeholder.
+			assert.match(text, /scout/);
+			assert.match(text, /Ended\./);
+		}
 	});
 
 	void it("routes terminal single-launch statuses through the shared completion renderer", () => {

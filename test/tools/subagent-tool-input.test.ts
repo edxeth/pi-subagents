@@ -1,11 +1,4 @@
 import {
-	readSubagentCallInput,
-	buildBatchChildDetails,
-	hasRequiredLaunchFields,
-} from "../../src/tools/subagent-call-input.ts";
-import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
-import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
-import {
 	afterEach,
 	assert,
 	describe,
@@ -17,6 +10,34 @@ import {
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
+
+import {
+	readSubagentCallInput,
+	buildBatchChildDetails,
+	hasRequiredLaunchFields,
+} from "../../src/tools/subagent-call-input.ts";
+import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
+import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
+import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../../src/runtime/spawn-width.ts";
+
+const deniedTools = new Set(["subagent", "set_tab_title"]);
+
+function parameterDescriptions(): Record<string, { description?: string }> {
+	const recorder = new ExtensionRecorder();
+
+	registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
+	const tool = recorder.tools.get("subagent");
+
+	if (!tool) throw new Error("subagent tool was not registered");
+
+	// The registered definition is the SubagentParams TypeBox object; serializing it
+	// keeps the model/thinking/title description pins free of type assertions.
+	const schema: { parameters?: { properties?: Record<string, { description?: string }> } } = JSON.parse(
+		JSON.stringify(tool),
+	);
+
+	return schema.parameters?.properties ?? {};
+}
 
 function makeRunning(params: SubagentParamsInput): RunningSubagent {
 	return {
@@ -36,9 +57,8 @@ function makeRunning(params: SubagentParamsInput): RunningSubagent {
 }
 
 /** Registers the real subagent tool against a recording runtime and returns the launched inputs with the tool. */
-function registerSubagentTool() {
+function harnessRuntime() {
 	const launched: SubagentParamsInput[] = [];
-	const recorder = new ExtensionRecorder();
 
 	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => ({ spawning: true }),
@@ -63,6 +83,13 @@ function registerSubagentTool() {
 		stopRunningSubagent: async () => {},
 		muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux" }], details: {} }),
 	};
+
+	return { launched, runtime };
+}
+
+function registerSubagentTool() {
+	const recorder = new ExtensionRecorder();
+	const { launched, runtime } = harnessRuntime();
 
 	registerSubagentCoreTools(recorder.api, (name) => name === "subagent", runtime);
 
@@ -127,6 +154,265 @@ void describe("subagent tool input boundary", () => {
 		for (const params of launched) {
 			assert.equal("forcedCwd" in params, false);
 			assert.equal("launchEnv" in params, false);
+		}
+	});
+
+	void it("prepends the agent's tool-typo warning to a single launch result", async () => {
+		const launched: SubagentParamsInput[] = [];
+		const recorder = new ExtensionRecorder();
+		const base = harnessRuntime();
+
+		const runtime: SubagentToolRuntime = {
+			...base.runtime,
+			loadAgentDefaults: () => ({ spawning: true, tools: "bashh" }),
+			launchBackgroundSubagent: async (params) => {
+				launched.push(params);
+
+				return makeRunning(params);
+			},
+			launchSubagent: async (params) => {
+				launched.push(params);
+
+				return makeRunning(params);
+			},
+		};
+
+		registerSubagentCoreTools(recorder.api, (name) => name === "subagent", runtime);
+		const tool = recorder.tools.get("subagent");
+
+		if (!tool) throw new Error("subagent tool was not registered");
+
+		const result = await tool.execute("call-warn", child("warned-scout"), undefined, undefined, executeContext);
+
+		const text = result.content.find((block) => block.type === "text");
+
+		assert.match(text?.text ?? "", /Warning: tool "bashh" in tools: may be a typo of built-in "bash"/);
+		assert.match(text?.text ?? "", /started/);
+		assert.ok(
+			(text?.text ?? "").indexOf("Warning") < (text?.text ?? "").indexOf("started"),
+			"warning must precede the launch result text",
+		);
+		assert.equal(launched.length, 1, "a warning must not block the launch");
+	});
+
+	void it("describes synchronous report waiting in the prompt when registered for a one-shot run", () => {
+		const savedArgv = process.argv;
+
+		process.argv = [savedArgv[0], savedArgv[1], "-p", "do the task"];
+
+		try {
+			const recorder = new ExtensionRecorder();
+
+			registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
+			const tool = recorder.tools.get("subagent");
+
+			if (!tool) throw new Error("subagent tool was not registered");
+
+			assert.match(
+				tool.promptSnippet ?? "",
+				/every launch waits for the helper and returns its report as the tool result/,
+			);
+			assert.doesNotMatch(tool.promptSnippet ?? "", /Results arrive automatically as a steer message/);
+		} finally {
+			process.argv = savedArgv;
+		}
+	});
+
+	void it("registers only policy-allowed tools, keeping subagent_kill unconditional", () => {
+		const recorder = new ExtensionRecorder();
+
+		registerSubagentCoreTools(recorder.api, (name) => !deniedTools.has(name), harnessRuntime().runtime);
+
+		assert.equal(recorder.tools.has("subagent"), false, "a denied spawn tool must not register");
+		assert.equal(recorder.tools.has("set_tab_title"), false, "a denied set_tab_title must not register");
+		assert.equal(
+			recorder.tools.has("subagent_kill"),
+			true,
+			"subagent_kill registers unconditionally: parents rely on it regardless of the spawn-tool denial",
+		);
+	});
+
+	void it("registers every tool when the policy denies nothing", () => {
+		const recorder = new ExtensionRecorder();
+
+		registerSubagentCoreTools(recorder.api, () => true, harnessRuntime().runtime);
+
+		for (const name of ["subagent", "subagent_kill"]) {
+			assert.equal(recorder.tools.has(name), true, `${name} must register when the policy allows it`);
+		}
+	});
+
+	void it("describes launch handling and the roster contract verbatim in the interactive prompt", () => {
+		const recorder = new ExtensionRecorder();
+
+		registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
+		const tool = recorder.tools.get("subagent");
+
+		if (!tool) throw new Error("subagent tool was not registered");
+
+		// Each pinned substring spans one or more string-concat joins; any `+ -> -`
+		// flip in the interactive after-launch guidance breaks the sentence.
+		assert.ok(
+			(tool.promptSnippet ?? "").includes(
+				"If a helper returns later, continue only with clearly independent work. " +
+					"Do not redo delegated work and do not claim the helper's findings before its later message appears.\n" +
+					"- If no safe independent work is clear, stop your response and wait for the later helper message.\n" +
+					"- Ask the user only when there is a plausible next step but ownership is ambiguous.\n" +
+					"Results arrive automatically as a steer message that starts a new turn. " +
+					"Do not poll, sleep-read, or check session files \u2014 the harness handles delivery.\n",
+			),
+			"interactive after-launch guidance must survive concat intact",
+		);
+		assert.ok(
+			(tool.description ?? "").includes(
+				"Launch one or more named helper agents from the subagent roster. " +
+					"Agent definitions own model, tools, context, UI mode, wait behavior, and completion lifecycle; " +
+					"this call chooses the agent name(s), task(s), and titles. " +
+					"Model/thinking are routing controls, not quality knobs; set them only when the user named concrete values.",
+			),
+			"tool description must survive concat intact",
+		);
+		assert.ok(
+			(tool.promptSnippet ?? "").includes(
+				"Subagents are separate helper processes you can launch to do work outside this chat turn.\n\n" +
+					"Use this tool when a listed agent is a clear fit for specialist, complex, or parallel work. " +
+					"Do small direct work yourself: quick answers, simple file reads, and tiny one-shot edits.\n\n",
+			),
+		);
+		assert.ok(
+			(tool.promptSnippet ?? "").includes(
+				"How to call:\n" +
+					"- Use exact roster names in agent fields.\n" +
+					"- Always provide name and title. name is a machine handle: lower-kebab <scope>-<role>, 2-4 words, max 32 chars, e.g. auth-scout, diff-reviewer, session-tester. " +
+					"title is human prose: sentence case, 3-8 words, e.g. Auth implementation map.\n" +
+					"- If launching one helper, pass agent/name/title/task normally.\n" +
+					"- If launching multiple helpers for one user request, make one subagent call with children:[...] so all helpers start before any waiting happens.\n" +
+					"- If the user names multiple agents, include each named agent exactly once. Do not substitute one agent for another.\n" +
+					"- Leave model/thinking unset unless the user named concrete values. Do not infer them from quality, depth, urgency, safety, or cost language.\n\n",
+			),
+		);
+		assert.ok(
+			(tool.promptSnippet ?? "").includes(
+				"Writing tasks:\n" +
+					"- Translate the user's request into each helper's task; do not change the work just because of the agent name.\n" +
+					"- For non-trivial work, write readable Markdown with objective, scope, relevant files/facts, constraints, and requested output.\n" +
+					"- For parallel helpers, make each task non-overlapping.\n\n",
+			),
+		);
+	});
+
+	void it("declares the model, thinking, and title field descriptions verbatim", () => {
+		const props = parameterDescriptions();
+
+		assert.equal(
+			props.model?.description,
+			"Model routing/cost control only. Omit unless the user named a concrete model for this launch. " +
+				"Do not infer a model from quality, depth, urgency, safety, or cost language. " +
+				"Never invent or upgrade models. Format: provider/model; put provider/model:thinking suffix in `thinking`.",
+		);
+		assert.equal(
+			props.thinking?.description,
+			"Child runtime thinking level only. Omit unless the user named a concrete thinking level for this launch. " +
+				"Do not infer thinking from quality, depth, urgency, safety, or cost language. " +
+				"Use a thinking level supported by the selected model and the installed Pi version.",
+		);
+		assert.match(props.title?.description ?? "", /sentence case, 3-8 words/);
+	});
+
+	void it("joins every child's launch warning into one prefix separated by blank lines", async () => {
+		const launched: SubagentParamsInput[] = [];
+		const recorder = new ExtensionRecorder();
+		const base = harnessRuntime();
+
+		const runtime: SubagentToolRuntime = {
+			...base.runtime,
+			loadAgentDefaults: (agent) =>
+				agent === "worker-b" ? { spawning: true, tools: "baash" } : { spawning: true, tools: "bashh" },
+			launchBackgroundSubagent: async (params) => {
+				launched.push(params);
+
+				return makeRunning(params);
+			},
+			launchSubagent: async (params) => {
+				launched.push(params);
+
+				return makeRunning(params);
+			},
+		};
+
+		registerSubagentCoreTools(recorder.api, (name) => name === "subagent", runtime);
+		const tool = recorder.tools.get("subagent");
+
+		if (!tool) throw new Error("subagent tool was not registered");
+
+		const result = await tool.execute(
+			"call-warn-batch",
+			{ children: [child("warn-one"), { ...child("warn-two"), agent: "worker-b" }] },
+			undefined,
+			undefined,
+			executeContext,
+		);
+
+		const text = result.content.find((block) => block.type === "text");
+
+		assert.match(text?.text ?? "", /Warning: tool "bashh"/);
+		assert.match(text?.text ?? "", /Warning: tool "baash"/);
+		assert.ok(text?.text?.includes("\n\n"), "the two warnings must be separated by a blank line");
+		assert.equal(launched.length, 2, "warnings must not block the batch");
+	});
+
+	void it("refuses a batch above the configured spawn width before launching anything", async () => {
+		const { launched, tool } = registerSubagentTool();
+		const savedWidth = process.env.PI_SUBAGENT_SPAWN_WIDTH;
+
+		process.env.PI_SUBAGENT_SPAWN_WIDTH = "2";
+		initializeSpawnWidthForSession();
+
+		try {
+			const result = await tool.execute(
+				"call-width-batch",
+				{ children: [child("w-one"), child("w-two"), child("w-three")] },
+				undefined,
+				undefined,
+				executeContext,
+			);
+
+			const text = result.content.find((block) => block.type === "text");
+
+			assert.match(text?.text ?? "", /batch of 3 subagents exceeds the spawn width limit of 2/);
+			assert.deepEqual(result.details, { error: "spawn_width" });
+			assert.equal(launched.length, 0, "an over-wide batch must not launch any child");
+		} finally {
+			if (savedWidth === undefined) delete process.env.PI_SUBAGENT_SPAWN_WIDTH;
+			else process.env.PI_SUBAGENT_SPAWN_WIDTH = savedWidth;
+
+			initializeSpawnWidthForSession();
+		}
+	});
+
+	void it("refuses a launch when every spawn width slot is busy", async () => {
+		const { launched, tool } = registerSubagentTool();
+		const savedWidth = process.env.PI_SUBAGENT_SPAWN_WIDTH;
+
+		process.env.PI_SUBAGENT_SPAWN_WIDTH = "1";
+		initializeSpawnWidthForSession();
+		assert.equal(tryAcquireSlots(1, 1), true, "setup: one slot must be acquirable at width 1");
+
+		try {
+			const result = await tool.execute("call-width-full", child("w-solo"), undefined, undefined, executeContext);
+
+			const text = result.content.find((block) => block.type === "text");
+
+			assert.match(text?.text ?? "", /Spawn width limit reached \(1\/1 slots busy\)/);
+			assert.deepEqual(result.details, { error: "spawn_width" });
+			assert.equal(launched.length, 0, "no child may launch when no slot is free");
+		} finally {
+			releaseSlots(1);
+
+			if (savedWidth === undefined) delete process.env.PI_SUBAGENT_SPAWN_WIDTH;
+			else process.env.PI_SUBAGENT_SPAWN_WIDTH = savedWidth;
+
+			initializeSpawnWidthForSession();
 		}
 	});
 

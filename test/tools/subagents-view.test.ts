@@ -831,9 +831,11 @@ void describe("resume editor submission and fresh-session failure reporting", ()
 			// Completed items build asynchronously after the tab entry; the tab shows Loading… until then.
 			let listed = false;
 
+			// oxlint-disable-next-line no-await-in-loop -- poll: each render check must follow the previous sleep.
 			for (let waited = 0; waited < 2000 && !listed; waited += 25) {
 				listed = /scout/.test(renderLines(h.overlay).join("\n"));
 
+				// oxlint-disable-next-line no-await-in-loop -- poll: each render check must follow the previous sleep.
 				if (!listed) await new Promise((resolve) => setTimeout(resolve, 25));
 			}
 

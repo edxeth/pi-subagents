@@ -34,6 +34,10 @@ void describe("getLaunchError", () => {
 			const upper = getLaunchError({ ...validChild, name: "Auth Scout" }, spawnableDefs, undefined);
 
 			assert.match(upper ?? "", /lower-kebab/);
+
+			const tooLong = getLaunchError({ ...validChild, name: "a".repeat(33) }, spawnableDefs, undefined);
+
+			assert.match(tooLong ?? "", /is too long/);
 		});
 	});
 
