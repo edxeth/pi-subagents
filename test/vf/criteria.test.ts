@@ -206,3 +206,46 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 		}
 	});
 });
+
+void describe("criteria resolution edges", () => {
+	void it("rejects a criteria path that resolves to a directory", () => {
+		const dir = createTestDir();
+		mkdirSync(join(dir, "dirbf"), { recursive: true });
+
+		assert.throws(
+			() => resolveVerifierCriteria(join(dir, "dirbf"), dir),
+			(error: Error) => {
+				assert.ok(error instanceof VerifierCriteriaError);
+				assert.match(error.message, /is not a file/);
+
+				return true;
+			},
+		);
+	});
+
+	void it("an explicitly named criteria file is not the default", () => {
+		const dir = createTestDir();
+		const named = join(dir, ".pi", "agents", "criteria");
+
+		mkdirSync(named, { recursive: true });
+		writeFileSync(join(named, "mine.md"), "criteria body\n");
+
+		assert.equal(resolveVerifierCriteria("mine", dir).default, false);
+
+		writeFileSync(join(dir, "mine.md"), "criteria body\n");
+		assert.equal(resolveVerifierCriteria("mine.md", dir).default, false);
+	});
+
+	void it("candidate count keeps the >= 2 boundary on both the explicit and env paths", () => {
+		assert.equal(resolveVerifierCandidateCount(2), 2);
+		assert.throws(() => resolveVerifierCandidateCount(1), /must be an integer >= 2/);
+		assert.equal(resolveVerifierCandidateCount(undefined, { [VERIFIER_CANDIDATES_ENV_VAR]: "2" }), 2);
+
+		for (const bad of ["1a", "0", "+2"]) {
+			assert.throws(
+				() => resolveVerifierCandidateCount(undefined, { [VERIFIER_CANDIDATES_ENV_VAR]: bad }),
+				/must be an integer >= 2/,
+			);
+		}
+	});
+});

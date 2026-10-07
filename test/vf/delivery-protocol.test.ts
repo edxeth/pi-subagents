@@ -345,7 +345,15 @@ void describe("verified fan-out reattach", () => {
 			join(runDir, "care.lease"),
 			`${JSON.stringify({ pid: process.pid, takenAt: new Date().toISOString() })}\n`,
 		);
-		assert.throws(() => respawnVerifiedSupervisor(runDir), /care lease/);
+		assert.throws(
+			() => respawnVerifiedSupervisor(runDir),
+			(error: Error) => {
+				assert.match(error.message, /care lease/);
+				assert.match(error.message, /a concurrent session is already replacing this supervisor/);
+
+				return true;
+			},
+		);
 
 		// A dead holder's lease is stale: the takeover proceeds.
 		const deadHolder = spawnSync("true", { encoding: "utf8" });

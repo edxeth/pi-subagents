@@ -1,13 +1,18 @@
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { candidateWorktreeBranchName } from "../../src/vf/worktrees.ts";
 import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
-import { acquireVerifiedRunDeliveryLease, verifiedRunFilePaths } from "../../src/vf/run/types.ts";
+import {
+	acquireVerifiedRunDeliveryLease,
+	readVerifiedRunManifest,
+	verifiedRunFilePaths,
+	type VerifiedRunManifest,
+} from "../../src/vf/run/types.ts";
 import { defaultVerifierCachePath, runVerifierProbe, runVerifierSelect } from "../../src/vf/verifier/bridge.ts";
 import { VerifierBridgeError } from "../../src/vf/verifier/bridge-contract.ts";
-import { assert, createTestDir } from "../support/index.ts";
+import { assert, createTestDir, sleep } from "../support/index.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
@@ -129,6 +134,29 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", stripLogprobs: true } } },
 		);
 
+		// The supervisor spawns detached: it must lead its own process group so it
+		// survives parent quit (module contract of startVerifiedRun).
+		let supervisorPid = 0;
+
+		for (let i = 0; i < 100 && supervisorPid === 0; i += 1) {
+			supervisorPid = readVerifiedRunManifest(runDir).lease?.pid ?? 0;
+
+			// oxlint-disable-next-line no-await-in-loop -- poll: each lease read must follow the previous sleep.
+			if (supervisorPid === 0) await sleep(20);
+		}
+
+		assert.ok(supervisorPid > 0, "the supervisor claimed the run lease");
+		let leadsOwnGroup = false;
+
+		try {
+			process.kill(-supervisorPid, 0);
+			leadsOwnGroup = true;
+		} catch {
+			leadsOwnGroup = false;
+		}
+
+		assert.ok(leadsOwnGroup, "the supervisor must lead its own process group (detached spawn)");
+
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "failed");
 		assert.equal(manifest.result?.failure?.code, "capability");
@@ -247,6 +275,42 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(lease.deliveryId, `${runId}-g2`);
 	});
 
+	void it("retries a never-delivered run whose rotation targets are absent", async () => {
+		const { repo, fakePi, captureDir, parent } = setupFixture();
+		fixtureRoot = parent;
+
+		const { runDir } = buildSupervisedRun(
+			repo,
+			fakePi,
+			captureDir,
+			[
+				{ marker: "VF-GOOD", change: "good change" },
+				{ marker: "VF-MID", change: "mid change" },
+			],
+			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", degradeForSelect: true } } },
+		);
+
+		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		assert.equal(halted.result?.failure?.code, "degenerate-scores");
+
+		// This run was never delivered: the rotation targets do not exist, and
+		// the retry must tolerate their absence instead of throwing on them.
+		const paths = verifiedRunFilePaths(runDir);
+
+		for (const artifact of [paths.deliveryClaim, paths.deliveryReceipt, paths.deliveryLease]) {
+			assert.equal(existsSync(artifact), false, `${artifact} must be absent before the retry`);
+		}
+
+		retryVerifiedRunVerification(runDir, {
+			verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID" } },
+		});
+
+		const retried = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		assert.equal(retried.state, "completed", retried.result?.failure?.message);
+		assert.equal(retried.result?.ok, true);
+		assert.equal(retried.result?.selection?.winnerIndex, 1, "VF-GOOD candidate wins after the retry");
+	});
+
 	void it("reports identical candidates as equivalent, not as a backend failure", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
@@ -279,5 +343,117 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(manifest.state, "failed");
 		assert.equal(manifest.result?.failure?.code, "insufficient-distinct-candidates");
 		assert.match(manifest.result?.failure?.message ?? "", /made the same code and report/);
+	});
+});
+
+function retriableManifest(
+	runDir: string,
+	overrides: Partial<VerifiedRunManifest> = {},
+	firstCandidateSettled = true,
+): VerifiedRunManifest {
+	return {
+		version: 3,
+		runId: basename(runDir),
+		createdAt: new Date().toISOString(),
+		updatedAt: new Date().toISOString(),
+		state: "failed",
+		leaseId: "lease-test",
+		lease: null,
+		request: {
+			kind: "verified-fanout",
+			name: "vf-worker",
+			title: "VF retry guard fixture",
+			piCommand: process.execPath,
+			piCommandArgs: [],
+			taskArtifact: join(runDir, "task.md"),
+			taskPrompt: "do the thing",
+			sourceRepo: runDir,
+			baseCommit: "0".repeat(40),
+			agent: "vf-worker",
+			candidateCount: 1,
+			candidates: [
+				{
+					index: 1,
+					sessionFile: join(runDir, "c1.session.jsonl"),
+					worktree: join(runDir, "wt-c1"),
+					internalBranch: "vf/internal-c1",
+					args: [],
+					env: {},
+					launchEntryCount: 0,
+				},
+			],
+			verifier: { model: "m", thinking: null, env: {}, criteriaPath: join(runDir, "criteria.md") },
+			env: {},
+			parentSessionId: null,
+			createdAt: new Date().toISOString(),
+		},
+		candidates: [
+			{
+				index: 1,
+				pid: null,
+				pgid: 0,
+				startedAt: new Date().toISOString(),
+				exitCode: 0,
+				exitSignal: null,
+				settled: firstCandidateSettled,
+			},
+		],
+		result: {
+			ok: false,
+			selection: null,
+			failure: { code: "verifier-failed", message: "verifier exploded" },
+			apply: null,
+			artifacts: { traces: ["traces/1.txt"], report: "report.md", ranking: "ranking.json" },
+			elapsedMs: 1,
+			finishedAt: new Date().toISOString(),
+		},
+		...overrides,
+	};
+}
+
+function makeRunDir(name: string): string {
+	const runDir = join(createTestDir(), name);
+	mkdirSync(runDir, { recursive: true });
+	writeFileSync(join(runDir, "c1.session.jsonl"), "");
+	writeFileSync(join(runDir, "wt-c1"), "");
+
+	return runDir;
+}
+
+void describe("verification retry guards (manifest-only)", () => {
+	void it("retry refuses a run that is not terminal yet", () => {
+		const runDir = makeRunDir("retry-still-running");
+		writeFileSync(
+			join(runDir, "manifest.json"),
+			`${JSON.stringify(retriableManifest(runDir, { state: "verifying" }), null, "\t")}\n`,
+		);
+		assert.throws(() => retryVerifiedRunVerification(runDir), /is still verifying/);
+	});
+
+	void it("retry refuses when a candidate never settled: retries re-rank, never re-run", () => {
+		const runDir = makeRunDir("retry-unsettled");
+		const manifest = retriableManifest(runDir, {}, false);
+		writeFileSync(join(runDir, "manifest.json"), `${JSON.stringify(manifest, null, "\t")}\n`);
+		assert.throws(() => retryVerifiedRunVerification(runDir), /never re-runs candidates/);
+	});
+
+	void it("retry refuses when preserved candidate artifacts are gone", () => {
+		const runDir = makeRunDir("retry-artifacts");
+		const manifest = retriableManifest(runDir);
+		writeFileSync(join(runDir, "manifest.json"), `${JSON.stringify(manifest, null, "\t")}\n`);
+		rmSync(join(runDir, "c1.session.jsonl"));
+		assert.throws(() => retryVerifiedRunVerification(runDir), /c1\.session\.jsonl.* is gone/);
+		writeFileSync(join(runDir, "c1.session.jsonl"), "");
+		rmSync(join(runDir, "wt-c1"));
+		assert.throws(() => retryVerifiedRunVerification(runDir), /wt-c1.* is gone/);
+	});
+
+	void it("retry keeps the non-empty model and criteriaPath rules for overrides", () => {
+		const runDir = makeRunDir("retry-override");
+		writeFileSync(join(runDir, "manifest.json"), `${JSON.stringify(retriableManifest(runDir), null, "\t")}\n`);
+		assert.throws(
+			() => retryVerifiedRunVerification(runDir, { verifier: { model: "   " } }),
+			/must keep a non-empty model and criteriaPath/,
+		);
 	});
 });

@@ -52,9 +52,12 @@ await import("./vf/criteria.test.ts");
 
 await import("./vf/verifier-bridge.test.ts");
 
+
 await import("./vf/bridge-contract.test.ts");
 
 await import("./vf/run-manifest-reader.test.ts");
+
+await import("./vf/run-client-guards.test.ts");
 
 await import("./vf/verified-run.test.ts");
 

@@ -3,12 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults, type AgentDefaults } from "../../src/agents/definitions.ts";
 import { candidateWorktreeBranchName } from "../../src/vf/worktrees.ts";
-import {
-	cancelVerifiedRun,
-	listVerifiedRuns,
-	respawnVerifiedSupervisor,
-	waitForVerifiedRunResult,
-} from "../../src/vf/run/client.ts";
+import { cancelVerifiedRun, listVerifiedRuns, respawnVerifiedSupervisor, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut, VerifiedLaunchError } from "../../src/vf/run/launch.ts";
 import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";

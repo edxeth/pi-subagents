@@ -366,3 +366,52 @@ void describe("flatten trace assistant rendering", () => {
 		assert.match(trace.text, /Visible answer\./);
 	});
 });
+
+void describe("flatten output-block and budget edges", () => {
+	void it("emits [Output] for plain-string tool results", () => {
+		const { file } = writeSession(createTestDir(), "plain-output.jsonl", [
+			userEntry("a", null, "start"),
+			entry("b", "a", {
+				type: "message",
+				message: { role: "toolResult", toolCallId: "tc-a", toolName: "run", content: "hello output" },
+			}),
+		]);
+
+		const trace = flattenSessionTrace(file);
+
+		assert.match(trace.text, /\[Output\]\nhello output/);
+	});
+
+	void it("array-content tool results map through blockText without inventing output blocks", () => {
+		const { file } = writeSession(createTestDir(), "array-output.jsonl", [
+			userEntry("a", null, "start"),
+			toolResultEntry("b", "a", "tc-a", "run", [{ type: "text", text: "structured result" }]),
+		]);
+
+		const trace = flattenSessionTrace(file);
+
+		assert.match(trace.text, /structured result/);
+		assert.doesNotMatch(trace.text, /undefined/);
+	});
+
+	void it("a trace exactly at its total budget is not capped", () => {
+		const dir = createTestDir();
+
+		const { file } = writeSession(dir, "budget-fit.jsonl", [
+			userEntry("a", null, "start"),
+			entry("b", "a", {
+				type: "message",
+				message: { role: "toolResult", toolCallId: "tc-a", toolName: "run", content: "x".repeat(600) },
+			}),
+		]);
+
+		const uncapped = flattenSessionTrace(file);
+
+		assert.equal(uncapped.budgetCap, null);
+
+		const atBudget = flattenSessionTrace(file, { totalBudget: uncapped.text.length });
+
+		assert.equal(atBudget.budgetCap, null, "an exactly-fitting trace must not be truncated");
+		assert.doesNotMatch(atBudget.text, /trace truncated/);
+	});
+});
