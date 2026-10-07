@@ -2,8 +2,16 @@ import {
 	getHerdrCurrentPane,
 	getHerdrServerStatus,
 	getHerdrTab,
+	getHerdrPaneLayout,
 	getHerdrWorkspace,
+	createHerdrTabSurface,
+	listHerdrTabs,
+	readHerdrPaneScreen,
+	runHerdrJsonAsync,
+	sendHerdrPaneEnter,
 	readHerdrPaneScreenAsync,
+	splitHerdrPane,
+	isHerdrRuntimeAvailable,
 } from "../../src/mux/herdr.ts";
 import {
 	assert,
@@ -63,6 +71,30 @@ mode="\${FAKE_HERDR_MODE:-available}"
 
 if [ "$cmd" = "status server --json" ]; then
   case "$mode" in
+    empty-status)
+      ;;
+    status-nonobject)
+      printf '%s\n' '[]'
+      ;;
+    status-exit-after-json)
+      printf '%s\n' '{"status":"running","running":true,"compatible":true,"protocol":14,"version":"0.7.0"}'
+      exit 3
+      ;;
+    status-exit-1-after-json)
+      printf '%s\n' '{"status":"running","running":true,"compatible":true,"protocol":14,"version":"0.7.0"}'
+      exit 1
+      ;;
+    status-scalar)
+      printf '%s\n' '5'
+      ;;
+    status-signal-death)
+      printf '%s\n' 'not-json'
+      kill -9 "$$"
+      ;;
+    status-signal-valid)
+      printf '%s\n' '{"status":"running","running":true,"compatible":true,"protocol":14,"version":"0.7.0"}'
+      kill -9 "$$"
+      ;;
     stopped)
       printf '%s\n' '{"status":"stopped","running":false,"compatible":true,"protocol":14,"version":"0.7.0"}'
       ;;
@@ -81,6 +113,14 @@ fi
 
 if [ "$cmd" = "pane current --current" ]; then
   case "$mode" in
+    envelope-array)
+      printf '%s\n' '[]'
+      exit 0
+      ;;
+    envelope-no-result)
+      printf '%s\n' '{"id":"cli:pane:current"}'
+      exit 0
+      ;;
     no-current)
       printf '%s\n' '{"error":{"code":"current_pane_not_found","message":"no current Herdr pane"},"id":"cli:pane:current"}'
       exit 1
@@ -105,6 +145,10 @@ if [ "$cmd" = "pane current --current" ]; then
       printf '%s\n' '{"error":"scalar","id":"cli:pane:current"}'
       exit 1
       ;;
+    api-error-null)
+      printf '%s\n' '{"error":null,"id":"cli:pane:current"}'
+      exit 1
+      ;;
     malformed-current)
       printf '%s\n' 'this is not json'
       exit 0
@@ -127,7 +171,11 @@ if [ "$cmd" = "tab get w1:t1" ]; then
 fi
 
 if [ "$1" = "tab" ] && [ "$2" = "list" ]; then
-  printf '%s\n' '{"id":"cli:tab:list","result":{"type":"tab_list","tabs":[{"tab_id":"w1:t1","workspace_id":"w1","label":"One","focused":true,"pane_count":1},{"tab_id":"w1:t2","workspace_id":"w1","label":"Child","focused":false,"pane_count":1}]}}'
+  if [ "$mode" = "tab-list-no-tabs" ]; then
+    printf '%s\n' '{"id":"cli:tab:list","result":{"type":"tab_list"}}'
+  else
+    printf '%s\n' '{"id":"cli:tab:list","result":{"type":"tab_list","tabs":[{"tab_id":"w1:t1","workspace_id":"w1","label":"One","focused":true,"pane_count":1},{"tab_id":"w1:t2","workspace_id":"w1","label":"Child","focused":false,"pane_count":1}]}}'
+  fi
   exit 0
 fi
 
@@ -192,12 +240,25 @@ if [ "$1" = "pane" ] && [ "$2" = "send-text" ]; then
 fi
 
 if [ "$1" = "pane" ] && [ "$2" = "send-keys" ]; then
+  if [ "$mode" = "void-signal-death" ]; then
+    kill -9 "$$"
+  fi
   exit 0
 fi
 
 if [ "$1" = "pane" ] && [ "$2" = "read" ]; then
   if [ "$mode" = "read-failure" ]; then
     printf 'boom stderr' >&2
+    exit 1
+  fi
+  if [ "$mode" = "read-signal-death" ]; then
+    kill -9 "$$"
+  fi
+  if [ "$mode" = "read-fail-300" ] || [ "$mode" = "read-fail-301" ]; then
+    i=0
+    while [ "$i" -lt 300 ]; do printf 'a'; i=$((i+1)); done
+    if [ "$mode" = "read-fail-301" ]; then printf 'a'; fi
+    printf '\\n' >&2
     exit 1
   fi
   while IFS= read -r line; do
@@ -613,13 +674,282 @@ void describe("Herdr mux backend", async () => {
 		void it("reports malformed JSON with the failing operation name", async () => {
 			useFakeHerdr("malformed-current");
 
-			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current returned malformed JSON/);
+			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current returned malformed JSON: (?!Error: )/);
 		});
 
 		void it("reports malformed server status JSON with the status operation name", async () => {
 			useFakeHerdr("malformed-status");
 
 			assert.throws(() => getHerdrServerStatus(), /Herdr status server returned malformed JSON/);
+		});
+
+		void it("reports a sync pane-read exit failure with the stderr diagnostics", () => {
+			useFakeHerdr("read-failure");
+
+			assert.throws(() => readHerdrPaneScreen("w1:p1", 5), /Herdr pane read failed with exit code 1: boom stderr/);
+		});
+
+		void it("reports a sync spawn failure as failed to start on the JSON path", () => {
+			const dir = createTestDir();
+			clearMuxRuntimeEnv();
+			process.env.PATH = dir;
+			// A non-executable herdr on PATH makes spawnSync fail before any output exists.
+			writeFileSync(join(dir, "herdr"), "#!/bin/sh\nexit 0\n");
+
+			assert.throws(() => getHerdrServerStatus(), /Herdr status server failed to start: /);
+		});
+
+		void it("reports a sync spawn failure as failed to start on the text path", () => {
+			const dir = createTestDir();
+			clearMuxRuntimeEnv();
+			process.env.PATH = dir;
+			writeFileSync(join(dir, "herdr"), "#!/bin/sh\nexit 0\n");
+
+			assert.throws(() => readHerdrPaneScreen("w1:p1", 5), /Herdr pane read failed to start: /);
+		});
+
+		void it("reports an empty successful JSON reply as no output", () => {
+			useFakeHerdr("empty-status");
+
+			assert.throws(() => getHerdrServerStatus(), /Herdr status server returned no JSON output/);
+		});
+
+		void it("reports a nonzero exit after a valid JSON reply", () => {
+			useFakeHerdr("status-exit-after-json");
+
+			// Exit-code-only failures carry no error cause; only parse failures do
+			// (see the malformed-output test that pins the cause arm).
+			try {
+				getHerdrServerStatus();
+				assert.fail("expected getHerdrServerStatus to throw");
+			} catch (error) {
+				assert.ok(error instanceof Error);
+				assert.match(error.message, /Herdr status server failed with exit code 3: /);
+				assert.equal("cause" in error, false);
+			}
+		});
+
+		void it("reports a parse failure on a successful exit-0 reply as malformed JSON", () => {
+			useFakeHerdr("malformed-status");
+
+			// A successful command with unparseable output must report the parse
+			// problem (the parse error message, not String(error) and not an exit
+			// code): the operation-named error convention pinned by the tests above.
+			try {
+				getHerdrServerStatus();
+				assert.fail("expected getHerdrServerStatus to throw");
+			} catch (error) {
+				assert.ok(error instanceof Error);
+				assert.match(error.message, /^Herdr status server returned malformed JSON: /);
+				assert.equal(error.message.includes("Error:"), false);
+				assert.equal(error.message.includes("exit code"), false);
+			}
+		});
+
+		void it("reports a non-object status payload as a malformed status record", () => {
+			useFakeHerdr("status-nonobject");
+
+			assert.throws(() => getHerdrServerStatus(), /Herdr status server returned malformed status record/);
+		});
+
+		void it("reports a non-object reply as a malformed API envelope", () => {
+			useFakeHerdr("envelope-array");
+
+			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current returned malformed API envelope$/);
+		});
+
+		void it("reports an API envelope without a result record", () => {
+			useFakeHerdr("envelope-no-result");
+
+			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current returned malformed API envelope: missing result/);
+		});
+
+		void it("wraps a signal-killed async pane read as a generic failure, not a structured one", async () => {
+			useFakeHerdr("read-signal-death");
+
+			// The generic wrap (not the exit-code or failed-to-start arm) is the observable
+			// distinction: a signal death has no exit code and no structured exec failure.
+			await assert.rejects(readHerdrPaneScreenAsync("w1:p1", 5), /Herdr pane read failed: Error: /);
+		});
+
+		void it("lists tabs and forwards the workspace filter to the CLI", () => {
+			const { logFile } = useFakeHerdr();
+
+			assert.deepEqual(listHerdrTabs(), [
+				{ tabId: "w1:t1", workspaceId: "w1", label: "One", focused: true, paneCount: 1 },
+				{ tabId: "w1:t2", workspaceId: "w1", label: "Child", focused: false, paneCount: 1 },
+			]);
+			assert.deepEqual(listHerdrTabs("w9"), [
+				{ tabId: "w1:t1", workspaceId: "w1", label: "One", focused: true, paneCount: 1 },
+				{ tabId: "w1:t2", workspaceId: "w1", label: "Child", focused: false, paneCount: 1 },
+			]);
+			assert.match(readFileSync(logFile, "utf8"), /tab list --workspace w9/);
+		});
+
+		void it("returns no tabs when the list envelope carries no tabs array", () => {
+			useFakeHerdr("tab-list-no-tabs");
+
+			assert.deepEqual(listHerdrTabs(), []);
+		});
+
+		void it("splits from the current pane when no pane id is given", () => {
+			const { logFile } = useFakeHerdr();
+
+			const pane = splitHerdrPane({ direction: "right", cwd: "/workspace/app" });
+
+			assert.equal(pane.paneId, "w1:p-split-right");
+			assert.match(readFileSync(logFile, "utf8"), /pane split --current --direction right/);
+		});
+
+		void it("keeps a 300-character error detail untruncated", () => {
+			useFakeHerdr("read-fail-300");
+
+			try {
+				readHerdrPaneScreen("w1:p1", 5);
+				assert.fail("expected readHerdrPaneScreen to throw");
+			} catch (error) {
+				assert.ok(error instanceof Error);
+				assert.ok(error.message.includes("aaa"), "error should carry the stderr detail");
+				assert.equal(error.message.includes("…"), false);
+			}
+		});
+
+		void it("truncates a 301-character error detail to 300 plus an ellipsis", () => {
+			useFakeHerdr("read-fail-301");
+
+			try {
+				readHerdrPaneScreen("w1:p1", 5);
+				assert.fail("expected readHerdrPaneScreen to throw");
+			} catch (error) {
+				assert.ok(error instanceof Error);
+				assert.ok(error.message.includes("…"), "over-limit detail must be truncated with an ellipsis");
+			}
+		});
+
+		void it("rethrows the parse error when a signal death leaves malformed output", () => {
+			useFakeHerdr("status-signal-death");
+
+			// No exit code exists after a signal death, so the original parse error must surface.
+			assert.throws(() => getHerdrServerStatus(), /Herdr status server returned malformed JSON/);
+		});
+
+		void it("accepts a valid JSON reply that dies by signal with no exit code", () => {
+			useFakeHerdr("status-signal-valid");
+
+			assert.deepEqual(getHerdrServerStatus(), {
+				status: "running",
+				running: true,
+				compatible: true,
+				protocol: 14,
+				version: "0.7.0",
+				capabilities: undefined,
+			});
+		});
+
+		void it("reports exit code 1 after a valid JSON reply", () => {
+			useFakeHerdr("status-exit-1-after-json");
+
+			assert.throws(() => getHerdrServerStatus(), /Herdr status server failed with exit code 1: /);
+		});
+
+		void it("reports a scalar status payload as a malformed status record", () => {
+			useFakeHerdr("status-scalar");
+
+			assert.throws(() => getHerdrServerStatus(), /Herdr status server returned malformed status record/);
+		});
+
+		void it("reports a null API error object with the fallback detail", () => {
+			useFakeHerdr("api-error-null");
+
+			assert.throws(() => getHerdrCurrentPane(), /Herdr pane current failed: \{"error":null/);
+		});
+
+		void it("returns a partial screen when a sync pane read dies by signal", () => {
+			useFakeHerdr("read-signal-death");
+
+			// Signal deaths carry no exit code; whatever was printed must come back.
+			assert.equal(readHerdrPaneScreen("w1:p1", 5), "");
+		});
+
+		void it("returns normally when a void command dies by signal", () => {
+			useFakeHerdr("void-signal-death");
+
+			assert.doesNotThrow(() => sendHerdrPaneEnter("w1:p1"));
+		});
+
+		void it("clamps a zero line limit to one line", async () => {
+			const { logFile } = useFakeHerdr();
+
+			readHerdrPaneScreen("w1:p1", 0);
+			await readHerdrPaneScreenAsync("w1:p1", 0);
+			const log = readFileSync(logFile, "utf8");
+			assert.equal((log.match(/--lines 1 /g) ?? []).length, 2);
+			assert.doesNotMatch(log, /--lines 0/);
+		});
+
+		void it("labels async metadata parse errors with the full operation name", async () => {
+			const dir = createTestDir();
+			clearMuxRuntimeEnv();
+			writeExecutable(dir, "herdr-meta", "#!/bin/sh\nprintf 'nope\\n'\n");
+			process.env.HERDR_BIN_PATH = join(dir, "herdr-meta");
+
+			await assert.rejects(
+				runHerdrJsonAsync(["status", "server", "--json"], process.env),
+				/Herdr status server returned malformed JSON/,
+			);
+		});
+
+		void it("rejects a non-object async metadata reply", async () => {
+			const dir = createTestDir();
+			clearMuxRuntimeEnv();
+			writeExecutable(dir, "herdr-meta", "#!/bin/sh\nprintf '[]\\n'\n");
+			process.env.HERDR_BIN_PATH = join(dir, "herdr-meta");
+
+			await assert.rejects(runHerdrJsonAsync(["status", "server", "--json"], process.env), /Malformed Herdr response/);
+		});
+
+		void it("returns a valid async metadata reply unchanged", async () => {
+			const dir = createTestDir();
+			clearMuxRuntimeEnv();
+			writeExecutable(dir, "herdr-meta", "#!/bin/sh\nprintf '{\"ok\":true}\\n'\n");
+			process.env.HERDR_BIN_PATH = join(dir, "herdr-meta");
+
+			assert.deepEqual(await runHerdrJsonAsync(["status", "server", "--json"], process.env), { ok: true });
+		});
+
+		void it("queries the current pane layout when no pane id is given", () => {
+			const { logFile } = useFakeHerdr();
+
+			const layout = getHerdrPaneLayout();
+
+			assert.equal(layout.panes.length, 1);
+			assert.match(readFileSync(logFile, "utf8"), /(?:^|\n)pane layout --current$/m);
+		});
+
+		void it("lists tabs without a workspace filter when none is given", () => {
+			const { logFile } = useFakeHerdr();
+
+			listHerdrTabs();
+
+			assert.match(readFileSync(logFile, "utf8"), /(?:^|\n)tab list$/m);
+		});
+
+		void it("creates a tab surface without a workspace flag when none is given", () => {
+			const { logFile } = useFakeHerdr();
+
+			const surface = createHerdrTabSurface({ label: "child", cwd: "/workspace/app" });
+
+			assert.equal(surface.tab.tabId, "w1:t2");
+			assert.match(readFileSync(logFile, "utf8"), /(?:^|\n)tab create --cwd/m);
+		});
+
+		void it("reports Herdr unavailable when the injected command probe says it is missing", () => {
+			useFakeHerdr();
+
+			assert.equal(
+				isHerdrRuntimeAvailable(() => false),
+				false,
+			);
 		});
 	});
 });
