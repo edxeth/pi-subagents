@@ -292,22 +292,38 @@ export function renderSubagentCompletionText(
 	return text;
 }
 
+function createSubagentMessageBox(options: RenderOptions, formatContent: () => string, bgFn: (text: string) => string) {
+	let cached: { width: number; lines: string[] } | undefined;
+
+	return {
+		invalidate() {
+			// Rebuild themed strings as well as layout. Pi recreates this component
+			// on expansion/padding changes; other state changes require invalidation.
+			cached = undefined;
+		},
+		render(width: number): string[] {
+			if (cached?.width === width) return cached.lines;
+
+			// Retain only the current output, not Box/Text's intermediate layout buffers.
+			const box = new Box(options.outputPad ?? 1, 1, bgFn);
+			box.addChild(new Text(formatContent(), 0, 0));
+			const lines = ["", ...box.render(width)];
+			cached = { width, lines };
+
+			return lines;
+		},
+	};
+}
+
 export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed: (elapsed: number) => string): void {
 	pi.registerMessageRenderer("subagent_result", (message, options, theme) => {
 		const details = Value.Check(COMPLETION_DETAILS_SCHEMA, message.details) ? message.details : undefined;
 
 		if (!details) return undefined;
 
-		return {
-			invalidate() {},
-			render(width: number): string[] {
-				const errorMessage = details.errorMessage ?? "";
-				const failed = !!errorMessage || (details.exitCode ?? 0) !== 0;
-
-				const bgFn = failed
-					? (text: string) => theme.bg("toolErrorBg", text)
-					: (text: string) => theme.bg("toolSuccessBg", text);
-
+		return createSubagentMessageBox(
+			options,
+			() => {
 				const result = {
 					content: [
 						{
@@ -318,12 +334,10 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 					details,
 				};
 
-				const box = new Box(options.outputPad ?? 1, 1, bgFn);
-				box.addChild(new Text(formatSubagentCompletionLines(result, options, theme, formatElapsed).join("\n"), 0, 0));
-
-				return ["", ...box.render(width)];
+				return formatSubagentCompletionLines(result, options, theme, formatElapsed).join("\n");
 			},
-		};
+			(text) => theme.bg(details.errorMessage || (details.exitCode ?? 0) !== 0 ? "toolErrorBg" : "toolSuccessBg", text),
+		);
 	});
 
 	pi.registerMessageRenderer("subagent_ping", (message, options, theme) => {
@@ -331,9 +345,9 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 
 		if (!details) return undefined;
 
-		return {
-			invalidate() {},
-			render(width: number): string[] {
+		return createSubagentMessageBox(
+			options,
+			() => {
 				const name = details.name ?? "subagent";
 				const elapsed = details.elapsed != null ? formatElapsed(details.elapsed) : "?";
 				const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
@@ -346,11 +360,9 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 
 				appendSessionResumeFooter(contentLines, options, details.sessionFile, theme);
 
-				const box = new Box(options.outputPad ?? 1, 1, (text: string) => theme.bg("toolPendingBg", text));
-				box.addChild(new Text(contentLines.join("\n"), 0, 0));
-
-				return ["", ...box.render(width)];
+				return contentLines.join("\n");
 			},
-		};
+			(text) => theme.bg("toolPendingBg", text),
+		);
 	});
 }
