@@ -253,6 +253,153 @@ async function waitForPath(path, timeoutMs = 15_000) {
 	return !!path && existsSync(path);
 }
 
+function observeBlockingPane() {
+	if (!hasTmuxSession()) return;
+
+	try {
+		const paneCount = execTmux(["list-panes", "-t", tmuxSession, "-F", "#{pane_id}"])
+			.split("\n")
+			.filter(Boolean).length;
+
+		if (paneCount >= 2) sawBlockingPane = true;
+	} catch {}
+}
+
+function resolvedDetails(resultMessage) {
+	return resultMessage.details ?? {};
+}
+
+function assertAsyncChildAwaited(details) {
+	if (details.status !== "completed" || details.deliveryState !== "awaited") {
+		throw new Error("Expected async child in mixed batch to return awaited completed result.");
+	}
+
+	if (details.mode !== "background") {
+		throw new Error("Expected async child to run in background mode.");
+	}
+
+	if (details.async !== true) {
+		throw new Error("Expected async child metadata to remain non-blocking async.");
+	}
+}
+
+function assertBlockingChildAwaited(details) {
+	if (details.status !== "completed" || details.deliveryState !== "awaited" || details.async !== false) {
+		throw new Error("Expected blocking child to return awaited completed result.");
+	}
+}
+
+async function assertSessionFileReady(details, label) {
+	if (!details.sessionFile || !(await waitForPath(details.sessionFile))) {
+		throw new Error(`${label} missing sessionFile.`);
+	}
+}
+
+function findSubagentResultEvent(events, name) {
+	return events.find(
+		(event) =>
+			event.type === "message" &&
+			event.message?.role === "toolResult" &&
+			event.message.toolName === "subagent" &&
+			event.message.details?.name === name,
+	);
+}
+
+function findMixedProtocolEvents(events) {
+	const blockingLaunchEvent = events.find(
+		(event) =>
+			event.type === "message" &&
+			event.message?.role === "assistant" &&
+			(event.message.content ?? []).some(
+				(part) => part.type === "toolCall" && part.name === "subagent" && part.arguments?.name === "mix-blocking-child",
+			),
+	);
+
+	return {
+		blockingLaunchEvent,
+		blockingResultEvent: findSubagentResultEvent(events, "mix-blocking-child"),
+		asyncAResultEvent: findSubagentResultEvent(events, "mix-async-a"),
+		asyncBResultEvent: findSubagentResultEvent(events, "mix-async-b"),
+		parentFinalEvent: findAssistantTextEvent(events, "LIVE_E2E_MIX_OK"),
+	};
+}
+
+function assertMixedProtocolComplete(protocol) {
+	if (
+		!protocol.blockingLaunchEvent ||
+		!protocol.blockingResultEvent ||
+		!protocol.asyncAResultEvent ||
+		!protocol.asyncBResultEvent ||
+		!protocol.parentFinalEvent
+	) {
+		throw new Error("Missing mixed launch/result/final parent events.");
+	}
+}
+
+function assertParentIdleDuringBlocking(events, protocol) {
+	const assistantDuringBlocking = events.filter(
+		(event) =>
+			event.type === "message" &&
+			event.message?.role === "assistant" &&
+			event.timestamp > protocol.blockingLaunchEvent.timestamp &&
+			event.timestamp < protocol.blockingResultEvent.timestamp,
+	);
+
+	if (assistantDuringBlocking.length > 0) {
+		throw new Error("Parent did extra assistant work during the blocking turn.");
+	}
+
+	for (const resultEvent of [protocol.blockingResultEvent, protocol.asyncAResultEvent, protocol.asyncBResultEvent]) {
+		if (protocol.parentFinalEvent.timestamp < resultEvent.timestamp) {
+			throw new Error("Parent replied before every mixed-batch child completed.");
+		}
+	}
+}
+
+function hasFinalAssistantText(events, marker) {
+	return Boolean(findAssistantTextEvent(events, marker) ?? findLastAssistantTextEvent(events));
+}
+
+function findFinalAssistantEvent(events, marker) {
+	return findAssistantTextEvent(events, marker) ?? findLastAssistantTextEvent(events);
+}
+
+function assertAsyncChildFinished(finalEvent, label) {
+	if (!finalEvent) {
+		throw new Error(`${label} never finished.`);
+	}
+}
+
+async function assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blockingDetails, mixDeadline) {
+	const blockingEvents = parseJsonl(blockingDetails.sessionFile);
+
+	if (!getAssistantTexts(blockingEvents).some((text) => text.includes("LIVE_MIX_BLOCKING_OK"))) {
+		throw new Error("Blocking child did not finish correctly.");
+	}
+
+	await pollUntil(
+		() =>
+			hasFinalAssistantText(parseJsonl(asyncADetails.sessionFile), "LIVE_MIX_ASYNC_A_OK") &&
+			hasFinalAssistantText(parseJsonl(asyncBDetails.sessionFile), "LIVE_MIX_ASYNC_B_OK")
+				? true
+				: undefined,
+		{ timeoutMs: Math.max(0, mixDeadline - Date.now()), intervalMs: 500 },
+	);
+
+	assertAsyncChildFinished(
+		findFinalAssistantEvent(parseJsonl(asyncADetails.sessionFile), "LIVE_MIX_ASYNC_A_OK"),
+		"Async child A",
+	);
+	assertAsyncChildFinished(
+		findFinalAssistantEvent(parseJsonl(asyncBDetails.sessionFile), "LIVE_MIX_ASYNC_B_OK"),
+		"Async child B",
+	);
+
+	if (!(await waitForPaneCountAtMost(1))) {
+		throw new Error("Async mix panes did not auto-close.");
+	}
+}
+
 const piCommand = [
 	"PI_PACKAGE_DIR=",
 	`PI_SUBAGENT_PI_COMMAND=${shellQuote(piBin)}`,
@@ -309,17 +456,7 @@ try {
 	verified =
 		(await pollUntil(
 			async () => {
-				const sessionAlive = hasTmuxSession();
-
-				if (sessionAlive) {
-					try {
-						const paneCount = execTmux(["list-panes", "-t", tmuxSession, "-F", "#{pane_id}"])
-							.split("\n")
-							.filter(Boolean).length;
-
-						if (paneCount >= 2) sawBlockingPane = true;
-					} catch {}
-				}
+				observeBlockingPane();
 
 				const parent = getParentEvents();
 
@@ -333,158 +470,28 @@ try {
 
 				if (!asyncA || !asyncB || !blocking || !assistantTexts.includes("LIVE_E2E_MIX_OK")) return undefined;
 
-				const asyncADetails = asyncA.details ?? {};
-				const asyncBDetails = asyncB.details ?? {};
-				const blockingDetails = blocking.details ?? {};
+				const asyncADetails = resolvedDetails(asyncA);
+				const asyncBDetails = resolvedDetails(asyncB);
+				const blockingDetails = resolvedDetails(blocking);
 
-				for (const details of [asyncADetails, asyncBDetails]) {
-					if (details.status !== "completed" || details.deliveryState !== "awaited") {
-						throw new Error("Expected async child in mixed batch to return awaited completed result.");
-					}
+				assertAsyncChildAwaited(asyncADetails);
+				assertAsyncChildAwaited(asyncBDetails);
+				assertBlockingChildAwaited(blockingDetails);
 
-					if (details.mode !== "background") {
-						throw new Error("Expected async child to run in background mode.");
-					}
-
-					if (details.async !== true) {
-						throw new Error("Expected async child metadata to remain non-blocking async.");
-					}
-				}
-
-				if (
-					blockingDetails.status !== "completed" ||
-					blockingDetails.deliveryState !== "awaited" ||
-					blockingDetails.async !== false
-				) {
-					throw new Error("Expected blocking child to return awaited completed result.");
-				}
-
-				if (!blockingDetails.sessionFile || !(await waitForPath(blockingDetails.sessionFile))) {
-					throw new Error("Blocking child missing sessionFile.");
-				}
-
-				if (!asyncADetails.sessionFile || !(await waitForPath(asyncADetails.sessionFile))) {
-					throw new Error("Async child A missing sessionFile.");
-				}
-
-				if (!asyncBDetails.sessionFile || !(await waitForPath(asyncBDetails.sessionFile))) {
-					throw new Error("Async child B missing sessionFile.");
-				}
+				await assertSessionFileReady(blockingDetails, "Blocking child");
+				await assertSessionFileReady(asyncADetails, "Async child A");
+				await assertSessionFileReady(asyncBDetails, "Async child B");
 
 				if (!sawBlockingPane) {
 					throw new Error("Did not observe the interactive blocking child pane.");
 				}
 
-				const blockingLaunchEvent = parent.events.find(
-					(event) =>
-						event.type === "message" &&
-						event.message?.role === "assistant" &&
-						(event.message.content ?? []).some(
-							(part) =>
-								part.type === "toolCall" && part.name === "subagent" && part.arguments?.name === "mix-blocking-child",
-						),
-				);
+				const protocol = findMixedProtocolEvents(parent.events);
 
-				const blockingResultEvent = parent.events.find(
-					(event) =>
-						event.type === "message" &&
-						event.message?.role === "toolResult" &&
-						event.message.toolName === "subagent" &&
-						event.message.details?.name === "mix-blocking-child",
-				);
+				assertMixedProtocolComplete(protocol);
+				assertParentIdleDuringBlocking(parent.events, protocol);
 
-				const asyncAResultEvent = parent.events.find(
-					(event) =>
-						event.type === "message" &&
-						event.message?.role === "toolResult" &&
-						event.message.toolName === "subagent" &&
-						event.message.details?.name === "mix-async-a",
-				);
-
-				const asyncBResultEvent = parent.events.find(
-					(event) =>
-						event.type === "message" &&
-						event.message?.role === "toolResult" &&
-						event.message.toolName === "subagent" &&
-						event.message.details?.name === "mix-async-b",
-				);
-
-				const parentFinalEvent = findAssistantTextEvent(parent.events, "LIVE_E2E_MIX_OK");
-
-				if (
-					!blockingLaunchEvent ||
-					!blockingResultEvent ||
-					!asyncAResultEvent ||
-					!asyncBResultEvent ||
-					!parentFinalEvent
-				) {
-					throw new Error("Missing mixed launch/result/final parent events.");
-				}
-
-				const assistantDuringBlocking = parent.events.filter(
-					(event) =>
-						event.type === "message" &&
-						event.message?.role === "assistant" &&
-						event.timestamp > blockingLaunchEvent.timestamp &&
-						event.timestamp < blockingResultEvent.timestamp,
-				);
-
-				if (assistantDuringBlocking.length > 0) {
-					throw new Error("Parent did extra assistant work during the blocking turn.");
-				}
-
-				for (const resultEvent of [blockingResultEvent, asyncAResultEvent, asyncBResultEvent]) {
-					if (parentFinalEvent.timestamp < resultEvent.timestamp) {
-						throw new Error("Parent replied before every mixed-batch child completed.");
-					}
-				}
-
-				const blockingEvents = parseJsonl(blockingDetails.sessionFile);
-
-				if (!getAssistantTexts(blockingEvents).some((text) => text.includes("LIVE_MIX_BLOCKING_OK"))) {
-					throw new Error("Blocking child did not finish correctly.");
-				}
-
-				await pollUntil(
-					() => {
-						const asyncAEvents = parseJsonl(asyncADetails.sessionFile);
-						const asyncBEvents = parseJsonl(asyncBDetails.sessionFile);
-
-						const doneA =
-							!!findAssistantTextEvent(asyncAEvents, "LIVE_MIX_ASYNC_A_OK") ||
-							!!findLastAssistantTextEvent(asyncAEvents);
-
-						const doneB =
-							!!findAssistantTextEvent(asyncBEvents, "LIVE_MIX_ASYNC_B_OK") ||
-							!!findLastAssistantTextEvent(asyncBEvents);
-
-						return doneA && doneB ? true : undefined;
-					},
-					{ timeoutMs: Math.max(0, deadline - Date.now()), intervalMs: 500 },
-				);
-
-				const finalAsyncAEvents = parseJsonl(asyncADetails.sessionFile);
-				const finalAsyncBEvents = parseJsonl(asyncBDetails.sessionFile);
-
-				const asyncAFinalEvent =
-					findAssistantTextEvent(finalAsyncAEvents, "LIVE_MIX_ASYNC_A_OK") ??
-					findLastAssistantTextEvent(finalAsyncAEvents);
-
-				const asyncBFinalEvent =
-					findAssistantTextEvent(finalAsyncBEvents, "LIVE_MIX_ASYNC_B_OK") ??
-					findLastAssistantTextEvent(finalAsyncBEvents);
-
-				if (!asyncAFinalEvent) {
-					throw new Error("Async child A never finished.");
-				}
-
-				if (!asyncBFinalEvent) {
-					throw new Error("Async child B never finished.");
-				}
-
-				if (!(await waitForPaneCountAtMost(1))) {
-					throw new Error("Async mix panes did not auto-close.");
-				}
+				await assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blockingDetails, deadline);
 
 				console.log(`live mix ok: ${blockingDetails.id}`);
 

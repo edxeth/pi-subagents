@@ -13,7 +13,7 @@
  *   - Parent verifies subagent tool was denied
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	getAssistantTexts,
@@ -26,6 +26,87 @@ import {
 	writeAgent,
 	writeSnapshotExtension,
 } from "./live-test-common.mjs";
+
+function assertParentResult(ctx) {
+	const parent = findSessionWithMarker(ctx.sessionDir, "TEST_NOSPAWN_DONE");
+
+	if (!parent) throw new Error("Could not find parent session.");
+
+	const subagentResults = getToolResults(parent.events, "subagent");
+
+	if (subagentResults.length !== 1) {
+		throw new Error(`Expected 1 subagent result, got ${subagentResults.length}.`);
+	}
+
+	const details = subagentResults[0].details ?? {};
+
+	if (details.status !== "completed") {
+		throw new Error(`Expected completed, got ${details.status}.`);
+	}
+
+	if (!details.sessionFile || !existsSync(details.sessionFile)) {
+		throw new Error("Missing child sessionFile.");
+	}
+
+	return details;
+}
+
+function assertChildCompleted(details) {
+	// Verify child completed
+	const childEvents = parseJsonl(details.sessionFile);
+	const childTexts = getAssistantTexts(childEvents);
+
+	if (!childTexts.some((t) => t.includes("FM_NOSPAWN_OK"))) {
+		throw new Error(`Child did not produce FM_NOSPAWN_OK. Texts: ${JSON.stringify(childTexts)}`);
+	}
+
+	return childEvents;
+}
+
+function snapshotLacksSubagentTools(data) {
+	const active = data.active ?? [];
+
+	return !active.includes("subagent") && !active.includes("subagent_resume") && !active.includes("subagents_list");
+}
+
+function snapshotDeniesSubagent(ctx) {
+	// Fallback: check snapshot
+	try {
+		const snapshotFiles = readdirSync(ctx.snapshotsDir)
+			.filter((f) => f.endsWith(".json"))
+			.map((f) => join(ctx.snapshotsDir, f));
+
+		for (const file of snapshotFiles) {
+			if (snapshotLacksSubagentTools(JSON.parse(readFileSync(file, "utf8")))) return true;
+		}
+	} catch {}
+
+	return false;
+}
+
+function assertSubagentDenied(childEvents, ctx) {
+	// Must verify subagent denial via check_tool_available or snapshot
+	const childToolResults = getToolResults(childEvents, "check_tool_available");
+	const subagentCheck = childToolResults.find((r) => r.details?.toolName === "subagent");
+
+	if (subagentCheck) {
+		if (subagentCheck.details?.available !== false) {
+			throw new Error(
+				"subagent tool should be denied for spawning:false, but check_tool_available reports it as available.",
+			);
+		}
+
+		console.log("check_tool_available confirms subagent is denied.");
+
+		return;
+	}
+
+	if (snapshotDeniesSubagent(ctx)) return;
+
+	throw new Error(
+		"Could not verify subagent tools are denied. No check_tool_available result or snapshot evidence found.",
+	);
+}
 
 async function main() {
 	const testLabel = "spawning-false";
@@ -67,79 +148,10 @@ async function main() {
 	try {
 		runPi(ctx, prompt);
 
-		const parent = findSessionWithMarker(ctx.sessionDir, "TEST_NOSPAWN_DONE");
+		const details = assertParentResult(ctx);
+		const childEvents = assertChildCompleted(details);
 
-		if (!parent) throw new Error("Could not find parent session.");
-
-		const subagentResults = getToolResults(parent.events, "subagent");
-
-		if (subagentResults.length !== 1) {
-			throw new Error(`Expected 1 subagent result, got ${subagentResults.length}.`);
-		}
-
-		const details = subagentResults[0].details ?? {};
-
-		if (details.status !== "completed") {
-			throw new Error(`Expected completed, got ${details.status}.`);
-		}
-
-		if (!details.sessionFile || !existsSync(details.sessionFile)) {
-			throw new Error("Missing child sessionFile.");
-		}
-
-		// Verify child completed
-		const childEvents = parseJsonl(details.sessionFile);
-		const childTexts = getAssistantTexts(childEvents);
-
-		if (!childTexts.some((t) => t.includes("FM_NOSPAWN_OK"))) {
-			throw new Error(`Child did not produce FM_NOSPAWN_OK. Texts: ${JSON.stringify(childTexts)}`);
-		}
-
-		// Must verify subagent denial via check_tool_available or snapshot
-		const { readdirSync } = await import("node:fs");
-		let foundDenied = false;
-
-		// First check check_tool_available results
-		const childToolResults = getToolResults(childEvents, "check_tool_available");
-		const subagentCheck = childToolResults.find((r) => r.details?.toolName === "subagent");
-
-		if (subagentCheck) {
-			if (subagentCheck.details?.available !== false) {
-				throw new Error(
-					"subagent tool should be denied for spawning:false, but check_tool_available reports it as available.",
-				);
-			}
-
-			foundDenied = true;
-			console.log("check_tool_available confirms subagent is denied.");
-		} else {
-			// Fallback: check snapshot
-			try {
-				const snapshotFiles = readdirSync(ctx.snapshotsDir)
-					.filter((f) => f.endsWith(".json"))
-					.map((f) => join(ctx.snapshotsDir, f));
-
-				for (const file of snapshotFiles) {
-					const data = JSON.parse(readFileSync(file, "utf8"));
-					const active = data.active ?? [];
-
-					if (
-						!active.includes("subagent") &&
-						!active.includes("subagent_resume") &&
-						!active.includes("subagents_list")
-					) {
-						foundDenied = true;
-						break;
-					}
-				}
-			} catch {}
-		}
-
-		if (!foundDenied) {
-			throw new Error(
-				"Could not verify subagent tools are denied. No check_tool_available result or snapshot evidence found.",
-			);
-		}
+		assertSubagentDenied(childEvents, ctx);
 
 		verified = true;
 		console.log(`frontmatter \`spawning: false\` ok: child completed without subagent tool (${details.id})`);

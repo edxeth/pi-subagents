@@ -196,6 +196,90 @@ async function waitForPaneCountAtMost(expectedMax, timeoutMs = 15_000) {
 	return reached === true;
 }
 
+function observeBlockingPane() {
+	if (!hasTmuxSession()) return;
+
+	try {
+		const paneCount = execTmux(["list-panes", "-t", tmuxSession, "-F", "#{pane_id}"])
+			.split("\n")
+			.filter(Boolean).length;
+
+		if (paneCount >= 2) sawTwoPanes = true;
+	} catch {}
+}
+
+function assertBlockingResultState(details) {
+	if (details.status !== "completed") {
+		throw new Error(`Expected completed blocking result, got ${details.status ?? "missing"}.`);
+	}
+
+	if (details.deliveryState !== "awaited") {
+		throw new Error(`Expected awaited blocking result, got ${details.deliveryState ?? "missing"}.`);
+	}
+
+	if (details.async !== false) throw new Error(`Expected blocking true, got ${details.blocking ?? "missing"}.`);
+}
+
+function assertBlockingSessionFile(details) {
+	if (!details.sessionFile || !existsSync(details.sessionFile)) {
+		throw new Error("Blocking result missing sessionFile.");
+	}
+}
+
+function assertBlockingResultDetails(details) {
+	assertBlockingResultState(details);
+	assertBlockingSessionFile(details);
+}
+
+function assertParentIdleDuringBlocking(events) {
+	const assistantMessages = events.filter((event) => event.type === "message" && event.message?.role === "assistant");
+
+	// Allow multiple assistant messages if they only contain tool calls (model retries on name format).
+	// Only check for extraneous text beyond the expected LIVE_E2E_BLOCKING_OK.
+	// Pure text messages (no tool calls) that aren't the expected response count as extra work.
+	const textOnly = assistantMessages.filter((message) => {
+		const parts = message.message?.content ?? [];
+		const hasToolCall = parts.some((part) => part.type === "toolCall");
+		const texts = parts.filter((part) => part.type === "text").map((part) => part.text?.trim());
+		const isExpected = texts.some((text) => text === "LIVE_E2E_BLOCKING_OK");
+
+		return !hasToolCall && texts.length > 0 && !isExpected;
+	});
+
+	if (textOnly.length > 0) {
+		throw new Error(
+			`Parent did extra assistant work during the blocking turn: ${textOnly.map((message) => JSON.stringify(message.message?.content)).join(", ")}`,
+		);
+	}
+}
+
+async function assertBlockingChildFinished(details) {
+	const childEvents = parseJsonl(details.sessionFile);
+
+	if (!getAssistantTexts(childEvents).some((text) => text.includes("LIVE_BLOCKING_CHILD_OK"))) {
+		throw new Error("Blocking child did not produce LIVE_BLOCKING_CHILD_OK.");
+	}
+
+	if (!(await waitForPaneCountAtMost(1))) {
+		throw new Error("Blocking child pane did not auto-close before the session ended.");
+	}
+}
+
+async function assertBlockingScenario(events, subagentResult) {
+	const details = subagentResult.details ?? {};
+
+	assertBlockingResultDetails(details);
+
+	if (!sawTwoPanes) throw new Error("Did not observe a second tmux pane while the blocking child was running.");
+
+	assertParentIdleDuringBlocking(events);
+	await assertBlockingChildFinished(details);
+
+	console.log(`live blocking ok: ${details.id}`);
+
+	return true;
+}
+
 const piCommand = [
 	"PI_DENY_TOOLS=",
 	"PI_SUBAGENT_AGENT=",
@@ -254,15 +338,7 @@ try {
 	verified =
 		(await pollUntil(
 			async () => {
-				if (hasTmuxSession()) {
-					try {
-						const paneCount = execTmux(["list-panes", "-t", tmuxSession, "-F", "#{pane_id}"])
-							.split("\n")
-							.filter(Boolean).length;
-
-						if (paneCount >= 2) sawTwoPanes = true;
-					} catch {}
-				}
+				observeBlockingPane();
 
 				const parent = getParentEvents();
 
@@ -273,56 +349,7 @@ try {
 
 				if (!subagentResult || !assistantTexts.includes("LIVE_E2E_BLOCKING_OK")) return undefined;
 
-				const details = subagentResult.details ?? {};
-
-				if (details.status !== "completed")
-					throw new Error(`Expected completed blocking result, got ${details.status ?? "missing"}.`);
-
-				if (details.deliveryState !== "awaited")
-					throw new Error(`Expected awaited blocking result, got ${details.deliveryState ?? "missing"}.`);
-
-				if (details.async !== false) throw new Error(`Expected blocking true, got ${details.blocking ?? "missing"}.`);
-
-				if (!details.sessionFile || !existsSync(details.sessionFile))
-					throw new Error("Blocking result missing sessionFile.");
-
-				if (!sawTwoPanes) throw new Error("Did not observe a second tmux pane while the blocking child was running.");
-
-				const assistantMessages = parent.events.filter(
-					(event) => event.type === "message" && event.message?.role === "assistant",
-				);
-
-				// Allow multiple assistant messages if they only contain tool calls (model retries on name format).
-				// Only check for extraneous text beyond the expected LIVE_E2E_BLOCKING_OK.
-				// Pure text messages (no tool calls) that aren't the expected response count as extra work.
-				const textOnly = assistantMessages.filter((m) => {
-					const parts = m.message?.content ?? [];
-					const hasToolCall = parts.some((c) => c.type === "toolCall");
-					const texts = parts.filter((c) => c.type === "text").map((c) => c.text?.trim());
-					const isExpected = texts.some((t) => t === "LIVE_E2E_BLOCKING_OK");
-
-					return !hasToolCall && texts.length > 0 && !isExpected;
-				});
-
-				if (textOnly.length > 0) {
-					throw new Error(
-						`Parent did extra assistant work during the blocking turn: ${textOnly.map((m) => JSON.stringify(m.message?.content)).join(", ")}`,
-					);
-				}
-
-				const childEvents = parseJsonl(details.sessionFile);
-
-				if (!getAssistantTexts(childEvents).some((text) => text.includes("LIVE_BLOCKING_CHILD_OK"))) {
-					throw new Error("Blocking child did not produce LIVE_BLOCKING_CHILD_OK.");
-				}
-
-				if (!(await waitForPaneCountAtMost(1))) {
-					throw new Error("Blocking child pane did not auto-close before the session ended.");
-				}
-
-				console.log(`live blocking ok: ${details.id}`);
-
-				return true;
+				return assertBlockingScenario(parent.events, subagentResult);
 			},
 			{ timeoutMs: Math.max(0, deadline - Date.now()), intervalMs: 500 },
 		)) === true;

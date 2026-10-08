@@ -229,11 +229,7 @@ async function waitForScreen(readFn, paneId, needle) {
 	throw new Error(`Timed out waiting for ${needle} in Herdr pane ${paneId}. Last screen:\n${trimForError(lastScreen)}`);
 }
 
-async function runInner() {
-	const marker = process.env.PI_SUBAGENT_HERDR_SMOKE_MARKER;
-
-	if (!marker) throw new Error("PI_SUBAGENT_HERDR_SMOKE_MARKER is not set");
-
+async function loadMuxApi() {
 	const {
 		closeSurface,
 		createSurface,
@@ -248,175 +244,357 @@ async function runInner() {
 
 	const { getHerdrCurrentPane, getHerdrTab, getHerdrWorkspace } = await import("../src/mux/herdr.ts");
 
-	let childPaneId = "";
-	let childTabId = "";
-	let splitPaneId = "";
-	let overflowPaneId = "";
-	let overflowTabId = "";
-	let workspaceId = "";
-	let originalWorkspaceLabel = "";
+	return {
+		closeSurface,
+		createSurface,
+		createSurfaceSplit,
+		readScreen,
+		readScreenAsync,
+		renameCurrentTab,
+		renameWorkspace,
+		sendCommand,
+		sendShellCommand,
+		getHerdrCurrentPane,
+		getHerdrTab,
+		getHerdrWorkspace,
+	};
+}
+
+function resolveParentContext(api, surfaces) {
+	const { getHerdrCurrentPane, getHerdrWorkspace } = api;
+
+	if (process.env.PI_SUBAGENT_MUX !== "herdr") {
+		throw new Error("PI_SUBAGENT_MUX was not forced to herdr in the inner smoke pane");
+	}
+
+	const parentPane = getHerdrCurrentPane();
+
+	if (!parentPane.paneId || !parentPane.tabId || !parentPane.workspaceId) {
+		throw new Error(`Current Herdr pane metadata was incomplete: ${JSON.stringify(parentPane)}`);
+	}
+
+	surfaces.workspaceId = parentPane.workspaceId;
+	const workspaceBefore = getHerdrWorkspace(parentPane.workspaceId);
+	surfaces.originalWorkspaceLabel = workspaceBefore.label ?? "";
+
+	return parentPane;
+}
+
+function verifyParentTabRename(api, parentPane, marker) {
+	const { renameCurrentTab, getHerdrTab } = api;
+	const renamedTabLabel = `${marker} parent renamed`;
+	renameCurrentTab(renamedTabLabel);
+	const parentTabAfterRename = getHerdrTab(parentPane.tabId);
+
+	if (parentTabAfterRename.label !== renamedTabLabel) {
+		throw new Error(`Expected parent tab label ${renamedTabLabel}, got ${parentTabAfterRename.label ?? "(missing)"}`);
+	}
+}
+
+function verifyWorkspaceRenameCycle(api, surfaces, marker) {
+	const { renameWorkspace, getHerdrWorkspace } = api;
+
+	if (!surfaces.originalWorkspaceLabel) return false;
+
+	const renamedWorkspaceLabel = `${marker} workspace renamed`;
+	renameWorkspace(renamedWorkspaceLabel);
+	const workspaceAfterRename = getHerdrWorkspace(surfaces.workspaceId);
+
+	if (workspaceAfterRename.label !== renamedWorkspaceLabel) {
+		throw new Error(
+			`Expected workspace label ${renamedWorkspaceLabel}, got ${workspaceAfterRename.label ?? "(missing)"}`,
+		);
+	}
+
+	renameWorkspace(surfaces.originalWorkspaceLabel);
+	const workspaceAfterRestore = getHerdrWorkspace(surfaces.workspaceId);
+
+	if (workspaceAfterRestore.label !== surfaces.originalWorkspaceLabel) {
+		throw new Error(
+			`Expected restored workspace label ${surfaces.originalWorkspaceLabel}, got ${workspaceAfterRestore.label ?? "(missing)"}`,
+		);
+	}
+
+	return true;
+}
+
+function childPaneTitle(childPane) {
+	return (
+		readJsonString(childPane.label) ??
+		readJsonString(childPane.terminal_title_stripped) ??
+		readJsonString(childPane.terminal_title) ??
+		""
+	);
+}
+
+async function verifyChildPlacement(api, surfaces, marker, parentPane) {
+	const { createSurface } = api;
+	const childPaneId = await createSurface(`${marker} child`);
+	surfaces.childPaneId = childPaneId;
+	const childPane = paneFromResult("pane get", ["pane", "get", childPaneId]);
+	const childTabId = readJsonString(childPane.tab_id) ?? "";
+	surfaces.childTabId = childTabId;
+
+	if (!childTabId || childTabId !== parentPane.tabId) {
+		throw new Error(
+			`Expected default Herdr auto placement to keep the child in parent tab ${parentPane.tabId}; child pane: ${JSON.stringify(childPane)}`,
+		);
+	}
+
+	if (childPane.workspace_id !== surfaces.workspaceId) {
+		throw new Error(
+			`Expected child workspace ${surfaces.workspaceId}, got ${readJsonString(childPane.workspace_id) ?? "(missing)"}`,
+		);
+	}
+
+	const title = childPaneTitle(childPane);
+
+	if (!title.includes(marker)) {
+		throw new Error(`Expected child pane title to include ${marker}, got ${title || "(missing)"}`);
+	}
+}
+
+function verifySplitPlacement(api, surfaces, marker) {
+	const { createSurfaceSplit } = api;
+	const splitPaneId = createSurfaceSplit(`${marker} split`, "right", surfaces.childPaneId);
+	surfaces.splitPaneId = splitPaneId;
+	const splitPane = paneFromResult("pane get", ["pane", "get", splitPaneId]);
+
+	if (splitPane.tab_id !== surfaces.childTabId) {
+		throw new Error(
+			`Expected explicit Herdr split to stay in child tab ${surfaces.childTabId}, got ${readJsonString(splitPane.tab_id) ?? "(missing)"}`,
+		);
+	}
+
+	if (splitPane.workspace_id !== surfaces.workspaceId) {
+		throw new Error(
+			`Expected split workspace ${surfaces.workspaceId}, got ${readJsonString(splitPane.workspace_id) ?? "(missing)"}`,
+		);
+	}
+}
+
+async function verifyOverflowFallback(api, surfaces, marker, parentPane) {
+	const { createSurface, closeSurface } = api;
+	process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS = "100000";
+	const overflowPaneId = await createSurface(`${marker} overflow`);
+	delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
+	surfaces.overflowPaneId = overflowPaneId;
+	const overflowPane = paneFromResult("pane get", ["pane", "get", overflowPaneId]);
+	surfaces.overflowTabId = readJsonString(overflowPane.tab_id) ?? "";
+
+	if (!surfaces.overflowTabId || surfaces.overflowTabId === parentPane.tabId) {
+		throw new Error(`Expected unsafe auto placement to use a dedicated tab: ${JSON.stringify(overflowPane)}`);
+	}
+
+	closeSurface(overflowPaneId);
+	surfaces.overflowPaneId = "";
+}
+
+async function verifyCommandRoundTrip(api, marker, childPaneId) {
+	const { readScreen, readScreenAsync, sendCommand, sendShellCommand } = api;
+	const shortToken = marker.split("-").at(-1) ?? String(Date.now());
+	const commandNeedle = `cmd-${shortToken}`;
+	const shellNeedle = `sh-${shortToken}`;
+	sendCommand(childPaneId, `printf '${commandNeedle}\\n'`);
+
+	const syncScreen = await waitForScreen(
+		(pane, lines) => Promise.resolve(readScreen(pane, lines)),
+		childPaneId,
+		commandNeedle,
+	);
+
+	sendCommand(childPaneId, "");
+	sendShellCommand(childPaneId, `printf '${shellNeedle}\\n'`);
+	const asyncScreen = await waitForScreen(readScreenAsync, childPaneId, shellNeedle);
+
+	if (!syncScreen.includes(commandNeedle) || !asyncScreen.includes(shellNeedle)) {
+		throw new Error("Herdr screen reads did not include the sent command markers");
+	}
+
+	return { syncScreen, asyncScreen, commandNeedle, shellNeedle };
+}
+
+function closeCreatedSplitAndChild(api, surfaces) {
+	const { closeSurface } = api;
+	closeSurface(surfaces.splitPaneId);
+	surfaces.splitPaneId = "";
+	closeSurface(surfaces.childPaneId);
+	closeSurface(surfaces.childPaneId);
+}
+
+function reportInnerFailure(surfaces, marker, error) {
+	if (surfaces.originalWorkspaceLabel) restoreWorkspaceQuiet(surfaces.workspaceId, surfaces.originalWorkspaceLabel);
+	delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
+
+	if (surfaces.overflowPaneId) closePaneQuiet(surfaces.overflowPaneId);
+
+	if (surfaces.splitPaneId) closePaneQuiet(surfaces.splitPaneId);
+
+	if (surfaces.childPaneId) closePaneQuiet(surfaces.childPaneId);
+	writeInnerResult({
+		status: "error",
+		marker,
+		childPaneId: surfaces.childPaneId,
+		childTabId: surfaces.childTabId,
+		error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+	});
+	process.exitCode = 1;
+}
+
+async function runInner() {
+	const marker = process.env.PI_SUBAGENT_HERDR_SMOKE_MARKER;
+
+	if (!marker) throw new Error("PI_SUBAGENT_HERDR_SMOKE_MARKER is not set");
+
+	const surfaces = {
+		childPaneId: "",
+		childTabId: "",
+		splitPaneId: "",
+		overflowPaneId: "",
+		overflowTabId: "",
+		workspaceId: "",
+		originalWorkspaceLabel: "",
+	};
 
 	try {
-		if (process.env.PI_SUBAGENT_MUX !== "herdr") {
-			throw new Error("PI_SUBAGENT_MUX was not forced to herdr in the inner smoke pane");
-		}
-
-		const parentPane = getHerdrCurrentPane();
-
-		if (!parentPane.paneId || !parentPane.tabId || !parentPane.workspaceId) {
-			throw new Error(`Current Herdr pane metadata was incomplete: ${JSON.stringify(parentPane)}`);
-		}
-
-		workspaceId = parentPane.workspaceId;
-		const workspaceBefore = getHerdrWorkspace(workspaceId);
-		originalWorkspaceLabel = workspaceBefore.label ?? "";
-
-		const renamedTabLabel = `${marker} parent renamed`;
-		renameCurrentTab(renamedTabLabel);
-		const parentTabAfterRename = getHerdrTab(parentPane.tabId);
-
-		if (parentTabAfterRename.label !== renamedTabLabel) {
-			throw new Error(`Expected parent tab label ${renamedTabLabel}, got ${parentTabAfterRename.label ?? "(missing)"}`);
-		}
-
-		let workspaceRenameVerified = false;
-
-		if (originalWorkspaceLabel) {
-			const renamedWorkspaceLabel = `${marker} workspace renamed`;
-			renameWorkspace(renamedWorkspaceLabel);
-			const workspaceAfterRename = getHerdrWorkspace(workspaceId);
-
-			if (workspaceAfterRename.label !== renamedWorkspaceLabel) {
-				throw new Error(
-					`Expected workspace label ${renamedWorkspaceLabel}, got ${workspaceAfterRename.label ?? "(missing)"}`,
-				);
-			}
-
-			renameWorkspace(originalWorkspaceLabel);
-			const workspaceAfterRestore = getHerdrWorkspace(workspaceId);
-
-			if (workspaceAfterRestore.label !== originalWorkspaceLabel) {
-				throw new Error(
-					`Expected restored workspace label ${originalWorkspaceLabel}, got ${workspaceAfterRestore.label ?? "(missing)"}`,
-				);
-			}
-
-			workspaceRenameVerified = true;
-		}
-
-		childPaneId = await createSurface(`${marker} child`);
-		const childPane = paneFromResult("pane get", ["pane", "get", childPaneId]);
-		childTabId = readJsonString(childPane.tab_id) ?? "";
-
-		if (!childTabId || childTabId !== parentPane.tabId) {
-			throw new Error(
-				`Expected default Herdr auto placement to keep the child in parent tab ${parentPane.tabId}; child pane: ${JSON.stringify(childPane)}`,
-			);
-		}
-
-		if (childPane.workspace_id !== workspaceId) {
-			throw new Error(
-				`Expected child workspace ${workspaceId}, got ${readJsonString(childPane.workspace_id) ?? "(missing)"}`,
-			);
-		}
-
-		const childTitle =
-			readJsonString(childPane.label) ??
-			readJsonString(childPane.terminal_title_stripped) ??
-			readJsonString(childPane.terminal_title) ??
-			"";
-
-		if (!childTitle.includes(marker)) {
-			throw new Error(`Expected child pane title to include ${marker}, got ${childTitle || "(missing)"}`);
-		}
-
-		splitPaneId = createSurfaceSplit(`${marker} split`, "right", childPaneId);
-		const splitPane = paneFromResult("pane get", ["pane", "get", splitPaneId]);
-
-		if (splitPane.tab_id !== childTabId) {
-			throw new Error(
-				`Expected explicit Herdr split to stay in child tab ${childTabId}, got ${readJsonString(splitPane.tab_id) ?? "(missing)"}`,
-			);
-		}
-
-		if (splitPane.workspace_id !== workspaceId) {
-			throw new Error(
-				`Expected split workspace ${workspaceId}, got ${readJsonString(splitPane.workspace_id) ?? "(missing)"}`,
-			);
-		}
-
-		process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS = "100000";
-		overflowPaneId = await createSurface(`${marker} overflow`);
-		delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
-		const overflowPane = paneFromResult("pane get", ["pane", "get", overflowPaneId]);
-		overflowTabId = readJsonString(overflowPane.tab_id) ?? "";
-
-		if (!overflowTabId || overflowTabId === parentPane.tabId) {
-			throw new Error(`Expected unsafe auto placement to use a dedicated tab: ${JSON.stringify(overflowPane)}`);
-		}
-
-		closeSurface(overflowPaneId);
-		overflowPaneId = "";
-
-		const shortToken = marker.split("-").at(-1) ?? String(Date.now());
-		const commandNeedle = `cmd-${shortToken}`;
-		const shellNeedle = `sh-${shortToken}`;
-		sendCommand(childPaneId, `printf '${commandNeedle}\\n'`);
-
-		const syncScreen = await waitForScreen(
-			(pane, lines) => Promise.resolve(readScreen(pane, lines)),
-			childPaneId,
-			commandNeedle,
-		);
-
-		sendCommand(childPaneId, "");
-		sendShellCommand(childPaneId, `printf '${shellNeedle}\\n'`);
-		const asyncScreen = await waitForScreen(readScreenAsync, childPaneId, shellNeedle);
-
-		if (!syncScreen.includes(commandNeedle) || !asyncScreen.includes(shellNeedle)) {
-			throw new Error("Herdr screen reads did not include the sent command markers");
-		}
-
-		closeSurface(splitPaneId);
-		splitPaneId = "";
-		closeSurface(childPaneId);
-		closeSurface(childPaneId);
+		const api = await loadMuxApi();
+		const parentPane = resolveParentContext(api, surfaces);
+		verifyParentTabRename(api, parentPane, marker);
+		const workspaceRenameVerified = verifyWorkspaceRenameCycle(api, surfaces, marker);
+		await verifyChildPlacement(api, surfaces, marker, parentPane);
+		verifySplitPlacement(api, surfaces, marker);
+		await verifyOverflowFallback(api, surfaces, marker, parentPane);
+		const commandReads = await verifyCommandRoundTrip(api, marker, surfaces.childPaneId);
+		closeCreatedSplitAndChild(api, surfaces);
 
 		writeInnerResult({
 			status: "ok",
 			marker,
 			parentPaneId: parentPane.paneId,
 			parentTabId: parentPane.tabId,
-			workspaceId,
-			childPaneId,
-			childTabId,
+			workspaceId: surfaces.workspaceId,
+			childPaneId: surfaces.childPaneId,
+			childTabId: surfaces.childTabId,
 			splitPaneVerified: true,
-			sameTabPlacementVerified: childTabId === parentPane.tabId,
-			smallWindowFallbackVerified: overflowTabId !== parentPane.tabId,
-			commandReadVerified: syncScreen.includes(commandNeedle),
-			asyncReadVerified: asyncScreen.includes(shellNeedle),
+			sameTabPlacementVerified: surfaces.childTabId === parentPane.tabId,
+			smallWindowFallbackVerified: surfaces.overflowTabId !== parentPane.tabId,
+			commandReadVerified: commandReads.syncScreen.includes(commandReads.commandNeedle),
+			asyncReadVerified: commandReads.asyncScreen.includes(commandReads.shellNeedle),
 			titleRenameVerified: true,
 			workspaceRenameVerified,
 			closeCleanupVerified: true,
 		});
 	} catch (error) {
-		if (originalWorkspaceLabel) restoreWorkspaceQuiet(workspaceId, originalWorkspaceLabel);
-		delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
-
-		if (overflowPaneId) closePaneQuiet(overflowPaneId);
-
-		if (splitPaneId) closePaneQuiet(splitPaneId);
-
-		if (childPaneId) closePaneQuiet(childPaneId);
-		writeInnerResult({
-			status: "error",
-			marker,
-			childPaneId,
-			childTabId,
-			error: error instanceof Error ? (error.stack ?? error.message) : String(error),
-		});
-		process.exitCode = 1;
+		reportInnerFailure(surfaces, marker, error);
 	}
+}
+
+function createParentTab(marker) {
+	const created = herdrResult("tab create", [
+		"tab",
+		"create",
+		"--cwd",
+		repoRoot,
+		"--label",
+		`${marker} parent`,
+		"--no-focus",
+	]);
+
+	const parentPane = created.root_pane ?? created.pane;
+	const parentTab = created.tab;
+
+	if (!isJsonObject(parentPane) || readJsonString(parentPane.pane_id) === undefined) {
+		throw new Error(`herdr tab create did not return a parent root pane: ${JSON.stringify(created)}`);
+	}
+
+	if (!isJsonObject(parentTab) || readJsonString(parentTab.tab_id) === undefined) {
+		throw new Error(`herdr tab create did not return a parent tab: ${JSON.stringify(created)}`);
+	}
+
+	return { parentPane, parentTab };
+}
+
+function captureWorkspaceLabel(workspaceId) {
+	if (!workspaceId) return "";
+
+	const workspace = workspaceFromResult("workspace get", ["workspace", "get", workspaceId]);
+
+	return workspace.label ?? "";
+}
+
+async function runInnerSmoke(marker, resultPath, parentPaneId) {
+	const innerEnv = [
+		`${OPT_IN_ENV}=1`,
+		"PI_SUBAGENT_MUX=herdr",
+		"PI_SUBAGENT_HERDR_MIN_COLUMNS=1",
+		"PI_SUBAGENT_HERDR_MIN_ROWS=1",
+		`PI_SUBAGENT_HERDR_SMOKE_MARKER=${shellQuote(marker)}`,
+		`PI_SUBAGENT_HERDR_SMOKE_RESULT=${shellQuote(resultPath)}`,
+	].join(" ");
+
+	const innerCommand = `cd ${shellQuote(repoRoot)} && ${innerEnv} node ${shellQuote(import.meta.filename)} --inner`;
+	runHerdrRaw(["pane", "run", parentPaneId, innerCommand]);
+
+	return waitForResultFile(resultPath, parentPaneId);
+}
+
+function assertInnerResultFlags(result) {
+	if (
+		!result.smallWindowFallbackVerified ||
+		!result.commandReadVerified ||
+		!result.asyncReadVerified ||
+		!result.titleRenameVerified ||
+		!result.closeCleanupVerified ||
+		!result.splitPaneVerified
+	) {
+		throw new Error(`Herdr mux live smoke did not verify all required behavior: ${JSON.stringify(result, null, 2)}`);
+	}
+}
+
+function assertInnerResult(result, parentTabId) {
+	if (result.status !== "ok") {
+		throw new Error(`Inner Herdr mux smoke failed: ${JSON.stringify(result, null, 2)}`);
+	}
+
+	if (result.parentTabId !== parentTabId) {
+		throw new Error(`Inner smoke ran in unexpected parent tab ${result.parentTabId}; expected ${parentTabId}`);
+	}
+
+	if (result.sameTabPlacementVerified !== true || result.childTabId !== parentTabId) {
+		throw new Error(`Herdr createSurface did not prove same-tab auto placement: ${JSON.stringify(result, null, 2)}`);
+	}
+
+	assertInnerResultFlags(result);
+}
+
+function printOuterSummary(status, result) {
+	console.log(
+		JSON.stringify(
+			{
+				status: "passed",
+				script: SCRIPT_NAME,
+				herdr: {
+					version: status.version,
+					protocol: status.protocol,
+					compatible: status.compatible,
+				},
+				parentPaneId: result.parentPaneId,
+				parentTabId: result.parentTabId,
+				childPaneId: result.childPaneId,
+				childTabId: result.childTabId,
+				sameTabPlacementVerified: result.sameTabPlacementVerified,
+				smallWindowFallbackVerified: result.smallWindowFallbackVerified,
+				splitPaneVerified: result.splitPaneVerified,
+				commandReadVerified: result.commandReadVerified,
+				asyncReadVerified: result.asyncReadVerified,
+				titleRenameVerified: result.titleRenameVerified,
+				workspaceRenameVerified: result.workspaceRenameVerified,
+				closeCleanupVerified: result.closeCleanupVerified,
+			},
+			null,
+			2,
+		),
+	);
 }
 
 async function runOuter() {
@@ -440,102 +618,20 @@ async function runOuter() {
 	try {
 		const status = requireCompatibleHerdrServer();
 
-		const created = herdrResult("tab create", [
-			"tab",
-			"create",
-			"--cwd",
-			repoRoot,
-			"--label",
-			`${marker} parent`,
-			"--no-focus",
-		]);
-
-		const parentPane = created.root_pane ?? created.pane;
-		const parentTab = created.tab;
-
-		if (!isJsonObject(parentPane) || readJsonString(parentPane.pane_id) === undefined) {
-			throw new Error(`herdr tab create did not return a parent root pane: ${JSON.stringify(created)}`);
-		}
-
-		if (!isJsonObject(parentTab) || readJsonString(parentTab.tab_id) === undefined) {
-			throw new Error(`herdr tab create did not return a parent tab: ${JSON.stringify(created)}`);
-		}
+		const { parentPane, parentTab } = createParentTab(marker);
 
 		parentPaneId = parentPane.pane_id;
 		parentTabId = parentTab.tab_id;
 		workspaceId = parentPane.workspace_id || parentTab.workspace_id || "";
-
-		if (workspaceId) {
-			const workspace = workspaceFromResult("workspace get", ["workspace", "get", workspaceId]);
-			originalWorkspaceLabel = workspace.label ?? "";
-		}
+		originalWorkspaceLabel = captureWorkspaceLabel(workspaceId);
 
 		await sleep(500);
 
-		const innerEnv = [
-			`${OPT_IN_ENV}=1`,
-			"PI_SUBAGENT_MUX=herdr",
-			"PI_SUBAGENT_HERDR_MIN_COLUMNS=1",
-			"PI_SUBAGENT_HERDR_MIN_ROWS=1",
-			`PI_SUBAGENT_HERDR_SMOKE_MARKER=${shellQuote(marker)}`,
-			`PI_SUBAGENT_HERDR_SMOKE_RESULT=${shellQuote(resultPath)}`,
-		].join(" ");
+		const result = await runInnerSmoke(marker, resultPath, parentPaneId);
 
-		const innerCommand = `cd ${shellQuote(repoRoot)} && ${innerEnv} node ${shellQuote(import.meta.filename)} --inner`;
-		runHerdrRaw(["pane", "run", parentPaneId, innerCommand]);
+		assertInnerResult(result, parentTabId);
 
-		const result = await waitForResultFile(resultPath, parentPaneId);
-
-		if (result.status !== "ok") {
-			throw new Error(`Inner Herdr mux smoke failed: ${JSON.stringify(result, null, 2)}`);
-		}
-
-		if (result.parentTabId !== parentTabId) {
-			throw new Error(`Inner smoke ran in unexpected parent tab ${result.parentTabId}; expected ${parentTabId}`);
-		}
-
-		if (result.sameTabPlacementVerified !== true || result.childTabId !== parentTabId) {
-			throw new Error(`Herdr createSurface did not prove same-tab auto placement: ${JSON.stringify(result, null, 2)}`);
-		}
-
-		if (
-			!result.smallWindowFallbackVerified ||
-			!result.commandReadVerified ||
-			!result.asyncReadVerified ||
-			!result.titleRenameVerified ||
-			!result.closeCleanupVerified ||
-			!result.splitPaneVerified
-		) {
-			throw new Error(`Herdr mux live smoke did not verify all required behavior: ${JSON.stringify(result, null, 2)}`);
-		}
-
-		console.log(
-			JSON.stringify(
-				{
-					status: "passed",
-					script: SCRIPT_NAME,
-					herdr: {
-						version: status.version,
-						protocol: status.protocol,
-						compatible: status.compatible,
-					},
-					parentPaneId: result.parentPaneId,
-					parentTabId: result.parentTabId,
-					childPaneId: result.childPaneId,
-					childTabId: result.childTabId,
-					sameTabPlacementVerified: result.sameTabPlacementVerified,
-					smallWindowFallbackVerified: result.smallWindowFallbackVerified,
-					splitPaneVerified: result.splitPaneVerified,
-					commandReadVerified: result.commandReadVerified,
-					asyncReadVerified: result.asyncReadVerified,
-					titleRenameVerified: result.titleRenameVerified,
-					workspaceRenameVerified: result.workspaceRenameVerified,
-					closeCleanupVerified: result.closeCleanupVerified,
-				},
-				null,
-				2,
-			),
-		);
+		printOuterSummary(status, result);
 	} finally {
 		restoreWorkspaceQuiet(workspaceId, originalWorkspaceLabel);
 		sweepMarkedTabs(marker);

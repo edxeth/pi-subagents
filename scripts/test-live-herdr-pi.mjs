@@ -367,66 +367,78 @@ async function submitParentPromptUntilAssistant(ctx, scenario, parentPaneId) {
 	throw new Error(`Parent never produced an assistant turn after submitting the prompt for ${scenario.name}`);
 }
 
-async function waitForScenarioOutcome(ctx, scenario, parentPaneId) {
-	let observedChildPaneId = "";
-	let lastParent = null;
-	let operatorClosedChild = false;
+async function operateChildPane(ctx, scenario, observation) {
+	if (!(scenario.operatorCloses && observation.childPaneId && !observation.operatorClosedChild)) return;
 
-	const outcome = await pollUntil(
-		async () => {
-			observedChildPaneId ||= findObservedChildPane(scenario, parentPaneId);
+	const ready = await waitForManualInteractiveChildReady(ctx, scenario, observation.childPaneId);
 
-			if (scenario.operatorCloses && observedChildPaneId && !operatorClosedChild) {
-				const ready = await waitForManualInteractiveChildReady(ctx, scenario, observedChildPaneId);
+	if (ready) {
+		closePaneQuiet(observation.childPaneId);
+		observation.operatorClosedChild = true;
+	}
+}
 
-				if (ready) {
-					closePaneQuiet(observedChildPaneId);
-					operatorClosedChild = true;
-				}
-			}
+function collectScenarioOutcome(ctx, scenario, observation) {
+	const parent = findParentSession(ctx.sessionDir, scenario.doneText);
 
-			const parent = findParentSession(ctx.sessionDir, scenario.doneText);
+	if (!parent) return undefined;
+	observation.parent = parent;
+	const assistantTexts = getAssistantTexts(parent.events);
+	const toolResult = getSubagentToolResults(parent.events).at(-1);
+	const status = toolResult?.details?.status;
 
-			if (!parent) return undefined;
-			lastParent = parent;
-			const assistantTexts = getAssistantTexts(parent.events);
-			const toolResult = getSubagentToolResults(parent.events).at(-1);
-			const status = toolResult?.details?.status;
+	if (status === "failed" || status === "cancelled") {
+		throw new Error(`Parent-visible subagent result was ${status}: ${JSON.stringify(toolResult?.details, null, 2)}`);
+	}
 
-			if (status === "failed" || status === "cancelled") {
-				throw new Error(
-					`Parent-visible subagent result was ${status}: ${JSON.stringify(toolResult?.details, null, 2)}`,
-				);
-			}
+	if (assistantTexts.includes(scenario.doneText) && status === "completed") {
+		return {
+			parent,
+			toolResult,
+			observedChildPaneId: observation.childPaneId,
+			operatorClosedChild: observation.operatorClosedChild,
+		};
+	}
 
-			if (assistantTexts.includes(scenario.doneText) && status === "completed") {
-				return { parent, toolResult, observedChildPaneId, operatorClosedChild };
-			}
+	return undefined;
+}
 
-			return undefined;
-		},
-		{ timeoutMs: SCENARIO_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
-	);
-
-	if (outcome !== undefined) return outcome;
-
+function scenarioTimeoutError(scenario, observation, parentPaneId) {
 	const parentScreen = getParentScreen(parentPaneId);
 
-	const parentSummary = lastParent
+	const parentSummary = observation.parent
 		? JSON.stringify(
 				{
-					file: lastParent.file,
-					assistants: getAssistantTexts(lastParent.events),
-					toolResults: getSubagentToolResults(lastParent.events).map((result) => result.details),
+					file: observation.parent.file,
+					assistants: getAssistantTexts(observation.parent.events),
+					toolResults: getSubagentToolResults(observation.parent.events).map((result) => result.details),
 				},
 				null,
 				2,
 			)
 		: "no parent session found";
 
-	throw new Error(
+	return new Error(
 		`Timed out waiting for ${scenario.name} live Pi Herdr smoke. Parent summary: ${parentSummary}\nParent pane output:\n${trimForError(parentScreen)}`,
 	);
+}
+
+async function waitForScenarioOutcome(ctx, scenario, parentPaneId) {
+	const observation = { childPaneId: "", parent: null, operatorClosedChild: false };
+
+	const outcome = await pollUntil(
+		async () => {
+			if (!observation.childPaneId) observation.childPaneId = findObservedChildPane(scenario, parentPaneId);
+			await operateChildPane(ctx, scenario, observation);
+
+			return collectScenarioOutcome(ctx, scenario, observation);
+		},
+		{ timeoutMs: SCENARIO_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
+	);
+
+	if (outcome !== undefined) return outcome;
+
+	throw scenarioTimeoutError(scenario, observation, parentPaneId);
 }
 
 async function waitForChildSurfaceCleanup(scenario, childPaneId) {
@@ -566,6 +578,57 @@ async function validateChildProbe(scenario, expectedCwd) {
 	if (!probe.includes(`env=${scenario.name}-env`)) throw new Error(`Probe file missing env marker: ${probe}`);
 }
 
+function createScenarioParent(ctx, scenario) {
+	const created = herdrResult("tab create", [
+		"tab",
+		"create",
+		"--cwd",
+		ctx.workDir,
+		"--label",
+		`${ctx.marker} parent ${scenario.name}`,
+		"--no-focus",
+	]);
+
+	const parentPane = created.root_pane ?? created.pane;
+	const parentTab = created.tab;
+
+	if (!isJsonObject(parentPane) || readJsonString(parentPane.pane_id) === undefined) {
+		throw new Error(`herdr tab create did not return a parent root pane: ${JSON.stringify(created)}`);
+	}
+
+	if (!isJsonObject(parentTab) || readJsonString(parentTab.tab_id) === undefined) {
+		throw new Error(`herdr tab create did not return a parent tab: ${JSON.stringify(created)}`);
+	}
+
+	return { parentPaneId: parentPane.pane_id, parentTabId: parentTab.tab_id };
+}
+
+async function driveParentPi(ctx, scenario, parentPaneId, liveModel) {
+	const prompt = buildParentPrompt(scenario);
+	const command = buildParentCommand(ctx, scenario, liveModel);
+	runHerdrRaw(["pane", "run", parentPaneId, command]);
+	await waitForParentPiStartup(parentPaneId);
+	runHerdrRaw(["pane", "send-text", parentPaneId, prompt]);
+	await waitForParentEditorText(parentPaneId, scenario.doneText);
+	await submitParentPromptUntilAssistant(ctx, scenario, parentPaneId);
+}
+
+function assertScenarioPaneExpectations(scenario, outcome) {
+	if (scenario.expectChildPane && !outcome.observedChildPaneId) {
+		throw new Error(`Did not observe a Herdr child pane for ${scenario.childName} while ${scenario.name} ran`);
+	}
+
+	if (!scenario.expectChildPane && outcome.observedChildPaneId) {
+		throw new Error(
+			`Background scenario ${scenario.name} unexpectedly opened Herdr child pane ${outcome.observedChildPaneId}`,
+		);
+	}
+
+	if (scenario.operatorCloses && !outcome.operatorClosedChild) {
+		throw new Error(`Manual interactive scenario ${scenario.name} did not reach operator-close validation`);
+	}
+}
+
 async function runScenario(ctx, scenario, liveModel) {
 	let parentPaneId = "";
 	let parentTabId = "";
@@ -577,55 +640,15 @@ async function runScenario(ctx, scenario, liveModel) {
 	writeChildAgent(ctx, scenario, liveModel);
 
 	try {
-		const created = herdrResult("tab create", [
-			"tab",
-			"create",
-			"--cwd",
-			ctx.workDir,
-			"--label",
-			`${ctx.marker} parent ${scenario.name}`,
-			"--no-focus",
-		]);
-
-		const parentPane = created.root_pane ?? created.pane;
-		const parentTab = created.tab;
-
-		if (!isJsonObject(parentPane) || readJsonString(parentPane.pane_id) === undefined) {
-			throw new Error(`herdr tab create did not return a parent root pane: ${JSON.stringify(created)}`);
-		}
-
-		if (!isJsonObject(parentTab) || readJsonString(parentTab.tab_id) === undefined) {
-			throw new Error(`herdr tab create did not return a parent tab: ${JSON.stringify(created)}`);
-		}
-
-		parentPaneId = parentPane.pane_id;
-		parentTabId = parentTab.tab_id;
+		({ parentPaneId, parentTabId } = createScenarioParent(ctx, scenario));
 
 		await sleep(500);
-		const prompt = buildParentPrompt(scenario);
-		const command = buildParentCommand(ctx, scenario, liveModel);
-		runHerdrRaw(["pane", "run", parentPaneId, command]);
-		await waitForParentPiStartup(parentPaneId);
-		runHerdrRaw(["pane", "send-text", parentPaneId, prompt]);
-		await waitForParentEditorText(parentPaneId, scenario.doneText);
-		await submitParentPromptUntilAssistant(ctx, scenario, parentPaneId);
+		await driveParentPi(ctx, scenario, parentPaneId, liveModel);
 
 		const outcome = await waitForScenarioOutcome(ctx, scenario, parentPaneId);
 		observedChildPaneId = outcome.observedChildPaneId;
 
-		if (scenario.expectChildPane && !observedChildPaneId) {
-			throw new Error(`Did not observe a Herdr child pane for ${scenario.childName} while ${scenario.name} ran`);
-		}
-
-		if (!scenario.expectChildPane && observedChildPaneId) {
-			throw new Error(
-				`Background scenario ${scenario.name} unexpectedly opened Herdr child pane ${observedChildPaneId}`,
-			);
-		}
-
-		if (scenario.operatorCloses && !outcome.operatorClosedChild) {
-			throw new Error(`Manual interactive scenario ${scenario.name} did not reach operator-close validation`);
-		}
+		assertScenarioPaneExpectations(scenario, outcome);
 
 		const childSessionFile = validateParentOutcome(scenario, outcome.toolResult);
 		const { metadata } = validateChildSession(ctx, scenario, childSessionFile);

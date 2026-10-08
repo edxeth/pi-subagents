@@ -347,6 +347,122 @@ async function submitPrompt(ctx, parentPane, marker) {
 	throw new Error("Parent never submitted the live prompt.");
 }
 
+function createdParentPaneId(created) {
+	return created.root_pane?.pane_id ?? created.pane?.pane_id ?? "";
+}
+
+function launchParentTab(ctx, model, marker) {
+	const created = herdrResult("tab create", ["tab", "create", "--cwd", ctx.workDir, "--label", marker, "--no-focus"]);
+
+	const parentPane = createdParentPaneId(created);
+	const parentTab = created.tab?.tab_id ?? "";
+
+	if (!parentPane || !parentTab) {
+		throw new Error(`Herdr did not create the parent surface: ${JSON.stringify(created)}`);
+	}
+
+	runHerdr(["pane", "run", parentPane, buildParentCommand(ctx, model, join(ctx.tmpRoot, "trace.log"))]);
+
+	return { parentPane, parentTab };
+}
+
+function buildWrapUpPrompt(childName, agentName, marker) {
+	return (
+		`Call subagent with name "${childName}", agent "${agentName}", title "Live timeout wrap-up", task "Follow your exact built-in instructions.". ` +
+		`After it returns, reply exactly "${marker}".`
+	);
+}
+
+function observeChildPanes(observedChildPanes, parentPane, childName, agentName) {
+	for (const pane of listPanes()) {
+		if (pane?.pane_id !== parentPane && paneMatches(pane, childName, agentName)) {
+			observedChildPanes.add(pane.pane_id);
+		}
+	}
+}
+
+function completedWrapUp(marker, parent, result) {
+	return parent && result?.details?.status === "completed" && getAssistantTexts(parent.events).includes(marker)
+		? result
+		: undefined;
+}
+
+function failedWrapUp(result) {
+	return result?.details?.status === "failed" || result?.details?.status === "cancelled";
+}
+
+function settledWrapUpResult(marker, parent, result) {
+	const completed = completedWrapUp(marker, parent, result);
+
+	if (completed) return completed;
+
+	if (failedWrapUp(result)) {
+		throw new Error(`Interactive child failed: ${JSON.stringify(result.details)}`);
+	}
+
+	return undefined;
+}
+
+function assertWrapUpMetadata(details) {
+	if (
+		details.timeoutWrapUp?.kind !== "timeout" ||
+		details.timeoutWrapUp?.seconds !== 60 ||
+		details.timeoutWrapUp?.threshold !== 50
+	) {
+		throw new Error(`Missing interactive wrap-up metadata: ${JSON.stringify(details.timeoutWrapUp)}`);
+	}
+}
+
+function assertWrapUpResultFields(details) {
+	if (details.mode !== "interactive" || details.deliveryState !== "awaited") {
+		throw new Error(`Unexpected interactive result shape: ${JSON.stringify(details)}`);
+	}
+
+	assertWrapUpMetadata(details);
+}
+
+function assertWrapUpClock(details) {
+	if (details.timedOut !== undefined || details.elapsed < 29 || details.elapsed >= 60) {
+		throw new Error(`Interactive wrap-up missed its original clock: ${JSON.stringify(details)}`);
+	}
+}
+
+function assertWrapUpPanesObserved(observedChildPanes) {
+	if (observedChildPanes.size < 2) {
+		throw new Error(
+			`Expected the blocked pane and a replacement wrap-up pane, observed ${[...observedChildPanes].join(",")}`,
+		);
+	}
+}
+
+function assertWrapUpContinuation(ctx, details, childName) {
+	const child = findChildSession(ctx.sessionDir, childName);
+
+	if (!child || child.file !== details.sessionFile) {
+		throw new Error("The replacement did not continue the same session.");
+	}
+
+	if (!getText(child.events, "user").includes("interrupted your previous active operation")) {
+		throw new Error("The replacement pane never received the report-only prompt.");
+	}
+
+	if (!getAssistantTexts(child.events).some((text) => text.length > 0)) {
+		throw new Error("The replacement pane produced no report.");
+	}
+}
+
+function assertToolRanOnce(ctx) {
+	const toolCount = Number(readFileSync(join(ctx.snapshotsDir, "tool-count"), "utf8"));
+
+	if (toolCount !== 1) throw new Error(`The blocked tool executed ${toolCount} times instead of once.`);
+}
+
+function assertPanesClosed(childName, agentName) {
+	if (listPanes().some((pane) => paneMatches(pane, childName, agentName))) {
+		throw new Error("A child pane remained after the report-only continuation completed.");
+	}
+}
+
 async function runLive(ctx, model) {
 	const token = `${Date.now()}-${process.pid}`;
 	const marker = `LIVE_HERDR_TIMEOUT_WRAP_UP_DONE_${token}`;
@@ -359,46 +475,21 @@ async function runLive(ctx, model) {
 	writeProbe(ctx, agentName);
 
 	try {
-		const created = herdrResult("tab create", ["tab", "create", "--cwd", ctx.workDir, "--label", marker, "--no-focus"]);
-
-		parentPane = created.root_pane?.pane_id ?? created.pane?.pane_id ?? "";
-		parentTab = created.tab?.tab_id ?? "";
-
-		if (!parentPane || !parentTab)
-			throw new Error(`Herdr did not create the parent surface: ${JSON.stringify(created)}`);
-
-		const command = buildParentCommand(ctx, model, join(ctx.tmpRoot, "trace.log"));
-		runHerdr(["pane", "run", parentPane, command]);
+		({ parentPane, parentTab } = launchParentTab(ctx, model, marker));
 		await waitForStartup(parentPane, ctx.workDir);
 
-		const prompt =
-			`Call subagent with name "${childName}", agent "${agentName}", title "Live timeout wrap-up", task "Follow your exact built-in instructions.". ` +
-			`After it returns, reply exactly "${marker}".`;
-
-		runHerdr(["pane", "send-text", parentPane, prompt]);
+		runHerdr(["pane", "send-text", parentPane, buildWrapUpPrompt(childName, agentName, marker)]);
 		await sleep(500);
 		await submitPrompt(ctx, parentPane, marker);
 
 		const finalResult = await pollUntil(
 			() => {
-				for (const pane of listPanes()) {
-					if (pane?.pane_id !== parentPane && paneMatches(pane, childName, agentName)) {
-						observedChildPanes.add(pane.pane_id);
-					}
-				}
+				observeChildPanes(observedChildPanes, parentPane, childName, agentName);
 
 				const parent = findParentSession(ctx.sessionDir, marker);
 				const result = parent ? getSubagentResult(parent.events) : undefined;
 
-				if (parent && result?.details?.status === "completed" && getAssistantTexts(parent.events).includes(marker)) {
-					return result;
-				}
-
-				if (result?.details?.status === "failed" || result?.details?.status === "cancelled") {
-					throw new Error(`Interactive child failed: ${JSON.stringify(result.details)}`);
-				}
-
-				return undefined;
+				return settledWrapUpResult(marker, parent, result);
 			},
 			{ timeoutMs: RUN_TIMEOUT_MS, intervalMs: POLL_MS },
 		);
@@ -407,55 +498,16 @@ async function runLive(ctx, model) {
 			throw new Error(`Timed out waiting for interactive wrap-up. Parent screen:\n${getScreen(parentPane)}`);
 		}
 
-		const details = finalResult.details;
-
-		if (details.mode !== "interactive" || details.deliveryState !== "awaited") {
-			throw new Error(`Unexpected interactive result shape: ${JSON.stringify(details)}`);
-		}
-
-		if (
-			details.timeoutWrapUp?.kind !== "timeout" ||
-			details.timeoutWrapUp?.seconds !== 60 ||
-			details.timeoutWrapUp?.threshold !== 50
-		) {
-			throw new Error(`Missing interactive wrap-up metadata: ${JSON.stringify(details.timeoutWrapUp)}`);
-		}
-
-		if (details.timedOut !== undefined || details.elapsed < 29 || details.elapsed >= 60) {
-			throw new Error(`Interactive wrap-up missed its original clock: ${JSON.stringify(details)}`);
-		}
-
-		if (observedChildPanes.size < 2) {
-			throw new Error(
-				`Expected the blocked pane and a replacement wrap-up pane, observed ${[...observedChildPanes].join(",")}`,
-			);
-		}
-
-		const child = findChildSession(ctx.sessionDir, childName);
-
-		if (!child || child.file !== details.sessionFile)
-			throw new Error("The replacement did not continue the same session.");
-		const userText = getText(child.events, "user");
-
-		if (!userText.includes("interrupted your previous active operation")) {
-			throw new Error("The replacement pane never received the report-only prompt.");
-		}
-
-		if (!getAssistantTexts(child.events).some((text) => text.length > 0)) {
-			throw new Error("The replacement pane produced no report.");
-		}
-
-		const toolCount = Number(readFileSync(join(ctx.snapshotsDir, "tool-count"), "utf8"));
-
-		if (toolCount !== 1) throw new Error(`The blocked tool executed ${toolCount} times instead of once.`);
+		assertWrapUpResultFields(finalResult.details);
+		assertWrapUpClock(finalResult.details);
+		assertWrapUpPanesObserved(observedChildPanes);
+		assertWrapUpContinuation(ctx, finalResult.details, childName);
+		assertToolRanOnce(ctx);
 		await sleep(1500);
-
-		if (listPanes().some((pane) => paneMatches(pane, childName, agentName))) {
-			throw new Error("A child pane remained after the report-only continuation completed.");
-		}
+		assertPanesClosed(childName, agentName);
 
 		console.log(
-			`live Herdr timeout wrap-up ok: closed blocked pane, opened report pane, and completed in ${details.elapsed}s ` +
+			`live Herdr timeout wrap-up ok: closed blocked pane, opened report pane, and completed in ${finalResult.details.elapsed}s ` +
 				`inside the original 60s clock (${model})`,
 		);
 	} finally {
