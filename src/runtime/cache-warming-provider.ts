@@ -68,6 +68,8 @@ interface Capture {
 	context: Context;
 	startedAt: number;
 	cacheWrittenAt: number;
+	/** Producer-minted identity of this capture; stable across republish and re-arm. */
+	captureId: symbol;
 	retention?: CacheRetention;
 	message?: AssistantMessage;
 	blocked: boolean;
@@ -248,6 +250,7 @@ export function registerDelegatedCacheWarming(
 		const { ctx: owner, runner: hooks, usage: recorder, native: warmNative } = adapters;
 
 		const request: DelegatedWarmRequest = {
+			captureId: capture.captureId,
 			startedAt: capture.startedAt,
 			cacheWrittenAt: capture.cacheWrittenAt,
 			plan,
@@ -420,6 +423,7 @@ export function registerDelegatedCacheWarming(
 			context: structuredClone(request.context),
 			startedAt: Date.now(),
 			cacheWrittenAt: Date.now(),
+			captureId: Symbol("pi-subagents/delegated-cache-capture"),
 			blocked: false,
 			providerConfig: host.modelRegistry.getRegisteredProviderConfig(request.model.provider),
 			nativeProvider: host.modelRegistry.getRegisteredNativeProvider(request.model.provider),

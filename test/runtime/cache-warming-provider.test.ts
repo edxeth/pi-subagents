@@ -274,6 +274,137 @@ void test("a decision contract change falls back to native instead of permitting
 	);
 });
 
+void test("a replay payload hook that resumes after disposal aborts the warm before the provider dispatches it", async (t) => {
+	let releasePayload: (() => void) | undefined;
+	let payloadRequests = 0;
+
+	const h = await cacheWarmingSession(t, {
+		extension: (pi) => {
+			pi.on("before_provider_request", async () => {
+				payloadRequests++;
+
+				// Hold the second outgoing payload (the replay's) until the test has
+				// torn the adapter down, then let the replay's own guard decide.
+				if (payloadRequests === 2)
+					await new Promise<void>((resolve) => {
+						releasePayload = resolve;
+					});
+			});
+		},
+	});
+
+	await h.tick(270_000);
+	assert.equal(payloadRequests, 2, "the replay's outgoing payload hook is pending");
+	assert.equal(h.calls.length, 1, "the replay is not dispatched while its payload hook waits");
+	h.lifetime.abort();
+	assert.ok(releasePayload);
+	releasePayload();
+	await h.tick(1000);
+	assert.equal(h.calls.length, 1, "the stale replay never reaches the provider");
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "cancelled" });
+	assert.equal(
+		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
+			.length,
+		0,
+		"the aborted warm records no usage",
+	);
+	assert.equal(h.notices.length, 0, "the disposal is not a compatibility fallback");
+});
+
+void test("a replay header hook that resumes after disposal aborts the warm before the provider dispatches it", async (t) => {
+	let releaseHeaders: (() => void) | undefined;
+	let headerRequests = 0;
+
+	const h = await cacheWarmingSession(t, {
+		extension: (pi) => {
+			pi.on("before_provider_headers", async (event) => {
+				headerRequests++;
+
+				// Hold the second outgoing header hook (the replay's) until the test
+				// has torn the adapter down, then let the replay's own guard decide.
+				if (headerRequests === 2) {
+					await new Promise<void>((resolve) => {
+						releaseHeaders = resolve;
+					});
+				}
+
+				event.headers["x-test-gated"] = "1";
+			});
+		},
+	});
+
+	await h.tick(270_000);
+	assert.equal(headerRequests, 2, "the replay's outgoing header hook is pending");
+	assert.equal(h.calls.length, 1, "the replay is not dispatched while its header hook waits");
+	h.lifetime.abort();
+	assert.ok(releaseHeaders);
+	releaseHeaders();
+	await h.tick(1000);
+	assert.equal(h.calls.length, 1, "the stale replay never reaches the provider");
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "cancelled" });
+	assert.equal(
+		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
+			.length,
+		0,
+		"the aborted warm records no usage",
+	);
+});
+
+void test("a replay whose outgoing headers enable Responses Lite aborts before the provider dispatches it", async (t) => {
+	let headerRequests = 0;
+
+	const h = await cacheWarmingSession(t, {
+		extension: (pi) => {
+			pi.on("before_provider_headers", (event) => {
+				headerRequests++;
+
+				// Only the replay's outgoing headers carry the override; the parent
+				// capture must stay alive so the replay reaches its own header guard.
+				if (headerRequests === 2) event.headers["x-openai-internal-codex-responses-lite"] = "true";
+			});
+		},
+	});
+
+	await h.tick(270_000);
+	assert.equal(headerRequests, 2);
+	assert.equal(h.calls.length, 1, "the warm never reaches the provider with the overridden header policy");
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "replay-failed" });
+	assert.equal(
+		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
+			.length,
+		1,
+		"the failed warm is still accounted",
+	);
+});
+
+void test("the planner is priced on the full captured prompt, including cache-written tokens", async (t) => {
+	const h = await cacheWarmingSession(t, {
+		usage: {
+			input: 0,
+			output: 1,
+			cacheRead: 200_000,
+			cacheWrite: 100_000,
+			totalTokens: 300_001,
+			cost: {
+				input: 0,
+				output: 0.000025,
+				cacheRead: 0.1,
+				cacheWrite: 0.625,
+				total: 0.725025,
+			},
+		},
+	});
+
+	await h.tick(270_000);
+	assert.equal(h.state.decisions.length, 1);
+	const [decision] = h.state.decisions;
+
+	// Independent pricing check for the 300k-token prefix (200k cached, 100k written):
+	// warm = cacheRead(300k) + 1 output token; miss = full cache-write repricing of the prefix.
+	assert.equal(decision.warmCost, 0.150025);
+	assert.equal(decision.missCost, 1.725);
+});
+
 void test("the capture gate refuses disabled retention and requests carrying their own credentials", async (t) => {
 	let release!: () => void;
 

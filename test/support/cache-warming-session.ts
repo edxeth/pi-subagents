@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { Api, AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
+import type {
+	Api,
+	AssistantMessage,
+	Model,
+	SimpleStreamOptions,
+	TranscriptContext,
+	Usage,
+} from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
 	type CacheWarmingDecisionEvent,
@@ -55,6 +62,8 @@ export async function cacheWarmingSession(
 		toolGate?: Promise<void>;
 		/** Load the real pi-subagents entrypoint, as a nested child's extension list does. */
 		childIdentity?: Record<string, string>;
+		/** Parent-response usage; defaults to the shared 200k cache-read fixture. */
+		usage?: Usage;
 	} = {},
 ) {
 	t.mock.method(globalThis, "fetch", () => {
@@ -104,6 +113,21 @@ export async function cacheWarmingSession(
 		options: SimpleStreamOptions;
 		payload: unknown;
 	}> = [];
+
+	const parentUsage: Usage = options.usage ?? {
+		input: 0,
+		output: 1,
+		cacheRead: 200_000,
+		cacheWrite: 0,
+		totalTokens: 200_001,
+		cost: {
+			input: 0,
+			output: 0.000025,
+			cacheRead: 0.1,
+			cacheWrite: 0,
+			total: 0.100025,
+		},
+	};
 
 	const errors: string[] = [];
 	const notices: string[] = [];
@@ -213,20 +237,7 @@ export async function cacheWarmingSession(
 									arguments: {},
 								},
 							],
-							usage: {
-								input: 0,
-								output: 1,
-								cacheRead: 200_000,
-								cacheWrite: 0,
-								totalTokens: 200_001,
-								cost: {
-									input: 0,
-									output: 0.000025,
-									cacheRead: 0.1,
-									cacheWrite: 0,
-									total: 0.100025,
-								},
-							},
+							usage: parentUsage,
 						};
 
 						const deliver = async (): Promise<void> => {

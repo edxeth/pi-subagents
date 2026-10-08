@@ -1,151 +1,19 @@
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
-import type { Api, Model, Usage } from "@earendil-works/pi-ai";
-import { createCacheWarmPlanner } from "../../src/runtime/cache-warming-policy.ts";
-import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
-
-const compatibility = loadNativeCacheSupport();
-
-assert.ok(compatibility.kind === "supported", "the test SDK must support native cache policy reuse");
-
-const nativePolicy = compatibility.native;
-
-const planDelegatedCacheWarm = createCacheWarmPlanner(nativePolicy);
-
-import {
-	DelegatedCacheWarmer,
-	type DelegatedWarmRequest,
-	type DelegatedWarmUsage,
-} from "../../src/runtime/delegated-cache-warmer.ts";
+import { test } from "node:test";
+import type { Usage } from "@earendil-works/pi-ai";
+import type { CacheWarmClock, DelegatedWarmRequest } from "../../src/runtime/delegated-cache-warmer.ts";
+import { DelegatedCacheWarmer } from "../../src/runtime/delegated-cache-warmer.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
-import type { RunningSubagent } from "../../src/types.ts";
-
-const model: Model<Api> = {
-	id: "offline",
-	name: "Offline fixture",
-	provider: "offline",
-	api: "anthropic-messages",
-	baseUrl: "https://invalid.example",
-	reasoning: false,
-	input: ["text"],
-	contextWindow: 1_000_000,
-	maxTokens: 1000,
-	promptCache: { short: 300 },
-	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-};
-
-const usage: Usage = {
-	input: 0,
-	output: 1,
-	cacheRead: 200_000,
-	cacheWrite: 0,
-	totalTokens: 200_001,
-	cost: {
-		input: 0,
-		output: 0.000025,
-		cacheRead: 0.1,
-		cacheWrite: 0,
-		total: 0.100025,
-	},
-};
-
-function child(id: string): RunningSubagent {
-	return {
-		id,
-		name: id,
-		task: "test",
-		mode: "background",
-		executionState: "running",
-		deliveryState: "detached",
-		parentClosePolicy: "terminate",
-		async: true,
-		sessionFile: "child.jsonl",
-		startTime: 0,
-		abortController: new AbortController(),
-	};
-}
-
-type WarmerMode = "off" | "streaming" | "idle";
-
-/** The warmer's mutable control knobs for one harness. */
-interface WarmerControl {
-	mode: WarmerMode;
-	idle: boolean;
-	current: boolean;
-}
-
-async function pump(): Promise<void> {
-	for (let i = 0; i < 4; i++) {
-		// oxlint-disable-next-line no-await-in-loop -- settle: each immediate must drain before the next so queued timers observe the flush.
-		await new Promise<void>((resolve) => setImmediate(resolve));
-	}
-}
-
-function harness(t: TestContext) {
-	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
-	outstandingWork.running.clear();
-	outstandingWork.reset();
-
-	const control: WarmerControl = {
-		mode: "streaming",
-		idle: true,
-		current: true,
-	};
-
-	const calls: Array<{
-		at: number;
-		signal: AbortSignal;
-		maxTokens: number;
-		maxRetries: number;
-	}> = [];
-
-	const recorded: DelegatedWarmUsage[] = [];
-
-	const warmer = new DelegatedCacheWarmer({
-		getMode: () => control.mode,
-		isIdle: () => control.idle,
-		work: outstandingWork,
-	});
-
-	const request: DelegatedWarmRequest = {
-		startedAt: 0,
-		cacheWrittenAt: 0,
-		plan: planDelegatedCacheWarm(model, { retention: "short", replay: "supported" }, 200_000),
-		isCurrent: () => control.current,
-		decide: async () => "warm",
-		replay: async (options) => {
-			calls.push({ at: Date.now(), ...options });
-
-			return {
-				provider: model.provider,
-				model: model.id,
-				stopReason: "stop",
-				usage,
-			};
-		},
-		recordUsage: (entry) => {
-			recorded.push(entry);
-		},
-	};
-
-	t.after(() => {
-		warmer.cancel();
-		outstandingWork.running.clear();
-		outstandingWork.reset();
-	});
-
-	return {
-		warmer,
-		request,
-		calls,
-		recorded,
-		control,
-		async tick(ms: number) {
-			t.mock.timers.tick(ms);
-			await pump();
-		},
-	};
-}
+import {
+	child,
+	harness,
+	model,
+	planDelegatedCacheWarm,
+	pump,
+	shortPlan,
+	usage,
+	wideBudgetModel,
+} from "../support/delegated-warm-harness.ts";
 
 void test("one settled parent schedules one refresh at 270s regardless of child count", async (t) => {
 	const h = harness(t);
@@ -271,6 +139,7 @@ for (const usageAvailable of [true, false]) {
 
 		h.warmer.start({
 			...h.request,
+			plan: planDelegatedCacheWarm(wideBudgetModel, { retention: "short", replay: "supported" }, 200_000),
 			replay: async (options) => ({ ...(await h.request.replay(options)), usage: returnedUsage }),
 		});
 
@@ -321,19 +190,61 @@ void test("a confirmed native refresh changes the next deadline but not the fixe
 	assert.equal(h.calls.length, 1);
 });
 
-void test("a late timer or stale cache write cannot cause a full-price retry", async (t) => {
+void test("a stale re-arm inside the declared cache lifetime catches up immediately", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
-	h.warmer.start(h.request);
 	await h.tick(286_000);
+	h.warmer.start(h.request);
+	await h.tick(0);
+	assert.equal(h.calls.length, 1);
+	assert.equal(h.calls[0].at, 286_000);
+	assert.equal(h.recorded.length, 1);
+	assert.equal(h.recorded[0].cancelled, false);
+	assert.deepEqual(h.warmer.status, {
+		state: "scheduled",
+		nextWarmAt: 556_000,
+		expiresAt: 3_600_000,
+	});
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 2);
+	assert.equal(h.calls[1].at, 556_000, "the next warm is anchored to the actual catch-up attempt");
+});
+
+void test("re-arming at or after the declared expiry never dispatches a warm", async (t) => {
+	const h = harness(t);
+	outstandingWork.running.set("one", child("one"));
+	await h.tick(300_000);
+	h.warmer.start(h.request);
+	await h.tick(0);
 	assert.equal(h.calls.length, 0);
 	assert.deepEqual(h.warmer.status, {
 		state: "inactive",
 		reason: "refresh-deadline-missed",
 	});
-	h.warmer.start(h.request);
-	await h.tick(0);
+	await h.tick(8 * 60 * 60_000);
 	assert.equal(h.calls.length, 0);
+});
+
+void test("a re-armed wait resumes from its last successful replay, not the stale capture write", async (t) => {
+	const h = harness(t);
+	outstandingWork.running.set("one", child("one"));
+	h.warmer.start(h.request);
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+	h.control.idle = false;
+	h.warmer.reconcile();
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "parent-active" });
+	h.control.idle = true;
+	await h.tick(130_000);
+	h.warmer.start(h.request);
+	assert.deepEqual(h.warmer.status, {
+		state: "scheduled",
+		nextWarmAt: 540_000,
+		expiresAt: 3_600_000,
+	});
+	await h.tick(140_000);
+	assert.equal(h.calls.length, 2);
+	assert.equal(h.calls[1].at, 540_000);
 });
 
 for (const change of ["mode", "active", "context"] as const) {
@@ -416,26 +327,48 @@ void test("the age deadline aborts a stuck refresh even if a child never finishe
 	assert.equal(h.recorded[0].cancelled, true);
 });
 
-void test("a slow veto hook cannot dispatch after cancellation or after the pre-expiry margin", async (t) => {
+for (const [delay, dispatches] of [
+	[26_000, true],
+	[30_000, false],
+] as const) {
+	void test(`a warming decision delayed ${(delay / 1000).toFixed(0)}s ${dispatches ? "still dispatches inside the cache lifetime" : "cannot dispatch after cache expiry"}`, async (t) => {
+		const h = harness(t);
+		outstandingWork.running.set("one", child("one"));
+		let finish: ((decision: "warm") => void) | undefined;
+
+		const decision = new Promise<"warm">((resolve) => {
+			finish = resolve;
+		});
+
+		h.warmer.start({ ...h.request, decide: () => decision });
+		await h.tick(270_000);
+		assert.equal(h.warmer.status.state, "refreshing");
+		await h.tick(delay);
+		assert.ok(finish);
+		finish("warm");
+		await pump();
+
+		if (dispatches) {
+			assert.equal(h.calls.length, 1);
+			assert.equal(h.calls[0].at, 296_000);
+			assert.deepEqual(h.warmer.status, {
+				state: "scheduled",
+				nextWarmAt: 566_000,
+				expiresAt: 3_600_000,
+			});
+		} else {
+			assert.equal(h.calls.length, 0);
+			assert.deepEqual(h.warmer.status, {
+				state: "inactive",
+				reason: "refresh-deadline-missed",
+			});
+		}
+	});
+}
+
+void test("a decision that cancels its own run cannot dispatch afterwards", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
-	let finish: ((decision: "warm") => void) | undefined;
-
-	const decision = new Promise<"warm">((resolve) => {
-		finish = resolve;
-	});
-
-	h.warmer.start({ ...h.request, decide: () => decision });
-	await h.tick(270_000);
-	await h.tick(16_000);
-	assert.ok(finish);
-	finish("warm");
-	await pump();
-	assert.equal(h.calls.length, 0);
-	assert.deepEqual(h.warmer.status, {
-		state: "inactive",
-		reason: "refresh-deadline-missed",
-	});
 	h.warmer.start({
 		...h.request,
 		startedAt: Date.now(),
@@ -520,6 +453,7 @@ void test("a late old generation cannot cancel or reschedule a replacement reque
 	await h.tick(270_000);
 	h.warmer.start({
 		...h.request,
+		captureId: Symbol("replacement capture"),
 		startedAt: Date.now(),
 		cacheWrittenAt: Date.now(),
 	});
@@ -531,6 +465,114 @@ void test("a late old generation cannot cancel or reschedule a replacement reque
 	assert.equal(h.recorded.length, 2);
 	assert.equal(h.recorded[0].cancelled, true);
 	assert.equal(h.recorded[1].cancelled, false);
+});
+
+void test("the horizon ends a late-settled wait at startedAt plus one hour even when settled late", async (t) => {
+	const h = harness(t);
+	outstandingWork.running.set("one", child("one"));
+	let finish: (() => void) | undefined;
+
+	const waiting = new Promise<void>((resolve) => {
+		finish = resolve;
+	});
+
+	await h.tick(200_000);
+	h.warmer.start({
+		...h.request,
+		replay: async (options) => {
+			const result = await h.request.replay(options);
+			await waiting;
+
+			return result;
+		},
+	});
+	await h.tick(70_000);
+	assert.equal(h.calls.length, 1);
+
+	// The expiry timer is absolute: armed at settlement (now 200_000) for
+	// startedAt + one hour (3_800_000), not re-delayed by the arming time.
+	await h.tick(3_530_000);
+	assert.equal(h.calls[0].signal.aborted, true);
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "horizon-reached" });
+	assert.ok(finish);
+	finish();
+	await pump();
+	assert.equal(h.recorded[0].cancelled, true);
+});
+
+void test("a backward clock step during the warming decision defers the dispatch to its scheduled time", async () => {
+	// Date.now(), the default clock, can step backward between arming a timer
+	// and reading it back after an await. The injected-clock contract must keep
+	// the schedule: a warm never dispatches before its scheduled nextWarmAt.
+	let now = 0;
+
+	const timers: Array<{ at: number; fire: () => void; cancelled: boolean }> = [];
+
+	const clock: CacheWarmClock = {
+		now: () => now,
+		after: (delayMs, callback) => {
+			const timer = { at: now + delayMs, fire: callback, cancelled: false };
+			timers.push(timer);
+
+			return () => {
+				timer.cancelled = true;
+			};
+		},
+	};
+
+	const warmer = new DelegatedCacheWarmer(
+		{
+			getMode: () => "streaming",
+			isIdle: () => true,
+			work: { delegatedRunningCount: 1, subscribeRunning: () => () => {} },
+		},
+		clock,
+	);
+
+	const calls: number[] = [];
+	let firstDecision = true;
+
+	const request: DelegatedWarmRequest = {
+		captureId: Symbol("backward clock capture"),
+		startedAt: 0,
+		cacheWrittenAt: 0,
+		plan: shortPlan(model),
+		isCurrent: () => true,
+		decide: async () => {
+			if (firstDecision) {
+				firstDecision = false;
+				now = 200_000;
+			}
+
+			return "warm";
+		},
+		replay: async () => {
+			calls.push(now);
+
+			return { provider: "offline", model: "offline", stopReason: "stop", usage };
+		},
+		recordUsage: () => {},
+	};
+
+	warmer.start(request);
+	assert.deepEqual(warmer.status, { state: "scheduled", nextWarmAt: 270_000, expiresAt: 3_600_000 });
+
+	const refresh = timers.find((timer) => timer.at === 270_000 && !timer.cancelled);
+	assert.ok(refresh);
+	now = 270_000;
+	refresh.fire();
+	await pump();
+	assert.equal(calls.length, 0, "no dispatch while the clock reads before the scheduled time");
+	assert.deepEqual(warmer.status, { state: "scheduled", nextWarmAt: 270_000, expiresAt: 3_600_000 });
+
+	const retry = timers.find((timer) => timer.at === 270_000 && !timer.cancelled && timer !== refresh);
+	assert.ok(retry, "the deferred dispatch re-arms for the scheduled time");
+	now = 270_000;
+	retry.fire();
+	await pump();
+	assert.deepEqual(calls, [270_000], "the warm dispatches once the clock reaches the scheduled time");
+	assert.equal(warmer.status.state, "scheduled");
+	warmer.cancel();
 });
 
 void test("a request with unordered or future timestamps is rejected as invalid-request-time", async (t) => {

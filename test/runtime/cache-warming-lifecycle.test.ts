@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionEvent } from "@earendil-works/pi-coding-agent";
 import { cacheWarmingSession } from "../support/cache-warming-session.ts";
+import { ExtensionRecorder, extensionContext } from "../support/index.ts";
+import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "../../src/runtime/delegated-cache-warmer.ts";
+import { registerCacheWarmingLifecycle } from "../../src/runtime/cache-warming-lifecycle.ts";
+
+const lifecycleModel: Model<Api> = {
+	id: "offline",
+	name: "Offline fixture",
+	provider: "offline",
+	api: "anthropic-messages",
+	baseUrl: "https://invalid.example",
+	reasoning: false,
+	input: ["text"],
+	contextWindow: 1_000_000,
+	maxTokens: 1000,
+	promptCache: { short: 300 },
+	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+};
 
 void test("SDK settlement with a reconstructed roster warms without another parent turn or tool execution", async (t) => {
 	const h = await cacheWarmingSession(t);
@@ -144,4 +162,87 @@ void test("an adapter veto or persisted mode change suppresses the settled repla
 	h.settings.setCacheWarmingMode("off");
 	await h.tick(270_000);
 	assert.equal(h.calls.length, 2);
+});
+
+void test("supplemental warming through the real provider seam stops at one missCost", async (t) => {
+	const h = await cacheWarmingSession(t);
+	assert.equal(h.calls.length, 1);
+
+	for (let n = 0; n < 13; n++) {
+		// oxlint-disable-next-line no-await-in-loop -- each budget-gated cycle needs the previous replay's recorded charge.
+		await h.tick(270_000);
+	}
+
+	assert.equal(h.calls.length, 12, "eleven warms fit one missCost; the twelfth is refused");
+	assert.equal(
+		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
+			.length,
+		11,
+	);
+	assert.deepEqual(h.warmer.status, {
+		state: "inactive",
+		reason: "budget-reached",
+	});
+	await h.tick(8 * 60 * 60_000);
+	assert.equal(h.calls.length, 12);
+});
+
+void test("republishing a capture through the lifecycle carries the same wait identity", () => {
+	const recorder = new ExtensionRecorder();
+	const ctx = extensionContext({ model: lifecycleModel });
+
+	/** Records what the lifecycle hands over; scheduler behavior is tested on the warmer seam. */
+	class RecordingWarmer extends DelegatedCacheWarmer {
+		readonly started: DelegatedWarmRequest[] = [];
+
+		constructor() {
+			super({
+				getMode: () => "off",
+				isIdle: () => true,
+				work: { delegatedRunningCount: 0, subscribeRunning: () => () => {} },
+			});
+		}
+
+		override start(request: DelegatedWarmRequest): void {
+			this.started.push(request);
+		}
+
+		override cancel(): void {}
+	}
+
+	const warmer = new RecordingWarmer();
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+
+	const sessionStart = { type: "session_start", reason: "startup" } as const;
+	const agentStart = { type: "agent_start" } as const;
+	const agentSettled = { type: "agent_settled" } as const;
+
+	recorder.emit(sessionStart, ctx);
+	recorder.emit(agentStart, ctx);
+
+	const captureId = Symbol("captured parent request");
+
+	const request: DelegatedWarmRequest = {
+		captureId,
+		startedAt: 0,
+		cacheWrittenAt: 0,
+		plan: { kind: "ineligible", reason: "unsupported-replay" },
+		isCurrent: () => true,
+		decide: async () => "warm",
+		replay: async () => {
+			throw new Error("never dispatched by this stub");
+		},
+		recordUsage: () => {},
+	};
+
+	lifecycle.capture(request);
+	// The provider republishes the same capture after a confirmed native refresh,
+	// while the parent run is still accepting captures.
+	lifecycle.capture({ ...request, cacheWrittenAt: 270_000 });
+	recorder.emit(agentSettled, ctx);
+
+	assert.equal(warmer.started.length, 1);
+	assert.equal(warmer.started[0].captureId, captureId, "the republished capture keeps the producer's identity");
+	assert.equal(warmer.started[0].cacheWrittenAt, 270_000);
+	lifecycle.dispose();
 });

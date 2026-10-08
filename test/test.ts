@@ -270,6 +270,8 @@ await import("./runtime/cache-warming-policy.test.ts");
 
 await import("./runtime/delegated-cache-warmer.test.ts");
 
+await import("./runtime/delegated-wait-budget.test.ts");
+
 await import("./runtime/cache-warming-lifecycle.test.ts");
 
 await import("./runtime/cache-warming-provider.test.ts");
