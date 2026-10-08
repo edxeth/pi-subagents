@@ -22,7 +22,13 @@ import {
 	startOwnedSupervisedRun,
 	teardownOwnedSupervisors,
 } from "../support/supervisor-teardown.ts";
-import { isJsonObject, parseJson, readJsonString, readPositiveJsonNumber } from "../../src/session/session-json.ts";
+import {
+	isJsonObject,
+	parseJson,
+	readJsonString,
+	readPositiveJsonNumber,
+	type JsonObject,
+} from "../../src/session/session-json.ts";
 import {
 	atomicWriteFileSync,
 	claimDelivery,
@@ -346,6 +352,167 @@ void describe("supervisor manifest primitives", () => {
 		assert.equal(isPidAlive(0), false, "pid 0 owns nothing");
 		assert.equal(isPidAlive(-3), false, "a negative pid owns nothing");
 		assert.equal(isPidAlive(undefined), false, "a missing pid owns nothing");
+	});
+});
+
+// These edge cases pin guards whose mutants survived the original suite
+// (mutation census in reports/supervisor-mutation-campaign.md, tests T1-T14);
+// each test corrupts exactly one guarded field or probes one boundary so a
+// red suite names the broken guard.
+
+function manifestFixture(): JsonObject {
+	return {
+		version: 1,
+		runId: "vf-edge",
+		createdAt: "2026-01-01T00:00:00.000Z",
+		state: "running",
+		leaseId: "l1",
+		lease: null,
+		body: null,
+		request: { kind: "process", command: "node", args: [] },
+		result: null,
+	};
+}
+
+// Overridden fields with an undefined value are dropped by JSON.stringify,
+// which is how the fixtures below express "field absent".
+function leaseFixture(fields: JsonObject): JsonObject {
+	return {
+		pid: 123,
+		leaseId: "l1",
+		runtime: "node",
+		startedAt: "2026-01-01T00:00:00.000Z",
+		heartbeatAt: "2026-01-01T00:00:00.000Z",
+		...fields,
+	};
+}
+
+function resultFixture(fields: JsonObject): JsonObject {
+	return {
+		ok: true,
+		stdoutBytes: 0,
+		stderrBytes: 0,
+		finishedAt: "2026-01-01T00:00:00.000Z",
+		...fields,
+	};
+}
+
+function assertManifestRejected(corrupted: JsonObject, note: string): void {
+	const runDir = createTestDir();
+	writeFileSync(runFilePaths(runDir).manifest, JSON.stringify(corrupted));
+	assert.throws(() => readManifest(runDir), /does not have the supervised-run manifest shape/, note);
+}
+
+void describe("supervisor guard edge cases", () => {
+	void it("rejects a result block without ok", () => {
+		assertManifestRejected({ ...manifestFixture(), result: resultFixture({ ok: undefined }) }, "result without ok");
+	});
+
+	void it("rejects a lease without leaseId", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ leaseId: undefined }) },
+			"lease without leaseId",
+		);
+	});
+
+	void it("rejects a lease with a non-number pid", () => {
+		assertManifestRejected({ ...manifestFixture(), lease: leaseFixture({ pid: "123" }) }, "lease with string pid");
+	});
+
+	void it("rejects a lease without runtime", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ runtime: undefined }) },
+			"lease without runtime",
+		);
+	});
+
+	void it("rejects a lease without startedAt", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ startedAt: undefined }) },
+			"lease without startedAt",
+		);
+	});
+
+	void it("rejects a lease without heartbeatAt", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ heartbeatAt: undefined }) },
+			"lease without heartbeatAt",
+		);
+	});
+
+	void it("rejects a body without startedAt", () => {
+		assertManifestRejected({ ...manifestFixture(), body: { pid: 1, pgid: 1 } }, "body without startedAt");
+	});
+
+	void it("rejects a result without stderrBytes", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), result: resultFixture({ stderrBytes: undefined }) },
+			"result without stderrBytes",
+		);
+	});
+
+	void it("rejects a result without finishedAt", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), result: resultFixture({ finishedAt: undefined }) },
+			"result without finishedAt",
+		);
+	});
+
+	void it("fails loudly on a delivery claim without a digest", () => {
+		const runDir = createTestDir();
+		writeFileSync(
+			runFilePaths(runDir).deliveryClaim,
+			JSON.stringify({ claimedAt: "2026-01-01T00:00:00.000Z", pid: process.pid }),
+		);
+		assert.throws(() => claimDelivery(runDir, null), /Delivery claim at .* is malformed/);
+	});
+
+	void it("fails loudly on a null request instead of crashing on it", () => {
+		const runDir = createTestDir();
+		writeFileSync(runFilePaths(runDir).manifest, JSON.stringify({ ...manifestFixture(), request: null }));
+		assert.throws(() => readManifest(runDir), /missing runId, leaseId, or request/);
+	});
+
+	void it("rejects an async updateManifest mutator", () => {
+		const runDir = createTestDir();
+		writeManifest(runDir, {
+			version: 1,
+			runId: "vf-sync-guard",
+			createdAt: new Date().toISOString(),
+			state: "running",
+			leaseId: "l1",
+			lease: null,
+			body: null,
+			request: processRequest("1"),
+			result: null,
+		});
+		assert.throws(() => updateManifest(runDir, async () => {}), /updateManifest mutator must be synchronous/);
+	});
+
+	void it("propagates a non-EEXIST delivery-claim write error", () => {
+		const runDir = createTestDir();
+
+		// Read-only run dir: the O_EXCL claim create fails with EACCES — a
+		// coded error that is not EEXIST and must surface as-is instead of
+		// being misread as "someone else claimed" (which would report ENOENT
+		// from the fallback read of a claim that was never written).
+		chmodSync(runDir, 0o555);
+
+		try {
+			assert.throws(() => claimDelivery(runDir, null), /EACCES/);
+		} finally {
+			chmodSync(runDir, 0o700);
+		}
+	});
+
+	void it("reports pid -1 as dead even though the kill(-1, 0) probe succeeds", () => {
+		// kill(-1, 0) probes permission across the caller's processes and
+		// typically succeeds; only the non-positive guard keeps -1 dead.
+		assert.equal(isPidAlive(-1), false);
+	});
+
+	void it("reports pid 1 as alive (EPERM means the process exists)", () => {
+		assert.equal(isPidAlive(1), true);
 	});
 });
 
