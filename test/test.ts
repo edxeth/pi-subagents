@@ -228,6 +228,8 @@ await import("./mux/zellij-placement.test.ts");
 
 await import("./mux/zellij-owned-placement.test.ts");
 
+await import("./mux/zellij-placement-recovery.test.ts");
+
 await import("./mux/zellij-panes.test.ts");
 
 await import("./mux/zellij-anchor-state.test.ts");

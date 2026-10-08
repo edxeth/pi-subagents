@@ -11,6 +11,8 @@ const ORIGINAL_ENV = {
 	PI_SUBAGENT_MUX: process.env.PI_SUBAGENT_MUX,
 	CMUX_SOCKET_PATH: process.env.CMUX_SOCKET_PATH,
 	FAKE_CMUX_GEOMETRY: process.env.FAKE_CMUX_GEOMETRY,
+	FAKE_CMUX_SURFACE_INFO: process.env.FAKE_CMUX_SURFACE_INFO,
+	FAKE_CMUX_SURFACE_OUTPUT: process.env.FAKE_CMUX_SURFACE_OUTPUT,
 };
 
 afterEach(() => {
@@ -33,15 +35,19 @@ const args = process.argv.slice(2);
 if (log) fs.appendFileSync(log, JSON.stringify(args) + "\\n");
 const cmd = args[0];
 if (cmd === "new-split") {
-  console.log("surface:101 pane:9");
+  console.log(process.env.FAKE_CMUX_SURFACE_OUTPUT ?? "surface:101 pane:9");
 } else if (cmd === "new-surface") {
-  console.log("surface:102 pane:9");
+  console.log(process.env.FAKE_CMUX_SURFACE_OUTPUT ?? "surface:102 pane:9");
 } else if (cmd === "rename-tab") {
   console.log("OK");
 } else if (cmd === "identify") {
   const sub = args[1];
   if (sub === "--surface") {
-    console.log(JSON.stringify({ caller: { surface_ref: args[2], pane_ref: "pane:9" } }));
+    if (process.env.FAKE_CMUX_SURFACE_INFO !== undefined) {
+      console.log(process.env.FAKE_CMUX_SURFACE_INFO);
+    } else {
+      console.log(JSON.stringify({ caller: { surface_ref: args[2], pane_ref: "pane:9" } }));
+    }
   } else {
     const geometry = process.env.FAKE_CMUX_GEOMETRY === "wide"
       ? { columns: 160, rows: 40 }
@@ -174,4 +180,74 @@ void describe("cmux surface creation", async () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+	void it("takes the pane ref from the identify record naming the created surface", async () => {
+		const { dir, log } = installFakeCmux();
+
+		try {
+			process.env.FAKE_CMUX_GEOMETRY = "wide";
+			process.env.FAKE_CMUX_SURFACE_OUTPUT = "surface:101";
+			process.env.FAKE_CMUX_SURFACE_INFO = JSON.stringify({ surface_ref: "surface:101", pane_ref: "pane:7" });
+
+			assert.equal(createSurfaceSplit("Named Ref", "right"), "surface:101");
+
+			const probes = readLog(log).filter((args) => args[0] === "identify" && args[1] === "--surface");
+
+			assert.equal(probes.length, 1);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("probes identify --surface when creation output omits the pane ref", async () => {
+		const { dir, log } = installFakeCmux();
+
+		try {
+			process.env.FAKE_CMUX_GEOMETRY = "wide";
+			process.env.FAKE_CMUX_SURFACE_OUTPUT = "surface:101";
+			assert.equal(createSurfaceSplit("Probe Split", "right"), "surface:101");
+
+			const calls = readLog(log);
+			const probes = calls.filter((args) => args[0] === "identify" && args[1] === "--surface");
+
+			assert.deepEqual(probes, [["identify", "--surface", "surface:101"]]);
+			assert.ok(
+				calls.some((args) => args[0] === "rename-tab"),
+				"expected rename-tab after the probe",
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	for (const [label, info] of [
+		["empty identify output", ""],
+		["malformed identify JSON", "not-json"],
+		[
+			"identify caller naming another surface",
+			JSON.stringify({ caller: { surface_ref: "surface:other", pane_ref: "pane:8" } }),
+		],
+		["identify caller without a pane ref", JSON.stringify({ caller: { surface_ref: "surface:101" } })],
+		[
+			"identify top-level surface ref without a pane ref",
+			JSON.stringify({ surface_ref: "surface:101", caller: { surface_ref: "surface:101", pane_ref: "pane:8" } }),
+		],
+	] as const) {
+		void it(`still creates the surface when the pane-ref probe sees ${label}`, async () => {
+			const { dir, log } = installFakeCmux();
+
+			try {
+				process.env.FAKE_CMUX_GEOMETRY = "wide";
+				process.env.FAKE_CMUX_SURFACE_OUTPUT = "surface:101";
+				process.env.FAKE_CMUX_SURFACE_INFO = info;
+
+				assert.equal(createSurfaceSplit("Garbage Probe", "right"), "surface:101");
+
+				const probes = readLog(log).filter((args) => args[0] === "identify" && args[1] === "--surface");
+
+				assert.equal(probes.length, 1);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
+	}
 });

@@ -14,7 +14,9 @@ import {
 	resolveZellijPlacementPolicy,
 	selectLiveOwnedZellijAnchor,
 	selectZellijFirstPlacement,
+	type ZellijFirstPlacementPlan,
 	type ZellijPlacementContext,
+	type ZellijPlacementPolicy,
 	type ZellijSplitDirection,
 } from "./zellij-policy.ts";
 import { parseZellijPanes, type ZellijPaneSnapshot } from "./zellij-panes.ts";
@@ -113,11 +115,7 @@ async function focusPane(runtime: ZellijTarget, surface: string): Promise<void> 
 	}
 }
 
-async function restoreFocus(runtime: ZellijTarget, surface: string, tabPosition?: number): Promise<void> {
-	try {
-		await action(runtime, ["focus-previous-pane"]);
-	} catch {}
-
+async function returnToSurfaceTab(runtime: ZellijTarget, surface: string, tabPosition?: number): Promise<void> {
 	try {
 		const position =
 			tabPosition ??
@@ -128,7 +126,9 @@ async function restoreFocus(runtime: ZellijTarget, surface: string, tabPosition?
 			await action(runtime, ["go-to-tab", String(position + 1)]);
 		}
 	} catch {}
+}
 
+async function refocusSurfaceUntilClientAttached(runtime: ZellijTarget, surface: string): Promise<void> {
 	for (let attempt = 0; attempt < 4; attempt++) {
 		try {
 			// oxlint-disable-next-line no-await-in-loop -- each attempt must see the focus left by the previous one before re-checking the attached client.
@@ -141,6 +141,15 @@ async function restoreFocus(runtime: ZellijTarget, surface: string, tabPosition?
 		// oxlint-disable-next-line no-await-in-loop -- pause between focus attempts so zellij can apply the previous one.
 		await delay(25);
 	}
+}
+
+async function restoreFocus(runtime: ZellijTarget, surface: string, tabPosition?: number): Promise<void> {
+	try {
+		await action(runtime, ["focus-previous-pane"]);
+	} catch {}
+
+	await returnToSurfaceTab(runtime, surface, tabPosition);
+	await refocusSurfaceUntilClientAttached(runtime, surface);
 }
 
 async function waitForPane(runtime: ZellijTarget, surface: string, timeoutMs = 2000): Promise<void> {
@@ -269,43 +278,76 @@ async function createTab(
 	}
 
 	try {
-		const pane = (await readPanes(runtime)).find(
-			(candidate) => candidate.tab_id === tabId && isUsableZellijTiledPane(candidate),
-		);
-
-		if (!pane) throw new Error(`Could not find initial pane for zellij tab ${tabId}`);
-		let surface = `pane:${pane.id}`;
-
-		if (command) {
-			surface = parseSurface(
-				(
-					await action(
-						runtime,
-						withPaneCommand(["new-pane", "--tab-id", String(tabId), "--name", name, "--cwd", process.cwd()], command),
-					)
-				).trim(),
-				"new-pane in new tab",
-			);
-			await action(runtime, ["close-pane"], `pane:${pane.id}`);
-		} else {
-			await waitForPane(runtime, surface);
-
-			try {
-				await action(runtime, ["rename-pane", name], surface);
-			} catch {}
-		}
-
-		await restoreFocus(runtime, original, originalTabPosition);
-
-		return { surface, tabId };
+		return await populateNewTab(runtime, name, original, originalTabPosition, tabId, command);
 	} catch (error) {
-		try {
-			await action(runtime, ["close-tab", "--tab-id", String(tabId)]);
-		} catch {}
+		await closeTabQuietly(runtime, tabId);
 
 		await restoreFocus(runtime, original, originalTabPosition);
 		throw error;
 	}
+}
+
+async function populateNewTab(
+	runtime: ZellijTarget,
+	name: string,
+	original: string,
+	originalTabPosition: number | undefined,
+	tabId: number,
+	command?: string[],
+): Promise<{ surface: string; tabId: number }> {
+	const pane = (await readPanes(runtime)).find(
+		(candidate) => candidate.tab_id === tabId && isUsableZellijTiledPane(candidate),
+	);
+
+	if (!pane) throw new Error(`Could not find initial pane for zellij tab ${tabId}`);
+
+	let surface = `pane:${pane.id}`;
+
+	if (command) {
+		surface = await replaceInitialTabPane(runtime, tabId, name, pane.id, command);
+	} else {
+		await settleInitialTabPane(runtime, surface, name);
+	}
+
+	await restoreFocus(runtime, original, originalTabPosition);
+
+	return { surface, tabId };
+}
+
+async function replaceInitialTabPane(
+	runtime: ZellijTarget,
+	tabId: number,
+	name: string,
+	initialPaneId: number,
+	command: string[],
+): Promise<string> {
+	const surface = parseSurface(
+		(
+			await action(
+				runtime,
+				withPaneCommand(["new-pane", "--tab-id", String(tabId), "--name", name, "--cwd", process.cwd()], command),
+			)
+		).trim(),
+		"new-pane in new tab",
+	);
+
+	await action(runtime, ["close-pane"], `pane:${initialPaneId}`);
+
+	return surface;
+}
+
+async function settleInitialTabPane(runtime: ZellijTarget, surface: string, name: string): Promise<void> {
+	await waitForPane(runtime, surface);
+
+	try {
+		await action(runtime, ["rename-pane", name], surface);
+	} catch {}
+}
+
+async function closeTabQuietly(runtime: ZellijTarget, tabId: number): Promise<void> {
+	try {
+		await action(runtime, ["close-tab", "--tab-id", String(tabId)]);
+	} catch {}
 }
 
 function positiveInteger(name: string, fallback: number): number {
@@ -324,24 +366,41 @@ function lockPath(runtime: ZellijTarget): string {
 	return join(tmpdir(), `pi-zellij-surface-${slug}.lock`);
 }
 
-async function withSurfaceLock<T>(runtime: ZellijTarget, callback: () => Promise<T>): Promise<T> {
-	const path = lockPath(runtime);
+function isSurfaceLockConflict(error: NodeJS.ErrnoException): boolean {
+	return error.code === "EEXIST";
+}
+
+/** Removes the lock only when it is older than the stale threshold; returns true only when actually removed. */
+function removeStaleSurfaceLock(path: string): boolean {
+	try {
+		if (Date.now() - statSync(path).mtimeMs > 30000) {
+			rmSync(path, { recursive: true, force: true });
+
+			return true;
+		}
+	} catch {}
+
+	return false;
+}
+
+async function acquireSurfaceLock(path: string): Promise<void> {
 	const deadline = Date.now() + 10000;
 
 	while (true) {
 		try {
 			mkdirSync(path);
-			writeFileSync(join(path, "owner"), `${process.pid}\n`);
-			break;
-		} catch (error) {
-			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
 
-			try {
-				if (Date.now() - statSync(path).mtimeMs > 30000) {
-					rmSync(path, { recursive: true, force: true });
-					continue;
-				}
-			} catch {}
+			writeFileSync(join(path, "owner"), `${process.pid}\n`);
+
+			return;
+		} catch (error) {
+			// Narrowing to Error first keeps non-Error throwables propagating; an Error without a code reads as no conflict.
+			if (!(error instanceof Error) || !isSurfaceLockConflict(error)) throw error;
+
+			// A failed stale-lock removal must not abort the launch: like the original
+			// inline guard, its errors are swallowed and acquisition retries under the
+			// same deadline. Only a successful removal retries immediately.
+			if (removeStaleSurfaceLock(path)) continue;
 
 			if (Date.now() > deadline) {
 				throw new Error(`Timed out waiting for zellij surface lock: ${path}`, { cause: error });
@@ -351,12 +410,107 @@ async function withSurfaceLock<T>(runtime: ZellijTarget, callback: () => Promise
 			await delay(50);
 		}
 	}
+}
+
+async function withSurfaceLock<T>(runtime: ZellijTarget, callback: () => Promise<T>): Promise<T> {
+	const path = lockPath(runtime);
+
+	await acquireSurfaceLock(path);
 
 	try {
 		return await callback();
 	} finally {
 		rmSync(path, { recursive: true, force: true });
 	}
+}
+
+function resolvePlacementContext(
+	runtime: ZellijTarget,
+	providedContext?: ZellijPlacementContext,
+): ZellijPlacementContext {
+	return (
+		providedContext ?? {
+			groupKey: process.env.PI_SUBAGENT_SESSION ?? process.env.PI_SUBAGENT_PARENT_SESSION ?? `process:${process.pid}`,
+			parentPaneId: runtime.parentPaneId,
+			policy: resolveZellijPlacementPolicy(process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT),
+		}
+	);
+}
+
+async function createFloatingPolicySurface(
+	runtime: ZellijTarget,
+	name: string,
+	parentPaneId: number | undefined,
+	command?: string[],
+): Promise<string> {
+	return Number.isInteger(parentPaneId)
+		? createFloating(runtime, name, `pane:${parentPaneId}`, command)
+		: (await createTab(runtime, name, command)).surface;
+}
+
+async function createNextStackedPane(
+	runtime: ZellijTarget,
+	name: string,
+	panes: ZellijPaneSnapshot[],
+	state: ReturnType<typeof readZellijPlacementState>,
+	sessionName: string,
+	groupId: string,
+	previous: NonNullable<ReturnType<typeof readZellijPlacementState>["groups"]>[string] | undefined,
+	policy: ZellijPlacementPolicy,
+	command?: string[],
+): Promise<string | null> {
+	const liveOwnedPaneIds =
+		previous?.paneIds.filter((paneId) => panes.some((pane) => pane.id === paneId && !pane.exited)) ?? [];
+
+	const anchor = previous?.policy === policy ? selectLiveOwnedZellijAnchor(panes, liveOwnedPaneIds) : null;
+
+	if (!anchor || !previous) return null;
+
+	const surface = await createStacked(runtime, name, `pane:${anchor.id}`, command);
+	state.groups[groupId] = {
+		...previous,
+		paneIds: [...liveOwnedPaneIds, surfacePaneId(surface)],
+		tabId: anchor.tab_id ?? previous?.tabId,
+	};
+	writeZellijPlacementState(state, sessionName);
+
+	return surface;
+}
+
+function resolveZellijFirstPlan(
+	panes: ZellijPaneSnapshot[],
+	parentPaneId: number,
+	policy: ZellijPlacementPolicy,
+): ZellijFirstPlacementPlan {
+	return Number.isInteger(parentPaneId)
+		? selectZellijFirstPlacement(
+				panes,
+				parentPaneId,
+				policy,
+				positiveInteger("PI_SUBAGENT_ZELLIJ_MIN_COLUMNS", DEFAULT_ZELLIJ_SUBAGENT_MIN_COLUMNS),
+				positiveInteger("PI_SUBAGENT_ZELLIJ_MIN_ROWS", DEFAULT_ZELLIJ_SUBAGENT_MIN_ROWS),
+			)
+		: ({ mode: "tab" } as const);
+}
+
+async function createPlannedSurface(
+	runtime: ZellijTarget,
+	name: string,
+	plan: ZellijFirstPlacementPlan,
+	command?: string[],
+): Promise<{ surface: string; tabId: number }> {
+	if (plan.mode === "split") {
+		return {
+			surface: await createSplit(runtime, name, `pane:${plan.parentPaneId}`, plan.tabId, plan.direction, command),
+			tabId: plan.tabId,
+		};
+	}
+
+	if (plan.mode === "floating") {
+		return { surface: await createFloating(runtime, name, `pane:${plan.parentPaneId}`, command), tabId: plan.tabId };
+	}
+
+	return createTab(runtime, name, command);
 }
 
 async function createZellijSurfaceOnce(
@@ -366,67 +520,36 @@ async function createZellijSurfaceOnce(
 	command?: string[],
 ): Promise<string> {
 	return withSurfaceLock(runtime, async () => {
-		const context = providedContext ?? {
-			groupKey: process.env.PI_SUBAGENT_SESSION ?? process.env.PI_SUBAGENT_PARENT_SESSION ?? `process:${process.pid}`,
-			parentPaneId: runtime.parentPaneId,
-			policy: resolveZellijPlacementPolicy(process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT),
-		};
-
+		const context = resolvePlacementContext(runtime, providedContext);
 		const parentPaneId = context.parentPaneId ?? runtime.parentPaneId;
 		const policy = context.policy ?? resolveZellijPlacementPolicy(process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT);
 		const panes = await readPanes(runtime);
 
 		if (policy === "floating") {
-			return Number.isInteger(parentPaneId)
-				? createFloating(runtime, name, `pane:${parentPaneId}`, command)
-				: (await createTab(runtime, name, command)).surface;
+			return createFloatingPolicySurface(runtime, name, parentPaneId, command);
 		}
 
 		const state = readZellijPlacementState(runtime.sessionName);
 		const groupId = zellijPlacementGroupId(context.groupKey, parentPaneId, policy, undefined, runtime.sessionName);
 		const previous = state.groups[groupId];
+		const sessionName = runtime.sessionName;
 
-		const liveOwnedPaneIds =
-			previous?.paneIds.filter((paneId) => panes.some((pane) => pane.id === paneId && !pane.exited)) ?? [];
+		const stacked = await createNextStackedPane(
+			runtime,
+			name,
+			panes,
+			state,
+			sessionName,
+			groupId,
+			previous,
+			policy,
+			command,
+		);
 
-		const anchor = previous?.policy === policy ? selectLiveOwnedZellijAnchor(panes, liveOwnedPaneIds) : null;
+		if (stacked) return stacked;
 
-		if (anchor) {
-			const surface = await createStacked(runtime, name, `pane:${anchor.id}`, command);
-			state.groups[groupId] = {
-				...previous,
-				paneIds: [...liveOwnedPaneIds, surfacePaneId(surface)],
-				tabId: anchor.tab_id ?? previous?.tabId,
-			};
-			writeZellijPlacementState(state, runtime.sessionName);
-
-			return surface;
-		}
-
-		const plan = Number.isInteger(parentPaneId)
-			? selectZellijFirstPlacement(
-					panes,
-					parentPaneId,
-					policy,
-					positiveInteger("PI_SUBAGENT_ZELLIJ_MIN_COLUMNS", DEFAULT_ZELLIJ_SUBAGENT_MIN_COLUMNS),
-					positiveInteger("PI_SUBAGENT_ZELLIJ_MIN_ROWS", DEFAULT_ZELLIJ_SUBAGENT_MIN_ROWS),
-				)
-			: ({ mode: "tab" } as const);
-
-		let surface: string;
-		let tabId: number | undefined;
-
-		if (plan.mode === "split") {
-			surface = await createSplit(runtime, name, `pane:${plan.parentPaneId}`, plan.tabId, plan.direction, command);
-			tabId = plan.tabId;
-		} else if (plan.mode === "floating") {
-			surface = await createFloating(runtime, name, `pane:${plan.parentPaneId}`, command);
-			tabId = plan.tabId;
-		} else {
-			const created = await createTab(runtime, name, command);
-			surface = created.surface;
-			tabId = created.tabId;
-		}
+		const plan = resolveZellijFirstPlan(panes, parentPaneId, policy);
+		const { surface, tabId } = await createPlannedSurface(runtime, name, plan, command);
 
 		state.groups[groupId] = {
 			policy,
@@ -434,7 +557,7 @@ async function createZellijSurfaceOnce(
 			paneIds: [surfacePaneId(surface)],
 			tabId,
 		};
-		writeZellijPlacementState(state, runtime.sessionName);
+		writeZellijPlacementState(state, sessionName);
 
 		return surface;
 	});
