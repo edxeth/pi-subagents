@@ -4,26 +4,23 @@ import { Value } from "typebox/value";
 import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "../agents/titles.ts";
 import { consumeSubagentExitSignal } from "../mux.ts";
 import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
+import { getEntries, getEntryCount, getNewEntries, readSessionEntryLike } from "../session/session.ts";
+import type { RunningSubagent, SubagentResult } from "../types.ts";
 import {
-	findLastSubagentOutputWithSource,
-	getEntries,
-	getEntryCount,
-	getNewEntries,
-	readSessionEntryLike,
-	type SubagentOutput,
-} from "../session/session.ts";
-import type { RunningSubagent, SubagentResult, SubagentSummarySource } from "../types.ts";
-import { resolveFinalContextUsage } from "./final-context-usage.ts";
+	buildBackgroundCancellationResult,
+	buildBackgroundExitResult,
+	buildBackgroundRestartTimeoutResult,
+	buildBackgroundSpawnFailureResult,
+	buildBackgroundWrapUpStartupFailure,
+} from "./background-exit-summary.ts";
 import {
 	TIMEOUT_KILL_ESCALATION_MS,
 	checkSubagentTimeout,
 	checkSubagentTimeoutWrapUp,
-	type ExpiredTimeoutBudget,
 	getSubagentNextDeadlineAt,
 	hasChildProgress,
 	observeSubagentProgress,
 } from "./timeout-budget.ts";
-import { withTimeoutWrapUp, writeTimeoutVerdict } from "./timeout-result.ts";
 import { startTimeoutWrapUpWithinDeadline } from "./timeout-restart.ts";
 
 export interface BackgroundWatchRuntime {
@@ -105,39 +102,6 @@ async function terminateBackgroundGeneration(
 	if (isProcessGroupAlive(pid, processProbe)) running.timeoutKillFailed = true;
 }
 
-function buildBackgroundRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget): SubagentResult {
-	let summary = "The report-only continuation could not start before the original hard deadline.";
-	let summarySource: SubagentSummarySource = "runtime";
-
-	if (existsSync(running.sessionFile)) {
-		const output = findLastSubagentOutputWithSource(getNewEntries(running.sessionFile, running.launchEntryCount ?? 0));
-
-		if (output) ({ summary, summarySource } = output);
-	}
-
-	if (!running.noSession) {
-		writeTimeoutVerdict(running, expiry.kind);
-	}
-
-	const result: SubagentResult = {
-		name: running.name,
-		task: running.task,
-		summary,
-		summarySource,
-		sessionFile: running.noSession ? undefined : running.sessionFile,
-		exitCode: 1,
-		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
-		timedOut: expiry.kind,
-		timedOutAfter: expiry.seconds,
-	};
-
-	if (running.timeoutBlocksResume === true) result.timeoutBlocksResume = true;
-
-	if (running.timeoutKillFailed === true) result.timeoutKillFailed = true;
-
-	return withTimeoutWrapUp(running, result);
-}
-
 /**
  * Wrap-up restart policy: a soft-deadline wrap-up that has not degraded to
  * wrap-up mode and has no hard expiry reruns the child for its report. A
@@ -154,82 +118,45 @@ function shouldRestartForWrapUp(running: RunningSubagent, signalAborted: boolean
 	);
 }
 
-/** A ping is child-initiated and asks the parent for help, so it still
- * outranks the kill. A `done` at this point does not: see above. */
-function resolveBackgroundTimeoutExpiry(
+/** Watch a session-bearing child for a stable terminal report and terminate
+ * it once that report stops changing: the child finished its answer but
+ * never exited. Returns the poll callback; holds the stability state. */
+function createTerminalSummaryReaper(
 	running: RunningSubagent,
-	exitSignal: ReturnType<typeof consumeSubagentExitSignal> | undefined,
-): ExpiredTimeoutBudget | undefined {
-	return running.timeoutExpiry && exitSignal?.reason !== "ping" ? running.timeoutExpiry : undefined;
-}
+	runtime: BackgroundWatchRuntime,
+	terminalGraceMs: number,
+): () => void {
+	let terminalSummary: string | null = null;
+	let terminalSeenAt = 0;
 
-/** A child shut down by the runtime often exits cleanly. Reporting that
- * as exit 0 would file a killed runaway as a success. */
-function resolveBackgroundExitCode(
-	code: number | null,
-	exitSignal: ReturnType<typeof consumeSubagentExitSignal> | undefined,
-	timedOut: ExpiredTimeoutBudget | undefined,
-): number {
-	return timedOut ? code || 1 : (exitSignal?.exitCode ?? code ?? 1);
-}
+	return () => {
+		try {
+			if (!shouldReapStableTerminalSummary(running)) return;
 
-/** Summary precedence inside a session-bearing background exit: the
- * transcript first, then stream tails, then the bare runtime line. A non-zero
- * exit without stderr falls through to the default runtime line. */
-function resolveSessionedBackgroundSummary(
-	running: RunningSubagent,
-	exitCode: number,
-	stdout: string | undefined,
-	stderr: string | undefined,
-): SubagentOutput {
-	const output = findLastSubagentOutputWithSource(getNewEntries(running.sessionFile, running.launchEntryCount ?? 0));
+			const summary = getTerminalAssistantSummary(
+				getEntries(running.sessionFile)
+					.slice(running.launchEntryCount ?? 0)
+					.map(readSessionEntryLike),
+			);
 
-	if (output) return output;
+			if (!summary) {
+				terminalSummary = null;
+				terminalSeenAt = 0;
 
-	if (exitCode !== 0 && stderr) {
-		return { summary: `Background agent exited with code ${exitCode}\n\n${stderr}`, summarySource: "runtime" };
-	}
+				return;
+			}
 
-	if (exitCode === 0 && stdout) return { summary: stdout, summarySource: "subagent" };
+			if (summary !== terminalSummary) {
+				terminalSummary = summary;
+				terminalSeenAt = Date.now();
 
-	if (exitCode === 0) return { summary: "Background agent exited without output", summarySource: "runtime" };
+				return;
+			}
 
-	return { summary: `Background agent exited with code ${exitCode}`, summarySource: "runtime" };
-}
-
-/** Summary precedence for a background exit: the session transcript first,
- * then stream tails, then the bare runtime line. */
-function resolveBackgroundExitSummary(
-	running: RunningSubagent,
-	exitCode: number,
-	stdout: string | undefined,
-	stderr: string | undefined,
-): SubagentOutput {
-	if ((!running.noSession || running.timeoutWarnThreshold !== undefined) && existsSync(running.sessionFile)) {
-		return resolveSessionedBackgroundSummary(running, exitCode, stdout, stderr);
-	}
-
-	if (stdout) return { summary: stdout, summarySource: "subagent" };
-
-	if (exitCode !== 0 && stderr) {
-		return { summary: `Background agent exited with code ${exitCode}\n\n${stderr}`, summarySource: "runtime" };
-	}
-
-	return { summary: `Background agent exited with code ${exitCode}`, summarySource: "runtime" };
-}
-
-/** Failure result for a child whose process errored without an exit. */
-function buildBackgroundSpawnFailureResult(running: RunningSubagent, error: Error): SubagentResult {
-	return withTimeoutWrapUp(running, {
-		name: running.name,
-		task: running.task,
-		summary: `Background agent failed to start: ${error.message}`,
-		summarySource: "runtime",
-		sessionFile: running.noSession ? undefined : running.sessionFile,
-		exitCode: 1,
-		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
-		error: error.message,
-	});
+			if (Date.now() - terminalSeenAt < terminalGraceMs) return;
+			runtime.terminateBackgroundChildProcess(running, "SIGTERM");
+		} catch {}
+	};
 }
 
 /**
@@ -260,49 +187,60 @@ async function watchBackgroundSubagentUntilFinal(
 
 			if (signal.aborted) return buildBackgroundCancellationResult(running);
 
-			try {
-				if (!runtime.restartForTimeoutWrapUp) {
-					throw new Error("Timeout wrap-up restart is unavailable.");
-				}
+			// oxlint-disable-next-line eslint/no-await-in-loop -- The wrap-up restart must settle before the next generation is watched.
+			const wrapUp = await continueBackgroundWrapUpGeneration(running, runtime, signal, options);
 
-				const restartForTimeoutWrapUp = runtime.restartForTimeoutWrapUp.bind(runtime);
+			if (wrapUp.kind === "result") return wrapUp.result;
 
-				// oxlint-disable-next-line eslint/no-await-in-loop -- The wrap-up restart must settle before the next generation is watched.
-				const restart = await startTimeoutWrapUpWithinDeadline(running, signal, {
-					restart: restartForTimeoutWrapUp,
-					stopStarted: (current) =>
-						terminateBackgroundGeneration(
-							current,
-							runtime,
-							options.timeoutKillEscalationMs ?? TIMEOUT_KILL_ESCALATION_MS,
-							options.processProbe ?? process,
-						),
-				});
-
-				if (restart.kind === "cancelled") return buildBackgroundCancellationResult(running);
-
-				if (restart.kind === "timedOut") {
-					return buildBackgroundRestartTimeoutResult(running, restart.expiry);
-				}
-
-				running.timeoutWrapUpMode = true;
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-
-				return withTimeoutWrapUp(running, {
-					name: running.name,
-					task: running.task,
-					summary: `The system interrupted this sub-agent for its time-limit wrap-up, but the wrap-up continuation failed to start: ${message}`,
-					summarySource: "runtime",
-					sessionFile: running.noSession ? undefined : running.sessionFile,
-					exitCode: 1,
-					elapsed: Math.floor((Date.now() - running.startTime) / 1000),
-					error: message,
-				});
-			}
+			running.timeoutWrapUpMode = true;
 		}
 	} finally {
 		runtime.cleanupNoSessionSessionFile(running);
+	}
+}
+
+type BackgroundWrapUpOutcome = { kind: "continue" } | { kind: "result"; result: SubagentResult };
+
+/** Start the report-only wrap-up continuation for a background child. The
+ * restart is bounded by the wrap-up deadline; any failure to start it becomes
+ * the sub-agent's final failure result. */
+async function continueBackgroundWrapUpGeneration(
+	running: RunningSubagent,
+	runtime: BackgroundWatchRuntime,
+	signal: AbortSignal,
+	options: BackgroundWatchOptions,
+): Promise<BackgroundWrapUpOutcome> {
+	try {
+		if (!runtime.restartForTimeoutWrapUp) {
+			throw new Error("Timeout wrap-up restart is unavailable.");
+		}
+
+		const restartForTimeoutWrapUp = runtime.restartForTimeoutWrapUp.bind(runtime);
+
+		// oxlint-disable-next-line eslint/no-await-in-loop -- The wrap-up restart must settle before the next generation is watched.
+		const restart = await startTimeoutWrapUpWithinDeadline(running, signal, {
+			restart: restartForTimeoutWrapUp,
+			stopStarted: (current) =>
+				terminateBackgroundGeneration(
+					current,
+					runtime,
+					options.timeoutKillEscalationMs ?? TIMEOUT_KILL_ESCALATION_MS,
+					options.processProbe ?? process,
+				),
+		});
+
+		if (restart.kind === "cancelled") return { kind: "result", result: buildBackgroundCancellationResult(running) };
+
+		if (restart.kind === "timedOut") {
+			return { kind: "result", result: buildBackgroundRestartTimeoutResult(running, restart.expiry) };
+		}
+
+		return { kind: "continue" };
+	} catch (error) {
+		return {
+			kind: "result",
+			result: buildBackgroundWrapUpStartupFailure(running, error instanceof Error ? error.message : String(error)),
+		};
 	}
 }
 
@@ -350,8 +288,6 @@ function watchBackgroundGeneration(
 
 	return new Promise((resolve) => {
 		let settled = false;
-		let terminalSummary: string | null = null;
-		let terminalSeenAt = 0;
 		let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 		let groupExitPoll: ReturnType<typeof setInterval> | undefined;
 
@@ -454,52 +390,42 @@ function watchBackgroundGeneration(
 			deadlineTimer.unref?.();
 		};
 
-		const pollInterval = setInterval(() => {
+		// A summary that stays identical across the terminal grace window means
+		// the child finished writing its report but never exited; reap it.
+		const reapTerminalSummary = createTerminalSummaryReaper(running, runtime, terminalGraceMs);
+
+		const pollSawDeadGroup = (): boolean => {
+			if (processGroupPid && !isChildProcessGroupAlive(running, processProbe)) {
+				// The exit handler already consumed the sidecar; let its group waiter
+				// finalize the captured result instead of consuming it a second time.
+				if (groupExitPoll) return true;
+				finalizeExit(child.exitCode, consumeSubagentExitSignal(running.sessionFile));
+
+				return true;
+			}
+
+			return false;
+		};
+
+		const deadlineHold = (): boolean =>
+			Boolean(running.timeoutExpiry || (running.timeoutWrapUp && !running.timeoutWrapUpMode));
+
+		const pollOnce = (): void => {
 			const now = Date.now();
 			const sessionReadable = observeSession(now);
 			checkTimeoutDeadlines(now);
 			armDeadlineTimer();
 
-			if (processGroupPid && !isChildProcessGroupAlive(running, processProbe)) {
-				// The exit handler already consumed the sidecar; let its group waiter
-				// finalize the captured result instead of consuming it a second time.
-				if (groupExitPoll) return;
-				finalizeExit(child.exitCode, consumeSubagentExitSignal(running.sessionFile));
+			if (pollSawDeadGroup()) return;
 
-				return;
-			}
-
-			if (running.timeoutExpiry || (running.timeoutWrapUp && !running.timeoutWrapUpMode)) return;
+			if (deadlineHold()) return;
 
 			if (!sessionReadable) return;
 
-			try {
-				if (!shouldReapStableTerminalSummary(running)) return;
+			reapTerminalSummary();
+		};
 
-				const summary = getTerminalAssistantSummary(
-					getEntries(running.sessionFile)
-						.slice(running.launchEntryCount ?? 0)
-						.map(readSessionEntryLike),
-				);
-
-				if (!summary) {
-					terminalSummary = null;
-					terminalSeenAt = 0;
-
-					return;
-				}
-
-				if (summary !== terminalSummary) {
-					terminalSummary = summary;
-					terminalSeenAt = Date.now();
-
-					return;
-				}
-
-				if (Date.now() - terminalSeenAt < terminalGraceMs) return;
-				runtime.terminateBackgroundChildProcess(running, "SIGTERM");
-			} catch {}
-		}, 1000);
+		const pollInterval = setInterval(pollOnce, 1000);
 
 		const finalizeExit = (code: number | null, exitSignal: ReturnType<typeof consumeSubagentExitSignal>) => {
 			if (shouldRestartForWrapUp(running, signal.aborted, exitSignal?.reason)) {
@@ -508,59 +434,35 @@ function watchBackgroundGeneration(
 				return;
 			}
 
-			const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
-			const timedOut = resolveBackgroundTimeoutExpiry(running, exitSignal);
-			const exitCode = resolveBackgroundExitCode(code, exitSignal, timedOut);
-			const errorMessage = exitSignal?.reason === "error" ? exitSignal.errorMessage : undefined;
-			const finalContextUsage = resolveFinalContextUsage(running, exitSignal);
-			const stdout = running.stdoutTail?.trim();
-			const stderr = running.stderrTail?.trim();
-			const { summary, summarySource } = resolveBackgroundExitSummary(running, exitCode, stdout, stderr);
+			finish({ kind: "result", result: buildBackgroundExitResult(running, code, exitSignal) });
+		};
 
-			if (timedOut && !running.noSession) writeTimeoutVerdict(running, timedOut.kind);
+		// The runtime killed this generation (budget, wrap-up, or abort); its
+		// result is only honest once every process in the group is gone.
+		const runtimeOwnsExit = (): boolean =>
+			Boolean(running.timeoutExpiry) || Boolean(running.timeoutWrapUp && !running.timeoutWrapUpMode) || signal.aborted;
 
-			const result: SubagentResult = {
-				name: running.name,
-				task: running.task,
-				summary,
-				summarySource,
-				sessionFile: running.noSession ? undefined : running.sessionFile,
-				exitCode,
-				elapsed,
-				outputTokens: exitSignal?.outputTokens,
-				...finalContextUsage,
-				ping: exitSignal?.ping,
-				errorMessage,
-			};
+		const armGroupExitWaiter = (
+			groupPid: number,
+			code: number | null,
+			exitSignal: ReturnType<typeof consumeSubagentExitSignal>,
+		) => {
+			if (groupExitPoll) return;
 
-			if (timedOut) {
-				result.timedOut = timedOut.kind;
-				result.timedOutAfter = timedOut.seconds;
-
-				if (running.timeoutBlocksResume === true) result.timeoutBlocksResume = true;
-			}
-
-			finish({ kind: "result", result: withTimeoutWrapUp(running, result) });
+			groupExitPoll = setInterval(() => {
+				if (isProcessGroupAlive(groupPid, processProbe)) return;
+				clearInterval(groupExitPoll);
+				groupExitPoll = undefined;
+				finalizeExit(code, exitSignal);
+			}, 25);
+			groupExitPoll.unref?.();
 		};
 
 		const onExit = (code: number | null) => {
 			const exitSignal = consumeSubagentExitSignal(running.sessionFile);
 
-			const runtimeOwnsExit =
-				Boolean(running.timeoutExpiry) ||
-				Boolean(running.timeoutWrapUp && !running.timeoutWrapUpMode) ||
-				signal.aborted;
-
-			if (runtimeOwnsExit && processGroupPid && isProcessGroupAlive(processGroupPid, processProbe)) {
-				if (!groupExitPoll) {
-					groupExitPoll = setInterval(() => {
-						if (isProcessGroupAlive(processGroupPid, processProbe)) return;
-						clearInterval(groupExitPoll);
-						groupExitPoll = undefined;
-						finalizeExit(code, exitSignal);
-					}, 25);
-					groupExitPoll.unref?.();
-				}
+			if (runtimeOwnsExit() && processGroupPid && isProcessGroupAlive(processGroupPid, processProbe)) {
+				armGroupExitWaiter(processGroupPid, code, exitSignal);
 
 				return;
 			}
@@ -582,18 +484,5 @@ function watchBackgroundGeneration(
 		child.once("exit", onExit);
 		child.once("error", onError);
 		armDeadlineTimer();
-	});
-}
-
-function buildBackgroundCancellationResult(running: RunningSubagent): SubagentResult {
-	return withTimeoutWrapUp(running, {
-		name: running.name,
-		task: running.task,
-		summary: "Subagent cancelled.",
-		summarySource: "runtime",
-		sessionFile: running.noSession ? undefined : running.sessionFile,
-		exitCode: 1,
-		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
-		error: "cancelled",
 	});
 }

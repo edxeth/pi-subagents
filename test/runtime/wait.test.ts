@@ -287,6 +287,107 @@ void describe("subagent wait behavior", () => {
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
 	});
 
+	void it("refuses to wait on a running child another synchronization call owns", async () => {
+		const running: RunningSubagent = {
+			id: "child-wait-owned",
+			name: "Owned child",
+			task: "Owned work",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: Date.now(),
+			sessionFile: "/tmp/child-wait-owned.jsonl",
+			completionPromise: Promise.resolve({
+				name: "Owned child",
+				task: "Owned work",
+				summary: "done",
+				sessionFile: "/tmp/child-wait-owned.jsonl",
+				exitCode: 0,
+				elapsed: 1,
+			}),
+			resultOwner: { kind: "wait", ownerId: "wait:other-call" },
+		};
+
+		setRunningSubagentForTest(running);
+
+		const waited = await waitForSubagentForTest({ id: running.id });
+
+		assert.equal(detailsOf(waited).error, "already_owned");
+		assert.equal(detailsOf(waited).id, running.id);
+		assert.equal(running.resultOwner?.ownerId, "wait:other-call", "the losing call must not steal ownership");
+	});
+
+	void it("refuses to wait on a cached result another call owns", async () => {
+		const { pi } = recordingParent();
+
+		const running: RunningSubagent = {
+			id: "child-wait-cached-owned",
+			name: "Cached owned child",
+			task: "Cached work",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: Date.now(),
+			sessionFile: "/tmp/child-wait-cached-owned.jsonl",
+		};
+
+		setRunningSubagentForTest(running);
+		routeDetachedSubagentCompletionForTest(pi, running, {
+			name: "Cached owned child",
+			task: "Cached work",
+			summary: "already finished elsewhere",
+			sessionFile: running.sessionFile,
+			exitCode: 0,
+			elapsed: 3,
+		});
+
+		const cached = getCompletedSubagentResultForTest(running.id);
+		assert.ok(cached, "the routed completion must be cached");
+		// An awaited-but-undelivered cache entry belongs to another sync call.
+		cached.deliveryState = "awaited";
+		cached.deliveredTo = null;
+
+		const waited = await waitForSubagentForTest({ id: running.id });
+
+		assert.equal(detailsOf(waited).error, "already_owned");
+		assert.equal(cached.deliveryState, "awaited", "the losing call must not flip delivery state");
+	});
+
+	void it("reports ambiguity instead of guessing between same-named completed children", async () => {
+		const { pi } = recordingParent();
+
+		for (const id of ["dup-wait-a", "dup-wait-b"]) {
+			const running: RunningSubagent = {
+				id,
+				name: "Duplicate child",
+				task: "Duplicated work",
+				mode: "background",
+				executionState: "running",
+				deliveryState: "detached",
+				parentClosePolicy: "terminate",
+				startTime: Date.now(),
+				sessionFile: `/tmp/${id}.jsonl`,
+			};
+
+			setRunningSubagentForTest(running);
+			routeDetachedSubagentCompletionForTest(pi, running, {
+				name: "Duplicate child",
+				task: "Duplicated work",
+				summary: `finished as ${id}`,
+				sessionFile: running.sessionFile,
+				exitCode: 0,
+				elapsed: 1,
+			});
+		}
+
+		const waited = await waitForSubagentForTest({ id: "Duplicate child" });
+
+		assert.equal(detailsOf(waited).error, "not_found");
+		assert.match(textOf(waited), /Multiple completed subagents match/);
+	});
+
 	void it("releases awaited children back to steer when wait is interrupted", async () => {
 		const { pi, sent } = recordingParent();
 		let resolveCompletion!: (result: SubagentResult) => void;

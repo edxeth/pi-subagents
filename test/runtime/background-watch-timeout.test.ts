@@ -678,7 +678,11 @@ void describe("background watcher timeout budgets", () => {
 				new AbortController().signal,
 				{ timeoutKillEscalationMs: 200 },
 			),
-			4000,
+			// 8s settle window: the 2s hard budget plus signal escalation leaves
+			// ~1.5s slack at 4s, which missed under concurrent host load (two
+			// mutate.py baseline failures at 4007ms; the asserted contract —
+			// signal sequence, no restart over a live group — is unchanged).
+			8000,
 			"stubborn descendant wrap-up",
 		);
 
@@ -794,7 +798,6 @@ void describe("background watcher timeout budgets", () => {
 		assert.notEqual(result.exitCode, 0);
 		assert.ok(signals.length >= 2, "the replacement created after abort must be terminated");
 	});
-
 	void it("never bounds a child whose agent set no budget", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
@@ -822,7 +825,6 @@ void describe("background watcher timeout budgets", () => {
 		assert.equal(running.timeoutKillTimer, undefined);
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 	});
-
 	void it("leaves no sidecar behind for an ephemeral child", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
@@ -839,7 +841,6 @@ void describe("background watcher timeout budgets", () => {
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 		assert.equal(hasSubagentExitSidecar(sessionFile), false, "an ephemeral child must leave no sidecar residue");
 	});
-
 	void it("escalates to SIGKILL when the child ignores the first signal", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
@@ -875,7 +876,6 @@ void describe("background watcher timeout budgets", () => {
 		const result = await settleWithin(resultPromise, 5000, "escalated child");
 		assert.equal(result.timedOut, "timeout");
 	});
-
 	void it("escalates against a child that publishes a done sidecar but does not die", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
@@ -916,7 +916,6 @@ void describe("background watcher timeout budgets", () => {
 		child.emit("exit", 0);
 		await settleWithin(resultPromise, 5000, "publishing-but-alive child");
 	});
-
 	void it("does not escalate once the child's process group is gone", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();

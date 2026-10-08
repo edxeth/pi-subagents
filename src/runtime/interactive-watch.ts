@@ -1,27 +1,14 @@
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { PollResult } from "../mux/poll.ts";
 import { isZellijSurfaceLive } from "../mux/zellij-runtime.ts";
 import { consumeSubagentExitSignal, getMuxBackend, pollForExit } from "../mux.ts";
-import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { getInteractiveProcessFile } from "../session/interactive-process.ts";
-import {
-	findLastSubagentOutputWithSource,
-	getEntryCount,
-	getNewEntries,
-	type SubagentOutput,
-} from "../session/session.ts";
+import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { resolveFinalContextUsage } from "./final-context-usage.ts";
-import {
-	checkSubagentTimeout,
-	checkSubagentTimeoutWrapUp,
-	type DueTimeoutWrapUp,
-	type ExpiredTimeoutBudget,
-	getSubagentNextDeadlineAt,
-	hasChildProgress,
-	observeSubagentProgress,
-} from "./timeout-budget.ts";
+import { createInteractiveDeadlineClock, type CloseInteractiveSurface } from "./interactive-deadline-clock.ts";
+import type { DueTimeoutWrapUp, ExpiredTimeoutBudget } from "./timeout-budget.ts";
 import { startTimeoutWrapUpWithinDeadline } from "./timeout-restart.ts";
 import { withTimeoutWrapUp, writeTimeoutVerdict } from "./timeout-result.ts";
 
@@ -96,27 +83,15 @@ async function closeTimedOutSurface(
 }
 
 function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget): SubagentResult {
-	const { summary, summarySource } = getSummary(running, { reason: "error", exitCode: 1 });
 	const timeoutFields = recordTimeoutOutcome(running);
-
-	const result: SubagentResult = {
-		name: running.name,
-		task: running.task,
-		summary,
-		summarySource,
-		sessionFile: running.noSession ? undefined : running.sessionFile,
-		exitCode: 1,
-		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
-		outputTokens: 0,
-		...timeoutFields,
-	};
+	const result = buildInteractiveTimeoutExitResult(running, timeoutFields);
 
 	if (!timeoutFields.timedOut) {
 		result.timedOut = expiry.kind;
 		result.timedOutAfter = expiry.seconds;
 	}
 
-	return withTimeoutWrapUp(running, result);
+	return result;
 }
 
 /**
@@ -246,237 +221,249 @@ export async function watchSubagentWithRuntime(
 	}
 }
 
+/** A due wrap-up opens the report-only window: pin its deadline, then close
+ * the active surface without aborting the wait. */
+function openInteractiveWrapUpWindow(
+	running: RunningSubagent,
+	closeSurface: CloseInteractiveSurface,
+	wrapUp: DueTimeoutWrapUp,
+): void {
+	running.timeoutWrapUp = wrapUp;
+
+	const baseline = wrapUp.kind === "timeout" ? running.startTime : (running.lastProgressAt ?? running.startTime);
+
+	running.timeoutWrapUpDeadlineAt = baseline + wrapUp.seconds * 1000;
+	closeSurface(false);
+}
+
+/** The soft-deadline wrap-up restart is still available for this outcome. */
+function wrapUpRestartPending(running: RunningSubagent, signal: AbortSignal): boolean {
+	return Boolean(running.timeoutWrapUp) && !running.timeoutWrapUpMode && !running.timeoutExpiry && !signal.aborted;
+}
+
+/** The poll result is the authoritative exit record; a separate exit signal
+ * only fills the fields it left undefined. */
+function preferPollValue<T>(pollValue: T, exitSignalValue: T | undefined): T | undefined {
+	return pollValue ?? exitSignalValue;
+}
+
+function traceInteractivePoll(running: RunningSubagent, surface: string, pollResult: PollResult): void {
+	traceSubagentLaunch("interactive.watch.pollResult", {
+		name: running.name,
+		surface,
+		sessionFile: running.sessionFile,
+		reason: pollResult.reason,
+		exitCode: pollResult.exitCode,
+		outputTokens: pollResult.outputTokens,
+		contextTokens: pollResult.contextTokens,
+		completionReason: pollResult.completionReason,
+		pingName: pollResult.ping?.name,
+		pingMessage: pollResult.ping?.message,
+		errorMessage: pollResult.errorMessage,
+	});
+}
+
+/** Assemble the parent-visible result of a finished interactive generation. */
+async function buildInteractiveGenerationResult(
+	running: RunningSubagent,
+	runtime: InteractiveWatchRuntime,
+	pollResult: PollResult,
+	exitSignal: PollResult | null | undefined,
+): Promise<InteractiveGenerationOutcome> {
+	const { name, task, startTime, sessionFile } = running;
+	const elapsed = Math.floor((Date.now() - startTime) / 1000);
+	const { summary, summarySource } = getSummary(running, pollResult);
+	const errorMessage = pollResult.reason === "error" ? pollResult.errorMessage : undefined;
+	const finalContextUsage = resolveFinalContextUsage(running, pickFinalUsageSource(pollResult, exitSignal));
+	const timeoutFields = recordTimeoutOutcome(running, pollResult);
+	cleanupDoneSentinel(running);
+
+	try {
+		await runtime.closeRunningSurface(running);
+	} catch {}
+
+	return {
+		kind: "result",
+		result: withTimeoutWrapUp(running, {
+			name,
+			task,
+			summary,
+			summarySource,
+			sessionFile: running.noSession ? undefined : sessionFile,
+			// A pane closed by the runtime still reports a clean exit; a killed
+			// runaway must never be filed as a success.
+			exitCode: timeoutFields.timedOut ? pollResult.exitCode || 1 : pollResult.exitCode,
+			elapsed,
+			outputTokens: preferPollValue(pollResult.outputTokens, exitSignal?.outputTokens),
+			...finalContextUsage,
+			...timeoutFields,
+			ping: preferPollValue(pollResult.ping, exitSignal?.ping),
+			errorMessage,
+		}),
+	};
+}
+
+/** Result carried when a runtime kill spent the budget before the poll failed:
+ * the transcript-derived summary plus the timeout verdict fields. */
+function buildInteractiveTimeoutExitResult(
+	running: RunningSubagent,
+	timeoutFields: TimeoutOutcomeFields,
+): SubagentResult {
+	const { summary, summarySource } = getSummary(running, { reason: "error", exitCode: 1 });
+
+	return withTimeoutWrapUp(running, {
+		name: running.name,
+		task: running.task,
+		summary,
+		summarySource,
+		sessionFile: running.noSession ? undefined : running.sessionFile,
+		exitCode: 1,
+		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
+		outputTokens: 0,
+		...timeoutFields,
+	});
+}
+
+/** Finish a generation whose poll threw: cleanup runs to completion while the
+ * deadline clock is still alive, then the outcome decides the verdict. */
+async function handleInteractiveWatchError(
+	running: RunningSubagent,
+	runtime: InteractiveWatchRuntime,
+	signal: AbortSignal,
+	surface: string,
+	errorMessage: string,
+): Promise<InteractiveGenerationOutcome> {
+	traceSubagentLaunch("interactive.watch.error", {
+		name: running.name,
+		surface,
+		sessionFile: running.sessionFile,
+		errorMessage,
+		signalAborted: signal.aborted,
+	});
+	cleanupDoneSentinel(running);
+
+	try {
+		await runtime.closeRunningSurface(running);
+	} catch {}
+
+	if (wrapUpRestartPending(running, signal)) return { kind: "restart" };
+
+	// A spent budget explains the failed poll: the watcher closed the surface
+	// out from under it. Reporting "cancelled" or a raw surface error here
+	// would hide the only fact the parent needs.
+	const timeoutFields = recordTimeoutOutcome(running);
+
+	if (timeoutFields.timedOut)
+		return { kind: "result", result: buildInteractiveTimeoutExitResult(running, timeoutFields) };
+
+	if (signal.aborted) return { kind: "result", result: buildInteractiveCancellationResult(running) };
+
+	return {
+		kind: "result",
+		result: withTimeoutWrapUp(running, {
+			name: running.name,
+			task: running.task,
+			summary: `Subagent error: ${errorMessage}`,
+			summarySource: "runtime",
+			exitCode: 1,
+			elapsed: Math.floor((Date.now() - running.startTime) / 1000),
+			outputTokens: 0,
+			error: errorMessage,
+		}),
+	};
+}
+
+/** Watch one interactive generation's surface for its exit signal. */
+function pollInteractiveGeneration(
+	running: RunningSubagent,
+	runtime: InteractiveWatchRuntime,
+	signal: AbortSignal,
+	surface: string,
+	onTick: () => void,
+): Promise<PollResult> {
+	return getMuxBackend() === "zellij"
+		? pollForZellijFiles(running, signal, onTick)
+		: (runtime.pollForExit ?? pollForExit)(surface, signal, {
+				interval: 1000,
+				sessionFile: running.sessionFile,
+				doneSentinelFile: running.doneSentinelFile,
+				onTick,
+			});
+}
+
+/** A due wrap-up restart owns a plain (non-ping) outcome: close the surface
+ * and rerun the generation instead of reporting a result. */
+async function finishForWrapUpRestartIfDue(
+	running: RunningSubagent,
+	runtime: InteractiveWatchRuntime,
+	signal: AbortSignal,
+	pollResult: PollResult,
+	exitSignal: PollResult | null | undefined,
+): Promise<boolean> {
+	if (!(wrapUpRestartPending(running, signal) && pollResult.reason !== "ping" && exitSignal?.reason !== "ping")) {
+		return false;
+	}
+
+	cleanupDoneSentinel(running);
+
+	try {
+		await runtime.closeRunningSurface(running);
+	} catch {}
+
+	return true;
+}
+
 async function watchInteractiveGeneration(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 ): Promise<InteractiveGenerationOutcome> {
-	const { name, task, startTime, sessionFile } = running;
 	const surface = running.surface;
 
 	if (!surface) throw new Error("watchSubagent called on a background agent (no surface)");
-	let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 
-	const updateStats = () => {
-		const now = Date.now();
+	const closeSurface: CloseInteractiveSurface = (abortOnFailure) =>
+		void closeTimedOutSurface(running, runtime, abortOnFailure);
 
-		try {
-			if (existsSync(sessionFile)) {
-				const stat = statSync(sessionFile);
-				const previousEntries = running.entries ?? 0;
-				const entries = getEntryCount(sessionFile);
-
-				// Only the child's own output restarts the idle clock; a prompt the
-				// runtime wrote into the session is not child progress.
-				const produced =
-					entries > previousEntries ? hasChildProgress(getNewEntries(sessionFile, previousEntries)) : false;
-
-				observeSubagentProgress(running, stat.size, now, produced);
-				running.entries = entries;
-			}
-		} catch {}
-
-		const expired = checkSubagentTimeout(running, now);
-
-		if (expired) {
-			noteExpiredDeadline(expired);
-
-			return;
-		}
-
-		const wrapUp = checkSubagentTimeoutWrapUp(running, now);
-
-		if (wrapUp && !running.timeoutWrapUpMode && !hasSubagentExitSidecar(running.sessionFile)) {
-			noteTimeoutWrapUp(wrapUp);
-		}
-
-		armDeadlineTimer();
-	};
-
-	const armDeadlineTimer = () => {
-		if (deadlineTimer) clearTimeout(deadlineTimer);
-		const deadlineAt = getSubagentNextDeadlineAt(running);
-
-		if (deadlineAt === undefined) {
-			deadlineTimer = undefined;
-
-			return;
-		}
-
-		deadlineTimer = setTimeout(
-			() => {
-				deadlineTimer = undefined;
-				updateStats();
-			},
-			Math.max(1, deadlineAt - Date.now()),
-		);
-		deadlineTimer.unref?.();
-	};
-
-	// A child that already published its own outcome finished on its own
-	// terms; the deadline it crossed while exiting is not a runaway.
-	const noteExpiredDeadline = (expired: ExpiredTimeoutBudget): boolean => {
-		if (hasSubagentExitSidecar(running.sessionFile)) return true;
-		running.timeoutExpiry = expired;
-		void closeTimedOutSurface(running, runtime, true);
-		armDeadlineTimer();
-
-		return true;
-	};
-
-	const noteTimeoutWrapUp = (wrapUp: DueTimeoutWrapUp): void => {
-		running.timeoutWrapUp = wrapUp;
-
-		const baseline = wrapUp.kind === "timeout" ? running.startTime : (running.lastProgressAt ?? running.startTime);
-
-		running.timeoutWrapUpDeadlineAt = baseline + wrapUp.seconds * 1000;
-		void closeTimedOutSurface(running, runtime, false);
-	};
-
-	armDeadlineTimer();
+	const clock = createInteractiveDeadlineClock(
+		running,
+		() => closeSurface(true),
+		(wrapUp) => openInteractiveWrapUpWindow(running, closeSurface, wrapUp),
+	);
 
 	try {
 		traceSubagentLaunch("interactive.watch.start", {
-			name,
+			name: running.name,
 			surface,
-			sessionFile,
+			sessionFile: running.sessionFile,
 			signalAborted: signal.aborted,
 		});
 
-		const pollResult =
-			getMuxBackend() === "zellij"
-				? await pollForZellijFiles(running, signal, updateStats)
-				: await (runtime.pollForExit ?? pollForExit)(surface, signal, {
-						interval: 1000,
-						sessionFile,
-						doneSentinelFile: running.doneSentinelFile,
-						onTick: updateStats,
-					});
+		const pollResult = await pollInteractiveGeneration(running, runtime, signal, surface, clock.tick);
 
-		traceSubagentLaunch("interactive.watch.pollResult", {
-			name,
-			surface,
-			sessionFile,
-			reason: pollResult.reason,
-			exitCode: pollResult.exitCode,
-			outputTokens: pollResult.outputTokens,
-			contextTokens: pollResult.contextTokens,
-			completionReason: pollResult.completionReason,
-			pingName: pollResult.ping?.name,
-			pingMessage: pollResult.ping?.message,
-			errorMessage: pollResult.errorMessage,
-		});
-		const exitSignal = pollResult.outputTokens === undefined ? consumeSubagentExitSignal(sessionFile) : undefined;
+		traceInteractivePoll(running, surface, pollResult);
 
-		if (
-			running.timeoutWrapUp &&
-			!running.timeoutWrapUpMode &&
-			!running.timeoutExpiry &&
-			!signal.aborted &&
-			pollResult.reason !== "ping" &&
-			exitSignal?.reason !== "ping"
-		) {
-			cleanupDoneSentinel(running);
+		const exitSignal =
+			pollResult.outputTokens === undefined ? consumeSubagentExitSignal(running.sessionFile) : undefined;
 
-			try {
-				await runtime.closeRunningSurface(running);
-			} catch {}
-
+		if (await finishForWrapUpRestartIfDue(running, runtime, signal, pollResult, exitSignal)) {
 			return { kind: "restart" };
 		}
 
-		const elapsed = Math.floor((Date.now() - startTime) / 1000);
-		const { summary, summarySource } = getSummary(running, pollResult);
-		const errorMessage = pollResult.reason === "error" ? pollResult.errorMessage : undefined;
-		const finalContextUsage = resolveFinalContextUsage(running, pickFinalUsageSource(pollResult, exitSignal));
-		const timeoutFields = recordTimeoutOutcome(running, pollResult);
-		cleanupDoneSentinel(running);
-
-		try {
-			await runtime.closeRunningSurface(running);
-		} catch {}
-
-		return {
-			kind: "result",
-			result: withTimeoutWrapUp(running, {
-				name,
-				task,
-				summary,
-				summarySource,
-				sessionFile: running.noSession ? undefined : sessionFile,
-				// A pane closed by the runtime still reports a clean exit; a killed
-				// runaway must never be filed as a success.
-				exitCode: timeoutFields.timedOut ? pollResult.exitCode || 1 : pollResult.exitCode,
-				elapsed,
-				outputTokens: pollResult.outputTokens ?? exitSignal?.outputTokens,
-				...finalContextUsage,
-				...timeoutFields,
-				ping: pollResult.ping ?? exitSignal?.ping,
-				errorMessage,
-			}),
-		};
+		return await buildInteractiveGenerationResult(running, runtime, pollResult, exitSignal);
 	} catch (err: unknown) {
-		const errorMessage = err instanceof Error ? err.message : String(err);
-		traceSubagentLaunch("interactive.watch.error", {
-			name,
+		// The outcome is awaited so the deadline clock in `finally` outlives
+		// asynchronous surface cleanup; disposing first would erase a verdict
+		// the pending cleanup can still earn.
+		return await handleInteractiveWatchError(
+			running,
+			runtime,
+			signal,
 			surface,
-			sessionFile,
-			errorMessage,
-			signalAborted: signal.aborted,
-		});
-		cleanupDoneSentinel(running);
-
-		try {
-			await runtime.closeRunningSurface(running);
-		} catch {}
-
-		if (running.timeoutWrapUp && !running.timeoutWrapUpMode && !running.timeoutExpiry && !signal.aborted) {
-			return { kind: "restart" };
-		}
-
-		// A spent budget explains the failed poll: the watcher closed the surface
-		// out from under it. Reporting "cancelled" or a raw surface error here
-		// would hide the only fact the parent needs.
-		const timeoutFields = recordTimeoutOutcome(running);
-
-		if (timeoutFields.timedOut) {
-			const { summary, summarySource } = getSummary(running, { reason: "error", exitCode: 1 });
-
-			return {
-				kind: "result",
-				result: withTimeoutWrapUp(running, {
-					name,
-					task,
-					summary,
-					summarySource,
-					sessionFile: running.noSession ? undefined : sessionFile,
-					exitCode: 1,
-					elapsed: Math.floor((Date.now() - startTime) / 1000),
-					outputTokens: 0,
-					...timeoutFields,
-				}),
-			};
-		}
-
-		if (signal.aborted) {
-			return { kind: "result", result: buildInteractiveCancellationResult(running) };
-		}
-
-		return {
-			kind: "result",
-			result: withTimeoutWrapUp(running, {
-				name,
-				task,
-				summary: `Subagent error: ${errorMessage}`,
-				summarySource: "runtime",
-				exitCode: 1,
-				elapsed: Math.floor((Date.now() - startTime) / 1000),
-				outputTokens: 0,
-				error: errorMessage,
-			}),
-		};
+			err instanceof Error ? err.message : String(err),
+		);
 	} finally {
-		if (deadlineTimer) clearTimeout(deadlineTimer);
+		clock.dispose();
 	}
 }
 
@@ -510,6 +497,23 @@ function getSummary(running: RunningSubagent, pollResult: PollResult): SubagentO
 	};
 }
 
+/** A finished sentinel file parses to the child's declared exit code. */
+function readZellijDoneSentinel(running: RunningSubagent): PollResult | null {
+	if (!running.doneSentinelFile || !existsSync(running.doneSentinelFile)) return null;
+
+	const match = readFileSync(running.doneSentinelFile, "utf8").match(/__SUBAGENT_DONE_(\d+)__/);
+
+	return match ? { reason: "sentinel", exitCode: Number(match[1]) } : null;
+}
+
+/** True once the child's zellij pane is gone without a completion signal. */
+async function zellijSurfaceDied(running: RunningSubagent): Promise<boolean> {
+	if (!running.zellijTarget || !running.surface) return false;
+
+	// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: liveness is re-probed once per interval.
+	return !(await isZellijSurfaceLive(running.zellijTarget, running.surface));
+}
+
 async function pollForZellijFiles(
 	running: RunningSubagent,
 	signal: AbortSignal,
@@ -520,18 +524,12 @@ async function pollForZellijFiles(
 
 		if (exit) return exit;
 
-		if (running.doneSentinelFile && existsSync(running.doneSentinelFile)) {
-			const match = readFileSync(running.doneSentinelFile, "utf8").match(/__SUBAGENT_DONE_(\d+)__/);
+		const sentinel = readZellijDoneSentinel(running);
 
-			if (match) return { reason: "sentinel", exitCode: Number(match[1]) };
-		}
+		if (sentinel) return sentinel;
 
-		if (
-			running.zellijTarget &&
-			running.surface &&
-			// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: liveness is re-probed once per interval.
-			!(await isZellijSurfaceLive(running.zellijTarget, running.surface))
-		) {
+		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: liveness is re-probed once per interval.
+		if (await zellijSurfaceDied(running)) {
 			return {
 				reason: "error",
 				exitCode: 1,

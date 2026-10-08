@@ -120,34 +120,7 @@ function formatWaitPlainOutcome(cached: CompletedSubagentResult, refs: string): 
 }
 
 function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): SubagentToolResult {
-	const sessionRef = formatSessionRef(cached);
-
-	const contextRef =
-		cached.reportContextUsage === false ? formatContextExitNotice(cached) : formatFinalContextUsage(cached);
-
-	let text: string;
-
-	if (cached.timedOut) {
-		// A budget kill is the dominant fact about this run: without it the parent
-		// reads an ordinary non-zero exit and retries the same runaway.
-		text = `${formatTimeoutOutcome(
-			{ ...cached, timedOut: cached.timedOut },
-			hasRealSubagentOutput(cached),
-			formatElapsed,
-		)}${sessionRef}${contextRef}`;
-	} else if (cached.errorMessage) {
-		text =
-			`Sub-agent "${cached.name}" failed after ${formatElapsed(cached.elapsed)} ` +
-			`(provider/agent error — auto-retry exhausted).\n\n` +
-			`Error: ${cached.errorMessage}\n\n${formatWaitFailureBody(cached)}${sessionRef}${contextRef}`;
-	} else if (cached.exitCode === 0 && cached.timeoutWrapUp) {
-		text = `${formatTimeoutWrapUpOutcome(
-			{ ...cached, timeoutWrapUp: cached.timeoutWrapUp },
-			formatElapsed,
-		)}${sessionRef}${contextRef}`;
-	} else {
-		text = formatWaitPlainOutcome(cached, `${sessionRef}${contextRef}`);
-	}
+	const text = formatWaitSuccessText(cached);
 
 	const details: CompletedWaitDetails = {
 		id: cached.id,
@@ -176,6 +149,42 @@ function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): Subagent
 	if (cached.errorMessage) details.errorMessage = cached.errorMessage;
 
 	return { content: [{ type: "text", text }], details };
+}
+
+/** Precedence for a completed wait's body: a budget kill, then a failure
+ * after exhausted retries, then a completed wrap-up, then the plain outcome. */
+function formatWaitSuccessText(cached: CompletedSubagentResult): string {
+	const sessionRef = formatSessionRef(cached);
+
+	const contextRef =
+		cached.reportContextUsage === false ? formatContextExitNotice(cached) : formatFinalContextUsage(cached);
+
+	if (cached.timedOut) {
+		// A budget kill is the dominant fact about this run: without it the parent
+		// reads an ordinary non-zero exit and retries the same runaway.
+		return `${formatTimeoutOutcome(
+			{ ...cached, timedOut: cached.timedOut },
+			hasRealSubagentOutput(cached),
+			formatElapsed,
+		)}${sessionRef}${contextRef}`;
+	}
+
+	if (cached.errorMessage) {
+		return (
+			`Sub-agent "${cached.name}" failed after ${formatElapsed(cached.elapsed)} ` +
+			`(provider/agent error — auto-retry exhausted).\n\n` +
+			`Error: ${cached.errorMessage}\n\n${formatWaitFailureBody(cached)}${sessionRef}${contextRef}`
+		);
+	}
+
+	if (cached.exitCode === 0 && cached.timeoutWrapUp) {
+		return `${formatTimeoutWrapUpOutcome(
+			{ ...cached, timeoutWrapUp: cached.timeoutWrapUp },
+			formatElapsed,
+		)}${sessionRef}${contextRef}`;
+	}
+
+	return formatWaitPlainOutcome(cached, `${sessionRef}${contextRef}`);
 }
 
 function getSubagentWaitErrorResult(message: string, error: string, extra: WaitErrorExtra = {}): SubagentToolResult {
@@ -276,6 +285,80 @@ function releaseSubagentWaitOwnership(runtime: WaitRuntime, running: RunningSuba
 	runtime.updateWidget();
 }
 
+function interruptedWaitResult(running: RunningSubagent): SubagentToolResult {
+	return getSubagentWaitErrorResult(`Waiting for sub-agent "${running.name}" was interrupted.`, "interrupted", {
+		id: running.id,
+	});
+}
+
+function awaitCachedSubagentResult(cached: CompletedSubagentResult): SubagentToolResult {
+	cached.deliveryState = "awaited";
+	cached.deliveredTo = "wait";
+
+	return getSubagentWaitSuccessResult(cached);
+}
+
+/** Race the completion promise against the timeout and abort signals, then
+ * translate the winning arm into the parent-visible result. */
+/** Register the abort arm of the wait race; the first abort resolves it. */
+function pushWaitAbortRace(
+	races: Array<Promise<WaitRaceOutcome>>,
+	handles: WaitRaceHandles,
+	signal: AbortSignal,
+): void {
+	races.push(
+		new Promise((resolve) => {
+			const onAbort = () => resolve({ kind: "interrupted" as const });
+			signal.addEventListener("abort", onAbort, { once: true });
+			handles.abortCleanup = () => signal.removeEventListener("abort", onAbort);
+		}),
+	);
+}
+
+async function raceSubagentCompletion(
+	params: WaitParams,
+	runtime: WaitRuntime,
+	running: RunningSubagent,
+	completionPromise: Promise<SubagentResult>,
+	signal: AbortSignal | undefined,
+	ownerId: string,
+	handles: WaitRaceHandles,
+): Promise<SubagentToolResult> {
+	const races: Array<Promise<WaitRaceOutcome>> = [
+		completionPromise.then((result) => ({ kind: "completed" as const, result })),
+	];
+
+	pushWaitTimeoutRace(races, params.timeout, handles);
+
+	if (signal) {
+		// The abort listener must register before this first await: an abort that
+		// lands between the call and here has to win the race, not skip it.
+		if (signal.aborted) {
+			await stopInterruptedWait(runtime, running);
+
+			return interruptedWaitResult(running);
+		}
+
+		pushWaitAbortRace(races, handles, signal);
+	}
+
+	const outcome = await Promise.race(races);
+
+	if (outcome.kind === "completed") {
+		return getWaitCompletionResult(runtime, running, outcome.result);
+	}
+
+	releaseSubagentWaitOwnership(runtime, running, ownerId);
+
+	if (outcome.kind === "interrupted") {
+		await stopInterruptedWait(runtime, running);
+
+		return interruptedWaitResult(running);
+	}
+
+	return getWaitTimeoutResult(params, running);
+}
+
 export async function waitForSubagentResult(
 	params: WaitParams,
 	runtime: WaitRuntime,
@@ -286,14 +369,7 @@ export async function waitForSubagentResult(
 
 	if (rejection) return rejection;
 
-	const cached = match.cached;
-
-	if (cached) {
-		cached.deliveryState = "awaited";
-		cached.deliveredTo = "wait";
-
-		return getSubagentWaitSuccessResult(cached);
-	}
+	if (match.cached) return awaitCachedSubagentResult(match.cached);
 
 	const running = match.running;
 
@@ -316,50 +392,7 @@ export async function waitForSubagentResult(
 	const handles: WaitRaceHandles = {};
 
 	try {
-		const completionPromise = running.completionPromise.then((result) => ({
-			kind: "completed" as const,
-			result,
-		}));
-
-		const races: Array<Promise<WaitRaceOutcome>> = [completionPromise];
-
-		pushWaitTimeoutRace(races, params.timeout, handles);
-
-		if (signal) {
-			if (signal.aborted) {
-				await stopInterruptedWait(runtime, running);
-
-				return getSubagentWaitErrorResult(`Waiting for sub-agent "${running.name}" was interrupted.`, "interrupted", {
-					id: running.id,
-				});
-			}
-
-			races.push(
-				new Promise((resolve) => {
-					const onAbort = () => resolve({ kind: "interrupted" as const });
-					signal.addEventListener("abort", onAbort, { once: true });
-					handles.abortCleanup = () => signal.removeEventListener("abort", onAbort);
-				}),
-			);
-		}
-
-		const outcome = await Promise.race(races);
-
-		if (outcome.kind === "completed") {
-			return getWaitCompletionResult(runtime, running, outcome.result);
-		}
-
-		releaseSubagentWaitOwnership(runtime, running, ownerId);
-
-		if (outcome.kind === "interrupted") {
-			await stopInterruptedWait(runtime, running);
-
-			return getSubagentWaitErrorResult(`Waiting for sub-agent "${running.name}" was interrupted.`, "interrupted", {
-				id: running.id,
-			});
-		}
-
-		return getWaitTimeoutResult(params, running);
+		return await raceSubagentCompletion(params, runtime, running, running.completionPromise, signal, ownerId, handles);
 	} finally {
 		if (handles.timeout) clearTimeout(handles.timeout);
 		handles.abortCleanup?.();

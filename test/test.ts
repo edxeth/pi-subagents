@@ -170,6 +170,8 @@ await import("./runtime/background-watch.test.ts");
 
 await import("./runtime/background-watch-timeout.test.ts");
 
+await import("./runtime/background-exit-summary.test.ts");
+
 await import("./runtime/timeout-budget.test.ts");
 
 await import("./runtime/timeout-wrap-up.test.ts");

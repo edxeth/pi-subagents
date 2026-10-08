@@ -1,3 +1,4 @@
+import { ChildProcess } from "node:child_process";
 import type { RunningSubagent } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
 import { shutdownSubagentsForParentExitWithRuntime } from "../../src/runtime/shutdown.ts";
@@ -20,6 +21,64 @@ import {
 void describe("subagent shutdown policy", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
+	});
+
+	void it("falls back to killing the child directly when its process group is gone", async () => {
+		const kills: NodeJS.Signals[] = [];
+		const fakeChild = new ChildProcess();
+		// No such process group exists, so the group signal throws ESRCH.
+		Object.defineProperty(fakeChild, "pid", { value: 999_999_999 });
+		fakeChild.kill = (signal?: NodeJS.Signals) => {
+			kills.push(signal ?? "SIGTERM");
+
+			return true;
+		};
+
+		const running: RunningSubagent = {
+			id: "orphan-group",
+			name: "Orphan group",
+			task: "work",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: Date.now(),
+			sessionFile: "/tmp/orphan-group-shutdown.jsonl",
+			childProcess: fakeChild,
+		};
+
+		setRunningSubagentForTest(running);
+		await shutdownSubagentsForTest();
+
+		assert.deepEqual(kills, ["SIGTERM"], "an ESRCH group kill must fall back to killing the child");
+	});
+
+	void it("leaves a child without a process id alone at shutdown", async () => {
+		const kills: NodeJS.Signals[] = [];
+		const fakeChild = new ChildProcess();
+		fakeChild.kill = (signal?: NodeJS.Signals) => {
+			kills.push(signal ?? "SIGTERM");
+
+			return true;
+		};
+
+		const running: RunningSubagent = {
+			id: "no-pid",
+			name: "No pid",
+			task: "work",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: Date.now(),
+			sessionFile: "/tmp/no-pid-shutdown.jsonl",
+			childProcess: fakeChild,
+		};
+
+		setRunningSubagentForTest(running);
+		await shutdownSubagentsForTest();
+
+		assert.deepEqual(kills, [], "a child without a pid has nothing to signal");
 	});
 
 	void it("awaits interactive surface closure during session shutdown", async () => {

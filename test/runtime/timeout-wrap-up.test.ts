@@ -217,6 +217,154 @@ esac
 		}
 	});
 
+	void it("aborts a wrap-up restart whose shell-ready wait crosses an abort", async () => {
+		const dir = createTestDir();
+		const capsuleRoot = join(dir, "capsules");
+		mkdirSync(capsuleRoot, { recursive: true });
+		const binDir = dir;
+		const tmuxLog = join(dir, "tmux.log");
+		writeFileSync(tmuxLog, "");
+		writeExecutable(
+			binDir,
+			"tmux",
+			`#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${tmuxLog}"
+case "$1" in
+  new-window) printf '%%42\n' ;;
+  send-keys) exit 0 ;;
+esac
+`,
+		);
+		const originalPath = process.env.PATH;
+		const originalMux = process.env.PI_SUBAGENT_MUX;
+		const originalTmux = process.env.TMUX;
+		const originalShell = process.env.SHELL;
+		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+		process.env.PI_SUBAGENT_MUX = "tmux";
+		process.env.TMUX = "fake-tmux-socket";
+		process.env.SHELL = "/bin/sh";
+		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
+		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
+
+		try {
+			const sessionFile = join(dir, "interactive-abort-child.jsonl");
+			writeFileSync(
+				sessionFile,
+				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+			);
+			const running = makeRunning(dir, sessionFile);
+			running.mode = "interactive";
+
+			const metadata = running.launchMetadata;
+			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
+			running.launchMetadata = { ...metadata, mode: "interactive" };
+
+			const aborts = new AbortController();
+
+			setTimeout(() => aborts.abort(), 100);
+
+			await assert.rejects(
+				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 5000 }, aborts.signal),
+				/aborted/i,
+			);
+
+			const log = readFileSync(tmuxLog, "utf8");
+			assert.match(log, /new-window/, "the wrap-up pane is created before the shell-ready wait");
+			assert.match(log, /kill-pane -t %42/, "an aborted wrap-up launch must close its pane");
+			assert.equal(running.surface, undefined, "the aborted launch must not leave the surface live");
+		} finally {
+			if (originalPath === undefined) delete process.env.PATH;
+			else process.env.PATH = originalPath;
+
+			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
+			else process.env.PI_SUBAGENT_MUX = originalMux;
+
+			if (originalTmux === undefined) delete process.env.TMUX;
+			else process.env.TMUX = originalTmux;
+
+			if (originalShell === undefined) delete process.env.SHELL;
+			else process.env.SHELL = originalShell;
+
+			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
+			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
+		}
+	});
+
+	void it("closes a created wrap-up pane when an abort lands during its creation", async () => {
+		const dir = createTestDir();
+		const capsuleRoot = join(dir, "capsules");
+		mkdirSync(capsuleRoot, { recursive: true });
+		const binDir = dir;
+		const tmuxLog = join(dir, "tmux.log");
+		writeFileSync(tmuxLog, "");
+		writeExecutable(
+			binDir,
+			"tmux",
+			`#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${tmuxLog}"
+case "$1" in
+  new-window) sleep 0.2; printf '%%42\n' ;;
+  send-keys) exit 0 ;;
+esac
+`,
+		);
+		const originalPath = process.env.PATH;
+		const originalMux = process.env.PI_SUBAGENT_MUX;
+		const originalTmux = process.env.TMUX;
+		const originalShell = process.env.SHELL;
+		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+		process.env.PI_SUBAGENT_MUX = "tmux";
+		process.env.TMUX = "fake-tmux-socket";
+		process.env.SHELL = "/bin/sh";
+		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
+		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
+
+		try {
+			const sessionFile = join(dir, "interactive-creation-abort.jsonl");
+			writeFileSync(
+				sessionFile,
+				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+			);
+			const running = makeRunning(dir, sessionFile);
+			running.mode = "interactive";
+
+			const metadata = running.launchMetadata;
+			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
+			running.launchMetadata = { ...metadata, mode: "interactive" };
+
+			const aborts = new AbortController();
+
+			// The abort lands during the shell-ready wait, after the pane exists:
+			// the caller owns the created surface and must close it in the catch.
+			setTimeout(() => aborts.abort(), 100);
+
+			await assert.rejects(
+				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 300 }, aborts.signal),
+				/aborted/i,
+			);
+
+			const log = readFileSync(tmuxLog, "utf8");
+			assert.match(log, /new-window/, "the pane was created before the abort landed");
+			assert.match(log, /kill-pane -t %42/, "the pane created before the abort must still be closed");
+			assert.equal(running.surface, undefined, "the aborted launch must not leave the surface live");
+		} finally {
+			if (originalPath === undefined) delete process.env.PATH;
+			else process.env.PATH = originalPath;
+
+			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
+			else process.env.PI_SUBAGENT_MUX = originalMux;
+
+			if (originalTmux === undefined) delete process.env.TMUX;
+			else process.env.TMUX = originalTmux;
+
+			if (originalShell === undefined) delete process.env.SHELL;
+			else process.env.SHELL = originalShell;
+
+			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
+			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
+		}
+	});
+
 	void it("applies persisted deny-env to interactive wrap-up children", async () => {
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");

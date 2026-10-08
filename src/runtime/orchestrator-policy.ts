@@ -69,6 +69,34 @@ export function chooseOrchestratorBaseline(
 }
 
 /** Restore normal tools while respecting visible live tool changes. */
+/** True when a branch start must rewrite persisted orchestrator state: the
+ * branch recorded no tools, or its recorded baseline/enabled flag no longer
+ * matches what this controller resolved. */
+export function branchStateNeedsPersist(
+	persisted: { activeTools?: readonly string[]; enabled?: boolean } | undefined,
+	baseline: readonly string[],
+	enabled: boolean,
+): boolean {
+	return (
+		!persisted?.activeTools || !sameOrchestratorTools(persisted.activeTools, baseline) || persisted.enabled !== enabled
+	);
+}
+
+/** The normal set a failed persist keeps: unchanged while a mode is active,
+ * otherwise the controller-restricted current tools. */
+export function normalToolsAfterFailedPersist(
+	currentMode: boolean,
+	normalActiveTools: readonly string[],
+	currentTools: readonly string[],
+): string[] {
+	return currentMode ? [...normalActiveTools] : [...currentTools];
+}
+
+/** The mode-scoped active-tool mirror for the applied mode. */
+export function orchestratorModeActiveTools(enabled: boolean, desiredTools: readonly string[]): string[] {
+	return enabled ? [...desiredTools] : [];
+}
+
 export function deriveNormalToolsOnDisable(
 	currentTools: readonly string[],
 	normalActiveTools: readonly string[],
