@@ -204,6 +204,8 @@ await import("./runtime/resume-tool.test.ts");
 
 await import("./runtime/resume-prompt-delivery.test.ts");
 
+await import("./runtime/resume-zellij-delivery.test.ts");
+
 await import("./runtime/resume-env-deny.test.ts");
 
 await import("./runtime/skill-visibility-env.test.ts");

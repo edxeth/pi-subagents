@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { readSubagentLaunchMetadataEntries } from "../../src/session/launch-metadata-reader.ts";
 import {
 	afterEach,
 	assert,
@@ -379,6 +380,170 @@ void describe("subagent_resume extension parity", () => {
 			const running = await resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime());
 
 			assert.equal(running.childProcess?.spawnargs.includes("--no-extensions"), true);
+		} finally {
+			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
+		}
+	});
+});
+
+void describe("subagent_resume launch refusals and watcher wiring", () => {
+	void it("refuses to resume a missing session file", async () => {
+		await assert.rejects(
+			() =>
+				resumeSubagentSession(
+					{ sessionFile: "/nonexistent/pi-resume/child.jsonl", mode: "background" },
+					createResumeRuntime(),
+				),
+			/Session file not found/,
+		);
+	});
+
+	void it("refuses a resume when the caller spawn budget is exhausted", async () => {
+		const dir = createTestDir();
+		const saved = process.env.PI_SUBAGENT_SPAWN_BUDGET;
+		process.env.PI_SUBAGENT_SPAWN_BUDGET = "0";
+
+		try {
+			const sessionFile = join(dir, "child.jsonl");
+			writeFileSync(
+				sessionFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "s",
+					timestamp: new Date().toISOString(),
+					cwd: dir,
+				}) + "\n",
+			);
+
+			await assert.rejects(
+				() => resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
+				/exhausted/,
+			);
+		} finally {
+			if (saved === undefined) delete process.env.PI_SUBAGENT_SPAWN_BUDGET;
+			else process.env.PI_SUBAGENT_SPAWN_BUDGET = saved;
+		}
+	});
+
+	void it("refuses interactive resumes without a mux but still launches background ones", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
+		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		process.env.PI_SUBAGENT_PI_COMMAND = bin;
+		const unmuxed: ResumeServiceRuntime = { ...createResumeRuntime(), isMuxAvailable: () => false };
+
+		try {
+			const sessionFile = join(dir, "child.jsonl");
+			writeFileSync(
+				sessionFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "s",
+					timestamp: new Date().toISOString(),
+					cwd: dir,
+				}) + "\n",
+			);
+			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+				version: 1,
+				timestamp: new Date().toISOString(),
+				name: "resume-child",
+				agent: "scout",
+				mode: "interactive",
+				sessionMode: "fork",
+				autoExit: true,
+				parentClosePolicy: "terminate",
+				blocking: false,
+				async: true,
+				denyTools: [],
+				noContextFiles: false,
+				noSession: false,
+				agentConfigDir: dir,
+				cwd: dir,
+				boundarySystemPrompt: false,
+			});
+
+			await assert.rejects(() => resumeSubagentSession({ sessionFile }, unmuxed), /multiplexer/);
+
+			const backgroundFile = join(dir, "background.jsonl");
+			writeFileSync(
+				backgroundFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "bg",
+					timestamp: new Date().toISOString(),
+					cwd: dir,
+				}) + "\n",
+			);
+			const running = await resumeSubagentSession({ sessionFile: backgroundFile, mode: "background" }, unmuxed);
+
+			assert.ok(running.childProcess, "background resume must not require a mux");
+		} finally {
+			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
+		}
+	});
+
+	void it("refuses to resume a finished verifier run", async () => {
+		const dir = createTestDir();
+		const saved = process.env.PI_SUBAGENT_VF_RUN_DIR;
+		process.env.PI_SUBAGENT_VF_RUN_DIR = dir;
+
+		try {
+			await assert.rejects(
+				() =>
+					resumeSubagentSession({ sessionFile: join(dir, "child.jsonl"), mode: "background" }, createResumeRuntime()),
+				/cannot be resumed/,
+			);
+		} finally {
+			if (saved === undefined) delete process.env.PI_SUBAGENT_VF_RUN_DIR;
+			else process.env.PI_SUBAGENT_VF_RUN_DIR = saved;
+		}
+	});
+
+	void it("wires background resumes to the background watcher without persisting new metadata", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
+		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		process.env.PI_SUBAGENT_PI_COMMAND = bin;
+		const watchers: string[] = [];
+		const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
+
+		const runtime: ResumeServiceRuntime = {
+			...createResumeRuntime(),
+			watchBackgroundSubagent: () => {
+				watchers.push("background");
+
+				return Promise.resolve(emptyResult);
+			},
+			watchSubagent: () => {
+				watchers.push("foreground");
+
+				return Promise.resolve(emptyResult);
+			},
+		};
+
+		try {
+			const sessionFile = join(dir, "child.jsonl");
+			writeFileSync(
+				sessionFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "s",
+					timestamp: new Date().toISOString(),
+					cwd: dir,
+				}) + "\n",
+			);
+
+			const running = await resumeSubagentSession({ sessionFile, mode: "background" }, runtime);
+
+			assert.deepEqual(watchers, ["background"]);
+			assert.equal(running.completionPromise instanceof Promise, true);
+			assert.equal(readSubagentLaunchMetadataEntries(sessionFile).length, 0);
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;

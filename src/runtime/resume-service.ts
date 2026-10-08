@@ -1,52 +1,30 @@
-import { spawn, type SpawnOptions } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
-import { getArtifactStorageRoot } from "../artifact-storage.ts";
-import { buildAppendSystemInheritancePlan } from "../launch/append-system.ts";
-import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
-import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
-import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary.ts";
-import { parseEnvString } from "../launch/env.ts";
-import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { resolveSubagentTimeoutState } from "../launch/policy.ts";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
-import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
-import { buildResumePiArgs, getResumeCwd, resolveResumeLaunchMetadata } from "../launch/resume.ts";
+import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../launch/resume.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
 import { resolveSubagentCwd } from "../launch/runtime-paths.ts";
-import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
-import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
-import { getZellijShellCommand, resolveZellijTarget } from "../mux/zellij-runtime.ts";
-import { createSurface, getMuxBackend, muxSetupHint, sendShellCommand } from "../mux.ts";
-import {
-	mergeResumeInvocationMetadata,
-	resolveResumeHerdrPlacementPolicy,
-	resolveResumeLaunchMetadataForInvocation,
-	resolveResumeZellijPlacementPolicy,
-} from "./resume-invocation.ts";
+import { muxSetupHint } from "../mux.ts";
+import { mergeResumeInvocationMetadata, resolveResumeLaunchMetadataForInvocation } from "./resume-invocation.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
 import { clearSubagentTimeoutSidecar, readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
 import { getEntryCount } from "../session/session.ts";
 import {
-	getDoneSentinelFile,
 	isResumeMode,
 	readSubagentExtensionEntry,
+	type ResumeMode,
 	type StoredSubagentLaunchMetadata,
 	writeSubagentLaunchMetadataEntry,
 	writeSubagentModelStateEntries,
 } from "../session/session-files.ts";
 import { buildResumeSpawnEnv, narrowSpawnBudget, parseSpawnEnv, resolveSpawnPolicy } from "../spawn/policy.ts";
-import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
-import {
-	PI_SUBAGENT_IDLE_TIMEOUT,
-	PI_SUBAGENT_TIMEOUT,
-	PI_SUBAGENT_TIMEOUT_STARTED_AT,
-	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
-} from "../tools/timeout-reminders.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
+import { buildResumeEnvVars } from "./resume-env.ts";
+import { deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
 import {
 	claimSpawnWidthSlot,
 	getLiveSlotCount,
@@ -154,29 +132,19 @@ function assertResumePolicyEntriesValid(
 	assertStoredPolicyValid(latest);
 }
 
-/**
- * Migration-added guard: a plain surface must exist by the time the shell
- * command is delivered; there is nothing to send it to otherwise.
- */
-function requireCreatedResumeSurface(surface: string | undefined): string {
-	if (!surface) throw new Error("The resume surface was not created.");
-
-	return surface;
-}
-
-async function resumeSubagentSessionWithoutWidth(
-	input: ResumeSessionInput,
-	runtime: ResumeServiceRuntime,
-): Promise<RunningSubagent> {
-	const { sessionFile, task } = input;
-
+function assertResumeSessionFileExists(sessionFile: string): void {
 	if (!existsSync(sessionFile)) {
 		throw new Error(`Session file not found: ${sessionFile}`);
 	}
+}
 
-	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;
-	const metadata = resolveResumeLaunchMetadata(sessionFile, explicitMode);
-	const launchMetadataEntries = readSubagentLaunchMetadataEntries(sessionFile);
+/**
+ * Select the records that shape the launch, validating both before anything
+ * is merged: the first owns the grants, the latest carries invocation changes.
+ */
+function resolveResumeRecords(input: ResumeSessionInput, explicitMode: "interactive" | "background" | undefined) {
+	const metadata = resolveResumeLaunchMetadata(input.sessionFile, explicitMode);
+	const launchMetadataEntries = readSubagentLaunchMetadataEntries(input.sessionFile);
 	const launchMetadata = launchMetadataEntries[0];
 	const latestLaunchMetadata = launchMetadataEntries[launchMetadataEntries.length - 1];
 
@@ -187,13 +155,13 @@ async function resumeSubagentSessionWithoutWidth(
 			? mergeResumeInvocationMetadata(launchMetadata, latestLaunchMetadata)
 			: launchMetadata;
 
-	const invocationMetadata = resolveResumeLaunchMetadataForInvocation(
-		invocationMetadataSource,
-		input.model,
-		input.thinking,
-		runtime.modelRegistry,
-	);
+	return { metadata, launchMetadata, invocationMetadataSource };
+}
 
+function resolveResumeInvocationState(
+	metadata: ResumeLaunchMetadata,
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
+) {
 	const resumedAutoExit =
 		metadata.mode === "background" ? true : (invocationMetadata?.autoExit ?? metadata.autoExit ?? true);
 
@@ -202,46 +170,108 @@ async function resumeSubagentSessionWithoutWidth(
 			? { ...invocationMetadata, autoExit: resumedAutoExit }
 			: invocationMetadata;
 
-	const shouldPersistInvocationMetadata = invocationMetadata && invocationMetadata !== invocationMetadataSource;
-	const targetAgent = launchMetadata?.agent ?? metadata.agent ?? input.agent;
-	const targetCwd = launchMetadata?.cwd ?? invocationMetadataSource?.cwd ?? process.cwd();
+	return { resumedAutoExit, resumedInvocationMetadata };
+}
 
-	const targetDefs = targetAgent
-		? loadAgentDefaultsFromDefinitions(targetAgent, undefined, targetCwd, resolveSubagentCwd)
-		: null;
+function resolveResumeTargetAgent(
+	launchMetadata: StoredSubagentLaunchMetadata | undefined,
+	metadata: ResumeLaunchMetadata,
+	input: ResumeSessionInput,
+): string | undefined {
+	return launchMetadata?.agent ?? metadata.agent ?? input.agent;
+}
 
-	const callerEnv = parseSpawnEnv(process.env);
+function resolveResumeTargetCwd(records: {
+	launchMetadata: StoredSubagentLaunchMetadata | undefined;
+	invocationMetadataSource: StoredSubagentLaunchMetadata | undefined;
+}): string {
+	return records.launchMetadata?.cwd ?? records.invocationMetadataSource?.cwd ?? process.cwd();
+}
 
-	const targetSpawning = launchMetadata?.spawnableAgents === true ? true : (launchMetadata?.spawnableAgents ?? false);
+function loadResumeTargetDefaults(targetAgent: string | undefined, targetCwd: string) {
+	return targetAgent ? loadAgentDefaultsFromDefinitions(targetAgent, undefined, targetCwd, resolveSubagentCwd) : null;
+}
 
-	const spawnPolicy = resolveSpawnPolicy({
+/**
+ * Migration-added spawn policy gate: the caller's budget and the persisted
+ * record decide whether this resume may launch at all. Throws fail-closed
+ * before any side effect.
+ */
+function resolveResumeTargetSpawning(launchMetadata: StoredSubagentLaunchMetadata | undefined) {
+	return launchMetadata?.spawnableAgents === true ? true : (launchMetadata?.spawnableAgents ?? false);
+}
+
+function buildResumeSpawnPolicyInput(
+	callerEnv: ReturnType<typeof parseSpawnEnv>,
+	targetAgent: string | undefined,
+	targetDefs: ReturnType<typeof loadResumeTargetDefaults>,
+	launchMetadata: StoredSubagentLaunchMetadata | undefined,
+) {
+	return {
 		callerAgent: callerEnv.callerAgent,
 		targetAgent: targetAgent ?? "",
 		callerBudget: callerEnv.callerBudget,
 		callerSpawnable: callerEnv.callerSpawnable,
-		targetSpawning,
+		targetSpawning: resolveResumeTargetSpawning(launchMetadata),
 		targetSpawnDepth: launchMetadata?.spawnBudget ?? 0,
 		targetSpawnWidth: targetDefs?.spawnWidth,
 		targetVisibleTo: targetDefs?.visibleTo ?? ["all"],
 		envDepthCeiling: callerEnv.envDepthCeiling,
 		envWidthCeiling: callerEnv.envWidthCeiling,
-	});
+	};
+}
+
+function resolveResumeSpawnPolicy(
+	callerEnv: ReturnType<typeof parseSpawnEnv>,
+	targetAgent: string | undefined,
+	targetDefs: ReturnType<typeof loadResumeTargetDefaults>,
+	launchMetadata: StoredSubagentLaunchMetadata | undefined,
+) {
+	const spawnPolicy = resolveSpawnPolicy(
+		buildResumeSpawnPolicyInput(callerEnv, targetAgent, targetDefs, launchMetadata),
+	);
 
 	if (!spawnPolicy.allowed) {
 		throw new Error(`Error: ${spawnPolicy.reason ?? "Spawn policy denied this target."}`);
 	}
 
+	return spawnPolicy;
+}
+
+function resolveResumeSpawnAccess(
+	callerEnv: ReturnType<typeof parseSpawnEnv>,
+	targetAgent: string | undefined,
+	targetDefs: ReturnType<typeof loadResumeTargetDefaults>,
+	launchMetadata: StoredSubagentLaunchMetadata | undefined,
+) {
+	const spawnPolicy = resolveResumeSpawnPolicy(callerEnv, targetAgent, targetDefs, launchMetadata);
 	const narrowedSpawnBudget = narrowSpawnBudget(launchMetadata, callerEnv.callerBudget, callerEnv.envDepthCeiling);
-
 	const resumeSpawnEnv = buildResumeSpawnEnv(launchMetadata, narrowedSpawnBudget, spawnPolicy.effectiveWidth);
-	const name = invocationMetadata?.name ?? metadata.name ?? input.name ?? "Resume";
-	const displayName = input.name ?? name;
 
+	return { narrowedSpawnBudget, resumeSpawnEnv };
+}
+
+function resolveResumeNames(
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
+	metadata: ResumeLaunchMetadata,
+	input: ResumeSessionInput,
+) {
+	const name = invocationMetadata?.name ?? metadata.name ?? input.name ?? "Resume";
+
+	return { name, displayName: input.name ?? name };
+}
+
+function assertResumeMuxAvailable(
+	metadata: ResumeLaunchMetadata,
+	runtime: Pick<ResumeServiceRuntime, "isMuxAvailable">,
+): void {
 	if (metadata.mode === "interactive" && !runtime.isMuxAvailable()) {
 		throw new Error(`Subagents require a supported terminal multiplexer. ${muxSetupHint()}`);
 	}
+}
 
-	// Guard: reject duplicate resume of the same session file
+/** Guard: reject duplicate resume of the same session file. */
+function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFile: string): void {
 	const normalizedFile = resolve(sessionFile);
 
 	for (const existing of runtime.runningSubagents.values()) {
@@ -252,305 +282,310 @@ async function resumeSubagentSessionWithoutWidth(
 			);
 		}
 	}
+}
 
+/**
+ * Read and clear the previous run's leftovers before launching. The previous
+ * verdict is read before clearing it: it carries the budgets the killed run
+ * was under, which is the only record for a session mode that never persisted
+ * launch metadata. Clearing the verdict is what lets a resumed run that
+ * finishes cleanly release a session an earlier timeout had flagged, while a
+ * resumed run that times out again writes a fresh one.
+ */
+function clearResumeSidecars(sessionFile: string) {
 	const entryCountBefore = getEntryCount(sessionFile);
 	clearSubagentExitSidecar(sessionFile);
-	// Read the previous verdict before clearing it: it carries the budgets the
-	// killed run was under, which is the only record for a session mode that
-	// never persisted launch metadata.
 	const previousTimeout = readSubagentTimeoutSidecar(sessionFile);
-	// The previous run's verdict is spent. Clearing it here is what lets a
-	// resumed run that finishes cleanly release a session an earlier timeout
-	// had flagged, while a resumed run that times out again writes a fresh one.
 	clearSubagentTimeoutSidecar(sessionFile);
+
+	return { entryCountBefore, previousTimeout };
+}
+
+function resolveSavedExtensions(
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
+	sessionFile: string,
+): string[] | undefined {
+	return invocationMetadata ? invocationMetadata.extensions : readSubagentExtensionEntry(sessionFile);
+}
+
+async function buildResumeLaunchArgs(options: {
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined;
+	savedExtensions: string[] | undefined;
+	sessionFile: string;
+	sessionMode: ResumeMode;
+	narrowedSpawnBudget: number;
+	task: string | undefined;
+}): Promise<{
+	extensionArgs: string[];
+	parityArgs: string[];
+	resumeCwd: string | undefined;
+	expandedTask: string | undefined;
+}> {
 	const subagentDonePath = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "subagent-done.ts");
-	const savedExtensions = invocationMetadata ? invocationMetadata.extensions : readSubagentExtensionEntry(sessionFile);
 
 	const extensionArgs =
-		invocationMetadata !== undefined || savedExtensions !== undefined
-			? getExtensionLaunchArgs(savedExtensions, subagentDonePath, narrowedSpawnBudget > 0)
+		options.invocationMetadata !== undefined || options.savedExtensions !== undefined
+			? getExtensionLaunchArgs(options.savedExtensions, subagentDonePath, options.narrowedSpawnBudget > 0)
 			: ["--no-extensions", "-e", subagentDonePath];
 
 	const parityArgs = [
-		...getPersistedPromptLaunchArgs(invocationMetadata),
-		...(await getPersistedSessionParityArgs(invocationMetadata, metadata.mode, narrowedSpawnBudget > 0)),
-		...(invocationMetadata ? [] : ["--no-approve"]),
+		...getPersistedPromptLaunchArgs(options.invocationMetadata),
+		...(await getPersistedSessionParityArgs(
+			options.invocationMetadata,
+			options.sessionMode,
+			options.narrowedSpawnBudget > 0,
+		)),
+		...(options.invocationMetadata ? [] : ["--no-approve"]),
 	];
 
-	const resumeCwd = getResumeCwd(invocationMetadata);
+	const resumeCwd = getResumeCwd(options.invocationMetadata);
 
-	const expandedTask = task
-		? await expandSubagentTask(task, {
-				enabled: invocationMetadata?.taskExpansion === "shell",
+	const expandedTask = options.task
+		? await expandSubagentTask(options.task, {
+				enabled: options.invocationMetadata?.taskExpansion === "shell",
 				cwd: resumeCwd ?? process.cwd(),
 			})
 		: undefined;
 
-	const resumedAgent = invocationMetadata?.agent ?? metadata.agent ?? input.agent;
+	return { extensionArgs, parityArgs, resumeCwd, expandedTask };
+}
 
-	const resumeEnvVars: Record<string, string> = {};
+function resolveResumeTimeoutPolicy(
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
+	previousTimeout: ReturnType<typeof readSubagentTimeoutSidecar>,
+	resumedTimeout: number | undefined,
+	resumedIdleTimeout: number | undefined,
+) {
+	return resolveSubagentTimeoutState({
+		timeout: resumedTimeout,
+		idleTimeout: resumedIdleTimeout,
+		timeoutWarnThreshold: invocationMetadata?.timeoutWarnThreshold,
+		onTimeout: invocationMetadata?.onTimeout ?? (previousTimeout?.blocksResume ? "block-resume" : undefined),
+	});
+}
 
-	// Restore user-configured env vars from the original launch FIRST,
-	// so internal PI vars below can override them if needed.
-	if (invocationMetadata?.env) {
-		const configuredEnv = parseEnvString(invocationMetadata.env);
+function resolveResumeParentClosePolicy(
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
+	metadata: ResumeLaunchMetadata,
+) {
+	return invocationMetadata?.parentClosePolicy ?? metadata.parentClosePolicy ?? "terminate";
+}
 
-		// Strip internal spawn-grant vars from the persisted frontmatter env so a
-		// forged or stale value cannot override the narrowed grant written below.
-		for (const key of [
-			"PI_SUBAGENT_SPAWN_DEPTH",
-			"PI_SUBAGENT_SPAWN_WIDTH",
-			"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
-			"PI_SUBAGENT_SPAWN_BUDGET",
-			"PI_SUBAGENT_SPAWNABLE",
-		]) {
-			delete configuredEnv[key];
-		}
-
-		Object.assign(resumeEnvVars, configuredEnv);
-	}
-
-	Object.assign(
-		resumeEnvVars,
-		buildAppendSystemInheritancePlan({
-			inheritAppendSystem: invocationMetadata?.inheritAppendSystem === true,
-			systemPromptMode: invocationMetadata?.systemPromptMode,
-			systemPrompt: invocationMetadata?.systemPrompt,
-			boundarySystemPrompt: invocationMetadata?.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-		}).env,
-	);
-
-	if (invocationMetadata?.agentConfigDir) {
-		resumeEnvVars.PI_CODING_AGENT_DIR = invocationMetadata.agentConfigDir;
-	} else if (process.env.PI_CODING_AGENT_DIR) {
-		resumeEnvVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
-	}
-
-	const denyTools = new Set<string>();
-
-	if (launchMetadata?.denyTools?.length) {
-		for (const toolName of launchMetadata.denyTools) denyTools.add(toolName);
-	} else if (process.env.PI_DENY_TOOLS) {
-		for (const toolName of process.env.PI_DENY_TOOLS.split(",")
-			.map((rawToolName) => rawToolName.trim())
-			.filter(Boolean)) {
-			denyTools.add(toolName);
-		}
-	}
-
-	for (const toolName of resumeSpawnEnv.denyToolsToAdd) denyTools.add(toolName);
-
-	if (denyTools.size > 0) resumeEnvVars.PI_DENY_TOOLS = [...denyTools].join(",");
-	// These grant variables are deliberately unconditional. Unlike the deny-tools
-	// fallback above, inheriting process.env here would launder the parent's grant.
-	resumeEnvVars.PI_SUBAGENT_SPAWN_BUDGET = resumeSpawnEnv.PI_SUBAGENT_SPAWN_BUDGET;
-	resumeEnvVars.PI_SUBAGENT_SPAWNABLE = resumeSpawnEnv.PI_SUBAGENT_SPAWNABLE;
-	resumeEnvVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE = resumeSpawnEnv.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE;
-
-	if (savedExtensions !== undefined) {
-		resumeEnvVars.PI_SUBAGENT_EXTENSIONS = savedExtensions.join(",");
-	} else if (process.env.PI_SUBAGENT_EXTENSIONS) {
-		resumeEnvVars.PI_SUBAGENT_EXTENSIONS = process.env.PI_SUBAGENT_EXTENSIONS;
-	}
-
-	resumeEnvVars[PI_SUBAGENT_SKILL_VISIBILITY] = getSkillVisibilitySpec(invocationMetadata?.skills);
-
-	if (process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE === "1") {
-		resumeEnvVars.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-	}
-
-	resumeEnvVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = invocationMetadata?.contextWarnThreshold ?? "";
-	resumeEnvVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = invocationMetadata?.contextWarnStep ?? "";
-	// Budget inheritance: a resumed run is bounded exactly like the launch that
-	// created the session, so resuming a child that ran away cannot run away
-	// unbounded.
-	const resumeStartTime = Date.now();
-	// Launch metadata is authoritative; the previous verdict is the fallback for
-	// sessions that never persisted any.
-	const resumedTimeout = invocationMetadata?.timeout ?? previousTimeout?.budget?.timeoutSeconds;
-	const resumedIdleTimeout = invocationMetadata?.idleTimeout ?? previousTimeout?.budget?.idleTimeoutSeconds;
-	resumeEnvVars[PI_SUBAGENT_TIMEOUT] = resumedTimeout ? String(resumedTimeout) : "";
-	resumeEnvVars[PI_SUBAGENT_IDLE_TIMEOUT] = resumedIdleTimeout ? String(resumedIdleTimeout) : "";
-	resumeEnvVars[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = invocationMetadata?.timeoutWarnThreshold ?? "";
-
-	if (resumedTimeout || resumedIdleTimeout) {
-		resumeEnvVars[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(resumeStartTime);
-	}
-
-	resumeEnvVars.PI_SUBAGENT_NAME = invocationMetadata?.name ?? name;
-	resumeEnvVars.PI_SUBAGENT_AGENT = resumedAgent ?? "";
-	resumeEnvVars.PI_SUBAGENT_SESSION = sessionFile;
-
+function resolveResumeAsyncState(
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
+	metadata: ResumeLaunchMetadata,
+) {
 	const resumedAsync = invocationMetadata?.async ?? metadata.async ?? true;
-	resumeEnvVars.PI_SUBAGENT_AUTO_EXIT = resumedAutoExit ? "1" : "";
-	resumeEnvVars.PI_PACKAGE_DIR = "";
-	resumeEnvVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 
-	const id = Math.random().toString(16).slice(2, 10);
+	return { resumedAsync, blocking: !resumedAsync };
+}
 
-	const running: RunningSubagent = {
-		id,
-		name,
-		task: task ?? "resumed session",
-		agent: resumedAgent,
+function buildResumedRunningRecord(options: {
+	sessionFile: string;
+	task: string | undefined;
+	name: string;
+	resumedAgent: string | undefined;
+	metadata: ResumeLaunchMetadata;
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined;
+	resumedInvocationMetadata: StoredSubagentLaunchMetadata | undefined;
+	resumedAutoExit: boolean;
+	resumedTimeout: number | undefined;
+	resumedIdleTimeout: number | undefined;
+	previousTimeout: ReturnType<typeof readSubagentTimeoutSidecar>;
+	entryCountBefore: number;
+	resumeStartTime: number;
+	runtime: ResumeServiceRuntime;
+}): RunningSubagent {
+	const { invocationMetadata, metadata, runtime } = options;
+	const { resumedAsync, blocking } = resolveResumeAsyncState(invocationMetadata, metadata);
+
+	return {
+		id: Math.random().toString(16).slice(2, 10),
+		name: options.name,
+		task: options.task ?? "resumed session",
+		agent: options.resumedAgent,
 		mode: metadata.mode,
 		executionState: "running",
 		deliveryState: "detached",
-		parentClosePolicy: invocationMetadata?.parentClosePolicy ?? metadata.parentClosePolicy ?? "terminate",
+		parentClosePolicy: resolveResumeParentClosePolicy(invocationMetadata, metadata),
 		async: resumedAsync,
-		blocking: !resumedAsync,
-		autoExit: resumedAutoExit,
+		blocking,
+		autoExit: options.resumedAutoExit,
 		reportContextUsage: invocationMetadata?.reportContextUsage ?? true,
-		...resolveSubagentTimeoutState({
-			timeout: resumedTimeout,
-			idleTimeout: resumedIdleTimeout,
-			timeoutWarnThreshold: invocationMetadata?.timeoutWarnThreshold,
-			onTimeout: invocationMetadata?.onTimeout ?? (previousTimeout?.blocksResume ? "block-resume" : undefined),
-		}),
-		startTime: resumeStartTime,
-		sessionFile,
-		launchEntryCount: entryCountBefore,
+		...resolveResumeTimeoutPolicy(
+			invocationMetadata,
+			options.previousTimeout,
+			options.resumedTimeout,
+			options.resumedIdleTimeout,
+		),
+		startTime: options.resumeStartTime,
+		sessionFile: options.sessionFile,
+		launchEntryCount: options.entryCountBefore,
 		modelContextWindow: runtime.getContextWindow(invocationMetadata?.modelRef),
 		modelRef: invocationMetadata?.modelRef,
-		launchMetadata: resumedInvocationMetadata,
+		launchMetadata: options.resumedInvocationMetadata,
 	};
-
-	if (metadata.mode === "background") {
-		const invocation = getPiInvocation([
-			...buildResumePiArgs(sessionFile, "background"),
-			...extensionArgs,
-			...parityArgs,
-		]);
-
-		const spawnOptions: SpawnOptions = {
-			detached: true,
-			stdio: running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
-			env: getSubagentChildProcessEnv(invocation, resumeEnvVars, resolveDenyEnvPatterns(invocationMetadata?.denyEnv)),
-		};
-
-		if (resumeCwd) spawnOptions.cwd = resumeCwd;
-
-		const child = spawn(invocation.command, invocation.args, spawnOptions);
-
-		if (expandedTask !== undefined) {
-			child.stdin?.end(expandedTask);
-		} else {
-			child.stdin?.end();
-		}
-
-		child.unref();
-		running.childProcess = child;
-		child.stdout?.on("data", (chunk: Buffer) => {
-			running.stdoutTail = rememberTail(running.stdoutTail, chunk);
-		});
-		child.stderr?.on("data", (chunk: Buffer) => {
-			running.stderrTail = rememberTail(running.stderrTail, chunk);
-		});
-	} else {
-		const surfaceName = invocationMetadata?.sessionTitle ?? displayName;
-		const backend = getMuxBackend();
-
-		const herdrContext =
-			backend === "herdr"
-				? {
-						policy: resolveResumeHerdrPlacementPolicy(invocationMetadata, process.env.PI_SUBAGENT_HERDR_PLACEMENT),
-					}
-				: undefined;
-
-		const parentPaneId = Number(process.env.ZELLIJ_PANE_ID);
-
-		const configuredZellijPolicy = resolveResumeZellijPlacementPolicy(
-			invocationMetadata,
-			process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT,
-		);
-
-		const zellijContext =
-			invocationMetadata?.zellijPlacementGroupKey && Number.isInteger(parentPaneId)
-				? {
-						groupKey: invocationMetadata.zellijPlacementGroupKey,
-						parentPaneId,
-						policy: configuredZellijPolicy,
-					}
-				: undefined;
-
-		const zellijTarget = backend === "zellij" ? await resolveZellijTarget() : undefined;
-
-		const ordinarySurface = zellijTarget
-			? undefined
-			: await createSurface(surfaceName, {
-					herdr: herdrContext,
-					zellij: zellijContext,
-				});
-
-		const doneSentinelFile = getDoneSentinelFile(sessionFile, id);
-		const piArgs = buildResumePiArgs(sessionFile, "interactive");
-		piArgs.push(...extensionArgs, ...parityArgs);
-
-		if (expandedTask !== undefined) {
-			const taskPath = writeResumeTaskArtifact(name, expandedTask, sessionFile, resumeCwd ?? process.cwd());
-			piArgs.push(`@${taskPath}`);
-		}
-
-		if (zellijTarget) resumeEnvVars.ZELLIJ_SESSION_NAME = zellijTarget.sessionName;
-
-		if (ordinarySurface) resumeEnvVars.PI_SUBAGENT_SURFACE = ordinarySurface;
-
-		const shellCommandInput: InteractiveShellCommandInput = {
-			cwd: resumeCwd ?? undefined,
-			piArgs,
-			envOverrides: resumeEnvVars,
-			denyEnv: invocationMetadata?.denyEnv,
-			doneSentinelFile,
-		};
-
-		if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
-
-		const { command, dispose } = buildInteractiveShellCommand(shellCommandInput);
-
-		try {
-			// ordinarySurface is undefined exactly when zellijTarget exists, so this
-			// branch replaces the `?? zellijTarget!` fallback without an assertion.
-			const surface = zellijTarget
-				? await createZellijCommandSurface(surfaceName, zellijTarget, getZellijShellCommand(command), zellijContext)
-				: ordinarySurface;
-
-			if (!zellijTarget) {
-				const deliveredSurface = requireCreatedResumeSurface(surface);
-
-				await new Promise<void>((settle) => setTimeout(settle, runtime.getShellReadyDelayMs()));
-				sendShellCommand(deliveredSurface, command);
-			}
-
-			running.surface = surface;
-			running.doneSentinelFile = doneSentinelFile;
-			running.zellijTarget = zellijTarget;
-		} catch (error) {
-			// Nothing consumed the capsule; do not leave credentials behind.
-			dispose();
-			throw error;
-		}
-	}
-
-	if (shouldPersistInvocationMetadata) {
-		if (invocationMetadata.modelSource === "resume-override") {
-			writeSubagentModelStateEntries(sessionFile, invocationMetadata);
-		}
-
-		if (resumedInvocationMetadata) writeSubagentLaunchMetadataEntry(sessionFile, resumedInvocationMetadata);
-	}
-
-	const watcherAbort = new AbortController();
-	running.abortController = watcherAbort;
-	runtime.runningSubagents.set(id, running);
-	runtime.startWidgetRefresh();
-	running.completionPromise =
-		metadata.mode === "background"
-			? runtime.watchBackgroundSubagent(running, runtime.getWatcherSignal(running, watcherAbort))
-			: runtime.watchSubagent(running, runtime.getWatcherSignal(running, watcherAbort));
-
-	return running;
 }
 
-function rememberTail(current: string | undefined, chunk: Buffer | string): string {
-	return `${current ?? ""}${chunk.toString()}`.slice(-4000);
+/**
+ * Persist the applied invocation override so later resumes inherit it: model
+ * overrides as model-state entries, auto-exit corrections as launch metadata.
+ */
+function persistResumeInvocationMetadata(options: {
+	sessionFile: string;
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined;
+	invocationMetadataSource: StoredSubagentLaunchMetadata | undefined;
+	resumedInvocationMetadata: StoredSubagentLaunchMetadata | undefined;
+}): void {
+	if (!options.invocationMetadata || options.invocationMetadata === options.invocationMetadataSource) return;
+
+	if (options.invocationMetadata.modelSource === "resume-override") {
+		writeSubagentModelStateEntries(options.sessionFile, options.invocationMetadata);
+	}
+
+	if (options.resumedInvocationMetadata) {
+		writeSubagentLaunchMetadataEntry(options.sessionFile, options.resumedInvocationMetadata);
+	}
+}
+
+function registerResumeWatcher(
+	runtime: ResumeServiceRuntime,
+	running: RunningSubagent,
+	mode: string,
+	watcherAbort: AbortController,
+): void {
+	running.abortController = watcherAbort;
+	runtime.runningSubagents.set(running.id, running);
+	runtime.startWidgetRefresh();
+	running.completionPromise =
+		mode === "background"
+			? runtime.watchBackgroundSubagent(running, runtime.getWatcherSignal(running, watcherAbort))
+			: runtime.watchSubagent(running, runtime.getWatcherSignal(running, watcherAbort));
+}
+
+async function resumeSubagentSessionWithoutWidth(
+	input: ResumeSessionInput,
+	runtime: ResumeServiceRuntime,
+): Promise<RunningSubagent> {
+	assertResumeSessionFileExists(input.sessionFile);
+
+	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;
+	const records = resolveResumeRecords(input, explicitMode);
+
+	const invocationMetadata = resolveResumeLaunchMetadataForInvocation(
+		records.invocationMetadataSource,
+		input.model,
+		input.thinking,
+		runtime.modelRegistry,
+	);
+
+	const { resumedAutoExit, resumedInvocationMetadata } = resolveResumeInvocationState(
+		records.metadata,
+		invocationMetadata,
+	);
+
+	const targetAgent = resolveResumeTargetAgent(records.launchMetadata, records.metadata, input);
+	const targetCwd = resolveResumeTargetCwd(records);
+	const targetDefs = loadResumeTargetDefaults(targetAgent, targetCwd);
+
+	const callerEnv = parseSpawnEnv(process.env);
+
+	const { narrowedSpawnBudget, resumeSpawnEnv } = resolveResumeSpawnAccess(
+		callerEnv,
+		targetAgent,
+		targetDefs,
+		records.launchMetadata,
+	);
+
+	const { name, displayName } = resolveResumeNames(invocationMetadata, records.metadata, input);
+
+	assertResumeMuxAvailable(records.metadata, runtime);
+	assertResumeSessionNotRunning(runtime, input.sessionFile);
+
+	const { entryCountBefore, previousTimeout } = clearResumeSidecars(input.sessionFile);
+	const savedExtensions = resolveSavedExtensions(invocationMetadata, input.sessionFile);
+
+	const { extensionArgs, parityArgs, resumeCwd, expandedTask } = await buildResumeLaunchArgs({
+		invocationMetadata,
+		savedExtensions,
+		sessionFile: input.sessionFile,
+		sessionMode: records.metadata.mode,
+		narrowedSpawnBudget,
+		task: input.task,
+	});
+
+	const resumedAgent = invocationMetadata?.agent ?? records.metadata.agent ?? input.agent;
+
+	const {
+		envVars: resumeEnvVars,
+		resumeStartTime,
+		resumedTimeout,
+		resumedIdleTimeout,
+	} = buildResumeEnvVars({
+		sessionFile: input.sessionFile,
+		name,
+		invocationMetadata,
+		launchMetadata: records.launchMetadata,
+		savedExtensions,
+		resumeSpawnEnv,
+		previousTimeout,
+		resumedAgent,
+		resumedAutoExit,
+	});
+
+	const running = buildResumedRunningRecord({
+		sessionFile: input.sessionFile,
+		task: input.task,
+		name,
+		resumedAgent,
+		metadata: records.metadata,
+		invocationMetadata,
+		resumedInvocationMetadata,
+		resumedAutoExit,
+		resumedTimeout,
+		resumedIdleTimeout,
+		previousTimeout,
+		entryCountBefore,
+		resumeStartTime,
+		runtime,
+	});
+
+	if (records.metadata.mode === "background") {
+		deliverResumedBackground({
+			running,
+			sessionFile: input.sessionFile,
+			name,
+			invocationMetadata,
+			resumeEnvVars,
+			resumeCwd,
+			expandedTask,
+			extensionArgs,
+			parityArgs,
+		});
+	} else {
+		await deliverResumedInteractive({
+			runtime,
+			running,
+			sessionFile: input.sessionFile,
+			name,
+			displayName,
+			invocationMetadata,
+			resumeEnvVars,
+			resumeCwd,
+			expandedTask,
+			extensionArgs,
+			parityArgs,
+		});
+	}
+
+	persistResumeInvocationMetadata({
+		sessionFile: input.sessionFile,
+		invocationMetadata,
+		invocationMetadataSource: records.invocationMetadataSource,
+		resumedInvocationMetadata,
+	});
+
+	registerResumeWatcher(runtime, running, records.metadata.mode, new AbortController());
+
+	return running;
 }
