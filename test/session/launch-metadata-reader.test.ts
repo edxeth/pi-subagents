@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+	assertStoredPolicyValid,
 	readSubagentLaunchMetadata,
 	readSubagentLaunchMetadataEntries,
 } from "../../src/session/launch-metadata-reader.ts";
@@ -485,5 +486,19 @@ void describe("resume metadata inferred from historical records", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	void describe("assertStoredPolicyValid", () => {
+		void it("refuses to launch when the stored policy has invalid fields", () => {
+			assert.throws(
+				() => assertStoredPolicyValid({ version: 1, mode: "background", invalidPolicyFields: ["tools", "onTimeout"] }),
+				/invalid tools, onTimeout policy field/,
+			);
+		});
+
+		void it("accepts records without invalid policy fields, including absence", () => {
+			assert.doesNotThrow(() => assertStoredPolicyValid(undefined));
+			assert.doesNotThrow(() => assertStoredPolicyValid({ version: 1, mode: "interactive" }));
+		});
 	});
 });

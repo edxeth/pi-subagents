@@ -1,6 +1,6 @@
 import { registerOutstandingWorkReporting } from "./runtime/work-reporting.ts";
 import { registerDelegatedCacheWarming } from "./runtime/cache-warming-provider.ts";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import type { AgentListEntry } from "./agents/agent-list.ts";
 import {
 	getAgentListEntries as getAgentListEntriesFromDefinitions,
@@ -171,6 +171,121 @@ function applySubagentLineage(ctx: ExtensionContext) {
 	header.parentSession = parentSession;
 }
 
+/** Verified fan-outs outlive their parent session: deliver finished results exactly once and re-watch live runs. */
+function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext): void {
+	const sessionFile = ctx.sessionManager.getSessionFile?.() ?? "";
+	adoptVerifiedRuns(pi, ctx.cwd, {
+		sessionId: ctx.sessionManager.getSessionId?.() ?? "",
+		// In print mode a startup steer must not trigger a model turn: the
+		// `-p` process has its own single prompt to run, and triggering a
+		// second turn at session start crashes some extensions' stale
+		// captured contexts.
+		triggerTurn: ctx.mode !== "print",
+		confirmPersisted: sessionFile ? (deliveryId) => confirmDeliveryInTranscript(sessionFile, deliveryId) : undefined,
+		updateWidget: () => widgetManager.update(),
+	}).catch(() => {
+		// Adoption is best-effort at startup; a failure must never block
+		// the session from starting.
+	});
+}
+
+/** Roster update for a catalog that currently filters to zero visible entries. */
+function refreshEmptyAgentListRoster(
+	ctx: ExtensionContext,
+	entries: AgentListEntry[],
+	signature: string,
+	rosterOptions: { awaitAllLaunches: boolean },
+): void {
+	const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd).some((agent) => agent.description?.trim());
+
+	if (!hasDescribedAgents && lastAmbientRosterSignature === null) {
+		pendingAmbientRoster = null;
+
+		return;
+	}
+
+	if (signature === lastAmbientRosterSignature) {
+		pendingAmbientRoster = null;
+
+		return;
+	}
+
+	pendingAmbientRoster = {
+		signature,
+		content: renderAgentListReminder(entries, rosterOptions),
+		entries,
+		supersedes: true,
+	};
+}
+
+/** Roster update for a catalog with visible entries; a reload supersedes the roster the model already saw. */
+function updatePendingAmbientRoster(
+	entries: AgentListEntry[],
+	signature: string,
+	rosterOptions: { awaitAllLaunches: boolean },
+	reload: boolean,
+): void {
+	if (signature === lastAmbientRosterSignature) {
+		pendingAmbientRoster = null;
+
+		return;
+	}
+
+	pendingAmbientRoster = {
+		signature,
+		content: renderAgentListReminder(entries, rosterOptions),
+		entries,
+		supersedes: reload ? true : undefined,
+	};
+}
+
+/**
+ * Mixed-batch barrier: when an assistant message contains BOTH an async
+ * subagent launch (subagent or subagent_resume) AND a non-subagent tool,
+ * mark the batch blocking before any tool runs. The shared
+ * shouldAwaitSubagentLaunch predicate then routes both subagent and
+ * subagent_resume launches through the await path so the parent's
+ * next turn sees completed results instead of racing the children.
+ * Gated by PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN to share a kill
+ * switch with the existing coordinator-only-turn behavior.
+ */
+function classifyMixedBatchAtMessageEnd(event: MessageEndEvent): void {
+	const message = event?.message;
+
+	if (!message) return;
+	classifyAssistantMessageForMixedBatch(message, (agent, cwd) => (agent ? loadAgentDefaults(agent, cwd) : null));
+}
+
+/**
+ * Batch-side classification of a parent's subagent tool call. Pi validates
+ * tool arguments before this event, so a rejected input is not a launch this
+ * hook can classify; a rejected or override-rejected call also carries no
+ * batch semantics. A classified call either marks the batch blocking (sync
+ * agent) or requests the batch stop (async agent).
+ */
+function classifySubagentToolCall(event: ToolCallEvent): Record<string, never> {
+	if (event.toolName !== SUBAGENT_TOOL_NAME) return {};
+	const input = readSubagentCallInput(event.input);
+
+	// Pi validates tool arguments before this event, so a rejected input
+	// is not a launch this hook can classify.
+	if (!input) return {};
+	const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd) : null;
+
+	const agentError = getSubagentAgentRequirementError(input, agentDefs);
+	const agentOverrideError = getSubagentAgentOverrideError(input, agentDefs);
+
+	if (!agentError && !agentOverrideError) {
+		if (resolveSubagentBlocking(input, agentDefs)) {
+			markSubagentBatchBlocking();
+		} else {
+			requestSubagentBatchStop();
+		}
+	}
+
+	return {};
+}
+
 export default function subagentsExtension(pi: ExtensionAPI) {
 	// Register nothing when the user has no named agents. The factory re-runs
 	// on every session replacement (/new, /resume, /fork) and on /reload, so
@@ -200,24 +315,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		applySubagentLineage(ctx);
 		attachWidgetContext(ctx);
 		orchestrator.handleSessionStart(ctx);
-		// Verified fan-outs outlive their parent session: deliver finished
-		// results exactly once to their authorized recipient and re-watch live
-		// runs (detached supervisors keep candidates running across
-		// quit/reload/replacement).
-		const sessionFile = ctx.sessionManager.getSessionFile?.() ?? "";
-		adoptVerifiedRuns(pi, ctx.cwd, {
-			sessionId: ctx.sessionManager.getSessionId?.() ?? "",
-			// In print mode a startup steer must not trigger a model turn: the
-			// `-p` process has its own single prompt to run, and triggering a
-			// second turn at session start crashes some extensions' stale
-			// captured contexts.
-			triggerTurn: ctx.mode !== "print",
-			confirmPersisted: sessionFile ? (deliveryId) => confirmDeliveryInTranscript(sessionFile, deliveryId) : undefined,
-			updateWidget: () => widgetManager.update(),
-		}).catch(() => {
-			// Adoption is best-effort at startup; a failure must never block
-			// the session from starting.
-		});
+		adoptVerifiedRunsAtSessionStart(pi, ctx);
 
 		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
 
@@ -235,42 +333,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		const rosterOptions = { awaitAllLaunches: isHeadlessLaunchSession(ctx.hasUI) };
 
 		if (entries.length === 0) {
-			const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd).some((agent) => agent.description?.trim());
-
-			if (!hasDescribedAgents && lastAmbientRosterSignature === null) {
-				pendingAmbientRoster = null;
-
-				return;
-			}
-
-			if (signature === lastAmbientRosterSignature) {
-				pendingAmbientRoster = null;
-
-				return;
-			}
-
-			pendingAmbientRoster = {
-				signature,
-				content: renderAgentListReminder(entries, rosterOptions),
-				entries,
-				supersedes: true,
-			};
+			refreshEmptyAgentListRoster(ctx, entries, signature, rosterOptions);
 
 			return;
 		}
 
-		if (signature === lastAmbientRosterSignature) {
-			pendingAmbientRoster = null;
-
-			return;
-		}
-
-		pendingAmbientRoster = {
-			signature,
-			content: renderAgentListReminder(entries, rosterOptions),
-			entries,
-			supersedes: event.reason === "reload" ? true : undefined,
-		};
+		updatePendingAmbientRoster(entries, signature, rosterOptions, event.reason === "reload");
 	});
 
 	pi.on("before_agent_start", (event) => {
@@ -298,18 +366,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	});
 
 	pi.on("message_end", (event) => {
-		// Mixed-batch barrier: when an assistant message contains BOTH an async
-		// subagent launch (subagent or subagent_resume) AND a non-subagent tool,
-		// mark the batch blocking before any tool runs. The shared
-		// shouldAwaitSubagentLaunch predicate then routes both subagent and
-		// subagent_resume launches through the await path so the parent's
-		// next turn sees completed results instead of racing the children.
-		// Gated by PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN to share a kill
-		// switch with the existing coordinator-only-turn behavior.
-		const message = event?.message;
-
-		if (!message) return;
-		classifyAssistantMessageForMixedBatch(message, (agent, cwd) => (agent ? loadAgentDefaults(agent, cwd) : null));
+		classifyMixedBatchAtMessageEnd(event);
 	});
 
 	pi.on("tool_call", (event) => {
@@ -317,26 +374,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 		if (orchestratorResult) return orchestratorResult;
 
-		if (event.toolName !== SUBAGENT_TOOL_NAME) return {};
-		const input = readSubagentCallInput(event.input);
-
-		// Pi validates tool arguments before this event, so a rejected input
-		// is not a launch this hook can classify.
-		if (!input) return {};
-		const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd) : null;
-
-		const agentError = getSubagentAgentRequirementError(input, agentDefs);
-		const agentOverrideError = getSubagentAgentOverrideError(input, agentDefs);
-
-		if (!agentError && !agentOverrideError) {
-			if (resolveSubagentBlocking(input, agentDefs)) {
-				markSubagentBatchBlocking();
-			} else {
-				requestSubagentBatchStop();
-			}
-		}
-
-		return {};
+		return classifySubagentToolCall(event);
 	});
 
 	pi.on("session_tree", (_event, ctx) => {

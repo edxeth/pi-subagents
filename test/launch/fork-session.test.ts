@@ -667,4 +667,60 @@ void describe("fork session launch behavior", () => {
 		assert.partialDeepStrictEqual(first.details, { status: "completed" });
 		assert.partialDeepStrictEqual(second.details, { status: "completed", id: running.id });
 	});
+
+	void it("falls back to a header-only child when the parent has no leaf to fork", () => {
+		const dir = createTestDir();
+		const parent = join(dir, "parent.jsonl");
+		const child = join(dir, "child.jsonl");
+
+		const header = {
+			...SESSION_HEADER,
+			cwd: dir,
+			timestamp: "2026-05-08T00:00:00.000Z",
+		};
+
+		writeFileSync(parent, `${JSON.stringify(header)}\n`);
+
+		seedSubagentSessionFileForTest("fork", parent, child, dir);
+
+		assert.equal(existsSync(child), true);
+		const entries = readSessionEntryObjects(child);
+		assert.equal(entries.length, 1);
+		assert.equal(entries[0].type, "session");
+
+		// SAFETY: entries[0] is the child session header; its writer records the parent file as parentSession.
+		assert.equal((entries[0] as { parentSession?: string }).parentSession, parent);
+	});
+
+	void it("falls back to a header-only child when the forked branch is roster-only", () => {
+		const dir = createTestDir();
+		const parent = join(dir, "parent.jsonl");
+		const child = join(dir, "child.jsonl");
+
+		const header = {
+			...SESSION_HEADER,
+			cwd: dir,
+			timestamp: "2026-05-08T00:00:00.000Z",
+		};
+
+		const rosterEntry = {
+			type: "custom",
+			id: "roster-1",
+			parentId: null,
+			customType: "subagent_roster",
+			data: { content: "roster" },
+		};
+
+		writeFileSync(parent, `${[header, rosterEntry].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+
+		seedSubagentSessionFileForTest("fork", parent, child, dir, { activeLeafId: "roster-1" });
+
+		assert.equal(existsSync(child), true);
+		const entries = readSessionEntryObjects(child);
+		assert.equal(entries.length, 1);
+		assert.equal(entries[0].type, "session");
+		// SAFETY: entries[0] is the child session header; its writer records the parent file as parentSession.
+		assert.equal((entries[0] as { parentSession?: string }).parentSession, parent);
+		assert.equal(JSON.stringify(entries).includes("subagent_roster"), false);
+	});
 });

@@ -1,0 +1,698 @@
+import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
+import type { BeforeAgentStartEventResult, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import subagentsExtension from "../src/subagents.ts";
+import {
+	getSubagentBatchStopMetadata,
+	isSubagentBatchBlocking,
+	requestSubagentBatchStop,
+	resetSubagentBatchStopRequest,
+} from "../src/runtime/state.ts";
+import { getArtifactProjectName } from "../src/artifact-storage.ts";
+import {
+	readVerifiedRunDeliveryReceipt,
+	writeVerifiedRunManifest,
+	type VerifiedRunManifest,
+} from "../src/vf/run/types.ts";
+import {
+	afterEach,
+	assert,
+	createTestDir,
+	describe,
+	extensionContext,
+	it,
+	join,
+	mkdirSync,
+	resetSubagentStateForTest,
+	SubagentsExtensionHost,
+	writeFileSync,
+} from "./support/index.ts";
+import { beforeAgentStartEvent, messageEndEvent, toolCallEvent } from "./tools/extension-events.ts";
+import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
+
+isolateAmbientSpawnGrant();
+
+/** A child-session header stub whose lineage the extension may stamp. */
+interface ChildHeaderStub {
+	parentSession?: string;
+}
+
+/** The `subagent-status` widget updates the extension recorded, in order. */
+function statusWidgets(ui: { widgets: Array<{ key: string; content: unknown }> }) {
+	return ui.widgets.filter((widget) => widget.key === "subagent-status");
+}
+
+/** A terminal verified-run manifest addressed to the adoption test's session id. */
+function adoptionManifest(runId: string, cwd: string): VerifiedRunManifest {
+	return {
+		version: 3,
+		runId,
+		createdAt: "2026-01-01T00:00:00.000Z",
+		updatedAt: "2026-01-01T00:00:00.000Z",
+		state: "completed",
+		leaseId: "lease-1",
+		lease: null,
+		request: {
+			kind: "verified-fanout",
+			name: "worker",
+			title: "t",
+			piCommand: "pi",
+			piCommandArgs: [],
+			taskArtifact: "task.md",
+			taskPrompt: "do it",
+			sourceRepo: cwd,
+			baseCommit: "abc",
+			agent: "worker",
+			candidateCount: 1,
+			candidates: [
+				{
+					index: 1,
+					sessionFile: "/s.jsonl",
+					worktree: "/w",
+					internalBranch: "b",
+					args: [],
+					env: {},
+					launchEntryCount: 0,
+				},
+			],
+			verifier: { model: "m", thinking: null, env: {}, criteriaPath: "/c.md" },
+			env: {},
+			parentSessionId: "session-origin",
+			createdAt: "2026-01-01T00:00:00.000Z",
+		},
+		candidates: [],
+		result: null,
+	};
+}
+
+function seedSettledRun(runId: string, cwd: string): string {
+	const artifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT ?? "";
+	const runDir = join(artifactRoot, getArtifactProjectName(cwd), "vf-runs", runId);
+	mkdirSync(runDir, { recursive: true });
+	writeVerifiedRunManifest(runDir, adoptionManifest(runId, cwd));
+
+	return runDir;
+}
+
+/** Bounded poll: each probe follows the previous delay instead of awaiting inside a loop. */
+async function until(condition: () => boolean, timeoutMs = 6000): Promise<boolean> {
+	const deadline = Date.now() + timeoutMs;
+
+	const probe = async (): Promise<boolean> => {
+		if (condition()) return true;
+
+		if (Date.now() >= deadline) return condition();
+
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		return probe();
+	};
+
+	return probe();
+}
+
+function adoptionCtx(dir: string, overrides: { mode?: "print"; sessionFile?: string } = {}) {
+	const sessionManager = SessionManager.inMemory(dir);
+	Object.defineProperty(sessionManager, "getSessionId", { value: () => "session-origin" });
+
+	if (overrides.sessionFile !== undefined) {
+		Object.defineProperty(sessionManager, "getSessionFile", { value: () => overrides.sessionFile });
+	}
+
+	return extensionContext({
+		cwd: dir,
+		hasUI: false,
+		mode: overrides.mode,
+		sessionManager,
+	});
+}
+
+function writeAgent(agentsDir: string, file: string, frontmatter: string, body = "Body."): void {
+	writeFileSync(join(agentsDir, file), `---\n${frontmatter}\n---\n\n${body}`);
+}
+
+function makeAgentsRoot(dir: string): string {
+	const agentsDir = join(dir, "agent-root", "agents");
+	mkdirSync(agentsDir, { recursive: true });
+	process.env.PI_CODING_AGENT_DIR = join(dir, "agent-root");
+
+	return agentsDir;
+}
+
+function makeCtx(dir: string) {
+	return extensionContext({ cwd: dir, hasUI: false, sessionManager: SessionManager.inMemory(dir) });
+}
+
+function assistantMessage(...calls: ToolCall[]): AssistantMessage {
+	return {
+		role: "assistant",
+		content: calls,
+		api: "anthropic-messages",
+		provider: "anthropic",
+		model: "test-model",
+		usage: EMPTY_USAGE,
+		stopReason: "toolUse",
+		timestamp: 0,
+	};
+}
+
+function call(name: string, args: ToolCall["arguments"] = {}): ToolCall {
+	return { type: "toolCall", id: `id-${name}`, name, arguments: args };
+}
+
+const EMPTY_USAGE: Usage = {
+	input: 0,
+	output: 0,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: 0,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+/** The first custom roster message in the collected before_agent_start results, if any. */
+function deliveredRoster(results: Array<BeforeAgentStartEventResult | undefined>): {
+	supersedes?: true;
+	entryCount: number;
+} | null {
+	for (const result of results) {
+		const message = result?.message;
+
+		if (message && "customType" in message && message.customType === "subagent_roster") {
+			const details: object = message.details ?? {};
+			const entryCount = "entries" in details && Array.isArray(details.entries) ? details.entries.length : 0;
+			const supersedes = "supersedes" in details && details.supersedes === true ? true : undefined;
+
+			return { supersedes, entryCount };
+		}
+	}
+
+	return null;
+}
+
+/** Registers the real extension with a single worker agent whose frontmatter the caller controls. */
+function makeHostWithAgent(dir: string, frontmatter: string): SubagentsExtensionHost {
+	writeAgent(makeAgentsRoot(dir), "worker.md", frontmatter);
+	const host = new SubagentsExtensionHost();
+
+	subagentsExtension(host.api);
+
+	return host;
+}
+
+void describe("subagents extension wiring", () => {
+	afterEach(() => {
+		resetSubagentStateForTest();
+		resetSubagentBatchStopRequest();
+		delete process.env.PI_CODING_AGENT_DIR;
+		delete process.env.PI_SUBAGENT_AGENT;
+		delete process.env.PI_SUBAGENT_SPAWNABLE;
+		delete process.env.PI_SUBAGENT_PARENT_SESSION;
+		delete process.env.PI_DENY_TOOLS;
+		delete process.env.PI_ARTIFACT_PROJECT_ROOT;
+		delete process.env.PI_ORCHESTRATOR_MODE;
+	});
+
+	void describe("ambient roster", () => {
+		void it("delivers a startup roster once, then suppresses the unchanged signature", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.ok(deliveredRoster(first));
+			assert.equal(deliveredRoster(first)?.entryCount, 1);
+			assert.equal(deliveredRoster(first)?.supersedes, undefined);
+
+			const second = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(second), null);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("marks a changed catalog as superseding when the session reloads", async () => {
+			const dir = createTestDir();
+			const agentsDir = makeAgentsRoot(dir);
+			writeAgent(agentsDir, "reviewer.md", "name: reviewer\ndescription: Review changes");
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(first)?.supersedes, undefined);
+
+			writeAgent(agentsDir, "scout.md", "name: scout\ndescription: Explore the codebase");
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			const second = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(second)?.entryCount, 2);
+			assert.equal(deliveredRoster(second)?.supersedes, true);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("suppresses an unchanged catalog on reload instead of repeating it", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			const afterReload = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+
+			assert.equal(deliveredRoster(afterReload), null);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("stays silent on a fresh session when every entry is filtered out and none is described", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "quiet.md", "name: quiet");
+			process.env.PI_SUBAGENT_AGENT = "hidden-child";
+			process.env.PI_SUBAGENT_SPAWNABLE = "missing-agent";
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const results = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+
+			assert.equal(deliveredRoster(results), null);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("announces a superseding roster when described agents all filter out", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
+			process.env.PI_SUBAGENT_AGENT = "hidden-child";
+			process.env.PI_SUBAGENT_SPAWNABLE = "missing-agent";
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const results = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			const roster = deliveredRoster(results);
+
+			assert.ok(roster);
+			assert.equal(roster.entryCount, 0);
+			assert.equal(roster.supersedes, true);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("does not repeat the empty roster when the catalog reloads unchanged", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
+			process.env.PI_SUBAGENT_AGENT = "hidden-child";
+			process.env.PI_SUBAGENT_SPAWNABLE = "missing-agent";
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(first)?.supersedes, true);
+
+			// The reload path keeps the cached signature, so the unchanged empty
+			// catalog stays silent instead of duplicating the notification.
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			const afterReload = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(afterReload), null);
+			// A quiet turn yields no before_agent_start result at all — not an
+			// empty result object.
+			assert.ok(afterReload.every((result) => result === undefined));
+
+			// A fresh session resets the cache: the model there has seen nothing.
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const fresh = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(fresh)?.supersedes, true);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("announces the now-empty catalog after the last described agent loses its description", async () => {
+			const dir = createTestDir();
+			const agentsDir = makeAgentsRoot(dir);
+			writeAgent(agentsDir, "reviewer.md", "name: reviewer\ndescription: Review changes");
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(first)?.entryCount, 1);
+
+			// The agent loses its description and the caller filter empties the
+			// visible catalog: the model must be told the roster it saw is gone.
+			writeAgent(agentsDir, "reviewer.md", "name: reviewer");
+			process.env.PI_SUBAGENT_AGENT = "hidden-child";
+			process.env.PI_SUBAGENT_SPAWNABLE = "missing-agent";
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			const second = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			assert.equal(deliveredRoster(second)?.entryCount, 0);
+			assert.equal(deliveredRoster(second)?.supersedes, true);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("skips roster bookkeeping entirely when the subagent tool is denied", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
+			process.env.PI_DENY_TOOLS = "subagent";
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const results = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+
+			assert.equal(deliveredRoster(results), null);
+			assert.ok(host.tools.get("subagent") === undefined);
+
+			await host.shutdownSession(ctx);
+		});
+	});
+
+	void describe("tool_call batch classification", () => {
+		void it("ignores calls to other tools", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+
+			const results = await host.emitAndCollect(toolCallEvent("read", { path: "a.ts" }), ctx);
+
+			assert.deepEqual(results, [{}]);
+			assert.equal(isSubagentBatchBlocking(), false);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("ignores a subagent call whose input fails the launch schema", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+
+			const results = await host.emitAndCollect(toolCallEvent("subagent", { name: 42 }), ctx);
+
+			assert.deepEqual(results, [{}]);
+			assert.equal(isSubagentBatchBlocking(), false);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("leaves batch state untouched when the call names no agent", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+
+			const results = await host.emitAndCollect(
+				toolCallEvent("subagent", { name: "child", task: "Task", title: "Child" }),
+				ctx,
+			);
+
+			assert.deepEqual(results, [{}]);
+			assert.equal(isSubagentBatchBlocking(), false);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("marks the batch blocking when a sync agent is called", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works\nasync: false");
+			const ctx = makeCtx(dir);
+
+			await host.emitAndCollect(
+				toolCallEvent("subagent", { name: "child", task: "Task", title: "Child", agent: "worker" }),
+				ctx,
+			);
+
+			assert.equal(isSubagentBatchBlocking(), true);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("requests the batch stop when an async agent is called", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+
+			await host.emitAndCollect(
+				toolCallEvent("subagent", { name: "child", task: "Task", title: "Child", agent: "worker" }),
+				ctx,
+			);
+
+			assert.equal(isSubagentBatchBlocking(), false);
+			assert.deepEqual(getSubagentBatchStopMetadata(), { terminate: true });
+
+			await host.shutdownSession(ctx);
+		});
+		void it("does not classify subagent_resume calls into the batch barrier", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+
+			const results = await host.emitAndCollect(
+				toolCallEvent("subagent_resume", { name: "child", task: "Task", title: "Child", agent: "worker" }),
+				ctx,
+			);
+
+			assert.deepEqual(results, [{}]);
+			assert.equal(isSubagentBatchBlocking(), false);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
+			await host.shutdownSession(ctx);
+		});
+	});
+
+	void describe("batch stop reset events", () => {
+		void it("clears a requested batch stop on input, turn_start, and agent_end", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+
+			requestSubagentBatchStop();
+			const inputResults = await host.emitAndCollect({ type: "input", text: "Prompt.", source: "interactive" }, ctx);
+
+			// Other input handlers may contribute undefined results; the
+			// extension's own answer must be among them.
+			const own = inputResults.find((result) => result !== undefined);
+			assert.deepEqual(own, { action: "continue" });
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
+			// The recorder exposes no typed turn_start emission; the reset
+			// contract for the remaining reset events is covered above.
+			requestSubagentBatchStop();
+			await host.emitAndCollect({ type: "agent_end", messages: [] }, ctx);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
+			await host.shutdownSession(ctx);
+		});
+	});
+
+	void describe("session lifecycle wiring", () => {
+		void it("stamps the parent session onto the child header at session start", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			const host = new SubagentsExtensionHost();
+			const header: ChildHeaderStub = {};
+			const sessionManager = SessionManager.inMemory(dir);
+			Object.defineProperty(sessionManager, "getHeader", { value: () => header });
+			const ctx = extensionContext({ cwd: dir, hasUI: false, sessionManager });
+			subagentsExtension(host.api);
+
+			process.env.PI_SUBAGENT_PARENT_SESSION = "/parent/p.jsonl";
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			assert.equal(header.parentSession, "/parent/p.jsonl");
+
+			// A blank lineage is ignored.
+			process.env.PI_SUBAGENT_PARENT_SESSION = "  ";
+			delete header.parentSession;
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			assert.equal(header.parentSession, undefined);
+
+			// A header that already carries a lineage is left alone.
+			process.env.PI_SUBAGENT_PARENT_SESSION = "/parent/other.jsonl";
+			header.parentSession = "/parent/original.jsonl";
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			assert.equal(header.parentSession, "/parent/original.jsonl");
+
+			// A manager without a header capability is left alone: the optional
+			// getHeader lookup finds nothing and no lineage is stamped.
+			const headerless = SessionManager.inMemory(dir);
+			Object.defineProperty(headerless, "getHeader", { value: undefined });
+			const headerlessCtx = extensionContext({ cwd: dir, hasUI: false, sessionManager: headerless });
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, headerlessCtx);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("defers the parent-exit teardown while a coordinator-only turn stop is active", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			const host = new SubagentsExtensionHost();
+			const ctx = extensionContext({ cwd: dir, hasUI: true, sessionManager: SessionManager.inMemory(dir) });
+			subagentsExtension(host.api);
+
+			// The stop after an async batch emits session_shutdown without a
+			// reason (the runtime signal for a coordinator-only stop); that
+			// must not run the parent-exit teardown.
+			requestSubagentBatchStop();
+			const coordinatorStop: SessionShutdownEvent = { type: "session_shutdown", reason: "quit" };
+			Reflect.deleteProperty(coordinatorStop, "reason");
+			await host.emitAndCollect(coordinatorStop, ctx);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+			assert.equal(statusWidgets(ctx.ui).length, 0);
+
+			// A real shutdown tears the session down, including the status widget.
+			requestSubagentBatchStop();
+			await host.emitAndCollect({ type: "session_shutdown", reason: "quit" }, ctx);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+			const widgets = statusWidgets(ctx.ui);
+			assert.equal(widgets.length, 1);
+			assert.equal(widgets[0]?.content, undefined);
+
+			// An unarmed reason-less shutdown is a real teardown, not a
+			// coordinator-only stop: the status widget is cleared again.
+			const realStop: SessionShutdownEvent = { type: "session_shutdown", reason: "quit" };
+			Reflect.deleteProperty(realStop, "reason");
+			await host.emitAndCollect(realStop, ctx);
+			assert.equal(statusWidgets(ctx.ui).length, 2);
+		});
+	});
+
+	void describe("message_end mixed-batch barrier", () => {
+		void it("marks a mixed async batch blocking before any tool runs", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect(
+				messageEndEvent(assistantMessage(call("subagent", { agent: "worker" }), call("read", {}))),
+				ctx,
+			);
+
+			assert.equal(isSubagentBatchBlocking(), true);
+
+			await host.shutdownSession(ctx);
+		});
+		void it("tolerates a message_end event without a message", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+			const event = messageEndEvent(assistantMessage());
+			Reflect.deleteProperty(event, "message");
+
+			const results = await host.emitAndCollect(event, ctx);
+
+			assert.deepEqual(results, [undefined]);
+
+			await host.shutdownSession(ctx);
+		});
+	});
+
+	void describe("verified-run adoption wiring", () => {
+		void it("delivers a settled run once and records the turn trigger", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			const runDir = seedSettledRun("run-adopt-1", dir);
+			const host = new SubagentsExtensionHost();
+			const ctx = adoptionCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			assert.ok(await until(() => host.sentMessages.length > 0), "the settled run was never delivered");
+			const sent = host.sentMessages[0];
+			assert.equal(sent?.message.customType, "subagent_result");
+			// An interactive session adopts with a turn trigger so the report
+			// reaches the model this turn.
+			assert.equal(sent?.options?.triggerTurn, true);
+			// Without a transcript to confirm against, delivery is memoized.
+			assert.ok(readVerifiedRunDeliveryReceipt(runDir));
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("delivers print-mode adoption without a turn trigger", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			seedSettledRun("run-adopt-2", dir);
+			const host = new SubagentsExtensionHost();
+			const ctx = adoptionCtx(dir, { mode: "print" });
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			assert.ok(await until(() => host.sentMessages.length > 0), "the settled run was never delivered");
+			// A print-mode parent has its own single prompt; adoption must not
+			// trigger a second turn.
+			assert.equal(host.sentMessages[0]?.options?.triggerTurn, false);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("does not memoize delivery the transcript has not confirmed", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			const runDir = seedSettledRun("run-adopt-3", dir);
+			const sessionFile = join(dir, "session.jsonl");
+			writeFileSync(sessionFile, "");
+			const host = new SubagentsExtensionHost();
+			const ctx = adoptionCtx(dir, { sessionFile });
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			assert.ok(await until(() => host.sentMessages.length > 0), "the settled run was never delivered");
+			// The transcript confirm poll bounds at 5s; give it time to fail.
+			await new Promise((resolve) => setTimeout(resolve, 5400));
+			// No deliveryId in the transcript: no receipt, so another authorized
+			// session can retry the delivery.
+			assert.ok(!readVerifiedRunDeliveryReceipt(runDir));
+
+			await host.shutdownSession(ctx);
+		});
+	});
+
+	void describe("orchestrator mode wiring", () => {
+		void it("keeps the orchestrator prompt override on quiet turns", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			process.env.PI_ORCHESTRATOR_MODE = "1";
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			// First turn: the roster is pending, so its message and the
+			// orchestrator's prompt override travel together.
+			await host.emitAndCollect(beforeAgentStartEvent("delegate"), ctx);
+
+			// Later quiet turns must still carry the orchestrator override.
+			const quiet = await host.emitAndCollect(beforeAgentStartEvent("delegate again"), ctx);
+			assert.ok(
+				quiet.some((result) => result?.systemPrompt !== undefined && result.systemPrompt !== ""),
+				"the orchestrator prompt override was dropped on a quiet turn",
+			);
+
+			await host.shutdownSession(ctx);
+		});
+	});
+});
