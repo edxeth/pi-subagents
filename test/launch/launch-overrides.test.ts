@@ -193,6 +193,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 				"mode: background",
 				"auto-exit: true",
 				"task-expansion: shell",
+				"timeout: 60000",
 				"env: |",
 				"  FRONTMATTER_KEY=from-frontmatter",
 				"  COLLIDING=from-frontmatter",
@@ -203,6 +204,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		const parentSession = join(source, "parent.jsonl");
 		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
 		const childLog = join(source, "child-env.log");
+		const clockWindowStart = Date.now();
 
 		const fakeBin = writeExecutable(
 			createTestDir(),
@@ -214,6 +216,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 				`printf 'PORT_OFFSET=%s\\n' "\${PORT_OFFSET-unset}" >> '${childLog}'`,
 				`printf 'FRONTMATTER_KEY=%s\\n' "\${FRONTMATTER_KEY-unset}" >> '${childLog}'`,
 				`printf 'COLLIDING=%s\\n' "\${COLLIDING-unset}" >> '${childLog}'`,
+				`printf 'TIMEOUT_STARTED_AT=%s\\n' "\${PI_SUBAGENT_TIMEOUT_STARTED_AT-unset}" >> '${childLog}'`,
 				`printf 'ARGV=%s\\n' "$*" >> '${childLog}'`,
 			].join("\n"),
 		);
@@ -240,12 +243,24 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			{ getContextWindow: () => undefined },
 		);
 
-		const childLogText = await readNonEmptyFileEventually(childLog, hasNonWhitespace);
+		// The ARGV= line is the fake child's final write; waiting for it proves
+		// every env and task-artifact line above was already flushed.
+		const childLogText = await readNonEmptyFileEventually(
+			childLog,
+			(text) => hasNonWhitespace(text) && text.includes("ARGV="),
+		);
+
 		assert.ok(childLogText.includes(`CWD=${worktree}`), `child ran in the worktree: ${childLogText}`);
 		assert.ok(childLogText.includes("COMPOSE_PROJECT_NAME=bo-run-w0"), childLogText);
 		assert.ok(childLogText.includes("PORT_OFFSET=1000"), childLogText);
 		assert.ok(childLogText.includes("FRONTMATTER_KEY=from-frontmatter"), childLogText);
 		assert.ok(childLogText.includes("COLLIDING=from-launch"), childLogText);
+		// A timeout budget makes the parent stamp its own clock into the child env.
+		const startedAt = Number(childLogText.match(/^TIMEOUT_STARTED_AT=(\d+)$/m)?.[1]);
+		assert.ok(
+			Number.isFinite(startedAt) && startedAt >= clockWindowStart && startedAt <= Date.now(),
+			`parent clock stamped for the child: ${childLogText}`,
+		);
 		// Task expansion ran once against the SOURCE tree, not the worktree.
 		const taskArtifact = readFileSync(extractTaskArtifactPath(childLogText), "utf8");
 		assert.ok(taskArtifact.includes(source), "task artifact embeds the source cwd");

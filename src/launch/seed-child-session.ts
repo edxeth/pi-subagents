@@ -31,6 +31,13 @@ export interface SeededSubagentSession {
 	boundarySystemPrompt: boolean;
 }
 
+/** Whether the child actually holds a spawn grant: launch policy numbers first, frontmatter otherwise. */
+function childSpawningAllowed(prepared: PreparedSubagentLaunch): boolean {
+	const spawnPolicy = prepared.spawnPolicy;
+
+	return spawnPolicy ? spawnPolicy.childBudget !== null : !!prepared.agentDefs?.spawning;
+}
+
 /**
  * The spawn policy boundary numbers a child is told about: explicit spawnPolicy
  * numbers when the launch carries one, agent frontmatter otherwise.
@@ -43,7 +50,7 @@ function buildBoundaryOptions(
 
 	return {
 		name: params.name,
-		spawningAllowed: spawnPolicy ? spawnPolicy.childBudget !== null : !!prepared.agentDefs?.spawning,
+		spawningAllowed: childSpawningAllowed(prepared),
 		spawnableAgents: spawnPolicy?.spawnableAgents ?? [],
 		spawnBudget: spawnPolicy?.childBudget ?? null,
 		spawnWidth: spawnPolicy?.effectiveWidth ?? null,

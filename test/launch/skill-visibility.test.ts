@@ -148,4 +148,58 @@ void describe("skill visibility annotations", () => {
 			/Conflicting visibility annotations for skill "tdd"/,
 		);
 	});
+
+	void it("treats inject-skills none as no injection beside a skills allowlist", async () => {
+		const dir = createTestDir();
+		const tdd = writeSkill(dir, "tdd");
+		writeSkill(dir, "context7");
+
+		const plan = await buildSkillLaunchPlanForTest("tdd", "none", dir, dir);
+
+		assert.deepEqual(plan.injectSkills, []);
+		assert.deepEqual(plan.injectNames, []);
+		assert.deepEqual(plan.availability.mode === "only" ? plan.availability.names : [], ["tdd"]);
+		assert.deepEqual(plan.launchArgs, ["--no-skills", "--skill", tdd]);
+		assert.equal(plan.visibilitySpec, "");
+	});
+
+	void it("rejects mixed all/none forms in inject-skills with the exact grammar message", async () => {
+		const dir = createTestDir();
+		writeSkill(dir, "tdd");
+
+		await assert.rejects(
+			() => buildSkillLaunchPlanForTest("tdd", "all,none", dir, dir),
+			(error: Error) => error.message === "Use `inject-skills: none` or a comma-separated skill name list.",
+		);
+		await assert.rejects(
+			() => buildSkillLaunchPlanForTest("tdd", "none,all", dir, dir),
+			(error: Error) => error.message === "Use `inject-skills: none` or a comma-separated skill name list.",
+		);
+	});
+
+	void it("rejects injection when skills none disables skill loading, with the exact message", async () => {
+		const dir = createTestDir();
+		writeSkill(dir, "tdd");
+
+		await assert.rejects(
+			() => buildSkillLaunchPlanForTest("none", "tdd", dir, dir),
+			(error: Error) => error.message === "Cannot inject skills when `skills: none` disables skill loading.",
+		);
+	});
+
+	void it("resolves inject-skills by name when skills all grants every skill", async () => {
+		const dir = createTestDir();
+		const tdd = writeSkill(dir, "tdd");
+		const context7 = writeSkill(dir, "context7");
+
+		const plan = await buildSkillLaunchPlanForTest("all", "context7", dir, dir);
+
+		assert.equal(plan.availability.mode, "all");
+		assert.deepEqual(plan.injectNames, ["context7"]);
+		assert.deepEqual(
+			plan.injectSkills.map((skill) => skill.filePath),
+			[context7],
+		);
+		assert.notEqual(plan.injectSkills[0]?.filePath, tdd);
+	});
 });

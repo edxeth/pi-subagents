@@ -44,6 +44,17 @@ function validatedAnnotation(name: string, annotation: string | null, trimmed: s
 	return annotation;
 }
 
+/** Duplicate skill names must carry the same visibility annotation. */
+function assertConsistentAnnotation(
+	seen: Map<string, SkillVisibility | null>,
+	name: string,
+	annotation: SkillVisibility | null,
+): void {
+	if (seen.has(name) && (seen.get(name) ?? null) !== annotation) {
+		throw new Error(`Conflicting visibility annotations for skill "${name}".`);
+	}
+}
+
 export function parseSkillListEntries(raw: string | undefined): SkillListEntry[] {
 	if (!raw?.trim()) return [];
 	const entries: SkillListEntry[] = [];
@@ -58,9 +69,7 @@ export function parseSkillListEntries(raw: string | undefined): SkillListEntry[]
 		if (!name) throw new Error(`Invalid skills entry: "${trimmed}".`);
 		const annotation = validatedAnnotation(name, rawAnnotation, trimmed);
 
-		if (seen.has(name) && (seen.get(name) ?? null) !== annotation) {
-			throw new Error(`Conflicting visibility annotations for skill "${name}".`);
-		}
+		assertConsistentAnnotation(seen, name, annotation);
 
 		seen.set(name, annotation);
 		// Multiplicity is preserved (plain duplicates keep their historical

@@ -32,7 +32,6 @@ import {
 	resolveSubagentReportContextUsage,
 } from "../launch/policy.ts";
 import {
-	buildPersistedSubagentLaunchMetadata,
 	getApprovalLaunchArgs,
 	getBaseSubagentEnvVars,
 	getExtensionLaunchArgs,
@@ -44,6 +43,7 @@ import {
 	type PreparedSubagentLaunch,
 	resolveAvailableModelRef,
 } from "../launch/prep.ts";
+import { buildPersistedSubagentLaunchMetadata } from "../launch/launch-metadata.ts";
 import { getSkillVisibilitySpec } from "../launch/skill-visibility.ts";
 import { writeResumeTaskArtifact, writeSystemPromptArtifact } from "../launch/prompt-artifacts.ts";
 import {

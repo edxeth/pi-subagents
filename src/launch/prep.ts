@@ -30,13 +30,7 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
-import {
-	resolveSubagentNoContextFiles,
-	resolveSubagentNoSession,
-	resolveSubagentParentClosePolicy,
-	resolveSubagentReportContextUsage,
-	shouldPersistNoSessionForTimeoutWrapUp,
-} from "./policy.ts";
+import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
 import { buildSkillLaunchPlan, formatInjectedSkills, type SkillLaunchPlan } from "./skills.ts";
 
@@ -353,128 +347,6 @@ export function getPreparedRoleBlock(prepared: PreparedSubagentLaunch): string {
 	return prepared.identity && !prepared.identityInSystemPrompt ? `\n\n${prepared.identity}` : "";
 }
 
-/**
- * Assign an optional field only when a truthy value was decided. Readers see
- * omitted fields, never empty ones.
- */
-function putTruthy<K extends keyof PersistedSubagentLaunchMetadata>(
-	metadata: PersistedSubagentLaunchMetadata,
-	field: K,
-	value: PersistedSubagentLaunchMetadata[K] | undefined,
-): void {
-	if (value) metadata[field] = value;
-}
-
-/** Assign an optional field whenever it was decided, including explicit empty values. */
-function putDefined<K extends keyof PersistedSubagentLaunchMetadata>(
-	metadata: PersistedSubagentLaunchMetadata,
-	field: K,
-	value: PersistedSubagentLaunchMetadata[K] | undefined,
-): void {
-	if (value !== undefined) metadata[field] = value;
-}
-
-/** Where the effective model came from: an explicit launch override, the agent definition, or the parent. */
-function resolveMetadataModelSource(
-	params: SubagentParamsInput,
-	prepared: PreparedSubagentLaunch,
-): PersistedSubagentLaunchMetadata["modelSource"] {
-	if (params.model || params.thinking) return "launch-override";
-
-	if (prepared.agentDefs?.model) return "agent";
-
-	return prepared.effectiveModel ? "parent" : undefined;
-}
-
-/** The context warning threshold and its step, which is only written alongside its threshold. */
-function putContextWarning(defs: AgentDefaults | null, metadata: PersistedSubagentLaunchMetadata): void {
-	if (!defs?.contextWarnThreshold) return;
-
-	metadata.contextWarnThreshold = defs.contextWarnThreshold;
-	putTruthy(metadata, "contextWarnStep", defs.contextWarnStep);
-}
-
-export function buildPersistedSubagentLaunchMetadata(
-	prepared: PreparedSubagentLaunch,
-	params: SubagentParamsInput,
-	mode: ResumeMode,
-	sessionMode: SubagentSessionMode,
-	boundarySystemPrompt: boolean,
-	systemPrompt?: string,
-	placement?: Pick<
-		PersistedSubagentLaunchMetadata,
-		"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
-	>,
-): PersistedSubagentLaunchMetadata {
-	const defs = prepared.agentDefs;
-
-	const metadata: PersistedSubagentLaunchMetadata = {
-		version: 1,
-		timestamp: new Date().toISOString(),
-		name: params.name,
-		mode,
-		sessionMode,
-		parentClosePolicy: resolveSubagentParentClosePolicy(defs),
-		reportContextUsage: resolveSubagentReportContextUsage(defs),
-		async: params.async !== false,
-		allowModelOverride: prepared.agentDefs?.allowModelOverride !== false,
-		denyTools: [...prepared.denySet],
-		noContextFiles: resolveSubagentNoContextFiles(defs),
-		inheritAppendSystem: defs?.inheritAppendSystem === true,
-		noSession: resolveSubagentNoSession(defs),
-		trustProject: defs?.trustProject === true,
-		agentConfigDir: prepared.runtimePaths.effectiveAgentConfigDir,
-		cwd: prepared.runtimePaths.targetCwdForSession,
-		boundarySystemPrompt,
-	};
-
-	// Optional fields are omitted, never written as undefined, so readers see
-	// exactly the facts that were decided at launch.
-	putTruthy(metadata, "title", params.title);
-	putTruthy(metadata, "sessionTitle", prepared.sessionTitle);
-	putTruthy(metadata, "agent", params.agent);
-
-	if (mode === "background") metadata.autoExit = true;
-	else if (prepared.agentAutoExit !== undefined) metadata.autoExit = prepared.agentAutoExit;
-
-	putTruthy(metadata, "model", prepared.effectiveModel);
-	putTruthy(metadata, "thinking", prepared.effectiveThinking);
-	putTruthy(metadata, "modelRef", prepared.effectiveModelRef);
-	putTruthy(metadata, "definitionModel", defs?.model);
-	putTruthy(metadata, "definitionThinking", defs?.thinking);
-	putTruthy(metadata, "allowedModels", defs?.allowedModels);
-	putTruthy(metadata, "modelSource", resolveMetadataModelSource(params, prepared));
-	putTruthy(metadata, "requestedModelOverride", params.model);
-	putTruthy(metadata, "requestedThinkingOverride", params.thinking);
-	putTruthy(metadata, "tools", prepared.effectiveTools);
-	putTruthy(metadata, "skills", prepared.effectiveSkills);
-	putTruthy(metadata, "injectSkills", prepared.effectiveInjectSkills);
-
-	if (prepared.spawnPolicy) {
-		metadata.spawnableAgents = prepared.spawnPolicy.spawnableAgents;
-		metadata.spawnBudget = prepared.spawnPolicy.childBudget;
-	}
-
-	putDefined(metadata, "extensions", prepared.effectiveExtensions);
-	putTruthy(metadata, "systemPromptMode", defs?.systemPromptMode);
-	putTruthy(metadata, "systemPrompt", systemPrompt);
-	putTruthy(metadata, "taskExpansion", defs?.taskExpansion);
-	putTruthy(metadata, "timeout", defs?.timeout);
-
-	putTruthy(metadata, "idleTimeout", defs?.idleTimeout);
-	putTruthy(metadata, "timeoutWarnThreshold", defs?.timeoutWarnThreshold);
-	putTruthy(metadata, "onTimeout", defs?.onTimeout);
-	putContextWarning(defs, metadata);
-	putTruthy(metadata, "herdrPlacementPolicy", placement?.herdrPlacementPolicy);
-	putTruthy(metadata, "zellijPlacementPolicy", placement?.zellijPlacementPolicy);
-	putTruthy(metadata, "zellijPlacementGroupKey", placement?.zellijPlacementGroupKey);
-	putTruthy(metadata, "flags", defs?.flags);
-	putTruthy(metadata, "env", defs?.env);
-	putTruthy(metadata, "denyEnv", defs?.denyEnv);
-
-	return metadata;
-}
-
 /** The launch facts the child env is derived from. */
 export type BaseSubagentEnvLaunch = Pick<
 	PreparedSubagentLaunch,
@@ -521,13 +393,23 @@ function applyAgentConfigDirEnvVar(envVars: ChildEnvVars, localAgentConfigDir: s
 	}
 }
 
+/** A decided value is written verbatim; an undecided one is blank. */
+function putVerbatimEnvVar(envVars: ChildEnvVars, key: string, value: string | undefined): void {
+	envVars[key] = value ?? "";
+}
+
+/** A numeric budget is stringified when set; blank when undecided. */
+function putNumericEnvVar(envVars: ChildEnvVars, key: string, value: number | undefined): void {
+	envVars[key] = value ? String(value) : "";
+}
+
 /** Timeout and context-warning budgets surface as empty strings when undecided. */
 function applyTimeoutEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | null): void {
-	envVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = agentDefs?.contextWarnThreshold ?? "";
-	envVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = agentDefs?.contextWarnStep ?? "";
-	envVars[PI_SUBAGENT_TIMEOUT] = agentDefs?.timeout ? String(agentDefs.timeout) : "";
-	envVars[PI_SUBAGENT_IDLE_TIMEOUT] = agentDefs?.idleTimeout ? String(agentDefs.idleTimeout) : "";
-	envVars[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = agentDefs?.timeoutWarnThreshold ?? "";
+	putVerbatimEnvVar(envVars, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD, agentDefs?.contextWarnThreshold);
+	putVerbatimEnvVar(envVars, PI_SUBAGENT_CONTEXT_WARN_STEP, agentDefs?.contextWarnStep);
+	putNumericEnvVar(envVars, PI_SUBAGENT_TIMEOUT, agentDefs?.timeout);
+	putNumericEnvVar(envVars, PI_SUBAGENT_IDLE_TIMEOUT, agentDefs?.idleTimeout);
+	putVerbatimEnvVar(envVars, PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD, agentDefs?.timeoutWarnThreshold);
 }
 
 function applySpawnEnvVars(envVars: ChildEnvVars, denySet: Set<string>, spawnPolicy: SpawnPolicyResult): void {

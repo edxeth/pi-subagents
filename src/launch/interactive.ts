@@ -281,6 +281,53 @@ function interactiveDeliveryFlags(params: SubagentParamsInput, prepared: Prepare
 	};
 }
 
+/** Where the child pane lands: an explicit pre-created surface, a Zellij command surface, or a fresh pane. */
+async function resolveSurfacePair(
+	options: { surface?: string },
+	surfaceName: string,
+	herdrContext: { policy: PersistedSubagentLaunchMetadata["herdrPlacementPolicy"] },
+	zellijContext: ReturnType<typeof interactivePlacement>["zellijContext"],
+): Promise<{
+	surfacePreCreated: boolean;
+	zellijTarget: ZellijTarget | undefined;
+	ordinarySurface: string | undefined;
+}> {
+	const surfacePreCreated = !!options?.surface;
+	const zellijTarget = !surfacePreCreated && getMuxBackend() === "zellij" ? await resolveZellijTarget() : undefined;
+
+	const ordinarySurface = zellijTarget
+		? undefined
+		: (options?.surface ??
+			(await createSurface(surfaceName, {
+				herdr: herdrContext,
+				zellij: zellijContext,
+			})));
+
+	return { surfacePreCreated, zellijTarget, ordinarySurface };
+}
+
+/** The input that becomes the child pane's shell command and credential capsule. */
+function interactiveShellCommandInput(
+	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>,
+	prepared: PreparedSubagentLaunch,
+	piArgs: string[],
+	envVars: Record<string, string>,
+	doneSentinelFile: string,
+	zellijTarget: ZellijTarget | undefined,
+): InteractiveShellCommandInput {
+	const shellCommandInput: InteractiveShellCommandInput = {
+		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
+		piArgs,
+		envOverrides: envVars,
+		denyEnv: prepared.agentDefs?.denyEnv,
+		doneSentinelFile,
+	};
+
+	if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
+
+	return shellCommandInput;
+}
+
 export async function launchInteractiveSubagent(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
@@ -305,22 +352,19 @@ export async function launchInteractiveSubagent(
 		skills: prepared.effectiveSkills,
 		injectSkills: prepared.effectiveInjectSkills,
 	});
-	const surfacePreCreated = !!options?.surface;
 	const surfaceName = prepared.sessionTitle ?? params.name;
 	const { herdrContext, zellijContext } = interactivePlacement(launch);
 	const doneSentinelFile = getDoneSentinelFile(prepared.subagentSessionFile, id);
 	const fullTask = await interactiveTask(params, prepared, ctx, directTask);
 	const piArgs = interactivePiArgs(prepared, params, ctx, launch.launchMetadata, launch.boundarySystemPrompt);
 	const startTime = Date.now();
-	const zellijTarget = !surfacePreCreated && getMuxBackend() === "zellij" ? await resolveZellijTarget() : undefined;
 
-	const ordinarySurface = zellijTarget
-		? undefined
-		: (options?.surface ??
-			(await createSurface(surfaceName, {
-				herdr: herdrContext,
-				zellij: zellijContext,
-			})));
+	const { surfacePreCreated, zellijTarget, ordinarySurface } = await resolveSurfacePair(
+		options ?? {},
+		surfaceName,
+		herdrContext,
+		zellijContext,
+	);
 
 	const envVars = interactiveEnvVars(launch, prepared, zellijTarget, ordinarySurface, startTime);
 	const taskArg = `@${writeTaskArtifact(params.name, fullTask, ctx)}`;
@@ -337,15 +381,15 @@ export async function launchInteractiveSubagent(
 	const { launchEntryCount } = launch;
 	clearSubagentExitSidecar(prepared.subagentSessionFile);
 
-	const shellCommandInput: InteractiveShellCommandInput = {
-		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
+	const shellCommandInput = interactiveShellCommandInput(
+		launch,
+		prepared,
 		piArgs,
-		envOverrides: envVars,
-		denyEnv: prepared.agentDefs?.denyEnv,
+		envVars,
 		doneSentinelFile,
-	};
+		zellijTarget,
+	);
 
-	if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
 	const { command, capsulePath, dispose } = buildInteractiveShellCommand(shellCommandInput);
 
 	const surface = await openInteractiveSurface({
