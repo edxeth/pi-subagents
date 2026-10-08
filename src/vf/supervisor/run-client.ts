@@ -35,6 +35,14 @@ export interface StartedSupervisedRun {
 	leaseId: string;
 	manifestPath: string;
 	supervisorLogPath: string;
+	/**
+	 * Supervisor pid captured at spawn time (`child.pid ?? 0`; 0 = no pid was
+	 * produced). The manifest lease is rewritten by whichever supervisor claims
+	 * the run, so this spawn-time capture is the stable parent-side anchor a
+	 * test-owned teardown can verify and terminate; production code treats the
+	 * manifest lease as authoritative.
+	 */
+	supervisorPid: number;
 }
 
 export function newRunId(): string {
@@ -89,6 +97,7 @@ export function startSupervisedRun(options: {
 		leaseId,
 		manifestPath: paths.manifest,
 		supervisorLogPath: paths.supervisorLog,
+		supervisorPid: child.pid ?? 0,
 	};
 }
 

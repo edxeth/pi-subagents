@@ -294,6 +294,8 @@ await import("./session/session-files.test.ts");
 
 await import("./testing/launch-args.test.ts");
 
+await import("./vf/supervisor-teardown.test.ts");
+
 await import("./support/fixture-roots.test.ts");
 
 await import("./support/ambient-spawn-grant.test.ts");

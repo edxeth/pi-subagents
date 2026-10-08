@@ -11,9 +11,24 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
-import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
+import {
+	isProcessAlive,
+	ownedBodyMarkerPath,
+	ownedBodyRequest,
+	ownedBodyToken,
+	registerOwnedRun,
+	startOwnedSupervisedRun,
+	teardownOwnedSupervisors,
+} from "../support/supervisor-teardown.ts";
+import {
+	isJsonObject,
+	parseJson,
+	readJsonString,
+	readPositiveJsonNumber,
+	type JsonObject,
+} from "../../src/session/session-json.ts";
 import {
 	atomicWriteFileSync,
 	claimDelivery,
@@ -27,13 +42,7 @@ import {
 	type SupervisorManifest,
 	type SupervisorRequest,
 } from "../../src/vf/supervisor/manifest.ts";
-import {
-	attachRun,
-	cancelRun,
-	claimRunResult,
-	startSupervisedRun,
-	waitForRunResult,
-} from "../../src/vf/supervisor/run-client.ts";
+import { attachRun, cancelRun, claimRunResult, waitForRunResult } from "../../src/vf/supervisor/run-client.ts";
 import { getSupervisorMainPath } from "../../src/vf/supervisor/spawn.ts";
 
 const NODE = process.execPath;
@@ -346,11 +355,177 @@ void describe("supervisor manifest primitives", () => {
 	});
 });
 
+// These edge cases pin guards whose mutants survived the original suite
+// (mutation census in reports/supervisor-mutation-campaign.md, tests T1-T14);
+// each test corrupts exactly one guarded field or probes one boundary so a
+// red suite names the broken guard.
+
+function manifestFixture(): JsonObject {
+	return {
+		version: 1,
+		runId: "vf-edge",
+		createdAt: "2026-01-01T00:00:00.000Z",
+		state: "running",
+		leaseId: "l1",
+		lease: null,
+		body: null,
+		request: { kind: "process", command: "node", args: [] },
+		result: null,
+	};
+}
+
+// Overridden fields with an undefined value are dropped by JSON.stringify,
+// which is how the fixtures below express "field absent".
+function leaseFixture(fields: JsonObject): JsonObject {
+	return {
+		pid: 123,
+		leaseId: "l1",
+		runtime: "node",
+		startedAt: "2026-01-01T00:00:00.000Z",
+		heartbeatAt: "2026-01-01T00:00:00.000Z",
+		...fields,
+	};
+}
+
+function resultFixture(fields: JsonObject): JsonObject {
+	return {
+		ok: true,
+		stdoutBytes: 0,
+		stderrBytes: 0,
+		finishedAt: "2026-01-01T00:00:00.000Z",
+		...fields,
+	};
+}
+
+function assertManifestRejected(corrupted: JsonObject, note: string): void {
+	const runDir = createTestDir();
+	writeFileSync(runFilePaths(runDir).manifest, JSON.stringify(corrupted));
+	assert.throws(() => readManifest(runDir), /does not have the supervised-run manifest shape/, note);
+}
+
+void describe("supervisor guard edge cases", () => {
+	void it("rejects a result block without ok", () => {
+		assertManifestRejected({ ...manifestFixture(), result: resultFixture({ ok: undefined }) }, "result without ok");
+	});
+
+	void it("rejects a lease without leaseId", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ leaseId: undefined }) },
+			"lease without leaseId",
+		);
+	});
+
+	void it("rejects a lease with a non-number pid", () => {
+		assertManifestRejected({ ...manifestFixture(), lease: leaseFixture({ pid: "123" }) }, "lease with string pid");
+	});
+
+	void it("rejects a lease without runtime", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ runtime: undefined }) },
+			"lease without runtime",
+		);
+	});
+
+	void it("rejects a lease without startedAt", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ startedAt: undefined }) },
+			"lease without startedAt",
+		);
+	});
+
+	void it("rejects a lease without heartbeatAt", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), lease: leaseFixture({ heartbeatAt: undefined }) },
+			"lease without heartbeatAt",
+		);
+	});
+
+	void it("rejects a body without startedAt", () => {
+		assertManifestRejected({ ...manifestFixture(), body: { pid: 1, pgid: 1 } }, "body without startedAt");
+	});
+
+	void it("rejects a result without stderrBytes", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), result: resultFixture({ stderrBytes: undefined }) },
+			"result without stderrBytes",
+		);
+	});
+
+	void it("rejects a result without finishedAt", () => {
+		assertManifestRejected(
+			{ ...manifestFixture(), result: resultFixture({ finishedAt: undefined }) },
+			"result without finishedAt",
+		);
+	});
+
+	void it("fails loudly on a delivery claim without a digest", () => {
+		const runDir = createTestDir();
+		writeFileSync(
+			runFilePaths(runDir).deliveryClaim,
+			JSON.stringify({ claimedAt: "2026-01-01T00:00:00.000Z", pid: process.pid }),
+		);
+		assert.throws(() => claimDelivery(runDir, null), /Delivery claim at .* is malformed/);
+	});
+
+	void it("fails loudly on a null request instead of crashing on it", () => {
+		const runDir = createTestDir();
+		writeFileSync(runFilePaths(runDir).manifest, JSON.stringify({ ...manifestFixture(), request: null }));
+		assert.throws(() => readManifest(runDir), /missing runId, leaseId, or request/);
+	});
+
+	void it("rejects an async updateManifest mutator", () => {
+		const runDir = createTestDir();
+		writeManifest(runDir, {
+			version: 1,
+			runId: "vf-sync-guard",
+			createdAt: new Date().toISOString(),
+			state: "running",
+			leaseId: "l1",
+			lease: null,
+			body: null,
+			request: processRequest("1"),
+			result: null,
+		});
+		assert.throws(() => updateManifest(runDir, async () => {}), /updateManifest mutator must be synchronous/);
+	});
+
+	void it("propagates a non-EEXIST delivery-claim write error", () => {
+		const runDir = createTestDir();
+
+		// Read-only run dir: the O_EXCL claim create fails with EACCES — a
+		// coded error that is not EEXIST and must surface as-is instead of
+		// being misread as "someone else claimed" (which would report ENOENT
+		// from the fallback read of a claim that was never written).
+		chmodSync(runDir, 0o555);
+
+		try {
+			assert.throws(() => claimDelivery(runDir, null), /EACCES/);
+		} finally {
+			chmodSync(runDir, 0o700);
+		}
+	});
+
+	void it("reports pid -1 as dead even though the kill(-1, 0) probe succeeds", () => {
+		// kill(-1, 0) probes permission across the caller's processes and
+		// typically succeeds; only the non-positive guard keeps -1 dead.
+		assert.equal(isPidAlive(-1), false);
+	});
+
+	void it("reports pid 1 as alive (EPERM means the process exists)", () => {
+		assert.equal(isPidAlive(1), true);
+	});
+});
+
 void describe("detached supervisor process (live)", () => {
+	// Every launch below is registered: the teardown after each test reaps
+	// any supervisor or owned body the test left behind, including when an
+	// assertion fails mid-test.
+	afterEach(() => teardownOwnedSupervisors());
+
 	void it("runs a body process to completion and records the result", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('hello from body'); process.exit(0)"),
 		});
@@ -367,7 +542,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("records a failing body as failed with its exit code", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("process.stderr.write('boom\\n'); process.exit(3)"),
 		});
@@ -383,7 +558,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("keeps supervisor logs separate from body output", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('BODY-STDOUT'); process.exit(0)"),
 		});
@@ -406,7 +581,7 @@ void describe("detached supervisor process (live)", () => {
 
 	void it("delivers the result exactly once across claims and re-attach", async () => {
 		const baseDir = createTestDir();
-		const started = startSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
+		const started = startOwnedSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
 		await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		const first = claimRunResult(started.runDir);
 		const second = claimRunResult(started.runDir);
@@ -432,7 +607,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("cancels via sentinel + SIGTERM and marks the run cancelled", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("console.log('long body starting'); setInterval(()=>{},1000)"),
 		});
@@ -464,14 +639,21 @@ void describe("detached supervisor process (live)", () => {
 	void it("enforces the body timeout by killing the process group", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		// The indefinite body is owned-wrapped: it writes its own {pid, token}
+		// marker so teardown can reap it even when a mutation makes this
+		// supervisor exit right after spawning the body. The timeout stays at
+		// 1500ms: this fixture is about the timeout group kill.
+		const started = startOwnedSupervisedRun({
 			baseDir,
-			request: {
-				kind: "process",
-				command: NODE,
-				args: ["-e", "console.log('loop'); setInterval(()=>{},1000)"],
-				timeoutMs: 1500,
-			},
+			request: ownedBodyRequest(
+				{
+					kind: "process",
+					command: NODE,
+					args: ["-e", "console.log('loop'); setInterval(()=>{},1000)"],
+					timeoutMs: 1500,
+				},
+				{ markerPath: ownedBodyMarkerPath(baseDir), token: ownedBodyToken() },
+			),
 		});
 
 		const manifest = await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
@@ -482,7 +664,7 @@ void describe("detached supervisor process (live)", () => {
 	void it("rejects a wrong lease id and refuses to steal a live lease", async () => {
 		const baseDir = createTestDir();
 
-		const started = startSupervisedRun({
+		const started = startOwnedSupervisedRun({
 			baseDir,
 			request: processRequest("setInterval(()=>{},1000)"), // long body keeps the real supervisor alive
 		});
@@ -518,7 +700,7 @@ void describe("detached supervisor process (live)", () => {
 
 	void it("is a no-op when the run is already terminal", async () => {
 		const baseDir = createTestDir();
-		const started = startSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
+		const started = startOwnedSupervisedRun({ baseDir, request: processRequest("process.exit(0)") });
 		await waitForRunResult(started.runDir, { timeoutMs: 30_000 });
 		const replay = spawnSupervisor([MAIN, started.runDir, started.leaseId]);
 		assert.equal(replay.status, 0);
@@ -527,6 +709,8 @@ void describe("detached supervisor process (live)", () => {
 });
 
 void describe("supervisor survives parent exit and takeover", () => {
+	afterEach(() => teardownOwnedSupervisors());
+
 	void it("completes the run after the spawning parent process is gone", async () => {
 		const baseDir = createTestDir();
 		// A short-lived parent: starts the run, hands off the run dir, exits.
@@ -539,7 +723,7 @@ const started = startSupervisedRun({
   baseDir: ${JSON.stringify(baseDir)},
   request: { kind: "process", command: process.execPath, args: ["-e", "setTimeout(()=>{console.log('late finish');process.exit(0)},1500)"] },
 });
-writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stringify({ runDir: started.runDir }));
+writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stringify({ runDir: started.runDir, supervisorPid: started.supervisorPid }));
 `;
 
 		const parent = spawn(NODE, ["--input-type=module", "-e", parentScript], { stdio: "inherit" });
@@ -550,6 +734,18 @@ writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stri
 		assert.ok(isJsonObject(handoffValue), "parent handoff is a JSON object");
 		const handoffRunDir = readJsonString(handoffValue.runDir);
 		assert.ok(handoffRunDir, "parent handoff records the run dir");
+		const handoffPid = readPositiveJsonNumber(handoffValue.supervisorPid);
+		assert.ok(handoffPid, "parent handoff records the captured supervisor pid");
+
+		// The run outlives the short-lived parent; register the captured
+		// identity so the describe-level teardown owns it even when the wait
+		// below fails.
+		registerOwnedRun({
+			runDir: handoffRunDir,
+			supervisorPid: handoffPid,
+			leaseId: readManifest(handoffRunDir).leaseId,
+			bodyMarkerPath: null,
+		});
 
 		// Parent gone; the detached supervisor must still finish the body.
 		const manifest = await waitForRunResult(handoffRunDir, { timeoutMs: 30_000 });
@@ -577,35 +773,46 @@ writeFileSync(${JSON.stringify(join(baseDir, "parent-handoff.json"))}, JSON.stri
 		// Keep the exit listener attached so this test process reaps the
 		// orphan; an unreaped zombie would keep `kill(pid, 0)` succeeding.
 		orphan.on("exit", () => {});
-		writeManifest(runDir, {
-			version: 1,
-			runId,
-			createdAt: new Date(Date.now() - 60_000).toISOString(),
-			state: "running",
-			leaseId: "lease-takeover",
-			lease: {
-				pid: 3_999_999,
+
+		try {
+			writeManifest(runDir, {
+				version: 1,
+				runId,
+				createdAt: new Date(Date.now() - 60_000).toISOString(),
+				state: "running",
 				leaseId: "lease-takeover",
-				runtime: "node",
-				startedAt: new Date(Date.now() - 60_000).toISOString(),
-				heartbeatAt: new Date(Date.now() - 60_000).toISOString(),
-			},
-			body: { pid: orphanPid, pgid: orphanPid, startedAt: new Date(Date.now() - 60_000).toISOString() },
-			request: processRequest("console.log('fresh body'); process.exit(0)"),
-			result: null,
-		});
-		const takeover = spawnSupervisor([MAIN, runDir, "lease-takeover"]);
-		assert.equal(takeover.status, 0);
-		assert.match(takeover.stdout, /killing stale body/);
+				lease: {
+					pid: 3_999_999,
+					leaseId: "lease-takeover",
+					runtime: "node",
+					startedAt: new Date(Date.now() - 60_000).toISOString(),
+					heartbeatAt: new Date(Date.now() - 60_000).toISOString(),
+				},
+				body: { pid: orphanPid, pgid: orphanPid, startedAt: new Date(Date.now() - 60_000).toISOString() },
+				request: processRequest("console.log('fresh body'); process.exit(0)"),
+				result: null,
+			});
+			const takeover = spawnSupervisor([MAIN, runDir, "lease-takeover"]);
+			assert.equal(takeover.status, 0);
+			assert.match(takeover.stdout, /killing stale body/);
 
-		for (let i = 0; i < 150 && isPidAlive(orphanPid); i++) {
-			// oxlint-disable-next-line no-await-in-loop -- poll: each liveness probe must follow the previous delay.
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			for (let i = 0; i < 150 && isPidAlive(orphanPid); i++) {
+				// oxlint-disable-next-line no-await-in-loop -- poll: each liveness probe must follow the previous delay.
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+
+			assert.equal(isPidAlive(orphanPid), false, "orphaned body must be killed on takeover");
+			const final = readManifest(runDir);
+			assert.equal(final.state, "completed");
+			assert.match(readFileSync(join(runDir, "stdout.log"), "utf8"), /fresh body/);
+		} finally {
+			// Cleanup must not depend on the manifest module's liveness probe:
+			// a liveness mutation could otherwise skip this kill. The behavior
+			// assertions above keep isPidAlive; only this cleanup goes through
+			// the fixture's built-in probe.
+			if (orphanPid > 0 && isProcessAlive(orphanPid)) {
+				process.kill(orphanPid, "SIGKILL");
+			}
 		}
-
-		assert.equal(isPidAlive(orphanPid), false, "orphaned body must be killed on takeover");
-		const final = readManifest(runDir);
-		assert.equal(final.state, "completed");
-		assert.match(readFileSync(join(runDir, "stdout.log"), "utf8"), /fresh body/);
 	});
 });
