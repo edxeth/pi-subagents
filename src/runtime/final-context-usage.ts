@@ -3,7 +3,11 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { splitModelRef } from "../agents/model-refs.ts";
 import type { PollResult } from "../mux/poll.ts";
-import { findLatestAssistantContextSnapshot, getNewEntries } from "../session/session.ts";
+import {
+	findLatestAssistantContextSnapshot,
+	getNewEntries,
+	type AssistantContextSnapshot,
+} from "../session/session.ts";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
 import type { RunningSubagent } from "../types.ts";
 
@@ -109,6 +113,50 @@ export function formatContextExitNotice(result: FinalContextUsage): string {
 	return `\n\nSub-agent ${CONTEXT_EXIT_NOTICE}`;
 }
 
+/** Counts from the exit sidecar when both numbers are present and finite. */
+function sidecarContextUsage(
+	exitSignal: PollResult | null | undefined,
+): Pick<FinalContextUsage, "contextTokens" | "contextWindow"> | null {
+	if (
+		Value.Check(FINITE_NUMBER_SCHEMA, exitSignal?.contextTokens) &&
+		Value.Check(FINITE_NUMBER_SCHEMA, exitSignal?.contextWindow)
+	) {
+		return { contextTokens: exitSignal.contextTokens, contextWindow: exitSignal.contextWindow };
+	}
+
+	return null;
+}
+
+/**
+ * The transcript snapshot counts only when it was recorded by this run's
+ * launch model; a snapshot from another model reads the wrong window.
+ */
+function matchesLaunchModel(running: RunningSubagent, snapshot: AssistantContextSnapshot): boolean {
+	const launchModel = running.modelRef ? splitModelRef(running.modelRef).model : undefined;
+	const snapshotModel = snapshot.provider && snapshot.model ? `${snapshot.provider}/${snapshot.model}` : undefined;
+
+	return launchModel !== undefined && launchModel === snapshotModel;
+}
+
+/** Transcript-side counts, guarded against missing or unreadable sessions. */
+function sessionContextUsage(
+	running: RunningSubagent,
+): Pick<FinalContextUsage, "contextTokens" | "contextWindow"> | null {
+	if (running.noSession || !running.modelContextWindow || !existsSync(running.sessionFile)) return null;
+
+	try {
+		const snapshot = findLatestAssistantContextSnapshot(
+			getNewEntries(running.sessionFile, running.launchEntryCount ?? 0),
+		);
+
+		if (!snapshot || !matchesLaunchModel(running, snapshot)) return null;
+
+		return { contextTokens: snapshot.contextTokens, contextWindow: running.modelContextWindow };
+	} catch {
+		return null;
+	}
+}
+
 export function resolveFinalContextUsage(
 	running: RunningSubagent,
 	exitSignal: PollResult | null | undefined,
@@ -121,41 +169,15 @@ export function resolveFinalContextUsage(
 	const exhausted: { contextExhausted?: true } =
 		exitSignal?.completionReason === "context-pressure-failure" ? { contextExhausted: true } : {};
 
-	if (
-		Value.Check(FINITE_NUMBER_SCHEMA, exitSignal?.contextTokens) &&
-		Value.Check(FINITE_NUMBER_SCHEMA, exitSignal?.contextWindow)
-	) {
-		return {
-			contextTokens: exitSignal.contextTokens,
-			contextWindow: exitSignal.contextWindow,
-			...warned,
-			...exhausted,
-		};
-	}
+	const sidecar = sidecarContextUsage(exitSignal);
 
-	if (running.noSession || !running.modelContextWindow || !existsSync(running.sessionFile)) {
-		return { ...warned, ...exhausted };
-	}
+	if (sidecar) return { ...sidecar, ...warned, ...exhausted };
 
-	try {
-		const snapshot = findLatestAssistantContextSnapshot(
-			getNewEntries(running.sessionFile, running.launchEntryCount ?? 0),
-		);
+	const fromSession = sessionContextUsage(running);
 
-		const launchModel = running.modelRef ? splitModelRef(running.modelRef).model : undefined;
-		const snapshotModel = snapshot?.provider && snapshot.model ? `${snapshot.provider}/${snapshot.model}` : undefined;
+	if (fromSession) return { ...fromSession, ...warned, ...exhausted };
 
-		if (!snapshot || !launchModel || launchModel !== snapshotModel) return { ...warned, ...exhausted };
-
-		return {
-			contextTokens: snapshot.contextTokens,
-			contextWindow: running.modelContextWindow,
-			...warned,
-			...exhausted,
-		};
-	} catch {
-		return { ...warned, ...exhausted };
-	}
+	return { ...warned, ...exhausted };
 }
 
 /**
