@@ -456,3 +456,38 @@ void describe("buildCompletedItems", () => {
 		}
 	});
 });
+
+void describe("runningUsageStats fallbacks", () => {
+	void it("falls back across context label and raw tokens, and pluralizes tool counts", () => {
+		try {
+			runningSubagents.set("stats-1", {
+				...baseRunning,
+				id: "stats-1",
+				toolUses: 2,
+				contextTokens: 1500,
+				modelContextWindow: 200_000,
+			});
+			const [withRatio] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
+			assert.match(withRatio?.stats.join(" ") ?? "", /2 tools/);
+			assert.match(withRatio?.stats.join(" ") ?? "", /1\.5K\/200K ctx/);
+
+			runningSubagents.set("stats-1", { ...baseRunning, id: "stats-1", contextLabel: "72% of 200K" });
+			const [withLabel] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
+			assert.match(withLabel?.stats.join(" ") ?? "", /72% of 200K/);
+
+			runningSubagents.set("stats-1", { ...baseRunning, id: "stats-1", contextTokens: 900 });
+			const [rawTokens] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
+			assert.match(rawTokens?.stats.join(" ") ?? "", /900 tokens/);
+
+			runningSubagents.set("stats-1", { ...baseRunning, id: "stats-1" });
+			const [bare] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
+			assert.equal(
+				bare?.stats.some((stat) => stat.includes("tool")),
+				false,
+			);
+		} finally {
+			runningSubagents.delete("stats-1");
+			cleanup();
+		}
+	});
+});

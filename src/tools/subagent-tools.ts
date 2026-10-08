@@ -1,5 +1,5 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
+import { type Component, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import {
@@ -37,6 +37,25 @@ const SUBAGENT_NAME_DESCRIPTION =
 
 const SUBAGENT_TITLE_DESCRIPTION =
 	"Required human title for this child session/widget. Use sentence case, 3-8 words, outcome/objective focused, and not a prompt or instruction; examples: Auth implementation map, Local diff bug review.";
+
+/** The statuses the completion renderer owns; anything else stays an empty placeholder. */
+function isTerminalSubagentStatus(status: string | undefined): boolean {
+	return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+/** The batch-shaped render: the shared batch lines from the child details and call args. */
+function renderSubagentBatchResult(
+	result: Parameters<typeof formatSubagentBatchLines>[0],
+	args: Parameters<typeof formatSubagentBatchLines>[1],
+	options: ToolRenderResultOptions,
+	theme: Parameters<typeof formatSubagentBatchLines>[3],
+	context: { lastComponent: Component | undefined },
+): Component {
+	const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
+	component.setText(`\n${formatSubagentBatchLines(result, args, options, theme).join("\n")}`);
+
+	return component;
+}
 
 const SUBAGENT_MODEL_DESCRIPTION =
 	"Model routing/cost control only. Omit unless the user named a concrete model for this launch. " +
@@ -201,11 +220,11 @@ function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: s
 	return null;
 }
 
-/** The spawn-policy verdict for this caller/target pair under the current environment. */
-function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null): string | null {
+/** The spawn-policy request the caller environment and target definition describe. */
+function spawnPolicyRequest(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	const callerEnv = parseSpawnEnv(process.env);
 
-	const spawnPolicy = resolveSpawnPolicy({
+	return {
 		callerAgent: callerEnv.callerAgent,
 		targetAgent: params.agent ?? "",
 		callerBudget: callerEnv.callerBudget,
@@ -216,7 +235,12 @@ function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: Ag
 		targetVisibleTo: agentDefs?.visibleTo ?? ["all"],
 		envDepthCeiling: callerEnv.envDepthCeiling,
 		envWidthCeiling: callerEnv.envWidthCeiling,
-	});
+	};
+}
+
+/** The spawn-policy verdict for this caller/target pair under the current environment. */
+function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null): string | null {
+	const spawnPolicy = resolveSpawnPolicy(spawnPolicyRequest(params, agentDefs));
 
 	if (!spawnPolicy.allowed) return `Error: ${spawnPolicy.reason ?? "Spawn policy denied this target."}`;
 
@@ -396,15 +420,11 @@ export function registerSubagentCoreTools(
 
 				if (isBatch) {
 					if (status !== "batch") return new Text("", 0, 0);
-					const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
-					component.setText(`\n${formatSubagentBatchLines(result, context.args, options, theme).join("\n")}`);
 
-					return component;
+					return renderSubagentBatchResult(result, context.args, options, theme, context);
 				}
 
-				if (status !== "completed" && status !== "failed" && status !== "cancelled") {
-					return new Text("", 0, 0);
-				}
+				if (!isTerminalSubagentStatus(status)) return new Text("", 0, 0);
 
 				return renderSubagentCompletionText(
 					result,

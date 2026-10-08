@@ -29,6 +29,9 @@ import {
 	sessionStartEvent,
 } from "./extension-events.ts";
 import { assistantMessage, toolResultMessage, userMessage } from "./agent-loop-messages.ts";
+import { FixtureTui } from "../support/tui-stub.ts";
+import { rendererTheme } from "../support/theme.ts";
+import { stripAnsi } from "./overlay-harness.ts";
 
 /** The real child extension loaded against a recorder. */
 function loadChild(): ExtensionRecorder {
@@ -585,5 +588,70 @@ void describe("subagent-done.ts", () => {
 			const tools = loadChildTools({ setTabTitle: "1", denyTools: "set_tab_title" }).tools;
 			assert.equal(tools.has("set_tab_title"), false);
 		});
+	});
+});
+
+void describe("session_start subagent widget label", () => {
+	void it("renders the plain agent name at full width", () => {
+		const originalName = process.env.PI_SUBAGENT_NAME;
+		const originalAgent = process.env.PI_SUBAGENT_AGENT;
+		process.env.PI_SUBAGENT_NAME = "night-scout";
+		process.env.PI_SUBAGENT_AGENT = "scout-agent";
+
+		try {
+			const recorder = loadChild();
+			const ui = recordingUi();
+			const ctx = extensionContext({ ui });
+			recorder.emit(sessionStartEvent(), ctx);
+			const widget = ui.widgets.find((entry) => entry.key === "subagent-tools");
+
+			assert.ok(widget);
+
+			// The test registers a custom widget factory, never a bare string[].
+			const factory = widget.content;
+
+			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
+
+			const tui = new FixtureTui(80, 24);
+			const theme = rendererTheme();
+			const [line] = factory(tui, theme).render(80);
+
+			assert.match(stripAnsi(line), /night-scout/);
+			assert.match(stripAnsi(line), /scout-agent/);
+		} finally {
+			restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
+		}
+	});
+
+	void it("truncates the label with an ellipsis on narrow terminals", () => {
+		const originalName = process.env.PI_SUBAGENT_NAME;
+		const originalAgent = process.env.PI_SUBAGENT_AGENT;
+		process.env.PI_SUBAGENT_NAME = "night-scout";
+		process.env.PI_SUBAGENT_AGENT = "scout-agent";
+
+		try {
+			const recorder = loadChild();
+			const ui = recordingUi();
+			const ctx = extensionContext({ ui });
+			recorder.emit(sessionStartEvent(), ctx);
+			const widget = ui.widgets.find((entry) => entry.key === "subagent-tools");
+
+			assert.ok(widget);
+
+			// The test registers a custom widget factory, never a bare string[].
+			const factory = widget.content;
+
+			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
+
+			const tui = new FixtureTui(12, 24);
+			const theme = rendererTheme();
+			const [line] = factory(tui, theme).render(80);
+			const text = stripAnsi(line);
+
+			assert.match(text, /…/);
+			assert.equal(text.replace(/\s+/g, " ").trim().length <= 12, true);
+		} finally {
+			restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
+		}
 	});
 });

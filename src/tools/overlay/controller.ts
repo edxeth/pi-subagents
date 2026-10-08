@@ -83,7 +83,7 @@ export class SubagentsOverlayController implements Component {
 			finishWithFreshSession: (targetMode) => this.finish({ kind: "fresh-session", targetMode }),
 		};
 		this.editor = new Editor(tui, createEditorTheme(theme), { paddingX: 1 });
-		this.editor.onSubmit = (text) => this.submitResume(text);
+		this.editor.onSubmit = this.submitResume.bind(this);
 		runtime.startWidgetRefresh();
 		this.refreshItems();
 		this.refreshTimer = setInterval(() => {
