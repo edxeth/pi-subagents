@@ -111,27 +111,24 @@ function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 	}
 }
 
-async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBridgeOptions): Promise<RawOutcome> {
-	let python: string;
-
-	if (options.python) {
-		python = options.python;
-	} else {
-		try {
-			python = ensureVerifierRuntime().python;
-		} catch (error) {
-			if (error instanceof VerifierRuntimeError) {
-				throw new VerifierBridgeError("runtime", error.message, { detail: { repairSteps: error.repairSteps } });
-			}
-
-			throw error;
-		}
-	}
-
-	let child: ChildProcess;
+/** The runner interpreter: the caller's override or the provisioned venv, runtime failures mapped to bridge errors. */
+function resolveRunnerPython(options: RunBridgeOptions): string {
+	if (options.python) return options.python;
 
 	try {
-		child = spawn(python, [RUNNER_SCRIPT_PATH], {
+		return ensureVerifierRuntime().python;
+	} catch (error) {
+		if (error instanceof VerifierRuntimeError) {
+			throw new VerifierBridgeError("runtime", error.message, { detail: { repairSteps: error.repairSteps } });
+		}
+
+		throw error;
+	}
+}
+
+function launchRunnerProcess(python: string, request: VerifierRunnerPayload, options: RunBridgeOptions): ChildProcess {
+	try {
+		return spawn(python, [RUNNER_SCRIPT_PATH], {
 			stdio: ["pipe", "pipe", "pipe"],
 			env: verifierBridgeBaseEnv(options.baseEnv ?? process.env),
 			cwd: options.cwd,
@@ -143,6 +140,55 @@ async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBrid
 			`failed to start the verifier bridge (${python}): ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
+}
+
+/** A kill maps to its bridge error kind; anything else fell out of the run normally. */
+function throwForKill(killedReason: "timeout" | "cancelled" | null, timeoutMs: number, stderrTail: string): void {
+	if (killedReason === "timeout") {
+		throw new VerifierBridgeError("timeout", `verifier bridge exceeded its ${timeoutMs}ms deadline and was killed`, {
+			stderrTail,
+		});
+	}
+
+	if (killedReason === "cancelled") {
+		throw new VerifierBridgeError("cancelled", "verifier bridge was cancelled; the process group was killed", {
+			stderrTail,
+		});
+	}
+}
+
+/** One parsed runner response line, or the protocol error that replaced it. */
+interface ParsedRunnerStdout {
+	response: JsonValue;
+	parseError: string | null;
+}
+
+/** The runner answers with exactly one non-empty NDJSON line inside the stdout cap. */
+function parseRunnerStdout(stdout: string, stdoutCapped: boolean): ParsedRunnerStdout {
+	const lines = stdout.split(/\r?\n/).filter((line) => line.trim().length > 0);
+
+	if (lines.length === 1 && !stdoutCapped) {
+		try {
+			return { response: parseJson(lines[0]), parseError: null };
+		} catch (error) {
+			return {
+				response: null,
+				parseError: `stdout was not one JSON line: ${error instanceof Error ? error.message : String(error)}`,
+			};
+		}
+	}
+
+	return {
+		response: null,
+		parseError: stdoutCapped
+			? "stdout exceeded the protocol cap"
+			: `expected exactly one NDJSON response line, got ${lines.length}`,
+	};
+}
+
+async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBridgeOptions): Promise<RawOutcome> {
+	const python = resolveRunnerPython(options);
+	const child = launchRunnerProcess(python, request, options);
 
 	let stdout = "";
 	let stderr = "";
@@ -212,17 +258,7 @@ async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBrid
 	if (killTimer) clearTimeout(killTimer);
 	options.signal?.removeEventListener("abort", onAbort);
 
-	if (killedReason === "timeout") {
-		throw new VerifierBridgeError("timeout", `verifier bridge exceeded its ${timeoutMs}ms deadline and was killed`, {
-			stderrTail: stderr.slice(-STDERR_TAIL),
-		});
-	}
-
-	if (killedReason === "cancelled") {
-		throw new VerifierBridgeError("cancelled", "verifier bridge was cancelled; the process group was killed", {
-			stderrTail: stderr.slice(-STDERR_TAIL),
-		});
-	}
+	throwForKill(killedReason, timeoutMs, stderr.slice(-STDERR_TAIL));
 
 	const processError = processErrors.at(-1);
 
@@ -230,21 +266,7 @@ async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBrid
 		throw new VerifierBridgeError("spawn", `verifier bridge process failed to start (${python}): ${processError}`);
 	}
 
-	let response: JsonValue = null;
-	let parseError: string | null = null;
-	const lines = stdout.split(/\r?\n/).filter((line) => line.trim().length > 0);
-
-	if (lines.length === 1 && !stdoutCapped) {
-		try {
-			response = parseJson(lines[0]);
-		} catch (error) {
-			parseError = `stdout was not one JSON line: ${error instanceof Error ? error.message : String(error)}`;
-		}
-	} else {
-		parseError = stdoutCapped
-			? "stdout exceeded the protocol cap"
-			: `expected exactly one NDJSON response line, got ${lines.length}`;
-	}
+	const { response, parseError } = parseRunnerStdout(stdout, stdoutCapped);
 
 	return {
 		response,

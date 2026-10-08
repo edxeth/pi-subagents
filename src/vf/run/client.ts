@@ -11,12 +11,12 @@ import {
 	newVerifiedRunLeaseId,
 	readVerifiedRunManifest,
 	RETRYABLE_VERIFICATION_FAILURE_CODES,
-	takeVerifiedRunCareLease,
 	verifiedRunFilePaths,
 	verifiedRunResultGeneration,
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
 } from "./types.ts";
+import { takeVerifiedRunCareLease } from "./care-lease.ts";
 
 /**
  * Parent-side API for verified fan-out runs (ticket 07).
@@ -135,50 +135,10 @@ export function retryVerifiedRunVerification(
 ): StartedVerifiedRun {
 	const manifest = readVerifiedRunManifest(runDir);
 
-	if (!isTerminalRunState(manifest.state)) {
-		throw new Error(`Cannot retry verification: run ${manifest.runId} is still ${manifest.state}.`);
-	}
-
-	if (manifest.result?.ok) {
-		throw new Error(`Cannot retry verification: run ${manifest.runId} already completed with a winner.`);
-	}
-
-	const failure = manifest.result?.failure;
-
-	if (!failure || !RETRYABLE_VERIFICATION_FAILURE_CODES.some((code) => code === failure.code)) {
-		throw new Error(
-			`Cannot retry verification: run ${manifest.runId} failed with ${failure?.code ?? "(no failure recorded)"}, ` +
-				`which is not a selection-phase failure (${RETRYABLE_VERIFICATION_FAILURE_CODES.join(", ")}). Start a fresh launch instead.`,
-		);
-	}
-
-	const settled = manifest.candidates.filter((candidate) => candidate.settled).length;
-
-	if (settled !== manifest.request.candidateCount) {
-		throw new Error(
-			`Cannot retry verification: only ${settled}/${manifest.request.candidateCount} candidates settled; the retry re-ranks traces, it never re-runs candidates.`,
-		);
-	}
-
-	for (const spec of manifest.request.candidates) {
-		if (!existsSync(spec.sessionFile)) {
-			throw new Error(`Cannot retry verification: candidate session ${spec.sessionFile} is gone.`);
-		}
-
-		if (!existsSync(spec.worktree)) {
-			throw new Error(`Cannot retry verification: candidate worktree ${spec.worktree} is gone.`);
-		}
-	}
-
-	if (options.verifier) {
-		const merged = { ...manifest.request.verifier, ...options.verifier };
-
-		if (!merged.model?.trim() || !merged.criteriaPath?.trim()) {
-			throw new Error("Cannot retry verification: the verifier override must keep a non-empty model and criteriaPath.");
-		}
-
-		manifest.request.verifier = merged;
-	}
+	assertVerificationRetryAllowed(manifest);
+	assertRetryableFailure(manifest);
+	assertRetryArtifactsPresent(manifest);
+	applyRetryVerifierOverride(manifest, options.verifier);
 
 	// The halted attempt's cache carries the degenerate scores that stopped
 	// the run; a retry must re-ask the backend, not replay the poison.
@@ -199,6 +159,65 @@ export function retryVerifiedRunVerification(
 	spawnVerifiedSupervisor(runDir, leaseId, options.env);
 
 	return { runId: manifest.runId, runDir, leaseId, manifestPath: paths.manifest };
+}
+
+/** A retry re-ranks an already-settled selection-phase failure; anything else still running or already won stays put. */
+function assertVerificationRetryAllowed(manifest: VerifiedRunManifest): void {
+	if (!isTerminalRunState(manifest.state)) {
+		throw new Error(`Cannot retry verification: run ${manifest.runId} is still ${manifest.state}.`);
+	}
+
+	if (manifest.result?.ok) {
+		throw new Error(`Cannot retry verification: run ${manifest.runId} already completed with a winner.`);
+	}
+}
+
+function assertRetryableFailure(manifest: VerifiedRunManifest): void {
+	const failure = manifest.result?.failure;
+
+	if (!failure || !RETRYABLE_VERIFICATION_FAILURE_CODES.some((code) => code === failure.code)) {
+		throw new Error(
+			`Cannot retry verification: run ${manifest.runId} failed with ${failure?.code ?? "(no failure recorded)"}, ` +
+				`which is not a selection-phase failure (${RETRYABLE_VERIFICATION_FAILURE_CODES.join(", ")}). Start a fresh launch instead.`,
+		);
+	}
+
+	const settled = manifest.candidates.filter((candidate) => candidate.settled).length;
+
+	if (settled !== manifest.request.candidateCount) {
+		throw new Error(
+			`Cannot retry verification: only ${settled}/${manifest.request.candidateCount} candidates settled; the retry re-ranks traces, it never re-runs candidates.`,
+		);
+	}
+}
+
+/** The retry re-ranks preserved traces; it never re-runs candidates, so their artifacts must still exist. */
+function assertRetryArtifactsPresent(manifest: VerifiedRunManifest): void {
+	for (const spec of manifest.request.candidates) {
+		if (!existsSync(spec.sessionFile)) {
+			throw new Error(`Cannot retry verification: candidate session ${spec.sessionFile} is gone.`);
+		}
+
+		if (!existsSync(spec.worktree)) {
+			throw new Error(`Cannot retry verification: candidate worktree ${spec.worktree} is gone.`);
+		}
+	}
+}
+
+/** The override replaces verifier fields under the same non-empty model/criteria rules as the original launch. */
+function applyRetryVerifierOverride(
+	manifest: VerifiedRunManifest,
+	override?: Partial<VerifiedRunManifest["request"]["verifier"]>,
+): void {
+	if (!override) return;
+
+	const merged = { ...manifest.request.verifier, ...override };
+
+	if (!merged.model?.trim() || !merged.criteriaPath?.trim()) {
+		throw new Error("Cannot retry verification: the verifier override must keep a non-empty model and criteriaPath.");
+	}
+
+	manifest.request.verifier = merged;
 }
 
 export interface VerifiedRunSnapshot {

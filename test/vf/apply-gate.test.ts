@@ -279,6 +279,121 @@ void describe("applyWinnerToSource transaction (real git)", () => {
 		assert.equal(run(repo, "rev-parse", "HEAD"), base, "HEAD stays at the base (--no-commit)");
 	});
 
+	void it("fails closed as base-missing when the recorded base commit does not exist", () => {
+		const { repo, snapshot } = scenario();
+
+		assert.throws(
+			() =>
+				applyWinnerToSource({
+					sourceRepo: repo,
+					baseCommit: "0".repeat(40),
+					winnerCommit: snapshot.commit,
+					winnerTreeHash: snapshot.treeHash,
+				}),
+			(error: ApplyError) => {
+				assert.equal(error.code, "base-missing");
+				assert.match(error.message, /is gone/);
+
+				return true;
+			},
+		);
+	});
+
+	void it("reports a dirty source tree: five paths listed, the rest counted", () => {
+		const { repo, base, snapshot } = scenario();
+
+		for (let i = 1; i <= 6; i += 1) writeFileSync(join(repo, `drift${i}.txt`), `drift ${i}\n`);
+
+		assert.throws(
+			() =>
+				applyWinnerToSource({
+					sourceRepo: repo,
+					baseCommit: base,
+					winnerCommit: snapshot.commit,
+					winnerTreeHash: snapshot.treeHash,
+				}),
+			(error: ApplyError) => {
+				assert.equal(error.code, "source-drift");
+				assert.match(error.message, /drift1\.txt/);
+				assert.match(error.message, /\(and 1 more\)/);
+
+				return true;
+			},
+		);
+	});
+
+	void it("a five-path dirty tree stays a plain list without a more-count", () => {
+		const { repo, base, snapshot } = scenario();
+
+		for (let i = 1; i <= 5; i += 1) writeFileSync(join(repo, `drift${i}.txt`), `drift ${i}\n`);
+
+		assert.throws(
+			() =>
+				applyWinnerToSource({
+					sourceRepo: repo,
+					baseCommit: base,
+					winnerCommit: snapshot.commit,
+					winnerTreeHash: snapshot.treeHash,
+				}),
+			(error: ApplyError) => {
+				assert.equal(error.code, "source-drift");
+				assert.doesNotMatch(error.message, /\(and/);
+
+				return true;
+			},
+		);
+	});
+
+	void it("a single dirty path already blocks the apply", () => {
+		const { repo, base, snapshot } = scenario();
+		writeFileSync(join(repo, "stray.txt"), "stray\n");
+
+		assert.throws(
+			() =>
+				applyWinnerToSource({
+					sourceRepo: repo,
+					baseCommit: base,
+					winnerCommit: snapshot.commit,
+					winnerTreeHash: snapshot.treeHash,
+				}),
+			(error: ApplyError) => {
+				assert.equal(error.code, "source-drift");
+				assert.match(error.message, /no longer clean/);
+
+				return true;
+			},
+		);
+	});
+
+	void it("diff --check rejects whitespace errors before the tree compare", () => {
+		const { repo, base } = scenario();
+		const wsPath = join(repo, "ws-winner");
+		run(repo, "worktree", "add", "-q", "--detach", wsPath, base);
+		writeFileSync(join(wsPath, "change.txt"), "winner change with trailing spaces   \n");
+		run(wsPath, "add", "-A");
+		run(wsPath, "commit", "-q", "-m", "whitespace winner");
+		const wsCommit = run(wsPath, "rev-parse", "HEAD");
+		const wsTree = run(wsPath, "rev-parse", "HEAD^{tree}");
+		run(repo, "worktree", "remove", "--force", wsPath);
+
+		assert.throws(
+			() =>
+				applyWinnerToSource({
+					sourceRepo: repo,
+					baseCommit: base,
+					winnerCommit: wsCommit,
+					winnerTreeHash: wsTree,
+				}),
+			(error: ApplyError) => {
+				assert.equal(error.code, "diff-check");
+				assert.match(error.message, /trailing whitespace|diff --check rejected/);
+
+				return true;
+			},
+		);
+		assert.equal(run(repo, "status", "--porcelain"), "", "transaction reset after the check failure");
+	});
+
 	void it("fails closed on a tree mismatch and resets the source to the base", () => {
 		const { repo, base, snapshot } = scenario();
 		assert.throws(

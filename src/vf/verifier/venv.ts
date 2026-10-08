@@ -226,37 +226,16 @@ export function ensureVerifierRuntime(options: { timeoutMs?: number } = {}): Ver
 
 	const root = getVerifierVenvRoot();
 	mkdirSync(root, { recursive: true });
-	const marker = readMarker(root);
 	const python = venvPython(join(root, "venv"));
+	const reusable = reusableVerifierRuntime(root, python, readMarker(root));
 
-	if (marker && marker.version === LLM_VERIFIER_VERSION && existsSync(python)) {
-		const validation = validateInstalled(python);
-
-		if (validation.ok) {
-			return {
-				root,
-				venvDir: join(root, "venv"),
-				python,
-				provisioner: marker.provisioner,
-				version: marker.version,
-				reused: true,
-			};
-		}
-
-		// Version drift or a broken install: re-provision from scratch.
-		rmSync(join(root, "venv"), { recursive: true, force: true });
-	}
+	if (reusable) return reusable;
 
 	const lockPath = join(root, "install.lock");
-	const lockAcquired = tryCreateLock(lockPath);
 
-	if (!lockAcquired) {
-		const appeared = waitForMarker(root, options.timeoutMs ?? 300_000);
-
-		if (appeared) {
-			const again = ensureVerifierRuntime({ timeoutMs: options.timeoutMs });
-
-			return again;
+	if (!tryCreateLock(lockPath)) {
+		if (waitForMarker(root, options.timeoutMs ?? 300_000)) {
+			return ensureVerifierRuntime({ timeoutMs: options.timeoutMs });
 		}
 
 		throw new VerifierRuntimeError(
@@ -265,6 +244,38 @@ export function ensureVerifierRuntime(options: { timeoutMs?: number } = {}): Ver
 		);
 	}
 
+	return provisionVerifierRuntime(root, lockPath);
+}
+
+/** The reusable-runtime fast path: current marker version and a validated interpreter. */
+function reusableVerifierRuntime(
+	root: string,
+	python: string,
+	marker: Static<typeof MARKER_SCHEMA> | null,
+): VerifierRuntimeInfo | null {
+	if (!marker || marker.version !== LLM_VERIFIER_VERSION || !existsSync(python)) return null;
+
+	const validation = validateInstalled(python);
+
+	if (!validation.ok) {
+		// Version drift or a broken install: re-provision from scratch.
+		rmSync(join(root, "venv"), { recursive: true, force: true });
+
+		return null;
+	}
+
+	return {
+		root,
+		venvDir: join(root, "venv"),
+		python,
+		provisioner: marker.provisioner,
+		version: marker.version,
+		reused: true,
+	};
+}
+
+/** Install the venv from scratch under the held lock and write the completion marker. */
+function provisionVerifierRuntime(root: string, lockPath: string): VerifierRuntimeInfo {
 	try {
 		rmSync(join(root, "venv"), { recursive: true, force: true });
 		const uv = findBinary("uv");

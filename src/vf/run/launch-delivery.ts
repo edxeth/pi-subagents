@@ -21,6 +21,11 @@ import {
 	type VerifiedRunSelection,
 } from "./types.ts";
 
+/** After the wait aborts, give the cancel path a grace window to terminalize; null keeps the original error. */
+async function settledAfterAbort(runDir: string): Promise<VerifiedRunManifest | null> {
+	return waitForVerifiedRunResult(runDir, { timeoutMs: 10_000 }).catch(() => null);
+}
+
 export async function waitForVerifiedOutcome(
 	runDir: string,
 	runId: string,
@@ -40,7 +45,7 @@ export async function waitForVerifiedOutcome(
 		if (options.signal.aborted) {
 			// The wait stopped (kill or parent shutdown), not the run: give the
 			// cancel path a grace window to terminalize, then surface the state.
-			const settled = await waitForVerifiedRunResult(runDir, { timeoutMs: 10_000 }).catch(() => null);
+			const settled = await settledAfterAbort(runDir);
 
 			if (settled) return deliverOnce(settled, runDir, params, startTime, options.origin);
 		}

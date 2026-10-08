@@ -139,9 +139,6 @@ export const DELIVERY_LEASE_SCHEMA = Type.Object({
 	deliveryId: Type.Optional(Type.String()),
 });
 
-/** The holder of a lease file; any other field is irrelevant to liveness. */
-export const LEASE_HOLDER_SCHEMA = Type.Object({ pid: Type.Number() });
-
 /** What delivery checks read from a receipt: who received it and under which delivery id. */
 export const DELIVERY_RECEIPT_SCHEMA = Type.Object({
 	sessionId: Type.String(),

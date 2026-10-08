@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cleanupRunWorktrees } from "../../src/vf/apply.ts";
 import { describe, it } from "node:test";
 import { assert, createTestDir, join } from "../support/index.ts";
 import {
@@ -250,5 +251,13 @@ void describe("worktree cleanup", () => {
 		assert.equal(gitOut(["rev-parse", worktrees[0].branch], repoRoot).trim(), snapshot.commit);
 		assert.match(gitOut(["rev-parse", worktrees[1].branch], repoRoot).trim(), /^[0-9a-f]{40}$/);
 		assert.equal(gitOut(["show", `${worktrees[0].branch}:winner.txt`], repoRoot).trim(), "kept");
+	});
+});
+
+void describe("worktree git-failure formatting", () => {
+	void it("cleanup tolerates an already-removed worktree directory", () => {
+		const dir = createTestDir();
+
+		cleanupRunWorktrees("vf-cleanup-missing", dir, [join(dir, "gone-w1")]);
 	});
 });

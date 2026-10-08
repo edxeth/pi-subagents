@@ -33,30 +33,40 @@ export function getSupervisorMainPath(): string {
 	return fileURLToPath(new URL("./main.ts", import.meta.url));
 }
 
-export function resolveSupervisorRuntime(): SupervisorRuntime {
+export function resolveSupervisorRuntime(execPath: string = process.execPath): SupervisorRuntime {
 	const override = process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME?.trim();
 
-	if (override) {
-		const parts = parseCommandWords(override);
+	if (override) return runtimeFromOverride(override);
 
-		if (parts.length === 0) {
-			throw new SupervisorRuntimeError("PI_SUBAGENT_SUPERVISOR_RUNTIME did not contain a command.");
-		}
+	return genericRuntimeFor(execPath) ?? bundledRuntime(execPath);
+}
 
-		return { command: parts[0], preArgs: parts.slice(1), label: parts[0] };
+function runtimeFromOverride(override: string): SupervisorRuntime {
+	const parts = parseCommandWords(override);
+
+	if (parts.length === 0) {
+		throw new SupervisorRuntimeError("PI_SUBAGENT_SUPERVISOR_RUNTIME did not contain a command.");
 	}
 
-	const execName = basename(process.execPath).toLowerCase();
+	return { command: parts[0], preArgs: parts.slice(1), label: parts[0] };
+}
+
+/** A plain node/bun interpreter from this process can run .ts directly. */
+function genericRuntimeFor(execPath: string): SupervisorRuntime | null {
+	const execName = basename(execPath).toLowerCase();
 	const isGenericRuntime = /^(node|bun)(\.exe)?$/.test(execName);
 
-	if (isGenericRuntime) {
-		return { command: process.execPath, preArgs: [], label: execName.replace(/\.exe$/, "") };
-	}
+	if (!isGenericRuntime) return null;
 
-	// Bundled binary (pi itself): use PATH runtimes, newest guarantee first.
+	return { command: execPath, preArgs: [], label: execName.replace(/\.exe$/, "") };
+}
+
+/** Bundled binary (pi itself): use PATH runtimes, newest guarantee first. */
+function bundledRuntime(execPath: string): SupervisorRuntime {
 	const bun = findOnPath("bun");
 
 	if (bun) return { command: bun, preArgs: [], label: "bun" };
+
 	const node = findOnPath("node");
 
 	if (node && nodeSupportsTypeStripping(node)) {
@@ -64,7 +74,7 @@ export function resolveSupervisorRuntime(): SupervisorRuntime {
 	}
 
 	throw new SupervisorRuntimeError(
-		`Cannot find a runtime for the detached supervisor. pi runs as a bundled binary (${process.execPath}), ` +
+		`Cannot find a runtime for the detached supervisor. pi runs as a bundled binary (${execPath}), ` +
 			"and neither a usable bun nor node >= 23 was found on PATH. " +
 			"Fix: install bun, upgrade node to >= 23, or set PI_SUBAGENT_SUPERVISOR_RUNTIME to a command that runs a .ts file " +
 			'(e.g. "bun" or "node --experimental-strip-types").',

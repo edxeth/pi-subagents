@@ -61,18 +61,117 @@ export interface AdoptedRunOutcome {
 		| "foreign";
 }
 
+interface AdoptVerifiedRunsOptions {
+	sessionId?: string;
+	/** Confirms the deliveryId persisted in the receiving session's transcript. */
+	confirmPersisted?: (deliveryId: string) => Promise<boolean>;
+	/** False to deliver without triggering a model turn (print-mode `-p`
+	 * sessions have no turn to trigger at startup). Default true. */
+	triggerTurn?: boolean;
+	updateWidget?: () => void;
+}
+
+/** Map a failed lease acquisition to its adopt outcome. */
+function leaseFailureAction(reason: "delivered" | "live-lease" | "rotated"): AdoptedRunOutcome["action"] {
+	return reason === "delivered" ? "already-delivered" : reason === "rotated" ? "rotated" : "lease-held";
+}
+
+/** A non-recipient learns only that an applied winner exists, once per run and never the report. */
+function noticeNonRecipient(
+	pi: Pick<ExtensionAPI, "sendMessage">,
+	manifest: VerifiedRunManifest,
+	runDir: string,
+	sessionId: string,
+): void {
+	if (noticedRunDirs.has(runDir)) return;
+	sendProvenanceNotice(pi, manifest, runDir, sessionId);
+	noticedRunDirs.add(runDir);
+}
+
+/** Deliver a settled run exactly once, honoring receipt, recipients, and generation fencing. */
+async function adoptTerminalRun(
+	pi: Pick<ExtensionAPI, "sendMessage">,
+	manifest: VerifiedRunManifest,
+	runDir: string,
+	options: AdoptVerifiedRunsOptions,
+): Promise<AdoptedRunOutcome> {
+	const sessionId = options.sessionId ?? "";
+
+	if (readVerifiedRunDeliveryReceipt(runDir)?.sessionId === sessionId) {
+		return { runDir, runId: manifest.runId, action: "already-delivered" };
+	}
+
+	if (!authorizedRecipientIds(manifest).includes(sessionId)) {
+		noticeNonRecipient(pi, manifest, runDir, sessionId);
+
+		return { runDir, runId: manifest.runId, action: "awaiting-origin" };
+	}
+
+	// Fence against rotation: a retry between our snapshot and this
+	// acquisition must not deliver the stale report.
+	const lease = acquireVerifiedRunDeliveryLease(runDir, {
+		sessionId,
+		expectedGeneration: verifiedRunResultGeneration(manifest),
+	});
+
+	if (!lease.acquired) {
+		return { runDir, runId: manifest.runId, action: leaseFailureAction(lease.reason) };
+	}
+
+	// oxlint-disable-next-line no-await-in-loop -- sequential: one run's delivery handshake completes before the next run's lease is taken.
+	const confirmed = await deliverWithReceipt(pi, manifest, runDir, {
+		sessionId,
+		deliveryId: lease.deliveryId,
+		confirmPersisted: options.confirmPersisted,
+		triggerTurn: options.triggerTurn ?? true,
+	});
+
+	if (confirmed) {
+		return { runDir, runId: manifest.runId, action: "delivered" };
+	}
+
+	// No receipt: the report may or may not have landed; release
+	// our lease so another authorized session can retry, and do
+	// not memoize delivery on in-process memory.
+	releaseVerifiedRunDeliveryLease(runDir, { sessionId, deliveryId: lease.deliveryId });
+
+	return { runDir, runId: manifest.runId, action: "unconfirmed" };
+}
+
+/** Watch a live run, respawning an orphaned supervisor first; tracking is idempotent per process. */
+function adoptLiveRun(
+	pi: Pick<ExtensionAPI, "sendMessage">,
+	manifest: VerifiedRunManifest,
+	runDir: string,
+	snapshot: Parameters<typeof isVerifiedRunOrphaned>[0],
+	options: AdoptVerifiedRunsOptions,
+): AdoptedRunOutcome {
+	if (adoptedRunDirs.has(runDir)) {
+		return { runDir, runId: manifest.runId, action: "already-tracked" };
+	}
+
+	let respawned = false;
+
+	if (isVerifiedRunOrphaned(snapshot)) {
+		try {
+			respawnVerifiedSupervisor(runDir);
+			respawned = true;
+		} catch {
+			// A concurrent parent may have respawned first; the watcher below
+			// still collects the result.
+		}
+	}
+
+	registerAdoptedWatcher(pi, manifest, runDir, options);
+	adoptedRunDirs.add(runDir);
+
+	return { runDir, runId: manifest.runId, action: respawned ? "respawned" : "watching" };
+}
+
 export async function adoptVerifiedRuns(
 	pi: Pick<ExtensionAPI, "sendMessage">,
 	cwd: string,
-	options: {
-		sessionId?: string;
-		/** Confirms the deliveryId persisted in the receiving session's transcript. */
-		confirmPersisted?: (deliveryId: string) => Promise<boolean>;
-		/** False to deliver without triggering a model turn (print-mode `-p`
-		 * sessions have no turn to trigger at startup). Default true. */
-		triggerTurn?: boolean;
-		updateWidget?: () => void;
-	} = {},
+	options: AdoptVerifiedRunsOptions = {},
 ): Promise<AdoptedRunOutcome[]> {
 	const outcomes: AdoptedRunOutcome[] = [];
 
@@ -92,82 +191,16 @@ export async function adoptVerifiedRuns(
 			continue;
 		}
 
+		let outcome: AdoptedRunOutcome;
+
 		if (isTerminalRunState(manifest.state)) {
-			const sessionId = options.sessionId ?? "";
-
-			if (readVerifiedRunDeliveryReceipt(runDir)?.sessionId === sessionId) {
-				outcomes.push({ runDir, runId: manifest.runId, action: "already-delivered" });
-				continue;
-			}
-
-			if (!authorizedRecipientIds(manifest).includes(sessionId)) {
-				if (!noticedRunDirs.has(runDir)) {
-					sendProvenanceNotice(pi, manifest, runDir, sessionId);
-					noticedRunDirs.add(runDir);
-				}
-
-				outcomes.push({ runDir, runId: manifest.runId, action: "awaiting-origin" });
-				continue;
-			}
-
-			// Fence against rotation: a retry between our snapshot and this
-			// acquisition must not deliver the stale report.
-			const lease = acquireVerifiedRunDeliveryLease(runDir, {
-				sessionId,
-				expectedGeneration: verifiedRunResultGeneration(manifest),
-			});
-
-			if (!lease.acquired) {
-				outcomes.push({
-					runDir,
-					runId: manifest.runId,
-					action:
-						lease.reason === "delivered" ? "already-delivered" : lease.reason === "rotated" ? "rotated" : "lease-held",
-				});
-				continue;
-			}
-
 			// oxlint-disable-next-line no-await-in-loop -- sequential: one run's delivery handshake completes before the next run's lease is taken.
-			const confirmed = await deliverWithReceipt(pi, manifest, runDir, {
-				sessionId: options.sessionId ?? "",
-				deliveryId: lease.deliveryId,
-				confirmPersisted: options.confirmPersisted,
-				triggerTurn: options.triggerTurn ?? true,
-			});
-
-			if (confirmed) {
-				outcomes.push({ runDir, runId: manifest.runId, action: "delivered" });
-			} else {
-				// No receipt: the report may or may not have landed; release
-				// our lease so another authorized session can retry, and do
-				// not memoize delivery on in-process memory.
-				releaseVerifiedRunDeliveryLease(runDir, { sessionId, deliveryId: lease.deliveryId });
-				outcomes.push({ runDir, runId: manifest.runId, action: "unconfirmed" });
-			}
-
-			continue;
+			outcome = await adoptTerminalRun(pi, manifest, runDir, options);
+		} else {
+			outcome = adoptLiveRun(pi, manifest, runDir, snapshot, options);
 		}
 
-		if (adoptedRunDirs.has(runDir)) {
-			outcomes.push({ runDir, runId: manifest.runId, action: "already-tracked" });
-			continue;
-		}
-
-		let respawned = false;
-
-		if (isVerifiedRunOrphaned(snapshot)) {
-			try {
-				respawnVerifiedSupervisor(runDir);
-				respawned = true;
-			} catch {
-				// A concurrent parent may have respawned first; the watcher below
-				// still collects the result.
-			}
-		}
-
-		registerAdoptedWatcher(pi, manifest, runDir, options);
-		adoptedRunDirs.add(runDir);
-		outcomes.push({ runDir, runId: manifest.runId, action: respawned ? "respawned" : "watching" });
+		outcomes.push(outcome);
 	}
 
 	return outcomes;

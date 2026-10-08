@@ -75,6 +75,11 @@ void describe("verifier profile resolution", () => {
 		assert.equal(resolveVerifierProfile("default", roots.baseCwd).model, "proj-model");
 	});
 
+	void it("resolves a profile that only exists globally", () => {
+		const roots = withProfileDirs({ global: "---\nmodel: deepseek/global-model\n---\n" });
+		assert.equal(resolveVerifierProfile("default", roots.baseCwd).model, "global-model");
+	});
+
 	void it("fails closed for an unknown profile name with the searched paths", () => {
 		const roots = withProfileDirs({});
 		assert.throws(
@@ -102,6 +107,81 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 		);
 	});
 
+	void it("rejects a thinking value outside the documented words", () => {
+		assert.throws(
+			() => parseVerifierProfileSource("x", "---\nmodel: m\nthinking: banana\n---\n", "project", "x.md"),
+			/thinking must be one of off, low, high, max \(got "banana"\)/,
+		);
+	});
+
+	void it("wraps a malformed provider/model through the profile path", () => {
+		assert.throws(
+			() => parseVerifierProfileSource("x", "---\nmodel: a/b/c\n---\n", "project", "x.md"),
+			(error: Error) => {
+				assert.ok(error instanceof VerifierProfileError);
+				assert.match(error.message, /verifier profile x\.md: Verifier model ref/);
+
+				return true;
+			},
+		);
+	});
+
+	void it("ends the env block at the first dedented key line", () => {
+		const parsed = parseVerifierProfileSource(
+			"x",
+			"---\nmodel: m\nenv: |\n  A=1\n  B=2\nthinking: high\n---\n",
+			"project",
+			"x.md",
+		);
+
+		assert.deepEqual(parsed.env, { A: "1", B: "2" });
+		assert.equal(parsed.thinking, "high");
+	});
+
+	void it("parses cleanly past comments, blank lines, and stray indented lines", () => {
+		const parsed = parseVerifierProfileSource(
+			"x",
+			"---\n# note: hello\njustword\n: ghost\nmodel: m\n\n\n  stray: x\n---\n",
+			"project",
+			"x.md",
+		);
+
+		assert.equal(parsed.model, "m");
+	});
+
+	void it("parses a duplicate key without crashing and still names a model", () => {
+		const parsed = parseVerifierProfileSource("x", "---\nmodel: a\nmodel: b\n---\n", "project", "x.md");
+
+		assert.ok(parsed.model.length > 0);
+	});
+
+	void it("passes a bare model through without inventing a provider", () => {
+		const parsed = parseVerifierProfileSource("x", "---\nmodel: m\n---\n", "project", "x.md");
+
+		assert.equal(parsed.model, "m");
+		assert.equal(parsed.provider, null);
+	});
+
+	void it("keeps a bare model's :thinking suffix in the model id, unparsed", () => {
+		const parsed = parseVerifierProfileSource("x", "---\nmodel: m:high\n---\n", "project", "x.md");
+
+		assert.equal(parsed.model, "m:high");
+		assert.equal(parsed.provider, null);
+		assert.equal(parsed.thinking, null);
+	});
+
+	void it("fails closed on content without frontmatter", () => {
+		assert.throws(
+			() => parseVerifierProfileSource("x", "no fences here", "project", "x.md"),
+			(error: Error) => {
+				assert.ok(error instanceof VerifierProfileError);
+				assert.match(error.message, /must set model/);
+
+				return true;
+			},
+		);
+	});
+
 	void it("requires a model and parses env + thinking + provider refs", () => {
 		assert.throws(
 			() => parseVerifierProfileSource("x", "---\nthinking: low\n---\n", "project", "x.md"),
@@ -123,6 +203,17 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 });
 
 void describe("verifier model ref normalization", () => {
+	void it("keeps the canonical ref a faithful round-trip of provider, model, and thinking", () => {
+		assert.equal(normalizeVerifierModelRef("m").normalizedRef, "m");
+		assert.equal(normalizeVerifierModelRef("deepseek/m:high").normalizedRef, "deepseek/m:high");
+	});
+
+	void it("rejects an empty provider slot and degenerate bare refs", () => {
+		assert.throws(() => normalizeVerifierModelRef("/model"), /empty provider or model id/);
+		assert.throws(() => normalizeVerifierModelRef(""), /is empty/);
+		assert.throws(() => normalizeVerifierModelRef(":high"), /empty model id/);
+	});
+
 	void it("keeps the shared grammar strict", () => {
 		assert.equal(normalizeVerifierModelRef("deepseek/m").normalizedRef, "deepseek/m");
 		assert.equal(normalizeVerifierModelRef("deepseek/m:high").modelId, "m");
@@ -322,6 +413,18 @@ void describe("verifier model selection (deterministic doors)", () => {
 		assert.throws(
 			() => resolveVerifierModel({ override: "madeup/foo", baseCwd: roots.baseCwd, env: EMPTY_ENV }),
 			/no usable endpoint/,
+		);
+	});
+
+	void it("a provider entry with an empty baseUrl is not a usable door", () => {
+		const roots = withProfileDirs({
+			project: "---\nmodel: acme/m\n---\n",
+			modelsJson: { providers: { acme: { baseUrl: "" } } },
+		});
+
+		assert.deepEqual(
+			resolveVerifierModel({ baseCwd: roots.baseCwd, env: { OPENAI_BASE_URL: "http://generic/v1" } }).env,
+			{ OPENAI_BASE_URL: "http://generic/v1" },
 		);
 	});
 

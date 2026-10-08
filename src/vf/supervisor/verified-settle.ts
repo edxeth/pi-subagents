@@ -57,38 +57,16 @@ function flattenCandidateTrace(sessionFile: string): string {
 /** Snapshot + flatten every settled candidate; completed requires exit 0 (or an adopted session with a report). */
 export function settleCandidates(manifest: VerifiedRunManifest): SettledCandidate[] {
 	return manifest.request.candidates.map((spec) => {
-		const runtime = manifest.candidates.find((entry) => entry.index === spec.index);
-
-		if (!runtime) {
-			throw new SettleAbort(
-				"candidate-record-missing",
-				`run ${manifest.runId}: no runtime record for candidate w${spec.index}`,
-			);
-		}
-
-		if (!runtime.settled) {
-			throw new SettleAbort("candidate-unsettled", `run ${manifest.runId}: candidate w${spec.index} is not settled`);
-		}
-
-		const exitedOk = runtime.exitCode === 0;
-		const adoptedWithReport = runtime.exitCode === null && runtime.error === undefined;
-		const completed = (exitedOk || adoptedWithReport) && spec.sessionFile.length > 0;
+		const runtime = requireCandidateRuntime(manifest, spec);
+		const completed = candidateCompleted(spec, runtime);
 		const report = completed ? extractCandidateReport(spec.sessionFile) : "";
-		let snapshot: CandidateSnapshot | null = null;
-		let snapshotError: string | undefined;
 
-		if (completed) {
-			try {
-				snapshot = snapshotCandidateWorktree(worktreeFor(manifest, spec));
-			} catch (error) {
-				snapshotError = error instanceof Error ? error.message : String(error);
-			}
-		}
+		const { snapshot, snapshotError } = completed
+			? snapshotCandidate(manifest, spec)
+			: { snapshot: null, snapshotError: undefined };
 
 		const trace = completed && !snapshotError ? safeTrace(manifest, spec.index, spec.sessionFile) : null;
 		const reportHash = createHash("sha256").update(report).digest("hex");
-
-		const distinctKey = completed && snapshot && !snapshotError ? `${snapshot.treeHash}:${reportHash}` : null;
 
 		return {
 			spec,
@@ -98,9 +76,67 @@ export function settleCandidates(manifest: VerifiedRunManifest): SettledCandidat
 			trace,
 			snapshot,
 			snapshotError,
-			distinctKey,
+			distinctKey: distinctSettledKey(completed, snapshot, snapshotError, reportHash),
 		};
 	});
+}
+
+function requireCandidateRuntime(
+	manifest: VerifiedRunManifest,
+	spec: VerifiedRunManifest["request"]["candidates"][number],
+): VerifiedRunManifest["candidates"][number] {
+	const runtime = manifest.candidates.find((entry) => entry.index === spec.index);
+
+	if (!runtime) {
+		throw new SettleAbort(
+			"candidate-record-missing",
+			`run ${manifest.runId}: no runtime record for candidate w${spec.index}`,
+		);
+	}
+
+	if (!runtime.settled) {
+		throw new SettleAbort("candidate-unsettled", `run ${manifest.runId}: candidate w${spec.index} is not settled`);
+	}
+
+	return runtime;
+}
+
+/** Completed requires exit 0, or an adopted session (no exit code, no error) with a recorded session file. */
+function candidateCompleted(
+	spec: VerifiedRunManifest["request"]["candidates"][number],
+	runtime: VerifiedRunManifest["candidates"][number],
+): boolean {
+	const exitedOk = runtime.exitCode === 0;
+	const adoptedWithReport = runtime.exitCode === null && runtime.error === undefined;
+
+	return (exitedOk || adoptedWithReport) && spec.sessionFile.length > 0;
+}
+
+/** The candidate's worktree snapshot, or the error that replaced it. */
+interface CandidateSnapshotOutcome {
+	snapshot: CandidateSnapshot | null;
+	snapshotError?: string;
+}
+
+function snapshotCandidate(
+	manifest: VerifiedRunManifest,
+	spec: VerifiedRunManifest["request"]["candidates"][number],
+): CandidateSnapshotOutcome {
+	try {
+		return { snapshot: snapshotCandidateWorktree(worktreeFor(manifest, spec)) };
+	} catch (error) {
+		return { snapshot: null, snapshotError: error instanceof Error ? error.message : String(error) };
+	}
+}
+
+/** Distinctness key only for a fully snapshotted candidate; duplicates collapse by tree hash + report hash. */
+function distinctSettledKey(
+	completed: boolean,
+	snapshot: CandidateSnapshot | null,
+	snapshotError: string | undefined,
+	reportHash: string,
+): string | null {
+	return completed && snapshot && !snapshotError ? `${snapshot.treeHash}:${reportHash}` : null;
 }
 
 function worktreeFor(

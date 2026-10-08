@@ -326,3 +326,92 @@ function getEntriesFrom(entries: Entry[]) {
 
 	return parsed;
 }
+
+void describe("flatten trace assistant rendering", () => {
+	let dir = "";
+
+	before(() => {
+		dir = createTestDir();
+	});
+
+	after(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	void it("renders a patch tool call as one [Command] block carrying its input", () => {
+		const fixture = writeSession(dir, "patch.jsonl", [
+			userEntry("user-1", null, "Apply the fix"),
+			toolCallEntry("asst-1", "user-1", "apply-patch", {
+				input: "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-const alpha = 1;\n+const beta = 2;",
+			}),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.match(trace.text, /\[Command\] apply-patch\n--- a\/src\/a\.ts/);
+		assert.match(trace.text, /\+const beta = 2;/);
+	});
+
+	void it("drops assistant messages whose content is a bare string instead of a block array", () => {
+		const fixture = writeSession(dir, "string-assistant.jsonl", [
+			userEntry("user-1", null, "Go"),
+			entry("asst-1", "user-1", {
+				type: "message",
+				message: { role: "assistant", content: "raw string content, not blocks" },
+			}),
+			textEntry("asst-2", "asst-1", "Visible answer."),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.doesNotMatch(trace.text, /raw string content/);
+		assert.match(trace.text, /Visible answer\./);
+	});
+});
+
+void describe("flatten output-block and budget edges", () => {
+	void it("emits [Output] for plain-string tool results", () => {
+		const { file } = writeSession(createTestDir(), "plain-output.jsonl", [
+			userEntry("a", null, "start"),
+			entry("b", "a", {
+				type: "message",
+				message: { role: "toolResult", toolCallId: "tc-a", toolName: "run", content: "hello output" },
+			}),
+		]);
+
+		const trace = flattenSessionTrace(file);
+
+		assert.match(trace.text, /\[Output\]\nhello output/);
+	});
+
+	void it("array-content tool results map through blockText without inventing output blocks", () => {
+		const { file } = writeSession(createTestDir(), "array-output.jsonl", [
+			userEntry("a", null, "start"),
+			toolResultEntry("b", "a", "tc-a", "run", [{ type: "text", text: "structured result" }]),
+		]);
+
+		const trace = flattenSessionTrace(file);
+
+		assert.match(trace.text, /structured result/);
+		assert.doesNotMatch(trace.text, /undefined/);
+	});
+
+	void it("a trace exactly at its total budget is not capped", () => {
+		const dir = createTestDir();
+
+		const { file } = writeSession(dir, "budget-fit.jsonl", [
+			userEntry("a", null, "start"),
+			entry("b", "a", {
+				type: "message",
+				message: { role: "toolResult", toolCallId: "tc-a", toolName: "run", content: "x".repeat(600) },
+			}),
+		]);
+
+		const uncapped = flattenSessionTrace(file);
+
+		assert.equal(uncapped.budgetCap, null);
+
+		const atBudget = flattenSessionTrace(file, { totalBudget: uncapped.text.length });
+
+		assert.equal(atBudget.budgetCap, null, "an exactly-fitting trace must not be truncated");
+		assert.doesNotMatch(atBudget.text, /trace truncated/);
+	});
+});

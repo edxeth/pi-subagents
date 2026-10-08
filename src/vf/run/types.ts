@@ -12,13 +12,7 @@ import {
 } from "../../session/session-json.ts";
 import { atomicWriteFileSync, isPidAlive } from "../supervisor/manifest.ts";
 import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
-import {
-	CARE_LEASE_SCHEMA,
-	DELIVERY_LEASE_SCHEMA,
-	DELIVERY_RECEIPT_SCHEMA,
-	LEASE_HOLDER_SCHEMA,
-	VERIFIED_RUN_MANIFEST_SCHEMA,
-} from "./manifest-schema.ts";
+import { DELIVERY_LEASE_SCHEMA, DELIVERY_RECEIPT_SCHEMA, VERIFIED_RUN_MANIFEST_SCHEMA } from "./manifest-schema.ts";
 
 /**
  * Durable manifest contract for a verified fan-out run (ticket 07).
@@ -260,7 +254,7 @@ export function verifiedRunFilePaths(runDir: string) {
 }
 
 /** Read a JSON file and prove it matches `schema`. Throws on unreadable, malformed, or wrongly shaped content. */
-function readCheckedJsonFile<Schema extends TSchema>(path: string, schema: Schema): Static<Schema> {
+export function readCheckedJsonFile<Schema extends TSchema>(path: string, schema: Schema): Static<Schema> {
 	const value = parseJson(readFileSync(path, "utf8"));
 
 	if (!Value.Check(schema, value)) throw new VerifiedRunError(`${path} does not have the expected shape.`);
@@ -389,7 +383,6 @@ export function acquireVerifiedRunDeliveryLease(
 	runDir: string,
 	options: { sessionId: string; expectedGeneration?: number },
 ): VerifiedRunLeaseOutcome {
-	const paths = verifiedRunFilePaths(runDir);
 	// Only a receipt for the CURRENT generation proves delivery. A bare legacy
 	// claim does not: a crashed live watcher could write the claim and die
 	// before anything was sent, so it stays reclaimable instead of stranding
@@ -411,29 +404,8 @@ export function acquireVerifiedRunDeliveryLease(
 	const manifest = readVerifiedRunManifest(runDir);
 	const deliveryId = `${manifest.runId}-g${verifiedRunResultGeneration(manifest)}`;
 
-	if (existsSync(paths.deliveryLease)) {
-		try {
-			const lease = readCheckedJsonFile(paths.deliveryLease, DELIVERY_LEASE_SCHEMA);
-			const holderAlive = lease.pid > 0 && isPidAlive(lease.pid);
-			const staleGeneration = lease.generation !== currentGeneration;
-
-			if (holderAlive && !staleGeneration) {
-				// A live holder blocks every contender, including the same
-				// session id in another process. A lease from a rotated
-				// generation never blocks the current result: its holder can
-				// no longer write a receipt (generation-fenced), so it is
-				// reclaimable regardless of liveness.
-				return { acquired: false, reason: "live-lease" };
-			}
-
-			// Dead holder: unlink, then exclusive-create. A contender that
-			// wins the unlink→create gap makes our create fail with EEXIST;
-			// the re-read then sees their live lease and we back off.
-			rmSync(paths.deliveryLease, { force: true });
-		} catch {
-			// Unreadable lease: reclaim rather than strand the result.
-			rmSync(paths.deliveryLease, { force: true });
-		}
+	if (!reclaimStaleDeliveryLease(runDir, currentGeneration)) {
+		return { acquired: false, reason: "live-lease" };
 	}
 
 	const lease: VerifiedRunDeliveryLease = {
@@ -444,26 +416,63 @@ export function acquireVerifiedRunDeliveryLease(
 		acquiredAt: new Date().toISOString(),
 	};
 
+	if (!createExclusiveDeliveryLease(runDir, lease)) {
+		return { acquired: false, reason: "live-lease" };
+	}
+
+	return { acquired: true, deliveryId };
+}
+
+/**
+ * Reclaim a stale or unreadable delivery lease: unlink it so the caller can
+ * exclusive-create. Returns false when a live holder blocks the takeover.
+ */
+function reclaimStaleDeliveryLease(runDir: string, currentGeneration: number): boolean {
+	const paths = verifiedRunFilePaths(runDir);
+
+	if (!existsSync(paths.deliveryLease)) return true;
+
+	try {
+		const lease = readCheckedJsonFile(paths.deliveryLease, DELIVERY_LEASE_SCHEMA);
+		const holderAlive = lease.pid > 0 && isPidAlive(lease.pid);
+		const staleGeneration = lease.generation !== currentGeneration;
+
+		if (holderAlive && !staleGeneration) {
+			// A live holder blocks every contender, including the same
+			// session id in another process. A lease from a rotated
+			// generation never blocks the current result: its holder can
+			// no longer write a receipt (generation-fenced), so it is
+			// reclaimable regardless of liveness.
+			return false;
+		}
+
+		// Dead holder: unlink, then exclusive-create. A contender that
+		// wins the unlink→create gap makes our create fail with EEXIST;
+		// the loser backs off and its next attempt reclaims a dead holder.
+		rmSync(paths.deliveryLease, { force: true });
+	} catch {
+		// Unreadable lease: reclaim rather than strand the result.
+		rmSync(paths.deliveryLease, { force: true });
+	}
+
+	return true;
+}
+
+/** Exclusive-create the delivery lease; false means a contender won the unlink→create race. */
+function createExclusiveDeliveryLease(runDir: string, lease: VerifiedRunDeliveryLease): boolean {
+	const paths = verifiedRunFilePaths(runDir);
+
 	try {
 		writeFileSync(paths.deliveryLease, `${JSON.stringify(lease, null, "\t")}\n`, { flag: "wx" });
 	} catch (error) {
 		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
 
-		// Lost the takeover race: re-read once; a fresh live holder wins.
-		try {
-			const winner = readCheckedJsonFile(paths.deliveryLease, LEASE_HOLDER_SCHEMA);
-
-			if (winner.pid > 0 && isPidAlive(winner.pid)) {
-				return { acquired: false, reason: "live-lease" };
-			}
-		} catch {
-			// unreadable: the next attempt reclaims
-		}
-
-		return { acquired: false, reason: "live-lease" };
+		// Lost the takeover race; back off. The winner is live from our point
+		// of view either way: it unlinked a stale lease and created its own.
+		return false;
 	}
 
-	return { acquired: true, deliveryId };
+	return true;
 }
 
 export function writeVerifiedRunDeliveryReceipt(runDir: string, info: { sessionId: string; deliveryId: string }): void {
@@ -511,59 +520,6 @@ export function readVerifiedRunDeliveryReceipt(runDir: string): Static<typeof DE
 	} catch {
 		return null;
 	}
-}
-
-/**
- * Serialize supervisor respawn: exactly one session may spawn a replacement
- * supervisor for an orphaned run. A lease held by a dead pid is stale and
- * may be taken over; the replacement supervisor releases the lease once it
- * owns the run.
- */
-interface VerifiedRunCareLeaseOutcome {
-	taken: boolean;
-	holderPid?: number;
-}
-
-/** A recorded prior holder still running: it keeps the care lease. */
-function isLiveCareLeaseHolder(pid: number | undefined): boolean {
-	return pid !== undefined && pid > 0 && isPidAlive(pid);
-}
-
-export function takeVerifiedRunCareLease(runDir: string): VerifiedRunCareLeaseOutcome {
-	const paths = verifiedRunFilePaths(runDir);
-	const lease = { pid: process.pid, takenAt: new Date().toISOString() };
-
-	try {
-		writeFileSync(paths.careLease, `${JSON.stringify(lease, null, "\t")}\n`, { flag: "wx" });
-
-		return { taken: true };
-	} catch (error) {
-		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-	}
-
-	try {
-		const prior = readCheckedJsonFile(paths.careLease, CARE_LEASE_SCHEMA);
-
-		if (isLiveCareLeaseHolder(prior.pid)) {
-			return { taken: false, holderPid: prior.pid };
-		}
-	} catch {
-		// Unreadable lease: take over rather than block recovery.
-	}
-
-	writeFileSync(paths.careLease, `${JSON.stringify(lease, null, "\t")}\n`);
-
-	// Plain overwrite is last-writer-wins: re-read to detect a concurrent
-	// winner so exactly one contender proceeds to spawn.
-	try {
-		const winner = readCheckedJsonFile(paths.careLease, CARE_LEASE_SCHEMA);
-
-		if (winner.pid !== process.pid) return { taken: false, holderPid: winner.pid };
-	} catch {
-		return { taken: false };
-	}
-
-	return { taken: true };
 }
 
 /**
