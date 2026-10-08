@@ -136,14 +136,20 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 
 		// The supervisor spawns detached: it must lead its own process group so it
 		// survives parent quit (module contract of startVerifiedRun).
-		let supervisorPid = 0;
+		// Bounded poll for the detached supervisor's lease; each read follows the previous sleep.
+		const readLeasePid = (): number => readVerifiedRunManifest(runDir).lease?.pid ?? 0;
 
-		for (let i = 0; i < 100 && supervisorPid === 0; i += 1) {
-			supervisorPid = readVerifiedRunManifest(runDir).lease?.pid ?? 0;
+		const pollLeasePid = async (remaining: number): Promise<number> => {
+			const pid = readLeasePid();
 
-			// oxlint-disable-next-line no-await-in-loop -- poll: each lease read must follow the previous sleep.
-			if (supervisorPid === 0) await sleep(20);
-		}
+			if (pid > 0 || remaining <= 1) return pid;
+
+			await sleep(20);
+
+			return pollLeasePid(remaining - 1);
+		};
+
+		const supervisorPid = await pollLeasePid(100);
 
 		assert.ok(supervisorPid > 0, "the supervisor claimed the run lease");
 		let leadsOwnGroup = false;
