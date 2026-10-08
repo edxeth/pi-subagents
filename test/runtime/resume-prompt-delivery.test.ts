@@ -669,4 +669,207 @@ esac
 		assert.doesNotMatch(log, /send-keys -t %42 -l follow up/);
 		assert.doesNotMatch(log, /PI_SUBAGENT_[A-Z_]+=/, "typed command must not carry env material");
 	});
+
+	void it("names the tmux surface after the display name when no sessionTitle is persisted", async () => {
+		const dir = createTestDir();
+		const binDir = join(dir, "bin");
+		mkdirSync(binDir, { recursive: true });
+		const logFile = join(dir, "tmux.log");
+		writeExecutable(
+			binDir,
+			"tmux",
+			`#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
+case "$1" in
+  new-window) printf '%%42\\n' ;;
+esac
+`,
+		);
+		const originalPath = process.env.PATH;
+		const originalMux = process.env.PI_SUBAGENT_MUX;
+		const originalTmux = process.env.TMUX;
+		const originalTmuxLog = process.env.FAKE_TMUX_LOG;
+		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		const originalShell = process.env.SHELL;
+		const originalZellijPane = process.env.ZELLIJ_PANE_ID;
+		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
+		process.env.PI_SUBAGENT_MUX = "tmux";
+		process.env.TMUX = "fake-tmux-socket";
+		process.env.FAKE_TMUX_LOG = logFile;
+		process.env.SHELL = "/bin/sh";
+		delete process.env.ZELLIJ_PANE_ID;
+
+		try {
+			process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
+			const sessionFile = join(dir, "child.jsonl");
+			writeFileSync(
+				sessionFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "child-session",
+					timestamp: new Date().toISOString(),
+				}) + "\n",
+			);
+			// Metadata carries no sessionTitle: the surface naming must fall back
+			// to the persisted display name.
+			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+				version: 1,
+				timestamp: new Date().toISOString(),
+				name: "resume-child",
+				agent: "scout",
+				mode: "interactive",
+				sessionMode: "fork",
+				autoExit: false,
+				parentClosePolicy: "terminate",
+				blocking: false,
+				async: true,
+				denyTools: [],
+				noContextFiles: false,
+				noSession: false,
+				agentConfigDir: dir,
+				cwd: dir,
+				boundarySystemPrompt: false,
+			});
+
+			const running = await resumeSubagentSession({ sessionFile, task: "display-name probe" }, createResumeRuntime());
+
+			const log = readFileSync(logFile, "utf8");
+			// Without a persisted sessionTitle, the window is named after the
+			// display name, never left unnamed.
+			assert.match(log, /-n resume-child(?:\s|$)/);
+			assert.ok(running.surface, "tmux resume records the created surface");
+		} finally {
+			if (originalPath === undefined) delete process.env.PATH;
+			else process.env.PATH = originalPath;
+
+			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
+			else process.env.PI_SUBAGENT_MUX = originalMux;
+
+			if (originalTmux === undefined) delete process.env.TMUX;
+			else process.env.TMUX = originalTmux;
+
+			if (originalTmuxLog === undefined) delete process.env.FAKE_TMUX_LOG;
+			else process.env.FAKE_TMUX_LOG = originalTmuxLog;
+
+			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
+
+			if (originalShell === undefined) delete process.env.SHELL;
+			else process.env.SHELL = originalShell;
+
+			if (originalZellijPane === undefined) delete process.env.ZELLIJ_PANE_ID;
+			else process.env.ZELLIJ_PANE_ID = originalZellijPane;
+		}
+	});
+
+	void it("anchors the @task artifact at the persisted resume cwd when it differs from the parent cwd", async () => {
+		const dir = createTestDir();
+		// The fixture dir owns its artifact project root, so the resume cwd's
+		// project name differs from the parent process cwd's project name and the
+		// @task path can separate the two anchors.
+		mkdirSync(join(dir, ".git"), { recursive: true });
+		const binDir = join(dir, "bin");
+		mkdirSync(binDir, { recursive: true });
+		const logFile = join(dir, "tmux.log");
+		writeExecutable(
+			binDir,
+			"tmux",
+			`#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
+case "$1" in
+  new-window) printf '%%42\\n' ;;
+esac
+`,
+		);
+		const originalPath = process.env.PATH;
+		const originalMux = process.env.PI_SUBAGENT_MUX;
+		const originalTmux = process.env.TMUX;
+		const originalTmuxLog = process.env.FAKE_TMUX_LOG;
+		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		const originalShell = process.env.SHELL;
+		const originalZellijPane = process.env.ZELLIJ_PANE_ID;
+		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
+		process.env.PI_SUBAGENT_MUX = "tmux";
+		process.env.TMUX = "fake-tmux-socket";
+		process.env.FAKE_TMUX_LOG = logFile;
+		process.env.SHELL = "/bin/sh";
+		delete process.env.ZELLIJ_PANE_ID;
+
+		try {
+			process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
+			const sessionFile = join(dir, "child.jsonl");
+			// Header deliberately lacks cwd: with a persisted resume cwd present,
+			// the task artifact must anchor at the resume cwd, not process.cwd().
+			writeFileSync(
+				sessionFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "child-session",
+					timestamp: new Date().toISOString(),
+				}) + "\n",
+			);
+			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+				version: 1,
+				timestamp: new Date().toISOString(),
+				name: "resume-child",
+				agent: "scout",
+				mode: "interactive",
+				sessionMode: "fork",
+				autoExit: false,
+				parentClosePolicy: "terminate",
+				blocking: false,
+				async: true,
+				denyTools: [],
+				noContextFiles: false,
+				noSession: false,
+				agentConfigDir: dir,
+				cwd: dir,
+				boundarySystemPrompt: false,
+			});
+
+			const running = await resumeSubagentSession(
+				{ sessionFile, task: "resume cwd anchor probe" },
+				createResumeRuntime(),
+			);
+
+			const log = readFileSync(logFile, "utf8");
+			const capsule = readCapsuleFromTmuxLog(log);
+			const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
+
+			assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
+			assert.ok(
+				taskArg.startsWith(`@${getSessionArtifactDir(dir, "child-session")}`),
+				`artifact ${taskArg} must anchor at the persisted resume cwd`,
+			);
+			assert.ok(
+				!taskArg.startsWith(`@${getSessionArtifactDir(process.cwd(), "child-session")}`),
+				`artifact ${taskArg} must not anchor at the parent process cwd`,
+			);
+			assert.equal(capsule.cwd, dir);
+			assert.ok(running.surface, "tmux resume records the created surface");
+		} finally {
+			if (originalPath === undefined) delete process.env.PATH;
+			else process.env.PATH = originalPath;
+
+			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
+			else process.env.PI_SUBAGENT_MUX = originalMux;
+
+			if (originalTmux === undefined) delete process.env.TMUX;
+			else process.env.TMUX = originalTmux;
+
+			if (originalTmuxLog === undefined) delete process.env.FAKE_TMUX_LOG;
+			else process.env.FAKE_TMUX_LOG = originalTmuxLog;
+
+			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
+
+			if (originalShell === undefined) delete process.env.SHELL;
+			else process.env.SHELL = originalShell;
+
+			if (originalZellijPane === undefined) delete process.env.ZELLIJ_PANE_ID;
+			else process.env.ZELLIJ_PANE_ID = originalZellijPane;
+		}
+	});
 });
