@@ -81,6 +81,84 @@ const usage: DelegatedWarmUsage = {
 	},
 };
 
+const zeroUsage: DelegatedWarmUsage = {
+	...usage,
+	usage: {
+		input: 0,
+		output: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: 0,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	},
+};
+
+void test("persisted all-zero usage reports unknown cache status and cost without changing accounting", () => {
+	const pi = new UsageSettingsApi(() => true);
+	registerCacheWarmUsageRenderer(pi, native);
+	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
+	assert.ok(renderer);
+	const theme = rendererTheme();
+	const recorder = createCacheWarmUsageRecorder(pi, extensionContext({ cwd: tmpdir() }));
+
+	for (const data of [zeroUsage, { ...zeroUsage, usage: { ...zeroUsage.usage, reasoning: 0 } }]) {
+		recorder.record(data);
+
+		const component = renderer(
+			{
+				type: "custom",
+				customType: "subagent_cache_warm_usage",
+				data,
+				id: "historical-zero-usage",
+				parentId: null,
+				timestamp: new Date(0).toISOString(),
+			},
+			{ expanded: false },
+			theme,
+		);
+
+		assert.ok(component);
+
+		const expected = new native.ThemedText(
+			(): string => theme.fg("dim", "Cache refresh returned no token usage. Cache status and cost are unknown."),
+			1,
+			0,
+		);
+
+		for (const width of [40, 200]) assert.deepEqual(component.render(width), expected.render(width));
+		assert.deepEqual(pi.appendedEntries.at(-1), { customType: "subagent_cache_warm_usage", data });
+	}
+
+	recorder.close();
+});
+
+void test("any reported token counter preserves native success formatting even with zero cost", () => {
+	const pi = new UsageSettingsApi(() => true);
+	registerCacheWarmUsageRenderer(pi, native);
+	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
+	assert.ok(renderer);
+	const theme = rendererTheme();
+	const expected = new native.ThemedText(() => theme.fg("dim", "Cache warmed: $0.000"), 1, 0);
+
+	for (const counter of ["input", "output", "cacheRead", "cacheWrite", "reasoning", "totalTokens"] as const) {
+		const component = renderer(
+			{
+				type: "custom",
+				customType: "subagent_cache_warm_usage",
+				data: { ...zeroUsage, usage: { ...zeroUsage.usage, [counter]: 1 } },
+				id: counter,
+				parentId: null,
+				timestamp: new Date(0).toISOString(),
+			},
+			{ expanded: false },
+			theme,
+		);
+
+		assert.ok(component);
+		assert.deepEqual(component.render(200), expected.render(200), counter);
+	}
+});
+
 void test("supplemental usage is persisted outside context and rendered visibly", () => {
 	const pi = new UsageSettingsApi(() => true);
 	const statuses: Array<string | undefined> = [];
@@ -212,21 +290,24 @@ void test("notice visibility follows Pi's preference and never reports failed or
 	assert.ok(renderer);
 	const theme = rendererTheme();
 
-	const entry = {
-		type: "custom" as const,
-		customType: "subagent_cache_warm_usage",
-		data: usage,
-		id: "entry",
-		parentId: null,
-		timestamp: new Date(0).toISOString(),
-	};
+	for (const data of [usage, zeroUsage]) {
+		const entry = {
+			type: "custom" as const,
+			customType: "subagent_cache_warm_usage",
+			data,
+			id: "entry",
+			parentId: null,
+			timestamp: new Date(0).toISOString(),
+		};
 
-	assert.equal(renderer(entry, { expanded: false }, theme), undefined, "native default is hidden");
-	enabled = true;
-	assert.ok(renderer(entry, { expanded: false }, theme));
-	enabled = false;
-	assert.equal(renderer(entry, { expanded: false }, theme), undefined);
-	enabled = true;
-	assert.equal(renderer({ ...entry, data: { ...usage, cancelled: true } }, { expanded: false }, theme), undefined);
-	assert.equal(renderer({ ...entry, data: { ...usage, failed: true } }, { expanded: false }, theme), undefined);
+		assert.equal(renderer(entry, { expanded: false }, theme), undefined, "native default is hidden");
+		enabled = true;
+		assert.ok(renderer(entry, { expanded: false }, theme));
+		enabled = false;
+		assert.equal(renderer(entry, { expanded: false }, theme), undefined);
+		enabled = true;
+		assert.equal(renderer({ ...entry, data: { ...data, cancelled: true } }, { expanded: false }, theme), undefined);
+		assert.equal(renderer({ ...entry, data: { ...data, failed: true } }, { expanded: false }, theme), undefined);
+		enabled = undefined;
+	}
 });

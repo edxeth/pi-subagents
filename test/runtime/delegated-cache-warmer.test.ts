@@ -253,27 +253,48 @@ void test("active or blocking parent work is left to the native warmer", async (
 	assert.equal(h.calls.length, 0);
 });
 
-void test("child changes and refreshes cannot renew the real request's one-hour horizon", async (t) => {
-	const h = harness(t);
-	outstandingWork.running.set("one", child("one"));
-	h.warmer.start(h.request);
-
-	for (let n = 0; n < 13; n++) {
-		// oxlint-disable-next-line no-await-in-loop -- each refresh extends the horizon only after the previous window elapsed.
-		await h.tick(270_000);
+for (const usageAvailable of [true, false]) {
+	void test(`child changes and refreshes retain the one-hour horizon (usage available: ${usageAvailable})`, async (t) => {
+		const h = harness(t);
 		outstandingWork.running.set("one", child("one"));
-		h.warmer.reconcile();
-	}
 
-	assert.equal(h.calls.length, 13);
-	assert.equal(h.calls.at(-1)?.at, 3_510_000);
-	await h.tick(8 * 60 * 60_000);
-	assert.equal(h.calls.length, 13);
-	assert.deepEqual(h.warmer.status, {
-		state: "inactive",
-		reason: "horizon-reached",
+		const returnedUsage: Usage = usageAvailable
+			? usage
+			: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				};
+
+		h.warmer.start({
+			...h.request,
+			replay: async (options) => ({ ...(await h.request.replay(options)), usage: returnedUsage }),
+		});
+
+		for (let n = 0; n < 13; n++) {
+			// oxlint-disable-next-line no-await-in-loop -- each refresh extends the horizon only after the previous window elapsed.
+			await h.tick(270_000);
+			outstandingWork.running.set("one", child("one"));
+			h.warmer.reconcile();
+		}
+
+		assert.equal(h.calls.length, 13);
+		assert.equal(h.calls.at(-1)?.at, 3_510_000);
+		assert.equal(h.recorded.length, 13);
+		assert.ok(h.recorded.every((entry) => !entry.cancelled && !entry.failed));
+
+		for (const entry of h.recorded) assert.deepEqual(entry.usage, returnedUsage);
+		await h.tick(8 * 60 * 60_000);
+		assert.equal(h.calls.length, 13);
+		assert.deepEqual(h.warmer.status, {
+			state: "inactive",
+			reason: "horizon-reached",
+		});
 	});
-});
+}
 
 void test("settlement uses the captured write time, not a new interval from settlement", async (t) => {
 	const h = harness(t);

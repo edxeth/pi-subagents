@@ -18,7 +18,22 @@ export function registerCacheWarmUsageRenderer(pi: ExtensionAPI, native: NativeC
 			!Number.isFinite(entry.data.usage.cost.total)
 		)
 			return undefined;
-		const text = native.formatCacheWarmingUsage(entry.data);
+		const { usage } = entry.data;
+
+		// Some providers omit the total while reporting individual counters. Zero
+		// prices are valid; only token counters distinguish usage from default zeros.
+		const hasTokenUsage = [
+			usage.input,
+			usage.output,
+			usage.cacheRead,
+			usage.cacheWrite,
+			usage.reasoning ?? 0,
+			usage.totalTokens,
+		].some((tokens) => Number.isFinite(tokens) && tokens > 0);
+
+		const text = hasTokenUsage
+			? native.formatCacheWarmingUsage(entry.data)
+			: "Cache refresh returned no token usage. Cache status and cost are unknown.";
 
 		// CustomEntryComponent supplies the same leading Spacer(1) as Pi's
 		// native addCacheWarmingUsage. Match its component and padding exactly.
