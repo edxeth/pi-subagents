@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ExtensionRunner, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { Api, Model, ProviderHeaders } from "@earendil-works/pi-ai";
+import { type CacheWarmingDecisionEventResult, ExtensionRunner, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { observeCacheRuntime } from "../../src/runtime/cache-warming-runtime.ts";
 import { cacheWarmingSession } from "../support/cache-warming-session.ts";
 
@@ -248,4 +249,83 @@ void test("a nested child that loads pi-subagents warms for its unfinished grand
 	assert.equal(h.calls.length, 2, "one supplemental replay after 270 seconds");
 	assert.equal(h.calls[1].options.maxTokens, 1);
 	assert.equal(h.state.decisions[0]?.continuationProbability, 1);
+});
+
+void test("a decision contract change falls back to native instead of permitting a replay", async (t) => {
+	const h = await cacheWarmingSession(t, {
+		extension: (pi) => {
+			pi.on("cache_warming_decision", () => {
+				// Smuggle an off-contract action value without an unsafe assertion.
+				const decision: CacheWarmingDecisionEventResult = {};
+				Object.defineProperty(decision, "action", { value: "disallow" });
+
+				return decision;
+			});
+		},
+	});
+
+	await h.tick(270_000);
+
+	assert.equal(h.calls.length, 1, "only the parent request is dispatched, never a replay");
+	assert.equal(h.warmer.status.state, "inactive");
+	assert.ok(
+		h.notices.some((notice) => notice.includes("Pi's warming decision contract changed.")),
+		"the operator learns why warming stopped",
+	);
+});
+
+void test("the capture gate refuses disabled retention and requests carrying their own credentials", async (t) => {
+	let release!: () => void;
+
+	const toolGate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+
+	const h = await cacheWarmingSession(t, { toolGate });
+
+	// The in-flight parent request's options carry the live session signal.
+	const real = h.calls[0];
+
+	const probeModel: Model<Api> = {
+		id: "offline",
+		name: "Offline fixture",
+		provider: "offline",
+		api: "anthropic-messages",
+		baseUrl: "https://invalid.example",
+		reasoning: false,
+		input: ["text"],
+		contextWindow: 1_000_000,
+		maxTokens: 1000,
+		promptCache: { short: 300, long: 3600 },
+		cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+	};
+
+	const base = {
+		sessionId: h.manager.getSessionId(),
+		signal: real.options.signal,
+		transformHeaders: async (headers: ProviderHeaders) => headers,
+		cacheRetention: "short" as const,
+	};
+
+	// A supplemental probe with retention disabled must never become a capture.
+	await h.runtime
+		.streamSimple(probeModel, real.context, { ...base, cacheRetention: "none" })
+		.result()
+		.catch(() => undefined);
+
+	// A supplemental probe carrying its own credentials is refused the same way.
+	await h.runtime
+		.streamSimple(probeModel, real.context, { ...base, apiKey: "offline-key" })
+		.result()
+		.catch(() => undefined);
+
+	assert.equal(h.calls.length, 3, "both probes ran as ordinary requests; neither was captured");
+
+	release();
+	await h.prompt;
+
+	// The refused probes invalidated the pending capture: no supplemental warm follows.
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 3, "the guard vetoed the pending warm; no replay was dispatched");
+	assert.equal(h.warmer.status.state, "inactive");
 });

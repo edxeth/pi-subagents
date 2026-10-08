@@ -107,6 +107,102 @@ const STRING_SCHEMA = Type.String();
 
 const UNSUPPORTED_MISMATCH = "The running Pi version and installed helper files do not match.";
 
+/** A loaded helper, or the operator-facing reason it cannot be trusted. */
+type HelperModule<T> = { kind: "loaded"; value: T } | HelperModuleFailure;
+
+interface HelperModuleFailure {
+	readonly kind: "unavailable";
+	readonly reason: string;
+}
+
+function unavailable(reason: string): HelperModuleFailure {
+	return { kind: "unavailable", reason };
+}
+
+/** The cache-helper members the warmer calls; schema checks run before any call. */
+interface CacheHelperModule {
+	getCacheWarmingDelayMs: (ttlMs: number) => number | undefined;
+	getPromptCacheTtlMs: (model: Model<Api>, options: SimpleStreamOptions) => number | undefined;
+	isReplayable: (model: Model<Api>, options: SimpleStreamOptions) => boolean;
+	formatCacheWarmingUsage: (entry: { usage: Usage; note?: string }) => string;
+}
+
+interface CacheHelperModules {
+	cache: CacheHelperModule;
+	ui: { ThemedText: NativeCacheSupport["ThemedText"] };
+}
+
+/** Pi's manifest, cache helper and notice component, checked in that order. */
+function loadCacheHelperModules(
+	packageDir: string,
+	nativeRequire: ReturnType<typeof nodeModule.createRequire>,
+): HelperModule<CacheHelperModules> {
+	const manifest = nativeRequire(join(packageDir, "package.json"));
+
+	if (!Value.Check(PACKAGE_MANIFEST_SCHEMA, manifest)) return unavailable(UNSUPPORTED_MISMATCH);
+
+	const cache = nativeRequire(join(packageDir, "dist/core/cache-warmer.js"));
+
+	if (!Value.Check(CACHE_MODULE_SCHEMA, cache)) {
+		return unavailable("Pi's cache helper interfaces are unavailable.");
+	}
+
+	const ui = nativeRequire(join(packageDir, "dist/modes/interactive/components/themed-text.js"));
+
+	if (!Value.Check(THEMED_TEXT_MODULE_SCHEMA, ui)) {
+		return unavailable("Pi's native notice component is unavailable.");
+	}
+
+	return { kind: "loaded", value: { cache, ui } };
+}
+
+/** The provider-env reader, located through the installed pi-ai manifest. */
+function loadProviderEnvHelper(
+	packageDir: string,
+	nativeRequire: ReturnType<typeof nodeModule.createRequire>,
+): HelperModule<{ getProviderEnvValue: NativeCacheSupport["getProviderEnvValue"] }> {
+	if (!Value.Check(NODE_MODULE_SCHEMA, nodeModule)) {
+		return unavailable("The Node package resolver is unavailable.");
+	}
+
+	const aiManifest = nodeModule.findPackageJSON(
+		"@earendil-works/pi-ai",
+		pathToFileURL(join(packageDir, "package.json")),
+	);
+
+	if (!aiManifest) return unavailable("Pi's provider helpers could not be located.");
+
+	const env = nativeRequire(join(dirname(aiManifest), "dist/utils/provider-env.js"));
+
+	if (!Value.Check(PROVIDER_ENV_MODULE_SCHEMA, env)) {
+		return unavailable("Pi's provider environment helper is unavailable.");
+	}
+
+	return { kind: "loaded", value: env };
+}
+
+/** The settings-backed mode and notice accessors, checked before any adapter is built. */
+function nativeSettingsAdapters(): HelperModule<{
+	getCacheWarmingMode: NativeCacheSupport["getCacheWarmingMode"];
+	showCacheWarmingNotices: NativeCacheSupport["showCacheWarmingNotices"];
+}> {
+	if (
+		!Value.Check(CALLABLE_SCHEMA, SettingsManager) ||
+		!Value.Check(CALLABLE_SCHEMA, Object.getOwnPropertyDescriptor(SettingsManager, "inMemory")?.value) ||
+		!Value.Check(SETTINGS_PROTOTYPE_SCHEMA, SettingsManager.prototype)
+	) {
+		return unavailable("Pi's cache settings accessors are unavailable.");
+	}
+
+	return {
+		kind: "loaded",
+		value: {
+			getCacheWarmingMode: (settings: Settings) => SettingsManager.inMemory(settings).getCacheWarmingMode(),
+			showCacheWarmingNotices: (settings: Settings) => SettingsManager.inMemory(settings).getShowCacheMissNotices(),
+		},
+	};
+}
+
 /** Probe the actual installed helpers instead of inferring compatibility from a patch number. */
 export function loadNativeCacheSupport(): NativeCacheCompatibility {
 	try {
@@ -114,58 +210,29 @@ export function loadNativeCacheSupport(): NativeCacheCompatibility {
 		// inside this helper, which would otherwise resolve beneath compat.js.
 		const nativeRequire = nodeModule.createRequire(import.meta.url);
 		const packageDir = getPackageDir();
-		const manifest = nativeRequire(join(packageDir, "package.json"));
 
-		if (!Value.Check(PACKAGE_MANIFEST_SCHEMA, manifest)) return { kind: "unsupported", reason: UNSUPPORTED_MISMATCH };
+		const modules = loadCacheHelperModules(packageDir, nativeRequire);
 
-		const module = nativeRequire(join(packageDir, "dist/core/cache-warmer.js"));
+		if (modules.kind === "unavailable") return { kind: "unsupported", reason: modules.reason };
 
-		if (!Value.Check(CACHE_MODULE_SCHEMA, module)) {
-			return { kind: "unsupported", reason: "Pi's cache helper interfaces are unavailable." };
-		}
+		const envHelper = loadProviderEnvHelper(packageDir, nativeRequire);
 
-		const ui = nativeRequire(join(packageDir, "dist/modes/interactive/components/themed-text.js"));
+		if (envHelper.kind === "unavailable") return { kind: "unsupported", reason: envHelper.reason };
 
-		if (!Value.Check(THEMED_TEXT_MODULE_SCHEMA, ui)) {
-			return { kind: "unsupported", reason: "Pi's native notice component is unavailable." };
-		}
+		const settings = nativeSettingsAdapters();
 
-		if (!Value.Check(NODE_MODULE_SCHEMA, nodeModule)) {
-			return { kind: "unsupported", reason: "The Node package resolver is unavailable." };
-		}
-
-		const aiManifest = nodeModule.findPackageJSON(
-			"@earendil-works/pi-ai",
-			pathToFileURL(join(packageDir, "package.json")),
-		);
-
-		if (!aiManifest) return { kind: "unsupported", reason: "Pi's provider helpers could not be located." };
-
-		const env = nativeRequire(join(dirname(aiManifest), "dist/utils/provider-env.js"));
-
-		if (!Value.Check(PROVIDER_ENV_MODULE_SCHEMA, env)) {
-			return { kind: "unsupported", reason: "Pi's provider environment helper is unavailable." };
-		}
-
-		if (
-			!Value.Check(CALLABLE_SCHEMA, SettingsManager) ||
-			!Value.Check(CALLABLE_SCHEMA, Object.getOwnPropertyDescriptor(SettingsManager, "inMemory")?.value) ||
-			!Value.Check(SETTINGS_PROTOTYPE_SCHEMA, SettingsManager.prototype)
-		) {
-			return { kind: "unsupported", reason: "Pi's cache settings accessors are unavailable." };
-		}
+		if (settings.kind === "unavailable") return { kind: "unsupported", reason: settings.reason };
 
 		// The bounded probes below check the data contracts before anything can
 		// schedule a provider call.
 		const native: NativeCacheSupport = {
-			getCacheWarmingDelayMs: module.getCacheWarmingDelayMs,
-			getPromptCacheTtlMs: module.getPromptCacheTtlMs,
-			isReplayable: module.isReplayable,
-			formatCacheWarmingUsage: module.formatCacheWarmingUsage,
-			ThemedText: ui.ThemedText,
-			getProviderEnvValue: env.getProviderEnvValue,
-			getCacheWarmingMode: (settings: Settings) => SettingsManager.inMemory(settings).getCacheWarmingMode(),
-			showCacheWarmingNotices: (settings: Settings) => SettingsManager.inMemory(settings).getShowCacheMissNotices(),
+			getCacheWarmingDelayMs: modules.value.cache.getCacheWarmingDelayMs,
+			getPromptCacheTtlMs: modules.value.cache.getPromptCacheTtlMs,
+			isReplayable: modules.value.cache.isReplayable,
+			formatCacheWarmingUsage: modules.value.cache.formatCacheWarmingUsage,
+			ThemedText: modules.value.ui.ThemedText,
+			getProviderEnvValue: envHelper.value.getProviderEnvValue,
+			...settings.value,
 		};
 
 		return probeNativeCacheSupport(native)
@@ -355,45 +422,11 @@ function installBridge({ emit: originalEmit, streamSimple: originalStream }: Hos
 	};
 
 	const stream: ModelRuntime["streamSimple"] = function (this: ModelRuntime, model, context, options) {
-		let observation: CacheRuntimeObservation | undefined;
-		let owner: CacheRuntimeObserver | undefined;
-
-		if (options) {
-			for (const client of clients) {
-				try {
-					observation = client.request({
-						runtime: this,
-						model,
-						context,
-						options,
-					});
-
-					if (observation) {
-						owner = client;
-						break;
-					}
-				} catch {
-					stopObserver(client);
-				}
-			}
-		}
+		const { observation, owner } = observeClients(clients, this, model, context, options);
 
 		const response = originalStream.call(this, model, context, observation?.options ?? options);
 
-		if (observation && owner) {
-			if (!Value.Check(STREAM_RESULT_SCHEMA, response)) {
-				stopObserver(owner);
-
-				return response;
-			}
-
-			const captured = observation;
-			const observer = owner;
-			void response
-				.result()
-				.then((message) => captured.complete(message))
-				.catch(() => stopObserver(observer));
-		}
+		if (observation && owner) return tapStreamResult(observation, owner, response);
 
 		return response;
 	};
@@ -412,27 +445,103 @@ function stopObserver(observer: CacheRuntimeObserver): void {
 	}
 }
 
+/** The client that claimed the request, if any. */
+interface ObservedRequest {
+	observation?: CacheRuntimeObservation;
+	owner?: CacheRuntimeObserver;
+}
+
+/** First observer to claim a request wins; a throwing observer is stopped, not fatal. */
+function observeClients(
+	clients: Set<CacheRuntimeObserver>,
+	runtime: ModelRuntime,
+	model: Model<Api>,
+	context: Context,
+	options: ModelsSimpleStreamOptions | undefined,
+): ObservedRequest {
+	if (!options) return {};
+
+	let observation: CacheRuntimeObservation | undefined;
+	let owner: CacheRuntimeObserver | undefined;
+
+	for (const client of clients) {
+		try {
+			observation = client.request({
+				runtime,
+				model,
+				context,
+				options,
+			});
+
+			if (observation) {
+				owner = client;
+				break;
+			}
+		} catch {
+			stopObserver(client);
+		}
+	}
+
+	return { observation, owner };
+}
+
+/** A result that is not the expected shape stops the observer instead of being tapped. */
+function tapStreamResult(
+	observation: CacheRuntimeObservation,
+	owner: CacheRuntimeObserver,
+	response: ReturnType<ModelRuntime["streamSimple"]>,
+): ReturnType<ModelRuntime["streamSimple"]> {
+	if (!Value.Check(STREAM_RESULT_SCHEMA, response)) {
+		stopObserver(owner);
+
+		return response;
+	}
+
+	const captured = observation;
+	const observer = owner;
+	void response
+		.result()
+		.then((message) => captured.complete(message))
+		.catch(() => stopObserver(observer));
+
+	return response;
+}
+
+/** The host classes still expose the methods this bridge composes with. */
+function hostPrototypesRecognized(): boolean {
+	return (
+		Value.Check(EXTENSION_RUNNER_PROTOTYPE_SCHEMA, ExtensionRunner?.prototype) &&
+		Value.Check(MODEL_RUNTIME_PROTOTYPE_SCHEMA, ModelRuntime?.prototype)
+	);
+}
+
+/** The owned original methods, when both host descriptors are plain writable values. */
+function writableHostDescriptors(): HostMethods | undefined {
+	const emitDescriptor = Object.getOwnPropertyDescriptor(ExtensionRunner.prototype, "emit");
+	const streamDescriptor = Object.getOwnPropertyDescriptor(ModelRuntime.prototype, "streamSimple");
+
+	if (emitDescriptor?.writable !== true || streamDescriptor?.writable !== true) return undefined;
+
+	return { emit: emitDescriptor.value, streamSimple: streamDescriptor.value };
+}
+
 /**
  * Acquire one reversible lease on the host methods. Pi's extension loader aliases
  * the package root to its own exported classes, including in bundled runtimes.
  * No private fields are read and no installed files are changed.
  */
 export function observeCacheRuntime(observer: CacheRuntimeObserver) {
-	if (
-		!Value.Check(EXTENSION_RUNNER_PROTOTYPE_SCHEMA, ExtensionRunner?.prototype) ||
-		!Value.Check(MODEL_RUNTIME_PROTOTYPE_SCHEMA, ModelRuntime?.prototype)
-	)
-		return undefined;
+	if (!hostPrototypesRecognized()) return undefined;
 
-	const emitDescriptor = Object.getOwnPropertyDescriptor(ExtensionRunner.prototype, "emit");
-	const streamDescriptor = Object.getOwnPropertyDescriptor(ModelRuntime.prototype, "streamSimple");
+	const methods = writableHostDescriptors();
 
-	if (emitDescriptor?.writable !== true || streamDescriptor?.writable !== true) return undefined;
+	if (!methods) return undefined;
+
 	const bridges = registry();
 	let bridge = bridges.get(ModelRuntime.prototype);
 
 	if (!bridge) {
-		bridge = installBridge({ emit: emitDescriptor.value, streamSimple: streamDescriptor.value });
+		bridge = installBridge(methods);
 		bridges.set(ModelRuntime.prototype, bridge);
 	}
 

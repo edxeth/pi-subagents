@@ -511,3 +511,20 @@ void test("a late old generation cannot cancel or reschedule a replacement reque
 	assert.equal(h.recorded[0].cancelled, true);
 	assert.equal(h.recorded[1].cancelled, false);
 });
+
+void test("a request with unordered or future timestamps is rejected as invalid-request-time", async (t) => {
+	const h = harness(t);
+	outstandingWork.running.set("one", child("one"));
+
+	// A cache write that has not happened yet cannot be refreshed.
+	h.warmer.start({ ...h.request, cacheWrittenAt: 1000 });
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "invalid-request-time" });
+
+	// A parent request that started after its own cache write is impossible history.
+	h.warmer.start({ ...h.request, startedAt: 2000, cacheWrittenAt: 1000 });
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "invalid-request-time" });
+
+	await h.tick(8 * 60 * 60_000);
+	assert.equal(h.calls.length, 0);
+	assert.equal(h.recorded.length, 0);
+});
