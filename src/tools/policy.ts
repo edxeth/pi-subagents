@@ -58,6 +58,14 @@ function parseToolNames(tools: string): string[] {
 		.filter(Boolean);
 }
 
+/**
+ * Damerau-Levenshtein transposition test: adjacent characters `a[i-2..i-1]` and
+ * `b[j-2..j-1]` are swapped relative to each other, so the edit is one transposition.
+ */
+function isAdjacentTransposition(aChars: string[], bChars: string[], i: number, j: number): boolean {
+	return i > 1 && j > 1 && aChars[i - 1] === bChars[j - 2] && aChars[i - 2] === bChars[j - 1];
+}
+
 function damerauLevenshtein(a: string, b: string): number {
 	const aChars = Array.from(a);
 	const bChars = Array.from(b);
@@ -79,7 +87,7 @@ function damerauLevenshtein(a: string, b: string): number {
 			const cost = aChars[i - 1] === bChars[j - 1] ? 0 : 1;
 			current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
 
-			if (i > 1 && j > 1 && aChars[i - 1] === bChars[j - 2] && aChars[i - 2] === bChars[j - 1]) {
+			if (isAdjacentTransposition(aChars, bChars, i, j)) {
 				current[j] = Math.min(current[j], previousPrevious[j - 2] + 1);
 			}
 		}

@@ -117,6 +117,12 @@ cat > "${stdinFile}"
 
 		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
 		assert.ok(running.childProcess);
+		// The wrap-up child is spawned detached and unref()d by design; an unref'd
+		// child's "exit" event does not keep the event loop alive, so once the stdio
+		// pipes close the loop can drain before "exit" is delivered and node:test
+		// cancels this still-pending test (suite-order dependent). The test owns the
+		// wait, so it re-arms the handle: ref() is the documented counterpart of unref().
+		running.childProcess.ref();
 		await once(running.childProcess, "exit");
 
 		assert.equal(
