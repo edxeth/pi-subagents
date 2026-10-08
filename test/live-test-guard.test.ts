@@ -18,6 +18,12 @@ import { isJsonObject, parseJson } from "../src/session/session-json.ts";
 
 let releases: Array<() => void> = [];
 
+let liveLockPath = "";
+
+function lockFilePath(): string {
+	return liveLockPath;
+}
+
 let testDir = "";
 
 let acquireLiveWindowLock: (scriptName: string) => () => void;
@@ -26,7 +32,8 @@ let requireLiveWindowOptIn: (scriptName: string) => void;
 
 beforeEach(async () => {
 	testDir = mkdtempSync(join(tmpdir(), "live-test-guard-"));
-	process.env.PI_SUBAGENT_LIVE_LOCK_PATH = join(testDir, "window.lock");
+	liveLockPath = join(testDir, "window.lock");
+	process.env.PI_SUBAGENT_LIVE_LOCK_PATH = liveLockPath;
 	({ acquireLiveWindowLock, requireLiveWindowOptIn } = await import(`../scripts/live-test-guard.mjs?ts=${Date.now()}`));
 });
 
@@ -39,6 +46,7 @@ afterEach(() => {
 
 	releases = [];
 	delete process.env.PI_SUBAGENT_LIVE_LOCK_PATH;
+	liveLockPath = "";
 
 	if (testDir) rmSync(testDir, { recursive: true, force: true });
 	testDir = "";
@@ -70,6 +78,70 @@ void describe("live-test-guard", () => {
 
 		// The reacquired lock is a real lock: a third caller is refused until it is released.
 		assert.throws(() => acquireLiveWindowLock("third-test"), /Refusing to spawn another live terminal window/);
+	});
+
+	// A pid far above the kernel's default pid_max is never alive, so this
+	// stubs a stale holder without spawning anything.
+	const deadPid = 2 ** 22;
+
+	void it("takes over a stale lock whose holder pid is dead", () => {
+		writeFileSync(lockFilePath(), JSON.stringify({ pid: deadPid, script: "ghost-script" }));
+
+		const release = acquireLiveWindowLock("stale-takeover");
+		releases.push(release);
+
+		const lock = parseJson(readFileSync(lockFilePath(), "utf8"));
+
+		assert.ok(isJsonObject(lock));
+		assert.equal(lock.pid, process.pid);
+		assert.equal(lock.script, "stale-takeover");
+
+		// The takeover wrote a real lock: a second contender is refused.
+		assert.throws(() => acquireLiveWindowLock("contender"), /Refusing to spawn another live terminal window/);
+	});
+
+	void it("takes over a corrupt lock file", () => {
+		writeFileSync(lockFilePath(), "{not json");
+
+		const release = acquireLiveWindowLock("corrupt-takeover");
+		releases.push(release);
+
+		const lock = parseJson(readFileSync(lockFilePath(), "utf8"));
+
+		assert.ok(isJsonObject(lock));
+		assert.equal(lock.pid, process.pid);
+		assert.equal(lock.script, "corrupt-takeover");
+	});
+
+	void it("refuses while a live holder runs, names its script and pid, keeps the cause, and preserves the lock", () => {
+		// This test process is the live holder, so liveness is real, not stubbed.
+		const holder = { pid: process.pid, script: "holder-script", startedAt: new Date().toISOString() };
+
+		writeFileSync(lockFilePath(), JSON.stringify(holder));
+
+		assert.throws(
+			() => acquireLiveWindowLock("contender"),
+			(error: NodeJS.ErrnoException) =>
+				error.message ===
+					`Refusing to spawn another live terminal window while holder-script is still running (pid ${process.pid}).` &&
+				error.cause instanceof Error &&
+				"code" in error.cause &&
+				error.cause.code === "EEXIST",
+		);
+
+		assert.deepEqual(JSON.parse(readFileSync(lockFilePath(), "utf8")), holder);
+	});
+
+	void it("surfaces non-EEXIST create failures as-is instead of treating them as contention", () => {
+		// A directory at the lock path: openSync "wx" hits EEXIST (O_EXCL), the
+		// reader and cleanup then fail with EISDIR, which must surface instead of
+		// being reported as a held lock.
+		mkdirSync(lockFilePath(), { recursive: true });
+
+		assert.throws(
+			() => acquireLiveWindowLock("blocked"),
+			(error: NodeJS.ErrnoException) => /EISDIR/.test(error.code ?? error.message),
+		);
 	});
 });
 
