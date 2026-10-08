@@ -94,16 +94,21 @@ function seedSettledRun(runId: string, cwd: string): string {
 	return runDir;
 }
 
+/** Bounded poll: each probe follows the previous delay instead of awaiting inside a loop. */
 async function until(condition: () => boolean, timeoutMs = 6000): Promise<boolean> {
 	const deadline = Date.now() + timeoutMs;
 
-	while (Date.now() < deadline) {
+	const probe = async (): Promise<boolean> => {
 		if (condition()) return true;
-		// oxlint-disable-next-line no-await-in-loop -- bounded poll: each probe must follow the previous delay.
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
 
-	return condition();
+		if (Date.now() >= deadline) return condition();
+
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		return probe();
+	};
+
+	return probe();
 }
 
 function adoptionCtx(dir: string, overrides: { mode?: "print"; sessionFile?: string } = {}) {

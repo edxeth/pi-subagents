@@ -687,6 +687,8 @@ void describe("fork session launch behavior", () => {
 		const entries = readSessionEntryObjects(child);
 		assert.equal(entries.length, 1);
 		assert.equal(entries[0].type, "session");
+
+		// SAFETY: entries[0] is the child session header; its writer records the parent file as parentSession.
 		assert.equal((entries[0] as { parentSession?: string }).parentSession, parent);
 	});
 
@@ -717,6 +719,7 @@ void describe("fork session launch behavior", () => {
 		const entries = readSessionEntryObjects(child);
 		assert.equal(entries.length, 1);
 		assert.equal(entries[0].type, "session");
+		// SAFETY: entries[0] is the child session header; its writer records the parent file as parentSession.
 		assert.equal((entries[0] as { parentSession?: string }).parentSession, parent);
 		assert.equal(JSON.stringify(entries).includes("subagent_roster"), false);
 	});

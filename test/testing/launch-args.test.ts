@@ -22,11 +22,9 @@ void describe("getPreparedSessionLaunchArgsForTest", () => {
 	void it("propagates the session title as the child --name argument", () => {
 		const agentDefs: AgentDefaults = {};
 
-		assert.deepEqual(getPreparedSessionLaunchArgsForTest({ agentDefs, subagentSessionFile: "kid.jsonl", sessionTitle: "Kid task" }), [
-			"--session",
-			"kid.jsonl",
-			"--name",
-			"Kid task",
-		]);
+		assert.deepEqual(
+			getPreparedSessionLaunchArgsForTest({ agentDefs, subagentSessionFile: "kid.jsonl", sessionTitle: "Kid task" }),
+			["--session", "kid.jsonl", "--name", "Kid task"],
+		);
 	});
 });
