@@ -31,6 +31,23 @@ function renderLines(overlay: SubagentsOverlay, width = 80): string[] {
 	return overlay.render(width);
 }
 
+/** Bounded poll: each probe follows the previous delay instead of awaiting inside a loop. */
+async function pollUntil(check: () => boolean, timeoutMs: number, stepMs = 25): Promise<boolean> {
+	const deadline = Date.now() + timeoutMs;
+
+	const probe = async (): Promise<boolean> => {
+		if (check()) return true;
+
+		if (Date.now() >= deadline) return false;
+
+		await new Promise((resolve) => setTimeout(resolve, stepMs));
+
+		return probe();
+	};
+
+	return probe();
+}
+
 // ── Helpers to avoid direct key imports ────────────────────────────
 
 function pressUp(overlay: SubagentsOverlay): void {
@@ -829,15 +846,7 @@ void describe("resume editor submission and fresh-session failure reporting", ()
 			simulateKey(h.overlay, "\x1b[C"); // switch to the Completed tab
 
 			// Completed items build asynchronously after the tab entry; the tab shows Loading… until then.
-			let listed = false;
-
-			// oxlint-disable-next-line no-await-in-loop -- poll: each render check must follow the previous sleep.
-			for (let waited = 0; waited < 2000 && !listed; waited += 25) {
-				listed = /scout/.test(renderLines(h.overlay).join("\n"));
-
-				// oxlint-disable-next-line no-await-in-loop -- poll: each render check must follow the previous sleep.
-				if (!listed) await new Promise((resolve) => setTimeout(resolve, 25));
-			}
+			await pollUntil(() => /scout/.test(renderLines(h.overlay).join("\n")), 2000);
 
 			assert.match(renderLines(h.overlay).join("\n"), /scout/);
 			simulateKey(h.overlay, "\x1b[B"); // select the completed run
