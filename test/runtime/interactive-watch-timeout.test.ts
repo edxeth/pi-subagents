@@ -505,14 +505,15 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const wait = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
 
-		// SAFETY: the deadline clock reads setTimeout from globalThis; a counting
-		// delegate with the same call shape is the only way to observe rearming.
-		const counting = ((...args: Parameters<RealSetTimeout>) => {
+		// The deadline clock reads setTimeout from globalThis; a counting delegate
+		// with the same call shape is the only way to observe rearming. Carrying
+		// over the original's own properties keeps the delegate assignable to the
+		// full global setTimeout type without a type assertion.
+		const counting: RealSetTimeout = Object.assign((...args: Parameters<RealSetTimeout>) => {
 			armedTimers += 1;
 
 			return realSetTimeout(...args);
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
-		}) as RealSetTimeout;
+		}, realSetTimeout);
 
 		globalThis.setTimeout = counting;
 
