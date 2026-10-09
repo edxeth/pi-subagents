@@ -6,8 +6,7 @@ Read `README.md` before doing anything. It documents the model, frontmatter, pla
 
 - This is a Pi package extension. Extension entrypoint is `src/index.ts`.
 - Tests run on plain `node --test` (see `package.json` scripts). `npm test` and `bun test` both work.
-- Static checks (`tsc`, Oxlint with `oxlint-tsgolint`, Oxfmt, Fallow) run through `package.json` scripts. Oxlint, `@oxlint/plugins`, `oxlint-tsgolint`, Oxfmt, and Fallow are exact-pinned dev dependencies; `typescript` uses a caret range. TypeScript 7 ships no JavaScript API, so tools and scripts cannot `import "typescript"`. `bun.lock` is authoritative; `package-lock.json` is ignored. Biome and Knip are no longer used.
-- The former `@earendil-works/pi-server` devDependency pin is gone: since pi 0.99.2 the `pi-coding-agent` root barrel no longer imports `pi-server` (verified against the published 0.99.2 `dist/`), so do not re-add the pin.
+- Static checks (`tsc`, Oxlint with `oxlint-tsgolint`, Oxfmt, Fallow) run through `package.json` scripts. Oxlint, `@oxlint/plugins`, `oxlint-tsgolint`, Oxfmt, and Fallow are exact-pinned dev dependencies; `typescript` uses a caret range. TypeScript 7 ships no JavaScript API, so tools and scripts cannot `import "typescript"`. `bun.lock` is authoritative; `package-lock.json` is ignored.
 
 ## Project structure contract
 
