@@ -8,6 +8,13 @@ Read `README.md` before doing anything. It documents the model, frontmatter, pla
 - Tests run on plain `node --test` (see `package.json` scripts). `npm test` and `bun test` both work.
 - Static checks (`tsc`, Oxlint with `oxlint-tsgolint`, Oxfmt, Fallow) run through `package.json` scripts. Oxlint, `@oxlint/plugins`, `oxlint-tsgolint`, Oxfmt, and Fallow are exact-pinned dev dependencies; `typescript` uses a caret range. TypeScript 7 ships no JavaScript API, so tools and scripts cannot `import "typescript"`. `bun.lock` is authoritative; `package-lock.json` is ignored.
 
+## Portability
+
+- This package is used and developed on Linux (any distribution) and macOS. Every change (runtime code, tests, scripts, tooling, docs) must work the same on both, with no per-machine setup.
+- Choose mechanisms that behave the same everywhere: Node built-ins, documented tool interfaces, and runtime detection of what is available (see `src/mux/runtime-probe.ts`) instead of assumptions about one machine.
+- When the platforms really differ, handle each one on purpose at one boundary, and check both paths.
+- Ask the user before you choose a solution that works on only one platform, behaves differently between them, or adds a system requirement. Present the portable alternative and what it costs.
+
 ## Project structure contract
 
 Keep the repository organized by ownership. Do not recreate a catch-all `src/subagents/` or generic `test/parts/` directory.
