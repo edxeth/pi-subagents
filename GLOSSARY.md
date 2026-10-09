@@ -1,0 +1,69 @@
+# Pi Subagents
+
+Pi Subagents extends Pi with named child agents, launches them as separate Pi sessions, and routes child lifecycle and results back to the parent session.
+
+## Language
+
+**Parent session**:
+The Pi session where the user or model requests delegation. A parent session owns the visible orchestration state and may receive child results.
+
+**Child session**:
+A separate Pi session launched for one subagent task. A child session has its own model context, tools, resources, session file, and lifecycle.
+_Avoid_: Worker session unless describing implementation internals.
+
+**Agent definition**:
+A Markdown file with frontmatter and body that defines a launchable subagent role. Agent definitions provide defaults such as mode, tools, extensions, skills, model, lifecycle, and session behavior.
+_Avoid_: Agent config, role file.
+
+**Launch parameter**:
+A value supplied by the parent at the moment it calls a subagent tool. Launch parameters may override some agent definition defaults when the agent definition allows that override.
+_Avoid_: Runtime config when referring specifically to a parent tool-call field.
+
+**Child launch plan**:
+The resolved launch description for one child session, derived from an agent definition, launch parameter, parent session, and runtime environment. It includes child capability, model, working directory, session behavior, lifecycle, and persisted resume facts.
+_Avoid_: Resolved config, launch options.
+
+**Child capability**:
+A capability available inside the child session, usually a Pi tool, extension tool, custom tool, skill, or extension. Capabilities are narrowed at launch and should not be broader than the agent definition intends.
+_Avoid_: Permission unless discussing security policy rather than available Pi affordances.
+
+**Tool allowlist**:
+A child capability policy that names the built-in Pi tools the child is allowed to use. In this project, `tools` is an allowlist surface for built-in tools, not a general policy for every extension tool.
+_Avoid_: Whitelist.
+
+**Tool denylist**:
+A child capability policy that removes specific tool names from the child session after other tool selection has been applied. In this project, `deny-tools` is intended for extra removals such as protocol tools or selected built-in/custom tools.
+_Avoid_: Blacklist.
+
+**Protocol tool**:
+A pi-subagents extension tool used for child lifecycle or parent-child communication, such as completing a child or launching nested children. Protocol tools are not built-in Pi tools.
+
+**Extension load policy**:
+A child capability policy that controls which Pi extensions are loaded into the child session. Loading an extension and enabling a tool exposed by that extension are related but separate decisions.
+_Avoid_: Extension tools when referring to extension packages or files as a whole.
+
+**Session title**:
+The human-readable name shown for a child session in Pi session UI. It is distinct from the subagent machine handle used for routing and process tracking.
+_Avoid_: Agent name when referring to display text.
+
+**Child session storage**:
+The append-only session file and companion records used to seed, resume, and explain a child session. It is distinct from the child session runtime process.
+_Avoid_: Session helper when referring to persisted child session facts.
+
+**Child outcome**:
+The completed, failed, cancelled, or ping result produced by a child session and routed back to the parent session. It is distinct from live child process state.
+_Avoid_: Watch result when referring to parent-visible completion or ping facts.
+
+## Example dialogue
+
+Developer: “Can the reviewer child use `bash`?”
+Domain expert: “Only if its agent definition includes `bash` in the `tools` allowlist, or leaves tools as `all`. If `deny-tools` includes `bash`, the denylist removes it again.”
+
+Developer: “Should the child session be called `reviewer`?”
+Domain expert: “`reviewer` is the agent definition name. The session title should be a readable label such as `[reviewer agent] API change review`.”
+
+Developer: “Where do we decide which tools, skills, model, and session file the child gets?”
+Domain expert: “Those are child launch plan facts. The plan is derived before the child session starts, then projected into CLI args, environment variables, metadata, and roster text.”
+
+Developer: “Does `spawning: false` mean no tools?”
+Domain expert: “No. It only denies protocol tools for launching or resuming further subagents. Other child capabilities are controlled by tools, extensions, skills, and deny-tools.”

@@ -4,10 +4,10 @@ node_modules/
 .desloppify/
 scorecard.png
 package-lock.json
-CONTEXT.md
 docs/*
 !docs/adr/
 docs/adr/*
 !docs/adr/0004-delegated-cache-warming.md
+!docs/agents/
 .audit/
 .fallow/
