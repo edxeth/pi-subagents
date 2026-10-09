@@ -1,0 +1,36 @@
+#!/bin/sh
+# Runs Oxfmt, Oxlint, and Fallow on the exact content of the commit.
+#
+# The checks run on a copy of the git index, not on the working tree, so
+# unstaged edits and untracked files cannot hide or cause a failure. The copy
+# reuses this checkout's node_modules through a symlink.
+#
+# Typecheck, file sizes, and tests stay in `npm run verify`: the test suite
+# takes minutes, which is too slow for every commit.
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+
+if [ ! -d "$repo_root/node_modules" ]; then
+	echo "pre-commit: $repo_root/node_modules is missing. Run 'bun install' in this checkout, then commit again." >&2
+	exit 1
+fi
+
+# `pwd -P` resolves symlinks such as macOS /var -> /private/var, so the tools
+# see one physical path for the project root.
+snapshot=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/pi-subagents-pre-commit.XXXXXX")" && pwd -P)
+trap 'rm -rf "$snapshot"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+git checkout-index --all --prefix="$snapshot/"
+ln -s "$repo_root/node_modules" "$snapshot/node_modules"
+cd "$snapshot"
+
+for script in format:check lint check:dead-code; do
+	echo "pre-commit: npm run $script" >&2
+	if ! npm run --silent "$script"; then
+		echo "pre-commit: 'npm run $script' failed on the staged content. Fix the findings (for formatting: npm run format), stage the fixes, and commit again." >&2
+		exit 1
+	fi
+done

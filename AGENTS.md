@@ -54,6 +54,8 @@ npm run verify
 
 It runs `typecheck`, `lint`, `format:check`, `check:dead-code`, `size`, then `npm test`. Run `npm run format` after edits; run `npm run lint:fix` only for safe autofixes. Do not suppress, downgrade, or baseline findings. Configuration: `.oxlintrc.json`, `.oxfmtrc.json`, `.fallowrc.json`. Vendored plugin `tools/oxlint/anti-slop/` is excluded from lint and format, and Fallow ignores only its `effect/**` subdirectory, so Fallow still analyzes the generic plugin files. The vendored generic plugin is repository-owned code, but `anti-slop.sha256` and the pristine archive record the installed BASE. `cd tools/oxlint && sha256sum -c anti-slop.sha256` must fail only on `anti-slop/shared/dictionary-types.ts`, the one named deviation in `UPSTREAM.md`; record any further local change there; provenance and the pristine archive are in `tools/oxlint/anti-slop/UPSTREAM.md`. Fallow follows `package.json` scripts, so add a `test:*` script for every new manual script in `scripts/`.
 
+Every `git commit` runs `.githooks/pre-commit` (`format:check`, `lint`, `check:dead-code` on a copy of the staged content, about 10 s). `bun install` enables it through the `prepare` script. Fix and restage on failure; do not commit with `--no-verify`.
+
 `npm run size` enforces `src/**` <= 600 LOC and `test/**` <= 1000 LOC and exits non-zero on the first violation.
 
 ## Live behavior validation
