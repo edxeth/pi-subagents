@@ -8,7 +8,6 @@
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
 		"resolveJsonModule": true,
-		"esModuleInterop": true,
 		"skipLibCheck": true
 	},
 	"include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"],

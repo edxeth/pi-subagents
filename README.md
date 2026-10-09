@@ -1013,7 +1013,7 @@ Static checks use local dev-dependency binaries (install with `bun install`):
 
 | Script | Tool | Purpose |
 | --- | --- | --- |
-| `npm run typecheck` | `tsc --noEmit` (TypeScript 6) | Independent typecheck. |
+| `npm run typecheck` | `tsc --noEmit` (TypeScript 7, native compiler) | Independent typecheck. |
 | `npm run lint` / `npm run lint:fix` | Oxlint 1.86.0 + `oxlint-tsgolint` | Type-aware lint with the vendored anti-slop plugin (`tools/oxlint/anti-slop`, see `tools/oxlint/anti-slop/UPSTREAM.md`). `lint:fix` applies safe autofixes only. |
 | `npm run format` / `npm run format:check` | Oxfmt | Formatting for `src`, `test`, and `scripts`: tabs, double quotes, semicolons, `printWidth` 120. Import sorting is off. |
 | `npm run check:dead-code` | Fallow | Unused files, exports, types, and dependencies, plus circular imports. All at `error` severity. |
