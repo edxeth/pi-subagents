@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
+import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { DelegatedCacheWarmer, DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 
 /**
@@ -15,21 +16,29 @@ export function registerCacheWarmingLifecycle(
 ) {
 	let captured: DelegatedWarmRequest | undefined;
 	let acceptingRequests = false;
+	let runActive = false;
+	/** Idle prompt observed at settlement; Pi drops run-local prompt options just before that event. */
+	let settledPrompt: string | undefined;
 	let disposed = false;
 	let context: ExtensionContext | undefined;
 	let unsubscribeInput: (() => void) | undefined;
 	const unsubscribeEvents: Array<() => void> = [];
 
-	function invalidate(): void {
+	/** The cause becomes the scheduler's queryable stop reason; callers outside Pi events may omit it. */
+	function invalidate(cause?: string): void {
 		captured = undefined;
+		settledPrompt = undefined;
 		acceptingRequests = false;
-		warmer.cancel();
+		warmer.cancel(cause);
 	}
+
+	/** Handler for an event whose only effect is to discard the captured request. */
+	const invalidateOn = (cause: string) => () => invalidate(cause);
 
 	function dispose(): void {
 		if (disposed) return;
 		disposed = true;
-		invalidate();
+		invalidate("disposed");
 		context = undefined;
 		unsubscribeInput?.();
 		unsubscribeInput = undefined;
@@ -41,40 +50,63 @@ export function registerCacheWarmingLifecycle(
 
 	unsubscribeEvents.push(
 		pi.on("session_start", (_event, ctx) => {
-			invalidate();
+			invalidate("session_start");
+			// A replacement session starts idle; the old session's run-end event never arrives.
+			runActive = false;
 			context = ctx;
 			unsubscribeInput?.();
 			unsubscribeInput =
 				ctx.mode === "tui"
 					? ctx.ui.onTerminalInput((data) => {
-							if (matchesKey(data, "escape")) invalidate();
+							if (matchesKey(data, "escape")) invalidate("escape");
 							// Observe Escape, but let Pi retain its normal interrupt/editor behavior.
 						})
 					: undefined;
 		}),
-		pi.on("input", invalidate),
-		pi.on("before_agent_start", invalidate),
+		pi.on("input", invalidateOn("input")),
+		pi.on("before_agent_start", invalidateOn("before_agent_start")),
 		pi.on("agent_start", (_event, ctx) => {
-			invalidate();
+			invalidate("agent_start");
 			context = ctx;
 			acceptingRequests = true;
+			runActive = true;
 		}),
 		pi.on("agent_before_settle", (event) => {
-			if (event.outcome !== "completed") invalidate();
+			if (event.outcome !== "completed") invalidate(`agent_before_settle:${event.outcome}`);
 		}),
-		pi.on("agent_settled", () => {
+		pi.on("agent_settled", (event) => {
 			acceptingRequests = false;
+			runActive = false;
 
-			if (captured) warmer.start(captured);
+			// An abort that bypasses the Escape hook (RPC abort, session.abort(), a rebound interrupt key)
+			// skips agent_before_settle and reports itself only here. Pi 0.99.2's types lack the field.
+			if ("aborted" in event && event.aborted === true) {
+				invalidate("aborted");
+
+				return;
+			}
+
+			if (!captured || !context) return;
+
+			try {
+				// A repeated settlement keeps the first snapshot, so a prompt change in between is still seen.
+				settledPrompt ??= context.getSystemPrompt();
+			} catch {
+				invalidate("uncapturable-context");
+
+				return;
+			}
+
+			warmer.start(captured);
 		}),
-		pi.on("model_select", invalidate),
-		pi.on("thinking_level_select", invalidate),
-		pi.on("session_before_compact", invalidate),
-		pi.on("session_compact", invalidate),
-		pi.on("session_before_tree", invalidate),
-		pi.on("session_tree", invalidate),
-		pi.on("session_before_switch", invalidate),
-		pi.on("session_before_fork", invalidate),
+		pi.on("model_select", invalidateOn("model_select")),
+		pi.on("thinking_level_select", invalidateOn("thinking_level_select")),
+		pi.on("session_before_compact", invalidateOn("session_before_compact")),
+		pi.on("session_compact", invalidateOn("session_compact")),
+		pi.on("session_before_tree", invalidateOn("session_before_tree")),
+		pi.on("session_tree", invalidateOn("session_tree")),
+		pi.on("session_before_switch", invalidateOn("session_before_switch")),
+		pi.on("session_before_fork", invalidateOn("session_before_fork")),
 		pi.on("session_shutdown", (event) => {
 			// Older Pi versions used an unreasoned shutdown event for a yielded
 			// coordinator turn. The main extension owns consuming that stop mark.
@@ -91,13 +123,22 @@ export function registerCacheWarmingLifecycle(
 		invalidate,
 		/** Accept only a provider-adapter-validated real request during this parent run. */
 		capture(request: DelegatedWarmRequest): void {
-			if (disposed || !acceptingRequests || !context?.model) return;
+			if (disposed || !acceptingRequests || !context?.model) {
+				// Content-free: only lifecycle flags, so a silent missed capture is diagnosable.
+				traceSubagentLaunch("cache-warming.capture-rejected", {
+					disposed,
+					acceptingRequests,
+					hasModel: context?.model !== undefined,
+				});
+
+				return;
+			}
+
 			const ctx = context;
 
 			try {
 				const sessionId = ctx.sessionManager.getSessionId();
 				const model = structuredClone(ctx.model);
-				const systemPrompt = ctx.getSystemPrompt();
 
 				const prefix = structuredClone(ctx.sessionManager.buildSessionProjection().messages);
 
@@ -107,7 +148,7 @@ export function registerCacheWarmingLifecycle(
 						if (
 							ctx.sessionManager.getSessionId() !== sessionId ||
 							!isDeepStrictEqual(ctx.model, model) ||
-							ctx.getSystemPrompt() !== systemPrompt ||
+							(settledPrompt !== undefined && ctx.getSystemPrompt() !== settledPrompt) ||
 							!request.isCurrent()
 						)
 							return false;
@@ -126,6 +167,10 @@ export function registerCacheWarmingLifecycle(
 				captured = undefined;
 				warmer.cancel("uncapturable-context");
 			}
+		},
+		/** A fresh validated request inside a still-active run may be captured even after in-run input invalidated an older one. */
+		reopen(): void {
+			if (!disposed && runActive) acceptingRequests = true;
 		},
 		/** Remove all lifecycle/input listeners and abort any supplemental request. */
 		dispose,

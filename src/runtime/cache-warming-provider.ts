@@ -22,6 +22,7 @@ import {
 } from "./cache-warming-runtime.ts";
 import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "./cache-warming-usage.ts";
 import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
+import { traceSubagentLaunch } from "../launch/trace.ts";
 import { outstandingWork } from "./outstanding-work.ts";
 
 const REPLAY = Symbol("pi-subagents/delegated-cache-replay");
@@ -95,6 +96,12 @@ export function registerDelegatedCacheWarming(
 	let planner: ReturnType<typeof createCacheWarmPlanner> | undefined;
 	let usage: ReturnType<typeof createCacheWarmUsageRecorder> | undefined;
 	let last: Capture | undefined;
+	/**
+	 * Identity of the session's parent-request payload callback, learned from its first capture. Pi gives every
+	 * agent-loop request the same callback, while an extension that reuses the session's id, signal and model
+	 * for auxiliary work brings its own, so a different callback is never parent work.
+	 */
+	let parentPayloadCallback: { readonly onPayload: ModelsSimpleStreamOptions["onPayload"] } | undefined;
 	let unsubscribeErrors: (() => void) | undefined;
 	let disposed = false;
 	let warned = false;
@@ -134,6 +141,7 @@ export function registerDelegatedCacheWarming(
 	}
 
 	function armSession(context: ExtensionContext): void {
+		parentPayloadCallback = undefined;
 		usage = createCacheWarmUsageRecorder(pi, context);
 		unsubscribeErrors?.();
 		unsubscribeErrors = runner?.onError(invalidate);
@@ -195,6 +203,7 @@ export function registerDelegatedCacheWarming(
 		compatible = false;
 		invalidate();
 		bridge?.dispose();
+		traceSubagentLaunch("cache-warming.fallback-to-native", { reason });
 
 		if (!warned && ctx?.hasUI && !["off", "idle"].includes(pi.getSettings().cacheWarming ?? "streaming")) {
 			warned = true;
@@ -425,6 +434,10 @@ export function registerDelegatedCacheWarming(
 			return undefined;
 		}
 
+		// Same session, signal and model do not prove parent origin; ignore auxiliary requests without
+		// invalidating the parent. Requests that fail the gates above still invalidate, as before.
+		if (parentPayloadCallback && parentPayloadCallback.onPayload !== request.options.onPayload) return undefined;
+
 		return createCapture(request, transformHeaders, host, warmNative);
 	}
 
@@ -447,6 +460,8 @@ export function registerDelegatedCacheWarming(
 		};
 
 		last = capture;
+		parentPayloadCallback ??= { onPayload: request.options.onPayload };
+		lifecycle.reopen();
 		const original = request.options;
 
 		return captureObservation(capture, original, transformHeaders, warmNative);

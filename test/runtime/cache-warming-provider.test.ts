@@ -152,6 +152,44 @@ void test("a later runtime method wrapper disables replay and is never overwritt
 	}
 });
 
+void test("an auxiliary request sharing the parent's session, signal and model cannot reopen invalidated capture", async (t) => {
+	let release!: () => void;
+
+	const toolGate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+
+	const h = await cacheWarmingSession(t, { toolGate });
+
+	try {
+		assert.ok(h.session.model);
+		await h.session.setModel({ ...h.session.model, id: "offline-next" });
+		assert.deepEqual(h.warmer.status, { state: "inactive", reason: "model_select" });
+		assert.ok(h.session.model);
+
+		await h.runtime
+			.streamSimple(
+				h.session.model,
+				{ messages: [{ role: "user", content: "Generate a short title.", timestamp: Date.now() }] },
+				{
+					sessionId: h.manager.getSessionId(),
+					signal: h.calls[0].options.signal,
+					transformHeaders: async (headers: ProviderHeaders) => headers,
+					cacheRetention: "short",
+				},
+			)
+			.result();
+		release();
+		await h.prompt;
+		await h.tick(270_000);
+		assert.equal(h.calls.length, 2, "only the parent request and the auxiliary request reached the provider");
+		assert.deepEqual(h.warmer.status, { state: "inactive", reason: "model_select" });
+	} finally {
+		release();
+		await h.prompt;
+	}
+});
+
 void test("ordinary cleanup restores the exact methods present before registration", async (t) => {
 	const emit = prototypeMethod(ExtensionRunner.prototype, "emit");
 	const stream = prototypeMethod(ModelRuntime.prototype, "streamSimple");
@@ -301,7 +339,7 @@ void test("a replay payload hook that resumes after disposal aborts the warm bef
 	releasePayload();
 	await h.tick(1000);
 	assert.equal(h.calls.length, 1, "the stale replay never reaches the provider");
-	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "cancelled" });
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "disposed" });
 	assert.equal(
 		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
 			.length,
@@ -341,7 +379,7 @@ void test("a replay header hook that resumes after disposal aborts the warm befo
 	releaseHeaders();
 	await h.tick(1000);
 	assert.equal(h.calls.length, 1, "the stale replay never reaches the provider");
-	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "cancelled" });
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "disposed" });
 	assert.equal(
 		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
 			.length,

@@ -1,4 +1,5 @@
 import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
+import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { CacheWarmPlan } from "./cache-warming-policy.ts";
 
 const MAX_DELEGATED_WARMING_AGE_MS = 60 * 60_000;
@@ -263,6 +264,8 @@ export class DelegatedCacheWarmer {
 	/** Cancel on input, a new run, context/model changes, reload, shutdown or operator interruption. */
 	cancel(reason = "cancelled"): void {
 		const run = this.run;
+		// Admission failures cancel before any run exists, so trace every cancel, not only live runs.
+		traceSubagentLaunch("cache-warming.cancel", { reason, hadRun: run !== undefined });
 		this.run = undefined;
 		this.currentStatus = { state: "inactive", reason };
 		run?.timer?.();
