@@ -61,3 +61,41 @@ void test("an unavailable runtime interception surface leaves normal Pi requests
 		Object.defineProperty(ModelRuntime.prototype, "streamSimple", descriptor);
 	}
 });
+
+void test("native cache helpers load on the first parent request, not at extension startup", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-cache-lazy-"));
+	const previous = process.env.PI_PACKAGE_DIR;
+	const loads = Symbol.for("pi-subagents/test/cache-warmer-loads");
+	const loadCount = () => Object.getOwnPropertyDescriptor(globalThis, loads)?.value ?? 0;
+	let loadsBeforeRequest: number | undefined;
+
+	// A matching manifest whose helper records each load and exposes no
+	// interfaces, so the supplement must disable itself once it is loaded.
+	mkdirSync(join(dir, "dist/core"), { recursive: true });
+	writeFileSync(join(dir, "package.json"), JSON.stringify({ version: VERSION }));
+	writeFileSync(
+		join(dir, "dist/core/cache-warmer.js"),
+		`const key = Symbol.for("pi-subagents/test/cache-warmer-loads");\nglobalThis[key] = (globalThis[key] ?? 0) + 1;\nmodule.exports = {};\n`,
+	);
+
+	try {
+		process.env.PI_PACKAGE_DIR = dir;
+
+		const h = await cacheWarmingSession(t, {
+			extension: (pi) => {
+				pi.on("agent_start", () => {
+					loadsBeforeRequest ??= loadCount();
+				});
+			},
+		});
+
+		assert.equal(loadsBeforeRequest, 0, "extension load and session start must not load the helpers");
+		assert.equal(loadCount(), 1);
+		assert.equal(h.notices.length, 1);
+		assert.match(h.notices[0], /cache helper interfaces are unavailable/);
+	} finally {
+		if (previous === undefined) delete process.env.PI_PACKAGE_DIR;
+		else process.env.PI_PACKAGE_DIR = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

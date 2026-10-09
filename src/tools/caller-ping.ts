@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { JsonObject } from "../session/session-json.ts";
-import { loadOptionalTypebox } from "./optional-dependency.ts";
+import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { CALLER_PING_TOOL_NAME } from "./tool-names.ts";
 
 // ctx.shutdown() cannot interrupt a model that keeps emitting tool calls inside
@@ -64,19 +64,21 @@ export interface CallerPingDeps {
 // The typebox surface is resolved through the optional loader, never a static
 // import: this module is part of the child extension graph, which must still
 // register tools with plain JSON schemas when typebox cannot be resolved.
-const typebox = loadOptionalTypebox();
-
-const PING_MESSAGE_SCHEMA = typebox?.Type?.String();
+const pingSchemas = lazyTypeboxSchemas((Type) => ({ message: Type.String() }));
 
 function isPingMessage(message: unknown): message is string {
-	if (PING_MESSAGE_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(PING_MESSAGE_SCHEMA, message);
+	const typebox = pingSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.message, message);
 
 	// Plain-JSON fallback: String(x) === x holds exactly for primitive strings.
 	return String(message) === message;
 }
 
 function buildCallerPingParams() {
-	return typebox?.Type?.Object
+	const typebox = pingSchemas();
+
+	return typebox
 		? typebox.Type.Object({
 				message: typebox.Type.String({
 					description: "What you need help with",

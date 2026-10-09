@@ -95,7 +95,7 @@ const zeroUsage: DelegatedWarmUsage = {
 
 void test("persisted all-zero usage reports unknown cache status and cost without changing accounting", () => {
 	const pi = new UsageSettingsApi(() => true);
-	registerCacheWarmUsageRenderer(pi, native);
+	registerCacheWarmUsageRenderer(pi, () => native);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = rendererTheme();
@@ -134,7 +134,7 @@ void test("persisted all-zero usage reports unknown cache status and cost withou
 
 void test("any reported token counter preserves native success formatting even with zero cost", () => {
 	const pi = new UsageSettingsApi(() => true);
-	registerCacheWarmUsageRenderer(pi, native);
+	registerCacheWarmUsageRenderer(pi, () => native);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = rendererTheme();
@@ -169,7 +169,7 @@ void test("supplemental usage is persisted outside context and rendered visibly"
 		ui: recordingUi({ setStatus: (_key, value) => statuses.push(value), notify: () => {} }),
 	});
 
-	registerCacheWarmUsageRenderer(pi, native);
+	registerCacheWarmUsageRenderer(pi, () => native);
 	const recorder = createCacheWarmUsageRecorder(pi, ctx);
 	recorder.record(usage);
 	assert.deepEqual(pi.appendedEntries, [{ customType: "subagent_cache_warm_usage", data: usage }]);
@@ -241,7 +241,7 @@ void test("a late response stays with its original session and is visible on res
 void test("the notice uses Pi's formatter, ThemedText, dim color, padding and theme invalidation", () => {
 	const pi = new UsageSettingsApi(() => true);
 
-	registerCacheWarmUsageRenderer(pi, native);
+	registerCacheWarmUsageRenderer(pi, () => native);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = new CountingTheme();
@@ -285,7 +285,7 @@ void test("notice visibility follows Pi's preference and never reports failed or
 	let enabled: boolean | undefined;
 	const pi = new UsageSettingsApi(() => enabled);
 
-	registerCacheWarmUsageRenderer(pi, native);
+	registerCacheWarmUsageRenderer(pi, () => native);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = rendererTheme();

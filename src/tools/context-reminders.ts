@@ -1,27 +1,28 @@
 import type { ContextUsage, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { loadOptionalTypebox } from "./optional-dependency.ts";
+import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 
 // Validated through the optional loader, never a static import: this module is
 // part of the child extension graph, which must still load when typebox cannot
 // be resolved.
-const typebox = loadOptionalTypebox();
-
-/** Persisted payload of a context-reminder entry; elements are filtered to numbers on read. */
-const PERSISTED_REMINDER_SCHEMA = typebox?.Type?.Object({ sentThresholds: typebox.Type.Array(typebox.Type.Unknown()) });
-
-const NUMBER_SCHEMA = typebox?.Type?.Number();
+const reminderSchemas = lazyTypeboxSchemas((Type) => ({
+	/** Persisted payload of a context-reminder entry; elements are filtered to numbers on read. */
+	persistedReminder: Type.Object({ sentThresholds: Type.Array(Type.Unknown()) }),
+	number: Type.Number(),
+}));
 
 function isPersistedReminderPayload(value: unknown): value is { sentThresholds: unknown[] } {
-	if (PERSISTED_REMINDER_SCHEMA && typebox?.Value?.Check) {
-		return typebox.Value.Check(PERSISTED_REMINDER_SCHEMA, value);
-	}
+	const typebox = reminderSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.persistedReminder, value);
 
 	// Plain-JSON fallback: exact for persisted JSON — object envelope, array payload.
 	return value instanceof Object && "sentThresholds" in value && Array.isArray(value.sentThresholds);
 }
 
 function isReminderThreshold(value: unknown): value is number {
-	if (NUMBER_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(NUMBER_SCHEMA, value);
+	const typebox = reminderSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.number, value);
 
 	// Plain-JSON fallback: Number.isFinite alone rejects every non-number in the JSON domain.
 	return Number.isFinite(value);

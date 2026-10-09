@@ -1,6 +1,6 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isSetTabTitleToolEnabled } from "../agents/titles.ts";
-import { loadOptionalTypebox } from "./optional-dependency.ts";
+import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { SET_TAB_TITLE_TOOL_NAME } from "./tool-names.ts";
 
 // The typebox surface is resolved through the optional loader, never a static
@@ -10,20 +10,20 @@ import { SET_TAB_TITLE_TOOL_NAME } from "./tool-names.ts";
 // default Jiti child loader a lazy state import would initialize a second state
 // instance whose reload teardown aborts the live module controller and resets
 // the widget manager mid-run.
-const typebox = loadOptionalTypebox();
-
 const SET_TAB_TITLE_DESCRIPTION =
 	"Update the current tab/window and workspace/session title. Use to show progress during multi-phase workflows (e.g. setup, executing todos, reviewing). Keep titles short and informative.";
 
-const SET_TAB_TITLE_PARAMS_SCHEMA = typebox?.Type?.Object({
-	title: typebox.Type.String({
-		description: "New tab title (also applied to workspace/session when supported)",
+const titleSchemas = lazyTypeboxSchemas((Type) => ({
+	params: Type.Object({
+		title: Type.String({
+			description: "New tab title (also applied to workspace/session when supported)",
+		}),
 	}),
-});
+}));
 
 function buildSetTabTitleParams() {
 	return (
-		SET_TAB_TITLE_PARAMS_SCHEMA ?? {
+		titleSchemas()?.schemas.params ?? {
 			type: "object",
 			properties: {
 				title: { type: "string", description: "New tab title (also applied to workspace/session when supported)" },
@@ -35,9 +35,9 @@ function buildSetTabTitleParams() {
 }
 
 function isSetTabTitleParams(params: unknown): params is { title: string } {
-	if (SET_TAB_TITLE_PARAMS_SCHEMA && typebox?.Value?.Check) {
-		return typebox.Value.Check(SET_TAB_TITLE_PARAMS_SCHEMA, params);
-	}
+	const typebox = titleSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.params, params);
 
 	// Plain-JSON fallback for the same single-string-field shape.
 	return params instanceof Object && "title" in params && String(params.title) === params.title;

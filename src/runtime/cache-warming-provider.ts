@@ -15,6 +15,7 @@ import { createCacheWarmPlanner, DELEGATED_WAIT_CONTINUATION_PROBABILITY } from 
 import { isProviderPayload, outgoingCacheRetention } from "./cache-warming-retention.ts";
 import {
 	type CacheRuntimeRequest,
+	type NativeCacheCompatibility,
 	type NativeCacheSupport,
 	loadNativeCacheSupport,
 	observeCacheRuntime,
@@ -98,11 +99,18 @@ export function registerDelegatedCacheWarming(
 	let disposed = false;
 	let warned = false;
 	let compatible = true;
-	const compatibility = loadNativeCacheSupport();
+	let compatibility: NativeCacheCompatibility | undefined;
 
-	const native = compatibility.kind === "supported" ? compatibility.native : undefined;
+	// Pi's native helper files import their own copies of pi-ai and pi-tui,
+	// which takes hundreds of milliseconds. Load them on first use (a parent
+	// request or a persisted usage entry) instead of on every Pi startup.
+	function loadedNative(): NativeCacheSupport | undefined {
+		compatibility ??= loadNativeCacheSupport();
 
-	const mode = () => native?.getCacheWarmingMode(pi.getSettings()) ?? "off";
+		return compatibility.kind === "supported" ? compatibility.native : undefined;
+	}
+
+	const mode = () => loadedNative()?.getCacheWarmingMode(pi.getSettings()) ?? "off";
 
 	const warmer = new DelegatedCacheWarmer({
 		getMode: mode,
@@ -112,14 +120,12 @@ export function registerDelegatedCacheWarming(
 
 	const subscriptions: Array<() => void> = [];
 
-	const bridge = native
-		? observeCacheRuntime({
-				request: observe,
-				fail: () => fallbackToNative("Pi's request observation contract could not be preserved."),
-			})
-		: undefined;
+	const bridge = observeCacheRuntime({
+		request: observe,
+		fail: () => fallbackToNative("Pi's request observation contract could not be preserved."),
+	});
 
-	registerCacheWarmUsageRenderer(pi, native);
+	registerCacheWarmUsageRenderer(pi, loadedNative);
 
 	function bindSession(context: ExtensionContext): ExtensionRunner | undefined {
 		ctx = context;
@@ -127,29 +133,28 @@ export function registerDelegatedCacheWarming(
 		return bridge?.runner(context);
 	}
 
-	function armSessionPlanner(context: ExtensionContext): void {
-		planner = native ? createCacheWarmPlanner(native) : undefined;
-		usage = native ? createCacheWarmUsageRecorder(pi, context) : undefined;
+	function armSession(context: ExtensionContext): void {
+		usage = createCacheWarmUsageRecorder(pi, context);
 		unsubscribeErrors?.();
 		unsubscribeErrors = runner?.onError(invalidate);
 	}
 
 	function sessionFallbackReason(): string {
-		return compatibility.kind === "unsupported"
+		return compatibility?.kind === "unsupported"
 			? compatibility.reason
 			: "Pi's request interception interfaces are unavailable or have been replaced.";
 	}
 
-	// This runs before lifecycle's session_start callback. Native helper loading
-	// happens in the factory so history renderers are ready when Pi binds the UI.
+	// This runs before lifecycle's session_start callback. Native helper
+	// compatibility is checked when the first parent request is observed.
 	subscriptions.push(
 		pi.on("session_start", (_event, context) => {
 			runner = bindSession(context);
 
 			if (disposed) return;
-			armSessionPlanner(context);
+			armSession(context);
 
-			if (!bridge?.intact() || !runner || !planner) fallbackToNative(sessionFallbackReason());
+			if (!bridge?.intact() || !runner) fallbackToNative(sessionFallbackReason());
 		}),
 	);
 
@@ -223,7 +228,11 @@ export function registerDelegatedCacheWarming(
 
 	/** The session-bound collaborators a publish needs; any missing one keeps the capture unpublished. */
 	function warmAdapters() {
-		if (!planner || !runner || !ctx || !usage || !native) return undefined;
+		const native = loadedNative();
+
+		if (!runner || !ctx || !usage || !native) return undefined;
+		// The planner is stateless, so one instance serves every session.
+		planner ??= createCacheWarmPlanner(native);
 
 		return { planner, runner, ctx, usage, native };
 	}
@@ -319,23 +328,31 @@ export function registerDelegatedCacheWarming(
 
 	/** The request-session-bound collaborators a capture depends on, checked before any request work. */
 	function adapterUnavailable(): boolean {
-		return !ctx || !runner || !planner || !usage || !native || !bridge?.intact();
+		return !ctx || !runner || !usage || !bridge?.intact();
 	}
 
 	function observeUnavailable(request: CacheRuntimeRequest): boolean {
-		return disposed || !compatible || adapterUnavailable() || mode() !== "streaming" || isOwnReplay(request);
+		return disposed || !compatible || adapterUnavailable() || isOwnReplay(request);
 	}
 
 	function observe(request: CacheRuntimeRequest) {
 		if (observeUnavailable(request)) return undefined;
 
-		// The unavailable guard above proved both are present for this synchronous section.
+		// The unavailable guard above proved the context is present for this synchronous section.
 		const host = ctx;
-		const warmNative = native;
 
-		if (!host || !warmNative) return undefined;
+		// Requests from other sessions never load the native helpers.
+		if (!host || request.options.sessionId !== host.sessionManager.getSessionId()) return undefined;
 
-		if (request.options.sessionId !== host.sessionManager.getSessionId()) return undefined;
+		const warmNative = loadedNative();
+
+		if (!warmNative) {
+			fallbackToNative(sessionFallbackReason());
+
+			return undefined;
+		}
+
+		if (mode() !== "streaming") return undefined;
 
 		const previous = last;
 

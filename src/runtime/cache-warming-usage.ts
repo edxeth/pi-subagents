@@ -7,9 +7,17 @@ import type { DelegatedWarmUsage } from "./delegated-cache-warmer.ts";
 
 const USAGE_ENTRY = "subagent_cache_warm_usage";
 
-/** Show persisted usage without adding warm responses or notices to model context. */
-export function registerCacheWarmUsageRenderer(pi: ExtensionAPI, native: NativeCacheSupport | undefined): void {
+/**
+ * Show persisted usage without adding warm responses or notices to model context.
+ * `loadNative` runs only when an entry renders, so startup does not load Pi's native helpers.
+ */
+export function registerCacheWarmUsageRenderer(
+	pi: ExtensionAPI,
+	loadNative: () => NativeCacheSupport | undefined,
+): void {
 	pi.registerEntryRenderer<DelegatedWarmUsage>(USAGE_ENTRY, (entry, _options, theme) => {
+		const native = loadNative();
+
 		if (
 			!native?.showCacheWarmingNotices(pi.getSettings()) ||
 			entry.data?.cancelled ||

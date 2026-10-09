@@ -47,3 +47,55 @@ export function loadOptionalTypebox(): OptionalTypebox | null {
 
 	return { Type: typeboxRoot, Value: require("typebox/value") };
 }
+
+let hostTypebox: OptionalTypebox | undefined;
+
+let loadedTypebox: OptionalTypebox | null | undefined;
+
+/**
+ * Record the `typebox` copy that Pi's extension loader supplies to static
+ * imports. The main extension factory calls this before any optional consumer
+ * runs, so those consumers reuse Pi's copy instead of loading a second copy
+ * from disk, which takes about 270 ms.
+ */
+export function provideHostTypebox(typebox: OptionalTypebox): void {
+	hostTypebox = typebox;
+}
+
+/** The host copy when provided, else the optional load, resolved once on first use. */
+function optionalTypebox(): OptionalTypebox | null {
+	if (hostTypebox) return hostTypebox;
+
+	if (loadedTypebox === undefined) loadedTypebox = loadOptionalTypebox();
+
+	return loadedTypebox;
+}
+
+/** Schemas built on first use, together with the `typebox` copy that checks them. */
+export interface OptionalTypeboxSchemas<T> {
+	Type: OptionalTypebox["Type"];
+	Value: OptionalTypebox["Value"];
+	schemas: T;
+}
+
+/**
+ * Build schemas on first use instead of at module evaluation, so the extension
+ * factory can provide Pi's `typebox` first. Returns null when `typebox` is
+ * missing; callers then use their plain-JSON fallback.
+ */
+export function lazyTypeboxSchemas<T>(
+	build: (Type: OptionalTypebox["Type"]) => T,
+): () => OptionalTypeboxSchemas<T> | null {
+	let built: OptionalTypeboxSchemas<T> | undefined;
+
+	return () => {
+		if (built) return built;
+
+		const typebox = optionalTypebox();
+
+		if (!typebox) return null;
+		built = { Type: typebox.Type, Value: typebox.Value, schemas: build(typebox.Type) };
+
+		return built;
+	};
+}

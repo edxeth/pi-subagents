@@ -16,7 +16,7 @@ import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { type FinalContextSnapshot, getFinalContextSnapshot } from "./final-context-snapshot.ts";
 import {
 	isMissingOptionalDependency,
-	loadOptionalTypebox,
+	lazyTypeboxSchemas,
 	type ModuleResolutionFailure,
 } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
@@ -42,15 +42,15 @@ export function isMissingOptionalDependencyForTest(error: ModuleResolutionFailur
 // The typebox surface is resolved through the optional loader, never a static
 // import: this module is the child extension entrypoint, which must still
 // register tools with plain JSON schemas when typebox cannot be resolved.
-const typebox = loadOptionalTypebox();
-
-const TERMINATING_TOOL_RESULT_SCHEMA = typebox?.Type?.Object({ terminate: typebox.Type.Literal(true) });
+const doneSchemas = lazyTypeboxSchemas((Type) => ({
+	terminatingResult: Type.Object({ terminate: Type.Literal(true) }),
+}));
 
 /** True for a tool result that asks Pi to end the turn after the tool batch. */
 function isTerminatingToolResult(result: unknown): result is { terminate: true } {
-	if (TERMINATING_TOOL_RESULT_SCHEMA && typebox?.Value?.Check) {
-		return typebox.Value.Check(TERMINATING_TOOL_RESULT_SCHEMA, result);
-	}
+	const typebox = doneSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.terminatingResult, result);
 
 	// Plain-JSON fallback for the same shape.
 	return result instanceof Object && "terminate" in result && result.terminate === true;
@@ -68,9 +68,9 @@ function requestShutdown(ctx: { shutdown: () => void }) {
 
 /** `subagent_done` takes no parameters; schema via typebox when available, plain JSON otherwise. */
 function createDoneToolParams() {
-	return typebox?.Type?.Object
-		? typebox.Type.Object({})
-		: { type: "object", properties: {}, additionalProperties: false };
+	const typebox = doneSchemas();
+
+	return typebox ? typebox.Type.Object({}) : { type: "object", properties: {}, additionalProperties: false };
 }
 
 /**

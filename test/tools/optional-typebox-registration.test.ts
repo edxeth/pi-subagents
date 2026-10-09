@@ -107,7 +107,8 @@ registerHooks({
  * prints the registered definitions as JSON, so the parent test can assert on
  * the parameters the absent-Typebox fallback produced. The sidecar mode drives
  * the real exit-sidecar supersession path, and the value-entry mode calls the
- * optional loader directly, both under this file's resolution blocks.
+ * optional loader directly, both under this file's resolution blocks. The
+ * host-typebox mode provides typebox the way the main extension factory does.
  */
 const REGISTRATION_PROBE = `
 const mode = process.argv[2];
@@ -120,7 +121,16 @@ const pi = {
 	registerCommand() {},
 };
 
-if (mode === "caller-ping") {
+if (mode === "host-typebox") {
+	// Resolved from the dependency tree, outside this package's own sources, so
+	// the block above still applies to every first-party resolution.
+	const { createRequire } = await import("node:module");
+	const hostRequire = createRequire(new URL("node_modules/", process.argv[3]));
+	const { provideHostTypebox } = await import(new URL("optional-dependency.ts", srcUrl));
+	provideHostTypebox({ Type: hostRequire("typebox").Type, Value: hostRequire("typebox/value") });
+}
+
+if (mode === "caller-ping" || mode === "host-typebox") {
 	const { createCallerPingState, registerCallerPingTool } = await import(new URL("caller-ping.ts", srcUrl));
 	registerCallerPingTool(pi, createCallerPingState(), {
 		writeExitSignal: () => "accepted",
@@ -168,14 +178,20 @@ if (mode === "caller-ping") {
 	registerSubagentDone(pi);
 }
 
-if (mode === "caller-ping" || mode === "subagent-done") {
+if (mode === "caller-ping" || mode === "subagent-done" || mode === "host-typebox") {
 	process.stdout.write(JSON.stringify(registered.map((definition) => ({ name: definition.name, parameters: definition.parameters }))));
 }
 `;
 
 interface ProbeOptions {
 	preload: string;
-	mode: "caller-ping" | "subagent-done" | "exit-sidecar-supersede" | "value-entry-missing" | "finite-json";
+	mode:
+		| "caller-ping"
+		| "host-typebox"
+		| "subagent-done"
+		| "exit-sidecar-supersede"
+		| "value-entry-missing"
+		| "finite-json";
 }
 
 async function runRegistrationProbe({ preload, mode }: ProbeOptions) {
@@ -220,6 +236,22 @@ void describe("absent-typebox tool registration", () => {
 		assert.ok(ping, "caller_ping must register without typebox");
 		assert.deepEqual(done.parameters, SUBAGENT_DONE_PLAIN_PARAMS);
 		assert.deepEqual(ping.parameters, CALLER_PING_PLAIN_PARAMS);
+	});
+
+	void it("uses the host-provided typebox when the package's own resolution fails", async () => {
+		const { stdout } = await runRegistrationProbe({ preload: BLOCK_TYPEBOX_PRELOAD, mode: "host-typebox" });
+
+		// A typebox object schema, unlike the plain fallback, omits additionalProperties.
+		assert.deepEqual(registeredTools(stdout), [
+			{
+				name: "caller_ping",
+				parameters: {
+					type: "object",
+					properties: { message: { type: "string", description: "What you need help with" } },
+					required: ["message"],
+				},
+			},
+		]);
 	});
 
 	void it("fails registration loudly when typebox resolves but is broken", async () => {

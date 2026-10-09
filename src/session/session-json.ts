@@ -1,4 +1,4 @@
-import { loadOptionalTypebox } from "../tools/optional-dependency.ts";
+import { lazyTypeboxSchemas } from "../tools/optional-dependency.ts";
 
 /** A value JSON can represent. `JSON.parse` only produces these. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
@@ -11,21 +11,19 @@ export interface JsonObject {
 // Validated through the optional loader, never a static import: this module is
 // part of the child extension graph, which must still load when typebox cannot
 // be resolved.
-const typebox = loadOptionalTypebox();
-
-const JSON_OBJECT_SCHEMA = typebox?.Type?.Object({});
-
-const STRING_SCHEMA = typebox?.Type?.String();
-
-const FINITE_NUMBER_SCHEMA = typebox?.Type?.Number();
-
-const POSITIVE_NUMBER_SCHEMA = typebox?.Type?.Number({ exclusiveMinimum: 0 });
-
-const BOOLEAN_SCHEMA = typebox?.Type?.Boolean();
+const jsonSchemas = lazyTypeboxSchemas((Type) => ({
+	jsonObject: Type.Object({}),
+	string: Type.String(),
+	finiteNumber: Type.Number(),
+	positiveNumber: Type.Number({ exclusiveMinimum: 0 }),
+	boolean: Type.Boolean(),
+}));
 
 /** True for a non-array, non-null JSON object. */
 function isJsonRecord(value: JsonValue | undefined): value is JsonObject {
-	if (JSON_OBJECT_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(JSON_OBJECT_SCHEMA, value);
+	const typebox = jsonSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.jsonObject, value);
 
 	// Plain-JSON fallback: prototype checks only — JSON data may carry own
 	// properties named "constructor", and JSON.parse never produces arrays here.
@@ -34,7 +32,9 @@ function isJsonRecord(value: JsonValue | undefined): value is JsonObject {
 
 /** True for a JSON string. */
 function isJsonString(value: JsonValue | undefined): value is string {
-	if (STRING_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(STRING_SCHEMA, value);
+	const typebox = jsonSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.string, value);
 
 	// Plain-JSON fallback: only strings have String.prototype as their direct prototype.
 	return value != null && Object.getPrototypeOf(value) === String.prototype;
@@ -42,7 +42,9 @@ function isJsonString(value: JsonValue | undefined): value is string {
 
 /** True for a finite JSON number. */
 function isJsonNumber(value: JsonValue | undefined): value is number {
-	if (FINITE_NUMBER_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(FINITE_NUMBER_SCHEMA, value);
+	const typebox = jsonSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.finiteNumber, value);
 
 	// Plain-JSON fallback: Number rewrites only actual numbers into themselves.
 	return Number.isFinite(value) && Object.is(Number(value), value);
@@ -50,14 +52,18 @@ function isJsonNumber(value: JsonValue | undefined): value is number {
 
 /** True for a JSON number greater than zero. */
 function isJsonPositiveNumber(value: JsonValue | undefined): value is number {
-	if (POSITIVE_NUMBER_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(POSITIVE_NUMBER_SCHEMA, value);
+	const typebox = jsonSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.positiveNumber, value);
 
 	return isJsonNumber(value) && value > 0;
 }
 
 /** True for a JSON boolean. */
 function isJsonBoolean(value: JsonValue | undefined): value is boolean {
-	if (BOOLEAN_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(BOOLEAN_SCHEMA, value);
+	const typebox = jsonSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.boolean, value);
 
 	// Plain-JSON fallback: booleans are the only values equal to exactly one of the two literals.
 	return value === true || value === false;

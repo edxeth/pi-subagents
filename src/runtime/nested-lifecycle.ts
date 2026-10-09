@@ -1,21 +1,22 @@
-import { loadOptionalTypebox } from "../tools/optional-dependency.ts";
+import { lazyTypeboxSchemas } from "../tools/optional-dependency.ts";
 
 // Validated through the optional loader, never a static import: this module is
 // part of the child extension graph, which must still load when typebox cannot
 // be resolved.
-const typebox = loadOptionalTypebox();
-
 const RUNNING_SUBAGENT_COUNT_KEY = Symbol.for("pi-subagents/running-subagent-count");
 
 type RunningSubagentCountGetter = () => number;
 
 /** Callable only: the published count is validated after each call, never trusted by type. */
-const COUNT_GETTER_SCHEMA = typebox?.Type?.Function([], typebox.Type.Unknown());
-
-const LIVE_COUNT_SCHEMA = typebox?.Type?.Number({ exclusiveMinimum: 0 });
+const countSchemas = lazyTypeboxSchemas((Type) => ({
+	getter: Type.Function([], Type.Unknown()),
+	liveCount: Type.Number({ exclusiveMinimum: 0 }),
+}));
 
 function isCallableCountGetter(value: unknown): value is RunningSubagentCountGetter {
-	if (COUNT_GETTER_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(COUNT_GETTER_SCHEMA, value);
+	const typebox = countSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.getter, value);
 
 	// Plain-JSON fallback: the symbol is only ever written by this package's typed
 	// publisher, so without the schema engine the getter itself is trusted; the
@@ -24,7 +25,9 @@ function isCallableCountGetter(value: unknown): value is RunningSubagentCountGet
 }
 
 function isLiveSubagentCount(value: unknown): value is number {
-	if (LIVE_COUNT_SCHEMA && typebox?.Value?.Check) return typebox.Value.Check(LIVE_COUNT_SCHEMA, value);
+	const typebox = countSchemas();
+
+	if (typebox) return typebox.Value.Check(typebox.schemas.liveCount, value);
 
 	// Plain-JSON fallback: Number rewrites only actual numbers into themselves,
 	// and Number.isFinite rejects NaN and the infinities.
