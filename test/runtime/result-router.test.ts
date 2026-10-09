@@ -215,6 +215,36 @@ void describe("result router", () => {
 		assert.equal(sent.length, 0);
 	});
 
+	void it("cancels a pending shutdown timer when the child's result is routed", async () => {
+		const { pi, sent } = recordingParent();
+		let escalated = false;
+
+		const running = makeRunning({
+			shutdownTimer: setTimeout(() => {
+				escalated = true;
+			}, 25),
+		});
+
+		running.shutdownTimer?.unref?.();
+
+		setRunningSubagentForTest(running);
+
+		routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult(),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+
+		assert.equal(running.shutdownTimer, undefined, "routing the result must drop the escalation handle");
+
+		await new Promise((resolve) => setTimeout(resolve, 40));
+
+		assert.equal(escalated, false, "a child that delivered its result must not be killed afterwards");
+		assert.equal(sent.length, 1);
+	});
+
 	void it("keeps optional delivery facts in structured completion details", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
@@ -393,6 +423,33 @@ void describe("result router", () => {
 			if (savedAutoExit === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
 			else process.env.PI_SUBAGENT_AUTO_EXIT = savedAutoExit;
 		}
+	});
+
+	void it("derives a ping's async flag from the blocking flag when the child sets none", () => {
+		const { pi, sent } = recordingParent();
+		const running = makeRunning({ async: undefined, blocking: true });
+		setRunningSubagentForTest(running);
+
+		routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult({
+				ping: {
+					name: "Result child",
+					message: "Need parent input.",
+				},
+			}),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+
+		assert.equal(sent.length, 1);
+		assert.equal(sent[0].customType, "subagent_ping");
+		assert.equal(
+			sent[0].details.async,
+			false,
+			"a blocking child without an explicit async flag must not report itself as async",
+		);
 	});
 
 	void it("routes child pings without caching a completed result", () => {

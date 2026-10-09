@@ -1,4 +1,9 @@
-import { buildCompletedSubagentResult, getWatcherSignal } from "../../src/runtime/state.ts";
+import {
+	asSubagentToolResult,
+	buildCompletedSubagentResult,
+	getCoordinatorOnlyTurnPrompt,
+	getWatcherSignal,
+} from "../../src/runtime/state.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { assert, describe, it } from "../support/index.ts";
 
@@ -183,5 +188,30 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 		);
 
 		assert.equal(result.errorMessage, "Provider timeout");
+	});
+
+	void it("coordinator-only turn prompt follows the disable flag", () => {
+		const saved = process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
+
+		try {
+			delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
+			// Default: the runtime may stop after the tool batch so the later report
+			// can be inserted (source: getCoordinatorOnlyTurnPrompt's enabled branch).
+			assert.match(getCoordinatorOnlyTurnPrompt(), /runtime may stop after this tool batch/);
+
+			process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
+			assert.match(getCoordinatorOnlyTurnPrompt(), /may continue with non-overlapping work/);
+		} finally {
+			if (saved === undefined) delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
+			else process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = saved;
+		}
+	});
+
+	void it("asSubagentToolResult passes the result through unchanged", () => {
+		// The helper is a type-level brand: the value must be the same object.
+		const branded = { content: [{ type: "text" as const, text: "done" }], details: { exitCode: 0 } };
+		const passthrough = asSubagentToolResult(branded);
+
+		assert.equal(passthrough, branded);
 	});
 });

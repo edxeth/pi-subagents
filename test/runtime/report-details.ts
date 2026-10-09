@@ -12,6 +12,7 @@ export const REPORT_DETAILS_SCHEMA = Type.Object({
 	deliveryState: Type.Optional(Type.String()),
 	deliveryId: Type.Optional(Type.String()),
 	async: Type.Optional(Type.Boolean()),
+	elapsed: Type.Optional(Type.Number()),
 	exitCode: Type.Optional(Type.Number()),
 	summary: Type.Optional(Type.String()),
 	timedOut: Type.Optional(TIMEOUT_KIND_SCHEMA),

@@ -1,5 +1,4 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { outstandingWork } from "./outstanding-work.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentPingMessageDetails, SubagentResult } from "../types.ts";
 import { formatContextExitNotice, formatFinalContextUsage, formatSessionRef } from "./final-context-usage.ts";
 import { releaseSpawnWidthSlot } from "./spawn-width.ts";
@@ -106,20 +105,18 @@ export function deliverCompletedSubagentResult(
 	completed.deliveredTo = "steer";
 	const sessionRef = formatSessionRef(completed);
 	const contextRef = getCompletedContextReference(completed);
-	outstandingWork.delivery(completed.id, () =>
-		pi.sendMessage(
-			{
-				customType: "subagent_result",
-				content: getCompletedSubagentContent(completed, formatElapsed, `${sessionRef}${contextRef}`),
-				display: true,
-				details: getCompletedResultDetails(completed),
-			},
-			// Always a steer. Pi queues `nextTurn` messages until the operator's next
-			// prompt and ignores `triggerTurn` for them, so a report parked there
-			// never wakes the parent. A steer is drained after a terminating launch
-			// batch, and wakes an already settled parent.
-			{ triggerTurn: true, deliverAs: "steer" },
-		),
+	pi.sendMessage(
+		{
+			customType: "subagent_result",
+			content: getCompletedSubagentContent(completed, formatElapsed, `${sessionRef}${contextRef}`),
+			display: true,
+			details: getCompletedResultDetails(completed),
+		},
+		// Always a steer. Pi queues `nextTurn` messages until the operator's next
+		// prompt and ignores `triggerTurn` for them, so a report parked there
+		// never wakes the parent. A steer is drained after a terminating launch
+		// batch, and wakes an already settled parent.
+		{ triggerTurn: true, deliverAs: "steer" },
 	);
 
 	return completed;
@@ -197,18 +194,14 @@ function deliverSubagentPing(
 		message: ping.message,
 	};
 
-	outstandingWork.delivery(running.id, () =>
-		pi.sendMessage(
-			{
-				customType: "subagent_ping",
-				content:
-					`Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n` +
-					`${ping.message}${sessionRef}`,
-				display: true,
-				details,
-			},
-			{ triggerTurn: true, deliverAs: "steer" },
-		),
+	pi.sendMessage(
+		{
+			customType: "subagent_ping",
+			content: `Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n${ping.message}${sessionRef}`,
+			display: true,
+			details,
+		},
+		{ triggerTurn: true, deliverAs: "steer" },
 	);
 }
 

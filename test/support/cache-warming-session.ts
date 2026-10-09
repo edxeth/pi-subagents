@@ -148,7 +148,6 @@ export async function cacheWarmingSession(
 	let binding: ReturnType<typeof registerDelegatedCacheWarming>;
 	let terminalInput: TerminalInputHandler | undefined;
 	outstandingWork.running.clear();
-	outstandingWork.reset();
 	const manager = SessionManager.inMemory(dir);
 
 	const rosterId = manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
@@ -322,7 +321,6 @@ export async function cacheWarmingSession(
 		}
 
 		outstandingWork.running.clear();
-		outstandingWork.reset();
 		assert.deepEqual(errors, options.expectedErrors ?? []);
 	});
 	await session.bindExtensions({

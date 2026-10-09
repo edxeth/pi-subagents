@@ -49,11 +49,9 @@ export function registerOutstandingWorkReporting(
 			}
 
 			if (!connected) {
-				// Definitive: this environment never reports. No retry, and no
-				// reporting state to retain.
+				// Definitive: this environment never reports. No retry.
 				startCtx = undefined;
 				unsubscribe?.();
-				outstandingWork.reset();
 
 				return;
 			}
@@ -109,11 +107,7 @@ export function registerOutstandingWorkReporting(
 	pi.on("tool_result", async () => {
 		await flush();
 	});
-	pi.on("context", (event) => {
-		if (!stopped) outstandingWork.consume(event.messages);
-	});
-	pi.on("agent_settled", async (_event, ctx) => {
-		if (!stopped && ctx.isIdle()) outstandingWork.settle();
+	pi.on("agent_settled", async () => {
 		await flush();
 	});
 
@@ -143,7 +137,6 @@ export function registerOutstandingWorkReporting(
 			await pending;
 			await reporter?.stop();
 			reporter = undefined;
-			outstandingWork.reset();
 		},
 	};
 }

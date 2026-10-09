@@ -1,4 +1,3 @@
-import { outstandingWork } from "./outstanding-work.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { CompletedSubagentResult, RunningSubagent, StartedSubagentToolDetails, SubagentResult } from "../types.ts";
 import type { SubagentToolResult } from "./state.ts";
@@ -278,23 +277,21 @@ export function wireSubagentSteerBackWithDeps(
 			releaseSpawnWidthSlot(running);
 			runningSubagents.delete(running.id);
 			updateWidget();
-			outstandingWork.delivery(running.id, () =>
-				pi.sendMessage(
-					{
-						customType: "subagent_result",
-						content: `Sub-agent "${running.name}" error: ${message ?? String(err)}`,
-						display: true,
-						details: {
-							id: running.id,
-							name: running.name,
-							task: running.task,
-							deliveryState: running.deliveryState,
-							parentClosePolicy: running.parentClosePolicy,
-							error: message,
-						},
+			pi.sendMessage(
+				{
+					customType: "subagent_result",
+					content: `Sub-agent "${running.name}" error: ${message ?? String(err)}`,
+					display: true,
+					details: {
+						id: running.id,
+						name: running.name,
+						task: running.task,
+						deliveryState: running.deliveryState,
+						parentClosePolicy: running.parentClosePolicy,
+						error: message,
 					},
-					{ triggerTurn: true, deliverAs: "steer" },
-				),
+				},
+				{ triggerTurn: true, deliverAs: "steer" },
 			);
 		});
 }

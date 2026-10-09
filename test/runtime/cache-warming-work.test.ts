@@ -19,9 +19,8 @@ function child(id: string): RunningSubagent {
 	};
 }
 
-void test("running-delegation observers coexist with reporting and exclude pending reports", () => {
+void test("running-delegation observers coexist with reporting and track terminalizing children", () => {
 	outstandingWork.running.clear();
-	outstandingWork.reset();
 	let reports = 0;
 	const counts: number[] = [];
 
@@ -39,18 +38,15 @@ void test("running-delegation observers coexist with reporting and exclude pendi
 		assert.deepEqual(counts, [1, 2]);
 		assert.equal(reports, 2, "the new observer must not replace the reporter");
 		outstandingWork.running.delete("first");
-		outstandingWork.delivery("first", () => {});
-		assert.equal(outstandingWork.count, 2);
+		assert.equal(outstandingWork.count, 1, "only still-running children count");
 		assert.equal(outstandingWork.delegatedRunningCount, 1);
 		outstandingWork.running.delete("second");
-		outstandingWork.delivery("second", () => {});
-		assert.equal(outstandingWork.count, 2, "reports still belong to reporting");
+		assert.equal(outstandingWork.count, 0, "a terminalized child is not work");
 		assert.deepEqual(counts, [1, 2, 1, 0]);
 	} finally {
 		unsubscribeRunning();
 		unsubscribeReporter();
 		outstandingWork.running.clear();
-		outstandingWork.reset();
 	}
 });
 
@@ -83,9 +79,8 @@ void test("cancelled work notifies immediately, and replaced children detach the
 	}
 });
 
-void test("only owned detached work qualifies, without enabling reporting bookkeeping", () => {
+void test("only owned detached work qualifies for cache warming", () => {
 	outstandingWork.running.clear();
-	outstandingWork.reset();
 	const unsubscribe = outstandingWork.subscribeRunning(() => {});
 
 	try {
@@ -117,12 +112,10 @@ void test("only owned detached work qualifies, without enabling reporting bookke
 		});
 		assert.equal(outstandingWork.delegatedRunningCount, 1);
 		outstandingWork.running.clear();
-		outstandingWork.delivery("report", () => {});
-		assert.equal(outstandingWork.count, 0, "warming observers must not retain reports without a reporter");
+		assert.equal(outstandingWork.count, 0, "cleared running work leaves nothing outstanding");
 	} finally {
 		unsubscribe();
 		outstandingWork.running.clear();
-		outstandingWork.reset();
 	}
 });
 

@@ -187,7 +187,6 @@ export function resetRuntimeStateForTest(resetAmbient: () => void): void {
 	}
 
 	runningSubagents.clear();
-	outstandingWork.reset();
 	completedSubagentResults.clear();
 	resetSpawnWidthForTest();
 	resetSubagentBatchStopRequest();

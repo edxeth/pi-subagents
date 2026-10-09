@@ -100,7 +100,6 @@ interface WarmerControl {
 function harness(t: TestContext) {
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
 	outstandingWork.running.clear();
-	outstandingWork.reset();
 
 	const control: WarmerControl = {
 		mode: "streaming",
@@ -148,7 +147,6 @@ function harness(t: TestContext) {
 	t.after(() => {
 		warmer.cancel();
 		outstandingWork.running.clear();
-		outstandingWork.reset();
 	});
 
 	return {

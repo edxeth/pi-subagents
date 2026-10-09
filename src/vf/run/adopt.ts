@@ -1,4 +1,3 @@
-import { outstandingWork } from "../../runtime/outstanding-work.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resolveArtifactProjectRoot } from "../../artifact-storage.ts";
 import { runningSubagents, moduleAbortController } from "../../runtime/state.ts";
@@ -372,32 +371,30 @@ function deliverVerifiedRunResult(
 	);
 
 	const selection = manifest.result?.selection ?? null;
-	outstandingWork.delivery(manifest.runId.slice(-8), () =>
-		pi.sendMessage(
-			{
-				customType: "subagent_result",
-				content: result.summary,
-				display: true,
-				details: {
-					id: manifest.runId.slice(-8),
-					name: manifest.request.name,
-					task: manifest.request.taskPrompt,
-					agent: manifest.request.agent,
-					mode: "background",
-					status: manifest.state === "completed" ? "completed" : "failed",
-					deliveryState: "detached",
-					parentClosePolicy: "continue",
-					async: true,
-					exitCode: result.exitCode,
-					elapsed: result.elapsed,
-					sessionFile: selection?.winnerSessionFile ?? manifest.request.candidates[0]?.sessionFile,
-					verifiedRunId: manifest.runId,
-					deliveryId,
-					errorMessage: result.errorMessage,
-				},
+	pi.sendMessage(
+		{
+			customType: "subagent_result",
+			content: result.summary,
+			display: true,
+			details: {
+				id: manifest.runId.slice(-8),
+				name: manifest.request.name,
+				task: manifest.request.taskPrompt,
+				agent: manifest.request.agent,
+				mode: "background",
+				status: manifest.state === "completed" ? "completed" : "failed",
+				deliveryState: "detached",
+				parentClosePolicy: "continue",
+				async: true,
+				exitCode: result.exitCode,
+				elapsed: result.elapsed,
+				sessionFile: selection?.winnerSessionFile ?? manifest.request.candidates[0]?.sessionFile,
+				verifiedRunId: manifest.runId,
+				deliveryId,
+				errorMessage: result.errorMessage,
 			},
-			{ triggerTurn, deliverAs: "steer" },
-		),
+		},
+		{ triggerTurn, deliverAs: "steer" },
 	);
 }
 

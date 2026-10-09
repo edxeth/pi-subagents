@@ -10,6 +10,7 @@ import { verifiedRunsBaseDir, resolveAuthorizedRecipients } from "../../src/vf/r
 import {
 	acquireVerifiedRunDeliveryLease,
 	readVerifiedRunManifest,
+	verifiedRunFilePaths,
 	verifiedRunResultGeneration,
 	writeVerifiedRunDeliveryReceipt,
 	writeVerifiedRunManifest,
@@ -17,6 +18,7 @@ import {
 import { getLiveSlotCount, resetSpawnWidthForTest } from "../../src/runtime/spawn-width.ts";
 import { resetSubagentStateForTest, runningSubagents, stopRunningSubagent } from "../../src/runtime/wiring.ts";
 import { moduleAbortController } from "../../src/runtime/state.ts";
+import { recordingParent } from "../runtime/parent-messages.ts";
 import { assert, createTestDir, sleep } from "../support/index.ts";
 import {
 	buildSupervisedRun,
@@ -97,6 +99,40 @@ void describe("verified fan-out reattach", () => {
 		const second = await adoptVerifiedRuns(sink, repo, { sessionId: "session-origin" });
 		assert.equal(second.find((entry) => entry.runDir === runDir)?.action, "already-delivered");
 		assert.equal(messages.length, 1, "exactly-once delivery via the claim file");
+		rmSync(artifactRoot, { recursive: true, force: true });
+	});
+
+	void it("still delivers a finished run whose manifest timestamp is corrupt", async () => {
+		const { repo, fakePi, captureDir, parent } = setupFixture();
+		fixtureRoot = parent;
+		const artifactRoot = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+
+		const { runDir } = buildSupervisedRun(
+			repo,
+			fakePi,
+			captureDir,
+			[
+				{ marker: "VF-GOOD", change: "good change" },
+				{ marker: "VF-MID", change: "mid change" },
+			],
+			{ baseDir: verifiedRunsBaseDir(repo), parentSessionId: "session-origin" },
+		);
+
+		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		// Date.parse on a non-date is NaN; delivery must fall back to now instead
+		// of reporting a NaN elapsed to the parent.
+		const manifest = readVerifiedRunManifest(runDir);
+		manifest.createdAt = "not-a-date";
+		writeFileSync(verifiedRunFilePaths(runDir).manifest, JSON.stringify(manifest));
+
+		const { pi, sent } = recordingParent();
+		const adopted = await adoptVerifiedRuns(pi, repo, { sessionId: "session-origin" });
+		assert.equal(adopted.find((entry) => entry.runDir === runDir)?.action, "delivered");
+
+		assert.equal(sent.length, 1);
+		assert.match(sent[0].content, /Final report for VF-GOOD/);
+		assert.ok(Number.isFinite(sent[0].details.elapsed), "a corrupt createdAt must not produce a NaN elapsed");
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 

@@ -1,21 +1,13 @@
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import type { RunningSubagent } from "../types.ts";
 
-/** A custom message that carries one subagent report or ping, identified by its delivery id. */
-const DELIVERY_REPORT_SCHEMA = Type.Object({
-	role: Type.Literal("custom"),
-	customType: Type.Union([Type.Literal("subagent_result"), Type.Literal("subagent_ping")]),
-	details: Type.Object({ id: Type.String() }),
-});
-
-/** Runtime-owned work: running children plus reports awaiting a settled continuation. */
+/** Runtime-owned delegated work: the owned children still executing. A delivered
+ * report or ping is context for the parent, not work: it never holds the count,
+ * so a queued or unread report cannot pin the delegated-work status or badge
+ * after the child's process is gone. */
 class OutstandingWork {
-	private pending = new Set<string>();
-	private consumed = new Set<string>();
 	private listener?: () => void;
 	private runningListeners = new Set<() => void>();
-	/** Registry changes, including resume/adoption and clear, share one notification boundary. */
+	/** Registry changes, including resume/adoption, cancellation and clear, share one notification boundary. */
 	readonly running = new RunningWorkMap(() => {
 		this.listener?.();
 
@@ -31,7 +23,7 @@ class OutstandingWork {
 		};
 	}
 
-	/** Observe running work without acquiring report leases or replacing the reporter. */
+	/** Observe running work without replacing the reporter. */
 	subscribeRunning(listener: () => void): () => void {
 		this.runningListeners.add(listener);
 
@@ -61,59 +53,15 @@ class OutstandingWork {
 		return count;
 	}
 
-	/** Count each logical delegation once; foreign verified-run observers own no work. */
+	/** Running owned children; delivered reports and foreign verified-run observers own no work. */
 	get count(): number {
-		const ids = new Set(this.pending);
+		let count = 0;
 
 		for (const running of this.running.values()) {
-			if (!running.verifiedRunCancelDenied) ids.add(running.id);
+			if (!running.verifiedRunCancelDenied) count++;
 		}
 
-		return ids.size;
-	}
-
-	delivery(id: string, send: () => void): void {
-		// No consumer means no reporting state to retain (headless/non-Herdr).
-		if (!this.listener) {
-			send();
-
-			return;
-		}
-
-		this.pending.add(id);
-		this.consumed.delete(id);
-		this.listener();
-
-		try {
-			send();
-		} catch (error) {
-			this.pending.delete(id);
-			this.consumed.delete(id);
-			this.listener?.();
-			throw error;
-		}
-	}
-
-	/** Mark reports present at the model-context boundary, without releasing their leases yet. */
-	consume(messages: readonly unknown[]): void {
-		for (const message of messages) {
-			if (Value.Check(DELIVERY_REPORT_SCHEMA, message) && this.pending.has(message.details.id)) {
-				this.consumed.add(message.details.id);
-			}
-		}
-	}
-
-	/** Release only deliveries consumed by the just-settled parent continuation. */
-	settle(): void {
-		for (const id of this.consumed) this.pending.delete(id);
-		this.consumed.clear();
-		this.listener?.();
-	}
-
-	/** Discard session-scoped delivery bookkeeping at shutdown. */
-	reset(): void {
-		this.pending.clear();
-		this.consumed.clear();
+		return count;
 	}
 }
 

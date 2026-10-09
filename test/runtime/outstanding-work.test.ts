@@ -1,6 +1,7 @@
 import { createHerdrWorkReporter } from "../../src/mux/herdr-work.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
 import type { ExtensionContext, MessageRenderer, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { registerOutstandingWorkReporting, type WorkReporter } from "../../src/runtime/work-reporting.ts";
 import { extensionContext, ExtensionRecorder } from "../support/index.ts";
@@ -56,7 +57,7 @@ function transcriptOf(sent: ExtensionRecorder["sentMessages"]): Array<Parameters
 	}));
 }
 
-void test("async launch publishes before yielding and keeps last result outstanding until the parent settles after reading it", async () => {
+void test("async launch publishes before yielding and falls to zero when the child terminalizes, even with its report queued unread", async () => {
 	resetRuntimeStateForTest(() => {});
 	const pi = new ExtensionRecorder();
 	const ctx = extensionContext();
@@ -110,18 +111,19 @@ void test("async launch publishes before yielding and keeps last result outstand
 		assert.partialDeepStrictEqual(launch.details, { status: "started" });
 		assert.equal(counts.at(-1), 1);
 		await pi.emitAndCollect({ type: "agent_settled" }, ctx);
-		assert.equal(counts.at(-1), 1);
+		assert.equal(counts.at(-1), 1, "the child is still running");
 		resetSubagentBatchStopRequest();
 		assert.ok(finish);
 		finish({ name: running.name, task: running.task, summary: "done", exitCode: 0, elapsed: 1 });
 		await new Promise((resolve) => setImmediate(resolve));
 		assert.equal(runningSubagents.size, 0);
-		assert.equal(pi.sentMessages.length, 1);
+		assert.equal(pi.sentMessages.length, 1, "the report is still delivered exactly once");
 		assert.equal(pi.sentMessages.at(-1)?.options?.deliverAs, "steer");
+		assert.equal(counts.at(-1), 0, "a terminalized child is not work, even with its report queued unread");
 		await pi.emitAndCollect({ type: "agent_settled" }, ctx);
-		assert.equal(counts.at(-1), 1, "queued delivery is still work");
+		assert.equal(counts.at(-1), 0, "a queued report is not work");
 		await pi.emitAndCollect({ type: "context", messages: transcriptOf(pi.sentMessages) }, ctx);
-		assert.equal(counts.at(-1), 1, "keep the lease throughout the continuation");
+		assert.equal(counts.at(-1), 0, "a consumed report is not work");
 		await pi.emitAndCollect({ type: "agent_settled" }, ctx);
 		assert.equal(counts.at(-1), 0);
 	} finally {
@@ -130,6 +132,35 @@ void test("async launch publishes before yielding and keeps last result outstand
 		await reporting.stop();
 		resetRuntimeStateForTest(() => {});
 	}
+});
+
+void test("a second start while connected opens no second connection (single-flight)", async () => {
+	resetRuntimeStateForTest(() => {});
+	const pi = new ExtensionRecorder();
+	const ctx = extensionContext();
+	let connects = 0;
+	let release: ((reporter: WorkReporter) => void) | undefined;
+
+	const reporting = registerOutstandingWorkReporting(
+		pi,
+		() =>
+			new Promise<WorkReporter | undefined>((resolve) => {
+				connects += 1;
+				release = resolve;
+			}),
+	);
+
+	const started = reporting.start(ctx);
+	assert.ok(release);
+	// Land the first connect so a live reporter exists; start() awaits this
+	// connect promise, so resolve it before awaiting start.
+	release({ publish: async () => {}, stop: async () => {} });
+	await started;
+
+	await reporting.start(ctx);
+
+	assert.equal(connects, 1, "a second start over a live reporter must not open a second connection");
+	await reporting.stop();
 });
 
 async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter | undefined>) {
@@ -204,6 +235,68 @@ void test("a transient connect failure heals on the retry timer with no further 
 		assert.equal(connects, 2, "stop clears the retry timer");
 	} finally {
 		if (connects === 1) await h.stop();
+	}
+});
+
+void test("a stop during a pending connect shuts down the in-flight reporter before it publishes", async () => {
+	resetRuntimeStateForTest(() => {});
+	let connects = 0;
+	const writes: string[] = [];
+	let release: ((reporter: WorkReporter) => void) | undefined;
+	const pi = new ExtensionRecorder();
+	const ctx = extensionContext();
+
+	const reporting = registerOutstandingWorkReporting(
+		pi,
+		() =>
+			new Promise<WorkReporter | undefined>((resolve) => {
+				connects += 1;
+				release = (reporter) => resolve(reporter);
+			}),
+	);
+
+	const started = reporting.start(ctx);
+
+	try {
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 1, "the start connect is still in flight");
+		const stopping = reporting.stop();
+		assert.ok(release);
+		// The connect lands after stop() already flipped the flag: attempt() must
+		// stop the late reporter instead of adopting it, so its heartbeat cannot
+		// outlive the reporting registration.
+		release({
+			publish: async (count: number) => {
+				writes.push(`set:${count}`);
+			},
+			stop: async () => {
+				writes.push("stop");
+			},
+		});
+		await started;
+		await stopping;
+		assert.deepEqual(writes, ["stop"], "the late reporter is stopped exactly once and never publishes");
+	} finally {
+		await reporting.stop();
+		resetRuntimeStateForTest(() => {});
+	}
+});
+
+void test("a watcher that rejects with a non-Error still names the thrown value", async () => {
+	const h = await harness();
+
+	try {
+		const running = child("throwing");
+		runningSubagents.set(running.id, running);
+		wireSubagentSteerBackWithDeps(h.pi, running, Promise.reject("registry blew up"), String, () => {});
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(h.sentMessages.length, 1);
+		const content = h.sentMessages[0].message.content;
+		assert.ok(!Array.isArray(content), "the watcher error goes out as one plain string");
+		assert.match(content, /Sub-agent "throwing" error: registry blew up/);
+		assert.equal(runningSubagents.has("throwing"), false, "the failed child still leaves the registry");
+	} finally {
+		await h.stop();
 	}
 });
 
@@ -388,7 +481,7 @@ void test("awaited children and manual-close children count, foreign adopted obs
 	}
 });
 
-void test("a report delivered while the stop flag is set holds its lease until the continuation that reads it settles", async () => {
+void test("a report delivered while the stop flag is set leaves zero outstanding once the child terminalizes", async () => {
 	const h = await harness();
 	const savedAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
 	delete process.env.PI_SUBAGENT_AUTO_EXIT;
@@ -409,8 +502,9 @@ void test("a report delivered while the stop flag is set holds its lease until t
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		assert.equal(h.sentMessages.at(-1)?.options?.deliverAs, "steer");
 		assert.equal(runningSubagents.size, 0);
+		assert.equal(h.counts.at(-1), 0, "the terminalized child does not hold the count");
 		await h.emitSettled();
-		assert.equal(h.counts.at(-1), 1, "an unread report keeps its lease");
+		assert.equal(h.counts.at(-1), 0, "an unread report is not work");
 		await h.emitContextFromSent();
 		await h.emitSettled();
 		assert.equal(h.counts.at(-1), 0);
@@ -418,6 +512,23 @@ void test("a report delivered while the stop flag is set holds its lease until t
 		if (savedAutoExit === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
 		else process.env.PI_SUBAGENT_AUTO_EXIT = savedAutoExit;
 		await h.stop();
+	}
+});
+
+void test("an aborted child stays counted until its watcher removes it from the registry", () => {
+	outstandingWork.running.clear();
+
+	try {
+		const running = child("aborting");
+		running.abortController = new AbortController();
+		outstandingWork.running.set(running.id, running);
+		assert.equal(outstandingWork.count, 1);
+		running.abortController.abort();
+		assert.equal(outstandingWork.count, 1, "cancellation alone does not terminalize the run");
+		outstandingWork.running.delete(running.id);
+		assert.equal(outstandingWork.count, 0);
+	} finally {
+		outstandingWork.running.clear();
 	}
 });
 
