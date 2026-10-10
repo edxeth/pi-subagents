@@ -1,8 +1,18 @@
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { type BatchMessage, classifyAssistantMessageForMixedBatch } from "../../src/runtime/batch-classifier.ts";
-import { isSubagentBatchBlocking, resetSubagentBatchStopRequest } from "../../src/runtime/state.ts";
-import { assert, beforeEach, describe, it } from "../support/index.ts";
+import { getLaunchedSubagentResultWithDeps, shouldAwaitSubagentLaunch } from "../../src/runtime/running-registry.ts";
+import {
+	getSubagentBatchStopMetadata,
+	isSubagentBatchBlocking,
+	requestSubagentBatchStop,
+	resetSubagentBatchStopRequest,
+	stopAfterCurrentSubagentBatch,
+} from "../../src/runtime/state.ts";
+import type { RunningSubagent } from "../../src/types.ts";
+import { SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE } from "../../src/session/session-files.ts";
+import { afterEach, assert, beforeEach, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
+import { detailsOf } from "./report-details.ts";
 
 const EMPTY_USAGE: Usage = {
 	input: 0,
@@ -12,14 +22,6 @@ const EMPTY_USAGE: Usage = {
 	totalTokens: 0,
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
-
-function asyncAgentDefs(): AgentDefaults {
-	return { async: true };
-}
-
-function blockingAgentDefs(): AgentDefaults {
-	return { async: false };
-}
 
 function call(name: string, args: ToolCall["arguments"] = {}): ToolCall {
 	return { type: "toolCall", id: `id-${name}`, name, arguments: args };
@@ -38,16 +40,50 @@ function message(...calls: ToolCall[]): AssistantMessage {
 	};
 }
 
-function loaderByAgentName(agent: string | undefined): AgentDefaults | null {
-	if (agent === "async-scout") return asyncAgentDefs();
+function loader(agent: string | undefined): AgentDefaults | null {
+	if (agent === "scout") return { async: true };
 
-	if (agent === "blocker") return blockingAgentDefs();
+	if (agent === "blocker") return { async: false };
+
+	if (agent === "default-scout") return {};
 
 	return null;
 }
 
-function loaderForAgent(defs: AgentDefaults | null) {
-	return (_agent: string | undefined): AgentDefaults | null => defs;
+function asyncRunning(): RunningSubagent {
+	return {
+		id: "running-scout",
+		name: "running-scout",
+		task: "delegated work",
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy: "terminate",
+		async: true,
+		blocking: false,
+		startTime: Date.now(),
+		sessionFile: "/tmp/running-scout.jsonl",
+	};
+}
+
+/** Store real launch records so resume classification exercises the persisted contract. */
+function resumeSession(asyncFlags: boolean[]): string {
+	const dir = createTestDir();
+	const file = join(dir, "child.jsonl");
+	writeFileSync(
+		file,
+		asyncFlags
+			.map((async) =>
+				JSON.stringify({
+					type: "custom",
+					customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE,
+					data: { version: 1, mode: "background", async },
+				}),
+			)
+			.join("\n") + "\n",
+	);
+
+	return file;
 }
 
 beforeEach(() => {
@@ -55,102 +91,240 @@ beforeEach(() => {
 	delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
 });
 
+afterEach(() => {
+	resetSubagentBatchStopRequest();
+	delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
+});
+
 void describe("classifyAssistantMessageForMixedBatch", () => {
-	void it("does not mark a pure async subagent batch as blocking", () => {
-		const msg = message(call("subagent", { agent: "scout" }));
+	void it("returns a started result beside a non-subagent sibling", async () => {
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" }), call("read")), loader);
 
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
+		const result = await getLaunchedSubagentResultWithDeps(asyncRunning(), {
+			formatElapsed: String,
+			updateWidget: () => {},
+			waitForSubagentResult: async () => {
+				throw new Error("An async launch must not enter the wait path.");
+			},
+		});
 
-		assert.equal(isSubagentBatchBlocking(), false);
+		assert.equal(detailsOf(result).status, "started");
+		assert.equal(detailsOf(result).deliveryState, "detached");
+		assert.equal(detailsOf(result).async, true);
+		assert.equal(result.terminate, undefined);
+		assert.equal(stopAfterCurrentSubagentBatch, false);
 	});
 
-	void it("marks a mixed async subagent + bash batch as blocking", () => {
-		const msg = message(call("subagent", { agent: "scout" }), call("bash", { command: "ls" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), true);
+	void it("excludes every non-launch tool from the wait barrier in either order", () => {
+		for (const tool of [
+			"read",
+			"bash",
+			"edit",
+			"write",
+			"grep",
+			"mcp_custom",
+			"mcp__test__probe",
+			"codemode",
+			"subagent_kill",
+			"set_tab_title",
+		]) {
+			for (const launch of ["subagent", "subagent_resume"]) {
+				for (const first of [true, false]) {
+					resetSubagentBatchStopRequest();
+					const child = call(launch, { agent: "scout", sessionFile: "/missing-session.jsonl" });
+					const sibling = call(tool, { agent: "blocker", async: false });
+					classifyAssistantMessageForMixedBatch(message(...(first ? [child, sibling] : [sibling, child])), loader);
+					requestSubagentBatchStop();
+					assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false, `${launch} + ${tool}`);
+					assert.deepEqual(getSubagentBatchStopMetadata(), {});
+					assert.equal(stopAfterCurrentSubagentBatch, false);
+				}
+			}
+		}
 	});
 
-	void it("does not mark a pure non-subagent batch as blocking", () => {
-		const msg = message(call("bash", { command: "ls" }), call("read", { path: "x" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(null));
-
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("does not mark a blocking subagent + bash batch (already sync via frontmatter)", () => {
-		const msg = message(call("subagent", { agent: "blocker" }), call("bash", { command: "ls" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(blockingAgentDefs()));
-
-		// Existing batch barrier already covers this; we should not double-mark.
-		// markSubagentBatchBlocking is idempotent so even if we did, no harm.
-		// The contract we test: classifier itself does not flip the flag here.
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("marks an async subagent_resume + bash batch as blocking", () => {
-		const msg = message(call("subagent_resume", { sessionFile: "/tmp/x.jsonl" }), call("bash", { command: "ls" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(null));
-
-		assert.equal(isSubagentBatchBlocking(), true);
-	});
-
-	void it("does not mark a subagent_resume(async:false) + bash batch as blocking", () => {
-		// Defensive coverage: if an async:false flag is ever added to the
-		// subagent_resume schema, the classifier should respect it. Today
-		// the registered schema at src/tools/resume-tool.ts does not expose
-		// async, so the persisted launch-metadata branch via
-		// resume-service.ts is the only practical way to get a sync resume.
-		// This test documents the classifier-level contract regardless.
-		const msg = message(
-			call("subagent_resume", {
-				sessionFile: "/tmp/x.jsonl",
-				async: false,
-			}),
-			call("bash", { command: "ls" }),
+	void it("keeps multiple async launches and a children array detached beside ordinary tools", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(
+				call("subagent", { children: [{ agent: "scout" }, { agent: "default-scout" }] }),
+				call("subagent", { agent: "scout" }),
+				call("bash"),
+			),
+			loader,
 		);
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(null));
-
-		assert.equal(isSubagentBatchBlocking(), false);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false);
+		requestSubagentBatchStop();
+		assert.deepEqual(getSubagentBatchStopMetadata(), {});
 	});
 
-	void it("does not mark a multi-async-subagent-only batch as blocking", () => {
-		const msg = message(call("subagent", { agent: "scout" }), call("subagent", { agent: "scout" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("marks a multi-async-subagent + bash batch as blocking", () => {
-		const msg = message(
-			call("subagent", { agent: "scout" }),
-			call("subagent", { agent: "scout" }),
-			call("bash", { command: "ls" }),
+	void it("retains the coordinator stop for launch-only async batches", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(call("subagent", { agent: "scout" }), call("subagent_resume")),
+			loader,
 		);
+		requestSubagentBatchStop();
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false);
+		assert.deepEqual(getSubagentBatchStopMetadata(), { terminate: true });
+	});
 
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
+	void it("restores the solo stop after a mixed batch within the same turn", () => {
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" }), call("read")), loader);
+		requestSubagentBatchStop();
+		assert.deepEqual(getSubagentBatchStopMetadata(), {});
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" })), loader);
+		requestSubagentBatchStop();
+		assert.deepEqual(getSubagentBatchStopMetadata(), { terminate: true });
+	});
 
+	void it("clears an already armed stop when a mixed batch continues", () => {
+		requestSubagentBatchStop();
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" }), call("read")), loader);
+		assert.equal(stopAfterCurrentSubagentBatch, false);
+		assert.deepEqual(getSubagentBatchStopMetadata(), {});
+	});
+
+	void it("resets continuation at the next turn", () => {
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" }), call("read")), loader);
+		resetSubagentBatchStopRequest();
+		requestSubagentBatchStop();
+		assert.deepEqual(getSubagentBatchStopMetadata(), { terminate: true });
+	});
+
+	void it("marks a genuine sync launch before parallel tools run, regardless of order", () => {
+		for (const syncFirst of [true, false]) {
+			for (const sibling of [false, true]) {
+				resetSubagentBatchStopRequest();
+				const sync = call("subagent", { agent: "blocker" });
+				const async = call("subagent", { agent: "scout" });
+				const calls = syncFirst ? [sync, async] : [async, sync];
+
+				if (sibling) calls.push(call("read"));
+				classifyAssistantMessageForMixedBatch(message(...calls), loader);
+				assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), true);
+				requestSubagentBatchStop();
+				assert.deepEqual(getSubagentBatchStopMetadata(), {});
+			}
+		}
+	});
+
+	void it("preserves the barrier when any child in a children array is sync", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(
+				call("subagent", {
+					children: [{ agent: "scout" }, { agent: "blocker" }],
+				}),
+				call("bash"),
+			),
+			loader,
+		);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), true);
+	});
+
+	void it("uses the top-level launch when children is empty or not an array", () => {
+		for (const children of [[], "bad"]) {
+			resetSubagentBatchStopRequest();
+			classifyAssistantMessageForMixedBatch(
+				message(call("subagent", { agent: "blocker", children }), call("read")),
+				loader,
+			);
+			assert.equal(isSubagentBatchBlocking(), true);
+		}
+	});
+
+	void it("does not let call-time async override named-agent frontmatter", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(call("subagent", { agent: "blocker", async: true }), call("read")),
+			loader,
+		);
 		assert.equal(isSubagentBatchBlocking(), true);
 	});
 
-	void it("does not mark when PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1", () => {
+	void it("leaves unknown and malformed launches for tool validation", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(
+				call("subagent", { agent: "missing" }),
+				call("subagent", { agent: 17 }),
+				call("subagent", { children: [null, 23, {}] }),
+				call("subagent_resume", { sessionFile: 23 }),
+				call("read"),
+			),
+			loader,
+		);
+		assert.equal(isSubagentBatchBlocking(), false);
+	});
+
+	void it("parses agent and cwd independently", () => {
+		const seen: Array<string | undefined> = [];
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "blocker", cwd: 23 })), (agent, cwd) => {
+			seen.push(cwd);
+
+			return loader(agent);
+		});
+		assert.deepEqual(seen, [undefined]);
+		assert.equal(isSubagentBatchBlocking(), true);
+	});
+
+	void it("passes a valid cwd to the agent loader", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(call("subagent", { agent: "blocker", cwd: "/project" })),
+			(agent, cwd) => {
+				assert.equal(cwd, "/project");
+
+				return loader(agent);
+			},
+		);
+		assert.equal(isSubagentBatchBlocking(), true);
+	});
+
+	void it("leaves async resumes detached beside other tools", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(call("subagent_resume", { sessionFile: resumeSession([true]) }), call("bash")),
+			loader,
+		);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false);
+		requestSubagentBatchStop();
+		assert.deepEqual(getSubagentBatchStopMetadata(), {});
+	});
+
+	void it("uses persisted sync resume policy to hold async launch siblings", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(
+				call("subagent", { agent: "scout" }),
+				call("subagent_resume", { sessionFile: resumeSession([false]) }),
+				call("read"),
+			),
+			loader,
+		);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), true);
+	});
+
+	void it("uses the latest resume invocation rather than an older async flag", () => {
+		for (const flags of [
+			[false, true],
+			[true, false],
+		]) {
+			resetSubagentBatchStopRequest();
+			classifyAssistantMessageForMixedBatch(
+				message(call("subagent", { agent: "scout" }), call("subagent_resume", { sessionFile: resumeSession(flags) })),
+				loader,
+			);
+			assert.equal(isSubagentBatchBlocking(), flags.at(-1) === false);
+		}
+	});
+
+	void it("retains sync barriers when the coordinator-only stop is disabled", () => {
 		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-		const msg = message(call("subagent", { agent: "scout" }), call("bash", { command: "ls" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), false);
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "blocker" }), call("read")), loader);
+		assert.equal(isSubagentBatchBlocking(), true);
+		requestSubagentBatchStop();
+		assert.deepEqual(getSubagentBatchStopMetadata(), {});
 	});
 
-	void it("ignores user, custom and bash-execution messages from the live event stream", () => {
+	void it("ignores non-assistant messages without resetting the batch", () => {
+		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" }), call("read")), loader);
+
 		const messages: BatchMessage[] = [
-			{ role: "user", content: "run a subagent and a bash command", timestamp: 0 },
+			{ role: "user", content: "hi", timestamp: 0 },
 			{ role: "custom", customType: "subagent_result", content: "done", display: true, timestamp: 0 },
 			{
 				role: "bashExecution",
@@ -163,162 +337,15 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 			},
 		];
 
-		for (const msg of messages) {
-			classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-		}
+		for (const msg of messages) classifyAssistantMessageForMixedBatch(msg, loader);
+		requestSubagentBatchStop();
+		assert.deepEqual(getSubagentBatchStopMetadata(), {});
+	});
 
+	void it("ignores assistant text and unknown non-launch arguments", () => {
+		classifyAssistantMessageForMixedBatch({ ...message(), content: [{ type: "text", text: "hi" }] }, loader);
 		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("ignores assistant messages with no tool calls", () => {
-		const msg: AssistantMessage = { ...message(), content: [{ type: "text", text: "hi" }] };
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
+		classifyAssistantMessageForMixedBatch(message(call("read", { agent: "blocker" })), loader);
 		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("does not mark when the only subagent call has an unknown agent (no defs)", () => {
-		const msg = message(call("subagent", { agent: "missing" }), call("bash", { command: "ls" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(null));
-
-		// Unknown agent: existing tool_call validation will surface the error.
-		// Classifier conservatively does not treat it as a launch.
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("marks the batch regardless of tool order (bash before subagent)", () => {
-		const msg = message(call("bash", { command: "ls" }), call("subagent", { agent: "scout" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), true);
-	});
-
-	void it("does not mark a subagent + set_tab_title batch as blocking", () => {
-		// set_tab_title is a pi-subagents-internal cosmetic tool. It does no
-		// real work and pairing it with a subagent launch should not force
-		// the parent to await — the original race condition does not apply
-		// because there is no side-effecting sibling competing for the
-		// parent's attention.
-		const msg = message(call("subagent", { agent: "scout" }), call("set_tab_title", { title: "Sticky test" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("does not mark a subagent + subagent_kill batch as blocking", () => {
-		// subagent_kill is a pi-subagents-internal control tool. Same logic:
-		// no side-effecting sibling work, no race to prevent.
-		const msg = message(call("subagent", { agent: "scout" }), call("subagent_kill", { id: "child-1" }));
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("marks a children-array async multi-launch + bash batch as blocking", () => {
-		// The subagent tool supports a `children: [...]` array for batched
-		// multi-launch (see getRequestedChildren in subagent-tools.ts). The
-		// classifier must inspect children, not just top-level params.agent,
-		// or async multi-launches would race the parent in mixed batches.
-		const msg = message(
-			call("subagent", {
-				children: [
-					{ name: "c1", title: "C1", task: "t", agent: "scout" },
-					{ name: "c2", title: "C2", task: "t", agent: "scout" },
-				],
-			}),
-			call("bash", { command: "ls" }),
-		);
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), true);
-	});
-
-	void it("does not mark a children-array async-only batch (no other tools)", () => {
-		const msg = message(
-			call("subagent", {
-				children: [
-					{ name: "c1", title: "C1", task: "t", agent: "scout" },
-					{ name: "c2", title: "C2", task: "t", agent: "scout" },
-				],
-			}),
-		);
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("does not mark a children-array all-blocking + bash batch (already sync)", () => {
-		const msg = message(
-			call("subagent", {
-				children: [
-					{ name: "c1", title: "C1", task: "t", agent: "blocker" },
-					{ name: "c2", title: "C2", task: "t", agent: "blocker" },
-				],
-			}),
-			call("bash", { command: "ls" }),
-		);
-
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(blockingAgentDefs()));
-
-		// Each child resolves to blocking via frontmatter; the existing barrier
-		// already covers that. The mixed-async barrier should not fire.
-		assert.equal(isSubagentBatchBlocking(), false);
-	});
-
-	void it("marks when a children-array contains AT LEAST ONE async child + bash", () => {
-		// One async child is enough to create the race in a mixed batch.
-		const msg = message(
-			call("subagent", {
-				children: [
-					{ name: "c1", title: "C1", task: "t", agent: "blocker" },
-					{ name: "c2", title: "C2", task: "t", agent: "async-scout" },
-				],
-			}),
-			call("bash", { command: "ls" }),
-		);
-
-		classifyAssistantMessageForMixedBatch(msg, loaderByAgentName);
-
-		assert.equal(isSubagentBatchBlocking(), true);
-	});
-
-	void it("preserves async agent identity in launch params even when the barrier fires", async () => {
-		// Mixed-batch barrier flips the await decision, NOT the agent identity
-		// or persisted launch metadata. enforceAgentFrontmatter resolves
-		// async/blocking from frontmatter only; the barrier is a separate flag
-		// (currentSubagentBatchHasBlocking) checked by shouldAwaitSubagentLaunch
-		// at result-shape time. So launch metadata still records async: true,
-		// and a later subagent_resume reads async: true from that metadata and
-		// resumes async (subject to its own batch composition at resume time).
-		const { enforceAgentFrontmatterForTest } = await import("../support/index.ts");
-
-		// Mixed batch fires the barrier.
-		const msg = message(call("subagent", { agent: "scout" }), call("bash", { command: "ls" }));
-		classifyAssistantMessageForMixedBatch(msg, loaderForAgent(asyncAgentDefs()));
-		assert.equal(isSubagentBatchBlocking(), true);
-
-		// enforceAgentFrontmatter still resolves async: true for an async agent.
-		const params = {
-			name: "child-1",
-			task: "do work",
-			title: "Run",
-			agent: "scout",
-		};
-
-		const effective = enforceAgentFrontmatterForTest(params, asyncAgentDefs());
-
-		// The agent identity (what gets persisted in launch metadata via
-		// `params.async ?? !(params.blocking ?? false)`) is async, regardless
-		// of the barrier. The barrier only affects whether the parent awaits
-		// at this specific tool-result moment.
-		assert.equal(effective.async, true);
-		assert.equal(effective.blocking, false);
 	});
 });

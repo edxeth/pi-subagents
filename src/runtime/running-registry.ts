@@ -206,8 +206,9 @@ export async function getLaunchedSubagentResultWithDeps(
 /**
  * Whether the parent should await this subagent launch synchronously instead
  * of returning a started result. True when the agent is blocking
- * (`async: false` in frontmatter or via launch param) OR when the current
- * tool batch was marked blocking by the message_end mixed-batch classifier.
+ * (`async: false` in frontmatter) OR when the current tool batch contains
+ * another blocking subagent launch or resume. Ordinary sibling tools do not
+ * create a wait barrier.
  *
  * Shared between the subagent and subagent_resume tools so both paths agree
  * on the await decision and inherit the same mixed-batch sync semantics.

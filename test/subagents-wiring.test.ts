@@ -571,8 +571,8 @@ void describe("subagents extension wiring", () => {
 		});
 	});
 
-	void describe("message_end mixed-batch barrier", () => {
-		void it("marks a mixed async batch blocking before any tool runs", async () => {
+	void describe("message_end subagent batch policy", () => {
+		void it("keeps async launches detached beside other tools before and after tool_call", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
 			const host = new SubagentsExtensionHost();
@@ -584,7 +584,9 @@ void describe("subagents extension wiring", () => {
 				ctx,
 			);
 
-			assert.equal(isSubagentBatchBlocking(), true);
+			await host.emitAndCollect(toolCallEvent("subagent", { agent: "worker" }), ctx);
+			assert.equal(isSubagentBatchBlocking(), false);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
 			await host.shutdownSession(ctx);
 		});

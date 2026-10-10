@@ -1,18 +1,9 @@
 #!/usr/bin/env node
 /**
- * Live e2e test: mixed batch (subagent + bash) should NOT race when
- * coordinator-only-turn is enabled, and SHOULD detach as today when
- * PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1.
- *
- * pi-subagents handles this by inspecting the assistant message at
- * `message_end`. When the batch contains an async subagent launch AND a
- * non-subagent tool, the batch is marked blocking before any tool runs
- * via markSubagentBatchBlocking(). The subagent tool then awaits the
- * child instead of returning a started result, so the parent's next
- * turn sees the completed subagent + bash output together with no race.
- *
- * Disabled mode preserves prior behavior: subagent returns "started"
- * with terminate:undefined and the parent continues running.
+ * Live headless regression: pi -p awaits children, even when an async
+ * launch shares a batch with bash and the coordinator-only stop is disabled.
+ * Interactive parents keep such launches detached; a print-mode parent has
+ * no later interactive turn and must receive the completed report here.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -197,7 +188,7 @@ function assert(condition, message) {
 
 try {
 	// ===============================================================
-	// Test 1: Coordinator-only-turn ENABLED — mixed batch should terminate
+	// Test 1: Headless parent with the coordinator-only stop enabled.
 	// ===============================================================
 	const enabledMarker = "MIXED_BATCH_ENABLED_MARKER";
 	runPi(enabledSessionDir, enabledMarker, {});
@@ -209,10 +200,8 @@ try {
 	assert(enabledSubagentResults.length === 1, `Expected 1 subagent result, got ${enabledSubagentResults.length}`);
 	assert(enabledBashResults.length === 1, `Expected 1 bash result, got ${enabledBashResults.length}`);
 
-	// With coordinator-only-turn enabled, the message_end classifier marks
-	// the mixed batch blocking. The subagent tool awaits, returns a
-	// completed result, and the parent's next turn sees both the bash
-	// output and the completed subagent without a race.
+	// Print-mode policy forces this await, not the bash sibling. In an
+	// interactive session the same batch returns a started result instead.
 	const enabledTexts = getAssistantTexts(enabledSession.events).join("\n");
 	const enabledStatus = enabledSubagentResults[0]?.details?.status ?? "(missing)";
 	assert(
@@ -221,13 +210,13 @@ try {
 	);
 	assert(
 		!enabledTexts.includes("MIXED_BATCH_STARTED_SEEN"),
-		"Parent should NOT see status=started in enabled mode (mixed batch is now blocking)",
+		"A headless parent must receive the completed child report",
 	);
 
-	console.log(`\n✓ mixed batch (enabled): subagent awaited, no race (${LIVE_TEST_MODEL})`);
+	console.log(`\n✓ headless mixed batch (enabled): subagent awaited (${LIVE_TEST_MODEL})`);
 
 	// ===============================================================
-	// Test 2: DISABLE_COORDINATOR_ONLY_TURN=1 — mixed batch should NOT terminate
+	// Test 2: Disabling the turn stop does not disable headless awaiting.
 	// ===============================================================
 	const disabledMarker = "MIXED_BATCH_DISABLED_MARKER";
 	runPi(disabledSessionDir, disabledMarker, { DISABLE: "1" });
@@ -239,18 +228,9 @@ try {
 	assert(disabledSubagentResults.length === 1, `Expected 1 subagent result, got ${disabledSubagentResults.length}`);
 	assert(disabledBashResults.length === 1, `Expected 1 bash result, got ${disabledBashResults.length}`);
 
-	// pi -p forces synchronous subagent launches regardless of frontmatter
-	// (see shouldForceSynchronousLaunch). The live mixed-batch script can only
-	// meaningfully validate the enabled path, where the message_end classifier
-	// marks the batch blocking. The disabled-mode behavior (parent continues
-	// after a started result) is covered by the unit tests in
-	// test/runtime/mixed-batch-classifier.test.ts; here we just confirm both
-	// tools fire and the process exits cleanly with the env var set.
+	// Headless awaiting applies with either coordinator-only-turn setting.
 	const disabledStatus = disabledSubagentResults[0]?.details?.status ?? "(missing)";
-	assert(
-		disabledStatus === "completed" || disabledStatus === "started",
-		`Unexpected subagent status in disabled mode: "${disabledStatus}"`,
-	);
+	assert(disabledStatus === "completed", `Unexpected subagent status in disabled mode: "${disabledStatus}"`);
 
 	console.log(`\n✓ mixed batch (disabled): both tools fired with env var set (${LIVE_TEST_MODEL})`);
 } finally {

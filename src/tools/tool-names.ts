@@ -36,19 +36,6 @@ export const SPAWNING_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * pi-subagents-internal tools that should NOT count as a "non-subagent
- * sibling" in the mixed-batch classifier. These are control/cosmetic tools
- * that don't do side-effecting work; pairing them with an async subagent
- * launch does not create the race the barrier prevents.
- */
-export const PI_SUBAGENTS_INTERNAL_TOOL_NAMES: ReadonlySet<string> = new Set([
-	SUBAGENT_TOOL_NAME,
-	SUBAGENT_RESUME_TOOL_NAME,
-	SUBAGENT_KILL_TOOL_NAME,
-	SET_TAB_TITLE_TOOL_NAME,
-]);
-
-/**
  * Parent-side tools allowed when PI_ORCHESTRATOR_MODE=1 turns the parent
  * into a delegation-only orchestrator.
  */

@@ -240,14 +240,9 @@ function updatePendingAmbientRoster(
 }
 
 /**
- * Mixed-batch barrier: when an assistant message contains BOTH an async
- * subagent launch (subagent or subagent_resume) AND a non-subagent tool,
- * mark the batch blocking before any tool runs. The shared
- * shouldAwaitSubagentLaunch predicate then routes both subagent and
- * subagent_resume launches through the await path so the parent's
- * next turn sees completed results instead of racing the children.
- * Gated by PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN to share a kill
- * switch with the existing coordinator-only-turn behavior.
+ * Classify the batch before parallel tool execution. Only blocking subagent
+ * launches/resumes establish a wait barrier; ordinary sibling tools keep
+ * async launches detached and the parent turn running.
  */
 function classifyMixedBatchAtMessageEnd(event: MessageEndEvent): void {
 	const message = event?.message;

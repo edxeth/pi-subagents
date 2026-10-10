@@ -561,9 +561,11 @@ subagent(sync), subagent(async), subagent(async) → all launch
 
 Pure async batches stay detached: the parent receives started results and child results arrive later by steer.
 
+Only `subagent` and `subagent_resume` launches participate in this wait barrier. Other tools, such as `read`, `bash`, or custom tools, never make an async launch sync. When all launches are async, the parent can process the other tool results and continue its work while the children run. Do not work on the same files or repeat delegated work.
+
 After a pure async launch, the parent should get out of the way unless it has separate work. If the parent keeps solving the delegated task, you paid for two agents to race each other.
 
-By default, a successful async launch ends the parent turn after the current tool batch. The children keep running. Their results come back later.
+By default, a successful async launch ends the parent turn when the batch contains only `subagent` and `subagent_resume` calls. If the batch also contains other tools, the parent turn continues instead. The children keep running. Their results come back later.
 
 A parent without a durable turn cannot receive a later steer, so it waits for every launch instead: `pi -p`, `--mode json`, `--mode rpc`, and any session without a UI. Every `mode: background` child is a `pi -p` process, so a background child that has `spawning` always receives its children's reports as tool results, its roster shows `tool_return: wait_here` for every agent, and the turn continues. The stop above applies only to parents that can receive the later report. A `subagent_resume` from such a parent waits the same way.
 

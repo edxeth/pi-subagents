@@ -69,12 +69,9 @@ void describe("subagent_resume coordinator-only-turn", () => {
 		assert.deepEqual(meta, {});
 	});
 
-	void it("awaits an async resume when the batch was marked blocking by the classifier", async () => {
-		// Mixed-batch contract: when the message_end classifier marks the
-		// current batch blocking (async subagent_resume + non-subagent tool),
-		// the resume tool must agree with the runtime that the parent should
-		// wait. shouldAwaitSubagentLaunch is the shared predicate both the
-		// subagent and subagent_resume tools route through.
+	void it("awaits an async resume when the batch contains a sync subagent", async () => {
+		// A sync subagent forms a barrier for other launches and resumes.
+		// Both tools use the same await predicate.
 		const { shouldAwaitSubagentLaunchForTest, markSubagentBatchBlockingForTest } = await import("../support/index.ts");
 		const asyncRunning = { blocking: false, async: true };
 

@@ -137,9 +137,12 @@ export let stopAfterCurrentSubagentBatch = false;
 
 let currentSubagentBatchHasBlocking = false;
 
+let currentSubagentBatchContinues = false;
+
 export function resetSubagentBatchStopRequest(): void {
 	stopAfterCurrentSubagentBatch = false;
 	currentSubagentBatchHasBlocking = false;
+	currentSubagentBatchContinues = false;
 }
 
 export function markSubagentBatchBlocking(): void {
@@ -150,12 +153,22 @@ export function isSubagentBatchBlocking(): boolean {
 	return currentSubagentBatchHasBlocking;
 }
 
+/** Keep a batch with non-launch siblings running without arming a coordinator-only stop. */
+export function setSubagentBatchContinuation(continues: boolean): void {
+	currentSubagentBatchContinues = continues;
+
+	if (continues) stopAfterCurrentSubagentBatch = false;
+}
+
 function isCoordinatorOnlyTurnDisabled(): boolean {
 	return process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN === "1";
 }
 
 export function requestSubagentBatchStop(): void {
 	if (isCoordinatorOnlyTurnDisabled()) return;
+
+	if (currentSubagentBatchContinues) return;
+
 	stopAfterCurrentSubagentBatch = true;
 }
 
