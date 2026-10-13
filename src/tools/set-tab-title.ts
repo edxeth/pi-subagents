@@ -1,7 +1,7 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isSetTabTitleToolEnabled } from "../agents/titles.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
-import { SET_TAB_TITLE_TOOL_NAME } from "./tool-names.ts";
+import { SET_TAB_TITLE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
 // The typebox surface is resolved through the optional loader, never a static
 // import, and mux is imported lazily inside execute: this module is part of the
@@ -65,6 +65,7 @@ export function registerSetTabTitleTool(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: SET_TAB_TITLE_TOOL_NAME,
 		label: "Set Tab Title",
+		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description: SET_TAB_TITLE_DESCRIPTION,
 		promptSnippet: SET_TAB_TITLE_DESCRIPTION,
 		parameters: buildSetTabTitleParams(),

@@ -99,6 +99,24 @@ void describe("flattenSessionTrace", () => {
 		assert.match(trace.text, /Done, one reference\./);
 	});
 
+	void it("maps script cells to the tool name plus the script, and cmd-shaped shells to the command", () => {
+		const fixture = writeSession(dir, "scripts.jsonl", [
+			userEntry("user-1", null, "Check both files"),
+			toolCallEntry("asst-1", "user-1", "codemode", {
+				code: 'const [a, b] = await Promise.all([tools.read({ path: "a.ts" }), tools.read({ path: "b.ts" })]);\ntext(a + b);',
+			}),
+			toolResultEntry("tool-1", "asst-1", "tc-asst-1", "codemode", [{ type: "text", text: "Script completed" }]),
+			toolCallEntry("asst-2", "tool-1", "exec", { code: 'text(await tools.exec_command({ cmd: "ls" }));' }),
+			toolResultEntry("tool-2", "asst-2", "tc-asst-2", "exec", [{ type: "text", text: "a.ts b.ts" }]),
+			toolCallEntry("asst-3", "tool-2", "exec_command", { cmd: "git status --short" }),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.match(trace.text, /\[Command\] codemode\nconst \[a, b\] = await Promise\.all/);
+		assert.match(trace.text, /\[Command\] exec\ntext\(await tools\.exec_command/);
+		assert.match(trace.text, /\[Command\] git status --short/);
+	});
+
 	void it("maps edit calls to a [Command] header plus diff-shaped old/new evidence", () => {
 		const fixture = writeSession(dir, "edit.jsonl", [
 			userEntry("user-1", null, "Rename alpha to beta"),
@@ -272,7 +290,8 @@ void describe("flattenSessionTrace", () => {
 
 		const trace = flattenSessionTrace(fixture.file);
 		assert.match(trace.text, /\[User\] real prompt/);
-		assert.match(trace.text, /^\[Command\] $/m);
+		// A call without a command string keeps its name, so its [Output] stays attributable.
+		assert.match(trace.text, /^\[Command\] bash \{\}$/m);
 		assert.match(trace.text, /\[Output\]\nok output/);
 		assert.match(trace.text, /\[Image omitted: unknown\]/);
 	});

@@ -56,6 +56,27 @@ export function beforeAgentStartEvent(
 	};
 }
 
+/**
+ * A `before_agent_start` event as Pi < 0.86 sends it: a pre-assembled prompt
+ * and read-only options without `sections`. Handlers can change that prompt
+ * only by returning a rewritten `systemPrompt`.
+ */
+export function legacyBeforeAgentStartEvent(
+	systemPrompt: string,
+	options: {
+		skills?: BeforeAgentStartEvent["systemPromptOptions"]["skills"];
+		selectedTools?: string[];
+		appendSystemPrompt?: string;
+	} = {},
+): BeforeAgentStartEvent {
+	const legacyOptions = systemPromptOptions(options);
+	// The dev dependency's types require `sections`; older hosts omit it, and
+	// the child prompt code detects that at runtime.
+	Reflect.deleteProperty(legacyOptions, "sections");
+
+	return { type: "before_agent_start", prompt: "Do the task.", systemPrompt, systemPromptOptions: legacyOptions };
+}
+
 /** A complete `agent_start` event. */
 export function agentStartEvent(): AgentStartEvent {
 	return { type: "agent_start" };

@@ -20,6 +20,18 @@ export const CALLER_PING_TOOL_NAME = "caller_ping";
 export const SUBAGENT_DONE_TOOL_NAME = "subagent_done";
 
 /**
+ * Exposure of every tool pi-subagents registers, in the parent and in the
+ * child. These tools launch, stop, or end agent runs, and their turn and
+ * delivery contracts hold only for calls the model makes itself: a launch
+ * made inside a codemode script cannot end the parent turn, and a nested
+ * `subagent_done` or `caller_ping` result is not the child's last tool result.
+ * `model-only` keeps them declared when an orchestrating tool hides the other
+ * tools (codemode with `codemode.mode: "only"`, or an adapter's own `exec`
+ * tool), and keeps scripts from calling them.
+ */
+export const SUBAGENT_TOOL_EXPOSURE = "model-only";
+
+/**
  * Tools that LAUNCH a subagent run. Used by the mixed-batch classifier to
  * tell launches apart from siblings.
  */

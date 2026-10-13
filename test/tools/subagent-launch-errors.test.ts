@@ -66,6 +66,15 @@ void describe("getLaunchError", () => {
 		});
 	});
 
+	void it("rejects an agent whose tools list mixes names with +name/-name entries", () => {
+		withoutAmbientSpawnGrant(() => {
+			const error = getLaunchError(validChild, { ...spawnableDefs, tools: "read, +codemode" }, undefined);
+
+			assert.match(error ?? "", /mixes tool names with \+name\/-name entries/);
+			assert.equal(getLaunchError(validChild, { ...spawnableDefs, tools: "+codemode" }, undefined), null);
+		});
+	});
+
 	void it("refuses a child spawning another child of its own kind", () => {
 		withoutAmbientSpawnGrant(() => {
 			const error = getLaunchError(validChild, spawnableDefs, "worker-a");

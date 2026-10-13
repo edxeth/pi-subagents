@@ -196,10 +196,13 @@ function renderWriteContent(args: JsonObject): string {
 		.join("\n");
 }
 
-function shellCommandBlock(args: JsonObject): TraceBlockDraft {
-	const command = readJsonString(args.command) ?? readJsonString(args.cmd) ?? "";
-
+function shellCommandBlock(command: string): TraceBlockDraft {
 	return { kind: "command", text: `[Command] ${command.trimEnd()}` };
+}
+
+/** A script cell (codemode, an adapter's exec tool): the tool name, then the script. */
+function scriptCommandBlock(name: string, code: string): TraceBlockDraft {
+	return { kind: "command", text: `[Command] ${name}\n${code}`.trimEnd() };
 }
 
 function editCommandBlock(args: JsonObject): TraceBlockDraft {
@@ -222,13 +225,21 @@ function patchCommandBlock(name: string, args: JsonObject): TraceBlockDraft {
 }
 
 /**
- * Map one tool call to its trace command line(s). bash/exec show the command;
+ * Map one tool call to its trace command line(s). A shell command (`command`
+ * or `cmd`, as in bash or Codex's exec_command) shows the command; a script
+ * (`code`, as in codemode or an adapter's exec cell) shows the tool name and
+ * the script, since the calls it makes never reach the transcript;
  * edit/write/patch show the target plus a diff-shaped view of the change;
  * other tools show their name and compact arguments so every [Output] block
  * stays attributable to a call.
  */
 function toolCallCommandBlocks(name: string, args: JsonObject): TraceBlockDraft[] {
-	if (name === "bash" || name === "exec") return [shellCommandBlock(args)];
+	const command = readJsonString(args.command) ?? readJsonString(args.cmd);
+
+	if (command !== undefined) return [shellCommandBlock(command)];
+	const code = readJsonString(args.code);
+
+	if (code !== undefined) return [scriptCommandBlock(name, code)];
 
 	if (name === "edit") return [editCommandBlock(args)];
 

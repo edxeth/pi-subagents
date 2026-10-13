@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { JsonObject } from "../session/session-json.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
-import { CALLER_PING_TOOL_NAME } from "./tool-names.ts";
+import { CALLER_PING_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
 // ctx.shutdown() cannot interrupt a model that keeps emitting tool calls inside
 // one response, so a ping arms a hard backstop: the sidecar is already durable
@@ -103,6 +103,7 @@ export function registerCallerPingTool(pi: ExtensionAPI, state: CallerPingState,
 	pi.registerTool({
 		name: CALLER_PING_TOOL_NAME,
 		label: "Caller Ping",
+		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description:
 			"Ask the launching chat for help, send your message there, then close this helper session. " +
 			"The launching chat can later send follow-up instructions to continue this helper. Call it once.",

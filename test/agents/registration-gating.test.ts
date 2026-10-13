@@ -60,6 +60,11 @@ void describe("extension registration gating", () => {
 			// a real Pi session has, so the cache-warming lifecycle handlers that
 			// production registers appear here too.
 			assert.deepEqual([...host.tools.keys()].toSorted(), ["subagent", "subagent_kill", "subagent_resume"]);
+
+			// Declared to the model even when codemode or an adapter's exec tool
+			// hides the callable tools, and never called from scripts.
+			for (const [name, tool] of host.tools) assert.equal(tool.exposure, "model-only", `${name} exposure`);
+
 			assert.deepEqual([...host.commands.keys()], ["subagents"]);
 			assert.deepEqual([...host.shortcuts.keys()], ["alt+s"]);
 			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), ["subagent_ping", "subagent_result"]);

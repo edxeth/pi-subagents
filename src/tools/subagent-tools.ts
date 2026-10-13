@@ -27,10 +27,15 @@ import {
 	type PreparedChildLaunch,
 } from "./subagent-batch-launch.ts";
 import { getRequestedChildren, hasRequiredLaunchFields } from "./subagent-call-input.ts";
-import { getBackgroundAutoExitWarning, getSubagentToolsWarning } from "./policy.ts";
+import { getBackgroundAutoExitWarning, getSubagentToolsError, getSubagentToolsWarning } from "./policy.ts";
 import { isOneShotPromptInvocation } from "./startup-invocation.ts";
 import { registerSetTabTitleTool } from "./set-tab-title.ts";
-import { SET_TAB_TITLE_TOOL_NAME, SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
+import {
+	SET_TAB_TITLE_TOOL_NAME,
+	SUBAGENT_KILL_TOOL_NAME,
+	SUBAGENT_TOOL_EXPOSURE,
+	SUBAGENT_TOOL_NAME,
+} from "./tool-names.ts";
 
 const SUBAGENT_NAME_DESCRIPTION =
 	"Required machine handle for this launch. Use lower-kebab <scope>-<role>, 2-4 words, max 32 chars, matching ^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$; examples: auth-scout, diff-reviewer, session-tester. Do not use Title Case, spaces, underscores, generic names, or prose.";
@@ -249,7 +254,8 @@ function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: Ag
 
 /**
  * The first launch-blocking problem, in check order: required fields, agent
- * requirement, self-spawn, then spawn policy. Null means the launch may proceed.
+ * requirement, the agent's `tools:` shape, self-spawn, then spawn policy. Null
+ * means the launch may proceed.
  */
 export function getLaunchError(
 	params: Partial<SubagentParamsInput>,
@@ -259,6 +265,7 @@ export function getLaunchError(
 	return (
 		getRequiredLaunchFieldError(params) ??
 		getAgentRequirementErrorText(params, agentDefs) ??
+		getSubagentToolsError(agentDefs?.tools) ??
 		getSelfSpawnError(params, currentAgent) ??
 		getSpawnPolicyError(params, agentDefs)
 	);
@@ -296,6 +303,7 @@ export function registerSubagentCoreTools(
 		pi.registerTool({
 			name: SUBAGENT_TOOL_NAME,
 			label: "Subagent",
+			exposure: SUBAGENT_TOOL_EXPOSURE,
 			description:
 				"Launch one or more named helper agents from the subagent roster. " +
 				"Agent definitions own model, tools, context, UI mode, wait behavior, and completion lifecycle; " +
@@ -439,6 +447,7 @@ export function registerSubagentCoreTools(
 	pi.registerTool({
 		name: SUBAGENT_KILL_TOOL_NAME,
 		label: "Kill Subagent",
+		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description: "Stop a running subagent by id or display name. Works for both background and interactive subagents.",
 		promptSnippet:
 			"Stop a running subagent by id or display name. Works for both background and interactive subagents.",

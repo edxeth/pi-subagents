@@ -21,6 +21,7 @@ import {
 	join,
 	type RecordedEntryData,
 } from "../support/index.ts";
+import { beforeAgentStartEvent } from "../tools/extension-events.ts";
 
 function createRuntime(activeTools: string[], session = SessionManager.inMemory(createTestDir())) {
 	let currentTools = [...activeTools];
@@ -114,6 +115,38 @@ void describe("orchestrator runtime persistence", () => {
 		const result = controller.setMode(false, runtime.ctx);
 		assert.equal(result.ok, true);
 		assert.deepEqual(runtime.getActiveTools(), ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
+	});
+
+	void it("keeps the normal tools when an extension activates a tool during orchestrator mode", () => {
+		// The built-in MCP extension activates codemode from mcp.json at session
+		// start, after this controller restricted the tools.
+		for (const activateBeforePrompt of [true, false]) {
+			const runtime = createRuntime(["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
+
+			const controller = createOrchestratorController(runtime.pi, {
+				agentDir: createTestDir(),
+				environment: { PI_ORCHESTRATOR_MODE: "1" },
+			});
+
+			controller.handleSessionStart(runtime.ctx);
+			assert.deepEqual(runtime.getActiveTools(), ["subagent", "subagent_kill", "subagent_resume"]);
+
+			if (activateBeforePrompt) {
+				runtime.pi.setActiveTools([...runtime.getActiveTools(), "codemode"]);
+				controller.beforeAgentStart({ systemPromptOptions: beforeAgentStartEvent("Prompt.").systemPromptOptions });
+				assert.deepEqual(runtime.getActiveTools(), ["subagent", "subagent_kill", "subagent_resume"]);
+			} else {
+				controller.beforeAgentStart({ systemPromptOptions: beforeAgentStartEvent("Prompt.").systemPromptOptions });
+				runtime.pi.setActiveTools([...runtime.getActiveTools(), "codemode"]);
+			}
+
+			assert.equal(controller.setMode(false, runtime.ctx).ok, true);
+			assert.deepEqual(
+				runtime.getActiveTools(),
+				["read", "bash", "subagent", "subagent_kill", "subagent_resume", "codemode"],
+				`codemode activated ${activateBeforePrompt ? "before" : "after"} the prompt`,
+			);
+		}
 	});
 
 	void it("restores the persisted active baseline after a restart adds default tools", () => {

@@ -23,6 +23,7 @@ import {
 	agentEndEvent,
 	agentStartEvent,
 	beforeAgentStartEvent,
+	legacyBeforeAgentStartEvent,
 	inputEvent,
 	messageEndEvent,
 	sessionShutdownEvent,
@@ -545,7 +546,35 @@ void describe("subagent-done.ts", () => {
 	});
 
 	void describe("APPEND_SYSTEM inheritance", () => {
-		void it("appends pi-subagents child prompt text after Pi performs native discovery", async () => {
+		void it("adds pi-subagents child prompt text to the structured addendum without forcing the prompt", async () => {
+			const original = process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT;
+			process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "Reviewer identity.\n\nChild boundary instructions.";
+
+			try {
+				const event = beforeAgentStartEvent("Rendered by Pi from the options.", {
+					appendSystemPrompt: "Native APPEND_SYSTEM.",
+				});
+
+				const results = await loadChild().emitAndCollect(event, extensionContext());
+
+				assert.deepEqual(results, [undefined], "Pi renders the prompt; the child returns no forced prompt");
+				assert.equal(
+					event.systemPromptOptions.appendSystemPrompt,
+					"Native APPEND_SYSTEM.\n\nReviewer identity.\n\nChild boundary instructions.",
+				);
+
+				const withoutNative = beforeAgentStartEvent("Rendered by Pi from the options.");
+				await loadChild().emitAndCollect(withoutNative, extensionContext());
+				assert.equal(
+					withoutNative.systemPromptOptions.appendSystemPrompt,
+					"Reviewer identity.\n\nChild boundary instructions.",
+				);
+			} finally {
+				restoreEnv({ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: original });
+			}
+		});
+
+		void it("appends pi-subagents child prompt text to a pre-assembled Pi < 0.86 prompt", async () => {
 			const original = process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT;
 			process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "Reviewer identity.\n\nChild boundary instructions.";
 
@@ -553,7 +582,7 @@ void describe("subagent-done.ts", () => {
 				const recorder = loadChild();
 
 				const results = await recorder.emitAndCollect(
-					beforeAgentStartEvent("Pi default.\n\nNative APPEND_SYSTEM.", {
+					legacyBeforeAgentStartEvent("Pi default.\n\nNative APPEND_SYSTEM.", {
 						appendSystemPrompt: "Native APPEND_SYSTEM.",
 					}),
 					extensionContext(),
@@ -572,6 +601,20 @@ void describe("subagent-done.ts", () => {
 	});
 
 	void describe("set_tab_title registration", () => {
+		void it("registers every child protocol tool as model-only", () => {
+			const original = process.env.PI_SUBAGENT_AUTO_EXIT;
+			delete process.env.PI_SUBAGENT_AUTO_EXIT;
+
+			try {
+				const tools = loadChildTools({ setTabTitle: "1" }).tools;
+				assert.deepEqual([...tools.keys()].toSorted(), ["caller_ping", "set_tab_title", "subagent_done"]);
+
+				for (const [name, tool] of tools) assert.equal(tool.exposure, "model-only", `${name} exposure`);
+			} finally {
+				restoreEnv({ PI_SUBAGENT_AUTO_EXIT: original });
+			}
+		});
+
 		void it("registers set_tab_title when PI_SUBAGENT_ENABLE_SET_TAB_TITLE is enabled", () => {
 			const tools = loadChildTools({ setTabTitle: "1" }).tools;
 			assert.ok(tools.has("set_tab_title"), "child extension should register set_tab_title");

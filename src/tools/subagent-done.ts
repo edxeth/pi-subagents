@@ -29,7 +29,7 @@ import {
 	rearmCallerPingExitAfterReenable,
 	suppressCallerPingExit,
 } from "./caller-ping.ts";
-import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES } from "./tool-names.ts";
+import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
 
@@ -548,6 +548,7 @@ export default function (pi: ExtensionAPI) {
 		pi.registerTool({
 			name: SUBAGENT_DONE_TOOL_NAME,
 			label: "Subagent Done",
+			exposure: SUBAGENT_TOOL_EXPOSURE,
 			description:
 				"Call this tool when you have completed your task. " +
 				"It will close this session and return your results to the main session. " +

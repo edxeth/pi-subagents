@@ -167,6 +167,18 @@ function applyVisibilityAnnotations(skills: Skill[], annotations: Map<string, Sk
 	}
 }
 
+/**
+ * Correct the structured skill list so inline annotations win over the skill
+ * frontmatter flags: `=auto` advertises a skill whose frontmatter (or the
+ * global manual list materialized into it) hides it, and `=manual` hides a
+ * skill from this child only. Pi >= 0.86 renders the skills block from this
+ * list after every `before_agent_start` handler ran; extensions that render
+ * their own skills section from it inherit the correction too.
+ */
+export function applySkillVisibilityToSkills(skills: Skill[], rawVisibility: string): void {
+	applyVisibilityAnnotations(skills, parseVisibilitySpec(rawVisibility));
+}
+
 function replaceExactSkillSection(systemPrompt: string, current: string, next: string): string | undefined {
 	if (!current) return undefined;
 

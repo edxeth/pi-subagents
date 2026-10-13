@@ -63,6 +63,7 @@ import {
 	type ToolExecutionEndEvent,
 	type ToolExecutionStartEvent,
 	type ToolExecutionUpdateEvent,
+	type ToolExposure,
 	type ToolInfo,
 	type ToolResultEvent,
 	type ToolResultEventResult,
@@ -101,6 +102,8 @@ export interface RecordedTool<TParams extends TSchema = TSchema> {
 	promptSnippet?: string;
 	/** Optional guideline bullets registered with the tool. */
 	promptGuidelines?: string[];
+	/** How the model reaches the tool; Pi treats an omitted value as `direct`. */
+	exposure?: ToolExposure;
 	execute(
 		toolCallId: string,
 		params: Static<TParams>,

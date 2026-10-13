@@ -1,10 +1,13 @@
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { PI_SUBAGENT_APPEND_SYSTEM_PROMPT } from "../launch/append-system.ts";
 import {
+	applySkillVisibilityToSkills,
 	applySkillVisibilityToSystemPrompt,
 	type SkillFileReadTool,
 	PI_SUBAGENT_SKILL_VISIBILITY,
 } from "../launch/skill-visibility.ts";
+
+type ChildPromptEvent = Pick<BeforeAgentStartEvent, "systemPrompt" | "systemPromptOptions">;
 
 function getSkillFileTool(selectedTools: readonly string[] | undefined): SkillFileReadTool | undefined {
 	if (!selectedTools) return "read";
@@ -25,30 +28,69 @@ function composeChildSystemPrompt(
 }
 
 /**
- * Child-side system-prompt composition for the mandatory child extension:
- * apply skill visibility annotations first, then any inherited append-system
- * text. Returns undefined when neither changes the prompt.
+ * Whether Pi renders the system prompt from `event.systemPromptOptions` after
+ * every `before_agent_start` handler ran. Pi 0.86 introduced that structured
+ * prompt together with the `sections` field; Pi 0.85 passes the options as
+ * read-only inputs without `sections` and uses only a returned `systemPrompt`.
  */
-export function applyChildSystemPromptOverrides(
-	event: Pick<BeforeAgentStartEvent, "systemPrompt" | "systemPromptOptions">,
+function rendersFromPromptOptions(event: ChildPromptEvent): boolean {
+	return event.systemPromptOptions instanceof Object && "sections" in event.systemPromptOptions;
+}
+
+/**
+ * Pi < 0.86: rewrite the pre-assembled prompt. The skills block is swapped
+ * with the child's own file-read tool wording, mirroring that Pi's gate (the
+ * block renders with `read`, or with `bash` when `read` is absent).
+ */
+function applyRenderedPromptOverrides(
+	event: ChildPromptEvent,
+	visibilitySpec: string | undefined,
+	appendSystemPrompt: string | undefined,
 ): { systemPrompt: string } | undefined {
 	let systemPrompt = event.systemPrompt;
-	const selectedTools = event.systemPromptOptions?.selectedTools;
-	// Mirror pi's own gate (>= 0.85.0): the skills block renders with `read`,
-	// or with `bash` when `read` is absent, and not at all without either.
-	const skillFileTool = getSkillFileTool(selectedTools);
-	const visibilitySpec = process.env[PI_SUBAGENT_SKILL_VISIBILITY]?.trim();
 
 	if (visibilitySpec) {
 		systemPrompt = applySkillVisibilityToSystemPrompt(
 			systemPrompt,
 			event.systemPromptOptions?.skills ?? [],
 			visibilitySpec,
-			skillFileTool,
+			getSkillFileTool(event.systemPromptOptions?.selectedTools),
 		);
 	}
 
+	return composeChildSystemPrompt(systemPrompt, event.systemPrompt, appendSystemPrompt);
+}
+
+/**
+ * Child-side system-prompt composition for the mandatory child extension:
+ * apply skill visibility annotations first, then any inherited append-system
+ * text.
+ *
+ * When Pi renders the prompt from the structured options, both changes are
+ * made there and nothing is returned: Pi then renders the skills block itself,
+ * with the reader wording that matches the child's declared tools (also when a
+ * tool such as codemode hides `read`), and the transcript records the prompt
+ * the model receives. The appended text joins the addendum, where Pi also puts
+ * `--append-system-prompt` text. Older Pi gets a rewritten prompt string, or
+ * undefined when nothing changes.
+ */
+export function applyChildSystemPromptOverrides(event: ChildPromptEvent): { systemPrompt: string } | undefined {
+	const visibilitySpec = process.env[PI_SUBAGENT_SKILL_VISIBILITY]?.trim();
 	const appendSystemPrompt = process.env[PI_SUBAGENT_APPEND_SYSTEM_PROMPT]?.trim();
 
-	return composeChildSystemPrompt(systemPrompt, event.systemPrompt, appendSystemPrompt);
+	if (!rendersFromPromptOptions(event)) {
+		return applyRenderedPromptOverrides(event, visibilitySpec, appendSystemPrompt);
+	}
+
+	const options = event.systemPromptOptions;
+
+	if (visibilitySpec) applySkillVisibilityToSkills(options.skills, visibilitySpec);
+
+	if (appendSystemPrompt) {
+		options.appendSystemPrompt = options.appendSystemPrompt
+			? `${options.appendSystemPrompt}\n\n${appendSystemPrompt}`
+			: appendSystemPrompt;
+	}
+
+	return undefined;
 }

@@ -9,7 +9,7 @@ import {
 	SUBAGENT_DONE_TOOL_NAME,
 } from "./tool-names.ts";
 
-const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "edit", "write", "grep", "find", "ls"]);
+const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
 
 /**
  * Names pi-subagents can validate at the parent boundary. Extension/custom tool
@@ -56,6 +56,40 @@ function parseToolNames(tools: string): string[] {
 		.split(",")
 		.map((tool) => tool.trim())
 		.filter(Boolean);
+}
+
+/** Whether a `tools:` entry adds (`+name`) or removes (`-name`) a tool from Pi's default selection. */
+function isToolModifier(entry: string): boolean {
+	return entry.startsWith("+") || entry.startsWith("-");
+}
+
+/**
+ * Reject `tools:` values that Pi's `--tools` refuses, so the launch reports
+ * them instead of the child exiting at startup. Pi accepts either an allowlist
+ * of names and `*` patterns or a list of only `+name`/`-name` entries with
+ * exact names; it rejects a list that mixes both forms.
+ */
+export function getSubagentToolsError(tools?: string): string | null {
+	const mode = normalizeToolMode(tools);
+
+	if (mode !== "list" && mode !== "modifiers") return null;
+	const entries = parseToolNames(tools ?? "");
+	const modifiers = entries.filter(isToolModifier);
+
+	if (mode === "list" && modifiers.length > 0) {
+		return (
+			`Error: tools: ${JSON.stringify(tools)} mixes tool names with +name/-name entries, which Pi rejects. ` +
+			`Use an allowlist such as "read, bash, codemode" or only +name/-name entries such as "+codemode, -write".`
+		);
+	}
+
+	const pattern = modifiers.find((entry) => entry.includes("*"));
+
+	if (pattern) {
+		return `Error: tools: entry ${JSON.stringify(pattern)} is a pattern; +name and -name entries take exact tool names.`;
+	}
+
+	return null;
 }
 
 /**
@@ -140,7 +174,12 @@ export function getSubagentToolsWarning(tools?: string): SubagentToolsWarning | 
 		return null;
 	}
 
-	for (const name of parseToolNames(tools)) {
+	for (const entry of parseToolNames(tools)) {
+		// A pattern matches tool names by design, so being one edit from a
+		// built-in (`read*`, `ls*`) is not a typo signal.
+		if (entry.includes("*")) continue;
+		const name = isToolModifier(entry) ? entry.slice(1) : entry;
+
 		if (KNOWN_TOOL_NAMES.has(name)) continue;
 		const suggestion = findLikelyBuiltinTypo(name);
 
@@ -187,15 +226,22 @@ export function applySynchronousLaunchPolicy(
 	return (usesBackgroundLaunch || forceSynchronousLaunch) && agentDefs?.autoExit !== true ? true : undefined;
 }
 
-function normalizeToolMode(tools?: string): "default" | "all" | "none" | "list" {
+/**
+ * How a `tools:` value selects child tools: Pi's defaults (`default`, `all`),
+ * no built-in tools (`none`), an allowlist that also filters which tools Pi
+ * registers (`list`), or only `+name`/`-name` changes to Pi's default
+ * selection (`modifiers`).
+ */
+function normalizeToolMode(tools?: string): "default" | "all" | "none" | "list" | "modifiers" {
 	if (!tools) return "default";
 	const normalized = tools.trim().toLowerCase();
 
 	if (normalized === "all") return "all";
 
 	if (normalized === "none") return "none";
+	const entries = parseToolNames(tools);
 
-	return "list";
+	return entries.length > 0 && entries.every(isToolModifier) ? "modifiers" : "list";
 }
 
 function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: boolean): string[] {
@@ -260,6 +306,12 @@ export function getSubagentToolLaunchArgs(
 
 	if (toolMode === "none") {
 		args.push("--no-builtin-tools");
+	} else if (toolMode === "modifiers") {
+		// Pi applies +name/-name entries to the child's default selection and,
+		// unlike an allowlist, keeps every extension tool registered and active,
+		// so the protocol tools need no entry here. Denied names still go
+		// through --exclude-tools below.
+		args.push("--tools", parseToolNames(tools ?? "").join(","));
 	} else if (toolMode === "list") {
 		const allowlist = getSubagentToolAllowlist(tools, deniedTools, spawningAllowed);
 

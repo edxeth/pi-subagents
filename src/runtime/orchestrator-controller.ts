@@ -30,6 +30,7 @@ import {
 	isSubagentChildEnvironment,
 	normalizeOrchestratorTools,
 	sameOrchestratorTools,
+	baselineAtPromptStart,
 } from "./orchestrator-policy.ts";
 import { ORCHESTRATOR_BASE_PROMPT } from "./orchestrator-prompt.ts";
 import { runningSubagents } from "./state.ts";
@@ -553,26 +554,16 @@ export function createOrchestratorController(
 			if (persistSessionState(nextContext, currentMode, normalActiveTools, false)) baselineDirty = false;
 		},
 		beforeAgentStart(event) {
-			if (childSession || !currentMode) {
-				if (!childSession && !currentMode) {
-					const currentTools = getCurrentTools();
-
-					if (!sameOrchestratorTools(normalActiveTools, currentTools)) {
-						normalActiveTools = currentTools;
-						baselineDirty = true;
-					}
-				}
-
-				return undefined;
-			}
-
+			if (childSession) return undefined;
 			const currentTools = getCurrentTools();
+			const baseline = baselineAtPromptStart(currentMode, normalActiveTools, currentTools);
 
-			if (currentTools.some((name) => !filterOrchestratorTools([name]).length)) {
-				normalActiveTools = [...currentTools];
+			if (!sameOrchestratorTools(baseline, normalActiveTools)) {
+				normalActiveTools = baseline;
 				baselineDirty = true;
 			}
 
+			if (!currentMode) return undefined;
 			const allowedTools = filterOrchestratorTools(currentTools);
 
 			if (!sameOrchestratorTools(currentTools, allowedTools)) setCurrentTools(allowedTools);

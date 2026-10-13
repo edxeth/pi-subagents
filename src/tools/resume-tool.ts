@@ -10,7 +10,7 @@ import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { formatTaskPreview, getToolResultKind, renderSubagentCompletionText } from "./message-renderers.ts";
 import { shouldForceSynchronousLaunch } from "./startup-invocation.ts";
-import { SUBAGENT_RESUME_TOOL_NAME } from "./tool-names.ts";
+import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
 export interface ResumeToolRuntime extends ResumeServiceRuntime {
 	wireSubagentSteerBack(pi: ExtensionAPI, running: RunningSubagent, promise: Promise<SubagentResult>): void;
@@ -156,6 +156,7 @@ export function registerSubagentResumeTool(
 	pi.registerTool({
 		name: SUBAGENT_RESUME_TOOL_NAME,
 		label: "Resume Subagent",
+		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description: "Continue a previous subagent session from its session file, optionally sending a follow-up task.",
 		promptSnippet:
 			"Use subagent_resume when an earlier helper session was cancelled, left open, or needs follow-up work with its existing context.\n" +

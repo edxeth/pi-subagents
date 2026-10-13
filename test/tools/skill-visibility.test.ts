@@ -1,6 +1,6 @@
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
 import { assert, describe, extensionContext, it, subagentDoneExtension, ExtensionRecorder } from "../support/index.ts";
-import { beforeAgentStartEvent } from "./extension-events.ts";
+import { beforeAgentStartEvent, legacyBeforeAgentStartEvent } from "./extension-events.ts";
 
 function skill(name: string, disableModelInvocation = false): Skill {
 	return {
@@ -55,7 +55,7 @@ function run(
 	selectedTools?: string[],
 ) {
 	return withEnv(env, () =>
-		recorder.emitAndCollect(beforeAgentStartEvent(systemPrompt, { skills, selectedTools }), extensionContext()),
+		recorder.emitAndCollect(legacyBeforeAgentStartEvent(systemPrompt, { skills, selectedTools }), extensionContext()),
 	);
 }
 
@@ -66,7 +66,40 @@ function promptOf(result: Awaited<ReturnType<typeof run>>): string | undefined {
 	return last && "systemPrompt" in last ? last.systemPrompt : undefined;
 }
 
-void describe("child skill visibility rewrite", () => {
+/** Run the child handler on a structured event and keep the event to inspect its options. */
+async function runStructured(
+	skills: Skill[],
+	env: Record<string, string | undefined>,
+	options: { selectedTools?: string[] } = {},
+) {
+	const event = beforeAgentStartEvent("Rendered by Pi from the options.", { skills, ...options });
+	const results = await withEnv(env, () => loadRecorder().emitAndCollect(event, extensionContext()));
+
+	return { event, results };
+}
+
+void describe("child skill visibility with structured prompt options (Pi >= 0.86)", () => {
+	void it("corrects the structured skill list and leaves rendering to Pi", async () => {
+		const skills = [skill("tdd"), skill("context7", true), skill("torpathy")];
+
+		const { event, results } = await runStructured(
+			skills,
+			{ PI_SUBAGENT_SKILL_VISIBILITY: "context7=auto, torpathy=manual" },
+			// A codemode child whose read tool is hidden: Pi picks the wording.
+			{ selectedTools: ["read", "codemode"] },
+		);
+
+		assert.deepEqual(results, [undefined], "the prompt is not forced");
+		const advertised = event.systemPromptOptions.skills.filter((item) => !item.disableModelInvocation);
+		assert.deepEqual(
+			advertised.map((item) => item.name),
+			["tdd", "context7"],
+		);
+		assert.equal(formatSkillsForPrompt(event.systemPromptOptions.skills).match(/The following skills/g)?.length, 1);
+	});
+});
+
+void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)", () => {
 	void it("advertises an =auto skill that upstream frontmatter hides", async () => {
 		const skills = [skill("tdd"), skill("context7", true)];
 		const systemPrompt = `Base prompt.\n${formatSkillsForPrompt(skills)}`;

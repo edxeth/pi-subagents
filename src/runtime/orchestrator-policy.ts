@@ -68,6 +68,22 @@ export function chooseOrchestratorBaseline(
 	return [...currentTools];
 }
 
+/**
+ * The normal tool baseline when a prompt starts. With the mode off it is the
+ * live tool set. With the mode on, tools that became active meanwhile widen
+ * the baseline but do not replace it: extensions activate tools on their own
+ * (the MCP extension activates codemode or tool_search when its servers need
+ * them), and replacing the baseline would make leaving the mode drop the
+ * tools the mode had restricted.
+ */
+export function baselineAtPromptStart(
+	modeEnabled: boolean,
+	baseline: readonly string[],
+	liveTools: readonly string[],
+): string[] {
+	return normalizeOrchestratorTools(modeEnabled ? [...baseline, ...liveTools] : liveTools);
+}
+
 /** Restore normal tools while respecting visible live tool changes. */
 /** True when a branch start must rewrite persisted orchestrator state: the
  * branch recorded no tools, or its recorded baseline/enabled flag no longer
@@ -103,9 +119,6 @@ export function deriveNormalToolsOnDisable(
 	modeActiveTools: readonly string[],
 ): string[] {
 	const liveTools = normalizeOrchestratorTools(currentTools);
-
-	if (liveTools.some((name) => !ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name))) return liveTools;
-
 	const expected = modeActiveTools.length > 0 ? modeActiveTools : filterOrchestratorTools(normalActiveTools);
 
 	const missingAllowed = new Set(expected.filter((name) => !liveTools.includes(name)));

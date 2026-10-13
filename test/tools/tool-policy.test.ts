@@ -16,6 +16,7 @@ import {
 	isPreparedChildSpawningAllowedForTest,
 	withToolWarningForTest,
 } from "../support/index.ts";
+import { getSubagentToolsError } from "../../src/tools/policy.ts";
 
 const FIXTURE_SOURCE_INFO: SourceInfo = { path: "test", source: "test", scope: "temporary", origin: "top-level" };
 
@@ -178,6 +179,7 @@ void describe("tool policy", () => {
 			assert.deepEqual(getSubagentToolDeniedNamesForTest("none"), [
 				"read",
 				"bash",
+				"powershell",
 				"edit",
 				"write",
 				"grep",
@@ -210,6 +212,36 @@ void describe("tool policy", () => {
 					"mcp",
 				]);
 			});
+		});
+
+		void it("passes +name/-name lists to Pi as written, without appending protocol tools", () => {
+			// Pi applies these entries to the child's default selection and keeps
+			// extension tools such as caller_ping registered and active, while it
+			// rejects a list that mixes them with plain names (docs/cli.md#tools).
+			withSetTabTitleEnv(undefined, () => {
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode, -write"), ["--tools", "+codemode,-write"]);
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode", ["subagent"]), [
+					"--tools",
+					"+codemode",
+					"--exclude-tools",
+					"subagent",
+				]);
+			});
+		});
+
+		void it("rejects tools lists that Pi's --tools refuses", () => {
+			assert.match(getSubagentToolsError("read, +codemode") ?? "", /mixes tool names with \+name\/-name entries/);
+			assert.match(getSubagentToolsError("+mcp__pen__*") ?? "", /is a pattern/);
+
+			for (const valid of [undefined, "all", "none", "read, bash", "+codemode, -write", "read, mcp__pen__*"]) {
+				assert.equal(getSubagentToolsError(valid), null, `${valid} is a valid tools value`);
+			}
+		});
+
+		void it("does not report tool patterns or +/- entries of known tools as typos", () => {
+			assert.equal(getSubagentToolsWarningForTest("read*,ls*"), null);
+			assert.equal(getSubagentToolsWarningForTest("-bash,+codemode"), null);
+			assert.equal(getSubagentToolsWarningForTest("+edti")?.suggestion, "edit");
 		});
 
 		void it("warns (non-blocking) on a likely built-in typo instead of letting Pi silently drop it", () => {
