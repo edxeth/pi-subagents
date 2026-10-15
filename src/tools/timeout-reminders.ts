@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SubagentTimeoutKind } from "../types.ts";
+import { rendersFromPromptOptions } from "./child-system-prompt.ts";
 
 export const PI_SUBAGENT_TIMEOUT = "PI_SUBAGENT_TIMEOUT";
 
@@ -14,6 +15,12 @@ export const PI_SUBAGENT_TIMEOUT_STARTED_AT = "PI_SUBAGENT_TIMEOUT_STARTED_AT";
 export const PI_SUBAGENT_TIMEOUT_WRAP_UP = "PI_SUBAGENT_TIMEOUT_WRAP_UP";
 
 const DEFAULT_TIMEOUT_WARN_THRESHOLD = 80;
+
+/** System prompt section that carries the child's time contract. */
+export const TIME_BUDGET_SECTION = "subagent_time_budget";
+
+const TIMEOUT_WRAP_UP_NOTICE =
+	"Time-limit wrap-up mode is active. The parent interrupted the previous operation. Do not start or retry tools; return the best final report now.";
 
 /**
  * Parse the opt-in percentage of a timeout budget reserved for the forced
@@ -126,6 +133,20 @@ function formatTimeoutLaunchInstruction(
 	].join(" ");
 }
 
+/** The time contract the parent injected at launch, or null when no budget applies to this child. */
+function readLaunchTimeoutContract(): string | null {
+	const threshold = parseTimeoutWarnThreshold(process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]);
+
+	if (threshold === null) return null;
+	const timeoutSeconds = parseTimeoutSeconds(process.env[PI_SUBAGENT_TIMEOUT]);
+	const idleTimeoutSeconds = parseTimeoutSeconds(process.env[PI_SUBAGENT_IDLE_TIMEOUT]);
+
+	if (!timeoutSeconds && !idleTimeoutSeconds) return null;
+	const startedAt = parseStartedAt(process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT]) ?? Date.now();
+
+	return formatTimeoutLaunchInstruction(timeoutSeconds, idleTimeoutSeconds, threshold, startedAt);
+}
+
 /**
  * Install the timeout contract inside the child Pi process.
  *
@@ -136,25 +157,25 @@ function formatTimeoutLaunchInstruction(
  * parent performs the actual interrupt from another process.
  */
 export function installSubagentTimeoutReminders(pi: ExtensionAPI): void {
-	const threshold = parseTimeoutWarnThreshold(process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]);
+	const contract = readLaunchTimeoutContract();
 
-	if (threshold === null) return;
-	const timeoutSeconds = parseTimeoutSeconds(process.env[PI_SUBAGENT_TIMEOUT]);
-	const idleTimeoutSeconds = parseTimeoutSeconds(process.env[PI_SUBAGENT_IDLE_TIMEOUT]);
-
-	if (!timeoutSeconds && !idleTimeoutSeconds) return;
-	const startedAt = parseStartedAt(process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT]) ?? Date.now();
-	const contract = formatTimeoutLaunchInstruction(timeoutSeconds, idleTimeoutSeconds, threshold, startedAt);
+	if (contract === null) return;
 	const wrapUpMode = process.env[PI_SUBAGENT_TIMEOUT_WRAP_UP] === "1";
 
-	pi.on("before_agent_start", (event) => ({
-		systemPrompt:
-			event.systemPrompt +
-			`\n\n${contract}` +
-			(wrapUpMode
-				? "\n\nTime-limit wrap-up mode is active. The parent interrupted the previous operation. Do not start or retry tools; return the best final report now."
-				: ""),
-	}));
+	const instructions = wrapUpMode ? `${contract}\n\n${TIMEOUT_WRAP_UP_NOTICE}` : contract;
+
+	pi.on("before_agent_start", (event) => {
+		// A returned prompt would freeze the prompt for the run, so the sections
+		// that later extensions add (MCP servers, tool adapters) would never
+		// reach the model. Pi renders the time contract from its own section.
+		if (rendersFromPromptOptions(event)) {
+			event.systemPromptOptions.sections[TIME_BUDGET_SECTION] = instructions;
+
+			return undefined;
+		}
+
+		return { systemPrompt: `${event.systemPrompt}\n\n${instructions}` };
+	});
 
 	if (!wrapUpMode) return;
 	pi.on("tool_call", () => ({

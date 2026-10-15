@@ -181,6 +181,41 @@ void describe("set_tab_title tool registration and identity results", () => {
 		});
 	});
 
+	void it("reports a failure that is not an Error object instead of throwing", async () => {
+		await withOptIn("1", async () => {
+			const { dir, logFile } = installFakeTmux("ok");
+
+			try {
+				const recorder = new ExtensionRecorder();
+				registerSetTabTitleTool(recorder.api);
+				const tool = recorder.tools.get(SET_TAB_TITLE_TOOL_NAME);
+				assert.ok(tool);
+
+				// The title reads fine while the tool narrows its params (synchronously,
+				// before its first await) and fails with a bare string once the rename starts.
+				let renameStarted = false;
+
+				const params = {
+					get title(): string {
+						if (renameStarted) throw "title source vanished";
+
+						return "Anything";
+					},
+				};
+
+				const pending = tool.execute("title-3b", params, undefined, undefined, executeContext);
+				renameStarted = true;
+				const result = await pending;
+
+				assert.equal(textOf(result), "Failed to set title: title source vanished");
+				assert.deepEqual(result.details, { error: "title source vanished" });
+				assert.doesNotMatch(readFileSync(logFile, "utf8"), /rename-/);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
+	});
+
 	void it("refuses a non-string title before touching the multiplexer", async () => {
 		await withOptIn("1", async () => {
 			clearMuxRuntimeEnv();

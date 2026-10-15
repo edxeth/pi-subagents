@@ -1,5 +1,10 @@
 import { appendFileSync } from "node:fs";
 import { ChildProcess, spawn } from "node:child_process";
+import { mock } from "node:test";
+import {
+	buildBackgroundCancellationResult,
+	buildBackgroundWrapUpStartupFailure,
+} from "../../src/runtime/background-exit-summary.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
@@ -413,5 +418,54 @@ void describe("background exit summary and reap", () => {
 
 		child.emit("exit", 0);
 		await resultPromise;
+	});
+
+	void it("reports the provider error a child recorded in its exit sidecar", async () => {
+		const sessionFile = makeSession();
+		const child = new ChildProcess();
+		const running = makeRunning(sessionFile, child, {});
+
+		const resultPromise = watchBackgroundSubagentWithRuntime(
+			running,
+			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+			new AbortController().signal,
+		);
+
+		writeSubagentExitSidecar(sessionFile, { type: "error", errorMessage: "429 rate limited" });
+		child.emit("exit", 0);
+
+		const result = await resultPromise;
+
+		assert.equal(result.errorMessage, "429 rate limited");
+		assert.equal(result.exitCode, 1, "a child that recorded an error never counts as a clean exit");
+	});
+
+	void it("names the session in a cancellation unless the child had none", () => {
+		const sessionFile = makeSession();
+		const withSession = buildBackgroundCancellationResult(makeRunning(sessionFile, new ChildProcess(), {}));
+
+		assert.equal(withSession.sessionFile, sessionFile);
+		assert.equal(withSession.error, "cancelled");
+		assert.equal(withSession.exitCode, 1);
+
+		const noSession = buildBackgroundCancellationResult(
+			makeRunning(sessionFile, new ChildProcess(), {}, { noSession: true }),
+		);
+
+		assert.equal(noSession.sessionFile, undefined);
+		assert.equal(noSession.error, "cancelled");
+	});
+
+	void it("reports whole elapsed seconds since the launch in cancellation and wrap-up failure results", () => {
+		mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+
+		try {
+			const running = makeRunning(makeSession(), new ChildProcess(), {}, { startTime: 1_000_000 - 90_900 });
+
+			assert.equal(buildBackgroundCancellationResult(running).elapsed, 90);
+			assert.equal(buildBackgroundWrapUpStartupFailure(running, "no capacity").elapsed, 90);
+		} finally {
+			mock.timers.reset();
+		}
 	});
 });

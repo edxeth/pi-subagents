@@ -8,6 +8,7 @@ Read `README.md` before doing anything. It documents the model, frontmatter, pla
 - Tests run on plain `node --test` (see `package.json` scripts). `npm test` and `bun test` both work.
 - When adding a module-level `require`, `createRequire`, or eager load in the startup graph (`src/index.ts` imports): Pi loads this package through jiti, and native resolution bypasses Pi's bundled `typebox`/pi-ai/pi-tui, so it loads a second copy (hundreds of ms per start). Use static imports, `lazyTypeboxSchemas` in `src/tools/optional-dependency.ts`, or load on first use. Measure with `hyperfine -N 'pi -ne --offline --no-mcp --help' 'pi -ne --offline --no-mcp -e src/index.ts --help'`.
 - Static checks (`tsc`, Oxlint with `oxlint-tsgolint`, Oxfmt, Fallow) run through `package.json` scripts. Oxlint, `@oxlint/plugins`, `oxlint-tsgolint`, Oxfmt, and Fallow are exact-pinned dev dependencies; `typescript` uses a caret range. TypeScript 7 ships no JavaScript API, so tools and scripts cannot `import "typescript"`. `bun.lock` is authoritative; `package-lock.json` is ignored.
+- When validating Pi compatibility, align `@earendil-works/pi-*` devDependencies and `bun.lock` with the release under test; peer ranges alone do not test that release.
 
 ## Portability
 

@@ -70,26 +70,31 @@ function isToolModifier(entry: string): boolean {
  * exact names; it rejects a list that mixes both forms.
  */
 export function getSubagentToolsError(tools?: string): string | null {
+	if (!tools) return null;
 	const mode = normalizeToolMode(tools);
 
-	if (mode !== "list" && mode !== "modifiers") return null;
-	const entries = parseToolNames(tools ?? "");
-	const modifiers = entries.filter(isToolModifier);
+	if (mode === "list") return getMixedToolFormsError(tools);
 
-	if (mode === "list" && modifiers.length > 0) {
-		return (
-			`Error: tools: ${JSON.stringify(tools)} mixes tool names with +name/-name entries, which Pi rejects. ` +
-			`Use an allowlist such as "read, bash, codemode" or only +name/-name entries such as "+codemode, -write".`
-		);
-	}
-
-	const pattern = modifiers.find((entry) => entry.includes("*"));
-
-	if (pattern) {
-		return `Error: tools: entry ${JSON.stringify(pattern)} is a pattern; +name and -name entries take exact tool names.`;
-	}
+	if (mode === "modifiers") return getModifierPatternError(tools);
 
 	return null;
+}
+
+function getMixedToolFormsError(tools: string): string | null {
+	if (!parseToolNames(tools).some(isToolModifier)) return null;
+
+	return (
+		`Error: tools: ${JSON.stringify(tools)} mixes tool names with +name/-name entries, which Pi rejects. ` +
+		`Use an allowlist such as "read, bash, codemode" or only +name/-name entries such as "+codemode, -write".`
+	);
+}
+
+function getModifierPatternError(tools: string): string | null {
+	const pattern = parseToolNames(tools).find((entry) => entry.includes("*"));
+
+	if (!pattern) return null;
+
+	return `Error: tools: entry ${JSON.stringify(pattern)} is a pattern; +name and -name entries take exact tool names.`;
 }
 
 /**
@@ -169,33 +174,38 @@ export interface SubagentToolsWarning {
  */
 export function getSubagentToolsWarning(tools?: string): SubagentToolsWarning | null {
 	if (!tools) return null;
+	const mode = normalizeToolMode(tools);
 
-	if (tools.trim().toLowerCase() === "all" || tools.trim().toLowerCase() === "none") {
-		return null;
-	}
+	if (mode !== "list" && mode !== "modifiers") return null;
 
 	for (const entry of parseToolNames(tools)) {
-		// A pattern matches tool names by design, so being one edit from a
-		// built-in (`read*`, `ls*`) is not a typo signal.
-		if (entry.includes("*")) continue;
-		const name = isToolModifier(entry) ? entry.slice(1) : entry;
+		const warning = getEntryTypoWarning(entry);
 
-		if (KNOWN_TOOL_NAMES.has(name)) continue;
-		const suggestion = findLikelyBuiltinTypo(name);
-
-		if (suggestion) {
-			return {
-				name,
-				suggestion,
-				message:
-					`Warning: tool ${JSON.stringify(name)} in tools: may be a typo of built-in "${suggestion}". ` +
-					`Pi silently drops unknown tool names, so if this is a typo the child runs without it. ` +
-					`If ${JSON.stringify(name)} is an intentional custom/extension tool, ignore this warning and make sure the extension that registers it is loaded.`,
-			};
-		}
+		if (warning) return warning;
 	}
 
 	return null;
+}
+
+function getEntryTypoWarning(entry: string): SubagentToolsWarning | null {
+	// A pattern matches tool names by design, so being one edit from a
+	// built-in (`read*`, `ls*`) is not a typo signal.
+	if (entry.includes("*")) return null;
+	const name = isToolModifier(entry) ? entry.slice(1) : entry;
+
+	if (KNOWN_TOOL_NAMES.has(name)) return null;
+	const suggestion = findLikelyBuiltinTypo(name);
+
+	if (!suggestion) return null;
+
+	return {
+		name,
+		suggestion,
+		message:
+			`Warning: tool ${JSON.stringify(name)} in tools: may be a typo of built-in "${suggestion}". ` +
+			`Pi silently drops unknown tool names, so if this is a typo the child runs without it. ` +
+			`If ${JSON.stringify(name)} is an intentional custom/extension tool, ignore this warning and make sure the extension that registers it is loaded.`,
+	};
 }
 
 export function getBackgroundAutoExitWarning(

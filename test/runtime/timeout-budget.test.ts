@@ -6,6 +6,7 @@ import {
 	findExpiredTimeoutBudget,
 	formatTimeoutOutcome,
 	formatTimeoutSeconds,
+	observeNestedToolProgress,
 	observeSubagentProgress,
 } from "../../src/runtime/timeout-budget.ts";
 import { resolveSubagentTimeoutState } from "../../src/launch/policy.ts";
@@ -137,6 +138,35 @@ void describe("timeout budget math", () => {
 		});
 	});
 
+	void it("restarts the idle clock when the nested-tool stamp changes, after a baseline", () => {
+		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
+
+		// A stamp an earlier run left behind is the baseline, not new work.
+		observeNestedToolProgress(running, "41:7", running.startTime + 1_000);
+		assert.equal(running.lastProgressAt, undefined);
+
+		observeNestedToolProgress(running, "41:7", running.startTime + 2_000);
+		assert.equal(running.lastProgressAt, undefined, "an unchanged stamp is no progress");
+
+		observeNestedToolProgress(running, "52:1", running.startTime + 3_000);
+		assert.equal(running.lastProgressAt, running.startTime + 3_000);
+
+		// The child removes the file at shutdown; a missing stamp is no progress.
+		observeNestedToolProgress(running, undefined, running.startTime + 4_000);
+		assert.equal(running.lastProgressAt, running.startTime + 3_000);
+		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 13_000), {
+			kind: "idle-timeout",
+			seconds: 10,
+		});
+	});
+
+	void it("credits the first stamp a child writes when no stamp existed at the baseline", () => {
+		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
+		observeNestedToolProgress(running, undefined, running.startTime + 1_000);
+		observeNestedToolProgress(running, "52:1", running.startTime + 2_000);
+		assert.equal(running.lastProgressAt, running.startTime + 2_000);
+	});
+
 	void it("owns the byte count so a caller cannot break the comparison", () => {
 		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
 		observeSubagentProgress(running, 100, running.startTime);
@@ -156,9 +186,18 @@ void describe("timeout budget math", () => {
 
 	void it("formats budgets in the unit they were written in", () => {
 		assert.equal(formatTimeoutSeconds(45), "45s");
+		assert.equal(formatTimeoutSeconds(59), "59s");
+		assert.equal(formatTimeoutSeconds(60), "1m");
 		assert.equal(formatTimeoutSeconds(90), "90s");
 		assert.equal(formatTimeoutSeconds(120), "2m");
 		assert.equal(formatTimeoutSeconds(3600), "1h");
+		assert.equal(formatTimeoutSeconds(7200), "2h");
+	});
+
+	void it("keeps minutes when a budget over an hour is not a whole number of hours", () => {
+		assert.equal(formatTimeoutSeconds(5400), "90m");
+		assert.equal(formatTimeoutSeconds(3660), "61m");
+		assert.equal(formatTimeoutSeconds(3601), "3601s");
 	});
 });
 

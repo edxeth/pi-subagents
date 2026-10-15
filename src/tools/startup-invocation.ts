@@ -1,72 +1,30 @@
+import { parseArgs } from "@earendil-works/pi-coding-agent";
+
 /** True from process start until the startup prompt's launches finish; cleared by `markInitialPromptLaunchComplete`. */
 let initialPromptLaunchActive = isInitialPromptInvocation();
 
-export function isOneShotPromptInvocation(argv = process.argv): boolean {
-	for (let i = 2; i < argv.length; i++) {
-		const arg = argv[i];
-
-		if (arg === "--print" || arg === "-p") return true;
-
-		if (arg === "--mode" && (argv[i + 1] === "json" || argv[i + 1] === "rpc")) {
-			return true;
-		}
-	}
-
-	return false;
+function parseInvocation(argv: string[]): ReturnType<typeof parseArgs> {
+	// Pi parses before extensions register their flag types, so unknown long flags
+	// stay in `unknownFlags` until the resource loader validates them.
+	return parseArgs(argv.slice(2));
 }
 
-function hasInitialPromptArgument(argv = process.argv): boolean {
-	const optionsWithValue = new Set([
-		"--provider",
-		"--model",
-		"--api-key",
-		"--system-prompt",
-		"--append-system-prompt",
-		"--mode",
-		"--name",
-		"-n",
-		"--session",
-		"--session-id",
-		"--fork",
-		"--session-dir",
-		"--models",
-		"--tools",
-		"-t",
-		"--exclude-tools",
-		"-xt",
-		"--extension",
-		"-e",
-		"--skill",
-		"--prompt-template",
-		"--theme",
-		"--thinking",
-		"--tui-mode",
-		"--export",
-		"--list-models",
-	]);
+function isOneShotPromptArgs(args: ReturnType<typeof parseArgs>): boolean {
+	return args.print === true || args.mode === "json" || args.mode === "rpc";
+}
 
-	for (let i = 2; i < argv.length; i++) {
-		const arg = argv[i];
+function hasInitialPromptArgument(args: ReturnType<typeof parseArgs>): boolean {
+	return args.messages.length > 0 || args.fileArgs.length > 0;
+}
 
-		if (arg === "--") return i + 1 < argv.length;
-
-		if (optionsWithValue.has(arg)) {
-			i++;
-			continue;
-		}
-
-		if (arg.startsWith("-")) continue;
-
-		if (arg.startsWith("@")) continue;
-
-		return true;
-	}
-
-	return false;
+export function isOneShotPromptInvocation(argv = process.argv): boolean {
+	return isOneShotPromptArgs(parseInvocation(argv));
 }
 
 export function isInitialPromptInvocation(argv = process.argv): boolean {
-	return !isOneShotPromptInvocation(argv) && hasInitialPromptArgument(argv);
+	const args = parseInvocation(argv);
+
+	return !isOneShotPromptArgs(args) && hasInitialPromptArgument(args);
 }
 
 export function markInitialPromptLaunchComplete(): void {

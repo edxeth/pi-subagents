@@ -230,6 +230,26 @@ void describe("session.ts", () => {
 			assert.equal(findLastAssistantMessage([earlierStatus, msg]), "Subagent error");
 		});
 
+		void it("marks a final response that the output token limit cut off", () => {
+			// Pi 1.2 print mode exits 1 for this case, but the child's own done
+			// sidecar decides a background result, so the summary must say it.
+			const truncated = {
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [{ type: "text", text: "Findings so far: the parser drops" }],
+					stopReason: "length",
+				},
+			};
+
+			assert.deepEqual(findLastSubagentOutputWithSource([truncated]), {
+				summary:
+					"Findings so far: the parser drops\n\n" +
+					"Sub-agent output: the final response was cut off at the model's output token limit, so this report may be incomplete.",
+				summarySource: "subagent",
+			});
+		});
+
 		void it("does not scan past a final assistant length stop with no text", () => {
 			const earlierStatus = {
 				type: "message",

@@ -1,0 +1,120 @@
+import type { ToolExecutionEndEvent } from "@earendil-works/pi-coding-agent";
+import { readSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
+import { PI_SUBAGENT_IDLE_TIMEOUT } from "../../src/tools/timeout-reminders.ts";
+import {
+	afterEach,
+	assert,
+	createTestDir,
+	describe,
+	extensionContext,
+	ExtensionRecorder,
+	it,
+	join,
+	mkdirSync,
+	subagentDoneExtension,
+	writeFileSync,
+} from "../support/index.ts";
+import { sessionShutdownEvent } from "./extension-events.ts";
+
+const CHILD_ENV = ["PI_SUBAGENT_SESSION", PI_SUBAGENT_IDLE_TIMEOUT] as const;
+
+const savedEnv = new Map(CHILD_ENV.map((name) => [name, process.env[name]]));
+
+function toolExecutionEnd(toolCallId: string, parentToolCallId?: string): ToolExecutionEndEvent {
+	const event: ToolExecutionEndEvent = {
+		type: "tool_execution_end",
+		toolCallId,
+		toolName: "bash",
+		result: { content: [{ type: "text", text: "ok" }], details: {} },
+		isError: false,
+	};
+
+	if (parentToolCallId !== undefined) event.parentToolCallId = parentToolCallId;
+
+	return event;
+}
+
+/** Load the real child extension for a child whose session lives in a fresh directory. */
+function loadChild(idleTimeout: string | undefined) {
+	const sessionFile = join(createTestDir(), "child.jsonl");
+	writeFileSync(sessionFile, "");
+	process.env.PI_SUBAGENT_SESSION = sessionFile;
+
+	if (idleTimeout === undefined) delete process.env[PI_SUBAGENT_IDLE_TIMEOUT];
+	else process.env[PI_SUBAGENT_IDLE_TIMEOUT] = idleTimeout;
+	const recorder = new ExtensionRecorder();
+	subagentDoneExtension(recorder.api);
+
+	return { recorder, sessionFile };
+}
+
+void describe("nested tool progress for the parent's idle clock", () => {
+	afterEach(() => {
+		for (const [name, value] of savedEnv) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	});
+
+	void it("records a completed nested call and ignores the outer call", () => {
+		const { recorder, sessionFile } = loadChild("30");
+
+		recorder.emit(toolExecutionEnd("outer"), extensionContext());
+		assert.equal(readSubagentProgressSidecar(sessionFile), undefined, "a top-level result is in the transcript");
+
+		recorder.emit(toolExecutionEnd("outer/1", "outer"), extensionContext());
+		const stamp = readSubagentProgressSidecar(sessionFile);
+		assert.ok(stamp, "a nested completion is recorded");
+		assert.ok(stamp.startsWith(`${process.pid}:`), "the stamp names this process, so a restart never repeats it");
+	});
+
+	void it("reports a missing stamp as absent but lets any other read failure through", () => {
+		const sessionFile = join(createTestDir(), "child.jsonl");
+		assert.equal(readSubagentProgressSidecar(sessionFile), undefined);
+
+		// A directory in the sidecar's place fails with EISDIR, which is not "no stamp yet".
+		mkdirSync(`${sessionFile}.progress`);
+		assert.throws(() => readSubagentProgressSidecar(sessionFile), { code: "EISDIR" });
+	});
+
+	void it("writes at most one stamp per second and changes the stamp on the next write", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+		const { recorder, sessionFile } = loadChild("30");
+
+		recorder.emit(toolExecutionEnd("outer/1", "outer"), extensionContext());
+		const first = readSubagentProgressSidecar(sessionFile);
+
+		t.mock.timers.tick(500);
+		recorder.emit(toolExecutionEnd("outer/2", "outer"), extensionContext());
+		assert.equal(readSubagentProgressSidecar(sessionFile), first, "completions inside one second share a write");
+
+		t.mock.timers.tick(500);
+		recorder.emit(toolExecutionEnd("outer/3", "outer"), extensionContext());
+		const third = readSubagentProgressSidecar(sessionFile);
+		assert.ok(third);
+		assert.notEqual(third, first, "a later completion changes the stamp");
+	});
+
+	void it("records nothing when the parent set no idle budget", () => {
+		const { recorder, sessionFile } = loadChild(undefined);
+
+		recorder.emit(toolExecutionEnd("outer/1", "outer"), extensionContext());
+		assert.equal(readSubagentProgressSidecar(sessionFile), undefined);
+	});
+
+	void it("shuts down without error when no nested call ever recorded a stamp", () => {
+		const { recorder, sessionFile } = loadChild("30");
+
+		assert.doesNotThrow(() => recorder.emit(sessionShutdownEvent(), extensionContext()));
+		assert.equal(readSubagentProgressSidecar(sessionFile), undefined);
+	});
+
+	void it("removes the stamp when the child session shuts down", () => {
+		const { recorder, sessionFile } = loadChild("30");
+
+		recorder.emit(toolExecutionEnd("outer/1", "outer"), extensionContext());
+		assert.ok(readSubagentProgressSidecar(sessionFile));
+		recorder.emit(sessionShutdownEvent(), extensionContext());
+		assert.equal(readSubagentProgressSidecar(sessionFile), undefined);
+	});
+});

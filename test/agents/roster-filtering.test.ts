@@ -106,11 +106,13 @@ void describe("roster filtering", () => {
 		const results = await host.emitAndCollect(
 			{
 				type: "before_agent_start",
+				messageType: "user",
 				prompt: "",
 				systemPrompt: "",
 				systemPromptOptions: {
 					cwd: dir,
 					selectedTools: [],
+					hiddenTools: [],
 					toolSnippets: {},
 					toolGuidelines: {},
 					promptGuidelines: [],

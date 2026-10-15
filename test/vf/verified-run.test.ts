@@ -366,16 +366,23 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = await launchVerifiedFanOut(
+		const { running, runDir } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "freeze recipients", agent: "vf-worker" },
 			loadVfAgent(repo),
 			ctx,
 		);
 
-		const manifest = readVerifiedRunManifest(runDir);
-		assert.deepEqual(manifest.request.authorizedRecipients, ["session-child", "session-ancestor"]);
-		await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
-		rmSync(artifactRoot, { recursive: true, force: true });
+		try {
+			const manifest = readVerifiedRunManifest(runDir);
+			assert.deepEqual(manifest.request.authorizedRecipients, ["session-child", "session-ancestor"]);
+		} finally {
+			await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
+			// Cancellation waits for the supervisor's manifest, not the parent's
+			// separate completion watcher. Both must finish before its files go away.
+			assert.ok(running.completionPromise);
+			await running.completionPromise;
+			rmSync(artifactRoot, { recursive: true, force: true });
+		}
 	});
 
 	void it("threads the frontmatter criteria into the frozen verifier request (precedence over the packaged generic fallback)", async () => {

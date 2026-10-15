@@ -666,6 +666,30 @@ void describe("session_start subagent widget label", () => {
 		}
 	});
 
+	void it("renders only the name when the launch names no agent definition", () => {
+		const originalName = process.env.PI_SUBAGENT_NAME;
+		const originalAgent = process.env.PI_SUBAGENT_AGENT;
+		process.env.PI_SUBAGENT_NAME = "night-scout";
+		delete process.env.PI_SUBAGENT_AGENT;
+
+		try {
+			const recorder = loadChild();
+			const ui = recordingUi();
+			recorder.emit(sessionStartEvent(), extensionContext({ ui }));
+			const factory = ui.widgets.find((entry) => entry.key === "subagent-tools")?.content;
+
+			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
+
+			const [line] = factory(new FixtureTui(80, 24), rendererTheme()).render(80);
+			const text = stripAnsi(line);
+
+			assert.match(text, /night-scout/);
+			assert.doesNotMatch(text, /\(|\)|undefined/);
+		} finally {
+			restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
+		}
+	});
+
 	void it("truncates the label with an ellipsis on narrow terminals", () => {
 		const originalName = process.env.PI_SUBAGENT_NAME;
 		const originalAgent = process.env.PI_SUBAGENT_AGENT;

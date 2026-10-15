@@ -27,6 +27,8 @@ Special thanks to [@FasalZein](https://github.com/FasalZein) and [@isthatyousaf]
 pi install git:github.com/edxeth/pi-subagents
 ```
 
+`pi-subagents` is tested against Pi 1.2.0.
+
 ## The model
 
 A subagent is a named agent file plus a launch policy.
@@ -289,15 +291,17 @@ timeout-warn-threshold: 80%
 
 `idle-timeout` measures time without output. Use it for a child that stops working and never reports, for example one that waits inside a tool that never returns.
 
-Only the child's own work counts as output. Its messages and completed tool results count. A message that Pi writes into the child's session does not count. Time inside one long tool call counts as silence, because the call has not produced a result.
+Only the child's own work counts as output. Its messages and completed tool results count. A message that Pi writes into the child's session does not count.
 
-That last rule is the purpose of the field. A child stuck inside a tool call is what `idle-timeout` catches. But a slow build looks the same to Pi. Set `idle-timeout` higher than the slowest tool call the child makes.
+When `idle-timeout` is set, completed nested tool calls inside tools such as codemode or an `exec` adapter count as progress. The child records nested progress at most once per second through a sidecar, so this also works for ephemeral `no-session` children without a JSONL file. Time inside an individual call counts as silence until it completes, so a hung call keeps consuming the idle budget.
+
+That last rule is the purpose of the field. A child stuck inside a tool call is what `idle-timeout` catches. But a slow build still looks like silence while its current call is running. Set `idle-timeout` higher than the slowest individual tool call the child makes.
 
 The idle clock starts at launch, not at the child's first word. A child that hangs before it says anything must also be caught. Set the value high enough for the process start and the first model reply. A few tens of seconds is the smallest useful value.
 
 Both fields take whole seconds. If the value is not a positive whole number, the agent file fails to load. A typo must not become "no limit", because that is the problem the field prevents.
 
-Both limits work for a background child and for a child in a pane. For a background child, Pi sends `SIGTERM` to the process group. Five seconds later Pi sends `SIGKILL`, but only while the process group is still alive. For a child in a pane, Pi closes the pane, because there is no separate process to signal. If the close fails, Pi tries again. If every try fails, the result says so.
+Both limits work for a background child and for a child in a pane. For a background child, Pi sends `SIGTERM` to the process group. Five seconds later Pi sends `SIGKILL`, but only while the process group may still hold a running process. Pi reports the result only after the group has stopped. A group that holds only defunct (zombie) processes counts as stopped, because no signal can remove them and they cannot run. Pi tells zombies from running processes with `ps` on Linux and macOS. Where `ps` is missing, fails, or prints output Pi cannot read, Pi cannot prove the group stopped. The `SIGKILL` never waits for a `ps` scan, and the cleanup deadline is fixed from the first `SIGTERM`: the five-second grace plus one second, whether or not the child process ever exits. At that deadline Pi delivers the result with the kill marked as unconfirmed. The parent message warns that processes may still run, and a result with an unconfirmed kill is never filed as a completion, also for an abort or a wrap-up where no limit expired. In a wrap-up Pi starts no continuation beside a group that may still run. For a child in a pane, Pi closes the pane, because there is no separate process to signal. If the close fails, Pi tries again. If every try fails, the result says so.
 
 When both limits are set, neither resets the other. The first hard limit reached stops the child. If `timeout-warn-threshold` is enabled, the first soft threshold reached starts one wrap-up phase; the other soft threshold no longer starts a second one.
 
@@ -306,6 +310,8 @@ When both limits are set, neither resets the other. The first hard limit reached
 `timeout-warn-threshold` is off until you set it. It is an enforced soft deadline, not a queued advisory steer.
 
 The child receives its clock contract before its first model call. It includes the launch timestamp and says explicitly that inherited or forked conversation consumed zero seconds. The child must use the supplied timestamps instead of estimating elapsed work from transcript length.
+
+With Pi 0.86 and later, pi-subagents adds the contract to `systemPromptOptions.sections` under `subagent_time_budget`. Pi renders it with the base prompt, structured skills, and sections added by other extensions. Pi 0.85 uses a compatibility path that appends the contract to the assembled prompt.
 
 At the threshold, the parent acts from its own process:
 
@@ -653,7 +659,7 @@ One exception: attempt sessions of an `llm-as-a-verifier` launch are never resum
 
 ## Child output
 
-The child's final assistant message is its output.
+The child's final assistant message is its output. If that message contains text but stops at the model's output token limit, the parent appends a note that the report may be incomplete. This note does not change the child's exit status.
 
 For large output, let the child use Pi's `write` tool and mention the path in its final message.
 

@@ -274,6 +274,41 @@ void describe("result router", () => {
 		assert.equal(sent[0].details.errorMessage, "provider unavailable");
 	});
 
+	void it("warns the parent that processes may still run when no budget expired", () => {
+		const { pi, sent } = recordingParent();
+		const running = makeRunning();
+		setRunningSubagentForTest(running);
+
+		routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult({ exitCode: 1, error: "cancelled", summary: "Subagent cancelled.", timeoutKillFailed: true }),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+
+		assert.match(sent[0].content, /could not confirm that this sub-agent's processes stopped/);
+		assert.equal(sent[0].details.timeoutKillFailed, true);
+		assert.equal(getCompletedSubagentResultForTest(running.id)?.status, "cancelled");
+	});
+
+	void it("warns once for an unconfirmed stop that also hit a timeout budget", () => {
+		const { pi, sent } = recordingParent();
+		const running = makeRunning();
+		setRunningSubagentForTest(running);
+
+		routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult({ exitCode: 143, timedOut: "timeout", timedOutAfter: 10, timeoutKillFailed: true }),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+
+		assert.equal(sent[0].content.match(/could not confirm/g)?.length, 1);
+		assert.equal(sent[0].details.timeoutKillFailed, true);
+	});
+
 	void it("renders an ordinary non-zero exit as a failed child result", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
@@ -452,6 +487,103 @@ void describe("result router", () => {
 		);
 	});
 
+	void it("keeps a ping whose child could not be confirmed stopped, and warns before any resume", () => {
+		const { pi, sent } = recordingParent();
+		const running = makeRunning();
+		setRunningSubagentForTest(running);
+
+		const routed = routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult({
+				exitCode: 1,
+				error: "cancelled",
+				summary: "Subagent cancelled, but its process group could not be confirmed stopped.",
+				summarySource: "runtime",
+				outputTokens: 42,
+				timeoutKillFailed: true,
+				ping: { name: "Result child", message: "Need parent input." },
+			}),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+
+		assert.deepEqual(routed, { kind: "ping", delivered: true });
+		assert.equal(sent[0].customType, "subagent_ping");
+		assert.equal(sent[0].details.message, "Need parent input.");
+		assert.equal(sent[0].details.outputTokens, 42);
+		assert.equal(sent[0].details.timeoutKillFailed, true);
+		assert.match(sent[0].content, /Need parent input\./);
+		assert.match(sent[0].content, /could not confirm that this sub-agent's processes stopped/);
+		assert.match(sent[0].content, /Resume this session only after you have confirmed those old processes stopped/);
+	});
+
+	void it("adds no cleanup warning to an ordinary ping", () => {
+		const { pi, sent } = recordingParent();
+		const running = makeRunning();
+		setRunningSubagentForTest(running);
+
+		routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult({ ping: { name: "Result child", message: "Need parent input." } }),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+
+		assert.doesNotMatch(sent[0].content, /Warning|only after you have confirmed/);
+		assert.equal(sent[0].details.timeoutKillFailed, undefined);
+	});
+
+	void it("leaves a ping to the awaiting caller when steering is off, and still drops the child", () => {
+		const { pi, sent } = recordingParent();
+		let widgetUpdates = 0;
+		const running = makeRunning({ allowSteerDelivery: false });
+		setRunningSubagentForTest(running);
+
+		const routed = routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult({ ping: { name: "Result child", message: "Need parent input." } }),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {
+				widgetUpdates += 1;
+			},
+		});
+
+		assert.deepEqual(routed, { kind: "ping", delivered: false });
+		assert.equal(sent.length, 0, "the awaiting call reports the ping, so no steer message may duplicate it");
+		assert.equal(widgetUpdates, 1);
+		assert.equal(getCompletedSubagentResultForTest(running.id), undefined);
+	});
+
+	void it("names the session to resume in a ping only when the child has one", () => {
+		for (const [sessionFile, expected] of [
+			["/tmp/pinging-child.jsonl", true],
+			[undefined, false],
+		] as const) {
+			const { pi, sent } = recordingParent();
+			const running = makeRunning({ sessionFile: sessionFile ?? "/tmp/unused.jsonl" });
+			setRunningSubagentForTest(running);
+
+			routeSubagentOutcome({
+				pi,
+				running,
+				result: makeResult({ sessionFile, ping: { name: "Result child", message: "Need parent input." } }),
+				formatElapsed: (seconds) => `${seconds}s`,
+				updateWidget: () => {},
+			});
+
+			assert.equal(sent.length, 1);
+
+			if (expected) {
+				assert.match(sent[0].content, /Resume: pi --session \/tmp\/pinging-child\.jsonl/);
+			} else {
+				assert.doesNotMatch(sent[0].content, /Session:|Resume:|undefined/);
+			}
+		}
+	});
+
 	void it("routes child pings without caching a completed result", () => {
 		const { pi, sent } = recordingParent();
 		let widgetUpdates = 0;
@@ -478,6 +610,7 @@ void describe("result router", () => {
 		assert.equal(widgetUpdates, 1);
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].customType, "subagent_ping");
+		assert.equal(sent[0].display, true, "the operator must see that a child asked for help");
 		assert.equal(sent[0].details.id, running.id);
 		assert.equal(sent[0].details.message, "Need parent input.");
 		assert.match(sent[0].content, /Need parent input\./);

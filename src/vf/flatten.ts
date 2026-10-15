@@ -224,6 +224,18 @@ function patchCommandBlock(name: string, args: JsonObject): TraceBlockDraft {
 	return { kind: "command", text: `[Command] ${name}\n${input}`.trimEnd() };
 }
 
+/** The command block for a call that runs a shell command or a script; undefined for any other tool. */
+function shellOrScriptCommandBlock(name: string, args: JsonObject): TraceBlockDraft | undefined {
+	const command = readJsonString(args.command) ?? readJsonString(args.cmd);
+
+	if (command !== undefined) return shellCommandBlock(command);
+	const code = readJsonString(args.code);
+
+	if (code !== undefined) return scriptCommandBlock(name, code);
+
+	return undefined;
+}
+
 /**
  * Map one tool call to its trace command line(s). A shell command (`command`
  * or `cmd`, as in bash or Codex's exec_command) shows the command; a script
@@ -234,12 +246,9 @@ function patchCommandBlock(name: string, args: JsonObject): TraceBlockDraft {
  * stays attributable to a call.
  */
 function toolCallCommandBlocks(name: string, args: JsonObject): TraceBlockDraft[] {
-	const command = readJsonString(args.command) ?? readJsonString(args.cmd);
+	const executed = shellOrScriptCommandBlock(name, args);
 
-	if (command !== undefined) return [shellCommandBlock(command)];
-	const code = readJsonString(args.code);
-
-	if (code !== undefined) return [scriptCommandBlock(name, code)];
+	if (executed) return [executed];
 
 	if (name === "edit") return [editCommandBlock(args)];
 

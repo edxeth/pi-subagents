@@ -2,8 +2,10 @@ import { ChildProcess, spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
+import { createProcessGroupInspector } from "../../src/runtime/process-group-liveness.ts";
 import { stopRunningSubagentWithDeps } from "../../src/runtime/running-registry.ts";
 import { hasSubagentExitSidecar, writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
+import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { readSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
 import type { RunningSubagent, SubagentTimeoutBudget } from "../../src/types.ts";
@@ -177,6 +179,11 @@ function makeRuntime(
 	};
 }
 
+/** While the group still exists, ps is unavailable: the wait stays conservative. */
+function psIsMissing(): Promise<string> {
+	return Promise.reject(Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" }));
+}
+
 async function runExitSidecarRace(
 	timerOrder: "group" | "poll",
 ): Promise<Awaited<ReturnType<typeof watchBackgroundSubagentWithRuntime>>> {
@@ -184,20 +191,16 @@ async function runExitSidecarRace(
 	const child = new ChildProcess();
 	Object.defineProperty(child, "pid", { value: 42 });
 	Object.defineProperty(child, "exitCode", { value: 0, writable: true });
-	let probes = 0;
+	const exitedAt = Date.now();
+
+	// The group disappears at the first group poll (25ms) or at the first
+	// watcher poll (1000ms), so the other poll is the one that arrives second.
+	const groupGoneAt = exitedAt + (timerOrder === "group" ? 25 : 1000);
 
 	const processProbe = {
 		platform: "linux" as const,
 		kill() {
-			probes += 1;
-
-			// The initial exit handler is probe 1. With the 25ms group poll and
-			// 1000ms watcher poll both due, probe 41 is the watcher poll.
-			if (timerOrder === "poll" && probes >= 41) {
-				throw Object.assign(new Error("process group is gone"), { code: "ESRCH" });
-			}
-
-			if (timerOrder === "group" && probes === 2) {
+			if (Date.now() >= groupGoneAt) {
 				throw Object.assign(new Error("process group is gone"), { code: "ESRCH" });
 			}
 
@@ -214,7 +217,7 @@ async function runExitSidecarRace(
 			terminateBackgroundChildProcess() {},
 		},
 		new AbortController().signal,
-		{ processProbe },
+		{ processProbe, readProcessTable: psIsMissing },
 	);
 
 	writeSubagentExitSidecar(sessionFile, {
@@ -449,6 +452,44 @@ void describe("background watcher timeout budgets", () => {
 		});
 	});
 
+	void it("counts nested tool completions as progress while the session file is silent", async () => {
+		// A codemode script runs its tools without transcript entries; the child
+		// records each completed nested call in the progress sidecar instead.
+		const sessionFile = makeSession();
+		const child = new ChildProcess();
+		const signals: Array<NodeJS.Signals> = [];
+		// The first poll (after one second) only takes a baseline, so the
+		// budget must outlast it for any later stamp to count.
+		const running = makeRunning(sessionFile, child, { idleTimeoutSeconds: 2 });
+		const startedAt = Date.now();
+		const scriptRunsForMs = 4_400;
+		let completedCalls = 0;
+
+		const nestedCalls = setInterval(() => {
+			completedCalls += 1;
+			writeSubagentProgressSidecar(sessionFile, String(completedCalls));
+		}, 300);
+
+		setTimeout(() => clearInterval(nestedCalls), scriptRunsForMs).unref();
+
+		const result = await settleWithin(
+			watchBackgroundSubagentWithRuntime(
+				running,
+				makeRuntime(signals, child, sessionFile),
+				new AbortController().signal,
+			),
+			10_000,
+			"nested progress then silence",
+		);
+
+		clearInterval(nestedCalls);
+		assert.equal(result.timedOut, "idle-timeout", "silence after the script still spends the idle budget");
+		assert.ok(
+			Date.now() - startedAt >= scriptRunsForMs,
+			`stopped after ${Date.now() - startedAt}ms, while nested calls were still completing`,
+		);
+	});
+
 	void it("records the resume block the agent asked for", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
@@ -644,12 +685,16 @@ void describe("background watcher timeout budgets", () => {
 		const firstPid = pidOf(firstChild);
 		const wrapUpChild = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
-		let groupAliveAtRestart = true;
+		let liveMembersAtRestart = true;
 
+		// The restart waits for a process-table scan to prove the killed group
+		// stopped. An injected 900 ms scan delay reproduced an extra
+		// hard-deadline SIGTERM against the former 2 s fixture budget,
+		// so the wrap-up reserve must outlast it: soft deadline 2 s, hard 4 s.
 		const running = makeRunning(
 			sessionFile,
 			firstChild,
-			{ timeoutSeconds: 2 },
+			{ timeoutSeconds: 4 },
 			{
 				timeoutWarnThreshold: 50,
 			},
@@ -668,7 +713,8 @@ void describe("background watcher timeout budgets", () => {
 						} catch {}
 					},
 					async restartForTimeoutWrapUp(current) {
-						groupAliveAtRestart = isProcessGroupAlive(firstPid);
+						// A killed descendant can stay a zombie when its new parent never reaps it; only a running member overlaps.
+						liveMembersAtRestart = await createProcessGroupInspector().mayHaveLiveMembers(firstPid);
 						current.childProcess = wrapUpChild;
 						appendAssistantEntry(sessionFile, "reaped-wrap-up", "Old group reaped before report.");
 						writeSubagentExitSidecar(sessionFile, { type: "done" });
@@ -678,8 +724,8 @@ void describe("background watcher timeout budgets", () => {
 				new AbortController().signal,
 				{ timeoutKillEscalationMs: 200 },
 			),
-			// 8s settle window: the 2s hard budget plus signal escalation leaves
-			// ~1.5s slack at 4s, which missed under concurrent host load (two
+			// 8s settle window: the 4s hard budget plus signal escalation leaves
+			// little slack at 4s, which missed under concurrent host load (two
 			// mutate.py baseline failures at 4007ms; the asserted contract —
 			// signal sequence, no restart over a live group — is unchanged).
 			8000,
@@ -687,7 +733,7 @@ void describe("background watcher timeout budgets", () => {
 		);
 
 		assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
-		assert.equal(groupAliveAtRestart, false, "the replacement must not overlap a stubborn old descendant");
+		assert.equal(liveMembersAtRestart, false, "the replacement must not overlap a stubborn old descendant");
 		assert.equal(result.timedOut, undefined);
 	});
 

@@ -309,7 +309,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		resetSubagentBatchStopRequest();
 		applySubagentLineage(ctx);
 		attachWidgetContext(ctx);
-		orchestrator.handleSessionStart(ctx);
+		orchestrator.handleSessionStart(ctx, event.reason);
 		adoptVerifiedRunsAtSessionStart(pi, ctx);
 
 		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
@@ -391,7 +391,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	pi.on("session_shutdown", async (event, ctx) => {
 		traceSubagentLaunch("session.shutdown", {
 			coordinatorOnlyTurnStop: stopAfterCurrentSubagentBatch,
-			eventKeys: Object.keys(event ?? {}),
+			eventKeys: Object.keys(event),
 			running: runningSubagents.size,
 		});
 

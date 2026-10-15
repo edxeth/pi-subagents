@@ -1,25 +1,25 @@
-import { existsSync, statSync } from "node:fs";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "../agents/titles.ts";
 import { consumeSubagentExitSignal } from "../mux.ts";
 import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
-import { getEntries, getEntryCount, getNewEntries, readSessionEntryLike } from "../session/session.ts";
+import { getEntries, readSessionEntryLike } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import {
 	buildBackgroundCancellationResult,
 	buildBackgroundExitResult,
 	buildBackgroundRestartTimeoutResult,
 	buildBackgroundSpawnFailureResult,
+	buildBackgroundUnconfirmedAbortResult,
 	buildBackgroundWrapUpStartupFailure,
 } from "./background-exit-summary.ts";
+import { isRefusedSignalError, terminateBackgroundGeneration } from "./background-shutdown.ts";
+import { observeProgressSidecar, observeSessionGrowth } from "./child-progress-observer.ts";
+import { type ProcessProbe, type ProcessTableReader, createProcessGroupInspector } from "./process-group-liveness.ts";
 import {
+	TIMEOUT_KILL_CONFIRM_MS,
 	TIMEOUT_KILL_ESCALATION_MS,
 	checkSubagentTimeout,
 	checkSubagentTimeoutWrapUp,
 	getSubagentNextDeadlineAt,
-	hasChildProgress,
-	observeSubagentProgress,
 } from "./timeout-budget.ts";
 import { startTimeoutWrapUpWithinDeadline } from "./timeout-restart.ts";
 
@@ -29,15 +29,16 @@ export interface BackgroundWatchRuntime {
 	restartForTimeoutWrapUp?(running: RunningSubagent, signal: AbortSignal): Promise<void>;
 }
 
-type ProcessProbe = Pick<NodeJS.Process, "platform" | "kill">;
-
 export interface BackgroundWatchOptions {
 	/** Grace before a timeout kill escalates to SIGKILL. Injectable for tests. */
 	timeoutKillEscalationMs?: number;
 	processProbe?: ProcessProbe;
+	/** Reads the process table with `ps`. Injectable for tests. */
+	readProcessTable?: ProcessTableReader;
 }
 
-const MISSING_PROCESS_SCHEMA = Type.Object({ code: Type.Literal("ESRCH") });
+const UNCONFIRMED_GROUP_STOP_MESSAGE =
+	"the interrupted child's process group could not be confirmed stopped, so no replacement was started.";
 
 type BackgroundGenerationOutcome = { kind: "restart" } | { kind: "result"; result: SubagentResult };
 
@@ -51,55 +52,6 @@ function terminateChildProcessGroup(running: RunningSubagent, signal: NodeJS.Sig
 	} catch {
 		child.kill(signal);
 	}
-}
-
-/**
- * True while any process in the child's group still exists.
- *
- * The group, not the leader: a leader can exit while the descendants it
- * spawned keep running, and those are the processes still burning the budget.
- */
-function isChildProcessGroupAlive(running: RunningSubagent, processProbe: ProcessProbe): boolean {
-	const pid = running.childProcess?.pid;
-
-	return pid ? isProcessGroupAlive(pid, processProbe) : false;
-}
-
-function isProcessGroupAlive(pid: number, processProbe: ProcessProbe): boolean {
-	try {
-		processProbe.kill(processProbe.platform === "win32" ? pid : -pid, 0);
-
-		return true;
-	} catch (error) {
-		return !Value.Check(MISSING_PROCESS_SCHEMA, error);
-	}
-}
-
-async function terminateBackgroundGeneration(
-	running: RunningSubagent,
-	runtime: BackgroundWatchRuntime,
-	escalationMs: number,
-	processProbe: ProcessProbe,
-): Promise<void> {
-	const pid = running.childProcess?.pid;
-	runtime.terminateBackgroundChildProcess(running, "SIGTERM");
-
-	if (!pid) return;
-	const escalationAt = Date.now() + escalationMs;
-	const giveUpAt = escalationAt + 1000;
-	let escalated = false;
-
-	while (isProcessGroupAlive(pid, processProbe) && Date.now() < giveUpAt) {
-		if (!escalated && Date.now() >= escalationAt) {
-			escalated = true;
-			runtime.terminateBackgroundChildProcess(running, "SIGKILL");
-		}
-
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: each probe depends on the previous delay elapsing.
-		await new Promise((resolve) => setTimeout(resolve, 25));
-	}
-
-	if (isProcessGroupAlive(pid, processProbe)) running.timeoutKillFailed = true;
 }
 
 /**
@@ -225,7 +177,7 @@ async function continueBackgroundWrapUpGeneration(
 					current,
 					runtime,
 					options.timeoutKillEscalationMs ?? TIMEOUT_KILL_ESCALATION_MS,
-					options.processProbe ?? process,
+					createProcessGroupInspector(options),
 				),
 		});
 
@@ -256,40 +208,24 @@ function watchBackgroundGeneration(
 	const processGroupPid = child.pid;
 	const terminalGraceMs = 1000;
 	const killEscalationMs = options.timeoutKillEscalationMs ?? TIMEOUT_KILL_ESCALATION_MS;
-	const processProbe = options.processProbe ?? process;
+	const groupInspector = createProcessGroupInspector(options);
 
 	const observeSession = (now: number): boolean => {
-		try {
-			if (!existsSync(running.sessionFile)) return false;
-			const stat = statSync(running.sessionFile);
-			const previousEntries = running.entries ?? 0;
-			const entries = getEntryCount(running.sessionFile);
+		const sessionReadable =
+			observeSessionGrowth(running, now) && (!running.noSession || running.timeoutWarnThreshold !== undefined);
 
-			const produced =
-				entries > previousEntries ? hasChildProgress(getNewEntries(running.sessionFile, previousEntries)) : false;
+		observeProgressSidecar(running, now);
 
-			observeSubagentProgress(running, stat.size, now, produced);
-			running.entries = entries;
-
-			return !running.noSession || running.timeoutWarnThreshold !== undefined;
-		} catch {
-			return false;
-		}
-	};
-
-	const onAbort = () => {
-		terminateChildProcessGroup(running, "SIGTERM");
-		setTimeout(() => {
-			if (processGroupPid && isProcessGroupAlive(processGroupPid, processProbe)) {
-				terminateChildProcessGroup(running, "SIGKILL");
-			}
-		}, 5000);
+		return sessionReadable;
 	};
 
 	return new Promise((resolve) => {
 		let settled = false;
 		let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 		let groupExitPoll: ReturnType<typeof setInterval> | undefined;
+		let abortKillTimer: ReturnType<typeof setTimeout> | undefined;
+		let cleanupDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
+		let exited: { code: number | null; exitSignal: ReturnType<typeof consumeSubagentExitSignal> } | undefined;
 
 		const cleanup = () => {
 			clearInterval(pollInterval);
@@ -297,6 +233,10 @@ function watchBackgroundGeneration(
 			if (deadlineTimer) clearTimeout(deadlineTimer);
 
 			if (groupExitPoll) clearInterval(groupExitPoll);
+
+			if (abortKillTimer) clearTimeout(abortKillTimer);
+
+			if (cleanupDeadlineTimer) clearTimeout(cleanupDeadlineTimer);
 
 			if (running.timeoutKillTimer) {
 				clearTimeout(running.timeoutKillTimer);
@@ -315,18 +255,41 @@ function watchBackgroundGeneration(
 			resolve(outcome);
 		};
 
+		// SIGKILL goes to any group not already proven stopped. It never waits
+		// for a process-table scan, which may fail slowly.
+		const killUnlessStopped = (kill: () => void) => {
+			if (!settled && processGroupPid && !groupInspector.knownStopped(processGroupPid)) kill();
+		};
+
+		// The cleanup verdict is due a fixed time after termination begins,
+		// whether or not the leader ever exits or a scan ever answers.
+		const armCleanupDeadline = () => {
+			if (cleanupDeadlineTimer || !processGroupPid) return;
+			cleanupDeadlineTimer = setTimeout(onCleanupDeadline, killEscalationMs + TIMEOUT_KILL_CONFIRM_MS);
+			cleanupDeadlineTimer.unref?.();
+		};
+
 		const beginKill = () => {
 			if (!running.timeoutKillTimer) {
 				running.timeoutKillTimer = setTimeout(() => {
 					running.timeoutKillTimer = undefined;
-
-					if (settled || !processGroupPid || !isProcessGroupAlive(processGroupPid, processProbe)) return;
-					runtime.terminateBackgroundChildProcess(running, "SIGKILL");
+					killUnlessStopped(() => runtime.terminateBackgroundChildProcess(running, "SIGKILL"));
 				}, killEscalationMs);
 				running.timeoutKillTimer.unref?.();
 			}
 
+			armCleanupDeadline();
 			runtime.terminateBackgroundChildProcess(running, "SIGTERM");
+		};
+
+		const onAbort = () => {
+			terminateChildProcessGroup(running, "SIGTERM");
+			abortKillTimer = setTimeout(
+				() => killUnlessStopped(() => terminateChildProcessGroup(running, "SIGKILL")),
+				killEscalationMs,
+			);
+			abortKillTimer.unref?.();
+			armCleanupDeadline();
 		};
 
 		// A spent hard budget must terminate the child even when it has no
@@ -395,10 +358,10 @@ function watchBackgroundGeneration(
 		const reapTerminalSummary = createTerminalSummaryReaper(running, runtime, terminalGraceMs);
 
 		const pollSawDeadGroup = (): boolean => {
-			if (processGroupPid && !isChildProcessGroupAlive(running, processProbe)) {
+			if (processGroupPid && !groupInspector.groupExists(processGroupPid)) {
 				// The exit handler already consumed the sidecar; let its group waiter
 				// finalize the captured result instead of consuming it a second time.
-				if (groupExitPoll) return true;
+				if (exited) return true;
 				finalizeExit(child.exitCode, consumeSubagentExitSignal(running.sessionFile));
 
 				return true;
@@ -442,18 +405,70 @@ function watchBackgroundGeneration(
 		const runtimeOwnsExit = (): boolean =>
 			Boolean(running.timeoutExpiry) || Boolean(running.timeoutWrapUp && !running.timeoutWrapUpMode) || signal.aborted;
 
-		const armGroupExitWaiter = (
-			groupPid: number,
+		// The kill escalation has run and had time to take effect, yet the group
+		// may still hold live processes. Report that instead of waiting forever,
+		// and never start a replacement beside processes that may still run.
+		const finalizeUnconfirmedGroup = (
 			code: number | null,
 			exitSignal: ReturnType<typeof consumeSubagentExitSignal>,
 		) => {
-			if (groupExitPoll) return;
+			running.timeoutKillFailed = true;
+
+			if (signal.aborted && !running.timeoutExpiry) {
+				finish({ kind: "result", result: buildBackgroundUnconfirmedAbortResult(running, code, exitSignal) });
+
+				return;
+			}
+
+			if (shouldRestartForWrapUp(running, signal.aborted, exitSignal?.reason)) {
+				finish({
+					kind: "result",
+					result: buildBackgroundWrapUpStartupFailure(running, UNCONFIRMED_GROUP_STOP_MESSAGE),
+				});
+
+				return;
+			}
+
+			finalizeExit(code, exitSignal);
+		};
+
+		// The leader's reported exit, or its state read now when it never reported one.
+		const exitedOrCurrentState = () =>
+			exited ?? { code: child.exitCode, exitSignal: consumeSubagentExitSignal(running.sessionFile) };
+
+		const onCleanupDeadline = () => {
+			cleanupDeadlineTimer = undefined;
+
+			if (settled) return;
+
+			// Proven stopped just now: the exit event (or the next poll) finalizes it.
+			if (processGroupPid && groupInspector.knownStopped(processGroupPid)) {
+				if (exited) finalizeExit(exited.code, exited.exitSignal);
+
+				return;
+			}
+
+			const captured = exitedOrCurrentState();
+			finalizeUnconfirmedGroup(captured.code, captured.exitSignal);
+		};
+
+		// Polls only to notice the group stopping after the leader exited. The
+		// verdict for a group that never stops comes from the cleanup deadline.
+		const armGroupExitWaiter = (groupPid: number) => {
+			let checking = false;
+
+			const checkGroup = async () => {
+				if (await groupInspector.mayHaveLiveMembers(groupPid)) return;
+
+				if (!settled && exited) finalizeExit(exited.code, exited.exitSignal);
+			};
 
 			groupExitPoll = setInterval(() => {
-				if (isProcessGroupAlive(groupPid, processProbe)) return;
-				clearInterval(groupExitPoll);
-				groupExitPoll = undefined;
-				finalizeExit(code, exitSignal);
+				if (checking) return;
+				checking = true;
+				void checkGroup().finally(() => {
+					checking = false;
+				});
 			}, 25);
 			groupExitPoll.unref?.();
 		};
@@ -461,8 +476,10 @@ function watchBackgroundGeneration(
 		const onExit = (code: number | null) => {
 			const exitSignal = consumeSubagentExitSignal(running.sessionFile);
 
-			if (runtimeOwnsExit() && processGroupPid && isProcessGroupAlive(processGroupPid, processProbe)) {
-				armGroupExitWaiter(processGroupPid, code, exitSignal);
+			if (runtimeOwnsExit() && processGroupPid && !groupInspector.knownStopped(processGroupPid)) {
+				exited = { code, exitSignal };
+				armCleanupDeadline();
+				armGroupExitWaiter(processGroupPid);
 
 				return;
 			}
@@ -471,18 +488,24 @@ function watchBackgroundGeneration(
 		};
 
 		const onError = (error: Error) => {
-			if (shouldRestartForWrapUp(running, signal.aborted)) {
-				finish({ kind: "restart" });
+			// A refused signal says nothing about the child: it may still be running. The
+			// group probe, the SIGKILL escalation and the cleanup deadline decide, so no
+			// replacement starts and no verdict is given while the group may be live. Only
+			// a group already gone has a verdict to give. The error is emitted on every
+			// refused signal, so this listener stays until the watch settles.
+			if (isRefusedSignalError(error)) {
+				pollSawDeadGroup();
 
 				return;
 			}
 
+			// Any other error means the child never ran, so no replacement is started for it.
 			finish({ kind: "result", result: buildBackgroundSpawnFailureResult(running, error) });
 		};
 
 		signal.addEventListener("abort", onAbort, { once: true });
 		child.once("exit", onExit);
-		child.once("error", onError);
+		child.on("error", onError);
 		armDeadlineTimer();
 	});
 }

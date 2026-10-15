@@ -44,6 +44,8 @@ await import("./tools/subagent-kill-tool.test.ts");
 
 await import("./tools/skill-visibility.test.ts");
 
+await import("./tools/child-system-prompt.test.ts");
+
 await import("./vf/verifier-profile.test.ts");
 
 await import("./vf/supervisor.test.ts");
@@ -82,11 +84,15 @@ await import("./tools/subagent-context-reminders.test.ts");
 
 await import("./tools/timeout-reminders.test.ts");
 
+await import("./tools/nested-tool-progress.test.ts");
+
 await import("./tools/exit-signal.test.ts");
 
 await import("./session/completion-reason.test.ts");
 
 await import("./tools/subagent-done-recovery.test.ts");
+
+await import("./tools/subagent-done-signal-cleanup.test.ts");
 
 await import("./tools/provider-error-recovery.test.ts");
 
@@ -168,13 +174,31 @@ await import("./runtime/coordinator-turn-hardening.test.ts");
 
 await import("./runtime/background-watch.test.ts");
 
+await import("./runtime/process-group-liveness.test.ts");
+
 await import("./runtime/background-watch-timeout.test.ts");
+
+await import("./runtime/background-watch-zombie-group.test.ts");
+
+await import("./runtime/background-watch-shutdown-deadline.test.ts");
+
+await import("./runtime/background-watch-settlement.test.ts");
+
+await import("./runtime/background-watch-kill-error.test.ts");
+
+await import("./runtime/timeout-wrap-up-failed-spawn.test.ts");
+
+await import("./runtime/background-watch-ephemeral-progress.test.ts");
+
+await import("./runtime/child-progress-observer.test.ts");
 
 await import("./runtime/background-exit-summary.test.ts");
 
 await import("./runtime/timeout-budget.test.ts");
 
 await import("./runtime/timeout-wrap-up.test.ts");
+
+await import("./runtime/timeout-wrap-up-lingering-report.test.ts");
 
 await import("./runtime/timeout-result-delivery.test.ts");
 
@@ -189,6 +213,8 @@ await import("./runtime/elapsed-format.test.ts");
 await import("./runtime/fork-session-manager.test.ts");
 
 await import("./runtime/orchestrator-controller.test.ts");
+
+await import("./runtime/orchestrator-policy-sdk.test.ts");
 
 await import("./runtime/orchestrator-wiring.test.ts");
 

@@ -357,6 +357,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emit(event: InputEvent, ctx: ExtensionContext): void;
 	emit(event: SessionBeforeCompactEvent, ctx: ExtensionContext): void;
 	emit(event: SessionCompactEvent, ctx: ExtensionContext): void;
+	emit(event: SessionTreeEvent, ctx: ExtensionContext): void;
 	emit(event: never, ctx: ExtensionContext): void;
 	emit(event: never, ctx: ExtensionContext): void {
 		for (const handler of this.handlers.get(eventKey(event)) ?? []) void handler(event, ctx);
@@ -376,6 +377,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emitAndCollect(event: ToolCallEvent, ctx: ExtensionContext): Promise<Array<ToolCallEventResult | undefined>>;
 	emitAndCollect(event: ToolResultEvent, ctx: ExtensionContext): Promise<Array<ToolResultEventResult | undefined>>;
 	emitAndCollect(event: InputEvent, ctx: ExtensionContext): Promise<Array<InputEventResult | undefined>>;
+	emitAndCollect(event: TurnStartEvent, ctx: ExtensionContext): Promise<Array<undefined>>;
 	emitAndCollect(event: TurnEndEvent, ctx: ExtensionContext): Promise<Array<TurnEndEventResult | undefined>>;
 	emitAndCollect(event: MessageEndEvent, ctx: ExtensionContext): Promise<Array<MessageEndEventResult | undefined>>;
 	/** Context handlers may rewrite the transcript; tests collect the answers. */
@@ -447,6 +449,13 @@ export class ExtensionRecorder implements ExtensionAPI {
 		renderer: Parameters<ExtensionAPI["registerEntryRenderer"]>[1] & MessageRenderer<T>,
 	): void {
 		this.entryRenderers.set(customType, renderer);
+	}
+
+	/** Tool renderer resolvers the extension registered, in registration order. */
+	readonly toolRendererResolvers: Parameters<ExtensionAPI["registerToolRenderer"]>[0][] = [];
+
+	registerToolRenderer(resolver: Parameters<ExtensionAPI["registerToolRenderer"]>[0]): void {
+		this.toolRendererResolvers.push(resolver);
 	}
 
 	sendMessage(

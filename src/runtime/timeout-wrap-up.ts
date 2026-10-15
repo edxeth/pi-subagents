@@ -1,4 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
+import { once } from "node:events";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
@@ -220,7 +221,7 @@ export async function restartSubagentForTimeoutWrapUp(
 	running.timeoutKillFailed = undefined;
 
 	if (running.mode === "background") {
-		restartBackgroundWrapUpProcess(running, launch, signal);
+		await restartBackgroundWrapUpProcess(running, launch, signal);
 
 		return;
 	}
@@ -228,11 +229,11 @@ export async function restartSubagentForTimeoutWrapUp(
 	await restartInteractiveWrapUpSurface(running, launch, runtime, signal);
 }
 
-function restartBackgroundWrapUpProcess(
+async function restartBackgroundWrapUpProcess(
 	running: RunningSubagent,
 	launch: WrapUpLaunchParts,
 	signal?: AbortSignal,
-): void {
+): Promise<void> {
 	const invocation = getPiInvocation([...buildResumePiArgs(running.sessionFile, "background"), ...launch.args]);
 
 	throwIfAborted(signal);
@@ -256,6 +257,14 @@ function restartBackgroundWrapUpProcess(
 	child.stderr?.on("data", (chunk: Buffer) => {
 		running.stderrTail = rememberTail(running.stderrTail, chunk);
 	});
+
+	// A failed spawn returns a child with no pid and reports its error on the next
+	// tick. The caller may stop looking at this child before then (a deadline or an
+	// abort that lands during startup), and an error nobody observes ends the
+	// process. Wait for Node's own readiness event: `spawn` when the child started,
+	// otherwise the spawn error, which rejects here into the caller's failed-start
+	// handling. `once` removes its own listeners and leaves the caller's alone.
+	await once(child, "spawn");
 }
 
 async function resolveWrapUpZellijTarget(): Promise<ZellijTarget | undefined> {

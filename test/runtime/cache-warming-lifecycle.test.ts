@@ -155,6 +155,23 @@ void test("an abort reported only by agent_settled cancels the wait without Esca
 	lifecycle.dispose();
 });
 
+void test("a request that arrives after the run settled is not captured for a later settlement", () => {
+	const recorder = new ExtensionRecorder();
+	const ctx = extensionContext({ model: lifecycleModel });
+	const warmer = new RecordingWarmer();
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+	recorder.emit({ type: "agent_start" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
+
+	// The run is over: nothing the parent sends now belongs to it.
+	lifecycle.capture(stubRequest());
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
+
+	assert.equal(warmer.started.length, 0);
+	lifecycle.dispose();
+});
+
 void test("operator input while the post-steer request is in flight discards that request", async (t) => {
 	let releaseTool!: () => void;
 	let releasePayload!: () => void;
@@ -200,7 +217,7 @@ void test("operator input while the post-steer request is in flight discards tha
 void test("Escape cancels the supplemental schedule without consuming the key", async (t) => {
 	const h = await cacheWarmingSession(t);
 	assert.equal(h.escape(), undefined);
-	await h.session.extensionRunner.emit({ type: "agent_settled" });
+	await h.session.extensionRunner.emit({ type: "agent_settled", aborted: false });
 	await h.tick(270_000);
 	assert.equal(h.calls.length, 1);
 });
@@ -222,7 +239,7 @@ for (const type of [
 		// so the minimal payload omits the real event's required data.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the payload-carrying members are unread by these handlers.
 		await h.session.extensionRunner.emit({ type } as Extract<ExtensionEvent, { type: typeof type }>);
-		await h.session.extensionRunner.emit({ type: "agent_settled" });
+		await h.session.extensionRunner.emit({ type: "agent_settled", aborted: false });
 		await h.tick(270_000);
 		assert.equal(h.calls.length, 1);
 	});
@@ -233,7 +250,7 @@ for (const reason of ["quit", "reload", "new", "resume", "fork"] as const) {
 		const h = await cacheWarmingSession(t);
 		h.state.legacyStop = true;
 		await h.session.extensionRunner.emit({ type: "session_shutdown", reason });
-		await h.session.extensionRunner.emit({ type: "agent_settled" });
+		await h.session.extensionRunner.emit({ type: "agent_settled", aborted: false });
 		await h.tick(270_000);
 		assert.equal(h.calls.length, 1);
 	});
@@ -275,7 +292,7 @@ void test("an aborted boundary cannot rearm the last captured request", async (t
 			canContinue: false,
 		};
 	});
-	await h.session.extensionRunner.emit({ type: "agent_settled" });
+	await h.session.extensionRunner.emit({ type: "agent_settled", aborted: false });
 	await h.tick(270_000);
 	assert.equal(h.calls.length, 1);
 });
@@ -328,7 +345,7 @@ void test("republishing a capture through the lifecycle carries the same wait id
 
 	const sessionStart = { type: "session_start", reason: "startup" } as const;
 	const agentStart = { type: "agent_start" } as const;
-	const agentSettled = { type: "agent_settled" } as const;
+	const agentSettled = { type: "agent_settled", aborted: false } as const;
 
 	recorder.emit(sessionStart, ctx);
 	recorder.emit(agentStart, ctx);
@@ -371,7 +388,7 @@ void test("the idle prompt at settlement, not the run's prompt, is what a later 
 	lifecycle.capture(stubRequest());
 	// Pi drops run-local prompt options before agent_settled.
 	prompt = "base";
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.length, 1);
 	assert.equal(warmer.started[0].isCurrent(), true, "the dropped run-local section is not a change");
 	prompt = "base + a new skill";
@@ -389,20 +406,20 @@ void test("a fresh request reopens capture after in-run input, and never after s
 	lifecycle.capture(stubRequest());
 	recorder.emit({ type: "input", text: "steer", source: "interactive" }, ctx);
 	lifecycle.capture(stubRequest());
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.length, 0, "input discards the older request; nothing fresh was observed yet");
 
 	recorder.emit({ type: "agent_start" }, ctx);
 	recorder.emit({ type: "input", text: "steer", source: "interactive" }, ctx);
 	lifecycle.reopen();
 	lifecycle.capture(stubRequest());
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.length, 1, "a fresh validated request is captured after the in-run input");
 
 	lifecycle.invalidate();
 	lifecycle.reopen();
 	lifecycle.capture(stubRequest());
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.length, 1, "no run is active, so reopen cannot admit a capture");
 	lifecycle.dispose();
 });
@@ -416,9 +433,9 @@ void test("a repeated settlement keeps the first idle prompt, so an in-between p
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	prompt = "base + a new skill";
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.at(-1)?.isCurrent(), false);
 	lifecycle.dispose();
 });
@@ -442,7 +459,7 @@ void test("an unreadable prompt at settlement cancels warming instead of throwin
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
 	readable = false;
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.length, 0);
 	lifecycle.dispose();
 });
@@ -457,7 +474,7 @@ void test("a replacement session does not inherit the old session's active run",
 	recorder.emit({ type: "session_start", reason: "new" }, ctx);
 	lifecycle.reopen();
 	lifecycle.capture(stubRequest());
-	recorder.emit({ type: "agent_settled" }, ctx);
+	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.length, 0);
 	lifecycle.dispose();
 });

@@ -216,6 +216,11 @@ function getAgentRequirementErrorText(
 	return null;
 }
 
+/** What the target agent's definition rejects: unmet launch requirements, or a `tools:` value Pi refuses. */
+function getAgentDefinitionError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null): string | null {
+	return getAgentRequirementErrorText(params, agentDefs) ?? getSubagentToolsError(agentDefs?.tools);
+}
+
 /** A child must never spawn another child of its own kind; it should do the work itself. */
 function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: string | undefined): string | null {
 	if (params.agent && currentAgent && params.agent === currentAgent) {
@@ -264,8 +269,7 @@ export function getLaunchError(
 ): string | null {
 	return (
 		getRequiredLaunchFieldError(params) ??
-		getAgentRequirementErrorText(params, agentDefs) ??
-		getSubagentToolsError(agentDefs?.tools) ??
+		getAgentDefinitionError(params, agentDefs) ??
 		getSelfSpawnError(params, currentAgent) ??
 		getSpawnPolicyError(params, agentDefs)
 	);

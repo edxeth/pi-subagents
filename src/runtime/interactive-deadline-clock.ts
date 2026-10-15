@@ -1,15 +1,12 @@
-import { existsSync, statSync } from "node:fs";
 import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
-import { getEntryCount, getNewEntries } from "../session/session.ts";
 import type { RunningSubagent } from "../types.ts";
+import { observeProgressSidecar, observeSessionGrowth } from "./child-progress-observer.ts";
 import {
 	checkSubagentTimeout,
 	checkSubagentTimeoutWrapUp,
 	type DueTimeoutWrapUp,
 	type ExpiredTimeoutBudget,
 	getSubagentNextDeadlineAt,
-	hasChildProgress,
-	observeSubagentProgress,
 } from "./timeout-budget.ts";
 
 /** Close the watched surface after a deadline decision; `true` hard-aborts. */
@@ -22,23 +19,10 @@ export interface InteractiveDeadlineClock {
 	dispose: () => void;
 }
 
-/** Fold the child's session growth into the runtime progress clocks. Only
- * the child's own output restarts the idle clock; a prompt the runtime wrote
- * into the session is not child progress. */
+/** Fold both progress sources of the child into the runtime progress clocks. */
 function observeSessionProgress(running: RunningSubagent, now: number): void {
-	try {
-		if (existsSync(running.sessionFile)) {
-			const stat = statSync(running.sessionFile);
-			const previousEntries = running.entries ?? 0;
-			const entries = getEntryCount(running.sessionFile);
-
-			const produced =
-				entries > previousEntries ? hasChildProgress(getNewEntries(running.sessionFile, previousEntries)) : false;
-
-			observeSubagentProgress(running, stat.size, now, produced);
-			running.entries = entries;
-		}
-	} catch {}
+	observeSessionGrowth(running, now);
+	observeProgressSidecar(running, now);
 }
 
 /** One deadline inspection: a spent hard budget closes the surface for good,

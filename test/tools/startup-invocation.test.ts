@@ -32,8 +32,27 @@ void describe("one-shot startup detection", () => {
 		assert.equal(isInitialPromptInvocation([...BARE, "-p", "task"]), false);
 		assert.equal(isInitialPromptInvocation([...BARE, "--model", "x"]), false);
 		assert.equal(isInitialPromptInvocation([...BARE, "--unknown-flag"]), false);
-		assert.equal(isInitialPromptInvocation([...BARE, "@script-file"]), false);
+		// Pi includes @files in the first user prompt, even when no message follows.
+		assert.equal(isInitialPromptInvocation([...BARE, "@script-file"]), true);
 		assert.equal(isInitialPromptInvocation(BARE), false);
+	});
+
+	void it("does not treat the --use-theme value as a startup prompt", () => {
+		assert.equal(isInitialPromptInvocation([...BARE, "--use-theme", "theme-name"]), false);
+		assert.equal(isInitialPromptInvocation([...BARE, "--use-theme", "theme-name", "review the patch"]), true);
+	});
+
+	void it("skips a string extension flag value and finds the following prompt", () => {
+		// Pi keeps unknown long flags for extension validation and consumes a following bare value.
+		assert.equal(isInitialPromptInvocation([...BARE, "--extension-string", "value"]), false);
+		assert.equal(isInitialPromptInvocation([...BARE, "--extension-string", "value", "review the patch"]), true);
+	});
+
+	void it("does not treat a switch-looking option value as a one-shot flag", () => {
+		const argv = [...BARE, "--model", "-p"];
+
+		assert.equal(isOneShotPromptInvocation(argv), false);
+		assert.equal(isInitialPromptInvocation(argv), false);
 	});
 
 	void it("classifies headless sessions and forced-synchronous launches", () => {

@@ -10,11 +10,16 @@ import {
 	resetSubagentStateForTest,
 	routeDetachedSubagentCompletionForTest,
 	setRunningSubagentForTest,
+	shutdownSubagentsForTest,
 	sleep,
 	waitForSubagentForTest,
 } from "../support/index.ts";
 
-function waitForResult(result: SubagentResult, reportContextUsage?: boolean) {
+function waitForResult(
+	result: SubagentResult,
+	reportContextUsage?: boolean,
+	runningOverrides: Partial<RunningSubagent> = {},
+) {
 	const running: RunningSubagent = {
 		id: `child-wait-${Math.random()}`,
 		name: result.name,
@@ -27,11 +32,51 @@ function waitForResult(result: SubagentResult, reportContextUsage?: boolean) {
 		startTime: Date.now(),
 		sessionFile: result.sessionFile ?? "/tmp/wait-child.jsonl",
 		completionPromise: Promise.resolve(result),
+		...runningOverrides,
 	};
 
 	setRunningSubagentForTest(running);
 
 	return waitForSubagentForTest({ id: running.id });
+}
+
+/** Armed timers that keep the process alive; unref'd timers are not listed. */
+function countActiveTimers(): number {
+	return process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+}
+
+/** A background child whose completion the test resolves by hand, and the function that resolves it. */
+function pendingChild(id: string) {
+	let resolveCompletion!: (result: SubagentResult) => void;
+
+	const completionPromise = new Promise<SubagentResult>((resolve) => {
+		resolveCompletion = resolve;
+	});
+
+	const running: RunningSubagent = {
+		id,
+		name: "Closing child",
+		task: "Outlive the wait",
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy: "continue",
+		startTime: Date.now(),
+		sessionFile: `/tmp/${id}.jsonl`,
+		completionPromise,
+	};
+
+	const finish = () =>
+		resolveCompletion({
+			name: running.name,
+			task: running.task,
+			summary: "Finished later.",
+			sessionFile: running.sessionFile,
+			exitCode: 0,
+			elapsed: 4,
+		});
+
+	return { running, finish };
 }
 
 void describe("subagent wait behavior", () => {
@@ -52,9 +97,29 @@ void describe("subagent wait behavior", () => {
 		});
 
 		const text = textOf(waited);
+		assert.match(
+			text,
+			/^Sub-agent "Failed child" failed after \d+s? .*\(provider\/agent error — auto-retry exhausted\)\./,
+		);
 		assert.match(text, /Last output before the failure \(may be incomplete/);
 		assert.match(text, /Implemented the requested fix\./);
 		assert.doesNotMatch(text, /did not produce a result/);
+		assert.equal(detailsOf(waited).errorMessage, "Provider unavailable");
+	});
+
+	void it("carries the verified-run delivery id of an awaited result into its details", async () => {
+		const waited = await waitForResult({
+			name: "Verified child",
+			task: "Finish work",
+			summary: "Verified result.",
+			summarySource: "subagent",
+			sessionFile: "/tmp/verified-child.jsonl",
+			exitCode: 0,
+			elapsed: 2,
+			deliveryId: "run-7-g2",
+		});
+
+		assert.equal(detailsOf(waited).deliveryId, "run-7-g2");
 	});
 
 	void it("appends final child context usage to awaited results", async () => {
@@ -124,6 +189,24 @@ void describe("subagent wait behavior", () => {
 		});
 	});
 
+	void it("warns an awaiting parent that processes may still run when no budget expired", async () => {
+		const waited = await waitForResult({
+			name: "Unconfirmed child",
+			task: "Finish work",
+			summary: "Subagent cancelled, but its process group could not be confirmed stopped.",
+			summarySource: "runtime",
+			sessionFile: "/tmp/unconfirmed-child.jsonl",
+			exitCode: 1,
+			error: "cancelled",
+			elapsed: 2,
+			timeoutKillFailed: true,
+		});
+
+		assert.match(textOf(waited), /could not confirm that this sub-agent's processes stopped/);
+		assert.equal(detailsOf(waited).timeoutKillFailed, true);
+		assert.equal(detailsOf(waited).status, "cancelled");
+	});
+
 	void it("reports no result when a provider error has only watcher fallback output", async () => {
 		const waited = await waitForResult({
 			name: "Failed child",
@@ -154,6 +237,64 @@ void describe("subagent wait behavior", () => {
 
 		const text = textOf(waited);
 		assert.match(text, /Message from the subagent:\nWhich API version should I use\?/);
+		assert.equal(detailsOf(waited).async, true, "a child launched without an explicit flag is async");
+	});
+
+	void it("reports a ping from a child that was launched synchronously as not async", async () => {
+		const waited = await waitForResult(
+			{
+				name: "Ping child",
+				task: "Investigate",
+				summary: "",
+				sessionFile: "/tmp/ping-child.jsonl",
+				exitCode: 0,
+				elapsed: 1,
+				ping: { name: "Ping child", message: "Which API version should I use?" },
+			},
+			undefined,
+			{ async: false },
+		);
+
+		assert.equal(detailsOf(waited).async, false);
+	});
+
+	void it("keeps a ping whose child could not be confirmed stopped, and qualifies the resume", async () => {
+		const waited = await waitForResult({
+			name: "Ping child",
+			task: "Investigate",
+			summary: "Subagent cancelled, but its process group could not be confirmed stopped.",
+			summarySource: "runtime",
+			sessionFile: "/tmp/ping-child.jsonl",
+			exitCode: 1,
+			error: "cancelled",
+			elapsed: 1,
+			outputTokens: 42,
+			timeoutKillFailed: true,
+			ping: { name: "Ping child", message: "Which API version should I use?" },
+		});
+
+		const text = textOf(waited);
+		assert.match(text, /Message from the subagent:\nWhich API version should I use\?/);
+		assert.match(text, /could not confirm that this sub-agent's processes stopped/);
+		assert.match(text, /Resume this session only after you have confirmed those old processes stopped/);
+		assert.equal(detailsOf(waited).status, "pinged");
+		assert.equal(detailsOf(waited).timeoutKillFailed, true);
+		assert.equal(detailsOf(waited).message, "Which API version should I use?");
+	});
+
+	void it("adds no cleanup warning to an ordinary awaited ping", async () => {
+		const waited = await waitForResult({
+			name: "Ping child",
+			task: "Investigate",
+			summary: "",
+			sessionFile: "/tmp/ping-child.jsonl",
+			exitCode: 0,
+			elapsed: 1,
+			ping: { name: "Ping child", message: "Which API version should I use?" },
+		});
+
+		assert.doesNotMatch(textOf(waited), /Warning|only after you have confirmed/);
+		assert.equal(detailsOf(waited).timeoutKillFailed, undefined);
 	});
 
 	void it("returns cached result when wait follows steer delivery", async () => {
@@ -479,6 +620,138 @@ void describe("subagent wait behavior", () => {
 		assert.match(text, /context window is spent/);
 		assert.match(text, /fresh subagent is usually better/);
 		assert.match(text, /Resume: pi --session/);
+	});
+
+	for (const [label, timedOut, headline] of [
+		["whole-run budget", "timeout", /ran out of time[^]*for the whole run/],
+		["idle budget", "idle-timeout", /stopped producing output[^]*without output/],
+	] as const) {
+		void it(`reports an awaited ${label} kill as a stop, not as a completion`, async () => {
+			const waited = await waitForResult({
+				name: "Killed child",
+				task: "Finish work",
+				summary: "Half the work.",
+				summarySource: "subagent",
+				sessionFile: "/tmp/killed-child.jsonl",
+				exitCode: 1,
+				elapsed: 90,
+				timedOut,
+				timedOutAfter: 900,
+			});
+
+			const text = textOf(waited);
+			assert.match(text, headline);
+			assert.match(text, /Half the work\./);
+			assert.doesNotMatch(text, /completed \(/);
+			assert.equal(detailsOf(waited).timedOut, timedOut);
+			assert.equal(detailsOf(waited).timedOutAfter, 900);
+		});
+	}
+
+	void it("leaves no wait-timeout timer behind once the child's result arrives", async () => {
+		const timersBefore = countActiveTimers();
+
+		const running: RunningSubagent = {
+			id: "child-wait-long-timeout",
+			name: "Long wait child",
+			task: "Finish fast",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: Date.now(),
+			sessionFile: "/tmp/child-wait-long-timeout.jsonl",
+			completionPromise: Promise.resolve({
+				name: "Long wait child",
+				task: "Finish fast",
+				summary: "Done early.",
+				sessionFile: "/tmp/child-wait-long-timeout.jsonl",
+				exitCode: 0,
+				elapsed: 1,
+			}),
+		};
+
+		setRunningSubagentForTest(running);
+
+		const waited = await waitForSubagentForTest({ id: running.id, timeout: 5 });
+
+		assert.equal(detailsOf(waited).status, "completed");
+		assert.equal(countActiveTimers(), timersBefore, "the wait timeout must not outlive the wait");
+	});
+
+	void it("refuses to wait on a running child that has no completion tracking", async () => {
+		const running: RunningSubagent = {
+			id: "child-wait-untracked",
+			name: "Untracked child",
+			task: "Untracked work",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: Date.now(),
+			sessionFile: "/tmp/child-wait-untracked.jsonl",
+		};
+
+		setRunningSubagentForTest(running);
+
+		const waited = await waitForSubagentForTest({ id: running.id });
+
+		assert.equal(detailsOf(waited).error, "not_found");
+		assert.equal(detailsOf(waited).id, running.id);
+		assert.match(textOf(waited), /missing completion tracking/);
+		assert.equal(running.resultOwner, undefined, "a refused wait must not claim the child");
+		assert.equal(running.deliveryState, "detached");
+	});
+
+	void describe("a wait that gives up after parent shutdown cleared its claim", () => {
+		void it("does not re-enable steer delivery for a child that parent shutdown closed", async () => {
+			const { running } = pendingChild("child-wait-closed");
+			setRunningSubagentForTest(running);
+
+			const waiting = waitForSubagentForTest({ id: running.id, timeout: 0.05, onTimeout: "detach" });
+			await shutdownSubagentsForTest();
+			const waited = await waiting;
+
+			assert.equal(detailsOf(waited).status, "pending");
+			assert.equal(running.allowSteerDelivery, false, "shutdown forbids steering a closing parent");
+			assert.equal(running.resultOwner, undefined);
+		});
+
+		void it("leaves a child that the session re-registered without a claim unclaimed", async () => {
+			const { running } = pendingChild("child-wait-reregistered");
+			setRunningSubagentForTest(running);
+
+			const waiting = waitForSubagentForTest({ id: running.id, timeout: 0.05, onTimeout: "detach" });
+			await shutdownSubagentsForTest();
+			setRunningSubagentForTest(running);
+			const waited = await waiting;
+
+			assert.equal(detailsOf(waited).status, "pending");
+			assert.equal(running.resultOwner, undefined);
+			assert.equal(running.allowSteerDelivery, false);
+		});
+
+		void it("keeps the claim of a later wait on the same child", async () => {
+			const { running, finish } = pendingChild("child-wait-reclaimed");
+			setRunningSubagentForTest(running);
+
+			const first = waitForSubagentForTest({ id: running.id, timeout: 0.05, onTimeout: "detach" });
+			await shutdownSubagentsForTest();
+			setRunningSubagentForTest(running);
+			const second = waitForSubagentForTest({ id: running.id });
+			const claim = running.resultOwner;
+			assert.ok(claim, "the later wait must have claimed the child");
+
+			assert.equal(detailsOf(await first).status, "pending");
+			assert.deepEqual(running.resultOwner, claim, "the earlier wait must not release the later claim");
+			assert.equal(running.deliveryState, "awaited");
+			assert.equal(running.allowSteerDelivery, false);
+
+			finish();
+			const completed = await second;
+			assert.equal(detailsOf(completed).status, "completed");
+			assert.match(textOf(completed), /Finished later\./);
+		});
 	});
 
 	void it("still offers resume for an unwarned child that failed without output", async () => {

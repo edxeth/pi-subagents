@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { once } from "node:events";
 import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
@@ -95,14 +95,30 @@ void describe("timeout wrap-up restart", () => {
 		const stdinFile = join(dir, "stdin.txt");
 		const envFile = join(dir, "env.txt");
 		const argvFile = join(dir, "argv.txt");
+		const cwdFile = join(dir, "cwd.txt");
+		const groupFile = join(dir, "group.txt");
 
+		// Record process-group ownership while the child is alive. Signal zero
+		// avoids a dependency on ps and a race with the parent's observation.
 		const pi = writeExecutable(
 			dir,
-			"capture-pi",
-			`#!/usr/bin/env bash
-printf '%s' "$PI_SUBAGENT_TIMEOUT_STARTED_AT|$PI_SUBAGENT_TIMEOUT_WRAP_UP|$PI_SUBAGENT_AUTO_EXIT|$PI_SUBAGENT_SPAWN_BUDGET" > "${envFile}"
-printf '%s\n' "$@" > "${argvFile}"
-cat > "${stdinFile}"
+			"capture-pi.cjs",
+			`#!/usr/bin/env node
+const { writeFileSync } = require("node:fs");
+writeFileSync(${JSON.stringify(envFile)}, [process.env.PI_SUBAGENT_TIMEOUT_STARTED_AT, process.env.PI_SUBAGENT_TIMEOUT_WRAP_UP, process.env.PI_SUBAGENT_AUTO_EXIT, process.env.PI_SUBAGENT_SPAWN_BUDGET].join("|"));
+writeFileSync(${JSON.stringify(argvFile)}, process.argv.slice(2).join("\\n") + "\\n");
+writeFileSync(${JSON.stringify(cwdFile)}, process.cwd());
+let ownsGroup = true;
+try { process.kill(-process.pid, 0); }
+catch (error) {
+  if (error.code !== "ESRCH") throw error;
+  ownsGroup = false;
+}
+writeFileSync(${JSON.stringify(groupFile)}, String(ownsGroup));
+let prompt = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", chunk => { prompt += chunk; });
+process.stdin.on("end", () => writeFileSync(${JSON.stringify(stdinFile)}, prompt));
 `,
 		);
 
@@ -130,6 +146,16 @@ cat > "${stdinFile}"
 			`${running.startTime}|1|1|0`,
 			"the continuation must keep the original clock, force auto-exit, and revoke spawning",
 		);
+		assert.equal(
+			await readNonEmptyFileEventually(cwdFile),
+			realpathSync(dir),
+			"the continuation keeps its launch directory",
+		);
+		assert.equal(
+			await readNonEmptyFileEventually(groupFile),
+			"true",
+			"the continuation owns a process group that the parent can stop independently",
+		);
 		const argv = await readNonEmptyFileEventually(argvFile);
 		assert.match(argv, /--session/);
 		assert.match(argv, new RegExp(sessionFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
@@ -142,6 +168,51 @@ cat > "${stdinFile}"
 		assert.match(prompt, /interrupted your previous active operation/i);
 		assert.match(prompt, /Do not retry.*tool/i);
 		assert.match(prompt, /Report your result now/i);
+	});
+
+	void it("keeps the tail of the wrap-up child's output while the parent owns its streams", async () => {
+		const dir = createTestDir();
+
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			dir,
+			"chatty-pi",
+			`#!/usr/bin/env bash
+cat > /dev/null
+echo "report on stdout"
+echo "warning on stderr" >&2
+`,
+		);
+
+		const sessionFile = join(dir, "child.jsonl");
+		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
+		const running = makeRunning(dir, sessionFile);
+
+		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		assert.ok(running.childProcess);
+		// See the restart test above: the detached, unref'd child must be re-armed for the wait.
+		running.childProcess.ref();
+		// `close` follows `exit` once both output pipes have drained, so the tails are complete.
+		await once(running.childProcess, "close");
+
+		assert.match(running.stdoutTail ?? "", /report on stdout/);
+		assert.match(running.stderrTail ?? "", /warning on stderr/);
+	});
+
+	void it("leaves the output of a wrap-up child that outlives its parent unpiped", async () => {
+		const dir = createTestDir();
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\ncat > /dev/null\n");
+		const sessionFile = join(dir, "child.jsonl");
+		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
+		const running = { ...makeRunning(dir, sessionFile), parentClosePolicy: "continue" as const };
+
+		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		assert.ok(running.childProcess);
+		running.childProcess.ref();
+		await once(running.childProcess, "exit");
+
+		assert.equal(running.childProcess.stdout, null);
+		assert.equal(running.childProcess.stderr, null);
+		assert.equal(running.stdoutTail, undefined);
 	});
 
 	void it("closes an interactive pane when restart fails after surface creation", async () => {

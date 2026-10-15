@@ -33,7 +33,7 @@ function composeChildSystemPrompt(
  * prompt together with the `sections` field; Pi 0.85 passes the options as
  * read-only inputs without `sections` and uses only a returned `systemPrompt`.
  */
-function rendersFromPromptOptions(event: ChildPromptEvent): boolean {
+export function rendersFromPromptOptions(event: ChildPromptEvent): boolean {
 	return event.systemPromptOptions instanceof Object && "sections" in event.systemPromptOptions;
 }
 
@@ -61,6 +61,21 @@ function applyRenderedPromptOverrides(
 	return composeChildSystemPrompt(systemPrompt, event.systemPrompt, appendSystemPrompt);
 }
 
+/** Pi >= 0.86: edit the structured prompt options in place; Pi renders the prompt from them afterwards. */
+function applyStructuredPromptOverrides(
+	options: ChildPromptEvent["systemPromptOptions"],
+	visibilitySpec: string | undefined,
+	appendSystemPrompt: string | undefined,
+): void {
+	if (visibilitySpec) applySkillVisibilityToSkills(options.skills, visibilitySpec);
+
+	if (appendSystemPrompt) {
+		options.appendSystemPrompt = options.appendSystemPrompt
+			? `${options.appendSystemPrompt}\n\n${appendSystemPrompt}`
+			: appendSystemPrompt;
+	}
+}
+
 /**
  * Child-side system-prompt composition for the mandatory child extension:
  * apply skill visibility annotations first, then any inherited append-system
@@ -82,15 +97,7 @@ export function applyChildSystemPromptOverrides(event: ChildPromptEvent): { syst
 		return applyRenderedPromptOverrides(event, visibilitySpec, appendSystemPrompt);
 	}
 
-	const options = event.systemPromptOptions;
-
-	if (visibilitySpec) applySkillVisibilityToSkills(options.skills, visibilitySpec);
-
-	if (appendSystemPrompt) {
-		options.appendSystemPrompt = options.appendSystemPrompt
-			? `${options.appendSystemPrompt}\n\n${appendSystemPrompt}`
-			: appendSystemPrompt;
-	}
+	applyStructuredPromptOverrides(event.systemPromptOptions, visibilitySpec, appendSystemPrompt);
 
 	return undefined;
 }

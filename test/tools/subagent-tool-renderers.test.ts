@@ -78,6 +78,8 @@ function renderResult(
 		expanded: false,
 		showImages: false,
 		isError: false,
+		durationMs: undefined,
+		outputPad: 1,
 	};
 
 	const component = render(result, options, theme, context);
@@ -109,6 +111,8 @@ function renderCall(args: SpawnRenderArgs): string {
 		expanded: false,
 		showImages: false,
 		isError: false,
+		durationMs: undefined,
+		outputPad: 1,
 	};
 
 	const component = render(args, theme, context);
@@ -145,6 +149,8 @@ void describe("subagent spawn renderCall", () => {
 			expanded: false,
 			showImages: false,
 			isError: false,
+			durationMs: undefined,
+			outputPad: 1,
 		};
 
 		const component = render(context.args, theme, context);
@@ -282,6 +288,8 @@ void describe("subagent spawn renderResult", () => {
 			expanded: false,
 			showImages: false,
 			isError: false,
+			durationMs: undefined,
+			outputPad: 1,
 		};
 
 		const returned = render(

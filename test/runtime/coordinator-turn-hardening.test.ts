@@ -1,9 +1,11 @@
-import { rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import type { Model, TextContent } from "@earendil-works/pi-ai";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { shouldUseBackgroundLaunch } from "../../src/launch/policy.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { getLiveSlotCount } from "../../src/runtime/spawn-width.ts";
+import { isTerminalRunState, readVerifiedRunManifest } from "../../src/vf/run/types.ts";
+import { isPidAlive } from "../../src/vf/supervisor/manifest.ts";
 import { markInitialPromptLaunchComplete } from "../../src/tools/startup-invocation.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import { applySynchronousLaunchPolicy, getBackgroundAutoExitWarning } from "../../src/tools/policy.ts";
@@ -25,6 +27,7 @@ import {
 	rendererTheme,
 	resetSubagentStateForTest,
 	setRunningSubagentForTest,
+	sleep,
 	subagentsExtension,
 	toolContext,
 	writeExecutable,
@@ -127,6 +130,42 @@ function makeLaunchRuntime(
 		stopRunningSubagent: async () => {},
 		muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux unavailable" }], details: {} }),
 	};
+}
+
+/** The longest a verified-run supervisor started by a test may outlive that test's assertions. */
+const SUPERVISOR_EXIT_BOUND_MS = 20_000;
+
+/**
+ * Leaves no detached verified-run supervisor behind. A passing run awaits its supervisor, but a
+ * failing assertion returns while the supervisor is still finishing; waiting for its exit (and
+ * stopping one that does not exit within the bound) keeps a failure from leaking a process.
+ */
+async function settleVerifiedSupervisors(artifactRoot: string): Promise<void> {
+	const runDirs: string[] = [];
+
+	for (const project of readdirSync(artifactRoot)) {
+		const runsDir = join(artifactRoot, project, "vf-runs");
+
+		if (existsSync(runsDir)) runDirs.push(...readdirSync(runsDir).map((run) => join(runsDir, run)));
+	}
+
+	const deadline = Date.now() + SUPERVISOR_EXIT_BOUND_MS;
+
+	for (const runDir of runDirs) {
+		// A run still provisioning has no supervisor yet; it spawns one on its own,
+		// so wait for the run to settle and its supervisor to exit.
+		let manifest = readVerifiedRunManifest(runDir);
+
+		while (Date.now() < deadline && !(isTerminalRunState(manifest.state) && !isPidAlive(manifest.lease?.pid))) {
+			// oxlint-disable-next-line eslint/no-await-in-loop -- Poll: each manifest read follows the previous sleep.
+			await sleep(50);
+			manifest = readVerifiedRunManifest(runDir);
+		}
+
+		const pid = manifest.lease?.pid;
+
+		if (pid && isPidAlive(pid)) process.kill(pid, "SIGKILL");
+	}
 }
 
 async function withFakeTmux<T>(available: boolean, run: () => Promise<T>): Promise<T> {
@@ -451,6 +490,7 @@ void describe("coordinator-turn launch hardening", () => {
 
 			if (saved.artifactRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
 			else process.env.PI_ARTIFACT_PROJECT_ROOT = saved.artifactRoot;
+			await settleVerifiedSupervisors(artifactRoot);
 			rmSync(artifactRoot, { recursive: true, force: true });
 			rmSync(parent, { recursive: true, force: true });
 		}
@@ -478,11 +518,13 @@ void describe("coordinator-turn launch hardening", () => {
 
 			const start: BeforeAgentStartEvent = {
 				type: "before_agent_start",
+				messageType: "user",
 				prompt: "",
 				systemPrompt: "",
 				systemPromptOptions: {
 					cwd: dir,
 					selectedTools: [],
+					hiddenTools: [],
 					toolSnippets: {},
 					toolGuidelines: {},
 					promptGuidelines: [],

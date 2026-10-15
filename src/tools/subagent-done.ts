@@ -12,6 +12,7 @@ import { getPublishedRunningSubagentCount } from "../runtime/nested-lifecycle.ts
 import { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "./denied-tools.ts";
 import { installSubagentContextReminders } from "./context-reminders.ts";
 import { createExitSignalWriter } from "./exit-signal.ts";
+import { installNestedToolProgress } from "./nested-tool-progress.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { type FinalContextSnapshot, getFinalContextSnapshot } from "./final-context-snapshot.ts";
 import {
@@ -103,6 +104,7 @@ export default function (pi: ExtensionAPI) {
 	const callerPingState = createCallerPingState();
 	const contextReminders = installSubagentContextReminders(pi);
 	installSubagentTimeoutReminders(pi);
+	installNestedToolProgress(pi);
 
 	const writeExitSignal = createExitSignalWriter({
 		pi,
@@ -176,14 +178,13 @@ export default function (pi: ExtensionAPI) {
 		requestShutdown(pending.ctx);
 	}
 
-	function armPiRecoveryFailureTimer(delayMs: number) {
-		if (!pendingPiRecovery) return;
-		const token = pendingPiRecovery.token;
+	function armPiRecoveryFailureTimer(pending: PendingPiRecovery, delayMs: number) {
+		const token = pending.token;
 
-		if (pendingPiRecovery.timer) clearTimeout(pendingPiRecovery.timer);
+		if (pending.timer) clearTimeout(pending.timer);
 		const timer = setTimeout(() => failPendingPiRecovery(token), delayMs);
 		timer.unref?.();
-		pendingPiRecovery.timer = timer;
+		pending.timer = timer;
 	}
 
 	function deferToPiNativeRecovery(
@@ -191,8 +192,10 @@ export default function (pi: ExtensionAPI) {
 		ctx: Parameters<typeof requestShutdown>[0],
 	) {
 		cancelPendingPiRecovery();
-		pendingPiRecovery = { token: piRecoveryGeneration, ...errorInfo, ctx };
-		armPiRecoveryFailureTimer(piRecoveryNoCompactionGraceMs);
+		const pending: PendingPiRecovery = { token: piRecoveryGeneration, ...errorInfo, ctx };
+
+		pendingPiRecovery = pending;
+		armPiRecoveryFailureTimer(pending, piRecoveryNoCompactionGraceMs);
 	}
 
 	function enforceDeniedTools() {
@@ -289,7 +292,7 @@ export default function (pi: ExtensionAPI) {
 		if (!pending) return;
 
 		if (event.reason !== "overflow" || !event.willRetry) return;
-		armPiRecoveryFailureTimer(piRecoveryCompactionTimeoutMs);
+		armPiRecoveryFailureTimer(pending, piRecoveryCompactionTimeoutMs);
 		event.signal.addEventListener("abort", () => failPendingPiRecovery(pending.token), { once: true });
 	});
 

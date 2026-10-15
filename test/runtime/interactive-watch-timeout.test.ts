@@ -1,8 +1,10 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { createInteractiveDeadlineClock } from "../../src/runtime/interactive-deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/runtime/interactive-watch.ts";
 import { stopRunningSubagentWithDeps } from "../../src/runtime/running-registry.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
+import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -633,6 +635,57 @@ void describe("interactive watcher timeout outcome", () => {
 		clock.dispose();
 
 		assert.notEqual(running.lastProgressAt, before);
+	});
+
+	void it("observes nested progress when a no-session child has no transcript file", () => {
+		const dir = createTestDir();
+		dirs.push(dir);
+
+		const sessionFile = join(dir, "child.jsonl");
+
+		const running = makeRunning(sessionFile, {
+			noSession: true,
+			timeoutBudget: { idleTimeoutSeconds: 60 },
+		});
+
+		assert.equal(existsSync(sessionFile), false, "an ephemeral standalone child has no JSONL transcript");
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {},
+			() => {},
+		);
+
+		clock.tick();
+		const before = running.lastProgressAt;
+
+		writeSubagentProgressSidecar(sessionFile, "52:1");
+		clock.tick();
+		clock.dispose();
+
+		assert.notEqual(running.lastProgressAt, before, "the sidecar restarts idle time without JSONL");
+	});
+
+	void it("counts a nested-tool stamp change as child progress", () => {
+		const sessionFile = makeSession();
+		const running = makeRunning(sessionFile, { timeoutBudget: { idleTimeoutSeconds: 60 } });
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {},
+			() => {},
+		);
+
+		clock.tick();
+		const before = running.lastProgressAt;
+		clock.tick();
+		assert.equal(running.lastProgressAt, before, "no stamp, no progress");
+
+		writeSubagentProgressSidecar(sessionFile, "52:1");
+		clock.tick();
+		clock.dispose();
+
+		assert.notEqual(running.lastProgressAt, before, "a completed nested call restarts the idle clock");
 	});
 
 	void it("records the kill failure and aborts when the pane refuses to close", async () => {

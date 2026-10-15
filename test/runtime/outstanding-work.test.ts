@@ -110,7 +110,7 @@ void test("async launch publishes before yielding and falls to zero when the chi
 		await pi.emitAndCollect(subagentToolResultEvent(), ctx);
 		assert.partialDeepStrictEqual(launch.details, { status: "started" });
 		assert.equal(counts.at(-1), 1);
-		await pi.emitAndCollect({ type: "agent_settled" }, ctx);
+		await pi.emitAndCollect({ type: "agent_settled", aborted: false }, ctx);
 		assert.equal(counts.at(-1), 1, "the child is still running");
 		resetSubagentBatchStopRequest();
 		assert.ok(finish);
@@ -120,11 +120,11 @@ void test("async launch publishes before yielding and falls to zero when the chi
 		assert.equal(pi.sentMessages.length, 1, "the report is still delivered exactly once");
 		assert.equal(pi.sentMessages.at(-1)?.options?.deliverAs, "steer");
 		assert.equal(counts.at(-1), 0, "a terminalized child is not work, even with its report queued unread");
-		await pi.emitAndCollect({ type: "agent_settled" }, ctx);
+		await pi.emitAndCollect({ type: "agent_settled", aborted: false }, ctx);
 		assert.equal(counts.at(-1), 0, "a queued report is not work");
 		await pi.emitAndCollect({ type: "context", messages: transcriptOf(pi.sentMessages) }, ctx);
 		assert.equal(counts.at(-1), 0, "a consumed report is not work");
-		await pi.emitAndCollect({ type: "agent_settled" }, ctx);
+		await pi.emitAndCollect({ type: "agent_settled", aborted: false }, ctx);
 		assert.equal(counts.at(-1), 0);
 	} finally {
 		if (savedAutoExit === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
@@ -189,7 +189,7 @@ async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter
 			return pi.sentMessages;
 		},
 		emitToolResult: () => pi.emitAndCollect(subagentToolResultEvent(), ctx),
-		emitSettled: () => pi.emitAndCollect({ type: "agent_settled" }, ctx),
+		emitSettled: () => pi.emitAndCollect({ type: "agent_settled", aborted: false }, ctx),
 		emitContextFromSent: () => pi.emitAndCollect({ type: "context", messages: transcriptOf(pi.sentMessages) }, ctx),
 		stop: async () => {
 			await reporting.stop();

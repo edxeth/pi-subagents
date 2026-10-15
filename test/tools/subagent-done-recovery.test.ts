@@ -565,6 +565,78 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
+		void it("gives an overflow compaction its own full window instead of the time already spent waiting for it", () => {
+			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+			const h = loadRecoveryChild();
+
+			try {
+				emitContextOverflow(h);
+				mock.timers.tick(100_000);
+				beginOverflowCompaction(h);
+
+				// 200s after the error is past the 180s no-compaction grace, but only 100s into the compaction window.
+				mock.timers.tick(100_000);
+				assert.equal(h.shutdowns, 0);
+				assertNoExit(h);
+
+				mock.timers.tick(80_001);
+				assert.equal(readExit(h).type, "error");
+				assert.equal(h.shutdowns, 1);
+			} finally {
+				cleanup(h.dir);
+				mock.timers.reset();
+			}
+		});
+
+		void it("ignores a compaction that starts when no overflow recovery is pending", () => {
+			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+			const h = loadRecoveryChild();
+
+			try {
+				const controller = new AbortController();
+				beginOverflowCompaction(h, controller.signal);
+				controller.abort();
+				mock.timers.tick(200_000);
+
+				assert.equal(h.shutdowns, 0);
+				assertNoExit(h);
+			} finally {
+				cleanup(h.dir);
+				mock.timers.reset();
+			}
+		});
+
+		void it("keeps the no-compaction grace for a compaction that is not a retried overflow", () => {
+			const compactions = [
+				{ reason: "threshold", willRetry: false },
+				{ reason: "manual", willRetry: false },
+				{ reason: "overflow", willRetry: false },
+			] as const;
+
+			for (const compaction of compactions) {
+				mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+				const h = loadRecoveryChild();
+
+				try {
+					emitContextOverflow(h);
+					mock.timers.tick(100_000);
+					const controller = new AbortController();
+					h.emit({ ...sessionBeforeCompactEvent(controller.signal), ...compaction }, h.ctx);
+
+					// Its abort is not tied to the recovery, and it does not restart the recovery window.
+					controller.abort();
+					assertNoExit(h);
+
+					mock.timers.tick(80_001);
+					assert.equal(readExit(h).type, "error", `${compaction.reason} compaction extended the recovery window`);
+					assert.equal(h.shutdowns, 1);
+				} finally {
+					cleanup(h.dir);
+					mock.timers.reset();
+				}
+			}
+		});
+
 		void it("fails context-overflow errors when Pi compaction does not start", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
@@ -631,6 +703,42 @@ void describe("subagent-done.ts", () => {
 				assert.deepEqual(h.sentMessages, []);
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
+			} finally {
+				cleanup(h.dir);
+				mock.timers.reset();
+			}
+		});
+
+		void it("shows the recovery countdown in an interactive pane and clears it when the nudge fires", () => {
+			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+			const h = loadRecoveryChild({ interactive: true });
+
+			try {
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
+
+				const shown = h.statusUpdates.filter((update) => update.text !== undefined);
+				assert.ok(shown.length > 0, "the operator sees no countdown for the pending retry");
+				assert.ok(shown.every((update) => update.key === "pi-subagent-recovery"));
+
+				mock.timers.tick(10_000);
+				assert.deepEqual(h.sentMessages, ["continue"]);
+				assert.deepEqual(h.statusUpdates.at(-1), { key: "pi-subagent-recovery", text: undefined });
+			} finally {
+				cleanup(h.dir);
+				mock.timers.reset();
+			}
+		});
+
+		void it("never touches the status bar of a background child", () => {
+			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+			const h = loadRecoveryChild({ interactive: false });
+
+			try {
+				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
+				mock.timers.tick(10_000);
+
+				assert.deepEqual(h.sentMessages, ["continue"], "the retry itself still runs");
+				assert.deepEqual(h.statusUpdates, []);
 			} finally {
 				cleanup(h.dir);
 				mock.timers.reset();

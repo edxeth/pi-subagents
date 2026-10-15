@@ -43,23 +43,91 @@ export function filterOrchestratorTools(toolNames: readonly string[]): string[] 
 }
 
 /** Identify a live tool set restricted by the prior orchestrator mode. */
-export function currentToolsAreControllerRestricted(previousMode: boolean, currentTools: readonly string[]): boolean {
+function currentToolsAreControllerRestricted(previousMode: boolean, currentTools: readonly string[]): boolean {
 	return previousMode && currentTools.every((name) => ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name));
 }
 
-/** Restore branch tool policy without granting unavailable startup tools. */
-export function chooseOrchestratorBaseline(
-	persistedTools: readonly string[] | undefined,
-	previousMode: boolean,
-	currentTools: readonly string[],
-	previousNormalTools: readonly string[],
-	isFreshRuntime: boolean,
-): string[] {
-	if (persistedTools && sameOrchestratorTools(currentTools, persistedTools)) return [...persistedTools];
+/** What a branch start knows when it restores the normal tool baseline. */
+export interface OrchestratorBaselineInput {
+	/** The branch's persisted mode and normal tools, when the branch has a record. */
+	persisted: { enabled?: boolean; activeTools?: readonly string[] } | undefined;
+	/** The mode this controller applied before the branch start. */
+	previousMode: boolean;
+	/** The tools active now. */
+	currentTools: readonly string[];
+	/** The normal baseline this controller held before the branch start. */
+	previousNormalTools: readonly string[];
+	/** This controller has not applied a branch yet: process start, `/reload`, or a session switch. */
+	freshRuntime: boolean;
+	/** Every tool Pi registered in this runtime, active or not. */
+	registeredTools: readonly string[];
+	/** Fresh session starts distinguish reload from the user's startup selection. */
+	sessionStartReason?: "startup" | "reload";
+}
 
-	// A fresh controller has no live reconfiguration history. Keep the
-	// persisted baseline, but never restore tools absent from this startup.
-	if (isFreshRuntime && persistedTools) return intersectOrchestratorTools(persistedTools, currentTools);
+/**
+ * During `/reload`, Pi restores the active built-ins but reactivates
+ * default-active extension tools. The persisted baseline recovers normal
+ * tools hidden by orchestrator mode; current tools add the extensions Pi
+ * activated again. Registration alone is not enough to restore a tool.
+ */
+function chooseReloadBaseline(
+	persisted: OrchestratorBaselineInput["persisted"],
+	currentTools: readonly string[],
+	registeredTools: readonly string[],
+): string[] {
+	const persistedTools = persisted?.activeTools;
+
+	if (persisted?.enabled === true && persistedTools) {
+		return normalizeOrchestratorTools([
+			...intersectOrchestratorTools(persistedTools, registeredTools),
+			...currentTools,
+		]);
+	}
+
+	return [...currentTools];
+}
+
+/**
+ * The baseline a persisted tool record dictates, or undefined when it decides
+ * nothing: no record, or a record the live tools have drifted from outside a
+ * fresh start.
+ */
+function baselineFromPersistedTools(
+	persistedTools: readonly string[] | undefined,
+	currentTools: readonly string[],
+	freshRuntime: boolean,
+): string[] | undefined {
+	if (!persistedTools) return undefined;
+
+	if (sameOrchestratorTools(currentTools, persistedTools)) return [...persistedTools];
+
+	// On a fresh non-reload start, the live active set is the user's selected
+	// set. Do not restore registered tools that the startup options disabled.
+	return freshRuntime ? intersectOrchestratorTools(persistedTools, currentTools) : undefined;
+}
+
+/** Restore branch tool policy without granting unavailable startup tools. */
+export function chooseOrchestratorBaseline(input: OrchestratorBaselineInput): string[] {
+	const {
+		persisted,
+		previousMode,
+		currentTools,
+		previousNormalTools,
+		freshRuntime,
+		registeredTools,
+		sessionStartReason,
+	} = input;
+
+	const persistedTools = persisted?.activeTools;
+
+	if (freshRuntime && sessionStartReason === "reload") {
+		return chooseReloadBaseline(persisted, currentTools, registeredTools);
+	}
+
+	const fromPersisted = baselineFromPersistedTools(persistedTools, currentTools, freshRuntime);
+
+	if (fromPersisted) return fromPersisted;
 
 	if (currentToolsAreControllerRestricted(previousMode, currentTools)) {
 		return [...(persistedTools ?? previousNormalTools ?? currentTools)];
@@ -106,6 +174,20 @@ export function normalToolsAfterFailedPersist(
 	currentTools: readonly string[],
 ): string[] {
 	return currentMode ? [...normalActiveTools] : [...currentTools];
+}
+
+/** Controller mode restricts tools; leaving it restores the normal baseline. */
+export function resolveDesiredOrchestratorTools(
+	enabled: boolean,
+	previousMode: boolean,
+	currentTools: readonly string[],
+	baseline: readonly string[],
+): readonly string[] {
+	return enabled
+		? currentToolsAreControllerRestricted(previousMode, currentTools)
+			? filterOrchestratorTools(baseline)
+			: filterOrchestratorTools(currentTools)
+		: baseline;
 }
 
 /** The mode-scoped active-tool mirror for the applied mode. */

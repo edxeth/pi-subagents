@@ -122,6 +122,8 @@ export function buildBackgroundExitResult(
 
 	applyBackgroundTimeoutResultFields(running, result, timedOut);
 
+	if (running.timeoutKillFailed === true) result.timeoutKillFailed = true;
+
 	return withTimeoutWrapUp(running, result);
 }
 
@@ -177,7 +179,7 @@ export function buildBackgroundSpawnFailureResult(running: RunningSubagent, erro
 
 /** Result for a generation ended by the parent's abort instead of an exit. */
 export function buildBackgroundCancellationResult(running: RunningSubagent): SubagentResult {
-	return withTimeoutWrapUp(running, {
+	const result: SubagentResult = {
 		name: running.name,
 		task: running.task,
 		summary: "Subagent cancelled.",
@@ -186,12 +188,39 @@ export function buildBackgroundCancellationResult(running: RunningSubagent): Sub
 		exitCode: 1,
 		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
 		error: "cancelled",
-	});
+	};
+
+	if (running.timeoutKillFailed === true) result.timeoutKillFailed = true;
+
+	return withTimeoutWrapUp(running, result);
+}
+
+/**
+ * Result for an aborted generation whose process group could not be confirmed
+ * stopped. The child may have exited 0 on our SIGTERM, but with processes that
+ * may still run that is a failed cancellation, never a completion. The captured
+ * exit metadata (tokens, context usage, ping) is kept.
+ */
+export function buildBackgroundUnconfirmedAbortResult(
+	running: RunningSubagent,
+	code: number | null,
+	exitSignal: BackgroundExitSignal,
+): SubagentResult {
+	const exited = buildBackgroundExitResult(running, code, exitSignal);
+
+	return {
+		...exited,
+		exitCode: exited.exitCode || 1,
+		summary: "Subagent cancelled, but its process group could not be confirmed stopped.",
+		summarySource: "runtime",
+		error: "cancelled",
+		timeoutKillFailed: true,
+	};
 }
 
 /** Result for a wrap-up continuation that could not be started at all. */
 export function buildBackgroundWrapUpStartupFailure(running: RunningSubagent, message: string): SubagentResult {
-	return withTimeoutWrapUp(running, {
+	const result: SubagentResult = {
 		name: running.name,
 		task: running.task,
 		summary: `The system interrupted this sub-agent for its time-limit wrap-up, but the wrap-up continuation failed to start: ${message}`,
@@ -200,5 +229,9 @@ export function buildBackgroundWrapUpStartupFailure(running: RunningSubagent, me
 		exitCode: 1,
 		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
 		error: message,
-	});
+	};
+
+	if (running.timeoutKillFailed === true) result.timeoutKillFailed = true;
+
+	return withTimeoutWrapUp(running, result);
 }

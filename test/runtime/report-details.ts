@@ -13,11 +13,13 @@ export const REPORT_DETAILS_SCHEMA = Type.Object({
 	deliveryId: Type.Optional(Type.String()),
 	async: Type.Optional(Type.Boolean()),
 	elapsed: Type.Optional(Type.Number()),
+	outputTokens: Type.Optional(Type.Number()),
 	exitCode: Type.Optional(Type.Number()),
 	summary: Type.Optional(Type.String()),
 	timedOut: Type.Optional(TIMEOUT_KIND_SCHEMA),
 	timedOutAfter: Type.Optional(Type.Number()),
 	timeoutBlocksResume: Type.Optional(Type.Boolean()),
+	timeoutKillFailed: Type.Optional(Type.Boolean()),
 	timeoutWrapUp: Type.Optional(
 		Type.Object({ kind: TIMEOUT_KIND_SCHEMA, seconds: Type.Number(), threshold: Type.Number() }),
 	),

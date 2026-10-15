@@ -1,6 +1,7 @@
 import type {
 	Component,
 	OverlayHandle,
+	ProgramStatus,
 	Terminal,
 	TerminalColorScheme,
 	TerminalColors,
@@ -70,6 +71,10 @@ class FixtureTerminal implements Terminal {
 
 	setProgress(_active: boolean): void {
 		throw new Error("terminal setProgress is not available on FixtureTerminal");
+	}
+
+	setProgramStatus(_status: ProgramStatus): void {
+		throw new Error("terminal setProgramStatus is not available on FixtureTerminal");
 	}
 }
 

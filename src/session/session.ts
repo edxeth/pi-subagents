@@ -188,6 +188,13 @@ export function findLatestAssistantContextTokens(entries: readonly JsonValue[]):
 	return findLatestAssistantContextSnapshot(entries)?.contextTokens;
 }
 
+/** A final response's text, with a notice appended when the model cut it off at its output token limit. */
+function withTruncationNotice(message: JsonObject, text: string): string {
+	if (getStopReason(message) !== "length") return text;
+
+	return `${text}\n\nSub-agent output: the final response was cut off at the model's output token limit, so this report may be incomplete.`;
+}
+
 function findLastAssistantOutput(entries: readonly JsonValue[]): SubagentOutput | null {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const message = readMessageOf(entries[i]);
@@ -195,7 +202,7 @@ function findLastAssistantOutput(entries: readonly JsonValue[]): SubagentOutput 
 		if (message?.role !== "assistant") continue;
 		const text = getTextContent(message);
 
-		if (text) return { summary: text, summarySource: "subagent" };
+		if (text) return { summary: withTruncationNotice(message, text), summarySource: "subagent" };
 
 		// A tool-use assistant message is a boundary, not a final answer. Stop
 		// before stale assistant text and let the caller inspect the trailing tool

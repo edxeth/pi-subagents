@@ -25,9 +25,10 @@ import {
 	mkdirSync,
 	resetSubagentStateForTest,
 	SubagentsExtensionHost,
+	toolContext,
 	writeFileSync,
 } from "./support/index.ts";
-import { beforeAgentStartEvent, messageEndEvent, toolCallEvent } from "./tools/extension-events.ts";
+import { beforeAgentStartEvent, messageEndEvent, toolCallEvent, turnStartEvent } from "./tools/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
@@ -490,8 +491,10 @@ void describe("subagents extension wiring", () => {
 			assert.deepEqual(own, { action: "continue" });
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
-			// The recorder exposes no typed turn_start emission; the reset
-			// contract for the remaining reset events is covered above.
+			requestSubagentBatchStop();
+			await host.emitAndCollect(turnStartEvent(1), ctx);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
 			requestSubagentBatchStop();
 			await host.emitAndCollect({ type: "agent_end", messages: [] }, ctx);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
@@ -568,6 +571,51 @@ void describe("subagents extension wiring", () => {
 			Reflect.deleteProperty(realStop, "reason");
 			await host.emitAndCollect(realStop, ctx);
 			assert.equal(statusWidgets(ctx.ui).length, 2);
+		});
+	});
+
+	void describe("agent definition lookup", () => {
+		void it("checks a named agent against its own definition and refuses an unknown or missing one", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works\ntools: read, +codemode");
+			const tool = host.tools.get("subagent");
+			assert.ok(tool, "the subagent tool must be registered");
+			const ctx = toolContext({ hasUI: false, cwd: dir, sessionManager: SessionManager.inMemory(dir) });
+
+			await assert.rejects(
+				tool.execute(
+					"known-agent",
+					{ agent: "worker", name: "auth-scout", title: "Auth scout", task: "Look around" },
+					undefined,
+					undefined,
+					ctx,
+				),
+				/mixes tool names with \+name\/-name entries/,
+			);
+
+			await assert.rejects(
+				tool.execute(
+					"unknown-agent",
+					{ agent: "ghost", name: "auth-scout", title: "Auth scout", task: "Look around" },
+					undefined,
+					undefined,
+					ctx,
+				),
+				/agent "ghost" was not found/,
+			);
+
+			await assert.rejects(
+				tool.execute(
+					"unnamed-agent",
+					{ name: "auth-scout", title: "Auth scout", task: "Look around" },
+					undefined,
+					undefined,
+					ctx,
+				),
+				/agent is required for subagent launches/,
+			);
+
+			await host.shutdownSession(ctx);
 		});
 	});
 

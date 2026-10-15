@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mock } from "node:test";
 import {
 	assert,
@@ -100,6 +101,71 @@ void describe("caller_ping loop guard", () => {
 
 			if (originalName == null) delete process.env.PI_SUBAGENT_NAME;
 			else process.env.PI_SUBAGENT_NAME = originalName;
+			restore();
+		}
+	});
+
+	void it("refuses a non-string message without writing a ping or arming the exit", async () => {
+		mock.timers.enable({ apis: ["setTimeout"] });
+		const exitMock = mock.method(process, "exit", () => {});
+		const recorder = loadLoopGuardChild();
+		const pingTool = recorder.tools.get("caller_ping");
+		assert.ok(pingTool);
+		const { sessionFile, restore } = setupLoopGuardSession();
+
+		try {
+			// The plain-JSON fallback schema delivers untyped params.
+			await assert.rejects(
+				pingTool.execute("t1", { message: 42 }, undefined, undefined, toolContextFixture()),
+				/requires a string message/,
+			);
+
+			assert.equal(existsSync(`${sessionFile}.exit`), false, "no verdict may be recorded for a malformed ping");
+			mock.timers.tick(751);
+			assert.equal(exitMock.mock.callCount(), 0);
+		} finally {
+			exitMock.mock.restore();
+			mock.timers.reset();
+			restore();
+		}
+	});
+
+	void it("describes itself to the model as an ask for help from the launching chat", () => {
+		const pingTool = loadLoopGuardChild().tools.get("caller_ping");
+		assert.ok(pingTool);
+
+		assert.match(
+			pingTool.description,
+			/^Ask the launching chat for help, send your message there, then close this helper session\. The launching chat can later send follow-up instructions to continue this helper\. Call it once\.$/,
+		);
+	});
+
+	void it("replaces an earlier error outcome with the ping", async () => {
+		mock.timers.enable({ apis: ["setTimeout"] });
+		const exitMock = mock.method(process, "exit", () => {});
+		const recorder = loadLoopGuardChild();
+		const pingTool = recorder.tools.get("caller_ping");
+		assert.ok(pingTool);
+		const { sessionFile, restore } = setupLoopGuardSession();
+
+		try {
+			writeFileSync(`${sessionFile}.exit`, JSON.stringify({ type: "error", errorMessage: "provider down" }));
+
+			const result = await pingTool.execute(
+				"t1",
+				{ message: "need a decision" },
+				undefined,
+				undefined,
+				toolContextFixture(),
+			);
+
+			assert.match(String(firstTextBlock(result)), /Ping sent/);
+			const sidecar = JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8"));
+			assert.equal(sidecar.type, "ping");
+			assert.equal(sidecar.message, "need a decision");
+		} finally {
+			exitMock.mock.restore();
+			mock.timers.reset();
 			restore();
 		}
 	});

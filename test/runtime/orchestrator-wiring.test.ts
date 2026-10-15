@@ -26,6 +26,7 @@ function promptOptions(cwd: string, appendSystemPrompt?: string): BeforeAgentSta
 	return {
 		cwd,
 		selectedTools: [],
+		hiddenTools: [],
 		toolSnippets: {},
 		toolGuidelines: {},
 		promptGuidelines: [],
@@ -40,6 +41,7 @@ function promptOptions(cwd: string, appendSystemPrompt?: string): BeforeAgentSta
 async function promptOverrideFor(harness: ReturnType<typeof createExtensionHarness>, prompt: string) {
 	const event: BeforeAgentStartEvent = {
 		type: "before_agent_start",
+		messageType: "user",
 		prompt,
 		systemPrompt: "base",
 		systemPromptOptions: promptOptions(harness.session.getCwd()),
@@ -101,6 +103,7 @@ void describe("orchestrator extension wiring", () => {
 
 		const overrideEvent: BeforeAgentStartEvent = {
 			type: "before_agent_start",
+			messageType: "user",
 			prompt: "delegate",
 			systemPrompt: "base",
 			systemPromptOptions: promptOptions(harness.session.getCwd(), "preserve this"),
@@ -134,6 +137,20 @@ void describe("orchestrator extension wiring", () => {
 		const result = await promptOverrideFor(harness, "continue");
 
 		assert.equal(result?.systemPrompt, undefined);
+	});
+
+	void it("applies the saved branch state when the session tree navigates", () => {
+		const harness = createExtensionHarness("1");
+		const startup: SessionStartEvent = { type: "session_start", reason: "startup" };
+		harness.recorder.emit(startup, harness.context);
+		assert.deepEqual(harness.activeTools(), ["subagent", "subagent_kill", "subagent_resume"]);
+
+		// The branch the user navigates to was saved with the mode off.
+		const fullTools = ["read", "bash", "subagent", "subagent_kill", "subagent_resume"];
+		harness.session.appendCustomEntry("pi-subagents:orchestrator", buildOrchestratorSessionState(false, fullTools));
+		harness.recorder.emit({ type: "session_tree", newLeafId: "leaf-2", oldLeafId: "leaf-1" }, harness.context);
+
+		assert.deepEqual(harness.activeTools(), fullTools);
 	});
 
 	void it("does not inherit orchestration mode in a child process", async () => {

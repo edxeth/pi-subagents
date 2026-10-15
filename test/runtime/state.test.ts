@@ -136,6 +136,21 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 		assert.equal(result.status, "failed");
 	});
 
+	void it("returns failed for a clean exit whose processes were not confirmed stopped", () => {
+		const result = buildCompletedSubagentResult(makeRunning(), makeResult({ exitCode: 0, timeoutKillFailed: true }));
+		assert.equal(result.status, "failed");
+	});
+
+	void it("keeps an unconfirmed cancellation cancelled", () => {
+		const result = buildCompletedSubagentResult(
+			makeRunning(),
+			makeResult({ error: "cancelled", exitCode: 1, timeoutKillFailed: true }),
+		);
+
+		assert.equal(result.status, "cancelled");
+		assert.equal(result.timeoutKillFailed, true);
+	});
+
 	void it("returns cancelled when error is 'cancelled'", () => {
 		const result = buildCompletedSubagentResult(makeRunning(), makeResult({ error: "cancelled", exitCode: 1 }));
 		assert.equal(result.status, "cancelled");

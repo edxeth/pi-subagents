@@ -161,6 +161,12 @@ void describe("tool policy", () => {
 			assert.deepEqual(getSubagentToolAllowlistForTest(undefined), []);
 		});
 
+		void it("treats a tools value without any tool name as an empty allowlist, not as modifiers", () => {
+			withSetTabTitleEnv(undefined, () => {
+				assert.deepEqual(getSubagentToolLaunchArgsForTest(" , ", []), ["--tools", "caller_ping,subagent_done"]);
+			});
+		});
+
 		void it("maps omitted and all tools to default launch behavior", () => {
 			assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined), []);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("all"), []);

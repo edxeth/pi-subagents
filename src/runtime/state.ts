@@ -11,6 +11,19 @@ export const runningSubagents = outstandingWork.running;
 
 export const completedSubagentResults = new Map<string, CompletedSubagentResult>();
 
+/**
+ * Manual interactive children (auto-exit: false) complete when the operator
+ * closes the pane. A forced mux/pane close can leave the shell EXIT-trap with a
+ * non-zero status; if the child already produced a real final assistant message
+ * and the watcher did not hit an error path, that close is a successful operator
+ * close rather than a crash.
+ */
+function closedByOperator(result: SubagentResult, running?: Pick<RunningSubagent, "mode" | "autoExit">): boolean {
+	return (
+		running?.mode === "interactive" && running.autoExit === false && !result.error && hasRealSubagentOutput(result)
+	);
+}
+
 function getSubagentCompletionStatus(
 	result: SubagentResult,
 	running?: Pick<RunningSubagent, "mode" | "autoExit">,
@@ -20,8 +33,11 @@ function getSubagentCompletionStatus(
 	// A runaway the runtime had to kill is never a completion, whatever it
 	// managed to print before the signal. Without this an interactive child with
 	// `auto-exit: false` and real output falls through to the operator-close
-	// branch below and is filed as a success.
+	// check below and is filed as a success.
 	if (result.timedOut) return "failed";
+
+	// Processes that may still run are never a completion, even after a clean exit 0.
+	if (result.timeoutKillFailed) return "failed";
 
 	// Provider/network errors may set errorMessage with exitCode 0
 	// (Pi exits cleanly even when model calls fail after retry exhaustion).
@@ -31,14 +47,7 @@ function getSubagentCompletionStatus(
 
 	if (result.exitCode === 0) return "completed";
 
-	// Manual interactive children (auto-exit: false) complete when the operator
-	// closes the pane. A forced mux/pane close can leave the shell EXIT-trap with a
-	// non-zero status; if the child already produced a real final assistant message
-	// and the watcher did not hit an error path, that close is a successful operator
-	// close rather than a crash.
-	if (running?.mode === "interactive" && running.autoExit === false && !result.error && hasRealSubagentOutput(result)) {
-		return "completed";
-	}
+	if (closedByOperator(result, running)) return "completed";
 
 	return "failed";
 }

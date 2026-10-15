@@ -9,7 +9,14 @@ import {
 	hasRealSubagentOutput,
 	runningSubagents,
 } from "./state.ts";
-import { formatTimeoutOutcome, formatTimeoutWrapUpOutcome, getTimeoutResultDetails } from "./timeout-budget.ts";
+import {
+	formatTimeoutOutcome,
+	formatTimeoutWrapUpOutcome,
+	formatUnconfirmedResumeCaution,
+	formatUnconfirmedStopWarning,
+	getTimeoutResultDetails,
+	getUnconfirmedStopDetails,
+} from "./timeout-budget.ts";
 
 type ParentMessageSink = Pick<ExtensionAPI, "sendMessage">;
 
@@ -69,7 +76,7 @@ export function routeSubagentOutcome(options: RouteSubagentOutcomeOptions): Rout
 			return { kind: "ping", delivered: false };
 		}
 
-		deliverSubagentPing(pi, running, result, formatElapsed);
+		deliverSubagentPing(pi, running, result, result.ping, formatElapsed);
 
 		return { kind: "ping", delivered: true };
 	}
@@ -108,7 +115,9 @@ export function deliverCompletedSubagentResult(
 	pi.sendMessage(
 		{
 			customType: "subagent_result",
-			content: getCompletedSubagentContent(completed, formatElapsed, `${sessionRef}${contextRef}`),
+			content:
+				getCompletedSubagentContent(completed, formatElapsed, `${sessionRef}${contextRef}`) +
+				formatUnconfirmedStopWarning(completed),
 			display: true,
 			details: getCompletedResultDetails(completed),
 		},
@@ -168,12 +177,9 @@ function deliverSubagentPing(
 	pi: ParentMessageSink,
 	running: RunningSubagent,
 	result: SubagentResult,
+	ping: NonNullable<SubagentResult["ping"]>,
 	formatElapsed: (elapsed: number) => string,
 ): void {
-	const ping = result.ping;
-
-	if (!ping) return;
-
 	const sessionRef = result.sessionFile
 		? `\n\nSession: ${result.sessionFile}\nResume: pi --session ${result.sessionFile}`
 		: "";
@@ -192,12 +198,16 @@ function deliverSubagentPing(
 		outputTokens: result.outputTokens,
 		sessionFile: result.sessionFile,
 		message: ping.message,
+		...getUnconfirmedStopDetails(result),
 	};
 
 	pi.sendMessage(
 		{
 			customType: "subagent_ping",
-			content: `Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n${ping.message}${sessionRef}`,
+			content:
+				`Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n${ping.message}${sessionRef}` +
+				formatUnconfirmedStopWarning(result) +
+				formatUnconfirmedResumeCaution(result),
 			display: true,
 			details,
 		},

@@ -4,6 +4,7 @@ import type {
 	ExtensionContext,
 	ToolCallEvent,
 	ToolCallEventResult,
+	SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
@@ -23,9 +24,9 @@ import {
 	chooseOrchestratorBaseline,
 	orchestratorModeActiveTools,
 	normalToolsAfterFailedPersist,
-	currentToolsAreControllerRestricted,
 	deriveNormalToolsOnDisable,
 	filterOrchestratorTools,
+	resolveDesiredOrchestratorTools,
 	isNonEmpty,
 	isSubagentChildEnvironment,
 	normalizeOrchestratorTools,
@@ -55,7 +56,10 @@ export interface OrchestratorContext {
 }
 
 /** Minimal Pi API used to read and change the active tool set. */
-export type OrchestratorRuntimeAPI = Pick<ExtensionAPI, "appendEntry" | "getActiveTools" | "setActiveTools">;
+export type OrchestratorRuntimeAPI = Pick<
+	ExtensionAPI,
+	"appendEntry" | "getActiveTools" | "getAllTools" | "setActiveTools"
+>;
 
 /** Current mode, tool, guard, and persistence state exposed to the UI. */
 /**
@@ -69,22 +73,6 @@ function applySnapshotDiagnostics(
 	if (diagnostics.globalConfigError) snapshot.globalConfigError = diagnostics.globalConfigError;
 
 	if (diagnostics.persistenceError) snapshot.persistenceError = diagnostics.persistenceError;
-}
-
-/** Controller mode restricts the active tool set: an already-restricted
- * previous mode keeps the persisted baseline's tool filter, a fresh entry
- * filters the tools it arrived with, and disabled mode keeps everything. */
-function resolveDesiredOrchestratorTools(
-	enabled: boolean,
-	previousMode: boolean,
-	currentTools: readonly string[],
-	baseline: readonly string[],
-): readonly string[] {
-	return enabled
-		? currentToolsAreControllerRestricted(previousMode, currentTools)
-			? filterOrchestratorTools(baseline)
-			: filterOrchestratorTools(currentTools)
-		: baseline;
 }
 
 export interface OrchestratorSnapshot {
@@ -128,7 +116,7 @@ export interface OrchestratorController {
 	getSnapshot(ctx?: OrchestratorContext): OrchestratorSnapshot;
 	setMode(enabled: boolean, ctx?: OrchestratorContext): OrchestratorOperationResult;
 	saveGlobalDefault(enabled: boolean, ctx?: OrchestratorContext): OrchestratorOperationResult;
-	handleSessionStart(ctx: OrchestratorContext): void;
+	handleSessionStart(ctx: OrchestratorContext, reason: SessionStartEvent["reason"]): void;
 	handleSessionTree(ctx: OrchestratorContext): void;
 	handleSessionShutdown(ctx: OrchestratorContext): void;
 	beforeAgentStart(event: Pick<BeforeAgentStartEvent, "systemPromptOptions">): { systemPrompt: string } | undefined;
@@ -352,18 +340,24 @@ export function createOrchestratorController(
 		}
 	}
 
-	function applyBranchState(ctx: OrchestratorContext, persistMissing: boolean): void {
+	function applyBranchState(
+		ctx: OrchestratorContext,
+		persistMissing: boolean,
+		sessionStartReason?: "startup" | "reload",
+	): void {
 		const previousMode = currentMode;
 		const currentTools = getCurrentTools();
 		const persisted = readBranchState(ctx);
 
-		const baseline = chooseOrchestratorBaseline(
-			persisted?.activeTools,
+		const baseline = chooseOrchestratorBaseline({
+			persisted,
 			previousMode,
 			currentTools,
-			normalActiveTools,
-			!initialized,
-		);
+			previousNormalTools: normalActiveTools,
+			freshRuntime: !initialized,
+			registeredTools: api.getAllTools().map((tool) => tool.name),
+			sessionStartReason,
+		});
 
 		const enabled = persisted?.enabled ?? effectiveDefault.value;
 
@@ -499,7 +493,7 @@ export function createOrchestratorController(
 
 			return { ok: true, changed: true, snapshot: getSnapshot(nextContext) };
 		},
-		handleSessionStart(nextContext) {
+		handleSessionStart(nextContext, reason) {
 			context = nextContext;
 
 			if (childSession) {
@@ -514,7 +508,7 @@ export function createOrchestratorController(
 			refreshGlobalDefaults();
 
 			try {
-				applyBranchState(nextContext, true);
+				applyBranchState(nextContext, true, reason === "reload" ? "reload" : "startup");
 			} catch (error) {
 				persistenceError = error instanceof Error ? error.message : String(error);
 				currentMode = false;

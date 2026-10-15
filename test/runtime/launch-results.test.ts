@@ -69,11 +69,13 @@ function rosterContentOf(message: { content: string | Array<{ type: string; text
 function beforeAgentStartEvent(prompt: string): BeforeAgentStartEvent {
 	return {
 		type: "before_agent_start",
+		messageType: "user",
 		prompt,
 		systemPrompt: "sys",
 		systemPromptOptions: {
 			cwd: process.cwd(),
 			selectedTools: [],
+			hiddenTools: [],
 			toolSnippets: {},
 			toolGuidelines: {},
 			promptGuidelines: [],

@@ -147,8 +147,10 @@ export interface RunningSubagent {
 	timeoutWrapUpMode?: boolean;
 	/** Fixed hard deadline for the budget that triggered the wrap-up. */
 	timeoutWrapUpDeadlineAt?: number;
-	/** Last time the child's session file grew, for the idle budget. */
+	/** Last time the child's session file grew or a nested tool call completed, for the idle budget. */
 	lastProgressAt?: number;
+	/** Last nested-tool progress stamp the watcher read; empty while the child has recorded none. */
+	nestedToolProgress?: string;
 	/** Set once the watcher has decided to kill this child on a budget. */
 	timeoutExpiry?: { kind: SubagentTimeoutKind; seconds: number };
 	/** Pending SIGKILL escalation for a timeout kill. */
@@ -256,6 +258,8 @@ export interface SubagentResultMessageDetails {
 	timedOutAfter?: number;
 	/** True when the agent's `on-timeout` policy refuses a resume. */
 	timeoutBlocksResume?: boolean;
+	/** True when the runtime could not confirm the child's processes stopped. */
+	timeoutKillFailed?: boolean;
 	/** The soft deadline that interrupted work and started a report-only continuation. */
 	timeoutWrapUp?: { kind: SubagentTimeoutKind; seconds: number; threshold: number };
 	error?: string;
@@ -276,6 +280,8 @@ export interface SubagentPingMessageDetails {
 	sessionFile?: string;
 	outputTokens?: number;
 	message?: string;
+	/** True when the runtime could not confirm the pinging child's processes stopped. */
+	timeoutKillFailed?: boolean;
 }
 
 export interface WidgetThemeLike {

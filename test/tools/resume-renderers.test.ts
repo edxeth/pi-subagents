@@ -105,6 +105,8 @@ function renderContext(args: ResumeRenderArgs, lastComponent?: Text) {
 		expanded: true,
 		showImages: false,
 		isError: false,
+		durationMs: undefined,
+		outputPad: 1,
 	};
 }
 

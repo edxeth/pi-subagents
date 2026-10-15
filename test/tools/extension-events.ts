@@ -28,6 +28,7 @@ function systemPromptOptions(
 	return {
 		cwd: process.cwd(),
 		selectedTools: [],
+		hiddenTools: [],
 		toolSnippets: {},
 		toolGuidelines: {},
 		promptGuidelines: [],
@@ -50,6 +51,7 @@ export function beforeAgentStartEvent(
 ): BeforeAgentStartEvent {
 	return {
 		type: "before_agent_start",
+		messageType: "user",
 		prompt: "Do the task.",
 		systemPrompt,
 		systemPromptOptions: systemPromptOptions(options),
@@ -70,11 +72,18 @@ export function legacyBeforeAgentStartEvent(
 	} = {},
 ): BeforeAgentStartEvent {
 	const legacyOptions = systemPromptOptions(options);
-	// The dev dependency's types require `sections`; older hosts omit it, and
-	// the child prompt code detects that at runtime.
+	// The dev dependency's types require `sections` and `hiddenTools`; Pi 0.85
+	// omits both, and the child prompt code detects that at runtime.
 	Reflect.deleteProperty(legacyOptions, "sections");
+	Reflect.deleteProperty(legacyOptions, "hiddenTools");
 
-	return { type: "before_agent_start", prompt: "Do the task.", systemPrompt, systemPromptOptions: legacyOptions };
+	return {
+		type: "before_agent_start",
+		messageType: "user",
+		prompt: "Do the task.",
+		systemPrompt,
+		systemPromptOptions: legacyOptions,
+	};
 }
 
 /** A complete `agent_start` event. */

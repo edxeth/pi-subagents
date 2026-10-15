@@ -1,9 +1,22 @@
 import { randomUUID } from "node:crypto";
-import type { CompletedSubagentResult, DeliveryState, RunningSubagent, SubagentResult, WaitParams } from "../types.ts";
+import type {
+	CompletedSubagentResult,
+	DeliveryState,
+	RunningSubagent,
+	SubagentPingMessageDetails,
+	SubagentResult,
+	WaitParams,
+} from "../types.ts";
 import { formatContextExitNotice, formatFinalContextUsage, formatSessionRef } from "./final-context-usage.ts";
 import { hasRealSubagentOutput, type SubagentToolResult } from "./state.ts";
 import type { TrackedSubagentMatch, WaitRuntime } from "./wait.ts";
-import { formatTimeoutOutcome, formatTimeoutWrapUpOutcome, getTimeoutResultDetails } from "./timeout-budget.ts";
+import {
+	formatTimeoutOutcome,
+	formatTimeoutWrapUpOutcome,
+	formatUnconfirmedResumeCaution,
+	formatUnconfirmedStopWarning,
+	getTimeoutResultDetails,
+} from "./timeout-budget.ts";
 import { formatElapsed } from "./elapsed-format.ts";
 
 type CompletedWaitDetails = Pick<
@@ -75,6 +88,21 @@ function getSubagentWaitPingResult(
 	result: SubagentResult,
 	deliveryState: DeliveryState,
 ): SubagentToolResult {
+	const details: SubagentPingMessageDetails & { status: "pinged" } = {
+		id: running.id,
+		name: running.name,
+		agent: running.agent,
+		status: "pinged" as const,
+		deliveryState,
+		async: running.async !== false,
+		elapsed: result.elapsed,
+		outputTokens: result.outputTokens,
+		sessionFile: result.sessionFile,
+		message: result.ping?.message,
+	};
+
+	if (result.timeoutKillFailed) details.timeoutKillFailed = true;
+
 	return {
 		content: [
 			{
@@ -82,21 +110,12 @@ function getSubagentWaitPingResult(
 				text:
 					`Sub-agent "${running.name}" requested help and exited. ` +
 					`Resume it with subagent_resume using sessionFile ${result.sessionFile ?? "(missing)"}.` +
-					`\n\nMessage from the subagent:\n${result.ping?.message ?? ""}`,
+					formatUnconfirmedResumeCaution(result) +
+					`\n\nMessage from the subagent:\n${result.ping?.message ?? ""}` +
+					formatUnconfirmedStopWarning(result),
 			},
 		],
-		details: {
-			id: running.id,
-			name: running.name,
-			agent: running.agent,
-			status: "pinged" as const,
-			deliveryState,
-			async: running.async !== false,
-			elapsed: result.elapsed,
-			outputTokens: result.outputTokens,
-			sessionFile: result.sessionFile,
-			message: result.ping?.message,
-		},
+		details,
 	};
 }
 
@@ -120,7 +139,7 @@ function formatWaitPlainOutcome(cached: CompletedSubagentResult, refs: string): 
 }
 
 function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): SubagentToolResult {
-	const text = formatWaitSuccessText(cached);
+	const text = formatWaitSuccessText(cached) + formatUnconfirmedStopWarning(cached);
 
 	const details: CompletedWaitDetails = {
 		id: cached.id,
@@ -195,13 +214,11 @@ function getSubagentWaitErrorResult(message: string, error: string, extra: WaitE
 }
 
 /**
- * Preconditions that turn a wait into an immediate error result: unknown id,
- * a cached result owned by another call, or a live subagent that is already
- * owned or has lost its completion tracking.
+ * Ownership preconditions that turn a wait into an immediate error result: a
+ * cached result owned by another call, or a live subagent that another wait or
+ * delivery already owns.
  */
-function getWaitRejection(match: TrackedSubagentMatch, params: WaitParams): SubagentToolResult | undefined {
-	if (match.error) return getSubagentWaitErrorResult(match.error, "not_found", { id: params.id });
-
+function getWaitRejection(match: Exclude<TrackedSubagentMatch, { error: string }>): SubagentToolResult | undefined {
 	const cached = match.cached;
 
 	if (cached && cached.deliveryState !== "detached" && !cached.deliveredTo) {
@@ -365,17 +382,15 @@ export async function waitForSubagentResult(
 	signal?: AbortSignal,
 ): Promise<SubagentToolResult> {
 	const match = runtime.findTrackedSubagent(params.id);
-	const rejection = getWaitRejection(match, params);
+
+	if (match.error !== undefined) return getSubagentWaitErrorResult(match.error, "not_found", { id: params.id });
+	const rejection = getWaitRejection(match);
 
 	if (rejection) return rejection;
 
 	if (match.cached) return awaitCachedSubagentResult(match.cached);
 
 	const running = match.running;
-
-	if (!running) {
-		return getSubagentWaitErrorResult(`No subagent matches "${params.id}".`, "not_found", { id: params.id });
-	}
 
 	if (!running.completionPromise) {
 		return getSubagentWaitErrorResult(`Sub-agent "${running.name}" is missing completion tracking.`, "not_found", {

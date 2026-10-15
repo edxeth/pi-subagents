@@ -9,6 +9,9 @@ import type {
 /** Grace between the SIGTERM that starts a timeout kill and the SIGKILL. */
 export const TIMEOUT_KILL_ESCALATION_MS = 5000;
 
+/** How long after the SIGKILL the runtime waits to see the process group go quiet. */
+export const TIMEOUT_KILL_CONFIRM_MS = 1000;
+
 export interface ExpiredTimeoutBudget {
 	kind: SubagentTimeoutKind;
 	/** The configured budget, in seconds, that expired. */
@@ -94,6 +97,26 @@ export function observeSubagentProgress(
 	if (previous === undefined) return;
 
 	if (bytes > previous && producedOutput) running.lastProgressAt = now;
+}
+
+/**
+ * Fold the child's nested-tool progress stamp into the idle clock.
+ *
+ * A tool that runs other tools, such as codemode, writes no transcript entry
+ * until its script returns, so the session file stays silent while the script
+ * completes calls. The child records each completed nested call in a sidecar;
+ * a changed stamp is the child's own progress. A nested call that never
+ * completes changes nothing, so a hung script still spends the idle budget.
+ * The first observation only takes a baseline, as for the session size: a
+ * stamp left by an earlier run of a resumed session is not new work.
+ */
+export function observeNestedToolProgress(running: RunningSubagent, stamp: string | undefined, now: number): void {
+	const previous = running.nestedToolProgress;
+	running.nestedToolProgress = stamp ?? "";
+
+	if (previous === undefined) return;
+
+	if (stamp !== undefined && stamp !== previous) running.lastProgressAt = now;
 }
 
 /**
@@ -223,25 +246,60 @@ export function formatTimeoutSeconds(seconds: number): string {
 	return `${seconds}s`;
 }
 
+/** The structured flag for a stop the runtime could not confirm. Absent, not `false`, when confirmed. */
+export function getUnconfirmedStopDetails(
+	result: Pick<SubagentResult, "timeoutKillFailed">,
+): Pick<SubagentResultMessageDetails, "timeoutKillFailed"> {
+	return result.timeoutKillFailed ? { timeoutKillFailed: true } : {};
+}
+
 /**
  * The timeout fields a parent-visible result carries, or nothing when no budget
  * was spent. Both delivery paths use this so a structured consumer sees the
  * same shape whether the result arrived by steer or by an explicit wait.
  */
 export function getTimeoutResultDetails(
-	result: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume">,
-): Pick<SubagentResultMessageDetails, "timedOut" | "timedOutAfter" | "timeoutBlocksResume"> {
-	if (!result.timedOut) return {};
+	result: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed">,
+): Pick<SubagentResultMessageDetails, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"> {
+	// An unconfirmed stop is reported even when no budget expired (an abort, a wrap-up).
+	const details: Pick<
+		SubagentResultMessageDetails,
+		"timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"
+	> = getUnconfirmedStopDetails(result);
 
-	const details: Pick<SubagentResultMessageDetails, "timedOut" | "timedOutAfter" | "timeoutBlocksResume"> = {
-		timedOut: result.timedOut,
-	};
+	if (!result.timedOut) return details;
+	details.timedOut = result.timedOut;
 
 	if (result.timedOutAfter !== undefined) details.timedOutAfter = result.timedOutAfter;
 
 	if (result.timeoutBlocksResume) details.timeoutBlocksResume = true;
 
 	return details;
+}
+
+/**
+ * The warning for a result whose child processes may still be running while no
+ * budget expired, so the timeout notice that carries the same warning is not
+ * shown. Empty when the stop was confirmed.
+ */
+export function formatUnconfirmedStopWarning(result: Pick<SubagentResult, "timedOut" | "timeoutKillFailed">): string {
+	if (!result.timeoutKillFailed || result.timedOut) return "";
+
+	return (
+		"\n\nWarning: the system could not confirm that this sub-agent's processes stopped. " +
+		"Some can still be running. Check them and stop them before you trust this result."
+	);
+}
+
+/**
+ * A pinging child keeps its ping when its stop is unconfirmed, and the parent
+ * is told how to answer it. Resuming starts a second process on the same
+ * session, so the parent must first confirm the old ones stopped.
+ */
+export function formatUnconfirmedResumeCaution(result: Pick<SubagentResult, "timeoutKillFailed">): string {
+	return result.timeoutKillFailed
+		? " Resume this session only after you have confirmed those old processes stopped."
+		: "";
 }
 
 export function formatTimeoutWrapUpOutcome(

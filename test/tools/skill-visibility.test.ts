@@ -163,6 +163,19 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		]);
 	});
 
+	void it("leaves the prompt untouched when Pi passes no prompt options at all", async () => {
+		const recorder = loadRecorder();
+		const event = legacyBeforeAgentStartEvent("Base prompt.");
+		// The extension reads the options defensively because very old Pi omits them.
+		Reflect.deleteProperty(event, "systemPromptOptions");
+
+		const result = await withEnv({ PI_SUBAGENT_SKILL_VISIBILITY: "tdd=manual" }, () =>
+			recorder.emitAndCollect(event, extensionContext()),
+		);
+
+		assert.deepEqual(result, [undefined]);
+	});
+
 	void it("ignores annotations for skills that are not loaded", async () => {
 		const skills = [skill("tdd")];
 		const systemPrompt = `Base prompt.\n${formatSkillsForPrompt(skills)}`;

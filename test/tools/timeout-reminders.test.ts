@@ -8,9 +8,10 @@ import {
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
+	TIME_BUDGET_SECTION,
 } from "../../src/tools/timeout-reminders.ts";
 import { afterEach, assert, describe, extensionContext, it, sleep, ExtensionRecorder } from "../support/index.ts";
-import { beforeAgentStartEvent, toolCallEvent } from "./extension-events.ts";
+import { beforeAgentStartEvent, legacyBeforeAgentStartEvent, toolCallEvent } from "./extension-events.ts";
 
 const TIMEOUT_ENV = [
 	PI_SUBAGENT_TIMEOUT,
@@ -124,16 +125,71 @@ void describe("timeout reminder installation", () => {
 		process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startedAt);
 		const recorder = new ExtensionRecorder();
 		installSubagentTimeoutReminders(recorder.api);
+		const event = beforeAgentStartEvent("base");
 
-		const results = await recorder.emitAndCollect(beforeAgentStartEvent("base"), extensionContext());
-		const result = results.at(-1);
-		assert.ok(result, "the child must know its clock before it starts work");
-		const prompt = "systemPrompt" in result ? result.systemPrompt : undefined;
-		assert.match(prompt ?? "", new RegExp(new Date(startedAt).toISOString().slice(0, 19)));
-		assert.match(prompt ?? "", /process restart.*will not reset/i);
-		assert.match(prompt ?? "", /conversation inherited or forked.*consumed zero seconds/i);
-		assert.match(prompt ?? "", /parent runtime will interrupt.*50%/i);
+		const results = await recorder.emitAndCollect(event, extensionContext());
+		assert.deepEqual(results, [undefined], "Pi renders the contract; the prompt is not forced");
+		const contract = event.systemPromptOptions.sections[TIME_BUDGET_SECTION];
+		assert.ok(contract, "the child must know its clock before it starts work");
+		assert.match(contract, new RegExp(new Date(startedAt).toISOString().slice(0, 19)));
+		assert.match(contract, /process restart.*will not reset/i);
+		assert.match(contract, /conversation inherited or forked.*consumed zero seconds/i);
+		assert.match(contract, /parent runtime will interrupt.*50%/i);
+		assert.doesNotMatch(contract, /wrap-up mode is active/);
 		assert.deepEqual(recorder.sentUserMessages, []);
+	});
+
+	for (const [label, env, expected, absent] of [
+		[
+			"a whole-run budget",
+			{ [PI_SUBAGENT_TIMEOUT]: "100" },
+			[
+				"The whole-run limit is 100s.",
+				"interrupt active work at 50% (2026-01-01T00:00:50.000Z)",
+				"hard-stop this invocation at 2026-01-01T00:01:40.000Z.",
+			],
+			/no-output limit/,
+		],
+		[
+			"an idle budget",
+			{ [PI_SUBAGENT_IDLE_TIMEOUT]: "30" },
+			["The no-output limit is 30s.", "interrupt active work at 50% of any quiet interval."],
+			/whole-run limit|hard-stop/,
+		],
+	] as const) {
+		void it(`states ${label} with its warning and stop times in the launch contract`, async () => {
+			clearTimeoutEnv();
+			process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
+			process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(Date.UTC(2026, 0, 1));
+
+			for (const [key, value] of Object.entries(env)) process.env[key] = value;
+			const recorder = new ExtensionRecorder();
+			installSubagentTimeoutReminders(recorder.api);
+			const event = beforeAgentStartEvent("base");
+
+			await recorder.emitAndCollect(event, extensionContext());
+			const contract = event.systemPromptOptions.sections[TIME_BUDGET_SECTION];
+			assert.ok(contract, "the child must know its clock before it starts work");
+			assert.match(contract, /clock started at 2026-01-01T00:00:00\.000Z/);
+
+			for (const sentence of expected) assert.ok(contract.includes(sentence), `missing: ${sentence}`);
+			assert.doesNotMatch(contract, absent);
+		});
+	}
+
+	void it("appends the contract to a pre-assembled Pi < 0.86 prompt", async () => {
+		clearTimeoutEnv();
+		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
+		process.env[PI_SUBAGENT_TIMEOUT] = "2";
+		process.env[PI_SUBAGENT_TIMEOUT_WRAP_UP] = "1";
+		const recorder = new ExtensionRecorder();
+		installSubagentTimeoutReminders(recorder.api);
+
+		const results = await recorder.emitAndCollect(legacyBeforeAgentStartEvent("base"), extensionContext());
+		const result = results.at(-1);
+		const prompt = result && "systemPrompt" in result ? result.systemPrompt : undefined;
+		assert.match(prompt ?? "", /^base\n\nTime-budget contract for this child sub-agent invocation:/);
+		assert.match(prompt ?? "", /\n\nTime-limit wrap-up mode is active\. .*return the best final report now\.$/);
 	});
 
 	void it("does not rely on a child timer to deliver the warning", async () => {

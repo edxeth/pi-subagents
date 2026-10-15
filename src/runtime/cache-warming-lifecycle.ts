@@ -4,6 +4,20 @@ import { matchesKey } from "@earendil-works/pi-tui";
 import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { DelegatedCacheWarmer, DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 
+/** The `agent_settled` event as this module reads it. `aborted` is optional because Pi 0.99.2's type lacks it. */
+interface SettledEvent {
+	type: "agent_settled";
+	aborted?: unknown;
+}
+
+/**
+ * An abort that bypasses the Escape hook (RPC abort, session.abort(), a rebound interrupt key)
+ * skips agent_before_settle and reports itself only on agent_settled.
+ */
+function reportsAbort(event: SettledEvent): boolean {
+	return Boolean(event.aborted);
+}
+
 /**
  * Bind cancellation and settlement without holding agent_end or starting a reasoning turn.
  * Register before the main subagent shutdown handler, which consumes the legacy stop mark.
@@ -34,6 +48,18 @@ export function registerCacheWarmingLifecycle(
 
 	/** Handler for an event whose only effect is to discard the captured request. */
 	const invalidateOn = (cause: string) => () => invalidate(cause);
+
+	/** Keep the idle prompt of the first settlement; false when the context cannot produce it. */
+	function captureSettledPrompt(ctx: ExtensionContext): boolean {
+		try {
+			// A repeated settlement keeps the first snapshot, so a prompt change in between is still seen.
+			settledPrompt ??= ctx.getSystemPrompt();
+
+			return true;
+		} catch {
+			return false;
+		}
+	}
 
 	function dispose(): void {
 		if (disposed) return;
@@ -78,9 +104,7 @@ export function registerCacheWarmingLifecycle(
 			acceptingRequests = false;
 			runActive = false;
 
-			// An abort that bypasses the Escape hook (RPC abort, session.abort(), a rebound interrupt key)
-			// skips agent_before_settle and reports itself only here. Pi 0.99.2's types lack the field.
-			if ("aborted" in event && event.aborted === true) {
+			if (reportsAbort(event)) {
 				invalidate("aborted");
 
 				return;
@@ -88,10 +112,7 @@ export function registerCacheWarmingLifecycle(
 
 			if (!captured || !context) return;
 
-			try {
-				// A repeated settlement keeps the first snapshot, so a prompt change in between is still seen.
-				settledPrompt ??= context.getSystemPrompt();
-			} catch {
+			if (!captureSettledPrompt(context)) {
 				invalidate("uncapturable-context");
 
 				return;

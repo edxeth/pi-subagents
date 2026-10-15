@@ -370,6 +370,36 @@ void describe("flatten trace assistant rendering", () => {
 		assert.match(trace.text, /\+const beta = 2;/);
 	});
 
+	void it("reads a patch tool's diff from `patch` when it has no `input`", () => {
+		const fixture = writeSession(dir, "patch-key.jsonl", [
+			userEntry("user-1", null, "Apply the fix"),
+			toolCallEntry("asst-1", "user-1", "apply-patch", { patch: "@@ -1 +1 @@\n-old line\n+new line" }),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.match(trace.text, /\[Command\] apply-patch\n@@ -1 \+1 @@\n-old line\n\+new line/);
+	});
+
+	void it("shows only the name for a patch tool call that carries no diff", () => {
+		const fixture = writeSession(dir, "patch-empty.jsonl", [
+			userEntry("user-1", null, "Apply the fix"),
+			toolCallEntry("asst-1", "user-1", "apply-patch", {}),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.match(trace.text, /\[Command\] apply-patch$/m);
+	});
+
+	void it("renders a write call without content as a header over an empty added line", () => {
+		const fixture = writeSession(dir, "write-empty.jsonl", [
+			userEntry("user-1", null, "Create the file"),
+			toolCallEntry("asst-1", "user-1", "write", { path: "empty.md" }),
+		]);
+
+		const trace = flattenSessionTrace(fixture.file);
+		assert.match(trace.text, /\[Command\] write empty\.md\n\+$/m);
+	});
+
 	void it("drops assistant messages whose content is a bare string instead of a block array", () => {
 		const fixture = writeSession(dir, "string-assistant.jsonl", [
 			userEntry("user-1", null, "Go"),
