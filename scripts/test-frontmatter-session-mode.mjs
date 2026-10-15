@@ -5,6 +5,7 @@
  * Verifies:
  *   - `session-mode: standalone` creates a child session with no parent lineage link
  *   - `session-mode: fork` inherits parent context into the child session
+ *   - the fork child still follows its agent body, which arrives with the task
  *
  * Strategy:
  *   - Write a standalone child agent and a fork child agent
@@ -156,11 +157,12 @@ try {
 
 	const forkTexts = getAssistantTexts(forkEvents);
 
-	// Fork child may not produce exact FM_FORK_OK because inherited context
-	// can confuse model behavior. Core fork mechanics (parentSession in header)
-	// is the real test. Just verify the child had some activity.
-	if (forkTexts.length === 0) {
-		throw new Error(`Fork child produced no assistant text at all.`);
+	// The task only says to follow built-in instructions, and FM_FORK_OK appears
+	// nowhere but the agent body, so this reply proves the fork received its body.
+	if (!forkTexts.some((t) => t.includes("FM_FORK_OK"))) {
+		throw new Error(
+			`Fork child did not produce FM_FORK_OK, so it did not follow its agent body. Replies: ${JSON.stringify(forkTexts.slice(0, 3))}`,
+		);
 	}
 
 	console.log(`Fork child assistant texts: ${forkTexts.slice(0, 3).join(" | ")}`);
