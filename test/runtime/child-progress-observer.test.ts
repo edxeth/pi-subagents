@@ -91,21 +91,24 @@ void describe("child progress observation", () => {
 			assert.equal(running.lastProgressAt, 3000);
 		});
 
-		void it("credits a child message that lands after the entry count to the next observation, not the current one", () => {
+		// The child appends while the parent reads. Each read is real; the hook only
+		// decides that an append lands right after the observer's first file access.
+		void it("credits a child record appended during an observation to the next observation", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
-			let afterNextStat: (() => void) | undefined;
-			let afterNextRead: (() => void) | undefined;
+			let appendAfterNextAccess = false;
 			const realStatSync = fs.statSync;
 			const realReadFileSync = fs.readFileSync;
 
-			// The child writes concurrently with the parent's reads. Each read is real; the
-			// hooks only decide where an append lands between them.
+			const appendIfArmed = (path: fs.PathLike | fs.PathOrFileDescriptor) => {
+				if (path !== sessionFile || !appendAfterNextAccess) return;
+				appendAfterNextAccess = false;
+				appendMessage(sessionFile, "assistant");
+			};
+
 			const statSync = mock.method(fs, "statSync", (path: fs.PathLike) => {
 				const stat = realStatSync(path);
-				const hook = afterNextStat;
-				afterNextStat = undefined;
-				hook?.();
+				appendIfArmed(path);
 
 				return stat;
 			});
@@ -115,9 +118,7 @@ void describe("child progress observation", () => {
 				"readFileSync",
 				(path: fs.PathOrFileDescriptor, encoding: BufferEncoding) => {
 					const content = realReadFileSync(path, encoding);
-					const hook = afterNextRead;
-					afterNextRead = undefined;
-					hook?.();
+					appendIfArmed(path);
 
 					return content;
 				},
@@ -126,23 +127,15 @@ void describe("child progress observation", () => {
 			syncBuiltinESMExports();
 
 			try {
-				// Poll 1: a message lands after the size read but before the entry count, so
-				// the recorded size lags the recorded entry count by that message.
-				afterNextStat = () => appendMessage(sessionFile, "assistant");
-				assert.equal(observeSessionGrowth(running, 1000), true);
+				assert.equal(observeSessionGrowth(running, 0), true);
 
-				// Poll 2: the size now shows that message but the count shows nothing new, and
-				// a further message lands right after the count. Entries are credited only when
-				// the count grew, so neither message is progress yet and the idle budget is spent.
-				afterNextRead = () => appendMessage(sessionFile, "assistant");
-				assert.equal(observeSessionGrowth(running, 2000), true);
-				assert.equal(running.lastProgressAt, undefined);
-				assert.deepEqual(checkSubagentTimeout(running, 2000), { kind: "idle-timeout", seconds: 1 });
+				appendAfterNextAccess = true;
+				assert.equal(observeSessionGrowth(running, 900), true);
+				assert.equal(running.lastProgressAt, undefined, "the record landed after this observation read the file");
 
-				// Poll 3: the count grew, so the child's output is progress and the budget is renewed.
-				assert.equal(observeSessionGrowth(running, 3000), true);
-				assert.equal(running.lastProgressAt, 3000);
-				assert.equal(checkSubagentTimeout(running, 3000), null);
+				assert.equal(observeSessionGrowth(running, 1800), true);
+				assert.equal(running.lastProgressAt, 1800, "the next observation examines the record it missed");
+				assert.equal(checkSubagentTimeout(running, 1800), null);
 			} finally {
 				statSync.mock.restore();
 				readFileSync.mock.restore();
@@ -157,7 +150,6 @@ void describe("child progress observation", () => {
 			const widget = new SubagentWidgetManager(() => [running]);
 			const realReadFileSync = fs.readFileSync;
 			let failRead = false;
-			let appendAfterRead = false;
 
 			const readFileSync = mock.method(
 				fs,
@@ -168,14 +160,7 @@ void describe("child progress observation", () => {
 						throw Object.assign(new Error(`Cannot read session ${sessionFile}`), { code: "EIO" });
 					}
 
-					const content = realReadFileSync(path, encoding);
-
-					if (path === sessionFile && appendAfterRead) {
-						appendAfterRead = false;
-						appendMessage(sessionFile, "assistant");
-					}
-
-					return content;
+					return realReadFileSync(path, encoding);
 				},
 			);
 
@@ -190,10 +175,8 @@ void describe("child progress observation", () => {
 				failRead = true;
 				widget.refreshRunningSubagentStateForTest(running);
 				writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
+				appendMessage(sessionFile, "assistant");
 
-				// A child message arrives after the header-only count, before the
-				// observer reads the new entries from the real file.
-				appendAfterRead = true;
 				assert.equal(observeSessionGrowth(running, 1000), true);
 				assert.equal(running.lastProgressAt, 1000);
 				assert.equal(checkSubagentTimeout(running, 1000), null);

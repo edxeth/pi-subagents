@@ -66,9 +66,22 @@ export function getEntryCount(sessionFile: string): number {
 }
 
 export function getNewEntries(sessionFile: string, afterLine: number): JsonValue[] {
-	return getNonEmptyLines(sessionFile)
-		.slice(afterLine)
-		.map((line, index) => parseEntryLine(sessionFile, line, afterLine + index + 1));
+	return readEntriesAfter(sessionFile, afterLine).newEntries;
+}
+
+/**
+ * The entry count and the entries after `afterLine`, taken from one read of the
+ * file. A caller that keeps the count as a cursor needs both from the same
+ * snapshot: with two reads, a record appended between them is either counted
+ * without being examined or examined twice.
+ */
+export function readEntriesAfter(sessionFile: string, afterLine: number) {
+	const lines = getNonEmptyLines(sessionFile);
+
+	return {
+		entryCount: lines.length,
+		newEntries: lines.slice(afterLine).map((line, index) => parseEntryLine(sessionFile, line, afterLine + index + 1)),
+	};
 }
 
 /** The `message` object of a `type: "message"` entry. Other records, and message entries without an object message, have none. */

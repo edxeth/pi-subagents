@@ -1,30 +1,28 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readSubagentProgressSidecar } from "../session/progress-sidecar.ts";
-import { getEntryCount, getNewEntries } from "../session/session.ts";
+import { readEntriesAfter } from "../session/session.ts";
 import type { RunningSubagent } from "../types.ts";
 import { hasChildProgress, observeProgressStamp } from "./timeout-budget.ts";
 
-/** What the idle clock last saw of a child's session file. */
-interface SessionGrowthCursor {
-	bytes: number;
-	entries: number;
-}
-
 /**
- * The idle clock's view of each child's transcript. It is private to this
- * module, not a field on `RunningSubagent`, because the comparison is only
- * honest when nothing else writes the previous value: the status widget
- * re-reads the same file every 80 ms, and when it recorded size and entry
- * count on the shared record, every growth looked old by the time this
+ * How many transcript entries the idle clock has already examined, per child.
+ * It is private to this module, not a field on `RunningSubagent`, because the
+ * comparison is only honest when nothing else writes the previous value: the
+ * status widget re-reads the same file every 80 ms, and when it recorded its
+ * own counts on the shared record, every growth looked old by the time this
  * observer polled, so busy children hit their idle limit.
  */
-const sessionGrowthCursors = new WeakMap<RunningSubagent, SessionGrowthCursor>();
+const examinedEntryCounts = new WeakMap<RunningSubagent, number>();
 
 /**
  * Fold the child's session growth into its progress clocks. Only the child's
  * own output restarts the idle clock; a prompt the runtime wrote into the
  * session is not child progress. Returns false when there is no readable
  * transcript (absent, or unparsable): supervision of the child goes on either way.
+ *
+ * The cursor and the entries it covers come from one read of the file, so a
+ * record the child appends during an observation is examined by the next one
+ * instead of being counted unseen. A failed read leaves the cursor unchanged.
  *
  * Growth deliberately does not exempt an in-flight tool call: a child parked
  * in a blocking tool is exactly what the idle budget exists to catch. The
@@ -36,17 +34,11 @@ export function observeSessionGrowth(running: RunningSubagent, now: number): boo
 	try {
 		if (!existsSync(running.sessionFile)) return false;
 
-		const { size } = statSync(running.sessionFile);
-		const previous = sessionGrowthCursors.get(running);
-		const previousEntries = previous?.entries ?? 0;
-		const entries = getEntryCount(running.sessionFile);
+		const previous = examinedEntryCounts.get(running);
+		const { entryCount, newEntries } = readEntriesAfter(running.sessionFile, previous ?? 0);
+		examinedEntryCounts.set(running, entryCount);
 
-		const produced =
-			entries > previousEntries ? hasChildProgress(getNewEntries(running.sessionFile, previousEntries)) : false;
-
-		sessionGrowthCursors.set(running, { bytes: size, entries });
-
-		if (previous && size > previous.bytes && produced) running.lastProgressAt = now;
+		if (previous !== undefined && hasChildProgress(newEntries)) running.lastProgressAt = now;
 
 		return true;
 	} catch {
