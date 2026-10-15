@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { readSubagentProgressSidecar } from "../session/progress-sidecar.ts";
 import { getEntryCount, getNewEntries } from "../session/session.ts";
 import type { RunningSubagent } from "../types.ts";
-import { hasChildProgress, observeNestedToolProgress } from "./timeout-budget.ts";
+import { hasChildProgress, observeProgressStamp } from "./timeout-budget.ts";
 
 /** What the idle clock last saw of a child's session file. */
 interface SessionGrowthCursor {
@@ -55,12 +55,13 @@ export function observeSessionGrowth(running: RunningSubagent, now: number): boo
 }
 
 /**
- * Fold the child's nested-tool progress sidecar into its idle clock. The sidecar
- * also exists for ephemeral standalone children that have no JSONL session.
+ * Fold the child's progress-stamp sidecar into its idle clock. The sidecar is
+ * the only progress signal for ephemeral `no-session` children, which have no
+ * JSONL session, and for tool calls nested inside a running script.
  * An unreadable optional sidecar is not progress; supervision of the child goes on.
  */
 export function observeProgressSidecar(running: RunningSubagent, now: number): void {
 	try {
-		observeNestedToolProgress(running, readSubagentProgressSidecar(running.sessionFile), now);
+		observeProgressStamp(running, readSubagentProgressSidecar(running.sessionFile), now);
 	} catch {}
 }

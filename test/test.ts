@@ -84,7 +84,7 @@ await import("./tools/subagent-context-reminders.test.ts");
 
 await import("./tools/timeout-reminders.test.ts");
 
-await import("./tools/nested-tool-progress.test.ts");
+await import("./tools/child-progress-stamp.test.ts");
 
 await import("./tools/exit-signal.test.ts");
 

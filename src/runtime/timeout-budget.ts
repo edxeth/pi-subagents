@@ -69,19 +69,19 @@ export function findDueTimeoutWrapUp(
 }
 
 /**
- * Fold the child's nested-tool progress stamp into the idle clock.
+ * Fold the child's progress stamp into the idle clock.
  *
- * A tool that runs other tools, such as codemode, writes no transcript entry
- * until its script returns, so the session file stays silent while the script
- * completes calls. The child records each completed nested call in a sidecar;
- * a changed stamp is the child's own progress. A nested call that never
- * completes changes nothing, so a hung script still spends the idle budget.
+ * The child updates the stamp in a sidecar each time it finishes an assistant
+ * message or a tool call, including calls made inside codemode scripts and in
+ * `no-session` children, whose output never reaches a session file the parent
+ * can read. A changed stamp is the child's own progress. A call that never
+ * completes changes nothing, so a hung call still spends the idle budget.
  * The first observation only takes a baseline, as for the session size: a
  * stamp left by an earlier run of a resumed session is not new work.
  */
-export function observeNestedToolProgress(running: RunningSubagent, stamp: string | undefined, now: number): void {
-	const previous = running.nestedToolProgress;
-	running.nestedToolProgress = stamp ?? "";
+export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, now: number): void {
+	const previous = running.progressStamp;
+	running.progressStamp = stamp ?? "";
 
 	if (previous === undefined) return;
 

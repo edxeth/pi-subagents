@@ -12,7 +12,7 @@ import { getPublishedRunningSubagentCount } from "../runtime/nested-lifecycle.ts
 import { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "./denied-tools.ts";
 import { installSubagentContextReminders } from "./context-reminders.ts";
 import { createExitSignalWriter } from "./exit-signal.ts";
-import { installNestedToolProgress } from "./nested-tool-progress.ts";
+import { installChildProgressStamp } from "./child-progress-stamp.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { type FinalContextSnapshot, getFinalContextSnapshot } from "./final-context-snapshot.ts";
 import {
@@ -104,7 +104,7 @@ export default function (pi: ExtensionAPI) {
 	const callerPingState = createCallerPingState();
 	const contextReminders = installSubagentContextReminders(pi);
 	installSubagentTimeoutReminders(pi);
-	installNestedToolProgress(pi);
+	installChildProgressStamp(pi);
 
 	const writeExitSignal = createExitSignalWriter({
 		pi,

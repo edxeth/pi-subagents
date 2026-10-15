@@ -293,7 +293,7 @@ timeout-warn-threshold: 80%
 
 Only the child's own work counts as output. Its messages and completed tool results count. A message that Pi writes into the child's session does not count.
 
-When `idle-timeout` is set, completed nested tool calls inside tools such as codemode or an `exec` adapter count as progress. The child records nested progress at most once per second through a sidecar, so this also works for ephemeral `no-session` children without a JSONL file. Time inside an individual call counts as silence until it completes, so a hung call keeps consuming the idle budget.
+When `idle-timeout` is set, the child also records its progress at most once per second in a sidecar file: each message the child finishes and each tool call it completes, including nested calls inside tools such as codemode or an `exec` adapter. So progress counts for ephemeral `no-session` children without a JSONL file, and for nested calls that write no transcript entry until their script returns. Time inside an individual call counts as silence until it completes, so a hung call keeps consuming the idle budget.
 
 That last rule is the purpose of the field. A child stuck inside a tool call is what `idle-timeout` catches. But a slow build still looks like silence while its current call is running. Set `idle-timeout` higher than the slowest individual tool call the child makes.
 

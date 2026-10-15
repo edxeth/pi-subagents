@@ -1,4 +1,4 @@
-import type { ToolExecutionEndEvent } from "@earendil-works/pi-coding-agent";
+import type { MessageEndEvent, ToolExecutionEndEvent } from "@earendil-works/pi-coding-agent";
 import { readSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { PI_SUBAGENT_IDLE_TIMEOUT } from "../../src/tools/timeout-reminders.ts";
 import {
@@ -34,6 +34,32 @@ function toolExecutionEnd(toolCallId: string, parentToolCallId?: string): ToolEx
 	return event;
 }
 
+function messageEnd(role: "assistant" | "user"): MessageEndEvent {
+	return {
+		type: "message_end",
+		message:
+			role === "assistant"
+				? {
+						role,
+						content: [{ type: "text", text: "working" }],
+						api: "openai-responses",
+						provider: "test",
+						model: "test-model",
+						usage: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							totalTokens: 0,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						},
+						stopReason: "stop",
+						timestamp: 0,
+					}
+				: { role, content: [{ type: "text", text: "steer" }], timestamp: 0 },
+	};
+}
+
 /** Load the real child extension for a child whose session lives in a fresh directory. */
 function loadChild(idleTimeout: string | undefined) {
 	const sessionFile = join(createTestDir(), "child.jsonl");
@@ -48,7 +74,7 @@ function loadChild(idleTimeout: string | undefined) {
 	return { recorder, sessionFile };
 }
 
-void describe("nested tool progress for the parent's idle clock", () => {
+void describe("child progress stamp for the parent's idle clock", () => {
 	afterEach(() => {
 		for (const [name, value] of savedEnv) {
 			if (value === undefined) delete process.env[name];
@@ -56,16 +82,38 @@ void describe("nested tool progress for the parent's idle clock", () => {
 		}
 	});
 
-	void it("records a completed nested call and ignores the outer call", () => {
+	void it("records a completed nested call", () => {
 		const { recorder, sessionFile } = loadChild("30");
-
-		recorder.emit(toolExecutionEnd("outer"), extensionContext());
-		assert.equal(readSubagentProgressSidecar(sessionFile), undefined, "a top-level result is in the transcript");
 
 		recorder.emit(toolExecutionEnd("outer/1", "outer"), extensionContext());
 		const stamp = readSubagentProgressSidecar(sessionFile);
 		assert.ok(stamp, "a nested completion is recorded");
 		assert.ok(stamp.startsWith(`${process.pid}:`), "the stamp names this process, so a restart never repeats it");
+	});
+
+	// A no-session child has no transcript, so the stamp is the parent's only view of
+	// ordinary work: top-level tool calls and the child's own messages.
+	void it("records a completed top-level tool call", () => {
+		const { recorder, sessionFile } = loadChild("30");
+
+		recorder.emit(toolExecutionEnd("outer"), extensionContext());
+		assert.ok(readSubagentProgressSidecar(sessionFile));
+	});
+
+	void it("records a finished assistant message but not a user-role message the runtime sent", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+		const { recorder, sessionFile } = loadChild("30");
+
+		recorder.emit(messageEnd("user"), extensionContext());
+		assert.equal(readSubagentProgressSidecar(sessionFile), undefined, "a prompt or steer is not the child's work");
+
+		recorder.emit(messageEnd("assistant"), extensionContext());
+		const first = readSubagentProgressSidecar(sessionFile);
+		assert.ok(first);
+
+		t.mock.timers.tick(1000);
+		recorder.emit(messageEnd("user"), extensionContext());
+		assert.equal(readSubagentProgressSidecar(sessionFile), first, "a later steer leaves the stamp unchanged");
 	});
 
 	void it("reports a missing stamp as absent but lets any other read failure through", () => {

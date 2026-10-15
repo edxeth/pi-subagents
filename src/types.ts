@@ -147,10 +147,10 @@ export interface RunningSubagent {
 	timeoutWrapUpMode?: boolean;
 	/** Fixed hard deadline for the budget that triggered the wrap-up. */
 	timeoutWrapUpDeadlineAt?: number;
-	/** Last time the child's session file grew or a nested tool call completed, for the idle budget. */
+	/** Last time the child's session file grew or its progress stamp changed, for the idle budget. */
 	lastProgressAt?: number;
-	/** Last nested-tool progress stamp the watcher read; empty while the child has recorded none. */
-	nestedToolProgress?: string;
+	/** Last child progress stamp the watcher read; empty while the child has recorded none. */
+	progressStamp?: string;
 	/** Set once the watcher has decided to kill this child on a budget. */
 	timeoutExpiry?: { kind: SubagentTimeoutKind; seconds: number };
 	/** Pending SIGKILL escalation for a timeout kill. */

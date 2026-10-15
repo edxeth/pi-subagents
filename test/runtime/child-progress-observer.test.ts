@@ -293,11 +293,11 @@ void describe("child progress observation", () => {
 			const running = makeRunning(sessionFile);
 
 			observeProgressSidecar(running, 1000);
-			assert.equal(running.nestedToolProgress, "", "no sidecar yet is an empty baseline");
+			assert.equal(running.progressStamp, "", "no sidecar yet is an empty baseline");
 
 			writeSubagentProgressSidecar(sessionFile, "call:1");
 			observeProgressSidecar(running, 2000);
-			assert.equal(running.nestedToolProgress, "call:1");
+			assert.equal(running.progressStamp, "call:1");
 			assert.equal(running.lastProgressAt, 2000);
 
 			observeProgressSidecar(running, 3000);
@@ -313,7 +313,7 @@ void describe("child progress observation", () => {
 			mkdirSync(`${sessionFile}.progress`);
 
 			assert.doesNotThrow(() => observeProgressSidecar(running, 2000));
-			assert.equal(running.nestedToolProgress, "", "the unreadable stamp changes nothing");
+			assert.equal(running.progressStamp, "", "the unreadable stamp changes nothing");
 			assert.equal(running.lastProgressAt, undefined);
 		});
 	});
