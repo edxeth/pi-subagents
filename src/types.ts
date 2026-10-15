@@ -166,8 +166,6 @@ export interface RunningSubagent {
 	stdoutTail?: string;
 	startTime: number;
 	sessionFile: string;
-	entries?: number;
-	bytes?: number;
 	launchEntryCount?: number;
 	messageCount?: number;
 	toolUses?: number;

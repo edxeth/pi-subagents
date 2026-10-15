@@ -798,9 +798,9 @@ void describe("widget hardening pins", () => {
 		widget.refreshRunningSubagentStateForTest(missing);
 
 		assert.equal(unreadable.activity, "starting…");
-		assert.ok((unreadable.bytes ?? 0) > 0);
+		assert.ok((unreadable.lastSessionSize ?? 0) > 0);
 		assert.equal(missing.activity, "preset", "a missing file changes nothing");
-		assert.equal(missing.bytes, undefined);
+		assert.equal(missing.lastSessionSize, undefined);
 	});
 
 	void it("resolves the context label from fallback windows and the registry, and rejects unusable usage", () => {

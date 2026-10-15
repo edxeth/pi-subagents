@@ -49,8 +49,7 @@ void describe("child progress observation", () => {
 			const running = makeRunning(join(makeDir(), "missing.jsonl"));
 
 			assert.equal(observeSessionGrowth(running, 1000), false);
-			assert.equal(running.entries, undefined);
-			assert.equal(running.bytes, undefined);
+			assert.equal(running.lastProgressAt, undefined);
 		});
 
 		void it("takes a baseline first, then counts only child-produced growth as progress", () => {
@@ -58,17 +57,14 @@ void describe("child progress observation", () => {
 			const running = makeRunning(sessionFile);
 
 			assert.equal(observeSessionGrowth(running, 1000), true);
-			assert.equal(running.entries, 1);
 			assert.equal(running.lastProgressAt, undefined, "the launch header is not progress");
 
 			appendMessage(sessionFile, "user");
 			assert.equal(observeSessionGrowth(running, 2000), true);
-			assert.equal(running.entries, 2);
 			assert.equal(running.lastProgressAt, undefined, "a prompt the runtime wrote is not child progress");
 
 			appendMessage(sessionFile, "assistant");
 			assert.equal(observeSessionGrowth(running, 3000), true);
-			assert.equal(running.entries, 3);
 			assert.equal(running.lastProgressAt, 3000);
 		});
 
@@ -78,7 +74,6 @@ void describe("child progress observation", () => {
 			appendMessage(sessionFile, "user");
 			appendMessage(sessionFile, "assistant");
 			assert.equal(observeSessionGrowth(running, 1000), true);
-			assert.equal(running.entries, 3);
 
 			// The file is rewritten with fewer but larger records: more bytes, no new entry.
 			writeFileSync(
@@ -88,8 +83,12 @@ void describe("child progress observation", () => {
 			);
 
 			assert.equal(observeSessionGrowth(running, 2000), true);
-			assert.equal(running.entries, 2);
 			assert.equal(running.lastProgressAt, undefined, "no entry was added, so the child produced nothing new");
+
+			// The rewrite became the new baseline, so the next child record counts.
+			appendMessage(sessionFile, "assistant");
+			assert.equal(observeSessionGrowth(running, 3000), true);
+			assert.equal(running.lastProgressAt, 3000);
 		});
 
 		void it("credits a child message that lands after the entry count to the next observation, not the current one", () => {
@@ -131,20 +130,17 @@ void describe("child progress observation", () => {
 				// the recorded size lags the recorded entry count by that message.
 				afterNextStat = () => appendMessage(sessionFile, "assistant");
 				assert.equal(observeSessionGrowth(running, 1000), true);
-				assert.equal(running.entries, 2);
 
 				// Poll 2: the size now shows that message but the count shows nothing new, and
 				// a further message lands right after the count. Entries are credited only when
 				// the count grew, so neither message is progress yet and the idle budget is spent.
 				afterNextRead = () => appendMessage(sessionFile, "assistant");
 				assert.equal(observeSessionGrowth(running, 2000), true);
-				assert.equal(running.entries, 2);
 				assert.equal(running.lastProgressAt, undefined);
 				assert.deepEqual(checkSubagentTimeout(running, 2000), { kind: "idle-timeout", seconds: 1 });
 
 				// Poll 3: the count grew, so the child's output is progress and the budget is renewed.
 				assert.equal(observeSessionGrowth(running, 3000), true);
-				assert.equal(running.entries, 3);
 				assert.equal(running.lastProgressAt, 3000);
 				assert.equal(checkSubagentTimeout(running, 3000), null);
 			} finally {
@@ -154,13 +150,13 @@ void describe("child progress observation", () => {
 			}
 		});
 
-		void it("records child output on its first observation after a widget read failure", () => {
+		void it("records child output after a widget read failure once the observer holds a baseline", () => {
 			const sessionFile = join(makeDir(), "child.jsonl");
 			writeFileSync(sessionFile, "");
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
 			const widget = new SubagentWidgetManager(() => [running]);
 			const realReadFileSync = fs.readFileSync;
-			let failRead = true;
+			let failRead = false;
 			let appendAfterRead = false;
 
 			const readFileSync = mock.method(
@@ -186,23 +182,88 @@ void describe("child progress observation", () => {
 			syncBuiltinESMExports();
 
 			try {
-				// The widget records the size before its transcript read fails. The
-				// watcher therefore has a byte baseline but no entry-count baseline.
+				// The observer's own first look at the empty file is its baseline.
+				assert.equal(observeSessionGrowth(running, 500), true);
+				assert.equal(running.lastProgressAt, undefined);
+
+				// The widget's transcript read fails; that must not disturb the idle clock.
+				failRead = true;
 				widget.refreshRunningSubagentStateForTest(running);
-				assert.equal(running.bytes, 0);
-				assert.equal(running.entries, undefined);
 				writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
 
 				// A child message arrives after the header-only count, before the
 				// observer reads the new entries from the real file.
 				appendAfterRead = true;
 				assert.equal(observeSessionGrowth(running, 1000), true);
-				assert.equal(running.entries, 1);
 				assert.equal(running.lastProgressAt, 1000);
 				assert.equal(checkSubagentTimeout(running, 1000), null);
 			} finally {
 				readFileSync.mock.restore();
 				syncBuiltinESMExports();
+				widget.reset();
+			}
+		});
+
+		void it("measures the idle budget from launch until the child first produces output", () => {
+			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
+			const running = { ...makeRunning(sessionFile), startTime: 1000, timeoutBudget: { idleTimeoutSeconds: 10 } };
+
+			// The launch header is the baseline, not a free interval.
+			assert.equal(observeSessionGrowth(running, 2000), true);
+			assert.equal(checkSubagentTimeout(running, 10_999), null);
+			assert.deepEqual(checkSubagentTimeout(running, 11_000), { kind: "idle-timeout", seconds: 10 });
+
+			// Child output renews the full budget from the observation that saw it.
+			appendMessage(sessionFile, "toolResult");
+			assert.equal(observeSessionGrowth(running, 9000), true);
+			assert.equal(checkSubagentTimeout(running, 18_999), null);
+			assert.deepEqual(checkSubagentTimeout(running, 19_000), { kind: "idle-timeout", seconds: 10 });
+		});
+
+		// Regression for issue #30: the status widget re-reads every child's
+		// transcript every 80 ms while the parent has a UI, so it almost always
+		// runs between a child write and the next idle-clock poll.
+		void it("still sees child output when the status widget refreshed the transcript first", () => {
+			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
+			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
+			const widget = new SubagentWidgetManager(() => [running]);
+
+			try {
+				assert.equal(observeSessionGrowth(running, 0), true);
+
+				appendMessage(sessionFile, "assistant");
+				widget.refreshRunningSubagentStateForTest(running);
+				assert.equal(observeSessionGrowth(running, 900), true);
+				assert.equal(running.lastProgressAt, 900);
+				assert.equal(checkSubagentTimeout(running, 1000), null);
+
+				appendMessage(sessionFile, "toolResult");
+				widget.refreshRunningSubagentStateForTest(running);
+				assert.equal(observeSessionGrowth(running, 1800), true);
+				assert.equal(running.lastProgressAt, 1800);
+				assert.equal(checkSubagentTimeout(running, 2000), null);
+			} finally {
+				widget.reset();
+			}
+		});
+
+		void it("does not let a widget refresh turn runtime traffic or silence into child progress", () => {
+			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
+			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
+			const widget = new SubagentWidgetManager(() => [running]);
+
+			try {
+				assert.equal(observeSessionGrowth(running, 0), true);
+
+				appendMessage(sessionFile, "user");
+				widget.refreshRunningSubagentStateForTest(running);
+				assert.equal(observeSessionGrowth(running, 500), true);
+
+				widget.refreshRunningSubagentStateForTest(running);
+				assert.equal(observeSessionGrowth(running, 1000), true);
+				assert.equal(running.lastProgressAt, undefined);
+				assert.deepEqual(checkSubagentTimeout(running, 1000), { kind: "idle-timeout", seconds: 1 });
+			} finally {
 				widget.reset();
 			}
 		});
@@ -215,8 +276,14 @@ void describe("child progress observation", () => {
 			appendFileSync(sessionFile, "{not json\n");
 
 			assert.equal(observeSessionGrowth(running, 2000), false);
-			assert.equal(running.entries, 1, "a failed read keeps the last good entry count");
 			assert.equal(running.lastProgressAt, undefined);
+
+			// The failed read kept the last good baseline, so once the bad record is
+			// replaced by a complete child record, that record counts as progress.
+			writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
+			appendMessage(sessionFile, "assistant");
+			assert.equal(observeSessionGrowth(running, 3000), true);
+			assert.equal(running.lastProgressAt, 3000);
 		});
 	});
 

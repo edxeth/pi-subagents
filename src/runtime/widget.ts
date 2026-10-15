@@ -305,7 +305,6 @@ export class SubagentWidgetManager {
 			if (!existsSync(agent.sessionFile)) return;
 
 			const stat = statSync(agent.sessionFile);
-			agent.bytes = stat.size;
 
 			if (agent.lastSessionSize === stat.size && agent.messageCount != null) {
 				return;
@@ -338,7 +337,6 @@ export class SubagentWidgetManager {
 
 		const contextSource = summary.lastAssistantWithUsage ?? summary.lastAssistant;
 
-		agent.entries = summary.messageCount;
 		agent.messageCount = summary.messageCount;
 		agent.toolUses = summary.toolUses;
 		agent.totalTokens = summary.totalTokens;

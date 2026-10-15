@@ -69,37 +69,6 @@ export function findDueTimeoutWrapUp(
 }
 
 /**
- * Record the child's session size and, when the child itself produced
- * something, treat that as progress.
- *
- * Growth is the only progress signal the parent can read for both background
- * and interactive children, and it deliberately does not exempt an in-flight
- * tool call: a child parked in a blocking tool is exactly what the idle budget
- * exists to catch.
- *
- * This owns `running.bytes` so the comparison can never read a value a caller
- * already overwrote. The first observation only takes a baseline: the file
- * already holds the launch header, and counting that as progress would hand
- * every child a free interval before its idle clock starts.
- *
- * `producedOutput` is what separates the child's own work from traffic the
- * runtime wrote into its session.
- */
-export function observeSubagentProgress(
-	running: RunningSubagent,
-	bytes: number,
-	now: number,
-	producedOutput = true,
-): void {
-	const previous = running.bytes;
-	running.bytes = bytes;
-
-	if (previous === undefined) return;
-
-	if (bytes > previous && producedOutput) running.lastProgressAt = now;
-}
-
-/**
  * Fold the child's nested-tool progress stamp into the idle clock.
  *
  * A tool that runs other tools, such as codemode, writes no transcript entry

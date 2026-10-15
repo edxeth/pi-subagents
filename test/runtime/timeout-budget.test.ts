@@ -7,7 +7,6 @@ import {
 	formatTimeoutOutcome,
 	formatTimeoutSeconds,
 	observeNestedToolProgress,
-	observeSubagentProgress,
 } from "../../src/runtime/timeout-budget.ts";
 import { resolveSubagentTimeoutState } from "../../src/launch/policy.ts";
 import type { RunningSubagent } from "../../src/types.ts";
@@ -79,8 +78,9 @@ void describe("timeout budget math", () => {
 			timeoutWrapUpDeadlineAt: 1_010_000,
 		});
 
-		observeSubagentProgress(running, 100, 1_000_000);
-		observeSubagentProgress(running, 200, 1_009_000);
+		// Report-only output after the pinned deadline was set renews the idle clock,
+		// but the pinned deadline still decides the hard verdict.
+		running.lastProgressAt = 1_009_000;
 		assert.deepEqual(checkSubagentTimeout(running, 1_010_000), {
 			kind: "idle-timeout",
 			seconds: 10,
@@ -100,42 +100,6 @@ void describe("timeout budget math", () => {
 		});
 		running.timeoutWrapUp = { kind: "timeout", seconds: 10, threshold: 80 };
 		assert.equal(checkSubagentTimeoutWrapUp(running, running.startTime + 9_000), null);
-	});
-
-	void it("takes a baseline on the first observation instead of crediting the launch header", () => {
-		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
-
-		// The file already holds the launch header. Counting that as progress
-		// would hand the child a free poll interval before its clock starts.
-		observeSubagentProgress(running, 100, running.startTime + 1_000);
-		assert.equal(running.bytes, 100);
-		assert.equal(running.lastProgressAt, undefined);
-
-		// So the idle budget is measured from launch, not from the first tick.
-		assert.equal(checkSubagentTimeout(running, running.startTime + 9_999), null);
-		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 10_000), {
-			kind: "idle-timeout",
-			seconds: 10,
-		});
-	});
-
-	void it("restarts the idle clock when the session file grows", () => {
-		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
-		observeSubagentProgress(running, 100, running.startTime);
-
-		// A tick with no growth leaves the clock where it was.
-		observeSubagentProgress(running, 100, running.startTime + 5_000);
-		assert.equal(running.lastProgressAt, undefined);
-
-		// Growth moves it forward, so the budget is no longer close to spent.
-		observeSubagentProgress(running, 240, running.startTime + 9_000);
-		assert.equal(running.lastProgressAt, running.startTime + 9_000);
-		assert.equal(running.bytes, 240);
-		assert.equal(checkSubagentTimeout(running, running.startTime + 15_000), null);
-		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 19_000), {
-			kind: "idle-timeout",
-			seconds: 10,
-		});
 	});
 
 	void it("restarts the idle clock when the nested-tool stamp changes, after a baseline", () => {
@@ -164,16 +128,6 @@ void describe("timeout budget math", () => {
 		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
 		observeNestedToolProgress(running, undefined, running.startTime + 1_000);
 		observeNestedToolProgress(running, "52:1", running.startTime + 2_000);
-		assert.equal(running.lastProgressAt, running.startTime + 2_000);
-	});
-
-	void it("owns the byte count so a caller cannot break the comparison", () => {
-		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
-		observeSubagentProgress(running, 100, running.startTime);
-		observeSubagentProgress(running, 180, running.startTime + 2_000);
-		// Growth is measured against the value this function recorded, so no
-		// caller ordering can make a growing session look idle.
-		assert.equal(running.bytes, 180);
 		assert.equal(running.lastProgressAt, running.startTime + 2_000);
 	});
 
