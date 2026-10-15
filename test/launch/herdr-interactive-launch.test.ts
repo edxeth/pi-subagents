@@ -461,6 +461,55 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "w1:p2");
 	});
 
+	void it("gives a forked interactive child its agent body with the task", async () => {
+		const { logFile } = useFakeHerdr();
+		process.env.PI_SUBAGENT_MUX = "herdr";
+		const cwd = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".pi", "agents", "forked-interactive.md"),
+			[
+				"---",
+				"name: forked-interactive",
+				"mode: interactive",
+				"session-mode: fork",
+				"auto-exit: true",
+				"spawning: false",
+				"---",
+				"Forked body: follow these steps.",
+			].join("\n"),
+		);
+		const parentSession = writeParentSession(cwd);
+		const agentDefs = loadAgentDefaultsForTest("forked-interactive", undefined, cwd);
+
+		const params = enforceAgentFrontmatterForTest(
+			{ name: "forked-child", title: "Forked child", task: "Check the forked task.", agent: "forked-interactive" },
+			agentDefs,
+		);
+
+		const running = await launchInteractiveSubagent(
+			params,
+			{
+				cwd,
+				sessionManager: {
+					getSessionFile: () => parentSession,
+					getSessionId: () => "parent-session-id",
+					getLeafId: () => "asst-001",
+				},
+			},
+			{ getContextWindow: () => 4096, getShellReadyDelayMs: () => 0 },
+		);
+
+		assert.equal(readSubagentLaunchMetadataForTest(running.sessionFile)?.sessionMode, "fork");
+		const capsule = readLaunchCapsule(readHerdrRunScript(readFileSync(logFile, "utf8")));
+		const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
+		assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
+		const taskArtifact = readFileSync(taskArg.slice(1), "utf8");
+		assert.match(taskArtifact, /Forked body: follow these steps\./);
+		assert.match(taskArtifact, /Check the forked task\./);
+	});
+
 	void it("launches interactive Herdr children with resolved capability, model, and lifecycle facts", async () => {
 		const { logFile } = useFakeHerdr();
 		const cwd = createTestDir();

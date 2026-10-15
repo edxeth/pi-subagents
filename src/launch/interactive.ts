@@ -26,6 +26,7 @@ import {
 	getFlagsLaunchArgs,
 	getPreparedExtensionLaunchArgs,
 	getPreparedModel,
+	getPreparedDirectTask,
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
 	getPreparedSkillInjection,
@@ -112,7 +113,7 @@ async function interactiveTask(
 	});
 
 	let fullTask = directTask
-		? expandedTask
+		? getPreparedDirectTask(prepared, expandedTask)
 		: `${roleBlock}\n\n${modeHint}\n\n${tabTitleInstruction(params, prepared)}\n\n${expandedTask}\n\n${summaryInstruction}`;
 
 	const skillInjection = getPreparedSkillInjection(prepared);

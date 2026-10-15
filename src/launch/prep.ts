@@ -347,6 +347,16 @@ export function getPreparedRoleBlock(prepared: PreparedSubagentLaunch): string {
 	return prepared.identity && !prepared.identityInSystemPrompt ? `\n\n${prepared.identity}` : "";
 }
 
+/**
+ * The task for a child that continues inherited context (a fork, or a
+ * `no-session` child, which inherits context the same way). Its boundary
+ * message tells it not to take a role from the inherited history, so the
+ * agent body must arrive with the task unless the system prompt carries it.
+ */
+export function getPreparedDirectTask(prepared: PreparedSubagentLaunch, task: string): string {
+	return prepared.identity && !prepared.identityInSystemPrompt ? `${prepared.identity}\n\n${task}` : task;
+}
+
 /** The launch facts the child env is derived from. */
 export type BaseSubagentEnvLaunch = Pick<
 	PreparedSubagentLaunch,

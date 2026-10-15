@@ -24,6 +24,7 @@ import {
 	getFlagsLaunchArgs,
 	getPreparedExtensionLaunchArgs,
 	getPreparedModel,
+	getPreparedDirectTask,
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
 	getPreparedSkillInjection,
@@ -88,7 +89,9 @@ export async function buildBackgroundLaunchPlan(
 			cwd: prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
 		});
 
-		fullTask = directTask ? expandedTask : `${roleBlock}\n\n${modeHint}\n\n${expandedTask}\n\n${summaryInstruction}`;
+		fullTask = directTask
+			? getPreparedDirectTask(prepared, expandedTask)
+			: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}\n\n${summaryInstruction}`;
 		const skillInjection = getPreparedSkillInjection(prepared);
 
 		if (skillInjection) fullTask = `${skillInjection}\n\n${fullTask}`;

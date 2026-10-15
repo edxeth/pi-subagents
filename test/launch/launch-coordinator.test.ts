@@ -50,6 +50,44 @@ void describe("launch coordinator", () => {
 		assert.doesNotMatch(plan.fullTask, /MUST call the subagent_done tool/);
 	});
 
+	// A fork, and a no-session child (which inherits context like a fork), gets its task
+	// directly after the inherited transcript. Its agent body must still arrive with it:
+	// the boundary message tells the child not to take a role from the parent's history.
+	for (const [label, frontmatter] of [
+		["session-mode: fork", "session-mode: fork"],
+		["no-session: true", "no-session: true"],
+	] as const) {
+		void it(`gives a ${label} child its agent body with the task`, async () => {
+			const cwd = createTestDir();
+			mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+			writeFileSync(
+				join(cwd, ".pi", "agents", "worker.md"),
+				`---\nname: worker\nmode: background\n${frontmatter}\n---\nWorker body: run the steps in order.`,
+			);
+			const parentSession = join(cwd, "parent.jsonl");
+			writeFileSync(
+				parentSession,
+				`${[SESSION_HEADER, USER_MSG, ASSISTANT_MSG].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+			);
+
+			const plan = await buildBackgroundLaunchPlan(
+				{ name: "forked-worker", title: "Forked worker", task: "Do the work", agent: "worker" },
+				{
+					cwd,
+					sessionManager: {
+						getSessionFile: () => parentSession,
+						getSessionId: () => "parent-session-id",
+						getLeafId: () => "asst-001",
+					},
+				},
+			);
+
+			assert.equal(plan.launch.directTask, true);
+			assert.match(plan.fullTask, /Worker body: run the steps in order\./);
+			assert.match(plan.fullTask, /Do the work/);
+		});
+	}
+
 	void it("prepares, seeds, persists, and returns common launch facts", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
