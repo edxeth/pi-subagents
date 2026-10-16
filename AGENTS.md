@@ -6,7 +6,7 @@ Read `README.md` before doing anything. It documents the model, frontmatter, pla
 
 - This is a Pi package extension. Extension entrypoint is `src/index.ts`.
 - Tests run on plain `node --test` (see `package.json` scripts). `npm test` and `bun test` both work.
-- When adding a module-level `require`, `createRequire`, or eager load in the startup graph (`src/index.ts` imports): Pi loads this package through jiti, and native resolution bypasses Pi's bundled `typebox`/pi-ai/pi-tui, so it loads a second copy (hundreds of ms per start). Use static imports, `lazyTypeboxSchemas` in `src/tools/optional-dependency.ts`, or load on first use. Measure with `hyperfine -N 'pi -ne --offline --no-mcp --help' 'pi -ne --offline --no-mcp -e src/index.ts --help'`.
+- When adding a module-level `require`, `createRequire`, or eager load in the startup graph (`src/index.ts` imports): Pi loads this package through jiti, and native resolution bypasses Pi's bundled `typebox`/pi-ai/pi-tui, so it loads a second copy (hundreds of ms per start). Use static imports, `lazyTypeboxSchemas` in `src/tools/optional-dependency.ts`, or load on first use. Measure with `hyperfine -N 'pi -ne --offline --no-mcp --help' 'pi -ne --offline --no-mcp -e src/index.ts --help'`. On a loaded machine wall time is noise; add `--export-json` and compare the median `instructions` per run.
 - Static checks (`tsc`, Oxlint with `oxlint-tsgolint`, Oxfmt, Fallow) run through `package.json` scripts. Oxlint, `@oxlint/plugins`, `oxlint-tsgolint`, Oxfmt, and Fallow are exact-pinned dev dependencies; `typescript` uses a caret range. TypeScript 7 ships no JavaScript API, so tools and scripts cannot `import "typescript"`. `bun.lock` is authoritative; `package-lock.json` is ignored.
 - When validating Pi compatibility, align `@earendil-works/pi-*` devDependencies and `bun.lock` with the release under test; peer ranges alone do not test that release.
 
@@ -98,6 +98,7 @@ This repo does not commit fixed smoke agents (`.pi/` is gitignored). For each li
 - Inspect session JSONL when behavior is subtle.
 - Check both parent and child sessions.
 - For env-var or frontmatter branches, test both enabled and disabled states.
+- When a live repro needs a child to outlast `timeout:` or stay busy, make a fixture extension stall it (an awaited promise in a `before_agent_start` handler, ended by `ctx.signal`). Models do not reliably obey "run `sleep 300`": some shorten or skip the wait, so the timeout never fires.
 
 ### Classify parent/child outcomes
 

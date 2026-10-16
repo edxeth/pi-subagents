@@ -78,6 +78,8 @@ await import("./vf/apply-gate.test.ts");
 
 await import("./tools/tool-policy.test.ts");
 
+await import("./tools/builtin-extension-policy.test.ts");
+
 await import("./tools/subagent-done-autoexit-notify.test.ts");
 
 await import("./tools/subagent-context-reminders.test.ts");
@@ -117,6 +119,8 @@ await import("./launch/append-system-inheritance.test.ts");
 await import("./launch/autoexit-persistence.test.ts");
 
 await import("./launch/child-launch-plan.test.ts");
+
+await import("./launch/builtin-extension-launch.test.ts");
 
 await import("./launch/child-env.test.ts");
 

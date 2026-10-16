@@ -341,6 +341,67 @@ void describe("Herdr interactive launch parity", () => {
 		assert.doesNotMatch(launchScript, /PI_SUBAGENT_SURFACE=/);
 	});
 
+	void it("AC2/AC6: launches an interactive child with the implied built-ins before flags: --tools", async () => {
+		const { logFile } = useFakeHerdr();
+		const cwd = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".pi", "agents", "mcp-probe.md"),
+			[
+				"---",
+				"name: mcp-probe",
+				"extensions: x.ts",
+				"tools: read,codemode,mcp__*",
+				"flags: --tools read,codemode",
+				"---",
+				"Probe the built-in tools.",
+			].join("\n"),
+		);
+		const parentSession = writeParentSession(cwd);
+
+		const running = await launchInteractiveSubagent(
+			{ name: "mcp-probe-child", title: "MCP probe child", task: "Probe.", agent: "mcp-probe" },
+			{
+				cwd,
+				sessionManager: {
+					getSessionFile: () => parentSession,
+					getSessionId: () => "parent-session-id",
+					getLeafId: () => "asst-001",
+				},
+			},
+			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+		);
+
+		const { args } = readLaunchCapsule(readHerdrRunScript(readFileSync(logFile, "utf8")));
+		const extensionFlag = args.indexOf("--no-extensions");
+
+		assert.notEqual(extensionFlag, -1);
+
+		assert.deepEqual(args.slice(extensionFlag + 3, extensionFlag + 9), [
+			"-e",
+			join(cwd, "x.ts"),
+			"-e",
+			"builtin:codemode",
+			"-e",
+			"builtin:mcp",
+		]);
+
+		// Generated tool arguments come first; the flag after them is the one Pi keeps.
+		const toolFlags = args.flatMap((arg, index) => (arg === "--tools" ? [args[index + 1]] : []));
+
+		assert.equal(toolFlags.length, 2);
+		assert.match(toolFlags[0], /^read,codemode,mcp__\*,caller_ping,subagent_done/);
+		assert.equal(toolFlags[1], "read,codemode");
+		assert.equal(args.includes("--no-mcp"), false);
+
+		assert.deepEqual(readSubagentLaunchMetadataForTest(running.sessionFile)?.extensions, [
+			join(cwd, "x.ts"),
+			"builtin:codemode",
+			"builtin:mcp",
+		]);
+	});
+
 	void it("uses an agent env Herdr placement policy before creating the child surface", async () => {
 		const { logFile } = useFakeHerdr();
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";

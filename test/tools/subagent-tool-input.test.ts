@@ -16,6 +16,7 @@ import {
 	buildBatchChildDetails,
 	hasRequiredLaunchFields,
 } from "../../src/tools/subagent-call-input.ts";
+import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../../src/runtime/spawn-width.ts";
@@ -111,6 +112,39 @@ const child = (name: string) => ({
 	agent: "worker-a",
 });
 
+/** Launch one child of an agent with these defaults and return the tool result text and the launched inputs. */
+async function launchWithAgentDefaults(agentDefaults: AgentDefaults) {
+	const launched: SubagentParamsInput[] = [];
+	const recorder = new ExtensionRecorder();
+	const base = harnessRuntime();
+
+	const runtime: SubagentToolRuntime = {
+		...base.runtime,
+		loadAgentDefaults: () => ({ spawning: true, ...agentDefaults }),
+		launchBackgroundSubagent: async (params) => {
+			launched.push(params);
+
+			return makeRunning(params);
+		},
+		launchSubagent: async (params) => {
+			launched.push(params);
+
+			return makeRunning(params);
+		},
+	};
+
+	registerSubagentCoreTools(recorder.api, (name) => name === "subagent", runtime);
+	const tool = recorder.tools.get("subagent");
+
+	if (!tool) throw new Error("subagent tool was not registered");
+	const result = await tool.execute("call-warn", child("warned-scout"), undefined, undefined, executeContext);
+
+	return {
+		launched,
+		text: result.content.find((block) => block.type === "text")?.text ?? "",
+	};
+}
+
 void describe("subagent tool input boundary", () => {
 	afterEach(() => resetSubagentStateForTest());
 
@@ -193,6 +227,100 @@ void describe("subagent tool input boundary", () => {
 			"warning must precede the launch result text",
 		);
 		assert.equal(launched.length, 1, "a warning must not block the launch");
+	});
+
+	void it("AC9: warns about a hyphenated MCP server name and still launches", async () => {
+		delete process.env.PI_SUBAGENT_PI_COMMAND;
+
+		for (const tools of ["read,codemode,mcp__chrome-devtools__*", "read,codemode,mcp__bad-name__*,mcp__fake__*"]) {
+			// oxlint-disable-next-line no-await-in-loop -- sequential launches keep the registered tools independent.
+			const { launched, text } = await launchWithAgentDefaults({ tools });
+
+			assert.match(text, /Warning: tools: entry "mcp__[a-z-]+__\*" matches no built-in MCP tool/, tools);
+			assert.match(text, /started/);
+			assert.equal(launched.length, 1, `${tools}: a warning must not block the launch`);
+		}
+	});
+
+	void it("AC10: warns when mcp__ entries have no codemode or tool_search entry point", async () => {
+		delete process.env.PI_SUBAGENT_PI_COMMAND;
+
+		const noEntry = await launchWithAgentDefaults({ tools: "read,mcp__*" });
+
+		assert.match(noEntry.text, /selects neither "codemode" nor "tool_search"/);
+
+		// Default extensions load every built-in, so a pattern that matches an entry point is enough.
+		for (const tools of ["read,code*,mcp__*", "read,tool_*,mcp__*", "read,grep,mcp"]) {
+			// oxlint-disable-next-line no-await-in-loop -- sequential launches keep the registered tools independent.
+			const { text } = await launchWithAgentDefaults({ tools });
+
+			assert.doesNotMatch(text, /Warning/, tools);
+		}
+	});
+
+	void it("warns for code* and tool_* under narrowed extensions, where a pattern loads no built-in", async () => {
+		delete process.env.PI_SUBAGENT_PI_COMMAND;
+		const noEntryPoint = /selects neither "codemode" nor "tool_search"/;
+
+		for (const tools of ["read,code*,mcp__*", "read,tool_*,mcp__*"]) {
+			// oxlint-disable-next-line no-await-in-loop -- sequential launches keep the registered tools independent.
+			assert.match((await launchWithAgentDefaults({ tools, extensions: "none" })).text, noEntryPoint, tools);
+		}
+
+		assert.doesNotMatch(
+			(await launchWithAgentDefaults({ tools: "read,code*,mcp__*", extensions: "builtin:codemode" })).text,
+			noEntryPoint,
+		);
+	});
+
+	void it("AC10: a deny-tools entry that removes the only entry point brings the warning back", async () => {
+		delete process.env.PI_SUBAGENT_PI_COMMAND;
+
+		const { text } = await launchWithAgentDefaults({ tools: "read,codemode,mcp__*", denyTools: "codemode" });
+
+		assert.match(text, /selects neither "codemode" nor "tool_search"/);
+	});
+
+	void it("warns about a bare * entry point that narrowed extensions never load, and only then", async () => {
+		delete process.env.PI_SUBAGENT_PI_COMMAND;
+		const tools = "read,*,mcp__*";
+		const noEntryPoint = /selects neither "codemode" nor "tool_search"/;
+
+		// B1 implies no built-in for a bare *, so with extensions: none only builtin:mcp loads.
+		assert.match((await launchWithAgentDefaults({ tools, extensions: "none" })).text, noEntryPoint);
+		assert.match((await launchWithAgentDefaults({ tools, extensions: "builtin:mcp" })).text, noEntryPoint);
+		assert.match(
+			(await launchWithAgentDefaults({ tools, extensions: "builtin:codemode", denyTools: "codemode" })).text,
+			noEntryPoint,
+		);
+
+		for (const extensions of [undefined, "all", "builtin:codemode", "builtin:tool-search"]) {
+			// oxlint-disable-next-line no-await-in-loop -- sequential launches keep the registered tools independent.
+			const { text } = await launchWithAgentDefaults({ tools, extensions });
+
+			assert.doesNotMatch(text, noEntryPoint, String(extensions));
+		}
+	});
+
+	void it("AC11: shows the typo warning and the MCP warnings together, typo first, in one message", async () => {
+		delete process.env.PI_SUBAGENT_PI_COMMAND;
+
+		const { text } = await launchWithAgentDefaults({ tools: "bashh,mcp__chrome-devtools__*" });
+		const typo = text.indexOf('tool "bashh" in tools: may be a typo of built-in "bash"');
+		const hyphen = text.indexOf("matches no built-in MCP tool");
+		const entryPoint = text.indexOf('selects neither "codemode" nor "tool_search"');
+
+		assert.ok(typo >= 0 && hyphen > typo && entryPoint > hyphen, `order typo<hyphen<entry point in: ${text}`);
+		assert.ok(text.indexOf("started") > entryPoint, "all warnings precede the launch result text");
+	});
+
+	void it("AC13: shows only the typo warning when the child runs a wrapper Pi", async () => {
+		process.env.PI_SUBAGENT_PI_COMMAND = "wrapper-pi";
+
+		const { text } = await launchWithAgentDefaults({ tools: "bashh,mcp__*" });
+
+		assert.match(text, /may be a typo of built-in "bash"/);
+		assert.doesNotMatch(text, /MCP/);
 	});
 
 	void it("describes synchronous report waiting in the prompt when registered for a one-shot run", () => {

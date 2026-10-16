@@ -10,6 +10,7 @@ import {
 	getSubagentBatchStopMetadataForTest,
 	it,
 	join,
+	mkdirSync,
 	readNonEmptyFileEventually,
 	readSubagentLaunchMetadataForTest,
 	requestSubagentBatchStopForTest,
@@ -349,6 +350,124 @@ void describe("subagent_resume extension parity", () => {
 			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
 
 			assert.equal(running.childProcess?.spawnargs.includes("--no-extensions"), false);
+		} finally {
+			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
+		}
+	});
+
+	void it("AC12: replays the persisted extension list with its implied built-ins after the agent file changes", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
+		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		process.env.PI_SUBAGENT_PI_COMMAND = bin;
+
+		try {
+			const sessionFile = join(dir, "child.jsonl");
+			writeFileSync(
+				sessionFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "s",
+					timestamp: new Date().toISOString(),
+					cwd: dir,
+				}) + "\n",
+			);
+			// The agent file was edited after launch: it no longer names mcp__* and narrows extensions to none.
+			mkdirSync(join(dir, ".pi", "agents"), { recursive: true });
+			writeFileSync(
+				join(dir, ".pi", "agents", "mcp-probe.md"),
+				"---\nname: mcp-probe\ntools: read\nextensions: none\n---\nProbe.",
+			);
+
+			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+				version: 1,
+				timestamp: new Date().toISOString(),
+				name: "resume-child",
+				agent: "mcp-probe",
+				mode: "background",
+				sessionMode: "lineage-only",
+				autoExit: true,
+				parentClosePolicy: "terminate",
+				async: true,
+				tools: "read,codemode,mcp__*",
+				extensions: ["/ext/x.ts", "builtin:codemode", "builtin:mcp"],
+				denyTools: [],
+				noContextFiles: false,
+				noSession: false,
+				agentConfigDir: dir,
+				cwd: dir,
+				boundarySystemPrompt: false,
+			});
+
+			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			const args = running.childProcess?.spawnargs ?? [];
+			const extensionFlag = args.indexOf("--no-extensions");
+
+			assert.notEqual(extensionFlag, -1);
+			assert.deepEqual(args.slice(extensionFlag + 3, extensionFlag + 9), [
+				"-e",
+				"/ext/x.ts",
+				"-e",
+				"builtin:codemode",
+				"-e",
+				"builtin:mcp",
+			]);
+			assert.equal(args.includes("--no-mcp"), false);
+		} finally {
+			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
+		}
+	});
+
+	void it("AC12: a session launched before this change resumes with its original list, with no built-ins added", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
+		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		process.env.PI_SUBAGENT_PI_COMMAND = bin;
+
+		try {
+			const sessionFile = join(dir, "legacy-metadata-child.jsonl");
+			writeFileSync(
+				sessionFile,
+				JSON.stringify({
+					type: "session",
+					version: 3,
+					id: "s",
+					timestamp: new Date().toISOString(),
+					cwd: dir,
+				}) + "\n",
+			);
+
+			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+				version: 1,
+				timestamp: new Date().toISOString(),
+				name: "resume-child",
+				mode: "background",
+				sessionMode: "lineage-only",
+				autoExit: true,
+				parentClosePolicy: "terminate",
+				async: true,
+				tools: "read,codemode,mcp__*",
+				extensions: ["/ext/x.ts"],
+				denyTools: [],
+				noContextFiles: false,
+				noSession: false,
+				agentConfigDir: dir,
+				cwd: dir,
+				boundarySystemPrompt: false,
+			});
+
+			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			const args = running.childProcess?.spawnargs ?? [];
+
+			assert.ok(args.includes("/ext/x.ts"));
+
+			assert.equal(
+				args.some((arg) => arg.startsWith("builtin:")),
+				false,
+			);
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;

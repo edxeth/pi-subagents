@@ -517,4 +517,94 @@ esac
 			rmSync(capsuleRoot, { recursive: true, force: true });
 		}
 	});
+
+	void it("AC12: replays the persisted extension list with its implied built-ins and never re-derives it", async () => {
+		const dir = createTestDir();
+		const argvFile = join(dir, "argv.txt");
+		const envFile = join(dir, "env.txt");
+
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			dir,
+			"capture-pi.cjs",
+			`#!/usr/bin/env node
+const { writeFileSync } = require("node:fs");
+writeFileSync(${JSON.stringify(argvFile)}, process.argv.slice(2).join("\\n") + "\\n");
+writeFileSync(${JSON.stringify(envFile)}, process.env.PI_SUBAGENT_EXTENSIONS ?? "");
+process.stdin.resume();
+`,
+		);
+
+		const sessionFile = join(dir, "child.jsonl");
+		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
+		// The agent file now says `tools: read` and `extensions: none`, but the child launched with the expanded list.
+		mkdirSync(join(dir, ".pi", "agents"), { recursive: true });
+		writeFileSync(
+			join(dir, ".pi", "agents", "scout.md"),
+			"---\nname: scout\ntools: read\nextensions: none\n---\nScout.",
+		);
+		const persisted = ["/ext/x.ts", "builtin:codemode", "builtin:mcp"];
+
+		const running = {
+			...makeRunning(dir, sessionFile),
+			launchMetadata: { ...makeMetadata(dir), tools: "read,codemode,mcp__*", extensions: persisted },
+		};
+
+		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		assert.ok(running.childProcess);
+		running.childProcess.ref();
+		await once(running.childProcess, "exit");
+
+		const argv = (await readNonEmptyFileEventually(argvFile)).trim().split("\n");
+		const extensionFlag = argv.indexOf("--no-extensions");
+
+		assert.notEqual(extensionFlag, -1);
+		assert.deepEqual(argv.slice(extensionFlag + 3, extensionFlag + 9), [
+			"-e",
+			"/ext/x.ts",
+			"-e",
+			"builtin:codemode",
+			"-e",
+			"builtin:mcp",
+		]);
+
+		assert.equal(await readNonEmptyFileEventually(envFile), persisted.join(","));
+		assert.equal(argv.includes("--no-mcp"), false);
+	});
+
+	void it("AC12: a launch recorded before this change gets no built-in extensions on wrap-up", async () => {
+		const dir = createTestDir();
+		const argvFile = join(dir, "argv.txt");
+
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			dir,
+			"capture-pi.cjs",
+			`#!/usr/bin/env node
+const { writeFileSync } = require("node:fs");
+writeFileSync(${JSON.stringify(argvFile)}, process.argv.slice(2).join("\\n") + "\\n");
+process.stdin.resume();
+`,
+		);
+
+		const sessionFile = join(dir, "child.jsonl");
+		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
+		const legacyExtensions = ["/ext/x.ts"];
+
+		const running = {
+			...makeRunning(dir, sessionFile),
+			launchMetadata: { ...makeMetadata(dir), tools: "read,codemode", extensions: legacyExtensions },
+		};
+
+		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		assert.ok(running.childProcess);
+		running.childProcess.ref();
+		await once(running.childProcess, "exit");
+
+		const argv = (await readNonEmptyFileEventually(argvFile)).trim().split("\n");
+
+		assert.equal(
+			argv.some((arg) => arg.startsWith("builtin:")),
+			false,
+		);
+		assert.ok(argv.includes("/ext/x.ts"));
+	});
 });

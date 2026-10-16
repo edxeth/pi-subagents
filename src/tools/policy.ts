@@ -51,7 +51,7 @@ export function resolveDenyTools(agentDefs: AgentDefaults | null): Set<string> {
 	return denied;
 }
 
-function parseToolNames(tools: string): string[] {
+export function parseToolNames(tools: string): string[] {
 	return tools
 		.split(",")
 		.map((tool) => tool.trim())
@@ -242,7 +242,7 @@ export function applySynchronousLaunchPolicy(
  * registers (`list`), or only `+name`/`-name` changes to Pi's default
  * selection (`modifiers`).
  */
-function normalizeToolMode(tools?: string): "default" | "all" | "none" | "list" | "modifiers" {
+export function normalizeToolMode(tools?: string): "default" | "all" | "none" | "list" | "modifiers" {
 	if (!tools) return "default";
 	const normalized = tools.trim().toLowerCase();
 

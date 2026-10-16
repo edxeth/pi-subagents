@@ -235,6 +235,32 @@ void describe("tool policy", () => {
 			});
 		});
 
+		void it("AC4/AC7: leaves tool arguments for codemode and MCP lists as written and never adds --no-mcp", () => {
+			// A narrowed list does not stop MCP servers: a custom tool can call MCP tools
+			// without codemode, so only an explicit `flags: --no-mcp` may turn MCP off.
+			withSetTabTitleEnv(undefined, () => {
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode", []), [
+					"--tools",
+					"read,codemode,caller_ping,subagent_done",
+				]);
+
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode,mcp__*", []), [
+					"--tools",
+					"read,codemode,mcp__*,caller_ping,subagent_done",
+				]);
+
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,bridge", []), [
+					"--tools",
+					"read,bridge,caller_ping,subagent_done",
+				]);
+
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("read", []), ["--tools", "read,caller_ping,subagent_done"]);
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("all", []), []);
+				assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined, []), []);
+				assert.deepEqual(getSubagentToolLaunchArgsForTest("none", []), ["--no-builtin-tools"]);
+			});
+		});
+
 		void it("rejects tools lists that Pi's --tools refuses", () => {
 			assert.match(getSubagentToolsError("read, +codemode") ?? "", /mixes tool names with \+name\/-name entries/);
 			assert.match(getSubagentToolsError("+mcp__pen__*") ?? "", /is a pattern/);

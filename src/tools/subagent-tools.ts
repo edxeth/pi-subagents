@@ -5,8 +5,10 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import {
 	getSubagentAgentRequirementError,
 	resolveSubagentBlocking,
+	resolveSubagentExtensions,
 	shouldUseBackgroundLaunch,
 } from "../launch/policy.ts";
+import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../launch/builtin-extensions.ts";
 import type { SubagentLaunchContext } from "../launch/prep.ts";
 import { parseSpawnEnv, resolveSpawnPolicy } from "../spawn/policy.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
@@ -27,7 +29,15 @@ import {
 	type PreparedChildLaunch,
 } from "./subagent-batch-launch.ts";
 import { getRequestedChildren, hasRequiredLaunchFields } from "./subagent-call-input.ts";
-import { getBackgroundAutoExitWarning, getSubagentToolsError, getSubagentToolsWarning } from "./policy.ts";
+import { getBuiltinToolWarnings } from "./builtin-extension-policy.ts";
+import {
+	addToolModeDeniedNames,
+	getBackgroundAutoExitWarning,
+	getSubagentToolsError,
+	getSubagentToolsWarning,
+	resolveDenyTools,
+	type SubagentToolsWarning,
+} from "./policy.ts";
 import { isOneShotPromptInvocation } from "./startup-invocation.ts";
 import { registerSetTabTitleTool } from "./set-tab-title.ts";
 import {
@@ -221,6 +231,42 @@ function getAgentDefinitionError(params: Partial<SubagentParamsInput>, agentDefs
 	return getAgentRequirementErrorText(params, agentDefs) ?? getSubagentToolsError(agentDefs?.tools);
 }
 
+/**
+ * The MCP selection hints for a child, judged against the extensions it will load:
+ * the agent's list plus the built-ins its `tools:` value implies, or every
+ * built-in when `extensions:` is omitted or `all`. None when the policy is off.
+ */
+function getMcpSelectionWarnings(
+	agentDefs: AgentDefaults | null,
+	tools: string | undefined,
+	denied: ReadonlySet<string>,
+): SubagentToolsWarning[] {
+	if (!shouldApplyBuiltinToolPolicy()) return [];
+	const extensions = addImpliedBuiltinExtensions(resolveSubagentExtensions(agentDefs), tools, denied);
+
+	return getBuiltinToolWarnings(tools, denied, extensions);
+}
+
+/**
+ * One warning for the `tools:` value a child launches with: the built-in typo
+ * hint first, then the MCP selection hints. The consumer shows a single message,
+ * so several hints are joined line by line. The value is the agent file's:
+ * `enforceAgentFrontmatter` drops a call-time `tools` before the launch plan
+ * reads it, so no call-time value ever reaches the child.
+ */
+function getLaunchToolsWarning(agentDefs: AgentDefaults | null): SubagentToolsWarning | null {
+	const tools = agentDefs?.tools;
+	const denied = addToolModeDeniedNames(resolveDenyTools(agentDefs), tools);
+	const typoWarning = getSubagentToolsWarning(tools);
+	const builtinWarnings = getMcpSelectionWarnings(agentDefs, tools, denied);
+
+	const warnings = typoWarning ? [typoWarning, ...builtinWarnings] : builtinWarnings;
+
+	if (warnings.length <= 1) return warnings[0] ?? null;
+
+	return { ...warnings[0], message: warnings.map((warning) => warning.message).join("\n") };
+}
+
 /** A child must never spawn another child of its own kind; it should do the work itself. */
 function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: string | undefined): string | null {
 	if (params.agent && currentAgent && params.agent === currentAgent) {
@@ -357,7 +403,7 @@ export function registerSubagentCoreTools(
 						agentDefs,
 						blocking: resolveSubagentBlocking(child, agentDefs),
 						warning:
-							getSubagentToolsWarning(agentDefs?.tools) ??
+							getLaunchToolsWarning(agentDefs) ??
 							getBackgroundAutoExitWarning(agentDefs, shouldUseBackgroundLaunch(child, agentDefs, ctx.hasUI)),
 					};
 				});

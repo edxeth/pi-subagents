@@ -682,9 +682,40 @@ extensions: .pi/extensions/safe-tools.ts, npm:@foo/bar
 
 When `extensions` is `none` or an allowlist, Pi launches the child with `--no-extensions`, injects the subagent protocol helper, then loads only the allowlisted extensions.
 
-`--no-extensions` also turns off Pi's built-in extensions: `codemode`, `tool_search`, and MCP support. List the ones a child needs as `builtin:codemode`, `builtin:tool-search`, or `builtin:mcp`. With `builtin:mcp`, the child connects every enabled server from `mcp.json`. It activates `codemode` (or `tool_search`) for servers that need it only when that built-in is loaded too.
+`--no-extensions` also turns off the built-in extensions of Pi that provide `codemode`, `tool_search`, and MCP support. You can list the ones that a child needs as `builtin:codemode`, `builtin:tool-search`, or `builtin:mcp`. In most cases pi-subagents adds them for you (see [Implied built-in extensions](#implied-built-in-extensions)). With `builtin:mcp`, the child connects to every enabled server in `mcp.json`. It turns on `codemode` or `tool_search` for the servers that need them only when that built-in also loads.
 
-A child that loads Pi's built-in MCP support, which is the default with `extensions: all`, starts every enabled MCP server, even when its `tools:` list cannot reach them. Add `flags: --no-mcp` to an agent that needs no MCP servers.
+#### Implied built-in extensions
+
+If `extensions:` is `none` or an allowlist, you only have to name a built-in tool in `tools:`. pi-subagents then adds the matching `builtin:` entry after your list. Only the exact names in the table add a built-in. pi-subagents reads the `tools:` value that the child launches with, after `deny-tools` removes its names and patterns. Like Pi, `deny-tools` accepts `*` patterns.
+
+| `tools:` entry (in an allowlist, or as `+name`) | Adds to `extensions:` |
+| --- | --- |
+| `codemode` | `builtin:codemode` |
+| `tool_search` | `builtin:tool-search` |
+| Any entry that starts with `mcp__`, or `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` | `builtin:mcp` |
+
+- `codemode` or `tool_search` alone does not add `builtin:mcp`. If you narrow `extensions:`, an `mcp__` entry is what opts in to MCP. To call MCP tools from codemode, list both, for example `tools: read, codemode, mcp__*`.
+- A `*` pattern never adds a built-in. This includes `code*`, `tool_*`, `*_mcp_resource*`, and a bare `*`. Pi still applies the pattern in `--tools`. The child loads the built-in only if `extensions:` lists it or `tools:` also names the tool exactly. A bare `*` (all tools) therefore does not load every built-in extension.
+- In `+name`/`-name` form, an entry that is added and then removed (`+codemode, -codemode`) adds nothing.
+- pi-subagents keeps the entries that you list yourself, also when `deny-tools` removes their tools. It never lists a built-in twice.
+- `all`, `none`, and an omitted `tools:` add nothing. If `extensions:` is omitted or `all`, nothing changes, because Pi already loads the built-ins.
+- pi-subagents expands the list once, when it launches the child, and saves it with the session. `subagent_resume` and the timeout wrap-up use the saved list. A later edit to the agent file therefore does not change a running or resumed child. A session that was launched without implied built-ins resumes without them.
+- If a session has no launch metadata and no saved extension list, `subagent_resume` starts the child with `--no-extensions`. That child also loses the built-ins. This is a known gap.
+- If a listed extension registers the same tool or command as a built-in, Pi skips the built-in. Pi then prints a warning such as ``Extension … registers tool `codemode`, so built-in extension `codemode` was not loaded``, and the tool of the listed extension runs. This is the replacement rule of Pi, and pi-subagents keeps it. If two ordinary extensions register the same tool, both load. Pi reports a conflict, and the extension that loaded first wins.
+
+pi-subagents adds implied built-ins only when two conditions are true, because the rules above are the rules of Pi 1.0.4 and later. Earlier versions of Pi removed all MCP tools when `--tools` was set.
+
+The first condition is that the running Pi is 1.0.4 or later. A prerelease of 1.0.4 counts as older. If pi-subagents cannot read the version, the launch stops with an error that names the value.
+
+The second condition is that the child runs the same Pi as the parent. `PI_SUBAGENT_PI_COMMAND` must be unset, and the child must not fall back to the `pi` on `PATH`. pi-subagents cannot know the version of a wrapper or of the `pi` on `PATH`.
+
+If a condition is false, the launch arguments stay exactly as the agent file gives them. If you use a wrapper, list the `builtin:codemode`, `builtin:tool-search`, and `builtin:mcp` entries that you need in `extensions:` yourself.
+
+#### MCP servers still start
+
+A narrowed `tools:` list does not stop MCP servers. A child that loads the built-in MCP support of Pi connects to every enabled server in `mcp.json`. This happens even when its `tools:` list cannot reach those servers. The child loads MCP support with `extensions: all` (the default) and with `builtin:mcp`.
+
+If an agent needs no MCP servers, add `flags: --no-mcp` to it. pi-subagents does not add `--no-mcp` for you, because the agent file does not show whether the child needs MCP. First, a custom tool or a replacement for a core tool can call MCP tools without `codemode` or `tool_search`. Second, `flags:` can widen `tools:` after pi-subagents generates the tool list. With `--no-mcp`, `builtin:mcp` loads nothing. A replacement MCP extension such as pi-mcp-adapter still loads.
 
 For an unversioned `npm:` source that is already configured and installed in the child's effective Pi settings, pi-subagents reuses Pi's managed package directory instead of creating a second temporary CLI installation. Exactly matching configured Git sources are reused too, including the same explicit ref when one is present. Resolution uses Pi's settings and package APIs, so it respects the child's Pi config root and configured `npmCommand` such as Bun. Unconfigured, filtered, explicitly versioned, and tagged npm sources retain Pi's normal temporary `-e` behavior; Git sources that do not exactly match the configured source do the same. Project-installed packages are reused only when the child's final approval flags trust the project.
 
@@ -842,9 +873,9 @@ inject-skills: deep-research
 
 The `tools` field has four forms:
 
-- Omitted or `all`: Pi's default active tool set (the `defaultTools` setting), plus every tool the loaded extensions register as active.
+- Omitted or `all`: Pi's default active tool set (the `defaultTools` setting), plus every tool the loaded extensions register as active. If an MCP server needs `codemode` or `tool_search`, Pi turns that tool on automatically.
 - `none`: no built-in tools. Extension and custom tools stay unless you deny them. Codemode can still reach MCP tools when the child loads MCP support.
-- An allowlist such as `read, bash, codemode, mcp__docs__*`: names and `*` patterns. Pi then does not register any other tool, so a tool that composes other tools can only reach the ones on the list. Pi-subagents adds the required child protocol tools. The optional `set_tab_title` protocol tool is added only when `PI_SUBAGENT_ENABLE_SET_TAB_TITLE=1`. MCP tools stay registered unless an entry starts with `mcp__`, but only `codemode` or `tool_search` can reach them.
+- An allowlist such as `read, bash, codemode, mcp__docs__*`: names and `*` patterns. Pi then does not register any other tool, so a tool that composes other tools can only reach the ones on the list. Pi-subagents adds the required child protocol tools. The optional `set_tab_title` protocol tool is added only when `PI_SUBAGENT_ENABLE_SET_TAB_TITLE=1`. MCP tools stay registered unless an entry starts with `mcp__`, but only `codemode` or `tool_search` can reach them. If `extensions:` is `none` or an allowlist, pi-subagents adds the matching built-in extension (see [Implied built-in extensions](#implied-built-in-extensions)).
 - Only `+name`/`-name` entries such as `+codemode, -write`: changes Pi's default selection and keeps every extension tool. A list that mixes plain names with `+`/`-` entries fails at launch, because Pi rejects it.
 
 Omit `tools` when the `extensions` list already decides what the child can do. An allowlist must name every tool an extension composes inside its own tools. For example, the Code and Notebook modes of pi-codex-conversion run `exec_command`, `write_stdin`, `apply_patch`, and `view_image` inside `exec`, so an allowlist with only `exec, wait, notebook` leaves those modes without shell, patch, or image tools.
@@ -852,6 +883,18 @@ Omit `tools` when the `extensions` list already decides what the child can do. A
 Pi-subagents registers its own tools (`subagent`, `subagent_resume`, `subagent_kill`, `caller_ping`, `subagent_done`, `set_tab_title`) as `model-only`. They stay declared to the model when codemode's `only` mode or an adapter's `exec` tool hides the other tools, and scripts cannot call them, because their turn and delivery rules apply only to direct calls.
 
 Pi silently ignores `--tools` names that are not registered by a built-in or a loaded extension. That means a typo (for example `tools: read,edti`) leaves the child silently without `edit`. pi-subagents surfaces a non-blocking warning in the subagent result when a name is within one edit of a built-in (`edti`→`edit`, `raed`→`read`); the launch still proceeds, because a near-miss name can be a legitimate custom tool (for example `hash` is one edit from `bash`). Patterns such as `read*` are not checked. pi-subagents cannot validate arbitrary extension/custom tool names before the child loads its extensions, so ensure every custom/extension name in `tools:` is registered by an extension listed in `extensions:`.
+
+#### MCP names and warnings
+
+Pi names each MCP server tool `mcp__<server>__<tool>`. In these names, Pi writes `_` for each character that is not a letter, a digit, or `_`. For example, the server `chrome-devtools` gives `mcp__chrome_devtools__*`. In a plain allowlist, an `mcp__` entry also turns on MCP filtering in Pi: Pi removes the MCP tools that no entry matches. `mcp__*` keeps every MCP tool. A `+name`/`-name` list does not filter MCP tools. The resource tools `list_mcp_resources`, `list_mcp_resource_templates`, and `read_mcp_resource` count as MCP tools.
+
+If the Pi version and invocation conditions above are true, pi-subagents can add two warnings to the subagent result. They join the typo warning in one message. The warnings do not stop the launch. They also apply when `extensions:` is omitted or `all`.
+
+The first warning is for an `mcp__` entry that contains `-`, as in `mcp__chrome-devtools__*`. That entry matches no MCP tool, and the warning suggests the spelling with `_`. For a plain allowlist, the warning also says that Pi removes the MCP tools that no other entry matches. For `+name`/`-name` entries it does not say this, because Pi filters MCP tools only for an allowlist.
+
+The second warning is for an allowlist that has `mcp__` entries but selects neither `codemode` nor `tool_search` after `deny-tools`. An exact `codemode` or `tool_search` entry always counts, because it loads its built-in. A `*` pattern such as `code*` or `tool_*` counts only when the extension that provides the tool loads. That is the case when `extensions:` is omitted or `all`, or when it lists `builtin:codemode` or `builtin:tool-search`. For example, with `extensions: none` and `tools: read, code*, mcp__*`, the child loads only MCP, and you get the warning. Without `codemode` or `tool_search`, Pi declares (shows as callable tools) to the model only the MCP tools with `direct` exposure. This is a warning and not an error. A custom tool can call MCP tools without `codemode` or `tool_search`, and pi-subagents cannot see inside the extensions of the child.
+
+pi-subagents gives no MCP warning for a bare `mcp` entry, because pi-mcp-adapter registers a tool with that name.
 
 > **Pi-core skill advertisement needs `read` or `bash`.** Pi core renders the `<available_skills>` block in the child's system prompt when the active tool set includes `read` or `bash`. It prefers `read`; with only `bash`, the instruction line reads "Use bash to load a skill's file...". Since Pi 1.0.4, a `read` or `bash` tool that codemode hides still counts, and the line names no tool. If you narrow `tools:` to swap Pi's native file tools for an extension's replacements and drop both, a child relying on Pi's own block loses every allowlisted (non-injected) skill from its prompt even though the files exist on disk. Keep the built-in `read` (or `bash`) in `tools:` for such a child. Visibility annotations (`=auto`/`=manual`) work in every case: the runtime corrects the structured skill list, Pi renders its block from it, and extensions that render their own skills section from it inherit the correction. `inject-skills` is unaffected — injected skills are pasted into the task text directly.
 
@@ -1064,6 +1107,7 @@ PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:e2e-live-mix-blocking
 npm run test:e2e-live-deny-tools
 npm run test:e2e-live-tools
 npm run test:e2e-live-extensions
+npm run test:e2e-live-builtin-tools
 npm run test:e2e-live-stop-after-turn
 ```
 

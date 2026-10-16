@@ -42,6 +42,10 @@ A pi-subagents extension tool used for child lifecycle or parent-child communica
 A child capability policy that controls which Pi extensions are loaded into the child session. Loading an extension and enabling a tool exposed by that extension are related but separate decisions.
 _Avoid_: Extension tools when referring to extension packages or files as a whole.
 
+**Implied built-in extension**:
+A `builtin:<name>` extension spec that pi-subagents adds to a child's `extensions:` list because the child's effective `tools:` value names a tool that the built-in provides by exact name (`codemode`, `tool_search`, an MCP resource tool) or starts an entry with `mcp__`. A `*` pattern never adds one. It applies only to a child launched with `extensions: none` or an allowlist, and it is expanded once at launch and persisted for resume.
+_Avoid_: Auto-loaded extension, default extension.
+
 **Session title**:
 The human-readable name shown for a child session in Pi session UI. It is distinct from the subagent machine handle used for routing and process tracking.
 _Avoid_: Agent name when referring to display text.

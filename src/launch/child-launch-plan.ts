@@ -7,6 +7,7 @@ import { buildSubagentSessionTitle } from "../agents/titles.ts";
 import { generateSubagentSessionFile, type ResumeMode } from "../session/session-files.ts";
 import { addToolModeDeniedNames, resolveDenyTools } from "../tools/policy.ts";
 import type { SubagentParamsInput } from "../types.ts";
+import { addImpliedBuiltinExtensions } from "./builtin-extensions.ts";
 import { resolveConfiguredExtensionSources } from "./extensions.ts";
 import { resolveSubagentExtensions, resolveSubagentNoSession } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentRuntimePaths } from "./runtime-paths.ts";
@@ -50,6 +51,8 @@ export interface ChildLaunchPlanOptions {
 	parentModelRef?: string;
 	parentThinking?: string;
 	mode?: ResumeMode;
+	/** Test seam: the Pi version that gates implied built-in extensions. Defaults to the running Pi's version. */
+	piVersion?: string;
 }
 
 interface SplitModelRefThinking {
@@ -258,7 +261,7 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions): Pro
 	const injectSkills = agentDefs?.injectSkills;
 	const extensionSources = resolveSubagentExtensions(agentDefs);
 
-	const extensions = resolveConfiguredExtensionSources(extensionSources, {
+	const configuredExtensions = resolveConfiguredExtensionSources(extensionSources, {
 		cwd: runtimePaths.effectiveCwd ?? parentCwd,
 		agentDir: runtimePaths.effectiveAgentConfigDir,
 		agentDefs,
@@ -266,6 +269,10 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions): Pro
 	});
 
 	const denySet = addToolModeDeniedNames(resolveDenyTools(agentDefs), tools);
+
+	// Expand once, here: the launch metadata, session entry, env var, resume and
+	// timeout wrap-up all replay this list and never derive it again.
+	const extensions = addImpliedBuiltinExtensions(configuredExtensions, tools, denySet, options.piVersion);
 
 	const skillLaunchPlan = await buildSkillLaunchPlan(
 		skills,

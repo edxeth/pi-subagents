@@ -78,6 +78,14 @@ export function getPiInvocation(args: string[]): PiInvocation {
 		return { command: parts[0], args: [...parts.slice(1), ...args] };
 	}
 
+	return getParentPiInvocation(args) ?? { command: "pi", args };
+}
+
+/**
+ * The parent's own Pi: the entry script it runs from, or a bundled executable.
+ * Undefined when only the `pi` on `PATH` is left, which can be any version.
+ */
+function getParentPiInvocation(args: string[]): PiInvocation | undefined {
 	const currentScript = process.argv[1];
 
 	if (currentScript && existsSync(currentScript)) {
@@ -91,7 +99,16 @@ export function getPiInvocation(args: string[]): PiInvocation {
 		return { command: process.execPath, args };
 	}
 
-	return { command: "pi", args };
+	return undefined;
+}
+
+/**
+ * Whether children run the parent's own Pi, so the parent's Pi version is the
+ * child's. False for a `PI_SUBAGENT_PI_COMMAND` wrapper and for the `pi` on
+ * `PATH`, whose versions the parent cannot know without probing.
+ */
+export function childRunsParentPi(): boolean {
+	return !process.env.PI_SUBAGENT_PI_COMMAND?.trim() && getParentPiInvocation([]) !== undefined;
 }
 
 export function getSubagentChildProcessEnv(

@@ -535,4 +535,96 @@ void describe("child launch plan", () => {
 
 		assert.equal(plan.effectiveModelRef, "zai-messages/glm-5-turbo:off");
 	});
+
+	/*
+	 * Thinking support. A model with `reasoning: false` supports only `off`
+	 * (`getSupportedThinkingLevels` from pi-ai). The launch-time `thinking`
+	 * parameter is an explicit choice and must fail loudly; a level inherited
+	 * from the agent file is dropped, per `resolveSupportedThinking`'s contract.
+	 */
+	void describe("thinking the resolved model does not support", () => {
+		const plainModelRegistry = {
+			getAvailable: () => [{ provider: "test-provider", id: "plain", reasoning: false }],
+		};
+
+		void it("rejects an explicit launch-time thinking level", async () => {
+			const cwd = createTestDir();
+
+			await assert.rejects(
+				() =>
+					buildChildLaunchPlan({
+						params: {
+							name: "code-review",
+							task: "review the diff",
+							title: "Code review",
+							agent: "reviewer",
+							model: "test-provider/plain",
+							thinking: "high",
+						},
+						agentDefs: null,
+						parentCwd: cwd,
+						parentSessionDir: join(cwd, "parent-sessions"),
+						modelRegistry: plainModelRegistry,
+					}),
+				/Model 'test-provider\/plain' does not support thinking level 'high'\. Supported levels: off\./,
+			);
+		});
+
+		void it("drops a thinking level inherited from the agent file", async () => {
+			const cwd = createTestDir();
+
+			const plan = await buildChildLaunchPlan({
+				params: {
+					name: "code-review",
+					task: "review the diff",
+					title: "Code review",
+					agent: "reviewer",
+					model: "test-provider/plain",
+				},
+				agentDefs: { thinking: "high" },
+				parentCwd: cwd,
+				parentSessionDir: join(cwd, "parent-sessions"),
+				modelRegistry: plainModelRegistry,
+			});
+
+			assert.equal(plan.effectiveModelRef, "test-provider/plain");
+			assert.equal(plan.effectiveThinking, undefined);
+		});
+
+		void it("drops an inherited level from a bare agent default model that allowed-models resolves", async () => {
+			const cwd = createTestDir();
+
+			// `model` is always allowed (README "allowed-models"), so the default must
+			// resolve without error even though its inherited level is unsupported.
+			const plan = await buildChildLaunchPlan({
+				params: { name: "code-review", task: "review the diff", title: "Code review", agent: "reviewer" },
+				agentDefs: { model: "plain", thinking: "high", allowedModels: "other-provider/other-model" },
+				parentCwd: cwd,
+				parentSessionDir: join(cwd, "parent-sessions"),
+				modelRegistry: plainModelRegistry,
+			});
+
+			assert.equal(plan.effectiveModelRef, "test-provider/plain");
+			assert.equal(plan.effectiveThinking, undefined);
+		});
+	});
+
+	void it("always allows a qualified agent default model that the registry does not list", async () => {
+		const cwd = createTestDir();
+
+		// README "allowed-models": the agent `model` is the default and is always
+		// allowed. A qualified default passes through untouched, as it does without
+		// allowed-models, so a provider the registry does not list still launches.
+		const plan = await buildChildLaunchPlan({
+			params: { name: "code-review", task: "review the diff", title: "Code review", agent: "reviewer" },
+			agentDefs: { model: "ext-provider/custom-model", allowedModels: "test-provider/listed-model" },
+			parentCwd: cwd,
+			parentSessionDir: join(cwd, "parent-sessions"),
+			modelRegistry: {
+				getAvailable: () => [{ provider: "test-provider", id: "listed-model" }],
+			},
+		});
+
+		assert.equal(plan.effectiveModelRef, "ext-provider/custom-model");
+	});
 });
