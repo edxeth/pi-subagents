@@ -26,6 +26,7 @@ function makeRunning(sessionFile: string, childProcess: ChildProcess): RunningSu
 		startTime: Date.now(),
 		sessionFile,
 		modelContextWindow: 200_000,
+		model: "zai/glm-5v-turbo",
 		modelRef: "zai/glm-5v-turbo:off",
 		childProcess,
 	};
@@ -129,6 +130,7 @@ void describe("background watcher final context usage", () => {
 		const child = manuallyDrivenChild();
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 		const running = makeRunning(sessionFile, child);
+		running.model = "openai/gpt-5.6";
 		running.modelRef = "openai/gpt-5.6:off";
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(

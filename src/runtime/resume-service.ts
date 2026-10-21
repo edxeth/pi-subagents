@@ -42,7 +42,7 @@ export interface ResumeServiceRuntime {
 	watchSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
 	getWatcherSignal(running: RunningSubagent, controller: AbortController): AbortSignal;
 	startWidgetRefresh(): void;
-	getContextWindow(modelRef: string | undefined): number | undefined;
+	getContextWindow(model: string | undefined): number | undefined;
 	runningSubagents: Map<string, RunningSubagent>;
 	modelRegistry?: {
 		getAvailable(): Array<{
@@ -421,7 +421,8 @@ function buildResumedRunningRecord(options: {
 		startTime: options.resumeStartTime,
 		sessionFile: options.sessionFile,
 		launchEntryCount: options.entryCountBefore,
-		modelContextWindow: runtime.getContextWindow(invocationMetadata?.modelRef),
+		modelContextWindow: runtime.getContextWindow(invocationMetadata?.model),
+		model: invocationMetadata?.model,
 		modelRef: invocationMetadata?.modelRef,
 		launchMetadata: options.resumedInvocationMetadata,
 	};

@@ -1,6 +1,6 @@
 import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
-import { buildModelRef, parseAllowedModels } from "./model-refs.ts";
+import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
 import { formatTimeoutSeconds } from "../runtime/timeout-budget.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import {
@@ -113,6 +113,8 @@ export interface AgentListRenderOptions {
 	 * later regardless of its own `async` setting.
 	 */
 	awaitAllLaunches?: boolean;
+	/** The parent's model registry, so a registered ID that ends with a thinking word keeps its separate thinking level. */
+	isKnownModel?: IsKnownModel;
 }
 
 function getToolReturn(entry: AgentListEntry, awaitAllLaunches: boolean): "wait_here" | "later_message" {
@@ -140,18 +142,36 @@ function getCompletion(entry: AgentListEntry): "exits_automatically" | "human_or
 	return entry.mode === "background" ? "exits_automatically" : "human_or_agent_must_finish";
 }
 
-function renderDefaultModelLine(entry: AgentListEntry): string | undefined {
-	const ref = buildModelRef(entry.model, entry.thinking);
+/** Marks a roster default whose model and thinking level must stay in separate launch fields. */
+const SPLIT_THINKING_LABEL = "thinking=";
+
+/**
+ * The agent default as the roster shows it: normally the joined ref. When the
+ * joined text is the ID of a different registered model (`engine` at `high`
+ * versus a model whose ID is `engine:high`), copying it would select that
+ * model, so the roster shows the model and its thinking level apart.
+ */
+function rosterDefaultModel(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined): string | undefined {
+	const ref = buildModelRef(entry.model, entry.thinking, isKnownModel);
+	const model = entry.model?.trim();
+
+	if (!ref || ref === model || !isKnownModel?.(ref)) return ref;
+
+	return `${model} ${SPLIT_THINKING_LABEL}${entry.thinking?.trim()}`;
+}
+
+function renderDefaultModelLine(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined): string | undefined {
+	const ref = rosterDefaultModel(entry, isKnownModel);
 
 	return ref ? `  default_model: ${ref}` : undefined;
 }
 
-function renderModelsLine(entry: AgentListEntry): string | undefined {
+function renderModelsLine(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined): string | undefined {
 	if (entry.allowModelOverride === false) return undefined;
 	const allowed = parseAllowedModels(entry.allowedModels);
 
 	if (allowed.length === 0) return "  models: any model ref";
-	const defaultModel = buildModelRef(entry.model, entry.thinking);
+	const defaultModel = rosterDefaultModel(entry, isKnownModel);
 	const choices = [...new Set([defaultModel, ...allowed].filter((ref): ref is string => !!ref))];
 
 	return `  models: ${choices.join(" | ")}`;
@@ -209,6 +229,7 @@ function renderLimitLines(entry: AgentListEntry): string[] {
 
 type AgentListReminderFlags = {
 	hasModelInfo: boolean;
+	hasSplitDefaultModel: boolean;
 	hasIdleTimeout: boolean;
 	hasTimeLimits: boolean;
 	hasContextWarn: boolean;
@@ -217,10 +238,16 @@ type AgentListReminderFlags = {
 	hasVerifiedFanOut: boolean;
 };
 
-function getAgentListReminderFlags(entries: AgentListEntry[]): AgentListReminderFlags {
+function getAgentListReminderFlags(
+	entries: AgentListEntry[],
+	isKnownModel: IsKnownModel | undefined,
+): AgentListReminderFlags {
 	return {
 		hasModelInfo: entries.some(
 			(entry) => buildModelRef(entry.model, entry.thinking) || entry.allowModelOverride !== false,
+		),
+		hasSplitDefaultModel: entries.some((entry) =>
+			rosterDefaultModel(entry, isKnownModel)?.includes(` ${SPLIT_THINKING_LABEL}`),
 		),
 		hasIdleTimeout: entries.some((entry) => entry.idleTimeout !== undefined),
 		hasTimeLimits: entries.some((entry) => entry.timeout !== undefined || entry.idleTimeout !== undefined),
@@ -233,15 +260,15 @@ function getAgentListReminderFlags(entries: AgentListEntry[]): AgentListReminder
 	};
 }
 
-function renderAgentListEntry(entry: AgentListEntry, awaitAllLaunches: boolean): string {
+function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOptions): string {
 	return [
 		`- \`${entry.name}\`: ${entry.description}`,
-		`  tool_return: ${getToolReturn(entry, awaitAllLaunches)}`,
+		`  tool_return: ${getToolReturn(entry, options.awaitAllLaunches === true)}`,
 		`  runs_as: ${getRunsAs(entry)}`,
 		`  context: ${getContext(entry)}`,
 		`  completion: ${getCompletion(entry)}`,
-		renderDefaultModelLine(entry),
-		renderModelsLine(entry),
+		renderDefaultModelLine(entry, options.isKnownModel),
+		renderModelsLine(entry, options.isKnownModel),
 		...renderSpawningLines(entry),
 		renderVerifiedFanOutLine(entry),
 		...renderLimitLines(entry),
@@ -250,10 +277,10 @@ function renderAgentListEntry(entry: AgentListEntry, awaitAllLaunches: boolean):
 		.join("\n");
 }
 
-function renderAgentListEntries(entries: AgentListEntry[], awaitAllLaunches: boolean): string[] {
+function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRenderOptions): string[] {
 	if (entries.length === 0) return ["No agents are spawnable in this session."];
 
-	return entries.map((entry) => renderAgentListEntry(entry, awaitAllLaunches));
+	return entries.map((entry) => renderAgentListEntry(entry, options));
 }
 
 function renderToolReturnRules(awaitAllLaunches: boolean): string[] {
@@ -283,7 +310,11 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		"- completion=exits_automatically means the helper should finish and close itself. completion=human_or_agent_must_finish means the session stays open until the human or helper explicitly completes it.",
 		...renderOptionalRule(
 			flags.hasModelInfo,
-			"- `default_model:` runs when model/thinking are omitted. `models:` lists accepted overrides; `models: any model ref` accepts any available model. An agent with no `models:` line ignores model and thinking overrides. For a listed ref, copy it exactly and split `provider/model:thinking` into model=`provider/model`, thinking=`thinking`. Never use an unlisted model when an explicit list is present.",
+			"- `default_model:` runs when model/thinking are omitted. `models:` lists accepted overrides; `models: any model ref` accepts any available model. An agent with no `models:` line ignores model and thinking overrides. For a listed ref, copy it whole into `model`, including any `:thinking` suffix. Never use an unlisted model when an explicit list is present.",
+		),
+		...renderOptionalRule(
+			flags.hasSplitDefaultModel,
+			"- A ref listed as `provider/model thinking=level` must stay split: put `provider/model` in `model` and `level` in `thinking`. Joined, it names a different model.",
 		),
 		...renderOptionalRule(
 			flags.hasTimeLimits,
@@ -313,8 +344,8 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 
 export function renderAgentListReminder(entries: AgentListEntry[], options: AgentListRenderOptions = {}): string {
 	const awaitAllLaunches = options.awaitAllLaunches === true;
-	const flags = getAgentListReminderFlags(entries);
-	const agentLines = renderAgentListEntries(entries, awaitAllLaunches);
+	const flags = getAgentListReminderFlags(entries, options.isKnownModel);
+	const agentLines = renderAgentListEntries(entries, options);
 
 	const body = [
 		"You can launch separate helper agents with the subagent tool. Use this roster to choose exact agent names and to understand how each launched agent behaves.",

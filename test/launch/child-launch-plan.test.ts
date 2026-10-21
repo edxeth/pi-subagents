@@ -299,7 +299,7 @@ void describe("child launch plan", () => {
 		assert.deepEqual(plan.capability.extensions, ["npm:pi-fancy-footer@1.3.2"]);
 	});
 
-	void it("accepts Pi thinking levels without maintaining a local level list", async () => {
+	void it("accepts Pi thinking levels and reads any other suffix as part of the model id", async () => {
 		const cwd = createTestDir();
 
 		const plan = await buildChildLaunchPlan({
@@ -330,31 +330,38 @@ void describe("child launch plan", () => {
 		assert.equal(plan.effectiveThinking, "max");
 		assert.equal(plan.effectiveModelRef, "zai-messages/glm-5.2:max");
 
+		const launchWithModel = (model: string) =>
+			buildChildLaunchPlan({
+				params: {
+					name: "code-review",
+					task: "review the diff",
+					title: "Code review",
+					agent: "reviewer",
+					model,
+				},
+				agentDefs: null,
+				parentCwd: cwd,
+				parentSessionDir: join(cwd, "parent-sessions"),
+				modelRegistry: {
+					getAvailable: () => [
+						{
+							provider: "zai-messages",
+							id: "glm-5.2",
+							reasoning: true,
+							thinkingLevelMap: { max: "max" },
+						},
+					],
+				},
+			});
+
 		await assert.rejects(
-			() =>
-				buildChildLaunchPlan({
-					params: {
-						name: "code-review",
-						task: "review the diff",
-						title: "Code review",
-						agent: "reviewer",
-						model: "zai-messages/glm-5.2:ultra",
-					},
-					agentDefs: null,
-					parentCwd: cwd,
-					parentSessionDir: join(cwd, "parent-sessions"),
-					modelRegistry: {
-						getAvailable: () => [
-							{
-								provider: "zai-messages",
-								id: "glm-5.2",
-								reasoning: true,
-								thinkingLevelMap: { max: "max" },
-							},
-						],
-					},
-				}),
-			/does not support thinking level 'ultra'.*Supported levels: off, minimal, low, medium, high, max/,
+			() => launchWithModel("zai-messages/glm-5.2:xhigh"),
+			/does not support thinking level 'xhigh'.*Supported levels: off, minimal, low, medium, high, max/,
+		);
+		// `ultra` is not a Pi thinking level, so Pi's --model parser reads it as part of the model id.
+		await assert.rejects(
+			() => launchWithModel("zai-messages/glm-5.2:ultra"),
+			/Unknown model override 'zai-messages\/glm-5\.2:ultra'/,
 		);
 	});
 

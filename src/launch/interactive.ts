@@ -25,7 +25,7 @@ import {
 	getApprovalLaunchArgs,
 	getFlagsLaunchArgs,
 	getPreparedExtensionLaunchArgs,
-	getPreparedModel,
+	getPreparedModelArgs,
 	getPreparedDirectTask,
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
@@ -41,7 +41,7 @@ import { expandSubagentTask } from "./task-expansion.ts";
 import { traceSubagentLaunch } from "./trace.ts";
 
 export interface InteractiveLaunchRuntime {
-	getContextWindow(modelRef: string | undefined): number | undefined;
+	getContextWindow(model: string | undefined): number | undefined;
 	getShellReadyDelayMs(): number;
 }
 
@@ -152,9 +152,7 @@ function interactivePiArgs(
 
 	piArgs.push(...getPreparedExtensionLaunchArgs(prepared, subagentDonePath));
 
-	const model = getPreparedModel(prepared);
-
-	if (model) piArgs.push("--model", model);
+	piArgs.push(...getPreparedModelArgs(prepared));
 
 	if (resolveSubagentNoContextFiles(prepared.agentDefs)) piArgs.push("--no-context-files");
 
@@ -429,7 +427,8 @@ export async function launchInteractiveSubagent(
 		startTime,
 		sessionFile: prepared.subagentSessionFile,
 		launchEntryCount,
-		modelContextWindow: runtime.getContextWindow(prepared.effectiveModelRef),
+		modelContextWindow: runtime.getContextWindow(prepared.effectiveModel),
+		model: prepared.effectiveModel,
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
 		doneSentinelFile,

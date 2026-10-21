@@ -18,6 +18,7 @@ import {
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
+import { splitLiveTestModel } from "./live-test-config.mjs";
 
 const testLabel = "auto-exit-no-session";
 
@@ -39,7 +40,7 @@ writeAgent(
 );
 
 // Write no-session child (must include model for fork context window resolution)
-const baseModel = ctx.model.split(":")[0];
+const baseModel = splitLiveTestModel(ctx.model).model;
 
 writeAgent(
 	ctx.agentsDir,

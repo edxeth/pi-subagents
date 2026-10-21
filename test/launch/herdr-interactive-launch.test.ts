@@ -635,10 +635,10 @@ void describe("Herdr interactive launch parity", () => {
 				},
 			},
 			{
-				getContextWindow: (modelRef) => {
-					contextWindowRefs.push(modelRef);
+				getContextWindow: (model) => {
+					contextWindowRefs.push(model);
 
-					return modelRef === "zai-messages/glm-5-turbo:off" ? 8192 : undefined;
+					return model === "zai-messages/glm-5-turbo" ? 8192 : undefined;
 				},
 				getShellReadyDelayMs: () => 0,
 			},
@@ -650,9 +650,10 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(running.async, false);
 		assert.equal(running.blocking, true);
 		assert.equal(running.parentClosePolicy, "continue");
+		assert.equal(running.model, "zai-messages/glm-5-turbo");
 		assert.equal(running.modelRef, "zai-messages/glm-5-turbo:off");
 		assert.equal(running.modelContextWindow, 8192);
-		assert.deepEqual(contextWindowRefs, ["zai-messages/glm-5-turbo:off"]);
+		assert.deepEqual(contextWindowRefs, ["zai-messages/glm-5-turbo"]);
 
 		const metadata = readSubagentLaunchMetadataForTest(running.sessionFile);
 		assert.equal(metadata?.mode, "interactive");
@@ -686,7 +687,12 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(capsule.overrides.PI_SUBAGENT_EXTENSIONS, "");
 		const modelIndex = capsule.args.indexOf("--model");
 		assert.notEqual(modelIndex, -1);
-		assert.equal(capsule.args[modelIndex + 1], "zai-messages/glm-5-turbo:off");
+		assert.deepEqual(capsule.args.slice(modelIndex, modelIndex + 4), [
+			"--model",
+			"zai-messages/glm-5-turbo",
+			"--thinking",
+			"off",
+		]);
 		assert.ok(capsule.args.includes("--no-context-files"));
 		const appendIndex = capsule.args.indexOf("--append-system-prompt");
 		assert.notEqual(appendIndex, -1);

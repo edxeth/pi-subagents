@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { splitModelRef } from "../agents/model-refs.ts";
 import type { PollResult } from "../mux/poll.ts";
 import {
 	findLatestAssistantContextSnapshot,
@@ -132,10 +131,9 @@ function sidecarContextUsage(
  * launch model; a snapshot from another model reads the wrong window.
  */
 function matchesLaunchModel(running: RunningSubagent, snapshot: AssistantContextSnapshot): boolean {
-	const launchModel = running.modelRef ? splitModelRef(running.modelRef).model : undefined;
 	const snapshotModel = snapshot.provider && snapshot.model ? `${snapshot.provider}/${snapshot.model}` : undefined;
 
-	return launchModel !== undefined && launchModel === snapshotModel;
+	return running.model !== undefined && running.model === snapshotModel;
 }
 
 /** Transcript-side counts, guarded against missing or unreadable sessions. */

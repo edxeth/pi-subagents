@@ -91,6 +91,35 @@ void describe("agent-list runtime contract", () => {
 		});
 	});
 
+	void it("renders tagged model IDs with their thinking level and tells the model to copy refs whole", () => {
+		const { baseCwd, agentsDir } = createAgentRoot();
+		writeAgent(
+			agentsDir,
+			"tagged-model",
+			"model: synthetic/engine:latest\nthinking: low\nallowed-models: synthetic/engine:1017, synthetic/engine:1017:high",
+		);
+		writeAgent(agentsDir, "registered-tag", "model: synthetic/engine:high\nthinking: low");
+
+		withAgentRoot(agentsDir, () => {
+			const entries = getAgentListEntriesForTest(baseCwd);
+			const reminder = renderAgentListReminderForTest(entries);
+			const tagged = blockFor(reminder, "tagged-model");
+			assert.match(tagged, /\n {2}default_model: synthetic\/engine:latest:low\n/);
+			assert.match(
+				tagged,
+				/\n {2}models: synthetic\/engine:latest:low \| synthetic\/engine:1017 \| synthetic\/engine:1017:high$/,
+			);
+			assert.doesNotMatch(reminder, /split `provider\/model:thinking`/);
+			assert.match(reminder, /copy it whole into `model`/);
+
+			const withRegistry = renderAgentListReminderForTest(entries, {
+				isKnownModel: (ref) => ref === "synthetic/engine:high",
+			});
+
+			assert.match(blockFor(withRegistry, "registered-tag"), /\n {2}default_model: synthetic\/engine:high:low\n/);
+		});
+	});
+
 	void it("adds verifier handling guidance only when a roster entry is marked for fan-out", () => {
 		const marked = createAgentRoot();
 		writeAgent(marked.agentsDir, "verified-worker", "llm-as-a-verifier: true");

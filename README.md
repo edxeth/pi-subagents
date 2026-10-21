@@ -162,10 +162,10 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `name` | filename | Stable agent name used by `agent: "..."` |
 | `description` | unset | One-line routing hint for ambient awareness |
 | `enabled` | `true` | Set `false` to hide and block the agent. `Space` on the `/subagents` Agents tab flips this value in the agent file |
-| `model` | Pi default | Child default model, including optional thinking suffix. When unset, the child inherits the parent's model. |
+| `model` | Pi default | Child default model, including optional thinking suffix. A colon suffix is a thinking level only when it is a Pi thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and the whole ref is not a registered model ID; other tags such as `qwen3:32b`, `:latest`, or `:free` stay part of the model ID. When unset, the child inherits the parent's model. |
 | `thinking` | model default | Child thinking level. When unset, the child inherits the parent's thinking level. |
 | `allow-model-override` | `true` | Whether the parent Pi session may launch or resume this agent with a different model or thinking level. Leave it alone if you want to choose models per task from the parent chat. Set `false` when this agent should always use the model written in its file. |
-| `allowed-models` | unset | Extra exact model refs the parent may choose when `allow-model-override` is enabled. The agent `model` is implicitly allowed and does not need to be repeated. `provider/model` allows any thinking level for that model; `provider/model:thinking` allows only that thinking level. |
+| `allowed-models` | unset | Extra exact model refs the parent may choose when `allow-model-override` is enabled. The agent `model` is implicitly allowed and does not need to be repeated. `provider/model` allows any thinking level for that model, but not a tagged variant such as `provider/model:latest`; `provider/model:thinking` allows only that thinking level. |
 | `cwd` | parent cwd | Working directory for the child |
 | `extensions` | `all` | Which extension code loads in the child: `all`, `none`, or a comma-separated allowlist |
 | `tools` | `all` | Child tool availability: `all`, `none`, a comma-separated allowlist of Pi tool names and `*` patterns, or a list of only `+name`/`-name` entries that changes Pi's default selection. Lists may include built-in, extension/custom, and protocol tools. `none` disables built-in tools while preserving extension/custom tools unless denied. See [Child tools and extensions](#child-tools-and-extensions). |
@@ -452,7 +452,7 @@ allowed-models: openai/gpt-5.5:low, nahcrof/glm-5.1:off, anthropic/claude-opus-4
 ---
 ```
 
-`model` is the default and is always allowed. `allowed-models` lists the other models Pi may use for this agent, so you do not need to repeat `model`. The `:thinking` suffix is optional: `provider/model:low` allows only that thinking level, while `provider/model` allows the model with whatever thinking level Pi resolves. If `allow-model-override: false`, Pi ignores launch-time and resume-time model choices as usual.
+`model` is the default and is always allowed. `allowed-models` lists the other models Pi may use for this agent, so you do not need to repeat `model`. The `:thinking` suffix is optional: `provider/model:low` allows only that thinking level, while `provider/model` allows the model with whatever thinking level Pi resolves. Entries name exact models: a model ID with a colon tag is a different model, so `ollama/qwen3` does not allow `ollama/qwen3:32b`. List `ollama/qwen3:32b` or `ollama/qwen3:32b:high` for the tagged model. If `allow-model-override: false`, Pi ignores launch-time and resume-time model choices as usual.
 
 ## LLM-as-a-verifier
 

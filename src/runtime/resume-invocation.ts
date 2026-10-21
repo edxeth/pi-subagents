@@ -1,20 +1,16 @@
-import { assertModelAllowed, buildModelRef, splitModelRef } from "../agents/model-refs.ts";
+import {
+	assertModelAllowed,
+	type IsKnownModel,
+	type ModelRefParts,
+	modelRefParts,
+	registeredModelCheck,
+	splitModelRefThinking,
+} from "../agents/model-refs.ts";
 import { parseEnvString } from "../launch/env.ts";
 import type { ModelRegistryLike } from "../launch/child-launch-plan.ts";
 import { normalizeModelRef, resolveAvailableModelRef } from "../launch/prep.ts";
 import { resolveHerdrPlacementPolicy, resolveZellijPlacementPolicy } from "../mux.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
-
-function splitResumeModelRef(
-	model: string,
-	fallbackThinking: string | undefined,
-): { model: string; thinking: string | undefined; explicitThinking: boolean } {
-	const split = splitModelRef(model);
-
-	return split.thinking === undefined
-		? { model, thinking: fallbackThinking, explicitThinking: false }
-		: { model: split.model, thinking: split.thinking, explicitThinking: true };
-}
 
 export function resolveResumeHerdrPlacementPolicy(
 	launchMetadata: StoredSubagentLaunchMetadata | undefined,
@@ -57,15 +53,26 @@ function deniedModelOverride(
 	return deniedOverride;
 }
 
-/** Model refs the stored launch already implied and must keep allowing. */
-function implicitAllowedRefs(launchMetadata: StoredSubagentLaunchMetadata): string[] {
-	const implicitDefaultRef = buildModelRef(launchMetadata.definitionModel, launchMetadata.definitionThinking);
+/** Models the stored launch already implied and must keep allowing. */
+function implicitAllowedModels(
+	launchMetadata: StoredSubagentLaunchMetadata,
+	isKnownModel: IsKnownModel | undefined,
+): ModelRefParts[] {
+	const definition = splitModelRefThinking(
+		launchMetadata.definitionModel?.trim(),
+		launchMetadata.definitionThinking?.trim(),
+		isKnownModel,
+	);
 
-	if (implicitDefaultRef) return [implicitDefaultRef];
+	const definitionParts = modelRefParts(definition.model, definition.thinking);
 
-	if (launchMetadata.modelSource === "parent" && launchMetadata.modelRef) return [launchMetadata.modelRef];
+	if (definitionParts) return [definitionParts];
 
-	return [];
+	// The stored launch keeps the inherited parent model and thinking level as separate fields.
+	const parentParts =
+		launchMetadata.modelSource === "parent" ? modelRefParts(launchMetadata.model, launchMetadata.thinking) : undefined;
+
+	return parentParts ? [parentParts] : [];
 }
 
 /** First defined value, or the default: the optional-field pattern this file repeats. */
@@ -81,27 +88,37 @@ interface ResumeOverrideModel {
 }
 
 /**
- * Resolve the requested model/thinking against the registry and the stored
- * allowlist. Throws when a thinking override has no persisted model to attach to.
+ * The model and thinking level the override starts from. Only a requested
+ * model is parsed. A thinking-only override keeps the stored model as given:
+ * re-reading the stored joined `modelRef` could name a different registered
+ * model (`engine` at `high` versus a model whose ID is `engine:high`).
+ * Throws when a thinking override has no persisted model to attach to.
  */
-/** The model the override attaches to: the request, the stored ref, or the stored model. */
-function persistedBaseModel(launchMetadata: StoredSubagentLaunchMetadata, requestedModel: string | undefined) {
-	return requestedModel ?? launchMetadata.modelRef ?? launchMetadata.model;
+function requestedModelParts(
+	launchMetadata: StoredSubagentLaunchMetadata,
+	requestedModel: string | undefined,
+	requestedThinking: string | undefined,
+	isKnownModel: IsKnownModel | undefined,
+) {
+	const thinking = orDefault(requestedThinking, launchMetadata.thinking);
+
+	if (requestedModel) return splitModelRefThinking(requestedModel, thinking, isKnownModel);
+
+	if (!launchMetadata.model) throw new Error("Cannot apply thinking override without a persisted model.");
+
+	return { model: launchMetadata.model, thinking, explicitThinking: false };
 }
 
+/** Resolve the requested model/thinking against the registry and the stored allowlist. */
 function resolveOverrideModel(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	requestedModel: string | undefined,
 	requestedThinking: string | undefined,
 	modelRegistry: ModelRegistryLike | undefined,
 ): ResumeOverrideModel {
-	const baseModel = persistedBaseModel(launchMetadata, requestedModel);
+	const isKnownModel = registeredModelCheck(modelRegistry);
+	const requested = requestedModelParts(launchMetadata, requestedModel, requestedThinking, isKnownModel);
 
-	if (!baseModel) {
-		throw new Error("Cannot apply thinking override without a persisted model.");
-	}
-
-	const requested = splitResumeModelRef(baseModel, orDefault(requestedThinking, launchMetadata.thinking));
 	const explicitThinking = requested.explicitThinking || requestedThinking != null;
 
 	const resolved = resolveAvailableModelRef(
@@ -115,10 +132,11 @@ function resolveOverrideModel(
 	const { effectiveModel, effectiveThinking, effectiveModelRef } = normalizeModelRef(resolved.model, resolved.thinking);
 
 	assertModelAllowed(
-		effectiveModelRef,
+		modelRefParts(effectiveModel, effectiveThinking),
 		launchMetadata.allowedModels,
 		launchMetadata.name,
-		implicitAllowedRefs(launchMetadata),
+		implicitAllowedModels(launchMetadata, isKnownModel),
+		isKnownModel,
 	);
 
 	return { effectiveModel, effectiveThinking, effectiveModelRef };

@@ -173,6 +173,8 @@ export interface RunningSubagent {
 	/** Snapshot of the latest assistant message's usage total, for context-window ratio display. */
 	contextTokens?: number;
 	modelContextWindow?: number;
+	/** Resolved provider/model ID without the thinking level: the exact model identity the child runs. */
+	model?: string;
 	/** Resolved provider/model:thinking ref for this child, for display in the widget/overlay. */
 	modelRef?: string;
 	/** Exact launch contract reused by an internal timeout wrap-up restart. */

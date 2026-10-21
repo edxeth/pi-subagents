@@ -152,11 +152,15 @@ await import("./launch/skill-visibility.test.ts");
 
 await import("./launch/resume-model-config.test.ts");
 
+await import("./launch/model-tags.test.ts");
+
 await import("./launch/env-frontmatter.test.ts");
 
 await import("./agents/definitions-agent-list.test.ts");
 
 await import("./agents/agent-list-runtime-contract.test.ts");
+
+await import("./agents/model-refs.test.ts");
 
 await import("./agents/spawn-fields.test.ts");
 

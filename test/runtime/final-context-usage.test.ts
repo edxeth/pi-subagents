@@ -200,7 +200,7 @@ void describe("final context usage", () => {
 });
 
 function makeRunningWithRef(sessionFile: string): RunningSubagent {
-	return { ...makeRunning(sessionFile), modelRef: "anthropic/claude-x" };
+	return { ...makeRunning(sessionFile), model: "anthropic/claude-x", modelRef: "anthropic/claude-x" };
 }
 
 const assistantEntry = (usage: SessionUsage, identity: { provider?: string; model?: string } = {}) => ({
@@ -232,6 +232,35 @@ void describe("final context usage sources", () => {
 
 			assert.equal(usage.contextTokens, 42);
 			assert.equal(usage.contextWindow, 200_000);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("matches a transcript snapshot by the exact launch model, colon tags included", () => {
+		const dir = createTestDir();
+
+		try {
+			const tagged = writeChildSession(dir, [
+				assistantEntry({ totalTokens: 7_000 }, { provider: "synthetic", model: "engine:high" }),
+			]);
+
+			const launches = [
+				{ model: "synthetic/engine:high", modelRef: "synthetic/engine:high", counted: true },
+				{ model: "synthetic/engine:high", modelRef: "synthetic/engine:high:low", counted: true },
+				// The untagged model at level `high` has the same joined ref but is a different model.
+				{ model: "synthetic/engine", modelRef: "synthetic/engine:high", counted: false },
+			];
+
+			for (const { model, modelRef, counted } of launches) {
+				const usage = resolveFinalContextUsage(
+					{ ...makeRunning(tagged), model, modelRef },
+					{ reason: "done", exitCode: 0 },
+				);
+
+				assert.equal(usage.contextTokens, counted ? 7_000 : undefined, `${model} as ${modelRef}`);
+				assert.equal(usage.contextWindow, counted ? 200_000 : undefined, `${model} as ${modelRef}`);
+			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

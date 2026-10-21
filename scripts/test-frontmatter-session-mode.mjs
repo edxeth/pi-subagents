@@ -27,12 +27,13 @@ import {
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
+import { splitLiveTestModel } from "./live-test-config.mjs";
 
 const testLabel = "session-mode";
 
 const ctx = setup(testLabel);
 
-const baseModel = ctx.model.split(":")[0];
+const baseModel = splitLiveTestModel(ctx.model).model;
 
 // Write standalone child agent (use bash, not extension tools, since standalone
 // mode may not load all extensions the same way)

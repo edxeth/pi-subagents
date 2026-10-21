@@ -23,7 +23,7 @@ import {
 	getApprovalLaunchArgs,
 	getFlagsLaunchArgs,
 	getPreparedExtensionLaunchArgs,
-	getPreparedModel,
+	getPreparedModelArgs,
 	getPreparedDirectTask,
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
@@ -38,7 +38,7 @@ import { writeTaskArtifact } from "./prompt-artifacts.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
 
 export interface BackgroundLaunchRuntime {
-	getContextWindow(modelRef: string | undefined): number | undefined;
+	getContextWindow(model: string | undefined): number | undefined;
 }
 
 export interface BackgroundLaunchPlan {
@@ -103,9 +103,7 @@ export async function buildBackgroundLaunchPlan(
 		...getPreparedExtensionLaunchArgs(prepared, subagentDonePath),
 	];
 
-	const model = getPreparedModel(prepared);
-
-	if (model) args.push("--model", model);
+	args.push(...getPreparedModelArgs(prepared));
 
 	if (resolveSubagentNoContextFiles(prepared.agentDefs)) args.push("--no-context-files");
 
@@ -192,7 +190,8 @@ function buildBackgroundRunningRecord(
 		startTime,
 		sessionFile: prepared.subagentSessionFile,
 		launchEntryCount: launch.launchEntryCount,
-		modelContextWindow: runtime.getContextWindow(prepared.effectiveModelRef),
+		modelContextWindow: runtime.getContextWindow(prepared.effectiveModel),
+		model: prepared.effectiveModel,
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
 	};

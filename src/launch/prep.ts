@@ -173,12 +173,19 @@ export async function prepareSubagentLaunch(
 	};
 }
 
-export function getPreparedModel(prepared: PreparedSubagentLaunch): string | undefined {
-	if (!prepared.effectiveModel) return undefined;
+/**
+ * Child CLI args for a resolved model. The thinking level goes in its own
+ * `--thinking` flag: a joined `--model id:high` would make Pi pick a
+ * registered model whose ID is `id:high` instead of `id` at level `high`.
+ */
+function modelLaunchArgs(model: string | undefined, thinking: string | undefined): string[] {
+	if (!model) return [];
 
-	return prepared.effectiveThinking
-		? `${prepared.effectiveModel}:${prepared.effectiveThinking}`
-		: prepared.effectiveModel;
+	return thinking ? ["--model", model, "--thinking", thinking] : ["--model", model];
+}
+
+export function getPreparedModelArgs(prepared: PreparedSubagentLaunch): string[] {
+	return modelLaunchArgs(prepared.effectiveModel, prepared.effectiveThinking);
 }
 
 /**
@@ -314,7 +321,7 @@ export async function getPersistedSessionParityArgs(
 	if (!metadata) return args;
 	assertStoredPolicyValid(metadata);
 
-	if (metadata.modelRef) args.push("--model", metadata.modelRef);
+	args.push(...modelLaunchArgs(metadata.model, metadata.thinking));
 
 	if (metadata.noContextFiles) args.push("--no-context-files");
 	args.push(...getSubagentToolLaunchArgs(metadata.tools, new Set(metadata.denyTools), spawningAllowed));

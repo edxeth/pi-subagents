@@ -1,13 +1,14 @@
 import { registerOutstandingWorkReporting } from "./runtime/work-reporting.ts";
 import { registerDelegatedCacheWarming } from "./runtime/cache-warming-provider.ts";
 import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
-import type { AgentListEntry } from "./agents/agent-list.ts";
+import type { AgentListEntry, AgentListRenderOptions } from "./agents/agent-list.ts";
 import {
 	getAgentListEntries as getAgentListEntriesFromDefinitions,
 	getAgentListSignature,
 	renderAgentListReminder,
 } from "./agents/agent-list.ts";
 import type { AgentDefaults } from "./agents/definitions.ts";
+import { registeredModelCheck } from "./agents/model-refs.ts";
 import {
 	getEffectiveAgentDefinitions,
 	loadAgentDefaults as loadAgentDefaultsFromDefinitions,
@@ -194,7 +195,7 @@ function refreshEmptyAgentListRoster(
 	ctx: ExtensionContext,
 	entries: AgentListEntry[],
 	signature: string,
-	rosterOptions: { awaitAllLaunches: boolean },
+	rosterOptions: AgentListRenderOptions,
 ): void {
 	const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd).some((agent) => agent.description?.trim());
 
@@ -222,7 +223,7 @@ function refreshEmptyAgentListRoster(
 function updatePendingAmbientRoster(
 	entries: AgentListEntry[],
 	signature: string,
-	rosterOptions: { awaitAllLaunches: boolean },
+	rosterOptions: AgentListRenderOptions,
 	reload: boolean,
 ): void {
 	if (signature === lastAmbientRosterSignature) {
@@ -323,9 +324,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 		const entries = getAgentListEntries(ctx.cwd);
 		const signature = getAgentListSignature(entries);
+
 		// A headless parent awaits every launch, so the roster must not promise
 		// a later report the model would otherwise plan around.
-		const rosterOptions = { awaitAllLaunches: isHeadlessLaunchSession(ctx.hasUI) };
+		const rosterOptions = {
+			awaitAllLaunches: isHeadlessLaunchSession(ctx.hasUI),
+			isKnownModel: registeredModelCheck(ctx.modelRegistry),
+		};
 
 		if (entries.length === 0) {
 			refreshEmptyAgentListRoster(ctx, entries, signature, rosterOptions);

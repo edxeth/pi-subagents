@@ -93,7 +93,7 @@ This repo does not commit fixed smoke agents (`.pi/` is gitignored). For each li
 
 ### Standard live-test procedure
 
-- Prefer `pi -p` for deterministic repros. For async-parent lifecycle/sidebar repros, use interactive TUI Pi and submit the prompt **after startup**: print/RPC/JSON and CLI startup prompts force synchronous child launches and mask the yielded interval. Also use the TUI for timeout and idle-progress repros: the status widget (`src/runtime/widget.ts`) refreshes running children every 80 ms only when the parent has a UI, so `pi -p` cannot show widget interference.
+- Prefer `pi -p` for deterministic repros. A `pi -p` parent has no UI, so it launches `mode: interactive` agents as background children (`shouldUseBackgroundLaunch` in `src/launch/policy.ts`). For interactive-child and async-parent lifecycle/sidebar repros, use interactive TUI Pi and submit the prompt **after startup**: print/RPC/JSON and CLI startup prompts force synchronous child launches and mask the yielded interval. Also use the TUI for timeout and idle-progress repros: the status widget (`src/runtime/widget.ts`) refreshes running children every 80 ms only when the parent has a UI, so `pi -p` cannot show widget interference.
 - Use a temporary `--session-dir`.
 - Inspect session JSONL when behavior is subtle.
 - Check both parent and child sessions.

@@ -75,7 +75,7 @@ function renderSubagentBatchResult(
 const SUBAGENT_MODEL_DESCRIPTION =
 	"Model routing/cost control only. Omit unless the user named a concrete model for this launch. " +
 	"Do not infer a model from quality, depth, urgency, safety, or cost language. " +
-	"Never invent or upgrade models. Format: provider/model; put provider/model:thinking suffix in `thinking`.";
+	"Never invent or upgrade models. Format: provider/model[:thinking]; copy a listed ref whole, including any `:thinking` suffix.";
 
 const SUBAGENT_THINKING_DESCRIPTION =
 	"Child runtime thinking level only. Omit unless the user named a concrete thinking level for this launch. " +

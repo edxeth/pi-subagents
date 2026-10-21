@@ -225,6 +225,7 @@ void describe("live script model contract", () => {
 		assert.deepEqual(config.splitLiveTestModel("vendor/model-x"), { model: "vendor/model-x", thinking: undefined });
 		assert.deepEqual(config.splitLiveTestModel("vendor/model:7b"), { model: "vendor/model:7b", thinking: undefined });
 		assert.deepEqual(config.splitLiveTestModel("vendor/model:7b:low"), { model: "vendor/model:7b", thinking: "low" });
+		assert.deepEqual(config.splitLiveTestModel("vendor/model-x:max"), { model: "vendor/model-x", thinking: "max" });
 	});
 
 	void it("carries the supplied thinking level into child frontmatter and omits it when absent", () => {

@@ -1,10 +1,8 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { splitModelRef } from "../src/agents/model-refs.ts";
 import { isJsonObject } from "../src/session/session-json.ts";
-
-/** Thinking levels pi accepts after the last `:` of a model ref. */
-const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
 
 /** Upper bound for one `pi -p` run so a hung model call cannot block a live suite. */
 export const LIVE_PI_RUN_TIMEOUT_MS = 10 * 60_000;
@@ -15,21 +13,17 @@ const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 
 /**
- * Split a `provider/model[:thinking]` ref. A trailing `:level` is the thinking
- * level only when it names one; other colons stay part of the model id.
+ * Split a `provider/model[:thinking]` ref with the extension's own rule. A
+ * trailing `:level` is the thinking level only when it names a Pi thinking
+ * level; other colons stay part of the model id.
  *
  * @param {string} ref
  * @returns {{ model: string, thinking: string | undefined }}
  */
 export function splitLiveTestModel(ref) {
-	const colon = ref.lastIndexOf(":");
-	const suffix = colon === -1 ? undefined : ref.slice(colon + 1);
+	const { model, thinking } = splitModelRef(ref);
 
-	if (suffix !== undefined && THINKING_LEVELS.has(suffix)) {
-		return { model: ref.slice(0, colon), thinking: suffix };
-	}
-
-	return { model: ref, thinking: undefined };
+	return { model, thinking };
 }
 
 /**

@@ -24,15 +24,14 @@ import {
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
+import { splitLiveTestModel } from "./live-test-config.mjs";
 
 const testLabel = "model-thinking";
 
 const ctx = setup(testLabel);
 
 // Extract the base model (without thinking suffix) for the agent frontmatter
-const modelParts = ctx.model.split(":");
-
-const baseModel = modelParts[0];
+const baseModel = splitLiveTestModel(ctx.model).model;
 
 // Use a different thinking level to verify it changes
 const childThinking = "off";
