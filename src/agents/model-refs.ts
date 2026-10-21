@@ -69,7 +69,7 @@ const PI_THINKING_LEVELS: Record<ModelThinkingLevel, true> = {
 	max: true,
 };
 
-function isThinkingLevel(value: string): boolean {
+export function isThinkingLevel(value: string): boolean {
 	return Object.hasOwn(PI_THINKING_LEVELS, value);
 }
 

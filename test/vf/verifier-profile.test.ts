@@ -116,7 +116,7 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 
 	void it("wraps a malformed provider/model through the profile path", () => {
 		assert.throws(
-			() => parseVerifierProfileSource("x", "---\nmodel: a/b/c\n---\n", "project", "x.md"),
+			() => parseVerifierProfileSource("x", "---\nmodel: deepseek/m:medium\n---\n", "project", "x.md"),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierProfileError);
 				assert.match(error.message, /verifier profile x\.md: Verifier model ref/);
@@ -214,17 +214,57 @@ void describe("verifier model ref normalization", () => {
 		assert.throws(() => normalizeVerifierModelRef(":high"), /empty model id/);
 	});
 
-	void it("keeps the shared grammar strict", () => {
+	void it("splits the provider at the first slash and keeps the rest as the model id", () => {
 		assert.equal(normalizeVerifierModelRef("deepseek/m").normalizedRef, "deepseek/m");
 		assert.equal(normalizeVerifierModelRef("deepseek/m:high").modelId, "m");
-		assert.throws(() => normalizeVerifierModelRef("a/b/c"), /must be provider\/model/);
+		// Hugging Face model names on vLLM carry their own slash.
+		assert.deepEqual(normalizeVerifierModelRef("vllm/Qwen/Qwen3-32B:max"), {
+			provider: "vllm",
+			modelId: "Qwen/Qwen3-32B",
+			thinking: "max",
+			normalizedRef: "vllm/Qwen/Qwen3-32B:max",
+		});
 		assert.throws(() => normalizeVerifierModelRef("nonsense/"), /empty provider or model id/);
+	});
+
+	void it("keeps a colon tag that is not a thinking word in the model id", () => {
+		const cases: Array<[string, { provider: string; modelId: string; thinking: string | null }]> = [
+			["ollama/qwen3:32b", { provider: "ollama", modelId: "qwen3:32b", thinking: null }],
+			["ollama/qwen3:latest", { provider: "ollama", modelId: "qwen3:latest", thinking: null }],
+			["openrouter/org/model:free", { provider: "openrouter", modelId: "org/model:free", thinking: null }],
+			["ollama/qwen3:32b:high", { provider: "ollama", modelId: "qwen3:32b", thinking: "high" }],
+			["vllm/model:1017:DISABLED", { provider: "vllm", modelId: "model:1017", thinking: "off" }],
+		];
+
+		for (const [ref, expected] of cases) {
+			const normalized = normalizeVerifierModelRef(ref);
+			assert.deepEqual(
+				{ provider: normalized.provider, modelId: normalized.modelId, thinking: normalized.thinking },
+				expected,
+				ref,
+			);
+			// The canonical ref stored at agent load parses back to the same model.
+			assert.deepEqual(normalizeVerifierModelRef(normalized.normalizedRef), normalized, ref);
+		}
 	});
 
 	void it("accepts only the documented thinking words, never an inherited object property", () => {
 		assert.equal(normalizeVerifierModelRef("deepseek/m:DISABLED").thinking, "off");
-		assert.throws(() => normalizeVerifierModelRef("deepseek/m:constructor"), /invalid :thinking suffix/);
-		assert.throws(() => normalizeVerifierModelRef("deepseek/m:toString"), /invalid :thinking suffix/);
+		// Not thinking words, so they stay part of the model id instead of reading a prototype property.
+		assert.deepEqual(normalizeVerifierModelRef("deepseek/m:constructor").thinking, null);
+		assert.equal(normalizeVerifierModelRef("deepseek/m:toString").modelId, "m:toString");
+	});
+
+	void it("rejects a Pi thinking level the verifier library cannot use, and an empty suffix", () => {
+		for (const level of ["minimal", "medium", "xhigh", "MEDIUM"]) {
+			assert.throws(
+				() => normalizeVerifierModelRef(`ollama/qwen3:32b:${level}`),
+				/invalid :thinking suffix\. Use one of off, low, high, max/,
+				level,
+			);
+		}
+
+		assert.throws(() => normalizeVerifierModelRef("ollama/qwen3:"), /invalid :thinking suffix/);
 	});
 });
 
@@ -322,6 +362,29 @@ void describe("verifier model selection (deterministic doors)", () => {
 			}).env,
 			{ OPENAI_BASE_URL: "https://api.deepseek.com", OPENAI_API_KEY: "sk-mine" },
 		);
+	});
+
+	void it("a direct ref with a tagged, slashed model id finds its exact pi endpoint", () => {
+		const roots = withProfileDirs({
+			modelsJson: {
+				providers: {
+					vllm: {
+						baseUrl: "http://vllm-default/v1",
+						models: [{ id: "Qwen/Qwen3-32B:latest", baseUrl: "http://vllm-qwen/v1", apiKey: "k" }],
+					},
+				},
+			},
+		});
+
+		const resolved = resolveVerifierModel({
+			override: "vllm/Qwen/Qwen3-32B:latest:low",
+			baseCwd: roots.baseCwd,
+			env: EMPTY_ENV,
+		});
+
+		assert.equal(resolved.model, "Qwen/Qwen3-32B:latest");
+		assert.equal(resolved.thinking, "low");
+		assert.deepEqual(resolved.env, { OPENAI_BASE_URL: "http://vllm-qwen/v1", OPENAI_API_KEY: "k" });
 	});
 
 	void it("a pi-defined endpoint beats the provider-specific export; the export supplies the key", () => {

@@ -6,6 +6,8 @@
  * reads agent config dirs and would cycle back into definitions).
  */
 
+import { isThinkingLevel } from "../agents/model-refs.ts";
+
 /** Reasoning efforts the library's `DEEPSEEK_EFFORT` setting understands. */
 const LIBRARY_REASONING_EFFORTS = ["off", "low", "high", "max"] as const;
 
@@ -68,7 +70,11 @@ interface SplitThinking {
 	thinking: LibraryReasoningEffort | null;
 }
 
-/** Split a trailing `:thinking` suffix into its reasoning effort; the absence of a colon means no suffix. */
+/**
+ * Split a trailing `:thinking` suffix into its reasoning effort. Any other
+ * colon tag (`qwen3:32b`, `:latest`, `:free`) is part of the model id. A Pi
+ * thinking level the library cannot use (`medium`) and an empty suffix are errors.
+ */
 function splitThinkingSuffix(ref: string, trimmed: string): SplitThinking {
 	const colon = trimmed.lastIndexOf(":");
 
@@ -77,13 +83,13 @@ function splitThinkingSuffix(ref: string, trimmed: string): SplitThinking {
 	const suffix = trimmed.slice(colon + 1).trim();
 	const effort = parseLibraryReasoningEffort(suffix);
 
-	if (!effort) {
-		throw new VerifierModelError(
-			`Verifier model ref ${JSON.stringify(ref)} has an invalid :thinking suffix. Use one of ${LIBRARY_REASONING_EFFORTS.join(", ")}.`,
-		);
-	}
+	if (effort) return { main: trimmed.slice(0, colon).trim(), thinking: effort };
 
-	return { main: trimmed.slice(0, colon).trim(), thinking: effort };
+	if (suffix && !isThinkingLevel(suffix.toLowerCase())) return { main: trimmed, thinking: null };
+
+	throw new VerifierModelError(
+		`Verifier model ref ${JSON.stringify(ref)} has an invalid :thinking suffix. Use one of ${LIBRARY_REASONING_EFFORTS.join(", ")}.`,
+	);
 }
 
 /** The provider-scoped model id. */
@@ -92,21 +98,21 @@ interface SplitProviderModel {
 	modelId: string;
 }
 
-/** Split `provider/model`; a bare model keeps a null provider. */
+/**
+ * Split `provider/model` at the first slash, as Pi does: the model id may
+ * hold its own slashes (`vllm/Qwen/Qwen3-32B`). A bare model keeps a null provider.
+ */
 function splitProviderModel(ref: string, main: string): SplitProviderModel {
-	if (!main.includes("/")) return { provider: null, modelId: main };
+	const slash = main.indexOf("/");
 
-	const parts = main.split("/").map((part) => part.trim());
+	if (slash === -1) return { provider: null, modelId: main };
 
-	if (parts.length !== 2) {
-		throw new VerifierModelError(
-			`Verifier model ref ${JSON.stringify(ref)} must be provider/model or model (got ${parts.length} "/"-separated parts).`,
-		);
-	}
+	const provider = main.slice(0, slash).trim();
+	const modelId = main.slice(slash + 1).trim();
 
-	if (!parts[0] || !parts[1]) {
+	if (!provider || !modelId) {
 		throw new VerifierModelError(`Verifier model ref ${JSON.stringify(ref)} has an empty provider or model id.`);
 	}
 
-	return { provider: parts[0], modelId: parts[1] };
+	return { provider, modelId };
 }

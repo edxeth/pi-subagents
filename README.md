@@ -485,7 +485,7 @@ You must set `llm-as-a-verifier-model`. If you do not, the launch fails and the 
 
 You write one of two forms:
 
-- **`llm-as-a-verifier-model: provider/model`** — pick the model directly. Example: `deepseek/deepseek-v4-flash`. Add `:high` for more reasoning, `:low` for less: `deepseek/deepseek-v4-flash:high`.
+- **`llm-as-a-verifier-model: provider/model`** — pick the model directly. Example: `deepseek/deepseek-v4-flash`. Add `:high` for more reasoning, `:low` for less: `deepseek/deepseek-v4-flash:high`. The provider is the text before the first slash, so the model ID may hold its own slashes and colon tags: `vllm/Qwen/Qwen3-32B`, `ollama/qwen3:32b:high`. A trailing `:off`, `:low`, `:high`, or `:max` sets the reasoning; other Pi thinking levels such as `:medium` are rejected, and any other tag stays part of the model ID.
 - **`llm-as-a-verifier-model: name`** — pick a profile file. Example: `fast` loads `.pi/agents/verifiers/fast.md` from your project, or the same file under your global Pi directory. A profile holds the same things you would write in the field, plus an env block for a server you run yourself (vLLM, llama.cpp):
 
 ```yaml

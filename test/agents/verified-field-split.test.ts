@@ -71,8 +71,14 @@ void describe("llm-as-a-verifier field split (candidates/model/criteria)", () =>
 			"deepseek/deepseek-v4-flash:high",
 		);
 		assert.equal(loadDefinition("llm-as-a-verifier-model: deepseek-v4-flash")?.llmAsVerifierModel, "deepseek-v4-flash");
+		// Colon tags and a slash inside the model id belong to the model id.
+		assert.equal(loadDefinition("llm-as-a-verifier-model: ollama/qwen3:32b")?.llmAsVerifierModel, "ollama/qwen3:32b");
+		assert.equal(
+			loadDefinition("llm-as-a-verifier-model: vllm/Qwen/Qwen3-32B:high")?.llmAsVerifierModel,
+			"vllm/Qwen/Qwen3-32B:high",
+		);
 
-		for (const bad of ["deepseek/deepseek-v4-flash/extra", "deepseek/", "/model", "provider/model:ultra", ""]) {
+		for (const bad of ["deepseek/", "/model", "provider/model:medium", "provider/model:", ""]) {
 			assert.throws(() => loadDefinition(`llm-as-a-verifier-model: ${bad}`), /llm-as-a-verifier-model/);
 		}
 	});
