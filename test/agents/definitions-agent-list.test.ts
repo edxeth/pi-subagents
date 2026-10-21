@@ -538,31 +538,24 @@ void describe("agent definitions and catalog", () => {
 		assert.ok(tool);
 		assert.ok(tool.promptSnippet);
 		assert.match(tool.description, /named helper agents from the subagent roster/);
-		assert.match(tool.promptSnippet, /separate helper processes you can launch to do work outside this chat turn/);
-		assert.match(
-			tool.promptSnippet,
-			/Use exact agent names and behavior fields from the subagent roster when present; field meanings are defined in <subagent-rules>/,
-		);
-		assert.match(tool.promptSnippet, /make one subagent call with children/);
-		assert.match(tool.promptSnippet, /include each named agent exactly once/);
+		assert.match(tool.description, /Never infer them from quality, depth, urgency, safety, or cost language/);
+		assert.match(tool.promptSnippet, /separate helper processes that work outside this chat turn/);
+		assert.match(tool.promptSnippet, /Follow the roster fields; <subagent-rules> defines them/);
+		assert.match(tool.promptSnippet, /make one call with children/);
+		assert.match(tool.promptSnippet, /Launch each agent the user names exactly once/);
 		assert.match(tool.promptSnippet, /Do not substitute one agent for another/);
 		assert.match(tool.promptSnippet, /Translate the user.s request into each helper.s task/);
-		assert.match(tool.promptSnippet, /do not change the work just because of the agent name/);
+		assert.match(tool.promptSnippet, /do not change the work because of the agent name/);
 		assert.match(
 			tool.promptSnippet,
-			/write readable Markdown with objective, scope, relevant files\/facts, constraints, and requested output/,
+			/Write non-trivial tasks in Markdown with objective, scope, relevant files\/facts, constraints, and requested output/,
 		);
+		assert.match(tool.promptSnippet, /Do quick answers, simple file reads, and tiny one-shot edits yourself/);
+		assert.match(tool.promptSnippet, /Do not redo delegated work or claim its findings before the report appears/);
 		assert.match(
 			tool.promptSnippet,
-			/Do small direct work yourself: quick answers, simple file reads, and tiny one-shot edits/,
+			/After a tool_return=later_message launch, the runtime may stop after this tool batch/,
 		);
-		assert.match(tool.promptSnippet, /Do not redo delegated work/);
-		assert.match(tool.promptSnippet, /do not claim the helper's findings before its later message appears/);
-		assert.match(
-			tool.promptSnippet,
-			/For helpers with tool_return=later_message, the runtime may stop after this tool batch/,
-		);
-		assert.match(tool.promptSnippet, /Do not redo delegated work or claim results before the later report appears/);
 		assert.doesNotMatch(tool.promptSnippet, /PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN/);
 
 		await host.shutdownSession(extensionContext());
@@ -581,7 +574,7 @@ void describe("agent definitions and catalog", () => {
 			/You may continue with non-overlapping work after launching a tool_return=later_message helper/,
 		);
 		assert.match(tool.promptSnippet, /Do not redo delegated work/);
-		assert.doesNotMatch(tool.promptSnippet, /For helpers with tool_return=later_message, the runtime may stop/);
+		assert.doesNotMatch(tool.promptSnippet, /runtime may stop after this tool batch/);
 
 		await host.shutdownSession(extensionContext());
 	});

@@ -151,7 +151,7 @@ void describe("tagged model IDs in the roster", () => {
 
 		assert.match(roster, /\n {2}default_model: synthetic\/engine thinking=high\n/);
 		assert.match(roster, /\n {2}models: synthetic\/engine thinking=high \| synthetic\/other\n/);
-		assert.match(roster, /put `provider\/model` in `model` and `level` in `thinking`/);
+		assert.match(roster, /`provider\/model` goes in `model`, `level` in `thinking`/);
 
 		// Follow the listed fields: the launch must run the agent default, untagged `engine` at `high`.
 		const [, model, thinking] = /default_model: (\S+) thinking=(\S+)/.exec(roster) ?? [];

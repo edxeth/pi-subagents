@@ -284,7 +284,7 @@ function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRen
 }
 
 function renderToolReturnRules(awaitAllLaunches: boolean): string[] {
-	const waitRule = "- tool_return=wait_here means the subagent tool call waits until the helper finishes.";
+	const waitRule = "- tool_return=wait_here: the call waits until the helper finishes.";
 
 	if (awaitAllLaunches) {
 		return [`${waitRule} In this session every launch waits, so read the report in the tool result and continue.`];
@@ -292,7 +292,7 @@ function renderToolReturnRules(awaitAllLaunches: boolean): string[] {
 
 	return [
 		waitRule,
-		"- tool_return=later_message means the tool call starts the helper and returns before the work is done; do not invent its findings.",
+		"- tool_return=later_message: the call returns before the work is done; do not invent its findings.",
 	];
 }
 
@@ -304,27 +304,27 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 	return [
 		"- Agent names are exact values for subagent.agent or children[].agent.",
 		...renderToolReturnRules(awaitAllLaunches),
-		"- runs_as=visible_terminal means a human can watch or type into the helper session. runs_as=hidden_process means no visible terminal is opened.",
-		"- context=fresh_chat_needs_full_brief means write a self-contained task with objective, files, constraints, and expected output.",
-		"- context=copy_of_this_chat means the helper starts from this conversation; give scope, boundary, and expected output without repeating all background.",
-		"- completion=exits_automatically means the helper should finish and close itself. completion=human_or_agent_must_finish means the session stays open until the human or helper explicitly completes it.",
+		"- runs_as=visible_terminal: a human can watch or type into the helper. runs_as=hidden_process: no terminal opens.",
+		"- context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output.",
+		"- context=copy_of_this_chat: the helper starts from this conversation; give scope, boundary, and expected output, not the background again.",
+		"- completion=exits_automatically: the helper finishes and closes itself. completion=human_or_agent_must_finish: the session stays open until the human or the helper ends it.",
 		...renderOptionalRule(
 			flags.hasModelInfo,
-			"- `default_model:` runs when model/thinking are omitted. `models:` lists accepted overrides; `models: any model ref` accepts any available model. An agent with no `models:` line ignores model and thinking overrides. For a listed ref, copy it whole into `model`, including any `:thinking` suffix. Never use an unlisted model when an explicit list is present.",
+			"- `default_model:` runs when model/thinking are omitted. `models:` lists accepted overrides; `models: any model ref` accepts any available model; an agent with no `models:` line ignores model and thinking overrides. Copy a listed ref whole into `model`, including any `:thinking` suffix. With an explicit list, never use an unlisted model.",
 		),
 		...renderOptionalRule(
 			flags.hasSplitDefaultModel,
-			"- A ref listed as `provider/model thinking=level` must stay split: put `provider/model` in `model` and `level` in `thinking`. Joined, it names a different model.",
+			"- A ref shown as `provider/model thinking=level` stays split: `provider/model` goes in `model`, `level` in `thinking`. Joined, it names a different model.",
 		),
 		...renderOptionalRule(
 			flags.hasTimeLimits,
-			"- `timeout: X` stops this agent when its whole run reaches X. `idle-timeout: X` stops it when it makes no output for X." +
+			"- `timeout: X` stops the agent when its whole run reaches X; `idle-timeout: X` stops it after X without output." +
 				(flags.hasIdleTimeout ? " A steer you send is not its output." : "") +
-				" A stop is not a failure. The result holds the partial work, or it says that the agent made no output. Read the result text. It tells you what to do next.",
+				" A stop is not a failure: the result holds the partial work or says there was no output, and its text tells you what to do next.",
 		),
 		...renderOptionalRule(
 			flags.hasContextWarn,
-			"- `context-warn: Y%` makes this agent wrap up and report before its own context window fills, so its work is not lost to compaction. When a result says the agent stopped early, the stop saved the report. Do not resume an agent that stopped this way. Start a new agent for the unfinished work.",
+			"- `context-warn: Y%` makes the agent wrap up and report before its own context window fills, so compaction does not lose its work. A result that says it stopped early holds that saved report. Do not resume an agent that stopped this way; start a new agent for the unfinished work.",
 		),
 		...renderOptionalRule(
 			flags.hasForkedContextWarn,
@@ -332,11 +332,11 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		),
 		...renderOptionalRule(
 			flags.hasHiddenContextReport,
-			"- `report-context-usage: false` hides the token counts in the result. When this agent stops early, the result still reports it.",
+			"- `report-context-usage: false` hides the token counts in the result; an early stop is still reported.",
 		),
 		...renderOptionalRule(
 			flags.hasVerifiedFanOut,
-			"- `llm-as-a-verifier: true` means one launch runs several independent attempts of the task and an LLM verifier picks the best one; you receive exactly one result. Wait for that result before you launch this agent again. It needs a clean Git tree — the launch fails immediately otherwise.",
+			"- `llm-as-a-verifier: true`: one launch runs several independent attempts and an LLM verifier picks the best; you receive exactly one result. Wait for it before you launch this agent again. It needs a clean Git tree, or the launch fails at once.",
 		),
 		"- If the user names an agent that is not listed, say it was not found and stop; do not suggest a different listed agent.",
 	];
@@ -348,7 +348,7 @@ export function renderAgentListReminder(entries: AgentListEntry[], options: Agen
 	const agentLines = renderAgentListEntries(entries, options);
 
 	const body = [
-		"You can launch separate helper agents with the subagent tool. Use this roster to choose exact agent names and to understand how each launched agent behaves.",
+		"You can launch these helper agents with the subagent tool. Each entry gives the exact agent name and how the agent behaves.",
 		"<subagent-roster>",
 		agentLines.join("\n\n"),
 		"</subagent-roster>",

@@ -382,49 +382,46 @@ void describe("subagent tool input boundary", () => {
 		// flip in the interactive after-launch guidance breaks the sentence.
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
-				"If a helper returns later, continue only with clearly independent work. " +
-					"Do not redo delegated work and do not claim the helper's findings before its later message appears.\n" +
-					"- If no safe independent work is clear, stop your response and wait for the later helper message.\n" +
-					"- Ask the user only when there is a plausible next step but ownership is ambiguous.\n" +
-					"Results arrive automatically as a steer message that starts a new turn. " +
-					"Do not poll, sleep-read, or check session files \u2014 the harness handles delivery.\n",
+				"After launch:\n" +
+					"- If a helper reports later, do only clearly independent work until then, or end your response if there is none. " +
+					"Do not redo delegated work or claim its findings before the report appears.\n" +
+					"- The report arrives by itself as a steer message that starts a new turn. Do not poll, sleep, or read session files for it.\n" +
+					"- Ask the user only when a next step is plausible but its owner is unclear.\n" +
+					"After a tool_return=later_message launch, the runtime may stop after this tool batch so the report can enter this chat.",
 			),
 			"interactive after-launch guidance must survive concat intact",
 		);
 		assert.ok(
 			(tool.description ?? "").includes(
-				"Launch one or more named helper agents from the subagent roster. " +
-					"Agent definitions own model, tools, context, UI mode, wait behavior, and completion lifecycle; " +
-					"this call chooses the agent name(s), task(s), and titles. " +
-					"Model/thinking are routing controls, not quality knobs; set them only when the user named concrete values.",
+				"Launch named helper agents from the subagent roster. " +
+					"The agent definition sets model, tools, context, UI mode, wait behavior, and lifecycle; this call picks agent, name, title, and task. " +
+					"Set model or thinking only when the user names a concrete value. " +
+					"Never infer them from quality, depth, urgency, safety, or cost language.",
 			),
 			"tool description must survive concat intact",
 		);
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
-				"Subagents are separate helper processes you can launch to do work outside this chat turn.\n\n" +
-					"Use this tool when a listed agent is a clear fit for specialist, complex, or parallel work. " +
-					"Do small direct work yourself: quick answers, simple file reads, and tiny one-shot edits.\n\n",
+				"Subagents are separate helper processes that work outside this chat turn. " +
+					"Use one when a listed agent clearly fits specialist, complex, or parallel work. " +
+					"Do quick answers, simple file reads, and tiny one-shot edits yourself. " +
+					"Follow the roster fields; <subagent-rules> defines them.\n",
 			),
 		);
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
 				"How to call:\n" +
-					"- Use exact roster names in agent fields.\n" +
-					"- Always provide name and title. name is a machine handle: lower-kebab <scope>-<role>, 2-4 words, max 32 chars, e.g. auth-scout, diff-reviewer, session-tester. " +
-					"title is human prose: sentence case, 3-8 words, e.g. Auth implementation map.\n" +
-					"- If launching one helper, pass agent/name/title/task normally.\n" +
-					"- If launching multiple helpers for one user request, make one subagent call with children:[...] so all helpers start before any waiting happens.\n" +
-					"- If the user names multiple agents, include each named agent exactly once. Do not substitute one agent for another.\n" +
-					"- Leave model/thinking unset unless the user named concrete values. Do not infer them from quality, depth, urgency, safety, or cost language.\n\n",
+					"- One helper: set agent, name, title, and task.\n" +
+					"- Several helpers for one request: make one call with children[], so all start before any waiting.\n" +
+					"- Launch each agent the user names exactly once. Do not substitute one agent for another.\n",
 			),
 		);
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
 				"Writing tasks:\n" +
-					"- Translate the user's request into each helper's task; do not change the work just because of the agent name.\n" +
-					"- For non-trivial work, write readable Markdown with objective, scope, relevant files/facts, constraints, and requested output.\n" +
-					"- For parallel helpers, make each task non-overlapping.\n\n",
+					"- Translate the user's request into each helper's task; do not change the work because of the agent name.\n" +
+					"- Write non-trivial tasks in Markdown with objective, scope, relevant files/facts, constraints, and requested output; use one line only for trivial work.\n" +
+					"- Give parallel helpers non-overlapping tasks.\n",
 			),
 		);
 	});
@@ -434,15 +431,11 @@ void describe("subagent tool input boundary", () => {
 
 		assert.equal(
 			props.model?.description,
-			"Model routing/cost control only. Omit unless the user named a concrete model for this launch. " +
-				"Do not infer a model from quality, depth, urgency, safety, or cost language. " +
-				"Never invent or upgrade models. Format: provider/model[:thinking]; copy a listed ref whole, including any `:thinking` suffix.",
+			"Omit unless the user named a model. Copy the ref whole: provider/model[:thinking]. Never invent or upgrade one.",
 		);
 		assert.equal(
 			props.thinking?.description,
-			"Child runtime thinking level only. Omit unless the user named a concrete thinking level for this launch. " +
-				"Do not infer thinking from quality, depth, urgency, safety, or cost language. " +
-				"Use a thinking level supported by the selected model and the installed Pi version.",
+			"Omit unless the user named a thinking level. Use one the model and Pi support.",
 		);
 		assert.match(props.title?.description ?? "", /sentence case, 3-8 words/);
 	});

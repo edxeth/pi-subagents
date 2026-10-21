@@ -110,7 +110,7 @@ void describe("agent-list runtime contract", () => {
 				/\n {2}models: synthetic\/engine:latest:low \| synthetic\/engine:1017 \| synthetic\/engine:1017:high$/,
 			);
 			assert.doesNotMatch(reminder, /split `provider\/model:thinking`/);
-			assert.match(reminder, /copy it whole into `model`/);
+			assert.match(reminder, /Copy a listed ref whole into `model`/);
 
 			const withRegistry = renderAgentListReminderForTest(entries, {
 				isKnownModel: (ref) => ref === "synthetic/engine:high",
@@ -125,14 +125,14 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(marked.agentsDir, "verified-worker", "llm-as-a-verifier: true");
 		withAgentRoot(marked.agentsDir, () => {
 			const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(marked.baseCwd));
-			assert.match(reminder, /`llm-as-a-verifier: true` means one launch/);
+			assert.match(reminder, /`llm-as-a-verifier: true`: one launch/);
 		});
 
 		const plain = createAgentRoot();
 		writeAgent(plain.agentsDir, "plain-worker", "");
 		withAgentRoot(plain.agentsDir, () => {
 			const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(plain.baseCwd));
-			assert.doesNotMatch(reminder, /`llm-as-a-verifier: true` means one launch/);
+			assert.doesNotMatch(reminder, /`llm-as-a-verifier: true`: one launch/);
 		});
 	});
 });

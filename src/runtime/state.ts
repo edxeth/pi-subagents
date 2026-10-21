@@ -182,11 +182,13 @@ export function requestSubagentBatchStop(): void {
 }
 
 export function getCoordinatorOnlyTurnPrompt(): string {
+	// The after-launch prompt that embeds this text already forbids redoing
+	// delegated work and claiming results before the report appears.
 	if (isCoordinatorOnlyTurnDisabled()) {
-		return "You may continue with non-overlapping work after launching a tool_return=later_message helper. Do not redo delegated work or claim results before the later report appears.";
+		return "You may continue with non-overlapping work after launching a tool_return=later_message helper.";
 	}
 
-	return "For helpers with tool_return=later_message, the runtime may stop after this tool batch so the helper's later report can be inserted into this chat. Do not redo delegated work or claim results before the later report appears.";
+	return "After a tool_return=later_message launch, the runtime may stop after this tool batch so the report can enter this chat.";
 }
 
 export function getSubagentBatchStopMetadata(): { terminate?: true } {

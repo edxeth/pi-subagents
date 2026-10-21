@@ -47,11 +47,12 @@ import {
 	SUBAGENT_TOOL_NAME,
 } from "./tool-names.ts";
 
+// getSubagentNameError enforces the name format, so the description states it in words only.
 const SUBAGENT_NAME_DESCRIPTION =
-	"Required machine handle for this launch. Use lower-kebab <scope>-<role>, 2-4 words, max 32 chars, matching ^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$; examples: auth-scout, diff-reviewer, session-tester. Do not use Title Case, spaces, underscores, generic names, or prose.";
+	"Lower-kebab <scope>-<role> handle, 2-4 words, max 32 chars, e.g. auth-scout, diff-reviewer.";
 
 const SUBAGENT_TITLE_DESCRIPTION =
-	"Required human title for this child session/widget. Use sentence case, 3-8 words, outcome/objective focused, and not a prompt or instruction; examples: Auth implementation map, Local diff bug review.";
+	"Human title in sentence case, 3-8 words, naming the outcome, not an instruction, e.g. Auth implementation map.";
 
 /** The statuses the completion renderer owns; anything else stays an empty placeholder. */
 function isTerminalSubagentStatus(status: string | undefined): boolean {
@@ -72,59 +73,39 @@ function renderSubagentBatchResult(
 	return component;
 }
 
+// The tool description holds the rule against inferring model/thinking from
+// quality, depth, urgency, safety, or cost language.
 const SUBAGENT_MODEL_DESCRIPTION =
-	"Model routing/cost control only. Omit unless the user named a concrete model for this launch. " +
-	"Do not infer a model from quality, depth, urgency, safety, or cost language. " +
-	"Never invent or upgrade models. Format: provider/model[:thinking]; copy a listed ref whole, including any `:thinking` suffix.";
+	"Omit unless the user named a model. Copy the ref whole: provider/model[:thinking]. Never invent or upgrade one.";
 
-const SUBAGENT_THINKING_DESCRIPTION =
-	"Child runtime thinking level only. Omit unless the user named a concrete thinking level for this launch. " +
-	"Do not infer thinking from quality, depth, urgency, safety, or cost language. " +
-	"Use a thinking level supported by the selected model and the installed Pi version.";
+const SUBAGENT_THINKING_DESCRIPTION = "Omit unless the user named a thinking level. Use one the model and Pi support.";
 
+// The items take the single-launch fields; their descriptions live on SubagentParams only.
 export const SubagentChildParams = Type.Object({
-	name: Type.String({ description: SUBAGENT_NAME_DESCRIPTION }),
-	task: Type.String({
-		description:
-			"Task/prompt for the sub-agent. For non-trivial work, write readable Markdown: short paragraphs, bullets, or headings as appropriate. Use a one-line task only for trivial work.",
-	}),
-	title: Type.String({ description: SUBAGENT_TITLE_DESCRIPTION }),
-	agent: Type.String({
-		description:
-			"Required agent definition name. Reads .pi/agents/<name>.md or ~/.pi/agent/agents/<name>.md and refuses ad-hoc unnamed subagents.",
-	}),
-	model: Type.Optional(Type.String({ description: SUBAGENT_MODEL_DESCRIPTION })),
-	thinking: Type.Optional(Type.String({ description: SUBAGENT_THINKING_DESCRIPTION })),
+	name: Type.String(),
+	task: Type.String(),
+	title: Type.String(),
+	agent: Type.String(),
+	model: Type.Optional(Type.String()),
+	thinking: Type.Optional(Type.String()),
 });
 
 export const SubagentParams = Type.Object({
 	name: Type.Optional(Type.String({ description: SUBAGENT_NAME_DESCRIPTION })),
-	task: Type.Optional(
-		Type.String({
-			description:
-				"Task/prompt for a single sub-agent. For non-trivial work, write readable Markdown: short paragraphs, bullets, or headings as appropriate. Use a one-line task only for trivial work.",
-		}),
-	),
+	task: Type.Optional(Type.String()),
 	title: Type.Optional(Type.String({ description: SUBAGENT_TITLE_DESCRIPTION })),
-	agent: Type.Optional(
-		Type.String({
-			description: "Required agent definition name for a single subagent launch.",
-		}),
-	),
+	agent: Type.Optional(Type.String()),
 	model: Type.Optional(Type.String({ description: SUBAGENT_MODEL_DESCRIPTION })),
 	thinking: Type.Optional(Type.String({ description: SUBAGENT_THINKING_DESCRIPTION })),
 	children: Type.Optional(
 		Type.Array(SubagentChildParams, {
-			description:
-				"Spawn multiple children in one deterministic launch. Use this instead of multiple separate subagent tool calls when a user asks for more than one agent.",
+			description: "Several launches in one call. Each item takes the single-launch fields above.",
 		}),
 	),
 });
 
 const SubagentKillParams = Type.Object({
-	id: Type.String({
-		description: "Running subagent id or display name to stop",
-	}),
+	id: Type.String({ description: "Subagent id or display name." }),
 });
 
 type ToolResult = ReturnType<typeof asSubagentToolResult>;
@@ -321,6 +302,8 @@ export function getLaunchError(
 	);
 }
 
+const ASK_USER_RULE = "- Ask the user only when a next step is plausible but its owner is unclear.\n";
+
 function getAfterLaunchPrompt(): string {
 	// The tool is registered before any extension context exists, so only the
 	// argv-based one-shot check is available here. Background children are
@@ -329,17 +312,15 @@ function getAfterLaunchPrompt(): string {
 		return (
 			"After launch:\n" +
 			"- In this session every launch waits for the helper and returns its report as the tool result. Read the report and continue; do not redo delegated work.\n" +
-			"- Ask the user only when there is a plausible next step but ownership is ambiguous.\n"
+			ASK_USER_RULE
 		);
 	}
 
 	return (
 		"After launch:\n" +
-		"- If a helper returns later, continue only with clearly independent work. Do not redo delegated work and do not claim the helper's findings before its later message appears.\n" +
-		"- If no safe independent work is clear, stop your response and wait for the later helper message.\n" +
-		"- Ask the user only when there is a plausible next step but ownership is ambiguous.\n" +
-		"Results arrive automatically as a steer message that starts a new turn. " +
-		"Do not poll, sleep-read, or check session files — the harness handles delivery.\n" +
+		"- If a helper reports later, do only clearly independent work until then, or end your response if there is none. Do not redo delegated work or claim its findings before the report appears.\n" +
+		"- The report arrives by itself as a steer message that starts a new turn. Do not poll, sleep, or read session files for it.\n" +
+		ASK_USER_RULE +
 		getCoordinatorOnlyTurnPrompt()
 	);
 }
@@ -355,30 +336,23 @@ export function registerSubagentCoreTools(
 			label: "Subagent",
 			exposure: SUBAGENT_TOOL_EXPOSURE,
 			description:
-				"Launch one or more named helper agents from the subagent roster. " +
-				"Agent definitions own model, tools, context, UI mode, wait behavior, and completion lifecycle; " +
-				"this call chooses the agent name(s), task(s), and titles. " +
-				"Model/thinking are routing controls, not quality knobs; set them only when the user named concrete values.",
+				"Launch named helper agents from the subagent roster. " +
+				"The agent definition sets model, tools, context, UI mode, wait behavior, and lifecycle; this call picks agent, name, title, and task. " +
+				"Set model or thinking only when the user names a concrete value. " +
+				"Never infer them from quality, depth, urgency, safety, or cost language.",
 			promptSnippet:
-				"Subagents are separate helper processes you can launch to do work outside this chat turn.\n" +
-				"\n" +
-				"Use this tool when a listed agent is a clear fit for specialist, complex, or parallel work. Do small direct work yourself: quick answers, simple file reads, and tiny one-shot edits.\n" +
-				"\n" +
-				"Use exact agent names and behavior fields from the subagent roster when present; field meanings are defined in <subagent-rules>.\n" +
-				"\n" +
+				"Subagents are separate helper processes that work outside this chat turn. " +
+				"Use one when a listed agent clearly fits specialist, complex, or parallel work. " +
+				"Do quick answers, simple file reads, and tiny one-shot edits yourself. " +
+				"Follow the roster fields; <subagent-rules> defines them.\n" +
 				"How to call:\n" +
-				"- Use exact roster names in agent fields.\n" +
-				"- Always provide name and title. name is a machine handle: lower-kebab <scope>-<role>, 2-4 words, max 32 chars, e.g. auth-scout, diff-reviewer, session-tester. title is human prose: sentence case, 3-8 words, e.g. Auth implementation map.\n" +
-				"- If launching one helper, pass agent/name/title/task normally.\n" +
-				"- If launching multiple helpers for one user request, make one subagent call with children:[...] so all helpers start before any waiting happens.\n" +
-				"- If the user names multiple agents, include each named agent exactly once. Do not substitute one agent for another.\n" +
-				"- Leave model/thinking unset unless the user named concrete values. Do not infer them from quality, depth, urgency, safety, or cost language.\n" +
-				"\n" +
+				"- One helper: set agent, name, title, and task.\n" +
+				"- Several helpers for one request: make one call with children[], so all start before any waiting.\n" +
+				"- Launch each agent the user names exactly once. Do not substitute one agent for another.\n" +
 				"Writing tasks:\n" +
-				"- Translate the user's request into each helper's task; do not change the work just because of the agent name.\n" +
-				"- For non-trivial work, write readable Markdown with objective, scope, relevant files/facts, constraints, and requested output.\n" +
-				"- For parallel helpers, make each task non-overlapping.\n" +
-				"\n" +
+				"- Translate the user's request into each helper's task; do not change the work because of the agent name.\n" +
+				"- Write non-trivial tasks in Markdown with objective, scope, relevant files/facts, constraints, and requested output; use one line only for trivial work.\n" +
+				"- Give parallel helpers non-overlapping tasks.\n" +
 				getAfterLaunchPrompt(),
 			parameters: SubagentParams,
 			execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
@@ -498,9 +472,8 @@ export function registerSubagentCoreTools(
 		name: SUBAGENT_KILL_TOOL_NAME,
 		label: "Kill Subagent",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
-		description: "Stop a running subagent by id or display name. Works for both background and interactive subagents.",
-		promptSnippet:
-			"Stop a running subagent by id or display name. Works for both background and interactive subagents.",
+		description: "Stop a running background or interactive subagent by id or display name.",
+		promptSnippet: "Stop a running subagent by id or display name.",
 		parameters: SubagentKillParams,
 		execute: async (_toolCallId, params) => {
 			const match = findRunningSubagent(params.id);

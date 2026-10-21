@@ -517,26 +517,26 @@ void describe("subagent launch result delivery", () => {
 		assert.equal(message.display, false);
 		assert.equal(message.details.entries[0]?.name, "reviewer");
 		assert.equal(message.details.signature, getAgentListSignatureForTest(entries));
-		assert.match(content, /^<system-reminder>\nYou can launch separate helper agents/);
+		assert.match(content, /^<system-reminder>\nYou can launch these helper agents/);
 		// No UI means every launch is awaited, so the roster says so instead of
 		// promising a later report the model would plan around.
 		assert.match(content, /`reviewer`: Review changes for regressions[\s\S]*?tool_return: wait_here/m);
 		assert.match(content, /\n<\/subagent-roster>\n<subagent-rules>\n/);
 		assert.match(
 			content,
-			/tool_return=wait_here means the subagent tool call waits until the helper finishes\. In this session every launch waits, so read the report in the tool result and continue/,
+			/tool_return=wait_here: the call waits until the helper finishes\. In this session every launch waits, so read the report in the tool result and continue/,
 		);
 		assert.doesNotMatch(content, /later_message/);
 		assert.match(
 			content,
-			/context=fresh_chat_needs_full_brief means write a self-contained task with objective, files, constraints, and expected output/,
+			/context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output/,
 		);
-		assert.match(content, /context=copy_of_this_chat means the helper starts from this conversation/);
+		assert.match(content, /context=copy_of_this_chat: the helper starts from this conversation/);
 		assert.match(content, /\n<\/subagent-rules>\n<\/system-reminder>$/);
 		assert.equal(renderAgentListReminderForTest(entries, { awaitAllLaunches: true }), content);
 		assert.match(
 			renderAgentListReminderForTest(entries),
-			/tool_return: later_message[\s\S]*tool_return=later_message means the tool call starts the helper and returns before the work is done/,
+			/tool_return: later_message[\s\S]*tool_return=later_message: the call returns before the work is done/,
 		);
 		assert.deepEqual(
 			(await recorder.emitAndCollect(beforeAgentStartEvent("again"), ctx)).filter((result) => result?.message),
