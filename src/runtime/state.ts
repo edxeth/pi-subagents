@@ -182,10 +182,11 @@ export function requestSubagentBatchStop(): void {
 }
 
 export function getCoordinatorOnlyTurnPrompt(): string {
-	// The after-launch prompt that embeds this text already forbids redoing
-	// delegated work and claiming results before the report appears.
+	// The after-launch prompt that embeds this text already forbids claiming
+	// results before the report appears. The opt-out branch repeats the
+	// no-redo guard because no runtime stop backs it up.
 	if (isCoordinatorOnlyTurnDisabled()) {
-		return "You may continue with non-overlapping work after launching a tool_return=later_message helper.";
+		return "You may continue with non-overlapping work after launching a tool_return=later_message subagent; leave the delegated work to the subagent.";
 	}
 
 	return "After a tool_return=later_message launch, the runtime may stop after this tool batch so the report can enter this chat.";

@@ -159,13 +159,15 @@ export function registerSubagentResumeTool(
 		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description: "Continue an earlier subagent session from its session file, optionally with a follow-up task.",
 		promptSnippet:
-			"Resume a helper that was cancelled, left open, or needs follow-up with its existing context. " +
+			"Resume a subagent that was cancelled, left open, or needs follow-up with its existing context. " +
 			"A task becomes its next instruction. Saved launch metadata decides whether it runs in a terminal or hidden. " +
 			"Set model or thinking only to values the user named for this resume; never infer them. " +
-			"If the tool returns before the helper finishes, the report arrives later as a steer message: do not poll, and do not assume results before it appears.",
+			"If the tool returns before the subagent finishes, the report arrives later as a steer message: do not poll, and do not assume results before it appears.",
 		parameters: Type.Object({
 			sessionFile: Type.String({ description: "Session .jsonl path from an earlier subagent result." }),
-			name: Type.Optional(Type.String({ description: "Display name for the resumed session's tab." })),
+			name: Type.Optional(
+				Type.String({ description: "Fallback tab label, used when the session has no saved title." }),
+			),
 			task: Type.Optional(Type.String()),
 			agent: Type.Optional(
 				Type.String({ description: "Original agent name; used only when the session does not record one." }),

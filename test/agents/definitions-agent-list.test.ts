@@ -537,21 +537,24 @@ void describe("agent definitions and catalog", () => {
 		const tool = host.tools.get("subagent");
 		assert.ok(tool);
 		assert.ok(tool.promptSnippet);
-		assert.match(tool.description, /named helper agents from the subagent roster/);
+		assert.match(tool.description, /Launch subagents from agents in the subagent roster/);
 		assert.match(tool.description, /Never infer them from quality, depth, urgency, safety, or cost language/);
-		assert.match(tool.promptSnippet, /separate helper processes that work outside this chat turn/);
+		assert.match(tool.promptSnippet, /separate Pi processes that work outside this chat turn/);
 		assert.match(tool.promptSnippet, /Follow the roster fields; <subagent-rules> defines them/);
 		assert.match(tool.promptSnippet, /make one call with children/);
-		assert.match(tool.promptSnippet, /Launch each agent the user names exactly once/);
+		assert.match(tool.promptSnippet, /If the user names several agents, launch each named agent exactly once/);
 		assert.match(tool.promptSnippet, /Do not substitute one agent for another/);
-		assert.match(tool.promptSnippet, /Translate the user.s request into each helper.s task/);
+		assert.match(tool.promptSnippet, /Translate the user.s request into each subagent.s task/);
 		assert.match(tool.promptSnippet, /do not change the work because of the agent name/);
 		assert.match(
 			tool.promptSnippet,
 			/Write non-trivial tasks in Markdown with objective, scope, relevant files\/facts, constraints, and requested output/,
 		);
 		assert.match(tool.promptSnippet, /Do quick answers, simple file reads, and tiny one-shot edits yourself/);
-		assert.match(tool.promptSnippet, /Do not redo delegated work or claim its findings before the report appears/);
+		assert.match(
+			tool.promptSnippet,
+			/Do not redo delegated work\. Do not claim its findings before the report appears/,
+		);
 		assert.match(
 			tool.promptSnippet,
 			/After a tool_return=later_message launch, the runtime may stop after this tool batch/,
@@ -571,7 +574,7 @@ void describe("agent definitions and catalog", () => {
 		assert.ok(tool.promptSnippet);
 		assert.match(
 			tool.promptSnippet,
-			/You may continue with non-overlapping work after launching a tool_return=later_message helper/,
+			/You may continue with non-overlapping work after launching a tool_return=later_message subagent; leave the delegated work to the subagent/,
 		);
 		assert.match(tool.promptSnippet, /Do not redo delegated work/);
 		assert.doesNotMatch(tool.promptSnippet, /runtime may stop after this tool batch/);
@@ -595,7 +598,7 @@ void describe("agent definitions and catalog", () => {
 		assert.ok(tool.promptSnippet);
 		assert.match(
 			tool.promptSnippet,
-			/every launch waits for the helper and returns its report as the tool result\. Read the report and continue; do not redo delegated work/,
+			/every launch waits for the subagent and returns its report as the tool result\. Read the report and continue; do not redo delegated work/,
 		);
 		assert.doesNotMatch(tool.promptSnippet, /later_message|later report|steer message/);
 

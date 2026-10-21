@@ -109,7 +109,7 @@ function toAgentListEntry(
 /** Controls how launch timing is described in the agent roster. */
 export interface AgentListRenderOptions {
 	/**
-	 * The session awaits every launch (headless parent), so no helper reports
+	 * The session awaits every launch (headless parent), so no subagent reports
 	 * later regardless of its own `async` setting.
 	 */
 	awaitAllLaunches?: boolean;
@@ -284,7 +284,7 @@ function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRen
 }
 
 function renderToolReturnRules(awaitAllLaunches: boolean): string[] {
-	const waitRule = "- tool_return=wait_here: the call waits until the helper finishes.";
+	const waitRule = "- tool_return=wait_here: the call waits until the subagent finishes.";
 
 	if (awaitAllLaunches) {
 		return [`${waitRule} In this session every launch waits, so read the report in the tool result and continue.`];
@@ -304,10 +304,10 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 	return [
 		"- Agent names are exact values for subagent.agent or children[].agent.",
 		...renderToolReturnRules(awaitAllLaunches),
-		"- runs_as=visible_terminal: a human can watch or type into the helper. runs_as=hidden_process: no terminal opens.",
+		"- runs_as=visible_terminal: a human can watch or type into the subagent. runs_as=hidden_process: no terminal opens.",
 		"- context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output.",
-		"- context=copy_of_this_chat: the helper starts from this conversation; give scope, boundary, and expected output, not the background again.",
-		"- completion=exits_automatically: the helper finishes and closes itself. completion=human_or_agent_must_finish: the session stays open until the human or the helper ends it.",
+		"- context=copy_of_this_chat: the subagent starts from this conversation; give scope, boundary, and expected output, not the background again.",
+		"- completion=exits_automatically: the subagent finishes and closes itself. completion=human_or_agent_must_finish: the session stays open until the human or the subagent ends it.",
 		...renderOptionalRule(
 			flags.hasModelInfo,
 			"- `default_model:` runs when model/thinking are omitted. `models:` lists accepted overrides; `models: any model ref` accepts any available model; an agent with no `models:` line ignores model and thinking overrides. Copy a listed ref whole into `model`, including any `:thinking` suffix. With an explicit list, never use an unlisted model.",
@@ -318,13 +318,13 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		),
 		...renderOptionalRule(
 			flags.hasTimeLimits,
-			"- `timeout: X` stops the agent when its whole run reaches X; `idle-timeout: X` stops it after X without output." +
+			"- `timeout: X` stops the subagent when its whole run reaches X; `idle-timeout: X` stops it after X without output." +
 				(flags.hasIdleTimeout ? " A steer you send is not its output." : "") +
-				" A stop is not a failure: the result holds the partial work or says there was no output, and its text tells you what to do next.",
+				" A stop is not a failure: the result holds the partial work or says there was no output. Read the result for the next step.",
 		),
 		...renderOptionalRule(
 			flags.hasContextWarn,
-			"- `context-warn: Y%` makes the agent wrap up and report before its own context window fills, so compaction does not lose its work. A result that says it stopped early holds that saved report. Do not resume an agent that stopped this way; start a new agent for the unfinished work.",
+			"- `context-warn: Y%` makes the subagent wrap up and report before its own context window fills, so compaction does not lose its work. A result that says it stopped early holds that saved report. Do not resume a subagent that stopped this way; start a new one for the unfinished work.",
 		),
 		...renderOptionalRule(
 			flags.hasForkedContextWarn,
@@ -348,7 +348,7 @@ export function renderAgentListReminder(entries: AgentListEntry[], options: Agen
 	const agentLines = renderAgentListEntries(entries, options);
 
 	const body = [
-		"You can launch these helper agents with the subagent tool. Each entry gives the exact agent name and how the agent behaves.",
+		"You can launch these agents as subagents with the subagent tool. Each entry gives the exact agent name and how its subagent behaves.",
 		"<subagent-roster>",
 		agentLines.join("\n\n"),
 		"</subagent-roster>",

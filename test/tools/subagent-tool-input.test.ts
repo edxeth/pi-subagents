@@ -338,9 +338,9 @@ void describe("subagent tool input boundary", () => {
 
 			assert.match(
 				tool.promptSnippet ?? "",
-				/every launch waits for the helper and returns its report as the tool result/,
+				/every launch waits for the subagent and returns its report as the tool result/,
 			);
-			assert.doesNotMatch(tool.promptSnippet ?? "", /Results arrive automatically as a steer message/);
+			assert.doesNotMatch(tool.promptSnippet ?? "", /arrives by itself as a steer message/);
 		} finally {
 			process.argv = savedArgv;
 		}
@@ -383,8 +383,8 @@ void describe("subagent tool input boundary", () => {
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
 				"After launch:\n" +
-					"- If a helper reports later, do only clearly independent work until then, or end your response if there is none. " +
-					"Do not redo delegated work or claim its findings before the report appears.\n" +
+					"- If a subagent reports later, do only clearly independent work until then; if none is clearly safe, end your response. " +
+					"Do not redo delegated work. Do not claim its findings before the report appears.\n" +
 					"- The report arrives by itself as a steer message that starts a new turn. Do not poll, sleep, or read session files for it.\n" +
 					"- Ask the user only when a next step is plausible but its owner is unclear.\n" +
 					"After a tool_return=later_message launch, the runtime may stop after this tool batch so the report can enter this chat.",
@@ -393,7 +393,7 @@ void describe("subagent tool input boundary", () => {
 		);
 		assert.ok(
 			(tool.description ?? "").includes(
-				"Launch named helper agents from the subagent roster. " +
+				"Launch subagents from agents in the subagent roster. " +
 					"The agent definition sets model, tools, context, UI mode, wait behavior, and lifecycle; this call picks agent, name, title, and task. " +
 					"Set model or thinking only when the user names a concrete value. " +
 					"Never infer them from quality, depth, urgency, safety, or cost language.",
@@ -402,7 +402,7 @@ void describe("subagent tool input boundary", () => {
 		);
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
-				"Subagents are separate helper processes that work outside this chat turn. " +
+				"Subagents are separate Pi processes that work outside this chat turn. " +
 					"Use one when a listed agent clearly fits specialist, complex, or parallel work. " +
 					"Do quick answers, simple file reads, and tiny one-shot edits yourself. " +
 					"Follow the roster fields; <subagent-rules> defines them.\n",
@@ -411,17 +411,17 @@ void describe("subagent tool input boundary", () => {
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
 				"How to call:\n" +
-					"- One helper: set agent, name, title, and task.\n" +
-					"- Several helpers for one request: make one call with children[], so all start before any waiting.\n" +
-					"- Launch each agent the user names exactly once. Do not substitute one agent for another.\n",
+					"- One subagent: set agent, name, title, and task.\n" +
+					"- Several subagents for one request: make one call with children[], so all start before any waiting.\n" +
+					"- If the user names several agents, launch each named agent exactly once. Do not substitute one agent for another.\n",
 			),
 		);
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
 				"Writing tasks:\n" +
-					"- Translate the user's request into each helper's task; do not change the work because of the agent name.\n" +
+					"- Translate the user's request into each subagent's task; do not change the work because of the agent name.\n" +
 					"- Write non-trivial tasks in Markdown with objective, scope, relevant files/facts, constraints, and requested output; use one line only for trivial work.\n" +
-					"- Give parallel helpers non-overlapping tasks.\n",
+					"- Give parallel subagents non-overlapping tasks.\n",
 			),
 		);
 	});
@@ -431,13 +431,15 @@ void describe("subagent tool input boundary", () => {
 
 		assert.equal(
 			props.model?.description,
-			"Omit unless the user named a model. Copy the ref whole: provider/model[:thinking]. Never invent or upgrade one.",
+			"Omit unless the user named a model for this launch. Copy the ref whole: provider/model[:thinking]. Never invent or upgrade one.",
 		);
 		assert.equal(
 			props.thinking?.description,
-			"Omit unless the user named a thinking level. Use one the model and Pi support.",
+			"Omit unless the user named a thinking level for this launch. Use one the model and Pi support.",
 		);
 		assert.match(props.title?.description ?? "", /sentence case, 3-8 words/);
+		// getSubagentNameError checks syntax only, so the description is the sole guard against generic names.
+		assert.match(props.name?.description ?? "", /Do not use generic names or prose/);
 	});
 
 	void it("joins every child's launch warning into one prefix separated by blank lines", async () => {

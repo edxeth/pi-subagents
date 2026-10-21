@@ -52,8 +52,9 @@ void describe("roster limit fields", () => {
 		assert.match(reminder, /context-warn: 80%/);
 		assert.match(reminder, /report-context-usage: false/);
 		assert.match(reminder, /A stop is not a failure/);
+		assert.match(reminder, /Read the result for the next step/);
 		assert.match(reminder, /wrap up and report before its own context window fills/);
-		assert.match(reminder, /Do not resume an agent that stopped this way/);
+		assert.match(reminder, /Do not resume a subagent that stopped this way/);
 	});
 
 	void it("omits limit lines and handling rules when no agent sets them", () => {

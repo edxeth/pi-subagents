@@ -108,8 +108,8 @@ try {
 		);
 		check("run 1: rules say a stop is not a failure", roster.includes("A stop is not a failure"));
 		check(
-			"run 1: rules say do not resume an agent that stopped early",
-			roster.includes("Do not resume an agent that stopped this way"),
+			"run 1: rules say do not resume a subagent that stopped early",
+			roster.includes("Do not resume a subagent that stopped this way"),
 		);
 		check(
 			"run 1: rules cover report-context-usage: false",
@@ -181,7 +181,7 @@ try {
 
 	if (roster) {
 		const hasLimitText =
-			/timeout:|idle-timeout:|context-warn|report-context-usage|A stop is not a failure|Do not resume an agent/.test(
+			/timeout:|idle-timeout:|context-warn|report-context-usage|A stop is not a failure|Do not resume a subagent/.test(
 				roster,
 			);
 
