@@ -162,7 +162,8 @@ export async function prepareSubagentLaunch(
 		skillLaunchPlan,
 		sessionFile,
 		runtimePaths,
-		subagentSessionFile,
+		// An internal caller may choose the child session file before planning (`LaunchRuntimeOverrides.sessionFile`).
+		subagentSessionFile: params.sessionFile ?? subagentSessionFile,
 		sessionTitle,
 		denySet,
 		effectiveExtensions,

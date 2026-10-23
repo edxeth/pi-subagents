@@ -34,6 +34,8 @@ export interface CreateWorktreeInput {
 	root: string;
 	childId: string;
 	agent: string;
+	/** The child branch to create. Default: `childBranchName(agent, childId)`; a VF attempt passes `vfAttemptBranchName`. */
+	branch?: string;
 	/** The record to write before the child starts (state "launching"); create fills in the branch, snapshot commit, and worktree path. */
 	record: Omit<WorktreeRecord, "branch" | "snapshotCommit" | "worktreePath" | "lastCaptureCommit" | "state">;
 	/** Protected roots for the include-link check. */
@@ -140,7 +142,11 @@ async function removeCreatedParts(parts: CreatedParts): Promise<string[]> {
 
 	const leftovers: string[] = [];
 
-	// The branch did not exist before this creation (checked first), so it is this call's own.
+	// The only place pi-subagents deletes a branch. The branch did not exist
+	// before this creation (checked first), so it is this call's own, and no
+	// child ever ran on it: this runs only when creation fails or when a launch
+	// discards the worktree before its child (or VF attempt) started. Every
+	// other path keeps branches (plan decisions 3 and 16).
 	if (await branchExists(parts.topLevel, parts.branch)) {
 		const outcome = await runGit(parts.topLevel, ["branch", "-D", parts.branch]);
 
@@ -203,7 +209,7 @@ export async function createChildWorktree(input: CreateWorktreeInput): Promise<C
 	const { checkout } = input;
 	await assertWorktreeRootOutsideCheckouts(input.root, await listRepositoryCheckouts(checkout.topLevel));
 	const folder = childWorktreePath(input.root, repositoryKey(checkout.commonDir), input.childId);
-	const branch = childBranchName(input.agent, input.childId);
+	const branch = input.branch ?? childBranchName(input.agent, input.childId);
 	const records = recordsFolder(checkout.commonDir, input.childId);
 	await rejectTakenTargets(checkout.topLevel, folder, branch);
 	await mkdir(dirname(folder), { recursive: true });
@@ -263,7 +269,9 @@ export async function createChildWorktree(input: CreateWorktreeInput): Promise<C
  * Remove a child worktree that `createChildWorktree` made when the launch
  * fails before its child starts: the folder (without --force), its
  * registration, the child branch, and `record.json`. The caller still holds
- * the claim. Fails with `rollback-incomplete` naming what stays.
+ * the claim. Fails with `rollback-incomplete` naming what stays. A VF launch
+ * calls it for every attempt when the supervisor cannot start, so no attempt
+ * ran on the branches it deletes.
  */
 export async function discardCreatedWorktree(created: CreatedWorktree): Promise<void> {
 	const parts: CreatedParts = {

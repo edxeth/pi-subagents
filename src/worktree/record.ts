@@ -93,9 +93,9 @@ export interface ClaimOptions {
 
 const RECORDS_NAMESPACE = "pi-subagents";
 
-const CLAIM_DIR = "claim";
+export const CLAIM_DIR = "claim";
 
-const OWNER_FILE = "owner.json";
+export const OWNER_FILE = "owner.json";
 
 const TAKEOVER_DIR = "takeover";
 
@@ -311,7 +311,7 @@ function claimHeld(claimPath: string, holder: ClaimOwner): ChildWorktreeError {
  * link, fails with `claim-unreadable`: claims are created complete, so that
  * is never a claim being written.
  */
-async function readClaimOwner(folder: string): Promise<ClaimOwner | undefined> {
+export async function readClaimOwner(folder: string): Promise<ClaimOwner | undefined> {
 	const claimPath = join(folder, CLAIM_DIR);
 	const ownerPath = join(claimPath, OWNER_FILE);
 
@@ -446,7 +446,7 @@ async function takeOver(
 	return taken;
 }
 
-async function releaseClaim(folder: string, owner: ClaimOwner): Promise<void> {
+export async function releaseClaim(folder: string, owner: ClaimOwner): Promise<void> {
 	const claimPath = join(folder, CLAIM_DIR);
 	const holder = await readClaimOwner(folder);
 

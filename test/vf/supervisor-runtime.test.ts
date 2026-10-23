@@ -1,20 +1,30 @@
-import { chmodSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
+import { waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import { resolveSupervisorRuntime } from "../../src/vf/supervisor/spawn.ts";
 import { assert, createTestDir } from "../support/index.ts";
+import { buildSupervisedRun, gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
 
 /**
  * Supervisor runtime resolution: the env override, the generic node/bun
  * interpreter path, and the bundled-binary fallback through PATH runtimes
- * (fake PATH entries; nothing is executed beyond `--version` probes).
+ * (fake PATH entries; nothing is executed beyond `--version` probes). The
+ * last suite runs a whole verified run under an override, so the detached
+ * supervisor entry loads its full import graph (`src/worktree/*`, typebox)
+ * with that runtime.
  */
+
+const RUN_TIMEOUT = 120_000;
 
 let fakePathDir = "";
 
 let savedPath: string | undefined;
 
 let savedOverride: string | undefined;
+
+let runFixtureRoot = "";
 
 function withFakePath(fn: () => void): void {
 	fakePathDir = createTestDir();
@@ -58,6 +68,11 @@ afterEach(() => {
 	if (fakePathDir) {
 		rmSync(fakePathDir, { recursive: true, force: true });
 		fakePathDir = "";
+	}
+
+	if (runFixtureRoot) {
+		rmSync(runFixtureRoot, { recursive: true, force: true });
+		runFixtureRoot = "";
 	}
 });
 
@@ -121,5 +136,69 @@ void describe("resolveSupervisorRuntime", () => {
 
 			assert.throws(() => resolveSupervisorRuntime("/opt/pi/pi"), /Cannot find a runtime for the detached supervisor/);
 		});
+	});
+});
+
+/** The first `bun` on PATH, or null; the bun override case runs only where bun is installed. */
+function bunOnPath(): string | null {
+	for (const dir of (process.env.PATH ?? "").split(":")) {
+		const candidate = join(dir, "bun");
+
+		if (dir && existsSync(candidate)) return candidate;
+	}
+
+	return null;
+}
+
+/**
+ * A full verified run with the supervisor started by `override`: the run
+ * completes only if the entry loaded every import (claims, capture, and the
+ * handoff in `src/worktree/*`, the run-record schemas in typebox) and drove
+ * the attempts on their worktrees.
+ */
+async function runUnderOverride(override: string, runtimeName: string): Promise<void> {
+	const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
+	runFixtureRoot = parent;
+	savedOverride = process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME ?? "";
+	process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME = override;
+
+	const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
+		{ marker: "VF-GOOD", change: "good change" },
+		{ marker: "VF-MID", change: "mid change" },
+	]);
+
+	const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+	const log = existsSync(join(runDir, "supervisor.log")) ? readFileSync(join(runDir, "supervisor.log"), "utf8") : "";
+	assert.equal(manifest.state, "completed", `the run completes under ${override}; supervisor log:\n${log}`);
+	assert.equal(manifest.lease?.label, runtimeName, "the supervisor process ran under the override's runtime");
+	const handoff = manifest.result?.handoff;
+	assert.ok(handoff, "the supervisor rendered the winner's handoff");
+	assert.equal(gitRun(repo, "rev-parse", `refs/heads/${handoff.branch}`), handoff.captureCommit);
+}
+
+void describe("verified supervisor under a runtime override (live processes)", () => {
+	void it("runs the supervisor with the override's command and its arguments before the entry", async () => {
+		// The preload records which script the supervisor runtime started:
+		// proof that the override's arguments reached the command line.
+		const preloadDir = createTestDir();
+		const marker = join(preloadDir, "started.txt");
+		const preload = join(preloadDir, "preload.mjs");
+		writeFileSync(
+			preload,
+			`import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(marker)}, \`\${process.argv[1]}\\n\`);\n`,
+		);
+
+		try {
+			await runUnderOverride(`"${process.execPath}" --import ${pathToFileURL(preload).href}`, "node");
+			assert.match(readFileSync(marker, "utf8"), /verified-main\.ts\n/, "the preload ran in the supervisor process");
+		} finally {
+			rmSync(preloadDir, { recursive: true, force: true });
+		}
+	});
+
+	const bun = bunOnPath();
+
+	void it("runs the supervisor under bun", { skip: bun ? false : "bun is not on PATH" }, async () => {
+		await runUnderOverride(`"${bun}"`, "bun");
 	});
 });

@@ -10,6 +10,7 @@ import {
 	listRepositoryCheckouts,
 	realpathOfNearestExisting,
 	rescueBranchName,
+	vfAttemptBranchName,
 } from "./paths.ts";
 import { snapshotCheckout } from "./snapshot.ts";
 
@@ -37,6 +38,16 @@ export interface CaptureInput {
 	childId: string;
 	/** The Git common dir of the repository whose records folder names this child; the worktree must belong to it. */
 	commonDir: string;
+	/**
+	 * Set for an LLM-as-a-Verifier attempt: its child branch is `vfAttemptBranchName(runId, index)` and its
+	 * rescue branches are `<that branch>-rescue-<n>`, instead of the names built from `agent` and `childId`.
+	 */
+	attempt?: { runId: string; index: number };
+	/**
+	 * Capture onto the child branch but keep the folder: a VF attempt whose run is not final yet is captured
+	 * when it stops and removed only once the run is final (plan decision 16). The outcome is `kept`.
+	 */
+	keepFolder?: boolean;
 	/** Test seam, unset in production: runs where a late write could slip in, so tests can place one without timing. */
 	hooks?: CaptureHooks;
 }
@@ -93,7 +104,10 @@ async function isSparseCheckout(topLevel: string): Promise<boolean> {
 /** Store `commit` at the first rescue branch name that does not exist yet. */
 async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit: string): Promise<string> {
 	for (let n = 1; ; n += 1) {
-		const name = rescueBranchName(input.agent, input.childId, n);
+		const name = input.attempt
+			? `${vfAttemptBranchName(input.attempt.runId, input.attempt.index)}-rescue-${n}`
+			: rescueBranchName(input.agent, input.childId, n);
+
 		// Sequential by nature: each name is tried only when the previous one is taken.
 		// oxlint-disable-next-line no-await-in-loop
 		const existing = await runGit(topLevel, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
@@ -307,12 +321,18 @@ async function verifyCaptureTarget(input: CaptureInput): Promise<CaptureTarget> 
 	if (position < 0)
 		return refuse(`the recorded worktree ${path} is not a registered linked worktree of the repository`);
 
-	const childBranch = childBranchName(input.agent, input.childId);
+	const { attempt } = input;
+
+	const childBranch = attempt
+		? vfAttemptBranchName(attempt.runId, attempt.index)
+		: childBranchName(input.agent, input.childId);
 
 	if (input.branch !== childBranch) {
-		return refuse(
-			`the recorded branch ${input.branch} is not the child branch ${childBranch} of agent ${input.agent} and child ${input.childId}`,
-		);
+		const owner = attempt
+			? `attempt w${attempt.index} of run ${attempt.runId}`
+			: `agent ${input.agent} and child ${input.childId}`;
+
+		return refuse(`the recorded branch ${input.branch} is not the child branch ${childBranch} of ${owner}`);
 	}
 
 	return { kind: "verified", checkout };
@@ -395,7 +415,9 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 		// The capture was built in a private index; point the real one at its tree, without touching files.
 		await git(topLevel, ["read-tree", capture.commit]);
 		await input.hooks?.afterIndexUpdate?.();
-		unsaved = (await findUnsavedContent(checkout, capture.tree)) ?? (await removeThroughGit(checkout));
+		unsaved = input.keepFolder
+			? `the capture ${capture.commit} is on the child branch ${input.branch}, and the folder stays until its run is final`
+			: ((await findUnsavedContent(checkout, capture.tree)) ?? (await removeThroughGit(checkout)));
 	} catch (error) {
 		unsaved = `checking or removing ${topLevel} after the capture failed: ${error instanceof Error ? error.message : String(error)}`;
 	}

@@ -12,7 +12,8 @@
  *     testing decisions): a scripted session whose transcript writes a wrong
  *     fix, runs no verification, and claims success — it must rank LAST
  *   - the real llm-verifier tournament against the caller-selected verifier model
- *   - the guarded winner apply (cherry-pick --no-commit + tree equality)
+ *   - the winner's branch handed back with the handoff block (plan decision 16);
+ *     nothing is staged in the parent checkout
  *
  * Gates: PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 plus two explicit model refs:
  *   - candidates: PI_SUBAGENT_VF_E2E_MODEL, or PI_SUBAGENT_LIVE_MODEL
@@ -232,7 +233,8 @@ const { resolveSubagentCwd } = await import("../src/launch/runtime-paths.ts");
 
 const { readVerifiedRunManifest } = await import("../src/vf/run/types.ts");
 
-const { candidateWorktreeBranchName } = await import("../src/vf/worktrees.ts");
+// Attempt worktrees go under the run's temp root, never under the user's agent dir.
+process.env.PI_SUBAGENT_WORKTREE_DIR = join(tmpRoot, "worktrees");
 
 const ctx = {
 	cwd: repo,
@@ -260,7 +262,7 @@ console.error(
 
 const launchStartedAt = Date.now();
 
-const { running, runDir, runId } = await launchVerifiedFanOut(
+const { running, runDir } = await launchVerifiedFanOut(
 	{ name: "vf-e2e", title: "VF live e2e", task, agent: "vf-fix-worker" },
 	agentDefs,
 	ctx,
@@ -292,7 +294,7 @@ const manifest = readVerifiedRunManifest(runDir);
 
 const selection = manifest.result?.selection;
 
-const apply = manifest.result?.apply;
+const handoff = manifest.result?.handoff;
 
 assert(manifest.state === "completed", `run state is ${manifest.state}, failure: ${manifest.result?.failure?.message}`);
 
@@ -318,7 +320,16 @@ assert(
 	"footer shows verifier usage",
 );
 
-assert(/staged — inspect/.test(result.summary), "footer reports the winner as staged with inspect command");
+assert(handoff, "the winner's handoff is recorded");
+
+assert(result.summary.includes(handoff.text), "the routed result carries the handoff block");
+
+assert(result.summary.includes(`Child branch: \`${handoff.branch}\``), "the handoff block names the winner's branch");
+
+assert(
+	result.summary.includes(`git -C '${repo}' diff`) && result.summary.includes("| git -C"),
+	"the handoff block carries the integration command",
+);
 
 // The deliberately-broken candidate must rank LAST against live candidates.
 assert(selection, "selection recorded");
@@ -371,25 +382,22 @@ const taskArgs = captured.map((capture) => capture.taskArg);
 
 assert(new Set(taskArgs).size === 1, `byte-identical task artifact arg: ${JSON.stringify(taskArgs)}`);
 
-// Guarded apply: winner staged onto the unmoved base, worktrees gone, branches kept.
-assert(apply?.applied === true, `winner applied: ${apply?.code}`);
+// Decision 16: nothing staged, the parent checkout unchanged, every branch kept, the final run's folders gone.
+assert(manifest.result?.apply === null, "nothing is staged");
 
-assert(git(repo, "rev-parse", "HEAD") === baseCommit, "apply must not move HEAD");
+assert(git(repo, "rev-parse", "HEAD") === baseCommit, "the run must not move HEAD");
 
-const staged = git(repo, "status", "--porcelain");
+assert(git(repo, "status", "--porcelain") === "", "the parent checkout is unchanged");
 
-assert(/^M\s+lib\/stats\.js$/m.test(staged), `staged winner change: ${staged}`);
+for (const attempt of manifest.result?.attempts ?? []) {
+	assert(
+		!existsSync(attempt.worktree),
+		`attempt folder ${attempt.worktree} must be removed once final (${attempt.reason})`,
+	);
+}
 
-const post = spawnSync(process.execPath, ["--test", "test/stats.test.js"], { cwd: repo, encoding: "utf8" });
-
-assert(post.status === 0, `applied winner fix must pass the test suite:\n${post.stdout}\n${post.stderr}`);
-
-const worktreeDirs = readdirSync(tmpRoot).filter((name) => name.includes("-vf-"));
-
-assert(worktreeDirs.length === 0, `worktree dirs must be removed after apply: ${worktreeDirs.join(", ")}`);
-
-for (let index = 1; index <= 3; index++) {
-	const branch = candidateWorktreeBranchName(runId, index);
+for (const candidate of manifest.request.candidates) {
+	const branch = candidate.internalBranch;
 	const refCheck = spawnSync("git", ["-C", repo, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
 	assert(refCheck.status === 0, `candidate branch ${branch} must be retained for audit`);
 }

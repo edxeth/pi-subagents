@@ -2,9 +2,8 @@ import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Value } from "typebox/value";
-import { captureWorktree } from "./capture.ts";
+import { readAttemptRunState, type RecordedAttempt } from "../vf/run/run-finality.ts";
 import { ChildWorktreeError } from "./errors.ts";
-import { GitError, runGit } from "./git.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "./liveness.ts";
 import {
 	type Checkout,
@@ -14,6 +13,7 @@ import {
 	repositoryKey,
 	resolveWorktreeRoot,
 } from "./paths.ts";
+import { captureRecordedWorktree, readBranchTip } from "./recorded-capture.ts";
 import { MISSING_ENTRY_SCHEMA, pathExists } from "./record-files.ts";
 import {
 	acquireClaim,
@@ -25,8 +25,8 @@ import {
 	recordsFolder,
 	recordsNamespace,
 	removeRecordsFolder,
+	type WorktreeOwner,
 	type WorktreeRecord,
-	writeRecord,
 } from "./record.ts";
 
 /**
@@ -35,8 +35,11 @@ import {
  * stopped, and report the rest. It acts on a child only while it holds the
  * child's claim, captures only through `captureWorktree`, and never deletes a
  * branch: it cannot deliver a handoff, so it never knows whether changes were
- * handed over. Worktrees without records are never touched. No Pi imports:
- * the detached verifier supervisor loads `src/worktree/`.
+ * handed over. Worktrees without records are never touched. An
+ * LLM-as-a-Verifier attempt stays while its run record is not final (plan
+ * decision 16); after that it follows the same rule. No Pi imports: the
+ * detached verifier supervisor loads `src/worktree/` (the run-record reader
+ * is a Node-and-typebox leaf).
  */
 
 export interface SweepNotice {
@@ -110,23 +113,15 @@ function keep(run: SweepRun, child: SweptChild, reason: string): void {
 	run.notice.kept.push({ childId: child.childId, worktreePath: child.worktreePath, reason });
 }
 
-/** The commit `refs/heads/<branch>` points at, or undefined when the branch does not exist. */
-async function readBranchTip(commonDir: string, branch: string): Promise<string | undefined> {
-	const args = ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`];
-	const outcome = await runGit(commonDir, args);
+/** A VF attempt's run, judged from its run record; undefined for a child owned by a session. */
+type AttemptRun = { final: false } | { final: true; attempt: RecordedAttempt | undefined; runId: string } | undefined;
 
-	if (outcome.status === 0) return outcome.stdout.trim();
+async function readAttemptRun(owner: WorktreeOwner, childId: string): Promise<AttemptRun> {
+	if (owner.kind !== "vf-run") return undefined;
 
-	// Exit 1 without output is `rev-parse --verify --quiet`'s answer for a missing ref.
-	if (outcome.status === 1) return undefined;
+	const state = await readAttemptRunState(owner, childId);
 
-	throw new GitError(
-		`git ${args.join(" ")} failed (exit ${outcome.status}) in ${commonDir}: ${outcome.stderr.trim()}`,
-		commonDir,
-		args,
-		outcome.status,
-		outcome.stderr,
-	);
+	return state.final ? { ...state, runId: owner.runId } : state;
 }
 
 /**
@@ -200,50 +195,20 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord): Promis
 	return undefined;
 }
 
-/** Capture a child proven stopped and record what the capture did to its branch. */
+/** Capture a child proven stopped and name what the capture did in the notice. */
 async function captureStoppedChild(
 	run: SweepRun,
 	child: SweptChild,
 	folder: string,
 	record: WorktreeRecord,
+	attempt: { runId: string; index: number } | undefined,
 ): Promise<void> {
-	// The compare-and-swap expects the branch where the stopped child left it: a child may commit on its branch,
-	// which moves the tip past `lastCaptureCommit`. That field stays the handoff checkpoint only.
-	// An absent branch still allows the rescue path of a child that left it; capture refuses the rest.
-	const tipBefore = await readBranchTip(run.commonDir, record.branch);
+	const outcome = await captureRecordedWorktree({ commonDir: run.commonDir, folder, record, attempt });
 
-	const outcome = await captureWorktree({
-		worktreePath: record.worktreePath,
-		branch: record.branch,
-		expectedTip: tipBefore ?? null,
-		agent: record.agent,
-		childId: record.childId,
-		commonDir: run.commonDir,
-	});
-
-	if (outcome.kind === "removed") {
-		await writeRecord(folder, { ...record, state: "captured", lastCaptureCommit: outcome.captureCommit });
-		run.notice.saved.push({ ...child, branch: record.branch, outcome: "removed" });
-
-		return;
-	}
-
-	if (outcome.kind === "rescued") {
-		// The child branch did not move, so its last capture stays what it was.
-		await writeRecord(folder, { ...record, state: "captured" });
+	if (outcome.kind === "removed") run.notice.saved.push({ ...child, branch: record.branch, outcome: "removed" });
+	else if (outcome.kind === "rescued")
 		run.notice.saved.push({ ...child, branch: outcome.rescueBranch, outcome: "rescued" });
-
-		return;
-	}
-
-	// A kept capture may still have moved the child branch; the next compare-and-swap must start from its new tip.
-	const tipAfter = await readBranchTip(run.commonDir, record.branch);
-
-	if (outcome.captureCommit !== null && tipAfter === outcome.captureCommit && tipAfter !== tipBefore) {
-		await writeRecord(folder, { ...record, lastCaptureCommit: outcome.captureCommit });
-	}
-
-	keep(run, child, outcome.reason);
+	else keep(run, child, outcome.reason);
 }
 
 /**
@@ -261,8 +226,16 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	// Ticket 10 adds decision 16's rule; until then a VF attempt is never touched.
-	if (record.owner.kind === "vf-run") return false;
+	const attemptRun = await readAttemptRun(record.owner, record.childId);
+
+	// Decision 16: a VF attempt's folder stays while its run record is not final, whatever the supervisor's state.
+	if (attemptRun?.final === false) return false;
+
+	if (attemptRun?.final && attemptRun.attempt === undefined) {
+		keep(run, child, `the record of run ${attemptRun.runId} lists no attempt with child id ${record.childId}`);
+
+		return false;
+	}
 
 	if (!(await pathExists(record.worktreePath))) {
 		// The work is on the branch, waiting for integration; resume still needs the records.
@@ -289,7 +262,8 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	const identity = await readChildIdentity(folder);
+	// A VF attempt is spawned by its supervisor, which records the process in the run record.
+	const identity = (await readChildIdentity(folder)) ?? attemptRun?.attempt?.identity ?? null;
 
 	if (identity === null) {
 		keep(run, child, "no process identity recorded (child.json is missing), so the child cannot be proven stopped");
@@ -307,7 +281,9 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	await captureStoppedChild(run, child, folder, record);
+	const attempt = attemptRun?.attempt ? { runId: attemptRun.runId, index: attemptRun.attempt.index } : undefined;
+
+	await captureStoppedChild(run, child, folder, record, attempt);
 
 	return false;
 }
@@ -339,7 +315,8 @@ async function sweepChild(run: SweepRun, child: SweptChild): Promise<void> {
 		return;
 	}
 
-	if (early?.owner.kind === "vf-run") return;
+	// Read before the claim, so a live supervisor's run is never even claimed; judged again under the claim.
+	if (early !== undefined && (await readAttemptRun(early.owner, early.childId))?.final === false) return;
 
 	const claim = await takeClaim(run, folder);
 

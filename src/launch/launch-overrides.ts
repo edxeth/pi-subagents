@@ -16,6 +16,8 @@ export interface LaunchRuntimeOverrides {
 	forcedCwd?: string;
 	/** Env additions that win over frontmatter `env` on collision (warned). */
 	launchEnv?: Record<string, string>;
+	/** The child session file, chosen by the caller before planning (a verified fan-out attempt's child id comes from its name). */
+	sessionFile?: string;
 }
 
 /**
@@ -24,8 +26,11 @@ export interface LaunchRuntimeOverrides {
  * extra JSON properties through must not reach the privileged launch path.
  */
 export function stripInternalLaunchOverrides(params: Partial<SubagentParamsInput>): Partial<SubagentParamsInput> {
-	if (params.forcedCwd === undefined && params.launchEnv === undefined) return params;
-	const { forcedCwd: _forcedCwd, launchEnv: _launchEnv, ...rest } = params;
+	if (params.forcedCwd === undefined && params.launchEnv === undefined && params.sessionFile === undefined) {
+		return params;
+	}
+
+	const { forcedCwd: _forcedCwd, launchEnv: _launchEnv, sessionFile: _sessionFile, ...rest } = params;
 
 	return rest;
 }
