@@ -58,6 +58,29 @@ _Avoid_: Session helper when referring to persisted child session facts.
 The completed, failed, cancelled, or ping result produced by a child session and routed back to the parent session. It is distinct from live child process state.
 _Avoid_: Watch result when referring to parent-visible completion or ping facts.
 
+**Parent checkout**:
+The Git working tree that the parent session works in. It may itself be a linked worktree created by another tool.
+_Avoid_: Source tree, source repo, main checkout.
+
+**Child worktree**:
+A separate Git worktree that pi-subagents creates for one child session, so the child's file changes stay out of the parent checkout. It separates files only; paths outside it, the network, and shared services stay shared.
+_Avoid_: Sandbox, isolated repo.
+
+**Launch snapshot**:
+The content of the parent checkout, as Git records it when a child worktree is created: committed, staged, unstaged, and untracked files, but not ignored files. The child worktree starts from it, and the child's changes are measured against it.
+_Avoid_: Base commit, HEAD.
+
+**Child branch**:
+The Git branch that holds a child worktree's work, from the launch snapshot to the end of the child's latest run. It is what a worktree child hands back to its parent.
+_Avoid_: Worktree branch, result branch.
+
+**Rescue branch**:
+A branch that pi-subagents creates to save a child's work when the child worktree was no longer on its child branch at capture. It is never handed back as a child branch.
+
+**Integration**:
+Applying a child branch's changes, measured from its launch snapshot, to the parent checkout. The parent session, another subagent, or the user integrates; pi-subagents never writes a child's changes into the parent checkout.
+_Avoid_: Merge, apply-back.
+
 ## Example dialogue
 
 Developer: “Can the reviewer child use `bash`?”
@@ -68,6 +91,9 @@ Domain expert: “`reviewer` is the agent definition name. The session title sho
 
 Developer: “Where do we decide which tools, skills, model, and session file the child gets?”
 Domain expert: “Those are child launch plan facts. The plan is derived before the child session starts, then projected into CLI args, environment variables, metadata, and roster text.”
+
+Developer: “The worker ran in a child worktree. Is its fix already in my checkout?”
+Domain expert: “No. The worker handed back a child branch. Integration is a separate step: the parent applies the branch's changes, measured from the launch snapshot, to the parent checkout.”
 
 Developer: “Does `spawning: false` mean no tools?”
 Domain expert: “No. It only denies protocol tools for launching or resuming further subagents. Other child capabilities are controlled by tools, extensions, skills, and deny-tools.”

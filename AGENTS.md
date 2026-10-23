@@ -132,3 +132,5 @@ Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+- When adding an ADR: `.gitignore` ignores every file in `docs/adr/` that has no `!docs/adr/<file>` line. Add that line for an ADR that must be tracked.
