@@ -11,6 +11,7 @@ import {
 	listRepositoryCheckouts,
 	pathForms,
 	repositoryKey,
+	rescueBranchName,
 	resolveWorktreeRoot,
 	shortChildId,
 } from "../../src/worktree/paths.ts";
@@ -225,6 +226,24 @@ void describe("worktree paths: root and names", () => {
 
 			assert.equal(branch, expected, `agent name ${JSON.stringify(agent)}`);
 			// Git is the oracle for validity.
+			gitOut(scratch, ["check-ref-format", "--branch", branch]);
+		}
+	});
+
+	void it("names a rescue branch after the child branch with a -rescue-<n> suffix, sanitized the same way", () => {
+		const scratch = createTestDir();
+
+		const cases: Array<[agent: string, n: number, expected: string]> = [
+			["reviewer", 1, "pi-subagents/reviewer/abcdef012345-rescue-1"],
+			["reviewer", 12, "pi-subagents/reviewer/abcdef012345-rescue-12"],
+			["..odd agent~^:?*[\\name..lock", 2, "pi-subagents/odd-agent-name/abcdef012345-rescue-2"],
+			["---", 3, "pi-subagents/agent/abcdef012345-rescue-3"],
+		];
+
+		for (const [agent, n, expected] of cases) {
+			const branch = rescueBranchName(agent, "abcdef012345", n);
+
+			assert.equal(branch, expected, `agent name ${JSON.stringify(agent)}, n = ${n}`);
 			gitOut(scratch, ["check-ref-format", "--branch", branch]);
 		}
 	});

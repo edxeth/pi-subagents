@@ -107,6 +107,11 @@ export function childBranchName(agent: string, childId: string): string {
 	return `${BRANCH_NAMESPACE}/${safeNameSegment(agent, "agent")}/${childId}`;
 }
 
+/** The rescue branch `pi-subagents/<agent>/<child id>-rescue-<n>`, which saves a capture made while the child was off its child branch. */
+export function rescueBranchName(agent: string, childId: string, n: number): string {
+	return `${childBranchName(agent, childId)}-rescue-${n}`;
+}
+
 /** The short form of a child session id used in folder and branch names: its first 12 hex digits. */
 export function shortChildId(sessionId: string): string {
 	const hex = sessionId.replace(/[^0-9a-fA-F]/g, "").toLowerCase();
@@ -119,7 +124,7 @@ export function shortChildId(sessionId: string): string {
 }
 
 /** Real path of `path`, resolving the nearest existing ancestor when the path itself does not exist yet. */
-async function realpathOfNearestExisting(path: string): Promise<string> {
+export async function realpathOfNearestExisting(path: string): Promise<string> {
 	const absolute = resolve(path);
 	const missing: string[] = [];
 	let existing = absolute;
@@ -135,7 +140,8 @@ async function realpathOfNearestExisting(path: string): Promise<string> {
 	return join(await realpath(existing), ...missing);
 }
 
-function isWithin(path: string, folder: string): boolean {
+/** Whether `path` is `folder` or lies below it, compared at path boundaries (`/a/bc` is not within `/a/b`). */
+export function isWithin(path: string, folder: string): boolean {
 	return path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 }
 

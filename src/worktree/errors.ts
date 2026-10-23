@@ -7,7 +7,15 @@ export type ChildWorktreeErrorCode =
 	/** The checkout has sparse checkout enabled, which this version does not support. */
 	| "sparse-checkout"
 	/** The worktree root lies inside a checkout of the repository. */
-	| "root-inside-checkout";
+	| "root-inside-checkout"
+	/** A file that `.worktreeinclude` lists could not be read in the parent checkout. */
+	| "include-unreadable"
+	/** A `.worktreeinclude` destination is taken: the entry exists, or a folder on its way is a link or a file. */
+	| "include-destination-conflict"
+	/** A link copied for `.worktreeinclude` resolves into a protected root. */
+	| "include-link-escapes"
+	/** A copy made for `.worktreeinclude` shows as untracked in the child worktree, so a capture would save it. */
+	| "include-untracked";
 
 export class ChildWorktreeError extends Error {
 	readonly code: ChildWorktreeErrorCode;
