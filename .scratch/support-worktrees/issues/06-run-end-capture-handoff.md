@@ -1,7 +1,7 @@
 # 06: Capture and hand back when a worktree child's run ends
 
 Label: ready-for-agent
-Status: open
+Status: done (0dbac29b0)
 Blocked by: 04 (Handoff block and integration command), 05 (Frontmatter field, global default, and launching into a child worktree)
 
 ## Context
