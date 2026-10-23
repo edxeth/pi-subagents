@@ -16,6 +16,17 @@ function blob(repo: string, commit: string, path: string): string {
 	return gitOut(repo, ["show", `${commit}:${path}`]);
 }
 
+/** The `ls-tree` record of one path: `<mode> <type> <id>\t<path>`, or "" when the tree does not hold it. */
+function treeEntry(repo: string, commit: string, path: string): string {
+	return gitLine(repo, ["ls-tree", commit, "--", path]);
+}
+
+/** `git init` in a new folder, so it is a nested repository without commits. */
+function initRepositoryWithoutCommits(folder: string): void {
+	mkdirSync(folder, { recursive: true });
+	gitOut(folder, ["init", "--quiet"]);
+}
+
 void describe("launch snapshot", () => {
 	isolateGitForSuite();
 
@@ -93,6 +104,124 @@ void describe("launch snapshot", () => {
 		assert.match(tags, /^S skip-gone\.txt$/m);
 		assert.doesNotMatch(tags, /removed\.txt/, "the staged removal stands");
 		assert.match(tags, /^H deleted\.txt$/m, "the unstaged deletion is still only on disk");
+		assert.deepEqual(snapshot.unsavedFolders, [], "no nested repository, nothing listed");
+	});
+
+	void it("leaves out an untracked nested repository without commits, saves the rest, and lists it", async () => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"), {
+			"tracked.txt": "one\n",
+			"deleted.txt": "to be deleted\n",
+		});
+
+		writeFileSync(join(repo, "tracked.txt"), "one edited\n");
+		rmSync(join(repo, "deleted.txt"));
+		writeFileSync(join(repo, "untracked.txt"), "fresh\n");
+		// A sibling whose name starts with the nested folder's name: the exclusion stops at the folder boundary.
+		writeFileSync(join(repo, "sub-notes.txt"), "kept\n");
+		initRepositoryWithoutCommits(join(repo, "sub"));
+		writeFileSync(join(repo, "sub", "inside.txt"), "never saved\n");
+		const head = gitLine(repo, ["rev-parse", "HEAD"]);
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+
+		assert.equal(snapshot.head, head);
+		assert.deepEqual(treePaths(repo, snapshot.commit), ["sub-notes.txt", "tracked.txt", "untracked.txt"]);
+		assert.equal(treeEntry(repo, snapshot.commit, "sub"), "", "the nested folder is absent from the tree");
+		assert.equal(blob(repo, snapshot.commit, "tracked.txt"), "one edited\n");
+		assert.deepEqual(snapshot.unsavedFolders, ["sub"]);
+	});
+
+	void it("finds a nested repository without commits inside an untracked folder", async () => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		writeFileSync(join(repo, "a.txt"), "edited\n");
+		mkdirSync(join(repo, "new"));
+		writeFileSync(join(repo, "new", "file.txt"), "kept\n");
+		initRepositoryWithoutCommits(join(repo, "new", "deep", "inner"));
+		writeFileSync(join(repo, "new", "deep", "inner", "x.txt"), "never saved\n");
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+
+		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "new/file.txt"]);
+		assert.deepEqual(snapshot.unsavedFolders, ["new/deep/inner"]);
+	});
+
+	void it("records an untracked nested repository with a commit as a gitlink and lists it", async () => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		const nested = createCommittedRepository(join(repo, "lib"), { "inside.txt": "never saved\n" });
+		const nestedHead = gitLine(nested, ["rev-parse", "HEAD"]);
+		initRepositoryWithoutCommits(join(repo, "empty"));
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+
+		assert.equal(treeEntry(repo, snapshot.commit, "lib"), `160000 commit ${nestedHead}\tlib`);
+		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "lib"]);
+		assert.deepEqual(snapshot.unsavedFolders, ["empty", "lib"], "both kinds, sorted");
+	});
+
+	void it("does not list a nested repository inside an ignored folder", async () => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"), { ".gitignore": "ignored/\n" });
+		initRepositoryWithoutCommits(join(repo, "ignored", "hidden"));
+		writeFileSync(join(repo, "ignored", "hidden", "x.txt"), "ignored\n");
+		const head = gitLine(repo, ["rev-parse", "HEAD"]);
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+
+		assert.equal(snapshot.commit, head);
+		assert.deepEqual(snapshot.unsavedFolders, []);
+	});
+
+	void it("does not list a submodule recorded in HEAD, and a dirty one leaves the tree unchanged", async () => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		createCommittedRepository(join(repo, "mod"), { "m.txt": "m\n" });
+		gitOut(repo, ["add", "mod"]);
+		gitOut(repo, ["commit", "--quiet", "--no-gpg-sign", "-m", "record the gitlink"]);
+		writeFileSync(join(repo, "mod", "m.txt"), "dirty\n");
+		writeFileSync(join(repo, "mod", "new.txt"), "untracked in the submodule\n");
+		const head = gitLine(repo, ["rev-parse", "HEAD"]);
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+
+		assert.equal(snapshot.commit, head);
+		assert.deepEqual(snapshot.unsavedFolders, []);
+	});
+
+	void it("excludes a nested folder whose name holds wildcard characters as a literal path", async () => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		initRepositoryWithoutCommits(join(repo, "lib*"));
+		// As a wildcard, `lib*` would also match this file.
+		writeFileSync(join(repo, "library.txt"), "kept\n");
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+
+		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "library.txt"]);
+		assert.deepEqual(snapshot.unsavedFolders, ["lib*"]);
+	});
+
+	void it("excludes exactly the nested repository when the parent's environment sets the pathspec options", async () => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		initRepositoryWithoutCommits(join(repo, "sub"));
+		writeFileSync(join(repo, "b.txt"), "b\n");
+		// `SUB` can sit next to `sub` only on a case-sensitive file system (Linux, not default macOS).
+		const caseSensitive = !existsSync(join(repo, "A.TXT"));
+
+		if (caseSensitive) {
+			mkdirSync(join(repo, "SUB"));
+			writeFileSync(join(repo, "SUB", "keep.txt"), "kept\n");
+		}
+
+		const expected = caseSensitive ? ["SUB/keep.txt", "a.txt", "b.txt"] : ["a.txt", "b.txt"];
+
+		try {
+			process.env.GIT_LITERAL_PATHSPECS = "1";
+			process.env.GIT_ICASE_PATHSPECS = "1";
+			const snapshot = await snapshotCheckout(await describeCheckout(repo));
+
+			assert.deepEqual(treePaths(repo, snapshot.commit), expected);
+			assert.deepEqual(snapshot.unsavedFolders, ["sub"]);
+		} finally {
+			delete process.env.GIT_LITERAL_PATHSPECS;
+			delete process.env.GIT_ICASE_PATHSPECS;
+		}
 	});
 
 	void it("returns HEAD when nothing differs", async () => {

@@ -12,6 +12,11 @@ import type { Checkout } from "./paths.ts";
  * the index, so the checkout's own index and files are never touched. A
  * launch takes it of the parent checkout; a capture takes it of the child
  * worktree. No Pi imports: the detached verifier supervisor loads this module.
+ *
+ * Untracked nested repositories are not saved: one with a commit is recorded
+ * as a gitlink (an empty folder in a checkout of the snapshot), one without a
+ * commit is left out, since `git add -A` refuses it. Both are reported in
+ * `unsavedFolders`.
  */
 
 /** The commit is bookkeeping: no hooks and no signing, so repository settings cannot block or alter it. */
@@ -36,6 +41,11 @@ export interface CheckoutSnapshot {
 	tree: string;
 	/** The checkout's HEAD commit when the snapshot was taken. */
 	head: string;
+	/**
+	 * Untracked nested repositories, relative to the top-level folder, sorted:
+	 * their content is never saved. Submodules recorded in HEAD are not listed.
+	 */
+	unsavedFolders: string[];
 }
 
 async function resolveHead(checkout: Checkout): Promise<string> {
@@ -91,12 +101,65 @@ async function listFlaggedEntries(topLevel: string): Promise<FlaggedEntries> {
 	return flagged;
 }
 
+interface NestedRepository {
+	/** Relative to the top-level folder, without a final `/`. */
+	folder: string;
+	hasCommit: boolean;
+}
+
+/**
+ * The untracked nested repositories, as Git itself judges them: without
+ * `--directory`, `ls-files -o` enters untracked folders and stops only at a
+ * nested repository, which it lists with a final `/`. (`--directory` would
+ * hide a nested repository inside an untracked folder, and a folder that only
+ * holds an invalid `.git` entry is not a repository.) Ignored folders are not
+ * entered; submodules recorded in the index are tracked, so not listed.
+ */
+async function listNestedRepositories(
+	topLevel: string,
+	env: Readonly<Record<string, string>>,
+): Promise<NestedRepository[]> {
+	const untracked = splitNul(await git(topLevel, ["ls-files", "-z", "-o", "--exclude-standard"], { env }));
+	const folders = untracked.flatMap((path) => (path.endsWith("/") ? [path.slice(0, -1)] : []));
+
+	return Promise.all(
+		folders.map(async (folder) => {
+			// Any failure counts as no commit: the folder is left out, and its content is not saved either way.
+			const outcome = await runGit(join(topLevel, folder), ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+
+			return { folder, hasCommit: outcome.status === 0 };
+		}),
+	);
+}
+
+/**
+ * `git add -A` with every nested repository without a commit excluded, as a
+ * literal path (`*`, `?`, `[` in a folder name are not wildcards).
+ */
+function addAllArgs(nested: readonly NestedRepository[]): string[] {
+	const excludes = nested.flatMap(({ folder, hasCommit }) => (hasCommit ? [] : [`:(exclude,literal)${folder}`]));
+
+	return excludes.length === 0 ? ["add", "-A"] : ["add", "-A", "--", ".", ...excludes];
+}
+
+/**
+ * Inherited settings that change what the exclusions match: a true
+ * `GIT_LITERAL_PATHSPECS` turns the magic off (the add then fails), a true
+ * `GIT_ICASE_PATHSPECS` also excludes a sibling whose name differs in case.
+ */
+const PATHSPEC_ENV = { GIT_LITERAL_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" } as const;
+
+interface SnapshotTree {
+	tree: string;
+	unsavedFolders: string[];
+}
+
 /**
  * Build the snapshot tree in a private index copy: clear the flags that hide
  * working files (so an edited flagged file is read and a missing one is
  * recorded as deleted), then `git add -A` and `write-tree` against that copy.
  */
-async function writeSnapshotTree(topLevel: string): Promise<string> {
+async function writeSnapshotTree(topLevel: string): Promise<SnapshotTree> {
 	// `.git/index` does not exist in a linked worktree; Git names the right file.
 	const indexPath = resolve(topLevel, stripFinalNewline(await git(topLevel, ["rev-parse", "--git-path", "index"])));
 	const privateDir = await mkdtemp(join(tmpdir(), "pi-subagents-index-"));
@@ -123,9 +186,11 @@ async function writeSnapshotTree(topLevel: string): Promise<string> {
 			});
 		}
 
-		await git(topLevel, ["add", "-A"], { env });
+		const nested = await listNestedRepositories(topLevel, env);
+		await git(topLevel, addAllArgs(nested), { env: { ...env, ...PATHSPEC_ENV } });
+		const tree = (await git(topLevel, ["write-tree"], { env })).trim();
 
-		return (await git(topLevel, ["write-tree"], { env })).trim();
+		return { tree, unsavedFolders: nested.map(({ folder }) => folder).toSorted() };
 	} finally {
 		await rm(privateDir, { recursive: true, force: true });
 	}
@@ -140,10 +205,10 @@ async function writeSnapshotTree(topLevel: string): Promise<string> {
 export async function snapshotCheckout(checkout: Checkout): Promise<CheckoutSnapshot> {
 	const head = await resolveHead(checkout);
 	await rejectSparseCheckout(checkout);
-	const tree = await writeSnapshotTree(checkout.topLevel);
+	const { tree, unsavedFolders } = await writeSnapshotTree(checkout.topLevel);
 	const headTree = (await git(checkout.topLevel, ["rev-parse", `${head}^{tree}`])).trim();
 
-	if (tree === headTree) return { commit: head, tree, head };
+	if (tree === headTree) return { commit: head, tree, head, unsavedFolders };
 
 	const commit = await git(
 		checkout.topLevel,
@@ -151,5 +216,5 @@ export async function snapshotCheckout(checkout: Checkout): Promise<CheckoutSnap
 		{ env: SNAPSHOT_IDENTITY_ENV },
 	);
 
-	return { commit: commit.trim(), tree, head };
+	return { commit: commit.trim(), tree, head, unsavedFolders };
 }
