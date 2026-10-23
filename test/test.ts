@@ -66,6 +66,8 @@ await import("./worktree/capture.test.ts");
 
 await import("./worktree/guard.test.ts");
 
+await import("./worktree/handoff.test.ts");
+
 await import("./vf/flatten.test.ts");
 
 await import("./vf/criteria.test.ts");
