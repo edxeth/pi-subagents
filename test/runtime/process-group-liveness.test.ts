@@ -4,6 +4,7 @@ import {
 	type ProcessProbe,
 	readOwnProcessGroup,
 	readProcessGroup,
+	rememberProcessGroup,
 } from "../../src/runtime/process-group-liveness.ts";
 import { killFixtureGroups, startSleeperGroup } from "../support/process-fixtures.ts";
 import {
@@ -244,6 +245,47 @@ void describe("process group liveness", () => {
 function realReaderInspector() {
 	return createProcessGroupInspector({ processProbe: probeFor("linux") });
 }
+
+void describe("the process group of one process", () => {
+	void it("reads the bare number ps prints for one pid, with its padding", async () => {
+		const { calls, reader } = recordingReader([" 4242\n"]);
+
+		assert.equal(await readProcessGroup(77, reader), GROUP);
+		assert.deepEqual(calls, [["-o", "pgid=", "-p", "77"]]);
+	});
+
+	for (const output of ["", "\n", "abc\n", "4242 9000\n", "0\n", "-5\n", "42.5\n", "PGID\n4242\n"]) {
+		void it(`rejects ps output that is not one process group id: ${JSON.stringify(output)}`, async () => {
+			const { reader } = recordingReader([output]);
+
+			await assert.rejects(readProcessGroup(77, reader), /ps -o pgid= -p 77 printed .*not a process group id/);
+		});
+	}
+
+	void it("rejects when ps cannot run", async () => {
+		const { reader } = recordingReader([errorWithCode("ENOENT")]);
+
+		await assert.rejects(readProcessGroup(77, reader), /ENOENT/);
+	});
+
+	void it("reads again after a failed read, then keeps the first answer", async () => {
+		const { calls, reader } = recordingReader([errorWithCode("EAGAIN"), " 4242\n", " 9000\n"]);
+		const read = rememberProcessGroup(() => readProcessGroup(77, reader));
+
+		await assert.rejects(read(), /EAGAIN/);
+		assert.equal(await read(), GROUP, "a failed read is not remembered");
+		assert.equal(await read(), GROUP, "a successful read is");
+		assert.equal(calls.length, 2);
+	});
+
+	void it("shares one read between concurrent callers", async () => {
+		const { calls, reader } = recordingReader([" 4242\n"]);
+		const read = rememberProcessGroup(() => readProcessGroup(77, reader));
+
+		assert.deepEqual(await Promise.all([read(), read()]), [GROUP, GROUP]);
+		assert.equal(calls.length, 1);
+	});
+});
 
 /**
  * The default table reader runs the system `ps`. A `ps` found first on PATH is

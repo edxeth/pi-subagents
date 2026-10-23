@@ -75,36 +75,47 @@ export const readProcessTableWithPs: ProcessTableReader = (args) =>
 	});
 
 /**
- * The process group of `pid`, read through `ps -o pgid= -p <pid>` (the same on
- * Linux procps and macOS): Node has no call that returns it.
+ * The process group of one process. Node cannot read its own group, so this
+ * asks `ps -o pgid= -p <pid>`, which Linux procps and macOS/BSD ps both
+ * answer with the bare number. Rejects when `ps` cannot run or prints
+ * anything else.
  */
 export async function readProcessGroup(
 	pid: number,
 	readProcessTable: ProcessTableReader = readProcessTableWithPs,
 ): Promise<number> {
-	const args = ["-o", "pgid=", "-p", String(pid)];
-	const printed = (await readProcessTable(args)).trim();
-	const pgid = Number(printed);
+	const output = await readProcessTable(["-o", "pgid=", "-p", String(pid)]);
+	const text = output.trim();
+	const pgid = Number(text);
 
-	// `Number("")` is 0, so empty output fails here too.
-	if (!Number.isInteger(pgid) || pgid <= 0) {
-		throw new Error(`ps ${args.join(" ")} printed "${printed}", which is not a process group id`);
+	if (!/^\d+$/.test(text) || pgid <= 0) {
+		throw new Error(`ps -o pgid= -p ${pid} printed ${JSON.stringify(text)}, not a process group id`);
 	}
 
 	return pgid;
 }
 
-let ownProcessGroup: Promise<number> | undefined;
+/**
+ * `read`, run at most once while it succeeds: concurrent callers share one
+ * read, a successful answer is kept, and a failed read is forgotten so the
+ * next call reads again. For a group that cannot change, such as this
+ * process's own.
+ */
+export function rememberProcessGroup(read: () => Promise<number>): () => Promise<number> {
+	let remembered: Promise<number> | undefined;
 
-/** This process's group, read once per process. A failed read is not kept, so the next call reads again. */
-export function readOwnProcessGroup(): Promise<number> {
-	ownProcessGroup ??= readProcessGroup(process.pid).catch((error: Error) => {
-		ownProcessGroup = undefined;
-		throw error;
-	});
+	return () => {
+		remembered ??= read().catch((error: Error) => {
+			remembered = undefined;
+			throw error;
+		});
 
-	return ownProcessGroup;
+		return remembered;
+	};
 }
+
+/** This process's group, read once per process (the sweep and the worktree launch share it). */
+export const readOwnProcessGroup = rememberProcessGroup(() => readProcessGroup(process.pid));
 
 /** The `stat` of every process in the group, or undefined when a row cannot be read. */
 export function readGroupStats(table: string, groupId: number): string[] | undefined {

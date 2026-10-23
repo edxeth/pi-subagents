@@ -48,7 +48,8 @@ export interface CheckoutSnapshot {
 	unsavedFolders: string[];
 }
 
-async function resolveHead(checkout: Checkout): Promise<string> {
+/** The checkout's HEAD commit. Fails with `no-commits` on an unborn HEAD. */
+export async function resolveHead(checkout: Checkout): Promise<string> {
 	const outcome = await runGit(checkout.topLevel, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
 
 	if (outcome.status !== 0) {

@@ -1,6 +1,7 @@
 import type { AgentDefaults } from "../agents/definitions.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
+	type PersistedWorktreeLaunchMetadata,
 	type ResumeMode,
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
@@ -190,6 +191,7 @@ export function buildPersistedSubagentLaunchMetadata(
 		PersistedSubagentLaunchMetadata,
 		"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
 	>,
+	worktree?: PersistedWorktreeLaunchMetadata,
 ): PersistedSubagentLaunchMetadata {
 	const defs = prepared.agentDefs;
 	const metadata = baseLaunchMetadata(prepared, params, mode, sessionMode, boundarySystemPrompt);
@@ -200,6 +202,7 @@ export function buildPersistedSubagentLaunchMetadata(
 	putCapabilityFields(prepared, defs, metadata, systemPrompt);
 	putLifecycleFields(defs, metadata);
 	putPlacementAndPassthroughFields(placement, defs, metadata);
+	putTruthy(metadata, "worktree", worktree);
 
 	return metadata;
 }

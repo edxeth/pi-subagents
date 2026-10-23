@@ -1,7 +1,11 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { shellEscape } from "../mux.ts";
-import { getInteractiveProcessFile } from "../session/interactive-process.ts";
+import {
+	getInteractiveProcessFile,
+	getSpawnedMarkerFile,
+	getSpawnFailedMarkerFile,
+} from "../session/interactive-process.ts";
 import { getPiInvocation } from "./child-command.ts";
 import { buildParentEnvSnapshot, PANE_IDENTITY_ENV_PATTERNS, resolveDenyEnvPatterns } from "./child-env.ts";
 import { disposeEnvCapsule, type EnvCapsule, writeEnvCapsule } from "./env-capsule.ts";
@@ -19,6 +23,12 @@ export interface InteractiveShellCommandInput {
 	doneSentinelFile: string;
 	/** Derive PI_SUBAGENT_SURFACE from the child pane's ZELLIJ_PANE_ID. */
 	deriveZellijPaneSurface?: boolean;
+	/**
+	 * Ask the launcher to acknowledge the child's start in marker files next to
+	 * the done sentinel (`.spawned`, `.spawn-failed`). Only a launch that waits
+	 * for them sets this; other capsules carry no marker paths.
+	 */
+	acknowledgeSpawn?: boolean;
 }
 
 export interface InteractiveShellCommand {
@@ -59,6 +69,12 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 	if (input.cwd) capsule.cwd = input.cwd;
 
 	if (input.deriveZellijPaneSurface) capsule.deriveZellijPaneSurface = true;
+
+	if (input.acknowledgeSpawn) {
+		capsule.spawnedFile = getSpawnedMarkerFile(input.doneSentinelFile);
+		capsule.spawnFailedFile = getSpawnFailedMarkerFile(input.doneSentinelFile);
+	}
+
 	const capsulePath = writeEnvCapsule(capsule);
 
 	const sentinel = buildInteractiveSentinelShellCommands(input.doneSentinelFile);

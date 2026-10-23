@@ -20,7 +20,7 @@ const NONCE_BYTES = 16;
 export const NONCE_SOURCE = "[0-9a-f]{32}";
 
 /** `<file>.<nonce>.tmp`, the temporary name `replaceFile` gives `file`. */
-export function temporaryNamePattern(file: string): RegExp {
+function temporaryNamePattern(file: string): RegExp {
 	return new RegExp(`^${file.replaceAll(".", "\\.")}\\.${NONCE_SOURCE}\\.tmp$`);
 }
 
@@ -94,6 +94,24 @@ export async function pathExists(path: string): Promise<boolean> {
 /** Whether `name` inside a claim-like folder is `file` or a temporary copy of it that an interrupted write left. */
 function isOwnedInnerFile(name: string, file: string): boolean {
 	return name === file || temporaryNamePattern(file).test(name);
+}
+
+export const RECORD_FILE = "record.json";
+
+export const CHILD_FILE = "child.json";
+
+/** Files the records module writes in the records folder, and their temporary copies, removed with the folder. */
+export function isOwnedRecordsFile(name: string): boolean {
+	return [RECORD_FILE, CHILD_FILE].some((file) => isOwnedInnerFile(name, file));
+}
+
+const OWNED_CLAIM_FOLDER_PATTERN = new RegExp(
+	`^(?:claim\\.${NONCE_SOURCE}\\.tmp|stale\\.${NONCE_SOURCE}|released\\.${NONCE_SOURCE})$`,
+);
+
+/** Claim folders moved aside or left half made by a crash: `claim.<nonce>.tmp`, `stale.<nonce>`, `released.<nonce>`. */
+export function isOwnedClaimFolder(name: string): boolean {
+	return OWNED_CLAIM_FOLDER_PATTERN.test(name);
 }
 
 /** What a folder this module calls claim-like holds: its own files, and every other entry as foreign. */

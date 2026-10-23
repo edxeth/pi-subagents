@@ -76,6 +76,8 @@ await import("./worktree/handoff.test.ts");
 
 await import("./worktree/sweep.test.ts");
 
+await import("./worktree/create.test.ts");
+
 await import("./vf/flatten.test.ts");
 
 await import("./vf/criteria.test.ts");
@@ -178,6 +180,10 @@ await import("./launch/model-tags.test.ts");
 
 await import("./launch/env-frontmatter.test.ts");
 
+await import("./launch/worktree-launch.test.ts");
+
+await import("./launch/worktree-launch-ownership.test.ts");
+
 await import("./agents/definitions-agent-list.test.ts");
 
 await import("./agents/agent-list-runtime-contract.test.ts");
@@ -193,6 +199,8 @@ await import("./agents/verified-field.test.ts");
 await import("./agents/verified-field-split.test.ts");
 
 await import("./agents/enabled-toggle.test.ts");
+
+await import("./agents/worktree-field.test.ts");
 
 await import("./spawn/policy.test.ts");
 
@@ -264,6 +272,8 @@ await import("./runtime/resume-zellij-delivery.test.ts");
 
 await import("./runtime/resume-env-deny.test.ts");
 
+await import("./runtime/resume-legacy-worktree.test.ts");
+
 await import("./runtime/skill-visibility-env.test.ts");
 
 await import("./runtime/resume-placement.test.ts");
@@ -279,6 +289,8 @@ await import("./runtime/final-context-usage.test.ts");
 await import("./runtime/interactive-watch-usage-source.test.ts");
 
 await import("./runtime/interactive-watch-timeout.test.ts");
+
+await import("./runtime/interactive-watch-sentinel-cleanup.test.ts");
 
 await import("./runtime/resume-grant.test.ts");
 

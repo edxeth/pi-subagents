@@ -22,6 +22,13 @@ import {
 	type SubagentLaunchContext,
 } from "./prep.ts";
 import { getNoSessionSeedMode, seedPreparedSubagentSession } from "./seed-child-session.ts";
+import {
+	childSkillLaunchArgs,
+	childWorktreeEnv,
+	type LaunchedChildWorktree,
+	prepareChildWorktree,
+	runDiscardingOnFailure,
+} from "./worktree-launch.ts";
 
 interface CoordinatedSystemPrompt {
 	flag: "--system-prompt" | "--append-system-prompt";
@@ -42,7 +49,11 @@ export interface CoordinatedSubagentLaunch {
 	systemPrompt?: CoordinatedSystemPrompt;
 	launchMetadata: PersistedSubagentLaunchMetadata;
 	envVars: Record<string, string>;
+	/** Skill args for the child command; a worktree child gets the skills discovered at its source cwd. */
+	skillLaunchArgs: string[];
 	launchEntryCount: number;
+	/** The child worktree the child runs in; undefined when it runs in its source cwd. */
+	worktree: LaunchedChildWorktree | undefined;
 }
 
 /** Internal runtime-only overrides carried by trusted internal launches. */
@@ -112,6 +123,7 @@ function applyChildSessionEnv(
 	prepared: PreparedSubagentLaunch,
 	params: SubagentParamsInput,
 	launchMetadata: PersistedSubagentLaunchMetadata,
+	worktree: LaunchedChildWorktree | undefined,
 ): Record<string, string> {
 	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
 
@@ -125,6 +137,8 @@ function applyChildSessionEnv(
 	Object.assign(envVars, appendSystemPlan.env);
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
+	// Last, so frontmatter env and launchEnv cannot replace the worktree contract.
+	Object.assign(envVars, childWorktreeEnv(worktree));
 
 	return envVars;
 }
@@ -140,7 +154,30 @@ export async function coordinateSubagentLaunch(
 	// the forced cwd: definitions, capabilities, and skill text embed the source
 	// workspace. Freeze it, then apply runtime-only overrides on top.
 	freezeLaunchBlueprint(prepared);
-	const forcedCwd = resolveForcedChildCwd(runtimeOverrides, ctx.cwd);
+	// A child worktree is the forced cwd of its child: blueprint first, worktree second, then the seeded header.
+	const worktree = await prepareChildWorktree(params, prepared, ctx);
+	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(runtimeOverrides, ctx.cwd);
+
+	return runDiscardingOnFailure(worktree, () =>
+		finishCoordinatedLaunch(params, ctx, options, { prepared, runtimeOverrides, forcedCwd, worktree }),
+	);
+}
+
+/** The launch decisions made before seeding: the frozen blueprint and where the child runs. */
+interface PlacedLaunch {
+	prepared: PreparedSubagentLaunch;
+	runtimeOverrides: LaunchRuntimeOverrides;
+	forcedCwd: string | undefined;
+	worktree: LaunchedChildWorktree | undefined;
+}
+
+async function finishCoordinatedLaunch(
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	options: { mode: ResumeMode; systemPrompt?: string },
+	placed: PlacedLaunch,
+): Promise<CoordinatedSubagentLaunch> {
+	const { prepared, runtimeOverrides, forcedCwd, worktree } = placed;
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
 	const noSessionSeedMode = noSession ? getNoSessionSeedMode(sessionMode) : null;
@@ -173,11 +210,13 @@ export async function coordinateSubagentLaunch(
 		boundarySystemPrompt,
 		systemPrompt?.text ?? (prepared.identityInSystemPrompt ? prepared.identity : options.systemPrompt),
 		placement,
+		worktree?.metadata,
 	);
 
 	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
 
-	const envVars = applyChildSessionEnv(prepared, params, launchMetadata);
+	const envVars = applyChildSessionEnv(prepared, params, launchMetadata, worktree);
+	const skillLaunchArgs = await childSkillLaunchArgs(worktree, prepared, options.mode, ctx.cwd);
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 
@@ -193,7 +232,9 @@ export async function coordinateSubagentLaunch(
 		systemPrompt,
 		launchMetadata,
 		envVars,
+		skillLaunchArgs,
 		launchEntryCount,
+		worktree,
 	};
 }
 

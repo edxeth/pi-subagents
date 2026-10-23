@@ -24,6 +24,10 @@ export interface EnvCapsule {
 	/** Env name patterns whose values must come from the child pane, not the parent. */
 	paneIdentityKeys: string[];
 	processIdFile?: string;
+	/** Set only when the parent waits for it: the launcher writes the child's pid here once the child started. */
+	spawnedFile?: string;
+	/** Set together with `spawnedFile`: the launcher writes the error here when the child could not start. */
+	spawnFailedFile?: string;
 	/** Derive PI_SUBAGENT_SURFACE as `pane:$ZELLIJ_PANE_ID` in the child pane. */
 	deriveZellijPaneSurface?: boolean;
 }

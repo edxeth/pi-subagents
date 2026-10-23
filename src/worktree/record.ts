@@ -6,18 +6,21 @@ import { ChildWorktreeError } from "./errors.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "./liveness.ts";
 import {
 	assertAbsolute,
+	CHILD_FILE,
 	type ClaimFolderContents,
 	decodeJson,
 	describeSchemaError,
 	EXISTING_ENTRY_SCHEMA,
 	inspectClaimFolder,
+	isOwnedClaimFolder,
+	isOwnedRecordsFile,
 	MISSING_ENTRY_SCHEMA,
 	NONCE_SOURCE,
 	newNonce,
 	pathExists,
+	RECORD_FILE,
 	replaceFile,
 	TEMPORARY_SUFFIX,
-	temporaryNamePattern,
 } from "./record-files.ts";
 
 /**
@@ -89,10 +92,6 @@ export interface ClaimOptions {
 }
 
 const RECORDS_NAMESPACE = "pi-subagents";
-
-const RECORD_FILE = "record.json";
-
-const CHILD_FILE = "child.json";
 
 const CLAIM_DIR = "claim";
 
@@ -195,6 +194,12 @@ export async function writeRecord(folder: string, record: WorktreeRecord): Promi
 
 	await mkdir(folder, { recursive: true });
 	await replaceFile(join(folder, RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** Delete `record.json` of a child that never ran, when its creation is rolled back. Only the owning session calls this. */
+export async function removeRecord(folder: string): Promise<void> {
+	assertAbsolute(folder, "the records folder");
+	await unlink(join(folder, RECORD_FILE));
 }
 
 /** Read `record.json`. Fails closed with `malformed-record` naming the file when it is missing, unreadable, or malformed. */
@@ -519,20 +524,6 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 	);
 }
 
-/** Files this module writes in the records folder, and their temporary copies, removed with the folder. */
-function isOwnedFile(name: string): boolean {
-	return [RECORD_FILE, CHILD_FILE].some((file) => name === file || temporaryNamePattern(file).test(name));
-}
-
-const OWNED_CLAIM_FOLDER_PATTERN = new RegExp(
-	`^(?:claim\\.${NONCE_SOURCE}\\.tmp|stale\\.${NONCE_SOURCE}|released\\.${NONCE_SOURCE})$`,
-);
-
-/** Claim folders moved aside or left half made by a crash: `claim.<nonce>.tmp`, `stale.<nonce>`, `released.<nonce>`. */
-function isOwnedClaimFolder(name: string): boolean {
-	return OWNED_CLAIM_FOLDER_PATTERN.test(name);
-}
-
 /** Every entry of the records folder that this module did not write, as paths relative to `folder`. */
 async function listForeignEntries(folder: string, entries: readonly string[]): Promise<string[]> {
 	const foreign: string[] = [];
@@ -545,7 +536,7 @@ async function listForeignEntries(folder: string, entries: readonly string[]): P
 
 			// `join(name, ".")` is `name`: the entry itself is foreign.
 			foreign.push(...contents.foreign.map((inner) => join(name, inner)));
-		} else if (!isOwnedFile(name)) {
+		} else if (!isOwnedRecordsFile(name)) {
 			foreign.push(name);
 		}
 	}
@@ -580,7 +571,7 @@ export async function removeRecordsFolder(folder: string): Promise<void> {
 
 		// One entry at a time keeps the order of deletions, and the first failure, deterministic.
 		// oxlint-disable-next-line no-await-in-loop
-		if (isOwnedFile(name)) await unlink(path);
+		if (isOwnedRecordsFile(name)) await unlink(path);
 
 		// oxlint-disable-next-line no-await-in-loop
 		if (isOwnedClaimFolder(name)) await removeOwnedFolder(path);

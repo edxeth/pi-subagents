@@ -63,6 +63,8 @@ export interface AgentDefaults {
 	 * verbatim; resolved to an absolute file at pre-flight.
 	 */
 	llmAsVerifierCriteria?: string;
+	/** `worktree`: run each child in its own child worktree. Unset means `PI_SUBAGENT_WORKTREE` decides; VF agents ignore it. */
+	worktree?: boolean;
 	contextWarnThreshold?: string;
 	contextWarnStep?: string;
 	reportContextUsage?: boolean;
@@ -96,6 +98,13 @@ function parseOptionalBoolean(raw: string | undefined): boolean | undefined {
 	if (raw === undefined) return undefined;
 
 	return raw === "true";
+}
+
+/** Resolve a strict boolean flag: only the literals "true" and "false" decide; anything else stays unset. */
+function parseStrictBoolean(raw: string | undefined): boolean | undefined {
+	const literal = oneOf(raw, ["true", "false"]);
+
+	return literal === undefined ? undefined : literal === "true";
 }
 
 /**
@@ -257,6 +266,7 @@ function parseAgentDefinition(
 	setOptionalField(definition, "llmAsVerifierCandidates", llmAsVerifierCandidates);
 	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
 	setOptionalField(definition, "llmAsVerifierCriteria", llmAsVerifierCriteria);
+	setOptionalField(definition, "worktree", parseStrictBoolean(get("worktree")));
 
 	return definition;
 }

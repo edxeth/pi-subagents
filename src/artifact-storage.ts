@@ -31,7 +31,17 @@ export function getArtifactStorageRoot(): string {
 	return envRoot ? resolve(envRoot) : join(homedir(), ".pi", "history");
 }
 
+/**
+ * The project folder name artifacts are filed under. A worktree child, and
+ * every child below it, inherits the top-level session's repository root in
+ * `PI_SUBAGENT_REPOSITORY_ROOT`, so its artifacts land under that repository's
+ * name rather than its worktree folder's.
+ */
 export function getArtifactProjectName(cwd: string): string {
+	const repositoryRoot = process.env.PI_SUBAGENT_REPOSITORY_ROOT?.trim();
+
+	if (repositoryRoot) return basename(resolve(repositoryRoot));
+
 	return basename(resolveArtifactProjectRoot(cwd));
 }
 
