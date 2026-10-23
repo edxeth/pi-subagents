@@ -30,6 +30,7 @@ Source layout:
 - `src/session/` owns JSONL session helpers and trimmed fork-session logic.
 - `src/tools/` owns Pi tool/command implementations and tool policy.
 - `src/mux/` owns multiplexer internals; `src/mux.ts` is the public barrel.
+- `src/worktree/` owns child worktrees: the Git runner, checkout paths and names, and the snapshot routine. It must load in the detached verifier supervisor, so it imports no Pi package, directly or through another `src/` module; share a Pi-free one-liner through a leaf module such as `src/agents/config-dir.ts`.
 - `src/artifact-storage.ts` owns artifact storage roots/paths. `src/launch/prompt-artifacts.ts` owns writing launch prompt/task artifact files. Do not blur these names.
 - `src/types.ts` is shared runtime type surface only; do not turn it into a junk drawer.
 

@@ -54,6 +54,12 @@ await import("./vf/supervisor-runtime.test.ts");
 
 await import("./vf/worktrees.test.ts");
 
+await import("./worktree/git.test.ts");
+
+await import("./worktree/paths.test.ts");
+
+await import("./worktree/snapshot.test.ts");
+
 await import("./vf/flatten.test.ts");
 
 await import("./vf/criteria.test.ts");

@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { normalizeVerifierModelRef } from "../vf/model-ref.ts";
+import { getAgentConfigDir } from "./config-dir.ts";
+
+export { getAgentConfigDir } from "./config-dir.ts";
 
 export interface AgentDefaults {
 	enabled?: boolean;
@@ -77,10 +79,6 @@ export interface ResolvedAgentDefinition extends AgentDefaults {
 	description?: string;
 	source: "project" | "global";
 	path: string;
-}
-
-export function getAgentConfigDir(): string {
-	return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 }
 
 /**
