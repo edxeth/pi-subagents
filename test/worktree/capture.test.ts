@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	rmdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -57,7 +66,44 @@ function write(root: string, relativePath: string, content: string): void {
 }
 
 function captureInput(child: Child, expectedTip: string = child.launch): CaptureInput {
-	return { worktreePath: child.worktree, branch: BRANCH, expectedTip, agent: AGENT, childId: CHILD_ID };
+	return {
+		worktreePath: child.worktree,
+		branch: BRANCH,
+		expectedTip,
+		agent: AGENT,
+		childId: CHILD_ID,
+		commonDir: join(child.parent, ".git"),
+	};
+}
+
+interface RepositoryState {
+	refs: string;
+	worktrees: string;
+	indexes: string[];
+	files: string[];
+}
+
+/** What a refused capture must leave alone. Runs no Git command that could refresh an index. */
+function repositoryState(repo: string, indexFiles: readonly string[], files: readonly string[]): RepositoryState {
+	return {
+		refs: gitOut(repo, ["for-each-ref", "--format=%(refname) %(objectname)"]),
+		worktrees: gitOut(repo, ["worktree", "list", "--porcelain"]),
+		indexes: indexFiles.map((file) => readFileSync(file).toString("base64")),
+		files: files.map((file) => readFileSync(file, "utf8")),
+	};
+}
+
+function indexFileOf(checkout: string): string {
+	return join(gitLine(checkout, ["rev-parse", "--absolute-git-dir"]), "index");
+}
+
+/** A target refused before anything was captured: no capture commit, and the reason names the mismatch. */
+function assertRefused(outcome: CaptureOutcome, names: string): void {
+	assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
+	assert.ok(outcome.kind === "kept");
+	assert.equal(outcome.captureCommit, null, "nothing was captured");
+	assert.equal(outcome.changed, false);
+	assert.ok(outcome.reason.includes(names), `expected the reason to name ${names}: ${outcome.reason}`);
 }
 
 function branchTip(repo: string, branch: string): string {
@@ -385,6 +431,110 @@ void describe("worktree capture and removal", () => {
 		assert.equal(branchTip(child.parent, taken), child.launch, "the taken rescue branch is unchanged");
 		assert.equal(branchTip(child.parent, BRANCH), child.launch);
 		assert.ok(existsSync(child.worktree));
+	});
+
+	void it("refuses the main checkout, even on a branch named like the child branch, and changes no ref, index, or file", async () => {
+		const outer = realpathSync(createTestDir());
+		const parent = createCommittedRepository(join(outer, "repo"), { "a.txt": "a\n" });
+		gitOut(parent, ["switch", "--quiet", "-c", BRANCH]);
+		writeFileSync(join(parent, "a.txt"), "staged-only\n");
+		gitOut(parent, ["add", "a.txt"]);
+		writeFileSync(join(parent, "a.txt"), "working-copy\n");
+		const launch = gitLine(parent, ["rev-parse", "HEAD"]);
+
+		const state = (): RepositoryState =>
+			repositoryState(parent, [join(parent, ".git", "index")], [join(parent, "a.txt")]);
+
+		const before = state();
+
+		const outcome = await captureWorktree({
+			worktreePath: parent,
+			branch: BRANCH,
+			expectedTip: launch,
+			agent: AGENT,
+			childId: CHILD_ID,
+			commonDir: join(parent, ".git"),
+		});
+
+		assertRefused(outcome, "main checkout");
+		assert.deepEqual(state(), before);
+	});
+
+	void it("refuses a subdirectory of the child worktree, a link to it, a missing folder, and another branch", async () => {
+		const child = startChild({ "a.txt": "a\n", "sub/b.txt": "b\n" });
+		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
+		const link = join(child.outer, "link-to-child");
+		symlinkSync(child.worktree, link);
+
+		const state = (): RepositoryState =>
+			repositoryState(
+				child.parent,
+				[indexFileOf(child.parent), indexFileOf(child.worktree)],
+				[join(child.worktree, "a.txt"), join(child.worktree, "sub", "b.txt")],
+			);
+
+		const before = state();
+
+		const cases: Array<{ input: CaptureInput; names: string }> = [
+			{ input: { ...captureInput(child), worktreePath: join(child.worktree, "sub") }, names: "not the top level" },
+			{ input: { ...captureInput(child), worktreePath: link }, names: "symbolic link" },
+			...[`${link}/`, `${link}/.`, `${link}//`, `${child.outer}/x/../link-to-child`, "link-to-child"].map(
+				(worktreePath) => ({
+					input: { ...captureInput(child), worktreePath },
+					names: "not a normalized absolute path",
+				}),
+			),
+			{ input: { ...captureInput(child), worktreePath: join(child.outer, "missing") }, names: "does not exist" },
+			{ input: { ...captureInput(child), branch: "main" }, names: `child branch ${BRANCH}` },
+		];
+
+		for (const { input, names } of cases) {
+			// oxlint-disable-next-line no-await-in-loop -- Each target is one independent case.
+			assertRefused(await captureWorktree(input), names);
+			assert.deepEqual(state(), before, names);
+		}
+	});
+
+	void it("with no child branch, refuses an on-branch capture and still rescues a child that left the branch", async () => {
+		const child = startChild({ "a.txt": "a\n" });
+		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
+
+		const state = (): RepositoryState =>
+			repositoryState(child.parent, [indexFileOf(child.worktree)], [join(child.worktree, "a.txt")]);
+
+		const before = state();
+
+		assertRefused(await captureWorktree({ ...captureInput(child), expectedTip: null }), "does not exist");
+		assert.deepEqual(state(), before);
+
+		gitOut(child.worktree, ["switch", "--quiet", "--detach"]);
+		gitOut(child.parent, ["branch", "-D", BRANCH]);
+
+		const outcome = await captureWorktree({ ...captureInput(child), expectedTip: null });
+
+		assert.equal(outcome.kind, "rescued", JSON.stringify(outcome));
+		assert.ok(outcome.kind === "rescued");
+		assert.equal(blob(child.parent, outcome.rescueCommit, "a.txt"), "edited\n");
+		assert.equal(gitOut(child.parent, ["branch", "--list", BRANCH]), "", "the child branch is not recreated");
+		assert.ok(existsSync(child.worktree));
+	});
+
+	void it("refuses a worktree of another repository than the records folder's", async () => {
+		const child = startChild({ "a.txt": "a\n" });
+		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
+		const other = createCommittedRepository(join(child.outer, "other"), { "o.txt": "o\n" });
+
+		const state = (): RepositoryState[] => [
+			repositoryState(child.parent, [indexFileOf(child.worktree)], [join(child.worktree, "a.txt")]),
+			repositoryState(other, [indexFileOf(other)], []),
+		];
+
+		const before = state();
+
+		const outcome = await captureWorktree({ ...captureInput(child), commonDir: join(other, ".git") });
+
+		assertRefused(outcome, "another repository");
+		assert.deepEqual(state(), before);
 	});
 
 	void it("never forces a removal or deletes recursively", () => {

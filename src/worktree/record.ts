@@ -161,15 +161,22 @@ function assertProcessIdentity(identity: ProcessIdentity, what: string): void {
 	}
 }
 
+/** `<commonDir>/pi-subagents`, the folder that holds every child's records folder. `commonDir` must be absolute. */
+export function recordsNamespace(commonDir: string): string {
+	assertAbsolute(commonDir, "the Git common dir");
+
+	return join(commonDir, RECORDS_NAMESPACE);
+}
+
 /** `<commonDir>/pi-subagents/<childId>`. `commonDir` must be absolute, as `describeCheckout` returns it. */
 export function recordsFolder(commonDir: string, childId: string): string {
-	assertAbsolute(commonDir, "the Git common dir");
+	const namespace = recordsNamespace(commonDir);
 
 	if (!CHILD_ID_PATTERN.test(childId)) {
 		throw new Error(`a child id must be one plain path segment of letters, digits, ".", "_", or "-", got "${childId}"`);
 	}
 
-	return join(commonDir, RECORDS_NAMESPACE, childId);
+	return join(namespace, childId);
 }
 
 function malformed(file: string, reason: string): ChildWorktreeError {
@@ -272,6 +279,17 @@ function leftoverTakeover(takeoverPath: string): ChildWorktreeError {
 		"claim-unreadable",
 		`${takeoverPath} exists: another session is taking over this claim, or a takeover was interrupted; it is never removed automatically, delete ${takeoverPath} ${MANUAL_REMEDY}`,
 	);
+}
+
+/**
+ * The `claim-unreadable` error for a leftover `takeover/` folder in `folder`,
+ * or undefined when there is none. Such a folder is never removed
+ * automatically; the message names it and says when to delete it.
+ */
+export async function findLeftoverTakeover(folder: string): Promise<ChildWorktreeError | undefined> {
+	const takeoverPath = join(folder, TAKEOVER_DIR);
+
+	return (await pathExists(takeoverPath)) ? leftoverTakeover(takeoverPath) : undefined;
 }
 
 function claimHeld(claimPath: string, holder: ClaimOwner): ChildWorktreeError {

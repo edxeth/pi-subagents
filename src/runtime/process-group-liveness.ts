@@ -74,6 +74,38 @@ export const readProcessTableWithPs: ProcessTableReader = (args) =>
 		);
 	});
 
+/**
+ * The process group of `pid`, read through `ps -o pgid= -p <pid>` (the same on
+ * Linux procps and macOS): Node has no call that returns it.
+ */
+export async function readProcessGroup(
+	pid: number,
+	readProcessTable: ProcessTableReader = readProcessTableWithPs,
+): Promise<number> {
+	const args = ["-o", "pgid=", "-p", String(pid)];
+	const printed = (await readProcessTable(args)).trim();
+	const pgid = Number(printed);
+
+	// `Number("")` is 0, so empty output fails here too.
+	if (!Number.isInteger(pgid) || pgid <= 0) {
+		throw new Error(`ps ${args.join(" ")} printed "${printed}", which is not a process group id`);
+	}
+
+	return pgid;
+}
+
+let ownProcessGroup: Promise<number> | undefined;
+
+/** This process's group, read once per process. A failed read is not kept, so the next call reads again. */
+export function readOwnProcessGroup(): Promise<number> {
+	ownProcessGroup ??= readProcessGroup(process.pid).catch((error: Error) => {
+		ownProcessGroup = undefined;
+		throw error;
+	});
+
+	return ownProcessGroup;
+}
+
 /** The `stat` of every process in the group, or undefined when a row cannot be read. */
 export function readGroupStats(table: string, groupId: number): string[] | undefined {
 	const stats: string[] = [];
