@@ -1,8 +1,16 @@
-import { existsSync, type Dirent } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { existsSync, type Dirent, type Stats } from "node:fs";
+import { lstat, readdir, realpath } from "node:fs/promises";
+import { isAbsolute, join, normalize, sep } from "node:path";
+import { ChildWorktreeError } from "./errors.ts";
 import { git, GitError, runGit, splitNul } from "./git.ts";
-import { type Checkout, describeCheckout, rescueBranchName } from "./paths.ts";
+import {
+	type Checkout,
+	childBranchName,
+	describeCheckout,
+	listRepositoryCheckouts,
+	realpathOfNearestExisting,
+	rescueBranchName,
+} from "./paths.ts";
 import { snapshotCheckout } from "./snapshot.ts";
 
 /**
@@ -20,10 +28,15 @@ export interface CaptureInput {
 	worktreePath: string;
 	/** The child branch. */
 	branch: string;
-	/** The commit the child branch is expected to be at (last capture or the launch snapshot); the compare-and-swap guard. */
-	expectedTip: string;
+	/**
+	 * The commit the child branch is expected to be at; the compare-and-swap guard. Null means the branch does
+	 * not exist: only the rescue path of a child that left its branch is allowed, and an on-branch capture is refused.
+	 */
+	expectedTip: string | null;
 	agent: string;
 	childId: string;
+	/** The Git common dir of the repository whose records folder names this child; the worktree must belong to it. */
+	commonDir: string;
 	/** Test seam, unset in production: runs where a late write could slip in, so tests can place one without timing. */
 	hooks?: CaptureHooks;
 }
@@ -38,8 +51,9 @@ export type CaptureOutcome =
 	| { kind: "removed"; captureCommit: string; changed: boolean }
 	/**
 	 * The folder stays; `reason` says why. The capture is on the child branch unless the branch was not at the
-	 * expected tip. `captureCommit` is null when no capture could be made (sparse checkout); then `changed` is
-	 * false and means nothing: the branch did not move, and it must not count as "no changes".
+	 * expected tip. `captureCommit` is null when no capture could be made (the target is not the child's own
+	 * worktree, or sparse checkout); then `changed` is false and means nothing: no ref, index, or file changed,
+	 * and it must not count as "no changes".
 	 */
 	| { kind: "kept"; captureCommit: string | null; changed: boolean; reason: string }
 	/** The child left its branch: the capture is on a rescue branch, no other ref moved, and the folder stays. */
@@ -215,9 +229,110 @@ async function removeThroughGit(checkout: Checkout): Promise<string | undefined>
 	return relock.status === 0 ? refusal : `${refusal}; locking it again failed: ${relock.stderr.trim()}`;
 }
 
+async function lstatIfPresent(path: string): Promise<Stats | undefined> {
+	try {
+		return await lstat(path);
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+
+		throw error;
+	}
+}
+
+/**
+ * Establish that `input.worktreePath` is the child's own worktree before
+ * anything changes: the exact top level of a registered linked worktree (not
+ * a link, a subfolder, or the main checkout) of the records folder's
+ * repository, and `input.branch` is the child branch of its agent and id. A
+ * record holds only strings, so a corrupted or foreign one could otherwise
+ * point the capture at the parent checkout and overwrite its staged state.
+ * Returns the checkout, or why the target is refused.
+ */
+type CaptureTarget = { kind: "verified"; checkout: Checkout } | { kind: "refused"; reason: string };
+
+function refuse(reason: string): CaptureTarget {
+	return { kind: "refused", reason };
+}
+
+async function verifyCaptureTarget(input: CaptureInput): Promise<CaptureTarget> {
+	const path = input.worktreePath;
+
+	// `lstat("link/")` and `lstat("link/.")` follow the link, so only a normalized spelling is inspected at all.
+	if (!isAbsolute(path) || normalize(path) !== path || (path.endsWith(sep) && path !== sep)) {
+		return refuse(
+			`the recorded worktree ${JSON.stringify(path)} is not a normalized absolute path (no trailing separator, dot segment, or repeated separator)`,
+		);
+	}
+
+	const stats = await lstatIfPresent(path);
+
+	if (stats === undefined) return refuse(`the recorded worktree ${path} does not exist`);
+
+	if (stats.isSymbolicLink())
+		return refuse(`the recorded worktree ${path} is a symbolic link, not the worktree folder itself`);
+
+	let checkout: Checkout;
+
+	try {
+		checkout = await describeCheckout(path);
+	} catch (error) {
+		if (error instanceof ChildWorktreeError) return refuse(error.message);
+
+		throw error;
+	}
+
+	const real = await realpath(path);
+
+	if (checkout.topLevel !== real) {
+		return refuse(
+			`the recorded worktree ${path} is not the top level of a checkout: it lies inside ${checkout.topLevel}`,
+		);
+	}
+
+	const expectedCommonDir = await realpath(input.commonDir);
+
+	if (checkout.commonDir !== expectedCommonDir) {
+		return refuse(
+			`the recorded worktree ${path} belongs to another repository (Git common dir ${checkout.commonDir}, expected ${expectedCommonDir})`,
+		);
+	}
+
+	const listed = await listRepositoryCheckouts(expectedCommonDir);
+	// Git lists the main checkout first.
+	const position = (await Promise.all(listed.map((entry) => realpathOfNearestExisting(entry)))).indexOf(real);
+
+	if (position === 0)
+		return refuse(`the recorded worktree ${path} is the main checkout of the repository, never a child worktree`);
+
+	if (position < 0)
+		return refuse(`the recorded worktree ${path} is not a registered linked worktree of the repository`);
+
+	const childBranch = childBranchName(input.agent, input.childId);
+
+	if (input.branch !== childBranch) {
+		return refuse(
+			`the recorded branch ${input.branch} is not the child branch ${childBranch} of agent ${input.agent} and child ${input.childId}`,
+		);
+	}
+
+	return { kind: "verified", checkout };
+}
+
 /** Capture a stopped child's work and remove its worktree when that is provably safe. The caller holds the claim and has proven the child stopped. */
 export async function captureWorktree(input: CaptureInput): Promise<CaptureOutcome> {
-	const checkout = await describeCheckout(input.worktreePath);
+	const target = await verifyCaptureTarget(input);
+
+	if (target.kind === "refused") {
+		return {
+			kind: "kept",
+			captureCommit: null,
+			changed: false,
+			reason: `${target.reason}; nothing was captured and nothing changed`,
+		};
+	}
+
+	const { checkout } = target;
+
 	const { topLevel } = checkout;
 
 	// The decision 2 rules cannot capture a sparse checkout (`snapshotCheckout` refuses it), so
@@ -233,9 +348,22 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 
 	const childRef = `refs/heads/${input.branch}`;
 	const headRef = await headBranchRef(topLevel);
+
+	const { expectedTip } = input;
+
+	if (headRef === childRef && expectedTip === null) {
+		return {
+			kind: "kept",
+			captureCommit: null,
+			changed: false,
+			reason: `HEAD of ${topLevel} is on the child branch ${input.branch}, which does not exist; nothing was captured and nothing changed`,
+		};
+	}
+
 	const capture = await snapshotCheckout(checkout);
 
-	if (headRef !== childRef) {
+	// `expectedTip === null` here means HEAD left the branch: the refusal above caught the on-branch case.
+	if (headRef !== childRef || expectedTip === null) {
 		const rescueBranch = await storeAtRescueBranch(topLevel, input, capture.commit);
 		const where = headRef === undefined ? `detached at ${capture.head}` : `on ${headRef}`;
 
@@ -247,15 +375,15 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 		};
 	}
 
-	const expectedTree = (await git(topLevel, ["rev-parse", "--verify", `${input.expectedTip}^{tree}`])).trim();
+	const expectedTree = (await git(topLevel, ["rev-parse", "--verify", `${expectedTip}^{tree}`])).trim();
 	const result = { captureCommit: capture.commit, changed: capture.tree !== expectedTree };
-	const moved = await runGit(topLevel, ["update-ref", childRef, capture.commit, input.expectedTip]);
+	const moved = await runGit(topLevel, ["update-ref", childRef, capture.commit, expectedTip]);
 
 	if (moved.status !== 0) {
 		return {
 			kind: "kept",
 			...result,
-			reason: `the child branch ${input.branch} is not at the expected commit ${input.expectedTip}, so it was not moved and the capture ${capture.commit} is only in the folder: ${moved.stderr.trim()}`,
+			reason: `the child branch ${input.branch} is not at the expected commit ${expectedTip}, so it was not moved and the capture ${capture.commit} is only in the folder: ${moved.stderr.trim()}`,
 		};
 	}
 

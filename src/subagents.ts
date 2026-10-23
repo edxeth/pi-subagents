@@ -22,6 +22,8 @@ import {
 import { resolveSubagentCwd } from "./launch/runtime-paths.ts";
 import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
 import { initializeSpawnWidthForSession } from "./runtime/spawn-width.ts";
+import { isSubagentChildEnvironment } from "./runtime/orchestrator-policy.ts";
+import { readOwnProcessGroup } from "./runtime/process-group-liveness.ts";
 import { publishRunningSubagentCount } from "./runtime/nested-lifecycle.ts";
 import { parseSpawnEnv } from "./spawn/policy.ts";
 
@@ -190,6 +192,71 @@ function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext
 	});
 }
 
+type SweepNoticeLevel = "info" | "warning" | "error";
+
+function showLeftoverSweepNotice(ctx: ExtensionContext, message: string, level: SweepNoticeLevel): void {
+	try {
+		ctx.ui.notify(message, level);
+	} catch (error) {
+		// The session that started the sweep was replaced or reloaded while it ran, so its
+		// context is stale and has no screen left; the trace log keeps the notice.
+		traceSubagentLaunch("worktree-sweep.notice-undelivered", { message, level, error: String(error) });
+	}
+}
+
+/** The sweep module loads only here, so the startup import graph does not grow. */
+async function sweepLeftoverWorktreesOf(
+	cwd: string,
+	sessionId: string,
+): Promise<{ message: string; level: SweepNoticeLevel } | undefined> {
+	const { formatSweepNotice, sweepLeftoverWorktrees } = await import("./worktree/sweep.ts");
+
+	const notice = await sweepLeftoverWorktrees({
+		cwd,
+		// Read only when the repository has records to sweep: `ps` is the only way to learn the group.
+		claimant: async () => ({ pid: process.pid, pgid: await readOwnProcessGroup(), sessionId }),
+	});
+
+	if (notice === null || [notice.saved, notice.kept, notice.deletedRecords].every((items) => items.length === 0)) {
+		return undefined;
+	}
+
+	return { message: formatSweepNotice(notice), level: notice.kept.length > 0 ? "warning" : "info" };
+}
+
+async function runLeftoverWorktreeSweep(ctx: ExtensionContext, cwd: string, sessionId: string): Promise<void> {
+	let notice: Awaited<ReturnType<typeof sweepLeftoverWorktreesOf>>;
+
+	try {
+		notice = await sweepLeftoverWorktreesOf(cwd, sessionId);
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+
+		showLeftoverSweepNotice(ctx, `The leftover worktree sweep in ${cwd} failed: ${reason}`, "error");
+
+		return;
+	}
+
+	if (notice) showLeftoverSweepNotice(ctx, notice.message, notice.level);
+}
+
+/**
+ * Plan decision 11: once a top-level session has started, save the leftover
+ * child worktrees of its repository whose children are proven stopped. A
+ * child session never sweeps. The sweep runs after this event loop turn, off
+ * the startup path, and returns at once when the repository has no records.
+ */
+function scheduleLeftoverWorktreeSweep(ctx: ExtensionContext): void {
+	if (isSubagentChildEnvironment()) return;
+
+	const { cwd } = ctx;
+	const sessionId = ctx.sessionManager.getSessionId();
+
+	setTimeout(() => {
+		void runLeftoverWorktreeSweep(ctx, cwd, sessionId);
+	}, 0);
+}
+
 /** Roster update for a catalog that currently filters to zero visible entries. */
 function refreshEmptyAgentListRoster(
 	ctx: ExtensionContext,
@@ -312,6 +379,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		attachWidgetContext(ctx);
 		orchestrator.handleSessionStart(ctx, event.reason);
 		adoptVerifiedRunsAtSessionStart(pi, ctx);
+		scheduleLeftoverWorktreeSweep(ctx);
 
 		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
 

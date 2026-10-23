@@ -1,3 +1,5 @@
+import { readdirSync, realpathSync } from "node:fs";
+import { dirname, resolve as resolvePath } from "node:path";
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
 import type { BeforeAgentStartEventResult, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -19,10 +21,13 @@ import {
 	assert,
 	createTestDir,
 	describe,
+	existsSync,
 	extensionContext,
 	it,
 	join,
 	mkdirSync,
+	readFileSync,
+	recordingUi,
 	resetSubagentStateForTest,
 	SubagentsExtensionHost,
 	toolContext,
@@ -30,6 +35,7 @@ import {
 } from "./support/index.ts";
 import { beforeAgentStartEvent, messageEndEvent, toolCallEvent, turnStartEvent } from "./tools/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
+import { createCommittedRepository, isolateGitForSuite } from "./support/git-repository.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -188,6 +194,37 @@ function deliveredRoster(results: Array<BeforeAgentStartEventResult | undefined>
 	}
 
 	return null;
+}
+
+interface LeftoverRepository {
+	repo: string;
+	/** The malformed record.json a sweep lists as kept. */
+	recordFile: string;
+}
+
+/** A repository whose records folder holds one malformed record, which a sweep lists as kept. */
+function repositoryWithLeftover(dir: string, name: string): LeftoverRepository {
+	const repo = realpathSync(createCommittedRepository(join(dir, name)));
+	const folder = join(repo, ".git", "pi-subagents", "0123456789ab");
+	mkdirSync(folder, { recursive: true });
+	const recordFile = join(folder, "record.json");
+	writeFileSync(recordFile, "{ torn");
+
+	return { repo, recordFile };
+}
+
+/** The module specifiers of every import and re-export statement, with or without bindings; `import(` is the dynamic form. */
+function staticImportSpecifiers(source: string): string[] {
+	return [...source.matchAll(/^\s*(?:import|export)\b(?!\s*\()[^;]*?["']([^"']+)["']/gm)].map(
+		(match) => match[1] ?? "",
+	);
+}
+
+/** Every file below `root`, as absolute paths. */
+function listFiles(root: string): string[] {
+	return readdirSync(root, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => join(entry.parentPath, entry.name));
 }
 
 /** Registers the real extension with a single worker agent whose frontmatter the caller controls. */
@@ -717,6 +754,122 @@ void describe("subagents extension wiring", () => {
 			assert.ok(!readVerifiedRunDeliveryReceipt(runDir));
 
 			await host.shutdownSession(ctx);
+		});
+	});
+
+	void describe("leftover worktree sweep wiring", () => {
+		isolateGitForSuite();
+
+		void it("sweeps a top-level session's repository after session_start and shows one notice", async () => {
+			const dir = createTestDir();
+			const { repo, recordFile } = repositoryWithLeftover(dir, "repo");
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(repo);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			assert.equal(ctx.ui.notifications.length, 0, "the sweep runs after the startup turn, not inside session_start");
+			assert.ok(await until(() => ctx.ui.notifications.length > 0), "the sweep notice arrives");
+			assert.equal(ctx.ui.notifications.length, 1);
+			assert.equal(ctx.ui.notifications[0]?.type, "warning");
+			assert.ok(ctx.ui.notifications[0]?.message.includes(recordFile), ctx.ui.notifications[0]?.message);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("never sweeps in a child session", async () => {
+			const dir = createTestDir();
+			const child = repositoryWithLeftover(dir, "child-repo");
+			const top = repositoryWithLeftover(dir, "top-repo");
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const childCtx = makeCtx(child.repo);
+			const topCtx = makeCtx(top.repo);
+
+			process.env.PI_SUBAGENT_SESSION = join(dir, "child-session.jsonl");
+
+			try {
+				await host.emitAndCollect({ type: "session_start", reason: "startup" }, childCtx);
+			} finally {
+				delete process.env.PI_SUBAGENT_SESSION;
+			}
+
+			// A top-level sweep scheduled after the child's start ends after a child sweep would have.
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, topCtx);
+			assert.ok(await until(() => topCtx.ui.notifications.length > 0), "the top-level sweep notice arrives");
+
+			assert.deepEqual(childCtx.ui.notifications, [], "the child session showed no sweep notice");
+			assert.deepEqual(readdirSync(dirname(child.recordFile)), ["record.json"]);
+
+			await host.shutdownSession(topCtx);
+		});
+
+		void it("shows an unexpected sweep failure as an error notice", async () => {
+			const dir = createTestDir();
+			const repo = realpathSync(createCommittedRepository(join(dir, "repo")));
+			const namespace = join(repo, ".git", "pi-subagents");
+			writeFileSync(namespace, "a file where the records folders belong\n");
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(repo);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			assert.ok(await until(() => ctx.ui.notifications.length > 0), "the failure notice arrives");
+			assert.equal(ctx.ui.notifications[0]?.type, "error");
+			assert.match(ctx.ui.notifications[0]?.message ?? "", /leftover worktree sweep .* failed: ENOTDIR/);
+			assert.ok(ctx.ui.notifications[0]?.message.includes(namespace), ctx.ui.notifications[0]?.message);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("keeps the notice in the trace log when the session's context went stale meanwhile", async () => {
+			const dir = createTestDir();
+			const { repo, recordFile } = repositoryWithLeftover(dir, "repo");
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const trace = join(dir, "trace.jsonl");
+
+			const ui = recordingUi({
+				notify: () => {
+					throw new Error("This extension ctx is stale after session replacement or reload.");
+				},
+			});
+
+			const ctx = extensionContext({ cwd: repo, hasUI: false, sessionManager: SessionManager.inMemory(repo), ui });
+			process.env.PI_SUBAGENT_TRACE_LOG = trace;
+
+			try {
+				await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+				const undelivered = (): string | undefined =>
+					existsSync(trace)
+						? readFileSync(trace, "utf8")
+								.split("\n")
+								.find((line) => line.includes('"worktree-sweep.notice-undelivered"'))
+						: undefined;
+
+				assert.ok(await until(() => undelivered() !== undefined), "the undelivered notice reaches the trace log");
+				assert.ok(undelivered()?.includes(recordFile), undelivered());
+				assert.ok(undelivered()?.includes("ctx is stale"), undelivered());
+			} finally {
+				delete process.env.PI_SUBAGENT_TRACE_LOG;
+			}
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("loads the sweep module only through a dynamic import from the extension wiring", () => {
+			const sourceRoot = join(import.meta.dirname, "..", "src");
+			const wiring = readFileSync(join(sourceRoot, "subagents.ts"), "utf8");
+			const sweepModule = join(sourceRoot, "worktree", "sweep.ts");
+
+			assert.ok(wiring.includes('await import("./worktree/sweep.ts")'));
+			assert.deepEqual(
+				listFiles(sourceRoot).filter((file) =>
+					staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>
+						[sweepModule, sweepModule.replace(/\.ts$/, "")].includes(resolvePath(dirname(file), specifier)),
+					),
+				),
+				[],
+			);
 		});
 	});
 

@@ -1,6 +1,13 @@
 import { mock } from "node:test";
-import { createProcessGroupInspector, type ProcessProbe } from "../../src/runtime/process-group-liveness.ts";
 import {
+	createProcessGroupInspector,
+	type ProcessProbe,
+	readOwnProcessGroup,
+	readProcessGroup,
+} from "../../src/runtime/process-group-liveness.ts";
+import { killFixtureGroups, startSleeperGroup } from "../support/process-fixtures.ts";
+import {
+	after,
 	afterEach,
 	assert,
 	createTestDir,
@@ -310,6 +317,43 @@ void describe("process group liveness with the system ps reader", () => {
 			assert.equal(inspector.knownStopped(GROUP), false);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+void describe("process group of one process", () => {
+	after(killFixtureGroups);
+
+	void it("reads the group of a process that leads its own group from the real ps", async () => {
+		const sleeper = startSleeperGroup();
+
+		assert.equal(await readProcessGroup(sleeper.pid), sleeper.pgid);
+	});
+
+	void it("reads this process's group once and keeps the answer", async () => {
+		const first = readOwnProcessGroup();
+
+		assert.equal(readOwnProcessGroup(), first, "one read per process");
+		assert.equal(await first, await readProcessGroup(process.pid));
+	});
+
+	void it("asks ps for one process and fails naming what it printed when that is not a process group", async () => {
+		for (const printed of ["", "   \n", "abc\n", "0\n", "12 34\n"]) {
+			const calls: Array<readonly string[]> = [];
+
+			const reader = (args: readonly string[]): Promise<string> => {
+				calls.push(args);
+
+				return Promise.resolve(printed);
+			};
+
+			// oxlint-disable-next-line eslint/no-await-in-loop -- Each output is one independent case.
+			await assert.rejects(readProcessGroup(4242, reader), (error: Error) => {
+				assert.ok(error.message.includes(`ps -o pgid= -p 4242 printed "${printed.trim()}"`), error.message);
+
+				return true;
+			});
+			assert.deepEqual(calls, [["-o", "pgid=", "-p", "4242"]]);
 		}
 	});
 });
