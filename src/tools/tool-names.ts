@@ -31,6 +31,16 @@ export const SUBAGENT_DONE_TOOL_NAME = "subagent_done";
  */
 export const SUBAGENT_TOOL_EXPOSURE = "model-only";
 
+/** Every tool pi-subagents registers, in the parent or in the child: exempt from the worktree guard. */
+export const PI_SUBAGENTS_TOOL_NAMES: readonly string[] = [
+	SUBAGENT_TOOL_NAME,
+	SUBAGENT_RESUME_TOOL_NAME,
+	SUBAGENT_KILL_TOOL_NAME,
+	SET_TAB_TITLE_TOOL_NAME,
+	CALLER_PING_TOOL_NAME,
+	SUBAGENT_DONE_TOOL_NAME,
+];
+
 /**
  * Tools that LAUNCH a subagent run. Used by the mixed-batch classifier to
  * tell launches apart from siblings.

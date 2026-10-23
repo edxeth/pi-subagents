@@ -112,6 +112,10 @@ await import("./tools/timeout-reminders.test.ts");
 
 await import("./tools/child-progress-stamp.test.ts");
 
+await import("./tools/worktree-child.test.ts");
+
+await import("./tools/worktree-child-session.test.ts");
+
 await import("./tools/exit-signal.test.ts");
 
 await import("./session/completion-reason.test.ts");

@@ -31,6 +31,7 @@ import {
 	suppressCallerPingExit,
 } from "./caller-ping.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
+import { installWorktreeChild } from "./worktree-child-hooks.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
 
@@ -105,6 +106,7 @@ export default function (pi: ExtensionAPI) {
 	const contextReminders = installSubagentContextReminders(pi);
 	installSubagentTimeoutReminders(pi);
 	installChildProgressStamp(pi);
+	installWorktreeChild(pi);
 
 	const writeExitSignal = createExitSignalWriter({
 		pi,
