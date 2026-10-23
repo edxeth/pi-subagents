@@ -46,7 +46,7 @@ const MISSING_COMMAND_SCHEMA = Type.Object({ code: Type.Literal("ENOENT") });
  * procps and on macOS/BSD ps. Each row is `<pgid> <stat>`. A stat that starts
  * with `Z` is a zombie on both.
  */
-const PS_ARGS = ["-A", "-o", "pgid=", "-o", "stat="] as const;
+export const PS_ARGS = ["-A", "-o", "pgid=", "-o", "stat="] as const;
 
 const PS_ROW = /^\s*(\d+)\s+(\S+)\s*$/;
 
@@ -61,7 +61,7 @@ const PS_TIMEOUT_MS = 2000;
 
 const PS_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
-const readProcessTableWithPs: ProcessTableReader = (args) =>
+export const readProcessTableWithPs: ProcessTableReader = (args) =>
 	new Promise((resolve, reject) => {
 		execFile(
 			"ps",
@@ -75,7 +75,7 @@ const readProcessTableWithPs: ProcessTableReader = (args) =>
 	});
 
 /** The `stat` of every process in the group, or undefined when a row cannot be read. */
-function readGroupStats(table: string, groupId: number): string[] | undefined {
+export function readGroupStats(table: string, groupId: number): string[] | undefined {
 	const stats: string[] = [];
 
 	for (const line of table.split("\n")) {

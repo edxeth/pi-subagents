@@ -60,6 +60,12 @@ await import("./worktree/paths.test.ts");
 
 await import("./worktree/snapshot.test.ts");
 
+await import("./worktree/record.test.ts");
+
+await import("./worktree/claim.test.ts");
+
+await import("./worktree/liveness.test.ts");
+
 await import("./vf/flatten.test.ts");
 
 await import("./vf/criteria.test.ts");

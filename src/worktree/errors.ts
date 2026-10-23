@@ -7,7 +7,13 @@ export type ChildWorktreeErrorCode =
 	/** The checkout has sparse checkout enabled, which this version does not support. */
 	| "sparse-checkout"
 	/** The worktree root lies inside a checkout of the repository. */
-	| "root-inside-checkout";
+	| "root-inside-checkout"
+	/** A records-folder file (`record.json` or `child.json`) is missing, unreadable, or not in the expected format. */
+	| "malformed-record"
+	/** The child's claim belongs to a holder that is running or not proven stopped. */
+	| "claim-held"
+	/** The claim has a missing or unreadable `owner.json`, or a leftover `takeover/` folder blocks it; a person must clear it. */
+	| "claim-unreadable";
 
 export class ChildWorktreeError extends Error {
 	readonly code: ChildWorktreeErrorCode;
