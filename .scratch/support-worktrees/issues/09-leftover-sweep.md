@@ -1,7 +1,7 @@
 # 09: Leftover sweep at session start
 
 Label: ready-for-agent
-Status: open
+Status: done (b5af9b8fb)
 Blocked by: 02 (Ownership records, claim, and proof of stop), 06 (Capture and hand back when a worktree child's run ends)
 
 ## Context
