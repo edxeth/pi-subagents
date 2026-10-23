@@ -1,7 +1,7 @@
 # 10: LLM-as-a-Verifier on the shared worktree mechanism
 
 Label: ready-for-agent
-Status: open
+Status: done (a8ec83fd6)
 Blocked by: 04 (Handoff block and integration command), 09 (Leftover sweep at session start)
 
 ## Context
