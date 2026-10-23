@@ -1,5 +1,5 @@
 import { captureWorktree, type CaptureOutcome } from "./capture.ts";
-import { GitError, runGit } from "./git.ts";
+import { readBranchTip } from "./git.ts";
 import { type WorktreeRecord, writeRecord } from "./record.ts";
 
 /**
@@ -8,25 +8,6 @@ import { type WorktreeRecord, writeRecord } from "./record.ts";
  * holds the child's claim and has proven the child stopped. No Pi imports:
  * the detached verifier supervisor loads this module.
  */
-
-/** The commit `refs/heads/<branch>` points at, or undefined when the branch does not exist. */
-export async function readBranchTip(commonDir: string, branch: string): Promise<string | undefined> {
-	const args = ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`];
-	const outcome = await runGit(commonDir, args);
-
-	if (outcome.status === 0) return outcome.stdout.trim();
-
-	// Exit 1 without output is `rev-parse --verify --quiet`'s answer for a missing ref.
-	if (outcome.status === 1) return undefined;
-
-	throw new GitError(
-		`git ${args.join(" ")} failed (exit ${outcome.status}) in ${commonDir}: ${outcome.stderr.trim()}`,
-		commonDir,
-		args,
-		outcome.status,
-		outcome.stderr,
-	);
-}
 
 export interface RecordedCaptureInput {
 	commonDir: string;
@@ -55,7 +36,7 @@ export async function captureRecordedWorktree(input: RecordedCaptureInput): Prom
 	const outcome = await captureWorktree({
 		worktreePath: record.worktreePath,
 		branch: record.branch,
-		expectedTip: tipBefore ?? null,
+		expectedTip: tipBefore,
 		agent: record.agent,
 		childId: record.childId,
 		commonDir,

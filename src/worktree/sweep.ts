@@ -13,7 +13,8 @@ import {
 	repositoryKey,
 	resolveWorktreeRoot,
 } from "./paths.ts";
-import { captureRecordedWorktree, readBranchTip } from "./recorded-capture.ts";
+import { readBranchTip } from "./git.ts";
+import { captureRecordedWorktree } from "./recorded-capture.ts";
 import { MISSING_ENTRY_SCHEMA, pathExists } from "./record-files.ts";
 import {
 	acquireClaim,
@@ -239,7 +240,7 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 
 	if (!(await pathExists(record.worktreePath))) {
 		// The work is on the branch, waiting for integration; resume still needs the records.
-		if ((await readBranchTip(run.commonDir, record.branch)) !== undefined) return false;
+		if ((await readBranchTip(run.commonDir, record.branch)) !== null) return false;
 
 		await removeRecordsFolder(folder);
 		run.notice.deletedRecords.push(folder);

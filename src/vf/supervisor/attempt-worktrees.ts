@@ -6,7 +6,8 @@ import { git, stripFinalNewline } from "../../worktree/git.ts";
 import { renderHandoff } from "../../worktree/handoff.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../worktree/liveness.ts";
 import { pathExists } from "../../worktree/record-files.ts";
-import { captureRecordedWorktree, readBranchTip } from "../../worktree/recorded-capture.ts";
+import { readBranchTip } from "../../worktree/git.ts";
+import { captureRecordedWorktree } from "../../worktree/recorded-capture.ts";
 import { acquireClaim, type Claim, type Claimant, readRecord } from "../../worktree/record.ts";
 import type { VerifiedAttemptCapture, VerifiedRunHandoff, VerifiedRunLaunchSnapshot } from "../run/attempt-types.ts";
 import type { VerifiedCandidateRuntime, VerifiedCandidateSpec, VerifiedRunManifest } from "../run/types.ts";
@@ -234,7 +235,7 @@ async function captureStoppedAttempt(manifest: VerifiedRunManifest, runtime: Ver
 		// Only a capture the attempt branch now points at counts: a kept capture can also be one only in the folder.
 		const tip = await readBranchTip(snapshot.commonDir, spec.internalBranch);
 
-		if (tip === undefined || tip !== outcome.captureCommit) {
+		if (tip === null || tip !== outcome.captureCommit) {
 			runtime.captureError =
 				outcome.kind === "kept"
 					? outcome.reason
@@ -362,7 +363,7 @@ async function finalizeAttempt(
 			};
 		}
 
-		return kept(base, (await readBranchTip(snapshot.commonDir, spec.internalBranch)) ?? null, outcome.reason);
+		return kept(base, await readBranchTip(snapshot.commonDir, spec.internalBranch), outcome.reason);
 	} catch (error) {
 		return kept(base, null, `the final capture failed: ${error instanceof Error ? error.message : String(error)}`);
 	}
@@ -379,7 +380,7 @@ export async function winnerHandoff(manifest: VerifiedRunManifest, winnerIndex: 
 	const branch = specFor(manifest, winnerIndex).internalBranch;
 	const captureCommit = await readBranchTip(snapshot.commonDir, branch);
 
-	if (captureCommit === undefined) throw new Error(`the winner's branch ${branch} does not exist`);
+	if (captureCommit === null) throw new Error(`the winner's branch ${branch} does not exist`);
 
 	const handoff = await renderHandoff({
 		parentRoot: manifest.request.sourceRepo,
