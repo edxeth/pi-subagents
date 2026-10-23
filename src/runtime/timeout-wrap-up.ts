@@ -12,6 +12,7 @@ import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessi
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../launch/resume.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
+import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
 import { getZellijShellCommand, resolveZellijTarget, type ZellijTarget } from "../mux/zellij-runtime.ts";
@@ -30,6 +31,8 @@ import {
 } from "../tools/timeout-reminders.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
+import { setWorktreeState } from "./worktree-record-writes.ts";
+import { withinWorktreeRun } from "./worktree-run-end.ts";
 
 export interface TimeoutWrapUpRuntime {
 	getShellReadyDelayMs(): number;
@@ -166,6 +169,9 @@ function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, runnin
 	applyWrapUpBudgetEnv(env, running);
 	applyWrapUpIdentityEnv(env, running);
 
+	// Last, as at launch: the report-only child runs in the same worktree under the same guard.
+	if (invocationMetadata.worktree) Object.assign(env, persistedChildWorktreeEnv(invocationMetadata.worktree));
+
 	return env;
 }
 
@@ -207,8 +213,31 @@ async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSign
 	};
 }
 
-/** Replace the killed generation with a report-only continuation of the same session. */
+/**
+ * Replace the killed generation with a report-only continuation of the same
+ * session. A worktree child keeps its claim through the gap, its record says
+ * `restarting` until the continuation started, and nothing is captured: the
+ * run has not ended. A run the parent gave up (handed over or abandoned) gets
+ * no continuation.
+ */
 export async function restartSubagentForTimeoutWrapUp(
+	running: RunningSubagent,
+	runtime: TimeoutWrapUpRuntime,
+	signal?: AbortSignal,
+): Promise<void> {
+	const { worktree } = running;
+
+	if (!worktree) return startWrapUpGeneration(running, runtime, signal);
+
+	// Under the parent's ownership of the run: a run it gave up starts no replacement, and giving up waits for this.
+	await withinWorktreeRun(running, async () => {
+		await setWorktreeState(worktree, "restarting");
+		await startWrapUpGeneration(running, runtime, signal);
+		await setWorktreeState(worktree, "running");
+	});
+}
+
+async function startWrapUpGeneration(
 	running: RunningSubagent,
 	runtime: TimeoutWrapUpRuntime,
 	signal?: AbortSignal,

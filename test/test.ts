@@ -14,6 +14,8 @@ await import("./session/exit-sidecar.test.ts");
 
 await import("./session/timeout-sidecar.test.ts");
 
+await import("./session/worktree-sidecar.test.ts");
+
 await import("./session/launch-metadata-reader.test.ts");
 
 await import("./session/orchestrator-state.test.ts");
@@ -268,6 +270,16 @@ await import("./runtime/wait.test.ts");
 
 await import("./runtime/shutdown-policy.test.ts");
 
+await import("./runtime/worktree-run-end.test.ts");
+
+await import("./runtime/worktree-parent-exit.test.ts");
+
+await import("./runtime/worktree-timeout-restart.test.ts");
+
+await import("./runtime/worktree-run-end-delivery.test.ts");
+
+await import("./runtime/worktree-run-end-failures.test.ts");
+
 await import("./runtime/resume-tool.test.ts");
 
 await import("./runtime/resume-prompt-delivery.test.ts");
@@ -277,6 +289,8 @@ await import("./runtime/resume-zellij-delivery.test.ts");
 await import("./runtime/resume-env-deny.test.ts");
 
 await import("./runtime/resume-legacy-worktree.test.ts");
+
+await import("./runtime/resume-worktree-refusal.test.ts");
 
 await import("./runtime/skill-visibility-env.test.ts");
 

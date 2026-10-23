@@ -150,6 +150,13 @@ function resolveResumeRecords(input: ResumeSessionInput, explicitMode: "interact
 
 	assertResumePolicyEntriesValid(launchMetadata, latestLaunchMetadata);
 
+	// Ticket 07 implements decision 10; until then a worktree child is refused before any side effect.
+	if (launchMetadata?.worktree || latestLaunchMetadata?.worktree) {
+		throw new Error(
+			`Session ${input.sessionFile} ran in a child worktree; resuming worktree children is not supported yet.`,
+		);
+	}
+
 	const invocationMetadataSource =
 		launchMetadata && latestLaunchMetadata && latestLaunchMetadata !== launchMetadata
 			? mergeResumeInvocationMetadata(launchMetadata, latestLaunchMetadata)

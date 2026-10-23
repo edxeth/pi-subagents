@@ -40,6 +40,7 @@ import {
 import { formatElapsed } from "./elapsed-format.ts";
 import { type WaitRuntime, waitForSubagentResult as waitForSubagentResultWithRuntime } from "./wait.ts";
 import { restartSubagentForTimeoutWrapUp } from "./timeout-wrap-up.ts";
+import { watchWorktreeRun } from "./worktree-run-end.ts";
 import { requestVerifiedRunCancel } from "../vf/run/client.ts";
 
 export { getWatcherSignal, moduleAbortController, runningSubagents, widgetManager } from "./state.ts";
@@ -216,11 +217,10 @@ function getBackgroundWatchRuntime(): BackgroundWatchRuntime {
 	};
 }
 
+/** Watch a background child until its run ends; a worktree child's run end captures and hands back its worktree. */
 export async function watchBackgroundSubagent(running: RunningSubagent, signal?: AbortSignal) {
-	return watchBackgroundSubagentWithRuntime(
-		running,
-		getBackgroundWatchRuntime(),
-		signal ?? moduleAbortController.signal,
+	return watchWorktreeRun(running, () =>
+		watchBackgroundSubagentWithRuntime(running, getBackgroundWatchRuntime(), signal ?? moduleAbortController.signal),
 	);
 }
 
@@ -251,8 +251,11 @@ function getInteractiveWatchRuntime(): InteractiveWatchRuntime {
 	};
 }
 
+/** Watch an interactive child until its run ends; a worktree child's run end captures and hands back its worktree. */
 export async function watchSubagent(running: RunningSubagent, signal?: AbortSignal) {
-	return watchSubagentWithRuntime(running, getInteractiveWatchRuntime(), signal ?? moduleAbortController.signal);
+	return watchWorktreeRun(running, () =>
+		watchSubagentWithRuntime(running, getInteractiveWatchRuntime(), signal ?? moduleAbortController.signal),
+	);
 }
 
 function getShutdownRuntime(): ShutdownRuntime {

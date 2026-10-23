@@ -4,7 +4,7 @@ import { coordinateSubagentLaunch } from "../../src/launch/launch-coordinator.ts
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { repositoryKey } from "../../src/worktree/paths.ts";
 import { createCommittedRepository, gitOut } from "./git-repository.ts";
-import { assert, createTestDir, join, SESSION_HEADER } from "./index.ts";
+import { assert, createTestDir, join, SESSION_HEADER, writeExecutable } from "./index.ts";
 
 /** Fixtures for launching subagents into child worktrees: a parent checkout, its session, agents, and leftover checks. */
 
@@ -97,4 +97,22 @@ export function assertNoChildWorktreeLeft(fixture: Fixture): void {
 	);
 	const repoFolder = join(fixture.root, repositoryKey(join(fixture.repo, ".git")));
 	assert.deepEqual(existsSync(repoFolder) ? readdirSync(repoFolder) : [], [], "the worktree folder is gone");
+}
+
+/**
+ * Put a fake tmux first on PATH. It opens pane %42; when `execute` is set it
+ * runs the command it is asked to type in a shell, as a pane would.
+ */
+export function useFakeTmux(fixture: Fixture, execute: boolean): void {
+	const binDir = join(fixture.outer, "bin");
+	mkdirSync(binDir, { recursive: true });
+	const run = execute ? 'if [ "$4" = "-l" ]; then sh -c "$5" >/dev/null 2>&1 & fi' : ":";
+	writeExecutable(
+		binDir,
+		"tmux",
+		["#!/bin/sh", 'case "$1" in', "  new-window) printf '%%42\\n' ;;", `  send-keys) ${run} ;;`, "esac"].join("\n"),
+	);
+	process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
+	process.env.PI_SUBAGENT_MUX = "tmux";
+	process.env.TMUX = "fake-tmux-socket";
 }

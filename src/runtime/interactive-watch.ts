@@ -82,6 +82,21 @@ async function closeTimedOutSurface(
 	return false;
 }
 
+/**
+ * Close the child's pane after its generation ended. A close that fails may
+ * leave the child running, so the reason is kept: a worktree child is then
+ * not proven stopped and keeps its folder.
+ */
+async function closeSurfaceRecordingFailure(running: RunningSubagent, runtime: InteractiveWatchRuntime): Promise<void> {
+	const surface = running.surface;
+
+	try {
+		await runtime.closeRunningSurface(running);
+	} catch (error) {
+		running.stopUnprovenReason = `closing its pane ${surface ?? "(unknown)"} failed: ${error instanceof Error ? error.message : String(error)}`;
+	}
+}
+
 function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget): SubagentResult {
 	const timeoutFields = recordTimeoutOutcome(running);
 	const result = buildInteractiveTimeoutExitResult(running, timeoutFields);
@@ -278,9 +293,7 @@ async function buildInteractiveGenerationResult(
 	const timeoutFields = recordTimeoutOutcome(running, pollResult);
 	cleanupDoneSentinel(running);
 
-	try {
-		await runtime.closeRunningSurface(running);
-	} catch {}
+	await closeSurfaceRecordingFailure(running, runtime);
 
 	return {
 		kind: "result",
@@ -342,9 +355,7 @@ async function handleInteractiveWatchError(
 	});
 	cleanupDoneSentinel(running);
 
-	try {
-		await runtime.closeRunningSurface(running);
-	} catch {}
+	await closeSurfaceRecordingFailure(running, runtime);
 
 	if (wrapUpRestartPending(running, signal)) return { kind: "restart" };
 
@@ -406,9 +417,7 @@ async function finishForWrapUpRestartIfDue(
 
 	cleanupDoneSentinel(running);
 
-	try {
-		await runtime.closeRunningSurface(running);
-	} catch {}
+	await closeSurfaceRecordingFailure(running, runtime);
 
 	return true;
 }

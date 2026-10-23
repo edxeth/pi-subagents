@@ -15,6 +15,7 @@ import {
 	projectAgents,
 	registeredWorktrees,
 	startFixture,
+	useFakeTmux,
 	writeAgent,
 } from "../support/worktree-launch.ts";
 import { assertChildWorktreeError } from "../support/worktree-records.ts";
@@ -59,24 +60,6 @@ async function assertKeptWithoutClaim(fixture: Fixture): Promise<void> {
 		"the branch stays",
 	);
 	assert.ok(!existsSync(join(records, "claim")), "the claim is released");
-}
-
-/**
- * Put a fake tmux first on PATH. It opens pane %42; when `execute` is set it
- * runs the command it is asked to type in a shell, as a pane would.
- */
-function useFakeTmux(fixture: Fixture, execute: boolean): void {
-	const binDir = join(fixture.outer, "bin");
-	mkdirSync(binDir, { recursive: true });
-	const run = execute ? 'if [ "$4" = "-l" ]; then sh -c "$5" >/dev/null 2>&1 & fi' : ":";
-	writeExecutable(
-		binDir,
-		"tmux",
-		["#!/bin/sh", 'case "$1" in', "  new-window) printf '%%42\\n' ;;", `  send-keys) ${run} ;;`, "esac"].join("\n"),
-	);
-	process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-	process.env.PI_SUBAGENT_MUX = "tmux";
-	process.env.TMUX = "fake-tmux-socket";
 }
 
 /** Launch an interactive child of `agent`; `spawnAcknowledgementTimeoutMs` replaces the production wait budget. */
