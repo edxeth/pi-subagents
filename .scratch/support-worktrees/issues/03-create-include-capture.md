@@ -1,7 +1,7 @@
 # 03: Create child worktrees, copy .worktreeinclude files, capture, and remove
 
 Label: ready-for-agent
-Status: in progress (include.ts and capture.ts landed in 1ab306efc; create.ts pending)
+Status: done (include.ts and capture.ts in 1ab306efc; create.ts in e99c19efb)
 Blocked by: 01 (Worktree core), 02 (Ownership records, claim, and proof of stop)
 
 ## Context

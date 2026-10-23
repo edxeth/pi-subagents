@@ -1,7 +1,7 @@
 # 05: Frontmatter field, global default, and launching into a child worktree
 
 Label: ready-for-agent
-Status: open
+Status: done (e99c19efb)
 Blocked by: 02 (Ownership records, claim, and proof of stop), 03 (Create child worktrees, copy .worktreeinclude files, capture, and remove)
 
 ## Context
