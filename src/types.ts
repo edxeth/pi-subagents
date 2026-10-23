@@ -57,6 +57,13 @@ export interface SubagentParamsInput {
 	 * model-callable tool input like `forcedCwd`.
 	 */
 	launchEnv?: Record<string, string>;
+	/**
+	 * Internal, runtime-only launch override: the child session file, chosen
+	 * before planning (a verified fan-out attempt derives its child id and
+	 * worktree from this name). Stripped from model-callable tool input like
+	 * `forcedCwd`.
+	 */
+	sessionFile?: string;
 }
 
 export interface WaitParams {

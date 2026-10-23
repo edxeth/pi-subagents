@@ -24,14 +24,16 @@ import {
 	buildSupervisedRun,
 	gitRun as run,
 	setupVerifiedRunFixture as setupFixture,
+	storedHandedBackManifest,
 	storedLegacyManifest,
 	waitForVerifiedRunState as waitForState,
+	writeStoredVerifiedRun,
 } from "../support/verified-runs.ts";
 
 /**
  * Delivery protocol for verified fan-outs: origin-gated recipients, the
- * lease/receipt handshake, provenance notices, observer rights, and lineage
- * freezing. Live-process tests like verified-run.test.ts (real detached
+ * lease/receipt handshake, observer rights, and lineage freezing (the
+ * provenance notice has its own suite, provenance-notice.test.ts). Live-process tests like verified-run.test.ts (real detached
  * supervisor, real worktrees, mock verifier backend).
  */
 
@@ -79,7 +81,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -108,7 +110,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -142,7 +144,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -173,7 +175,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -195,34 +197,29 @@ void describe("verified fan-out reattach", () => {
 	});
 
 	void it("delivers a finished run only to its authorized recipient session", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
+		// A version-4 run record as its supervisor left it: the winner's
+		// branch handed back, nothing staged (plan decision 16).
+		const repo = createTestDir();
+		mkdirSync(join(repo, ".git"), { recursive: true });
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
-			repo,
-			fakePi,
-			captureDir,
-			[
-				{ marker: "VF-GOOD", change: "good change" },
-				{ marker: "VF-MID", change: "mid change" },
-			],
-			{
-				baseDir: verifiedRunsBaseDir(repo),
-				parentSessionId: "session-origin",
-				authorizedRecipients: ["session-origin", "session-ancestor"],
-			},
+		const runDir = writeStoredVerifiedRun(
+			verifiedRunsBaseDir(repo),
+			"vf-stored-recipients",
+			storedHandedBackManifest("vf-stored-recipients", repo, ["session-origin", "session-ancestor"]),
 		);
 
-		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		const { messages, sink } = captureSink();
 
 		// An unrelated session in the same project receives nothing.
 		const stranger = await adoptVerifiedRuns(sink, repo, { sessionId: "session-stranger" });
 		assert.equal(stranger.find((entry) => entry.runDir === runDir)?.action, "awaiting-origin");
 		assert.equal(messages.length, 1, "an unrelated session gets the provenance notice only");
-		assert.match(messages[0].content, /git diff --staged/);
+		assert.match(
+			messages[0].content,
+			/handed back this run's winner on branch `pi-subagents\/vf\/stored-recipients\/w1`/,
+		);
 		assert.doesNotMatch(
 			messages[0].content,
 			/Final report/,
@@ -234,11 +231,13 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(origin.find((entry) => entry.runDir === runDir)?.action, "delivered");
 		assert.equal(messages.length, 2, "notice for the stranger, report for the origin");
 		assert.match(messages[1].content, /Final report for VF-GOOD/);
+		assert.match(messages[1].content, /Stored handoff block for pi-subagents\/vf\/stored-recipients\/w1\./);
 
 		// A second authorized session (the ancestor) finds it already delivered.
 		const ancestor = await adoptVerifiedRuns(sink, repo, { sessionId: "session-ancestor" });
 		assert.equal(ancestor.find((entry) => entry.runDir === runDir)?.action, "already-delivered");
 		assert.equal(messages.length, 2);
+		rmSync(repo, { recursive: true, force: true });
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 
@@ -260,7 +259,7 @@ void describe("verified fan-out reattach", () => {
 		run(otherRepo, "add", "-A");
 		run(otherRepo, "commit", "-q", "-m", "base");
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -294,7 +293,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -328,7 +327,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -357,7 +356,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -417,7 +416,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir, runId } = buildSupervisedRun(
+		const { runDir, runId } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -479,7 +478,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir, runId } = buildSupervisedRun(
+		const { runDir, runId } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -529,7 +528,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -560,44 +559,13 @@ void describe("verified fan-out reattach", () => {
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 
-	void it("sends the provenance notice once per session process", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
-
-		const { runDir } = buildSupervisedRun(
-			repo,
-			fakePi,
-			captureDir,
-			[
-				{ marker: "VF-GOOD", change: "good change" },
-				{ marker: "VF-MID", change: "mid change" },
-			],
-			{ baseDir: verifiedRunsBaseDir(repo), parentSessionId: "session-origin" },
-		);
-
-		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		const { messages, sink } = captureSink();
-		const noticeCount = () => messages.filter((m) => /detached supervisor staged/.test(m.content)).length;
-		const first = await adoptVerifiedRuns(sink, repo, { sessionId: "session-stranger" });
-		assert.equal(first.find((entry) => entry.runDir === runDir)?.action, "awaiting-origin");
-		assert.equal(noticeCount(), 1);
-		// A repeated session_start in the same process (reload/replacement)
-		// must not repeat the notice.
-		const second = await adoptVerifiedRuns(sink, repo, { sessionId: "session-stranger" });
-		assert.equal(second.find((entry) => entry.runDir === runDir)?.action, "awaiting-origin");
-		assert.equal(noticeCount(), 1, "no duplicate notice within one process");
-		rmSync(artifactRoot, { recursive: true, force: true });
-	});
-
 	void it("delivers without triggering a turn when asked (print-mode adoption)", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -640,7 +608,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -673,7 +641,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir, runId } = buildSupervisedRun(
+		const { runDir, runId } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -707,7 +675,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir, runId } = buildSupervisedRun(
+		const { runDir, runId } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -746,7 +714,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -789,7 +757,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -834,7 +802,7 @@ void describe("verified fan-out reattach", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -912,43 +880,6 @@ void describe("verified fan-out reattach", () => {
 			true,
 		);
 		rmSync(repo, { recursive: true, force: true });
-		rmSync(artifactRoot, { recursive: true, force: true });
-	});
-
-	void it("notifies an observer when its watched run applies a winner", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
-
-		const { runDir } = buildSupervisedRun(
-			repo,
-			fakePi,
-			captureDir,
-			[
-				{ marker: "VF-GOOD", change: "good change" },
-				{ marker: "VF-MID", change: "mid change" },
-			],
-			{ baseDir: verifiedRunsBaseDir(repo), parentSessionId: "session-origin" },
-		);
-
-		await waitForState(runDir, "running");
-		const { messages, sink } = captureSink();
-		const adopted = await adoptVerifiedRuns(sink, repo, { sessionId: "session-stranger" });
-		assert.equal(adopted.find((entry) => entry.runDir === runDir)?.action, "watching");
-		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		const deadline = Date.now() + 10_000;
-
-		while (!messages.some((m) => /detached supervisor staged/.test(m.content)) && Date.now() < deadline) {
-			// oxlint-disable-next-line no-await-in-loop -- poll: each message check must follow the previous sleep.
-			await sleep(200);
-		}
-
-		assert.equal(
-			messages.some((m) => /detached supervisor staged/.test(m.content)),
-			true,
-			"the observer learns its watched run staged a winner",
-		);
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 

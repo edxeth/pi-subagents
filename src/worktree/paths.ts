@@ -107,6 +107,15 @@ export function childBranchName(agent: string, childId: string): string {
 	return `${BRANCH_NAMESPACE}/${safeNameSegment(agent, "agent")}/${childId}`;
 }
 
+/**
+ * The branch of LLM-as-a-Verifier attempt `index` (1-based) of run `runId`:
+ * `pi-subagents/vf/<run>/w<i>`. The run id's leading `vf-` is dropped, so
+ * the name carries "vf" once, and the rest is made valid for a ref.
+ */
+export function vfAttemptBranchName(runId: string, index: number): string {
+	return `${BRANCH_NAMESPACE}/vf/${safeNameSegment(runId.replace(/^vf-/, ""), "run")}/w${index}`;
+}
+
 /** The rescue branch `pi-subagents/<agent>/<child id>-rescue-<n>`, which saves a capture made while the child was off its child branch. */
 export function rescueBranchName(agent: string, childId: string, n: number): string {
 	return `${childBranchName(agent, childId)}-rescue-${n}`;

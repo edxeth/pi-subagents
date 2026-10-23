@@ -11,8 +11,10 @@ import { readFileSync } from "node:fs";
 import type { SubagentParamsInput, SubagentResult } from "../../types.ts";
 import { releaseSlots } from "../../runtime/spawn-width.ts";
 import { waitForVerifiedRunResult } from "./client.ts";
+import { isVerifiedRunFinal } from "./run-finality.ts";
 import {
 	acquireVerifiedRunDeliveryLease,
+	isLegacyVerifiedRun,
 	releaseVerifiedRunDeliveryLease,
 	verifiedRunResultGeneration,
 	writeVerifiedRunDeliveryReceipt,
@@ -167,12 +169,14 @@ export function verifiedRunToSubagentResult(
 
 	if (result.ok && result.selection) {
 		const selection = result.selection;
+		// Version 4 hands back the winner's branch (plan decision 16); earlier runs staged it and render as before.
+		const handoff = isLegacyVerifiedRun(manifest) || !result.handoff ? "" : `\n\n${result.handoff.text}`;
 		const footer = verificationFooter(manifest, selection, result.apply, runDir);
 
 		return {
 			name: params.name,
 			task: params.task,
-			summary: `${selection.winnerReport}${footer}`,
+			summary: `${selection.winnerReport}${handoff}${footer}`,
 			summarySource: "subagent",
 			sessionFile: selection.winnerSessionFile,
 			exitCode: 0,
@@ -181,10 +185,12 @@ export function verifiedRunToSubagentResult(
 		};
 	}
 
+	const branches = isLegacyVerifiedRun(manifest) ? "" : attemptBranchesFooter(manifest, runDir);
+
 	return {
 		name: params.name,
 		task: params.task,
-		summary: result.failure?.message ?? `llm-as-a-verifier run ${manifest.runId} failed.`,
+		summary: `${result.failure?.message ?? `llm-as-a-verifier run ${manifest.runId} failed.`}${branches}`,
 		exitCode: 1,
 		elapsed,
 		errorMessage: result.failure ? `${result.failure.code}: ${result.failure.message}` : "run failed",
@@ -192,10 +198,53 @@ export function verifiedRunToSubagentResult(
 }
 
 /**
+ * Where every attempt of a version-4 run stays: its branch, and its folder
+ * when the final capture kept it (or, before the run is final, every
+ * folder). Nothing is staged into the parent checkout.
+ */
+function attemptLocations(manifest: VerifiedRunManifest, exclude: number | null): string[] {
+	const finals = manifest.result?.attempts;
+
+	return manifest.request.candidates
+		.filter((spec) => spec.index !== exclude)
+		.map((spec) => {
+			const final = finals?.find((attempt) => attempt.index === spec.index);
+			const keptFolder = final === undefined || final.outcome !== "removed";
+			// A rescue made when the attempt stopped is on record before the final capture.
+			const stopRescue = manifest.candidates.find((runtime) => runtime.index === spec.index)?.rescue?.branch;
+			const rescueBranch = final?.rescueBranch ?? stopRescue;
+			const rescue = rescueBranch ? `, rescue branch \`${rescueBranch}\`` : "";
+
+			return `w${spec.index} \`${spec.internalBranch}\`${rescue}${keptFolder ? `, folder ${spec.worktree}` : ""}`;
+		});
+}
+
+/** The footer of a version-4 run without a winner: the attempt branches stay, and there is nothing to integrate. */
+function attemptBranchesFooter(manifest: VerifiedRunManifest, runDir: string): string {
+	const final = isVerifiedRunFinal(manifest);
+
+	const intro = final
+		? "no winner was handed back; the attempt branches stay"
+		: "the run is not final; every attempt folder and branch stays until it is";
+
+	return `\n\n[llm-as-a-verifier ${manifest.runId}: ${intro}: ${attemptLocations(manifest, null).join("; ")}; artifacts ${runDir}]`;
+}
+
+/** The handback line of a version-4 winner: its branch (the handoff block above holds the command) and the runner-up branches. */
+function handbackLine(manifest: VerifiedRunManifest, selection: VerifiedRunSelection): string {
+	const runnersUp = attemptLocations(manifest, selection.winnerIndex);
+	const others = runnersUp.length > 0 ? `; the other attempts' branches stay: ${runnersUp.join("; ")}` : "";
+
+	return `winner handed back on branch \`${selection.winnerBranch}\`, nothing was staged in the parent checkout${others}`;
+}
+
+/**
  * Compact verification footer (ticket 08): everything needed to audit the
  * selection — N, winner id, rank, criteria, verifier token usage, artifact
- * path — plus the inspect/undo commands for the applied winner. The rank is
- * the verifier's relative preference between attempts, not a grade.
+ * path — plus where the winner went: for version 4, its handed-back branch
+ * and the runner-up branches; for a legacy run, the inspect/undo commands of
+ * the staged winner. The rank is the verifier's relative preference between
+ * attempts, not a grade.
  */
 function verificationFooter(
 	manifest: VerifiedRunManifest,
@@ -205,11 +254,13 @@ function verificationFooter(
 ): string {
 	const usage = selection.usage;
 
-	const applyLine = apply?.applied
-		? `winner changes staged — inspect \`git diff --staged\`; undo only if the user asks: \`git reset --hard ${manifest.request.baseCommit}\``
-		: apply
-			? `winner not applied (${apply.code}); kept on branch \`${selection.winnerBranch}\``
-			: `winner kept on branch \`${selection.winnerBranch}\``;
+	const applyLine = !isLegacyVerifiedRun(manifest)
+		? handbackLine(manifest, selection)
+		: apply?.applied
+			? `winner changes staged — inspect \`git diff --staged\`; undo only if the user asks: \`git reset --hard ${manifest.request.baseCommit}\``
+			: apply
+				? `winner not applied (${apply.code}); kept on branch \`${selection.winnerBranch}\``
+				: `winner kept on branch \`${selection.winnerBranch}\``;
 
 	return (
 		`\n\n[llm-as-a-verifier ${manifest.runId}: winner w${selection.winnerIndex} of ` +

@@ -6,25 +6,33 @@ import { isPidAlive } from "../supervisor/manifest.ts";
 import { resolveSupervisorRuntime } from "../supervisor/spawn.ts";
 import { defaultVerifierCachePath } from "../verifier/bridge.ts";
 import {
+	isLegacyVerifiedRun,
 	isTerminalRunState,
 	isVerifiedRunDelivered,
 	newVerifiedRunLeaseId,
 	readVerifiedRunManifest,
-	RETRYABLE_VERIFICATION_FAILURE_CODES,
+	VERIFIED_RUN_MANIFEST_VERSION,
 	verifiedRunFilePaths,
 	verifiedRunResultGeneration,
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
 } from "./types.ts";
 import { takeVerifiedRunCareLease } from "./care-lease.ts";
+import {
+	isFinalCleanupPending,
+	isRetryableFailureCode,
+	isVerifiedRunFinal,
+	RETRYABLE_VERIFICATION_FAILURE_CODES,
+} from "./run-finality.ts";
 
 /**
  * Parent-side API for verified fan-out runs (ticket 07).
  *
  * `startVerifiedRun` freezes the request into a durable manifest and spawns
- * a DETACHED supervisor process that owns the run: worktree creation,
- * candidate spawning, settling, and selection all continue under the
- * supervisor when the parent quits, reloads, or is replaced. A parent
+ * a DETACHED supervisor process that owns the run: the attempt worktrees'
+ * claims, candidate spawning, settling, selection, and the winner's handoff
+ * all continue under the supervisor when the parent quits, reloads, or is
+ * replaced. A parent
  * re-attaches with `attachVerifiedRun` / `waitForVerifiedRunResult` and
  * acquires the delivery lease with `acquireVerifiedRunDeliveryLease` to deliver the result exactly once.
  */
@@ -47,12 +55,15 @@ export interface StartedVerifiedRun {
 	runDir: string;
 	leaseId: string;
 	manifestPath: string;
+	/** The detached supervisor process; it leads its own process group. */
+	supervisorPid: number;
 }
 
 /**
  * Write the provisioning manifest and spawn the detached supervisor that
- * owns the run. The request must already be fully resolved (worktree paths,
- * candidate argv, verifier); this function spends nothing on candidates.
+ * owns the run. The request must already be fully resolved (attempt
+ * worktrees created, candidate argv, verifier); this function spends nothing
+ * on candidates.
  */
 export function startVerifiedRun(options: {
 	baseDir: string;
@@ -66,7 +77,7 @@ export function startVerifiedRun(options: {
 	const leaseId = newVerifiedRunLeaseId();
 	const now = new Date().toISOString();
 	writeVerifiedRunManifest(runDir, {
-		version: 3,
+		version: VERIFIED_RUN_MANIFEST_VERSION,
 		runId: options.runId,
 		createdAt: now,
 		updatedAt: now,
@@ -76,37 +87,77 @@ export function startVerifiedRun(options: {
 		request: options.request,
 		candidates: [],
 		result: null,
+		// Decision 16: no attempt has started; the supervisor adds each one before spawning it.
+		launchIntents: [],
 	});
-	spawnVerifiedSupervisor(runDir, leaseId, options.env);
+	const supervisorPid = spawnVerifiedSupervisor(runDir, leaseId, options.env);
 
-	return { runId: options.runId, runDir, leaseId, manifestPath: paths.manifest };
+	return { runId: options.runId, runDir, leaseId, manifestPath: paths.manifest, supervisorPid };
 }
 
-function spawnVerifiedSupervisor(runDir: string, leaseId: string, env?: NodeJS.ProcessEnv): void {
+/** A version-4 run whose final outcome is recorded but whose attempt cleanup has not finished (decision 16). */
+function isVerifiedRunCleanupPending(manifest: VerifiedRunManifest): boolean {
+	return !isLegacyVerifiedRun(manifest) && isFinalCleanupPending(manifest);
+}
+
+/** A version-4 run that halted on a retryable failure: terminal for delivery, but not final, so its folders stay. */
+function isHaltedRun(manifest: VerifiedRunManifest): boolean {
+	return !isLegacyVerifiedRun(manifest) && isTerminalRunState(manifest.state) && !isVerifiedRunFinal(manifest);
+}
+
+/** Spawn the detached supervisor and return its PID. */
+function spawnVerifiedSupervisor(runDir: string, leaseId: string, env?: NodeJS.ProcessEnv): number {
 	const runtime = resolveSupervisorRuntime();
 	const paths = verifiedRunFilePaths(runDir);
 	const logFd = openSync(paths.supervisorLog, "a");
 
-	const child = spawn(runtime.command, [getVerifiedSupervisorEntry(), runDir, leaseId], {
+	// The override's arguments (PI_SUBAGENT_SUPERVISOR_RUNTIME="node --experimental-strip-types") go before the entry.
+	const child = spawn(runtime.command, [...runtime.preArgs, getVerifiedSupervisorEntry(), runDir, leaseId], {
 		detached: true, // survives parent quit; gets its own process group
 		stdio: ["ignore", logFd, logFd],
 		env: env ?? process.env,
 	});
 
 	child.unref();
+
+	if (child.pid === undefined)
+		throw new Error(`the verified-run supervisor for ${runDir} could not be started (${runtime.command})`);
+
+	return child.pid;
+}
+
+/**
+ * Refuse to drive a run written before version 4 (plan decision 16): such a
+ * run staged its winner into the parent checkout, and a replacement
+ * supervisor or a retry would run this build's supervisor code on it. The
+ * error names what is left to clean by hand.
+ */
+function assertNotLegacyRun(manifest: VerifiedRunManifest, action: string): void {
+	if (!isLegacyVerifiedRun(manifest)) return;
+
+	const folders = manifest.request.candidates.map((candidate) => candidate.worktree);
+	const branches = manifest.request.candidates.map((candidate) => candidate.internalBranch);
+
+	throw new Error(
+		`Cannot ${action}: run ${manifest.runId} has run-record version ${manifest.version}; it was created by an earlier pi-subagents version that staged the winner into the parent checkout, and this version never drives such a run. ` +
+			`Clean up by hand in ${manifest.request.sourceRepo}: remove the attempt worktree folders ${folders.join(", ")} (\`git worktree remove <folder>\`), and delete the branches ${branches.join(", ")} once nothing on them is needed.`,
+	);
 }
 
 /** Replace a supervisor whose lease is dead; the new one adopts live candidates. */
 export function respawnVerifiedSupervisor(runDir: string, options: { env?: NodeJS.ProcessEnv } = {}): void {
 	const manifest = readVerifiedRunManifest(runDir);
 
-	if (isTerminalRunState(manifest.state)) {
+	// A final run whose cleanup was interrupted gets a supervisor that only finishes the cleanup.
+	if (isTerminalRunState(manifest.state) && !isVerifiedRunCleanupPending(manifest)) {
 		throw new Error(`Cannot respawn supervisor: run ${manifest.runId} is already ${manifest.state}.`);
 	}
 
 	if (manifest.lease && isPidAlive(manifest.lease.pid)) {
 		throw new Error(`Cannot respawn supervisor for run ${manifest.runId}: pid ${manifest.lease.pid} is still alive.`);
 	}
+
+	assertNotLegacyRun(manifest, "replace the supervisor");
 
 	const care = takeVerifiedRunCareLease(runDir);
 
@@ -122,9 +173,9 @@ export function respawnVerifiedSupervisor(runDir: string, options: { env?: NodeJ
 
 /**
  * Retry verification for a halted run (ticket 06): re-rank the preserved
- * candidate traces without re-running any candidate. Allowed only for
- * selection-phase failures whose candidates all settled and whose sessions
- * and worktrees are intact. An optional verifier override lets the parent
+ * candidate traces and captures without re-running any candidate. Allowed
+ * only for selection-phase failures of a version 4 run whose candidates all
+ * settled and whose sessions and kept attempt folders are intact. An optional verifier override lets the parent
  * point the retry at a repaired backend (fixed credentials, another model,
  * another criteria file) under the same non-empty model/criteria rules as
  * the original launch.
@@ -136,6 +187,7 @@ export function retryVerifiedRunVerification(
 	const manifest = readVerifiedRunManifest(runDir);
 
 	assertVerificationRetryAllowed(manifest);
+	assertNotLegacyRun(manifest, "retry verification");
 	assertRetryableFailure(manifest);
 	assertRetryArtifactsPresent(manifest);
 	applyRetryVerifierOverride(manifest, options.verifier);
@@ -150,15 +202,25 @@ export function retryVerifiedRunVerification(
 	manifest.leaseId = leaseId;
 	manifest.lease = null;
 	writeVerifiedRunManifest(runDir, manifest);
-	// Each verification attempt's outcome is deliverable exactly once: the
-	// rotated generation invalidates old leases and receipts with it.
+	resetDeliveryArtifacts(runDir);
 	const paths = verifiedRunFilePaths(runDir);
+	const supervisorPid = spawnVerifiedSupervisor(runDir, leaseId, options.env);
+
+	return { runId: manifest.runId, runDir, leaseId, manifestPath: paths.manifest, supervisorPid };
+}
+
+/**
+ * Each outcome of a run is deliverable exactly once: after its result
+ * generation rotates (a verification retry, a cancelled halted run), the
+ * previous generation's delivery claim, lease, and receipt are removed, so
+ * the new outcome is delivered once more.
+ */
+function resetDeliveryArtifacts(runDir: string): void {
+	const paths = verifiedRunFilePaths(runDir);
+
 	rmSync(paths.deliveryClaim, { force: true });
 	rmSync(paths.deliveryLease, { force: true });
 	rmSync(paths.deliveryReceipt, { force: true });
-	spawnVerifiedSupervisor(runDir, leaseId, options.env);
-
-	return { runId: manifest.runId, runDir, leaseId, manifestPath: paths.manifest };
 }
 
 /** A retry re-ranks an already-settled selection-phase failure; anything else still running or already won stays put. */
@@ -175,7 +237,7 @@ function assertVerificationRetryAllowed(manifest: VerifiedRunManifest): void {
 function assertRetryableFailure(manifest: VerifiedRunManifest): void {
 	const failure = manifest.result?.failure;
 
-	if (!failure || !RETRYABLE_VERIFICATION_FAILURE_CODES.some((code) => code === failure.code)) {
+	if (!failure || !isRetryableFailureCode(failure.code)) {
 		throw new Error(
 			`Cannot retry verification: run ${manifest.runId} failed with ${failure?.code ?? "(no failure recorded)"}, ` +
 				`which is not a selection-phase failure (${RETRYABLE_VERIFICATION_FAILURE_CODES.join(", ")}). Start a fresh launch instead.`,
@@ -236,9 +298,9 @@ export function attachVerifiedRun(runDir: string): VerifiedRunSnapshot {
 	};
 }
 
-/** True when a run has no live supervisor but is not terminal (needs respawn). */
+/** True when a run has no live supervisor but is not terminal, or is final with its cleanup unfinished (needs respawn). */
 export function isVerifiedRunOrphaned(snapshot: VerifiedRunSnapshot): boolean {
-	if (isTerminalRunState(snapshot.manifest.state)) return false;
+	if (isTerminalRunState(snapshot.manifest.state) && !isVerifiedRunCleanupPending(snapshot.manifest)) return false;
 
 	return !snapshot.manifest.lease || !isPidAlive(snapshot.manifest.lease.pid);
 }
@@ -276,7 +338,10 @@ export function waitForVerifiedRunResult(
 				return;
 			}
 
-			if (isTerminalRunState(manifest.state)) {
+			// A final run's live supervisor is still removing attempt folders: its record is complete only after that.
+			const cleaning = isVerifiedRunCleanupPending(manifest) && isPidAlive(manifest.lease?.pid);
+
+			if (isTerminalRunState(manifest.state) && !cleaning) {
 				clear();
 				resolve(manifest);
 
@@ -319,14 +384,81 @@ export function requestVerifiedRunCancel(runDir: string): void {
 	}
 }
 
+/**
+ * Cancel a run that halted on a retryable failure (decision 16): its record
+ * becomes final (`cancelled`) before anything is removed, and a supervisor
+ * that only finishes the attempt cleanup is started; no candidate and no
+ * verifier runs again. Its delivery generation rotates, like a retry.
+ */
+function cancelHaltedRun(runDir: string, manifest: VerifiedRunManifest): void {
+	const halted = manifest.result?.failure;
+	const leaseId = newVerifiedRunLeaseId();
+
+	manifest.state = "cancelled";
+	manifest.result = {
+		ok: false,
+		selection: null,
+		apply: null,
+		failure: {
+			code: "cancelled",
+			message: `run ${manifest.runId} was cancelled after its verification halted (${halted?.code ?? "unknown"}: ${halted?.message ?? "no message"})`,
+		},
+		artifacts: manifest.result?.artifacts ?? { traces: [], report: "winner-report.md", ranking: "ranking.json" },
+		elapsedMs: manifest.result?.elapsedMs ?? 0,
+		finishedAt: new Date().toISOString(),
+	};
+	manifest.resultGeneration = verifiedRunResultGeneration(manifest) + 1;
+	manifest.leaseId = leaseId;
+	manifest.lease = null;
+	writeVerifiedRunManifest(runDir, manifest);
+	resetDeliveryArtifacts(runDir);
+	spawnVerifiedSupervisor(runDir, leaseId);
+}
+
+/** Wait until a final run's cleanup is recorded, or its cleanup supervisor exited without finishing it. */
+async function waitForAttemptCleanup(runDir: string, pollMs: number, deadline: number): Promise<VerifiedRunManifest> {
+	for (;;) {
+		const manifest = readVerifiedRunManifest(runDir);
+		const gaveUp = manifest.lease !== null && !isPidAlive(manifest.lease.pid);
+
+		if (!isVerifiedRunCleanupPending(manifest) || gaveUp) return manifest;
+
+		if (Date.now() > deadline) throw new Error(`Timed out waiting for the attempt cleanup of run ${manifest.runId}.`);
+
+		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous sleep.
+		await new Promise((resolve) => setTimeout(resolve, pollMs));
+	}
+}
+
 export async function cancelVerifiedRun(
 	runDir: string,
 	options: { timeoutMs?: number; pollMs?: number } = {},
 ): Promise<{ outcome: "cancelled" | "already-terminal"; manifest: VerifiedRunManifest }> {
-	const manifest = readVerifiedRunManifest(runDir);
+	const pollMs = options.pollMs ?? 250;
+	const deadline = Date.now() + (options.timeoutMs ?? Number.POSITIVE_INFINITY);
+	let manifest = readVerifiedRunManifest(runDir);
 
-	if (isTerminalRunState(manifest.state)) return { outcome: "already-terminal", manifest };
-	requestVerifiedRunCancel(runDir);
+	// A halted run's supervisor may still be releasing its claims; the cancellation starts once it is gone.
+	while (isHaltedRun(manifest) && isPidAlive(manifest.lease?.pid) && Date.now() < deadline) {
+		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous sleep.
+		await new Promise((resolve) => setTimeout(resolve, pollMs));
+		manifest = readVerifiedRunManifest(runDir);
+	}
+
+	if (isHaltedRun(manifest)) {
+		if (isPidAlive(manifest.lease?.pid)) {
+			throw new Error(`Cannot cancel run ${manifest.runId}: its supervisor (pid ${manifest.lease?.pid}) did not exit.`);
+		}
+
+		cancelHaltedRun(runDir, manifest);
+
+		return { outcome: "cancelled", manifest: await waitForAttemptCleanup(runDir, pollMs, deadline) };
+	} else if (isTerminalRunState(manifest.state)) {
+		return { outcome: "already-terminal", manifest };
+	} else {
+		requestVerifiedRunCancel(runDir);
+	}
+
 	const final = await waitForVerifiedRunResult(runDir, options);
 
 	return { outcome: "cancelled", manifest: final };

@@ -84,7 +84,7 @@ function inheritedValue(name: string): string | undefined {
 }
 
 /** The inherited root of a nested child, else the root this top-level session resolves. */
-function launchWorktreeRoot(): string {
+export function launchWorktreeRoot(): string {
 	return resolve(inheritedValue(ROOT_ENV) ?? resolveWorktreeRoot(process.env));
 }
 

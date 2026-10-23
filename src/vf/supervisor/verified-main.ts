@@ -1,41 +1,53 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import type { Claim } from "../../worktree/record.ts";
 import { isPidAlive } from "./manifest.ts";
-import { createCandidateWorktrees, preflightWorktreeSource } from "../worktrees.ts";
-import { applyWinnerToSource, ApplyError, cleanupRunWorktrees } from "../apply.ts";
+import {
+	captureStoppedAttempts,
+	finalizeAttempts,
+	ownAttemptClaims,
+	releaseAttemptClaims,
+	requireLaunchSnapshot,
+	settleUnknownLaunches,
+	winnerHandoff,
+} from "./attempt-worktrees.ts";
 import { runVerifierProbe } from "../verifier/bridge.ts";
-import { VerifierBridgeError, type VerifierSelectResponse } from "../verifier/bridge-contract.ts";
-import { RETRYABLE_VERIFICATION_FAILURE_CODES } from "../run/types.ts";
+import { VerifierBridgeError } from "../verifier/bridge-contract.ts";
+import { isFinalCleanupPending, isRetryableFailureCode, isVerifiedRunFinal } from "../run/run-finality.ts";
 import {
 	collapseDuplicates,
+	failureResult,
 	selectWinner,
 	settleCandidates,
+	writeResultArtifacts,
 	writeTraceArtifacts,
 	SettleAbort,
 } from "./verified-settle.ts";
 import {
 	isCandidateGroupAlive,
+	isLegacyVerifiedRun,
 	isTerminalRunState,
 	readVerifiedRunManifest,
 	verifiedRunFilePaths,
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
-	type VerifiedRunApply,
 	type VerifiedRunResult,
-	type VerifiedRunSelection,
+	type VerifiedRunState,
 } from "../run/types.ts";
 
 /**
  * Detached supervisor entrypoint for a verified fan-out run (ticket 07).
  * Usage: `<runtime> verified-main.ts <runDir> <leaseId>`.
  *
- * The supervisor owns the run end-to-end: it creates the candidate
- * worktrees, spawns the candidates as detached processes (one process group
- * each), waits for every candidate to settle, then snapshots + flattens +
- * ranks them and writes the terminal result. Candidates survive supervisor
- * replacement; a takeover supervisor adopts the still-running process groups
- * instead of re-spawning them.
+ * The supervisor owns the run end-to-end: it owns the claims of the attempt
+ * worktrees the launching parent created from one launch snapshot, spawns the
+ * candidates as detached processes (one process group each), captures each
+ * one on its attempt branch once it is proven stopped, then flattens + ranks
+ * the completed ones and writes the terminal result. Only a final run removes
+ * attempt folders and hands back the winner's branch (plan decision 16).
+ * Candidates survive supervisor replacement; a takeover supervisor adopts the
+ * still-running process groups instead of re-spawning them.
  *
  * Exit codes: 0 = terminal state reached, 2 = usage/manifest/protocol
  * error, 5 = lease lost.
@@ -46,6 +58,12 @@ const TICK_MS = 250;
 const HEARTBEAT_MS = 5000;
 
 const KILL_GRACE_MS = 5000;
+
+/** How long a live holder (the parent before its hand-over, a predecessor that lost its lease) may keep an attempt claim. */
+const CLAIM_TIMEOUT_MS = 60_000;
+
+/** How long a settled attempt may take to be proven stopped before it is left uncaptured. */
+const STOP_PROOF_TIMEOUT_MS = 10_000;
 
 function log(runDir: string, message: string): void {
 	const { supervisorLog } = verifiedRunFilePaths(runDir);
@@ -73,9 +91,17 @@ try {
 	fail(`cannot read manifest: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-if (isTerminalRunState(manifest.state)) {
+// Decision 16: a final run whose cleanup a predecessor did not finish is owned again, for the cleanup only.
+const cleanupOnly = !isLegacyVerifiedRun(manifest) && isFinalCleanupPending(manifest);
+
+if (isTerminalRunState(manifest.state) && !cleanupOnly) {
 	log(runDir, `run ${manifest.runId} already ${manifest.state}; nothing to own`);
 	process.exit(0);
+}
+
+if (isLegacyVerifiedRun(manifest)) {
+	// Decision 16: a version 2 or 3 run staged its winner; only its own (older) supervisor may drive it.
+	fail(`run ${manifest.runId} has run-record version ${manifest.version}; this supervisor drives only version 4 runs`);
 }
 
 if (manifest.leaseId !== leaseId) {
@@ -107,6 +133,9 @@ const children = new Map<number, ChildProcess>();
 
 /** Exit bookkeeping updated from 'exit' events; persisted by the tick loop. */
 const exits = new Map<number, { code: number | null; signal: string | null }>();
+
+/** The attempt claims this process owns, until the run ends or this supervisor exits. */
+const claims = new Map<number, Claim>();
 
 function killGroup(pgid: number, signal: NodeJS.Signals): void {
 	try {
@@ -146,8 +175,13 @@ function spawnCandidates(): void {
 			fail(`candidate worktree missing before spawn: ${spec.worktree}`);
 		}
 
+		// Decision 16: the launch intent is durable before the process can exist, so a crash from here
+		// until the PID is recorded leaves an attempt that a replacement keeps instead of removing.
+		manifest.launchIntents = [...(manifest.launchIntents ?? []), spec.index];
+		writeVerifiedRunManifest(runDir, manifest);
+
 		const child = spawn(request.piCommand, [...request.piCommandArgs, ...spec.args], {
-			cwd: spec.worktree,
+			cwd: join(spec.worktree, requireLaunchSnapshot(manifest).relativeCwd),
 			detached: true, // own process group: survives this supervisor's death
 			stdio: ["ignore", "ignore", "ignore"],
 			env: { ...request.env, ...spec.env },
@@ -185,51 +219,6 @@ function spawnCandidates(): void {
 	}
 }
 
-function provisionWorktrees(): void {
-	const request = manifest.request;
-
-	if (manifest.candidates.length > 0) return; // adopted run: worktrees already exist
-	const preflight = preflightWorktreeSource(request.sourceRepo);
-
-	if (preflight.baseCommit !== request.baseCommit) {
-		manifest.result = {
-			ok: false,
-			selection: null,
-			apply: null,
-			failure: {
-				code: "base-drift",
-				message: `run ${manifest.runId}: source base drifted before candidates launched (request recorded ${request.baseCommit}, source is now ${preflight.baseCommit}); aborting before any spend`,
-			},
-			artifacts: { traces: [], report: "winner-report.md", ranking: "ranking.json" },
-			elapsedMs: Date.now() - runStartedAt,
-			finishedAt: new Date().toISOString(),
-		};
-		manifest.state = "failed";
-		writeVerifiedRunManifest(runDir, manifest);
-		log(runDir, `base commit drifted: ${request.baseCommit} -> ${preflight.baseCommit}; failing closed`);
-		process.exit(0);
-	}
-
-	const worktrees = createCandidateWorktrees({
-		cwd: request.sourceRepo,
-		runId: manifest.runId,
-		count: request.candidates.length,
-		preflight,
-	});
-
-	for (const worktree of worktrees) {
-		const spec = request.candidates.find((candidate) => candidate.index === worktree.index);
-
-		if (spec && spec.worktree !== worktree.path) {
-			fail(
-				`worktree path mismatch for candidate w${worktree.index}: planned ${spec.worktree}, created ${worktree.path}`,
-			);
-		}
-	}
-
-	log(runDir, `created ${worktrees.length} candidate worktrees at base ${request.baseCommit}`);
-}
-
 /** The probe request a capability gate sends: the run's verifier settings verbatim. */
 function buildCapabilityProbePayload(verifier: VerifiedRunManifest["request"]["verifier"]) {
 	return {
@@ -242,8 +231,8 @@ function buildCapabilityProbePayload(verifier: VerifiedRunManifest["request"]["v
 }
 
 /**
- * Ticket 06 capability gate: before any worktree is created or candidate
- * launched, the configured verifier backend must pass the preflight probe
+ * Ticket 06 capability gate: before any candidate is launched, the
+ * configured verifier backend must pass the preflight probe
  * (usable A-T score-token logprobs) and the deterministic good-vs-bad
  * canary. A logprob-less backend fails here, having spent nothing.
  */
@@ -352,13 +341,40 @@ function verifierFailureCode(error: VerifierBridgeError): string {
 	return "verifier-failed";
 }
 
+if (cleanupOnly) {
+	log(runDir, `run ${manifest.runId} is ${manifest.state}; finishing the attempt cleanup a predecessor began`);
+
+	try {
+		await ownAttemptClaims(manifest, claims, CLAIM_TIMEOUT_MS);
+		await finishAttemptCleanup();
+	} catch (error) {
+		log(runDir, `finishing the attempt cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+	}
+
+	await exitReleasingClaims();
+}
+
 try {
 	const stopWatchdog = startWatchdog();
-	// Ticket 06: gate the verifier backend BEFORE creating worktrees or
-	// launching candidates (a fresh run only — an adopted run already paid
-	// for its candidates behind a gate a predecessor passed).
+	// Decision 16: own every attempt's claim before anything else, so no sweep can act on an attempt of this run.
+	await ownAttemptClaims(manifest, claims, CLAIM_TIMEOUT_MS);
+
+	if (settleUnknownLaunches(manifest) > 0) {
+		log(
+			runDir,
+			"attempts that may have started without a recorded process are settled without a capture and not spawned again",
+		);
+		writeVerifiedRunManifest(runDir, manifest);
+	}
+
+	// Ticket 06: gate the verifier backend BEFORE launching candidates (a
+	// fresh run only — an adopted run already paid for its candidates behind
+	// a gate a predecessor passed). Decision 16: the attempt worktrees already
+	// exist (the parent made them from the launch snapshot), so a failed gate
+	// ends a final run: `endRun` captures the untouched attempts and removes
+	// their folders, and their branches stay (`runFailureCode` keeps such a
+	// failure from being retryable).
 	await gateVerifierCapability();
-	provisionWorktrees();
 	spawnCandidates(); // spawns only candidates no predecessor already recorded
 	manifest.state = "running";
 	writeVerifiedRunManifest(runDir, manifest);
@@ -382,11 +398,13 @@ try {
 				}
 			}
 
-			manifest.result = failureResult(runStartedAt, "cancelled", `run ${manifest.runId} cancelled before selection`);
-			manifest.state = "cancelled";
-			writeVerifiedRunManifest(runDir, manifest);
 			log(runDir, "run cancelled");
-			process.exit(0);
+			// oxlint-disable-next-line no-await-in-loop -- sequential supervisor tick; the process exits after this.
+			await endRun(
+				"cancelled",
+				failureResult(runStartedAt, "cancelled", `run ${manifest.runId} cancelled before selection`),
+				null,
+			);
 		}
 
 		const current = safeReadManifest();
@@ -411,6 +429,8 @@ try {
 		persistCandidateExits();
 	}
 
+	// Decision 16: every stopped attempt is captured on its branch, failed ones too; the folders stay.
+	await captureStoppedAttempts(manifest, STOP_PROOF_TIMEOUT_MS);
 	manifest.state = "verifying";
 	writeVerifiedRunManifest(runDir, manifest);
 
@@ -439,117 +459,134 @@ try {
 	}
 
 	writeResultArtifacts(runDir, selection.winnerReport, response);
-	const apply = applySelectionWinner(manifest, selection);
-	manifest.result = {
-		ok: true,
-		selection,
-		failure: null,
-		apply,
-		artifacts: {
-			traces: traceArtifacts,
-			report: "winner-report.md",
-			ranking: "ranking.json",
+	log(runDir, `run completed: winner w${selection.winnerIndex} (${distinct.length} distinct)`);
+	await endRun(
+		"completed",
+		{
+			ok: true,
+			selection,
+			failure: null,
+			apply: null,
+			artifacts: {
+				traces: traceArtifacts,
+				report: "winner-report.md",
+				ranking: "ranking.json",
+			},
+			elapsedMs: Date.now() - runStartedAt,
+			finishedAt: new Date().toISOString(),
 		},
-		elapsedMs: Date.now() - runStartedAt,
-		finishedAt: new Date().toISOString(),
-	};
-	manifest.state = "completed";
-	writeVerifiedRunManifest(runDir, manifest);
-	log(
-		runDir,
-		`run completed: winner w${selection.winnerIndex} (${distinct.length} distinct); apply ${apply.applied ? "succeeded" : `skipped (${apply.code})`}`,
+		selection.winnerIndex,
 	);
-	process.exit(0);
 } catch (error) {
 	if (cancelled) {
-		manifest.result = failureResult(runStartedAt, "cancelled", `run ${manifest.runId} cancelled during verification`);
-		manifest.state = "cancelled";
-		writeVerifiedRunManifest(runDir, manifest);
-		process.exit(0);
+		await endRun(
+			"cancelled",
+			failureResult(runStartedAt, "cancelled", `run ${manifest.runId} cancelled during verification`),
+			null,
+		);
 	}
 
-	const code =
-		error instanceof SettleAbort
-			? error.code
-			: error instanceof VerifierBridgeError
-				? verifierFailureCode(error)
-				: "run-failed";
-
+	const code = runFailureCode(error instanceof Error ? error : new Error(String(error)));
 	let message = error instanceof Error ? error.message : String(error);
 
-	if (RETRYABLE_VERIFICATION_FAILURE_CODES.some((retryable) => retryable === code)) {
+	if (isRetryableFailureCode(code)) {
 		// Ticket 06: a halted selection preserves everything the candidates
 		// paid for; the retry path re-ranks frozen traces without respawning.
-		message += ` Candidate traces and snapshots are preserved in ${runDir}; retry verification without re-running candidates with retryVerifiedRunVerification(${JSON.stringify(runDir)}).`;
+		message += ` Candidate traces and captures are preserved in ${runDir}, and the attempt folders stay; retry verification without re-running candidates with retryVerifiedRunVerification(${JSON.stringify(runDir)}).`;
 	}
 
-	manifest.result = failureResult(runStartedAt, code, message, preservedTraceArtifacts);
-	manifest.state = "failed";
-	writeVerifiedRunManifest(runDir, manifest);
 	log(runDir, `run failed (${code}): ${message}`);
+	await endRun("failed", failureResult(runStartedAt, code, message, preservedTraceArtifacts), null);
+}
+
+/**
+ * The failure code of a run that stopped on `error`. A verifier failure
+ * before any candidate launched (the capability gate) can never be retried,
+ * because a retry re-ranks settled candidates; it gets a code that is not
+ * retryable, so the run is final and its attempt folders do not wait forever.
+ */
+function runFailureCode(error: Error): string {
+	if (error instanceof SettleAbort) return error.code;
+
+	if (!(error instanceof VerifierBridgeError)) return "run-failed";
+
+	const code = verifierFailureCode(error);
+
+	return isRetryableFailureCode(code) && manifest.candidates.length === 0 ? "probe-failed" : code;
+}
+
+/**
+ * The winner's handoff, rendered before any folder is removed. A run whose
+ * selection succeeded but whose handoff cannot be rendered is not reported
+ * as a success: it fails with `handoff-failed`, which is final, and every
+ * attempt branch stays.
+ */
+async function withWinnerHandoff(
+	state: VerifiedRunState,
+	result: VerifiedRunResult,
+	winnerIndex: number | null,
+): Promise<{ state: VerifiedRunState; result: VerifiedRunResult }> {
+	if (winnerIndex === null) return { state, result: { ...result, handoff: null } };
+
+	try {
+		return { state, result: { ...result, handoff: await winnerHandoff(manifest, winnerIndex) } };
+	} catch (error) {
+		const message =
+			`the verifier selected w${winnerIndex}, but rendering the handoff of its branch failed: ` +
+			`${error instanceof Error ? error.message : String(error)}; every attempt branch stays`;
+
+		log(runDir, `run failed (handoff-failed): ${message}`);
+
+		return {
+			state: "failed",
+			result: { ...failureResult(runStartedAt, "handoff-failed", message, result.artifacts.traces), handoff: null },
+		};
+	}
+}
+
+/** Capture and remove every attempt of the recorded final run, then record what each capture did. */
+async function finishAttemptCleanup(): Promise<void> {
+	const result = manifest.result;
+
+	if (result === null) throw new Error(`run ${manifest.runId} has no recorded outcome to finish`);
+
+	result.attempts = await finalizeAttempts(manifest, claims);
+	writeVerifiedRunManifest(runDir, manifest);
+}
+
+async function exitReleasingClaims(): Promise<never> {
+	for (const failure of await releaseAttemptClaims(claims)) log(runDir, `releasing a claim failed: ${failure}`);
+
 	process.exit(0);
 }
 
 /**
- * Ticket 08: apply the winner's snapshot commit to the source worktree as an
- * explicit, IMMEDIATE clean-base compare-and-swap — this runs right here,
- * inside the live supervisor that just finished selection, never at an
- * arbitrary later time. Any drift/conflict/mismatch resets the transaction
- * and applies nothing; the winner branch is retained either way. On success
- * the candidate worktree directories are removed (branches/commits stay).
+ * Write the terminal record and exit. For a final run (decision 16: a winner,
+ * a cancellation, or a failure without a retry), the record that ends the run,
+ * with the winner's handoff, is durable before any attempt folder is removed;
+ * the cleanup then captures every attempt with removal and records it. A
+ * replacement supervisor finishes an interrupted cleanup (`cleanupOnly`) and
+ * never selects again. A retryable failure keeps every folder. The claims are
+ * released last: the run is over for this process, and the sweep handles what
+ * stays.
  */
-function applySelectionWinner(runManifest: VerifiedRunManifest, selection: VerifiedRunSelection): VerifiedRunApply {
-	const request = runManifest.request;
-	const finishedAt = new Date().toISOString();
+async function endRun(state: VerifiedRunState, result: VerifiedRunResult, winnerIndex: number | null): Promise<never> {
+	const final = isVerifiedRunFinal({ state, result });
+	const outcome = final ? await withWinnerHandoff(state, result, winnerIndex) : { state, result };
 
-	try {
-		const applied = applyWinnerToSource({
-			sourceRepo: request.sourceRepo,
-			baseCommit: request.baseCommit,
-			winnerCommit: selection.winnerCommit,
-			winnerTreeHash: selection.winnerTreeHash,
-		});
+	manifest.result = outcome.result;
+	manifest.state = outcome.state;
+	writeVerifiedRunManifest(runDir, manifest);
 
-		let worktreesRemoved = true;
-
+	if (final) {
 		try {
-			cleanupRunWorktrees(
-				runManifest.runId,
-				request.sourceRepo,
-				request.candidates.map((candidate) => candidate.worktree),
-			);
+			await finishAttemptCleanup();
 		} catch (error) {
-			worktreesRemoved = false;
-			log(
-				runDir,
-				`worktree cleanup after apply failed: ${error instanceof Error ? error.message : String(error)} (branches remain)`,
-			);
+			log(runDir, `finishing the attempts failed: ${error instanceof Error ? error.message : String(error)}`);
 		}
-
-		log(runDir, `applied winner w${selection.winnerIndex} onto base ${request.baseCommit} (tree ${applied.treeHash})`);
-
-		return {
-			applied: true,
-			code: "applied",
-			message: `winner changes are staged in ${request.sourceRepo}; review with git diff --staged, revert with git reset --hard ${request.baseCommit}`,
-			treeHash: applied.treeHash,
-			worktreesRemoved,
-			finishedAt,
-		};
-	} catch (error) {
-		const code = error instanceof ApplyError ? error.code : "apply-failed";
-		const message = error instanceof Error ? error.message : String(error);
-		log(runDir, `apply skipped (${code}): ${message}`);
-
-		return {
-			applied: false,
-			code,
-			message,
-			treeHash: null,
-			worktreesRemoved: false,
-			finishedAt,
-		};
 	}
+
+	return exitReleasingClaims();
 }
 
 function safeReadManifest(): VerifiedRunManifest | null {
@@ -558,22 +595,4 @@ function safeReadManifest(): VerifiedRunManifest | null {
 	} catch {
 		return null;
 	}
-}
-
-function failureResult(startedAt: number, code: string, message: string, traces: string[] = []): VerifiedRunResult {
-	return {
-		ok: false,
-		selection: null,
-		apply: null,
-		failure: { code, message },
-		artifacts: { traces, report: "winner-report.md", ranking: "ranking.json" },
-		elapsedMs: Date.now() - startedAt,
-		finishedAt: new Date().toISOString(),
-	};
-}
-
-function writeResultArtifacts(artifactDir: string, winnerReport: string, response: VerifierSelectResponse): void {
-	const paths = verifiedRunFilePaths(artifactDir);
-	writeFileSync(paths.report, winnerReport, "utf8");
-	writeFileSync(paths.ranking, `${JSON.stringify(response, null, "\t")}\n`, "utf8");
 }

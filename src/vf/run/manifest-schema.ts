@@ -19,6 +19,8 @@ const CANDIDATE_SPEC_SCHEMA = Type.Object({
 	sessionFile: Type.String(),
 	worktree: Type.String(),
 	internalBranch: Type.String(),
+	childId: Type.Optional(Type.String()),
+	recordsFolder: Type.Optional(Type.String()),
 	args: Type.Array(Type.String()),
 	env: STRING_RECORD_SCHEMA,
 	launchEntryCount: Type.Number(),
@@ -34,6 +36,14 @@ const VERIFIED_RUN_REQUEST_SCHEMA = Type.Object({
 	taskPrompt: Type.String(),
 	sourceRepo: Type.String(),
 	baseCommit: Type.String(),
+	launchSnapshot: Type.Optional(
+		Type.Object({
+			commit: Type.String(),
+			commonDir: Type.String(),
+			worktreeRoot: Type.String(),
+			relativeCwd: Type.String(),
+		}),
+	),
 	agent: Type.String(),
 	candidateCount: Type.Number(),
 	candidates: Type.Array(CANDIDATE_SPEC_SCHEMA),
@@ -66,6 +76,9 @@ const CANDIDATE_RUNTIME_SCHEMA = Type.Object({
 	exitSignal: NULLABLE_STRING_SCHEMA,
 	settled: Type.Boolean(),
 	error: Type.Optional(Type.String()),
+	capture: Type.Optional(Type.Object({ commit: Type.String(), tree: Type.String(), changed: Type.Boolean() })),
+	captureError: Type.Optional(Type.String()),
+	rescue: Type.Optional(Type.Object({ branch: Type.String(), commit: Type.String() })),
 });
 
 const SELECTION_SCHEMA = Type.Object({
@@ -99,11 +112,31 @@ const APPLY_SCHEMA = Type.Object({
 	finishedAt: Type.String(),
 });
 
+const HANDOFF_SCHEMA = Type.Object({
+	branch: Type.String(),
+	snapshotCommit: Type.String(),
+	captureCommit: Type.String(),
+	text: Type.String(),
+	hasChanges: Type.Boolean(),
+});
+
+const ATTEMPT_CAPTURE_SCHEMA = Type.Object({
+	index: Type.Number(),
+	branch: Type.String(),
+	worktree: Type.String(),
+	outcome: Type.Union([Type.Literal("removed"), Type.Literal("kept"), Type.Literal("rescued")]),
+	captureCommit: NULLABLE_STRING_SCHEMA,
+	rescueBranch: NULLABLE_STRING_SCHEMA,
+	reason: NULLABLE_STRING_SCHEMA,
+});
+
 const VERIFIED_RUN_RESULT_SCHEMA = Type.Object({
 	ok: Type.Boolean(),
 	selection: Type.Union([SELECTION_SCHEMA, Type.Null()]),
 	failure: Type.Union([Type.Object({ code: Type.String(), message: Type.String() }), Type.Null()]),
 	apply: Type.Union([APPLY_SCHEMA, Type.Null()]),
+	handoff: Type.Optional(Type.Union([HANDOFF_SCHEMA, Type.Null()])),
+	attempts: Type.Optional(Type.Array(ATTEMPT_CAPTURE_SCHEMA)),
 	artifacts: Type.Object({ traces: Type.Array(Type.String()), report: Type.String(), ranking: Type.String() }),
 	elapsedMs: Type.Number(),
 	finishedAt: Type.String(),
@@ -129,6 +162,7 @@ export const VERIFIED_RUN_MANIFEST_SCHEMA = Type.Object({
 	candidates: Type.Array(CANDIDATE_RUNTIME_SCHEMA),
 	result: Type.Union([VERIFIED_RUN_RESULT_SCHEMA, Type.Null()]),
 	resultGeneration: Type.Optional(Type.Number()),
+	launchIntents: Type.Optional(Type.Array(Type.Number())),
 });
 
 /** What lease acquisition and release read: holder pid and generation fence, plus the owner token when present. */

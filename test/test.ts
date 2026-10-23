@@ -54,7 +54,11 @@ await import("./vf/supervisor.test.ts");
 
 await import("./vf/supervisor-runtime.test.ts");
 
-await import("./vf/worktrees.test.ts");
+await import("./vf/attempt-worktrees.test.ts");
+
+await import("./vf/attempt-sweep.test.ts");
+
+await import("./vf/attempt-finalize.test.ts");
 
 await import("./worktree/git.test.ts");
 
@@ -96,11 +100,15 @@ await import("./vf/verified-run.test.ts");
 
 await import("./vf/delivery-protocol.test.ts");
 
+await import("./vf/provenance-notice.test.ts");
+
 await import("./vf/run-result-shapes.test.ts");
 
 await import("./vf/capability-gate.test.ts");
 
-await import("./vf/apply-gate.test.ts");
+await import("./vf/attempt-handoff.test.ts");
+
+await import("./vf/attempt-handoff-live.test.ts");
 
 await import("./tools/tool-policy.test.ts");
 
