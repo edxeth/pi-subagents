@@ -209,6 +209,19 @@ void describe("worktree capture and removal", () => {
 		assert.ok(existsSync(join(nested, "n.txt")));
 	});
 
+	void it("keeps the folder when the child created a nested repository without commits", async () => {
+		const child = startChild({ "a.txt": "a\n" });
+		const nested = join(child.worktree, "nest");
+		mkdirSync(nested);
+		gitOut(nested, ["init", "--quiet", "--initial-branch=main"]);
+		writeFileSync(join(nested, "n.txt"), "nested\n");
+
+		const outcome = await captureWorktree(captureInput(child));
+
+		assertKept(outcome, child, "nest");
+		assert.ok(existsSync(join(nested, "n.txt")));
+	});
+
 	void it("keeps the folder when a repository sits inside an ignored folder", async () => {
 		const child = startChild({ ".gitignore": "scratch/\n", "a.txt": "a\n" });
 		const nested = join(child.worktree, "scratch", "tool");
