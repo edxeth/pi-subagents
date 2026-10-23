@@ -104,6 +104,25 @@ export interface SubagentResult {
 	error?: string;
 	errorMessage?: string;
 	ping?: SubagentPing;
+	/** What the end of a worktree child's run tells the parent; rendered after the report in every outcome. */
+	worktreeRunEnd?: WorktreeRunEndReport;
+}
+
+/**
+ * The end of a worktree child's run as the parent reads it (plan decision 4):
+ * the handoff block, or why the folder was kept. It stays apart from
+ * `summary`, so it reaches the parent also when the child produced no report,
+ * and `summary` stays the child's or the runtime's own text.
+ */
+export interface WorktreeRunEndReport {
+	note: string;
+	/**
+	 * Set when the note hands back changes: the worktree sidecar of this session
+	 * records the delivery once a steer, a wait, or a join gave the note to the
+	 * parent (decision 6), and the last capture commit to keep when the sidecar
+	 * is missing.
+	 */
+	changesDelivery?: { sessionFile: string; lastCaptureCommit: string | null };
 }
 
 export interface CompletedSubagentResult extends SubagentResult {
@@ -201,6 +220,8 @@ export interface RunningSubagent {
 	surfaceClosePromise?: Promise<void>;
 	/** The child worktree this child runs in, with the claim the parent holds until the run ends. */
 	worktree?: RunningChildWorktree;
+	/** Why the runtime cannot be sure it stopped the child (a pane close that failed); a worktree child then keeps its folder. */
+	stopUnprovenReason?: string;
 }
 
 /**
@@ -210,8 +231,11 @@ export interface RunningSubagent {
  */
 export interface RunningChildWorktree {
 	claim: Claim;
+	/** The record as last written; the run-end work replaces it with each lifecycle state. */
 	record: WorktreeRecord;
 	recordsFolder: string;
+	/** Git common dir of the repository, where captures and branch reads run. */
+	commonDir: string;
 }
 
 export interface StartedSubagentToolDetails {

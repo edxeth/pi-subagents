@@ -18,6 +18,7 @@ import {
 	getTimeoutResultDetails,
 } from "./timeout-budget.ts";
 import { formatElapsed } from "./elapsed-format.ts";
+import { deliverWorktreeNote, withWorktreeNote } from "./worktree-delivery.ts";
 
 type CompletedWaitDetails = Pick<
 	CompletedSubagentResult,
@@ -88,6 +89,8 @@ function getSubagentWaitPingResult(
 	result: SubagentResult,
 	deliveryState: DeliveryState,
 ): SubagentToolResult {
+	const worktreeNote = deliverWorktreeNote(result);
+
 	const details: SubagentPingMessageDetails & { status: "pinged" } = {
 		id: running.id,
 		name: running.name,
@@ -98,7 +101,7 @@ function getSubagentWaitPingResult(
 		elapsed: result.elapsed,
 		outputTokens: result.outputTokens,
 		sessionFile: result.sessionFile,
-		message: result.ping?.message,
+		message: withWorktreeNote(result.ping?.message ?? "", worktreeNote),
 	};
 
 	if (result.timeoutKillFailed) details.timeoutKillFailed = true;
@@ -112,6 +115,7 @@ function getSubagentWaitPingResult(
 					`Resume it with subagent_resume using sessionFile ${result.sessionFile ?? "(missing)"}.` +
 					formatUnconfirmedResumeCaution(result) +
 					`\n\nMessage from the subagent:\n${result.ping?.message ?? ""}` +
+					worktreeNote +
 					formatUnconfirmedStopWarning(result),
 			},
 		],
@@ -139,7 +143,9 @@ function formatWaitPlainOutcome(cached: CompletedSubagentResult, refs: string): 
 }
 
 function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): SubagentToolResult {
-	const text = formatWaitSuccessText(cached) + formatUnconfirmedStopWarning(cached);
+	// Rendered once: the delivery is recorded once, and the model and the expanded view show the same note.
+	const worktreeNote = deliverWorktreeNote(cached);
+	const text = formatWaitSuccessText(cached, worktreeNote) + formatUnconfirmedStopWarning(cached);
 
 	const details: CompletedWaitDetails = {
 		id: cached.id,
@@ -156,7 +162,7 @@ function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): Subagent
 		outputTokens: cached.outputTokens,
 		contextTokens: cached.contextTokens,
 		contextWindow: cached.contextWindow,
-		summary: cached.summary,
+		summary: withWorktreeNote(cached.summary, worktreeNote),
 		sessionFile: cached.sessionFile,
 		...getTimeoutResultDetails(cached),
 	};
@@ -172,8 +178,9 @@ function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): Subagent
 
 /** Precedence for a completed wait's body: a budget kill, then a failure
  * after exhausted retries, then a completed wrap-up, then the plain outcome. */
-function formatWaitSuccessText(cached: CompletedSubagentResult): string {
-	const sessionRef = formatSessionRef(cached);
+function formatWaitSuccessText(cached: CompletedSubagentResult, worktreeNote: string): string {
+	// The worktree note follows the outcome whatever the child reported, also when it produced nothing.
+	const noteAndSessionRef = `${worktreeNote}${formatSessionRef(cached)}`;
 
 	const contextRef =
 		cached.reportContextUsage === false ? formatContextExitNotice(cached) : formatFinalContextUsage(cached);
@@ -185,14 +192,14 @@ function formatWaitSuccessText(cached: CompletedSubagentResult): string {
 			{ ...cached, timedOut: cached.timedOut },
 			hasRealSubagentOutput(cached),
 			formatElapsed,
-		)}${sessionRef}${contextRef}`;
+		)}${noteAndSessionRef}${contextRef}`;
 	}
 
 	if (cached.errorMessage) {
 		return (
 			`Sub-agent "${cached.name}" failed after ${formatElapsed(cached.elapsed)} ` +
 			`(provider/agent error — auto-retry exhausted).\n\n` +
-			`Error: ${cached.errorMessage}\n\n${formatWaitFailureBody(cached)}${sessionRef}${contextRef}`
+			`Error: ${cached.errorMessage}\n\n${formatWaitFailureBody(cached)}${noteAndSessionRef}${contextRef}`
 		);
 	}
 
@@ -200,10 +207,10 @@ function formatWaitSuccessText(cached: CompletedSubagentResult): string {
 		return `${formatTimeoutWrapUpOutcome(
 			{ ...cached, timeoutWrapUp: cached.timeoutWrapUp },
 			formatElapsed,
-		)}${sessionRef}${contextRef}`;
+		)}${noteAndSessionRef}${contextRef}`;
 	}
 
-	return formatWaitPlainOutcome(cached, `${sessionRef}${contextRef}`);
+	return formatWaitPlainOutcome(cached, `${noteAndSessionRef}${contextRef}`);
 }
 
 function getSubagentWaitErrorResult(message: string, error: string, extra: WaitErrorExtra = {}): SubagentToolResult {

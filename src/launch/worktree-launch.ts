@@ -220,15 +220,10 @@ export async function prepareChildWorktree(
 			root,
 			repositoryRoot,
 		},
-		env: {
-			[ROOT_ENV]: root,
-			[PATH_ENV]: created.worktreePath,
-			[PARENT_ROOT_ENV]: checkout.topLevel,
-			[RECORDS_ENV]: created.recordsFolder,
-			[BRANCH_ENV]: created.branch,
-			[REPOSITORY_ROOT_ENV]: repositoryRoot,
-		},
+		env: {},
 	};
+
+	worktree.env = persistedChildWorktreeEnv(worktree.metadata);
 
 	// A source cwd that holds only ignored or no files has no folder in the snapshot.
 	return runDiscardingOnFailure(worktree, async () => {
@@ -236,6 +231,22 @@ export async function prepareChildWorktree(
 
 		return worktree;
 	});
+}
+
+/**
+ * The internal env of a worktree child, built from its persisted launch
+ * metadata: the launch, the resume, and the timeout restart give the child
+ * the same values.
+ */
+export function persistedChildWorktreeEnv(metadata: PersistedWorktreeLaunchMetadata) {
+	return {
+		[ROOT_ENV]: metadata.root,
+		[PATH_ENV]: metadata.worktreePath,
+		[PARENT_ROOT_ENV]: metadata.parentRoot,
+		[RECORDS_ENV]: metadata.recordsFolder,
+		[BRANCH_ENV]: metadata.branch,
+		[REPOSITORY_ROOT_ENV]: metadata.repositoryRoot,
+	};
 }
 
 /** Remove a created worktree whose child never started, then its records folder and claim. */
@@ -333,5 +344,10 @@ export async function childSkillLaunchArgs(
 export function runningChildWorktree(worktree: LaunchedChildWorktree | undefined): RunningChildWorktree | undefined {
 	if (!worktree) return undefined;
 
-	return { claim: worktree.claim, record: worktree.created.record, recordsFolder: worktree.created.recordsFolder };
+	return {
+		claim: worktree.claim,
+		record: worktree.created.record,
+		recordsFolder: worktree.created.recordsFolder,
+		commonDir: worktree.metadata.commonDir,
+	};
 }

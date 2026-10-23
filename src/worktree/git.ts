@@ -138,3 +138,22 @@ export function splitNul(output: string): string[] {
 
 	return records;
 }
+
+/** The commit `refs/heads/<branch>` points at, or null when the branch does not exist. */
+export async function readBranchTip(cwd: string, branch: string): Promise<string | null> {
+	const args = ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`];
+	const outcome = await runGit(cwd, args);
+
+	if (outcome.status === 0) return outcome.stdout.trim();
+
+	// Exit 1 without output is `rev-parse --verify --quiet`'s answer for a missing ref.
+	if (outcome.status === 1 && outcome.stdout === "") return null;
+
+	throw new GitError(
+		`git ${args.join(" ")} failed (exit ${outcome.status}) in ${cwd}: ${outcome.stderr.trim()}`,
+		cwd,
+		args,
+		outcome.status,
+		outcome.stderr,
+	);
+}
