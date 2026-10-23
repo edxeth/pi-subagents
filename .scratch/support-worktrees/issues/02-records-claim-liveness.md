@@ -1,7 +1,7 @@
 # 02: Ownership records, claim, and proof of stop
 
 Label: ready-for-agent
-Status: open
+Status: done (1b6aef67b)
 Blocked by: 01 (Worktree core)
 
 ## Context

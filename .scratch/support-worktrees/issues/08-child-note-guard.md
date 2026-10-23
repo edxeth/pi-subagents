@@ -1,7 +1,7 @@
 # 08: Child prompt note, guard, and process identity
 
 Label: ready-for-agent
-Status: open
+Status: in progress (guard matcher landed in 2f0b2fe88; child-side module pending)
 Blocked by: 05 (Frontmatter field, global default, and launching into a child worktree)
 
 ## Context

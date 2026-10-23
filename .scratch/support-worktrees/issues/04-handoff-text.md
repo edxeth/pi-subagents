@@ -1,7 +1,7 @@
 # 04: Handoff block and integration command
 
 Label: ready-for-agent
-Status: open
+Status: done (9caf3509e)
 Blocked by: 03 (Create child worktrees, copy .worktreeinclude files, capture, and remove)
 
 ## Context
