@@ -93,6 +93,22 @@ function fullMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 		flags: "--x",
 		env: "A=1",
 		denyEnv: "SECRET_*",
+		worktree: sampleWorktree(),
+	};
+}
+
+function sampleWorktree() {
+	return {
+		childId: "0123456789ab",
+		recordsFolder: "/repo/.git/pi-subagents/0123456789ab",
+		worktreePath: "/agent/worktrees/repo-0123/0123456789ab",
+		branch: "pi-subagents/scout/0123456789ab",
+		snapshotCommit: "a".repeat(40),
+		parentRoot: "/repo",
+		relativeCwd: "",
+		commonDir: "/repo/.git",
+		root: "/agent/worktrees",
+		repositoryRoot: "/repo",
 	};
 }
 
@@ -107,6 +123,36 @@ void describe("launch metadata reader", () => {
 			writeSubagentLaunchMetadataEntry(file, metadata);
 
 			assert.deepEqual(readSubagentLaunchMetadata(file), metadata);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("reads a record written before child worktrees without a worktree and without refusing it", () => {
+		const dir = createTestDir();
+
+		try {
+			const file = writeSessionLines(dir, [launchEntry("a", baseData({ agent: "scout", cwd: dir }))]);
+			const metadata = readSubagentLaunchMetadata(file);
+
+			assert.equal(metadata?.worktree, undefined);
+			assert.equal(metadata?.invalidPolicyFields, undefined);
+			assert.doesNotThrow(() => assertStoredPolicyValid(metadata));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("refuses a worktree record that misses a field instead of resuming outside the worktree", () => {
+		const dir = createTestDir();
+
+		try {
+			const { repositoryRoot: _missing, ...partial } = sampleWorktree();
+			const file = writeSessionLines(dir, [launchEntry("a", baseData({ worktree: partial }))]);
+			const metadata = readSubagentLaunchMetadata(file);
+
+			assert.equal(metadata?.worktree, undefined);
+			assert.throws(() => assertStoredPolicyValid(metadata), /invalid worktree policy field/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -349,6 +395,9 @@ void describe("launch metadata reader", () => {
 				{ field: "extensions", value: "ext-a" },
 				{ field: "systemPromptMode", value: "sideways" },
 				{ field: "onTimeout", value: "ignore" },
+				{ field: "worktree", value: "/agent/worktrees/repo-0123/0123456789ab" },
+				{ field: "worktree", value: { ...sampleWorktree(), branch: 7 } },
+				{ field: "worktree", value: { ...sampleWorktree(), worktreePath: "" } },
 			];
 
 			for (const { field, value } of malformedPolicyFields) {

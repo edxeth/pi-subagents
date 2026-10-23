@@ -471,6 +471,56 @@ void describe("run-child launcher", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
+	void it("acknowledges a started child in the spawned marker and leaves no failure marker", () => {
+		const dir = createTestDir();
+		const spawnedFile = join(dir, "done.txt.spawned");
+		const spawnFailedFile = join(dir, "done.txt.spawn-failed");
+
+		const { result, root } = runLauncher(
+			{
+				command: process.execPath,
+				args: ["-e", "process.exit(0)"],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+				spawnedFile,
+				spawnFailedFile,
+			},
+			{ PATH: process.env.PATH ?? "/usr/bin" },
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(readFileSync(spawnedFile, "utf8"), /^\d+\n$/, "the marker holds the child's pid");
+		assert.equal(existsSync(spawnFailedFile), false);
+		rmSync(dir, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	void it("reports a child that never started in the spawn-failed marker, with the error", () => {
+		const dir = createTestDir();
+		const spawnedFile = join(dir, "done.txt.spawned");
+		const spawnFailedFile = join(dir, "done.txt.spawn-failed");
+
+		const { result, root } = runLauncher(
+			{
+				command: join(dir, "no-such-binary"),
+				args: [],
+				parentEnv: {},
+				overrides: {},
+				paneIdentityKeys: [],
+				spawnedFile,
+				spawnFailedFile,
+			},
+			{ PATH: process.env.PATH ?? "/usr/bin" },
+		);
+
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(readFileSync(spawnFailedFile, "utf8"), /ENOENT/);
+		assert.equal(existsSync(spawnedFile), false, "a child that never started is not acknowledged");
+		rmSync(dir, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	});
+
 	void it("consumes the capsule even when its directory holds other files", () => {
 		const dir = createTestDir();
 

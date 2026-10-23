@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
+import type { Claim, WorktreeRecord } from "./worktree/record.ts";
 
 export type DeliveryState = "detached" | "awaited";
 
@@ -198,6 +199,19 @@ export interface RunningSubagent {
 	verifiedRunCancelDenied?: boolean;
 	zellijTarget?: { sessionName: string; parentPaneId: number };
 	surfaceClosePromise?: Promise<void>;
+	/** The child worktree this child runs in, with the claim the parent holds until the run ends. */
+	worktree?: RunningChildWorktree;
+}
+
+/**
+ * A worktree child's ownership while it runs: the parent holds the claim on
+ * the records folder from creation until the run's capture is done, and
+ * releases it then.
+ */
+export interface RunningChildWorktree {
+	claim: Claim;
+	record: WorktreeRecord;
+	recordsFolder: string;
 }
 
 export interface StartedSubagentToolDetails {

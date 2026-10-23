@@ -126,6 +126,22 @@ const STRING_LIST_SCHEMA = Type.Array(Type.String());
 
 const SPAWN_BUDGET_SCHEMA = Type.Union([Type.Number(), Type.Null()]);
 
+const WORKTREE_PATH = Type.String({ minLength: 1 });
+
+/** Every field is required: resume rebuilds the child's cwd, guard, and handoff from it, so a partial record fails closed. */
+const WORKTREE_SCHEMA = Type.Object({
+	childId: WORKTREE_PATH,
+	recordsFolder: WORKTREE_PATH,
+	worktreePath: WORKTREE_PATH,
+	branch: WORKTREE_PATH,
+	snapshotCommit: WORKTREE_PATH,
+	parentRoot: WORKTREE_PATH,
+	relativeCwd: Type.String(),
+	commonDir: WORKTREE_PATH,
+	root: WORKTREE_PATH,
+	repositoryRoot: WORKTREE_PATH,
+});
+
 /** Narrow a raw JSON value to a non-empty decoded string. */
 const isPresentString = (value: JsonValue | undefined): value is string => readJsonString(value) !== undefined;
 
@@ -264,6 +280,37 @@ function decodeSpawnGrant(data: JsonObject, metadata: StoredSubagentLaunchMetada
 	}
 }
 
+/**
+ * Decode the child worktree record. It is execution policy: resume runs the
+ * child in it and guards it, so a present malformed record refuses the
+ * resume instead of running the child in its source cwd. Only the known
+ * fields are copied.
+ */
+function decodeWorktree(data: JsonObject, metadata: StoredSubagentLaunchMetadata, invalid: StoredPolicyField[]): void {
+	const value = data.worktree;
+
+	if (value === undefined) return;
+
+	if (!Value.Check(WORKTREE_SCHEMA, value)) {
+		invalid.push("worktree");
+
+		return;
+	}
+
+	metadata.worktree = {
+		childId: value.childId,
+		recordsFolder: value.recordsFolder,
+		worktreePath: value.worktreePath,
+		branch: value.branch,
+		snapshotCommit: value.snapshotCommit,
+		parentRoot: value.parentRoot,
+		relativeCwd: value.relativeCwd,
+		commonDir: value.commonDir,
+		root: value.root,
+		repositoryRoot: value.repositoryRoot,
+	};
+}
+
 function decodeLaunchMetadata(data: JsonValue | undefined): StoredSubagentLaunchMetadata | undefined {
 	if (!isJsonObject(data) || data.version !== 1 || !isResumeMode(data.mode)) return undefined;
 	const metadata: StoredSubagentLaunchMetadata = { version: 1, mode: data.mode };
@@ -271,6 +318,7 @@ function decodeLaunchMetadata(data: JsonValue | undefined): StoredSubagentLaunch
 	decodeScalarFields(data, metadata, invalid);
 	decodeEnumFields(data, metadata, invalid);
 	decodeSpawnGrant(data, metadata);
+	decodeWorktree(data, metadata, invalid);
 
 	if (invalid.length > 0) metadata.invalidPolicyFields = invalid;
 

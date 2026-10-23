@@ -190,6 +190,12 @@ export async function writeRecord(folder: string, record: WorktreeRecord): Promi
 	await replaceFile(join(folder, RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
 }
 
+/** Delete `record.json` of a child that never ran, when its creation is rolled back. Only the owning session calls this. */
+export async function removeRecord(folder: string): Promise<void> {
+	assertAbsolute(folder, "the records folder");
+	await unlink(join(folder, RECORD_FILE));
+}
+
 /** Read `record.json`. Fails closed with `malformed-record` naming the file when it is missing, unreadable, or malformed. */
 export async function readRecord(folder: string): Promise<WorktreeRecord> {
 	const file = join(folder, RECORD_FILE);

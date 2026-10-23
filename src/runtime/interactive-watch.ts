@@ -3,7 +3,7 @@ import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { PollResult } from "../mux/poll.ts";
 import { isZellijSurfaceLive } from "../mux/zellij-runtime.ts";
 import { consumeSubagentExitSignal, getMuxBackend, pollForExit } from "../mux.ts";
-import { getInteractiveProcessFile } from "../session/interactive-process.ts";
+import { getInteractiveProcessFile, getSpawnedMarkerFile } from "../session/interactive-process.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { resolveFinalContextUsage } from "./final-context-usage.ts";
@@ -567,5 +567,7 @@ function cleanupDoneSentinel(running: RunningSubagent): void {
 	try {
 		rmSync(running.doneSentinelFile, { force: true });
 		rmSync(getInteractiveProcessFile(running.doneSentinelFile), { force: true });
+		// Written late when the launch stopped waiting for the start acknowledgement.
+		rmSync(getSpawnedMarkerFile(running.doneSentinelFile), { force: true });
 	} catch {}
 }

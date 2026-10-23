@@ -12,7 +12,7 @@ import { SET_TAB_TITLE_TOOL_NAME } from "../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { buildAppendSystemInheritancePlan, type AppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
-import { coordinateSubagentLaunch } from "./launch-coordinator.ts";
+import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "./launch-coordinator.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "./shell-command.ts";
 import { PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../tools/timeout-reminders.ts";
 import {
@@ -30,7 +30,6 @@ import {
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
 	getPreparedSkillInjection,
-	getPreparedSkillLaunchArgs,
 	getPreparedSkillList,
 	isPreparedChildSpawningAllowed,
 	type PreparedSubagentLaunch,
@@ -38,11 +37,15 @@ import {
 } from "./prep.ts";
 import { writeSystemPromptArtifact, writeTaskArtifact } from "./prompt-artifacts.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
+import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "./trace.ts";
+import { type LaunchedChildWorktree, runDiscardingOnFailure, runningChildWorktree } from "./worktree-launch.ts";
 
 export interface InteractiveLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
 	getShellReadyDelayMs(): number;
+	/** How long a worktree launch waits for the pane to acknowledge the child's start; defaults to {@link SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS}. */
+	getSpawnAcknowledgementTimeoutMs?(): number;
 }
 
 /** Pane-placement context the multiplexer adapters need to seat the child. */
@@ -144,9 +147,9 @@ function interactivePiArgs(
 	prepared: PreparedSubagentLaunch,
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
-	launchMetadata: PersistedSubagentLaunchMetadata,
-	boundarySystemPrompt: boolean,
+	launch: Pick<CoordinatedSubagentLaunch, "launchMetadata" | "boundarySystemPrompt" | "skillLaunchArgs">,
 ): string[] {
+	const { launchMetadata, boundarySystemPrompt } = launch;
 	const piArgs = getPreparedSessionLaunchArgs(prepared);
 	const subagentDonePath = join(dirname(dirname(fileURLToPath(import.meta.url))), "tools", "subagent-done.ts");
 
@@ -168,7 +171,7 @@ function interactivePiArgs(
 	piArgs.push(
 		...getSubagentToolLaunchArgs(prepared.effectiveTools, prepared.denySet, isPreparedChildSpawningAllowed(prepared)),
 	);
-	piArgs.push(...getPreparedSkillLaunchArgs(prepared));
+	piArgs.push(...launch.skillLaunchArgs);
 	piArgs.push(...getFlagsLaunchArgs(prepared.agentDefs?.flags));
 
 	return piArgs;
@@ -324,7 +327,43 @@ function interactiveShellCommandInput(
 
 	if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
 
+	// Only a worktree launch waits for the start: it must remove its worktree if the child never ran.
+	if (launch.worktree) shellCommandInput.acknowledgeSpawn = true;
+
 	return shellCommandInput;
+}
+
+/**
+ * Hold a worktree launch until the pane launcher reports the child's start.
+ * Only a child the launcher reports as not started fails the launch, so the
+ * caller discards the worktree. Without a readable report in time, the child
+ * may still start: the launch stands, everything is kept, and the uncertainty
+ * is reported. A report that cannot be removed changes nothing but a warning.
+ */
+async function confirmWorktreeChildStarted(
+	worktree: LaunchedChildWorktree,
+	params: SubagentParamsInput,
+	doneSentinelFile: string,
+	runtime: InteractiveLaunchRuntime,
+): Promise<void> {
+	const timeoutMs = runtime.getSpawnAcknowledgementTimeoutMs?.() ?? SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS;
+	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, timeoutMs);
+
+	if (acknowledgement.outcome === "unconfirmed") {
+		console.warn(
+			`[pi-subagents] could not confirm that the pane started the child of agent "${params.agent}" (${acknowledgement.reason}); its child worktree ${worktree.created.worktreePath}, branch ${worktree.created.branch}, records, and claim are kept`,
+		);
+
+		return;
+	}
+
+	if (acknowledgement.cleanupWarning) {
+		console.warn(`[pi-subagents] spawn acknowledgement of agent "${params.agent}": ${acknowledgement.cleanupWarning}`);
+	}
+
+	if (acknowledgement.outcome === "failed") {
+		throw new Error(`The pane could not start the child of agent "${params.agent}": ${acknowledgement.error}`);
+	}
 }
 
 export async function launchInteractiveSubagent(
@@ -339,6 +378,25 @@ export async function launchInteractiveSubagent(
 		mode: "interactive",
 	});
 
+	return runDiscardingOnFailure(launch.worktree, () =>
+		startInteractiveChild(launch, { id, params, ctx, runtime, options }),
+	);
+}
+
+/** Everything a coordinated interactive launch needs to open its pane. */
+interface InteractiveStart {
+	id: string;
+	params: SubagentParamsInput;
+	ctx: SubagentLaunchContext;
+	runtime: InteractiveLaunchRuntime;
+	options: { surface?: string } | undefined;
+}
+
+/** Open the pane and send the child command; the child starts when the pane runs it. */
+async function startInteractiveChild(
+	launch: CoordinatedSubagentLaunch,
+	{ id, params, ctx, runtime, options }: InteractiveStart,
+): Promise<RunningSubagent> {
 	const { prepared, sessionMode, noSession, directTask } = launch;
 	traceSubagentLaunch("interactive.prepared", {
 		id,
@@ -355,7 +413,7 @@ export async function launchInteractiveSubagent(
 	const { herdrContext, zellijContext } = interactivePlacement(launch);
 	const doneSentinelFile = getDoneSentinelFile(prepared.subagentSessionFile, id);
 	const fullTask = await interactiveTask(params, prepared, ctx, directTask);
-	const piArgs = interactivePiArgs(prepared, params, ctx, launch.launchMetadata, launch.boundarySystemPrompt);
+	const piArgs = interactivePiArgs(prepared, params, ctx, launch);
 	const startTime = Date.now();
 
 	const { surfacePreCreated, zellijTarget, ordinarySurface } = await resolveSurfacePair(
@@ -409,6 +467,8 @@ export async function launchInteractiveSubagent(
 		dispose,
 	});
 
+	if (launch.worktree) await confirmWorktreeChildStarted(launch.worktree, params, doneSentinelFile, runtime);
+
 	return {
 		id,
 		name: params.name,
@@ -433,5 +493,6 @@ export async function launchInteractiveSubagent(
 		launchMetadata: launch.launchMetadata,
 		doneSentinelFile,
 		zellijTarget,
+		worktree: runningChildWorktree(launch.worktree),
 	};
 }

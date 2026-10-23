@@ -21,13 +21,19 @@ export type ChildWorktreeErrorCode =
 	/** A link copied for `.worktreeinclude` resolves into a protected root. */
 	| "include-link-escapes"
 	/** A copy made for `.worktreeinclude` shows as untracked in the child worktree, so a capture would save it. */
-	| "include-untracked";
+	| "include-untracked"
+	/** The folder a new child worktree must go to already exists; it is never reused or touched. */
+	| "worktree-folder-exists"
+	/** The child branch a new child worktree must start already exists; it is never reused or deleted. */
+	| "child-branch-exists"
+	/** A failed creation could not remove everything it made; the message lists what stays. */
+	| "rollback-incomplete";
 
 export class ChildWorktreeError extends Error {
 	readonly code: ChildWorktreeErrorCode;
 
-	constructor(code: ChildWorktreeErrorCode, message: string) {
-		super(message);
+	constructor(code: ChildWorktreeErrorCode, message: string, options?: ErrorOptions) {
+		super(message, options);
 		this.name = "ChildWorktreeError";
 		this.code = code;
 	}

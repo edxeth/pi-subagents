@@ -28,7 +28,6 @@ import {
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
 	getPreparedSkillInjection,
-	getPreparedSkillLaunchArgs,
 	getPreparedSkillList,
 	isPreparedChildSpawningAllowed,
 	type PreparedSubagentLaunch,
@@ -36,6 +35,7 @@ import {
 } from "./prep.ts";
 import { writeTaskArtifact } from "./prompt-artifacts.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
+import { runDiscardingOnFailure, runningChildWorktree } from "./worktree-launch.ts";
 
 export interface BackgroundLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
@@ -65,6 +65,16 @@ export async function buildBackgroundLaunchPlan(
 	options: { frozenTaskArg?: string; frozenFullTask?: string; spawningDenied?: boolean } = {},
 ): Promise<BackgroundLaunchPlan> {
 	const launch = await coordinateSubagentLaunch(params, { ...ctx, autoExit: true }, { mode: "background" });
+
+	return runDiscardingOnFailure(launch.worktree, () => planCoordinatedBackgroundLaunch(launch, params, ctx, options));
+}
+
+async function planCoordinatedBackgroundLaunch(
+	launch: CoordinatedSubagentLaunch,
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	options: { frozenTaskArg?: string; frozenFullTask?: string; spawningDenied?: boolean },
+): Promise<BackgroundLaunchPlan> {
 	const { prepared, directTask } = launch;
 	const subagentDonePath = join(dirname(dirname(fileURLToPath(import.meta.url))), "tools", "subagent-done.ts");
 	let fullTask: string;
@@ -123,7 +133,7 @@ export async function buildBackgroundLaunchPlan(
 			options.spawningDenied ? false : isPreparedChildSpawningAllowed(prepared),
 		),
 	);
-	args.push(...getPreparedSkillLaunchArgs(prepared));
+	args.push(...launch.skillLaunchArgs);
 	args.push(...getFlagsLaunchArgs(prepared.agentDefs?.flags));
 
 	const taskArg = options.frozenTaskArg ?? `@${writeTaskArtifact(params.name, fullTask, ctx)}`;
@@ -194,7 +204,30 @@ function buildBackgroundRunningRecord(
 		model: prepared.effectiveModel,
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
+		worktree: runningChildWorktree(launch.worktree),
 	};
+}
+
+/**
+ * Wait until the child process exists. A start failure (a missing command,
+ * say) arrives as the child's first `error` event, not as an exception from
+ * `spawn`, so a launch that must clean up after it waits for one or the other.
+ */
+function confirmSpawned(child: ChildProcess): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const onSpawn = () => {
+			child.off("error", onError);
+			resolve();
+		};
+
+		const onError = (error: Error) => {
+			child.off("spawn", onSpawn);
+			reject(error);
+		};
+
+		child.once("spawn", onSpawn);
+		child.once("error", onError);
+	});
 }
 
 export async function launchBackgroundSubagentWithRuntime(
@@ -212,14 +245,21 @@ export async function launchBackgroundSubagentWithRuntime(
 
 	clearSubagentExitSidecar(prepared.subagentSessionFile);
 
-	const child = spawn(invocation.command, invocation.args, {
-		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
-		detached: true,
-		stdio:
-			resolveSubagentParentClosePolicy(prepared.agentDefs) === "continue"
-				? ["ignore", "ignore", "ignore"]
-				: ["ignore", "pipe", "pipe"],
-		env: getSubagentChildProcessEnv(invocation, launch.envVars, denyPatterns),
+	const child = await runDiscardingOnFailure(launch.worktree, async () => {
+		const started = spawn(invocation.command, invocation.args, {
+			cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
+			detached: true,
+			stdio:
+				resolveSubagentParentClosePolicy(prepared.agentDefs) === "continue"
+					? ["ignore", "ignore", "ignore"]
+					: ["ignore", "pipe", "pipe"],
+			env: getSubagentChildProcessEnv(invocation, launch.envVars, denyPatterns),
+		});
+
+		// A worktree launch still owns its provisional worktree until the process exists.
+		if (launch.worktree) await confirmSpawned(started);
+
+		return started;
 	});
 
 	child.unref();

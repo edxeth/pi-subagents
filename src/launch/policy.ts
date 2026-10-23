@@ -79,6 +79,28 @@ export function resolveSubagentNoSession(agentDefs: AgentDefaults | null): boole
 	return agentDefs?.noSession ?? false;
 }
 
+/**
+ * Why a launch runs in a child worktree: the agent's `worktree: true`
+ * ("agent"), `PI_SUBAGENT_WORKTREE=1` for an agent without the field
+ * ("global-default"), or not at all ("off"). The two "on" answers differ
+ * where no worktree can be made (outside a repository, no commits): the
+ * agent's choice fails the launch, the global default alone falls back to
+ * the parent's folder. llm-as-a-verifier agents run their attempts in
+ * worktrees of their own, so the field changes nothing for them.
+ */
+export type SubagentWorktreeChoice = "agent" | "global-default" | "off";
+
+export function resolveSubagentWorktree(
+	agentDefs: Pick<AgentDefaults, "worktree" | "llmAsVerifier"> | null,
+	env: { PI_SUBAGENT_WORKTREE?: string } = process.env,
+): SubagentWorktreeChoice {
+	if (agentDefs?.llmAsVerifier === true) return "off";
+
+	if (agentDefs?.worktree !== undefined) return agentDefs.worktree ? "agent" : "off";
+
+	return env.PI_SUBAGENT_WORKTREE === "1" ? "global-default" : "off";
+}
+
 export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | null): boolean {
 	return agentDefs?.reportContextUsage ?? true;
 }
