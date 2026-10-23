@@ -1,7 +1,7 @@
 # 01: Worktree core: Git runner, paths, and launch snapshot
 
 Label: ready-for-agent
-Status: open
+Status: done (07eed40b1)
 Blocked by: none
 
 ## Context
