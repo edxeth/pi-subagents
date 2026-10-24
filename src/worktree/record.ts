@@ -27,7 +27,7 @@ import { enterTakeover, findLeftoverTakeover, leftoverTakeover, TAKEOVER_DIR, TA
 
 /**
  * The per-child records folder `<git common dir>/pi-subagents/<child id>/`
- * (plan decision 6). Every checkout of the repository finds it, it exists
+ * Every checkout of the repository finds it, it exists
  * before the worktree and after its removal, and Git never captures it.
  *
  * - `record.json`: written only by the owning session.
@@ -225,7 +225,7 @@ export async function writeChildIdentity(folder: string, identity: ProcessIdenti
 
 /**
  * Remove a stale `child.json` (a missing one is fine; `rm` without `recursive` removes one file) before the claim
- * holder starts a child. A folder without one is not proven stopped (decision 7) until the new child writes it. The
+ * holder starts a child. A folder without one is not proven stopped until the new child writes it. The
  * holder writes an identity only to put back the one it proved stopped, when the start provably did not happen.
  */
 export async function removeChildIdentity(folder: string): Promise<void> {
@@ -374,7 +374,7 @@ async function createClaim(folder: string, owner: ClaimOwner): Promise<boolean> 
 }
 
 /**
- * Take over a claim whose holder was judged gone (plan decision 6). Under
+ * Take over a claim whose holder was judged gone. Under
  * `takeover/`, no other taker can move the claim; the claim can still be
  * released, or created anew once its slot is empty. True when this claimant
  * now holds the claim; false when the claim changed meanwhile and must be

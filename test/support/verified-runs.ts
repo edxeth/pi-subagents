@@ -356,8 +356,8 @@ export function storedLegacyManifest(
 }
 
 /**
- * A completed version-4 run record as the current writer stores it (plan
- * decision 16): two attempts on `pi-subagents/vf/<run>/w<i>`, w1 won and its
+ * A completed version-4 run record as the current writer stores it: two
+ * attempts on `pi-subagents/vf/<run>/w<i>`, w1 won and its
  * branch was handed back with the handoff block, both folders were removed
  * at the final capture, and nothing was staged (`apply` is null).
  */

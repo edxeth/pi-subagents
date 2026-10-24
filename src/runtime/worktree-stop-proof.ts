@@ -2,10 +2,10 @@ import type { RunningChildWorktree, RunningSubagent, SubagentResult } from "../t
 import { isProcessProvenGone, type ProcessIdentity } from "../worktree/liveness.ts";
 import { readChildIdentity, removeChildIdentity } from "../worktree/record.ts";
 
-/** Proof that a worktree child stopped (plan decision 7), before its run end may capture. */
+/** Proof that a worktree child stopped, before its run end may capture. */
 
 export interface StopProofOptions {
-	/** Whether a process identity is proven gone. Default: `isProcessProvenGone` (decision 7). */
+	/** Whether a process identity is proven gone. Default: `isProcessProvenGone`. */
 	isGone?: (identity: ProcessIdentity) => Promise<boolean>;
 	/** How long the run end waits for proof after the child's exit. Default: {@link PROOF_GRACE_MS}. */
 	proofGraceMs?: number;
@@ -49,7 +49,7 @@ async function allGone(identities: readonly ProcessIdentity[], isGone: StopProof
 	return answers.every(Boolean);
 }
 
-/** Decision 7, after what the watcher already knows: an unconfirmed kill or a failed pane close is never proof. */
+/** Proof of stop, after what the watcher already knows: an unconfirmed kill or a failed pane close is never proof. */
 export async function proveStopped(
 	running: RunningSubagent,
 	worktree: RunningChildWorktree,

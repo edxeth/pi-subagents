@@ -20,7 +20,7 @@ import {
 } from "../support/index.ts";
 
 /**
- * Plan decision 1: a session launched before child worktrees existed has no
+ * A session launched before child worktrees existed has no
  * `worktree` record in its launch metadata, and it resumes as before even when
  * the global default `PI_SUBAGENT_WORKTREE=1` is on.
  */

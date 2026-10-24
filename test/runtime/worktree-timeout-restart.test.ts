@@ -22,7 +22,7 @@ import {
 import { runEndNote } from "../support/worktree-run-end.ts";
 
 /**
- * Ticket 06, timeout report-only restart: the restarted child runs in the
+ * Timeout report-only restart of a worktree child: the restarted child runs in the
  * worktree with the worktree env and the worktree launch's skill args, the
  * parent keeps the claim and the record says `restarting` through the gap,
  * and nothing is captured until the run ends.
@@ -88,7 +88,7 @@ async function stoppedGeneration(identity: ProcessIdentity): Promise<StoppedGene
 	return { fixture, running, worktree, started, release };
 }
 
-/** Resolves once `identity` is proven gone (decision 7); fails after `attempts` probes 100 ms apart. */
+/** Resolves once `identity` is proven gone; fails after `attempts` probes 100 ms apart. */
 async function untilGone(identity: ProcessIdentity, attempts = 50): Promise<void> {
 	if (await isProcessProvenGone(identity)) return;
 

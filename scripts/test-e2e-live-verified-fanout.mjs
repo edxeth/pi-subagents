@@ -12,7 +12,7 @@
  *     testing decisions): a scripted session whose transcript writes a wrong
  *     fix, runs no verification, and claims success — it must rank LAST
  *   - the real llm-verifier tournament against the caller-selected verifier model
- *   - the winner's branch handed back with the handoff block (plan decision 16);
+ *   - the winner's branch handed back with the handoff block;
  *     nothing is staged in the parent checkout
  *
  * Gates: PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 plus two explicit model refs:
@@ -417,7 +417,7 @@ const taskArgs = captured.map((capture) => capture.taskArg);
 
 assert(new Set(taskArgs).size === 1, `byte-identical task artifact arg: ${JSON.stringify(taskArgs)}`);
 
-// Decision 16: nothing staged, the parent checkout unchanged, every branch kept, the final run's folders gone.
+// Nothing staged, the parent checkout unchanged, every branch kept, the final run's folders gone.
 assert(manifest.result?.apply === null, "nothing is staged");
 
 assert(git(repo, "rev-parse", "HEAD") === baseCommit, "the run must not move HEAD");

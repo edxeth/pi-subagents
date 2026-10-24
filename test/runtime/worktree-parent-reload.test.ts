@@ -15,7 +15,7 @@ import { useFakePi } from "../support/worktree-run-end.ts";
 import { readOwnerFile } from "../support/worktree-records.ts";
 
 /**
- * Plan decision 6 and AC 9: Pi's `/reload` emits `session_shutdown` with
+ * Pi's `/reload` emits `session_shutdown` with
  * reason `reload` and then `session_start` in the same process, after it
  * evaluated the extension module afresh. The parent process stays, so a
  * running worktree child keeps running, its claim stays with the same owner,

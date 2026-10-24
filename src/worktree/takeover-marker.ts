@@ -6,7 +6,7 @@ import type { ProcessIdentity } from "./liveness.ts";
 import { EXISTING_ENTRY_SCHEMA, MANUAL_REMEDY, pathExists, replaceFile } from "./record-files.ts";
 
 /**
- * The `takeover/` folder of a records folder (plan decision 6). Only its
+ * The `takeover/` folder of a records folder. Only its
  * creator may move a stale claim aside and take its place, so two takers
  * never swap one claim at once. It is never removed automatically: a
  * takeover interrupted after it moved the claim aside leaves it, with or

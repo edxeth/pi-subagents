@@ -29,9 +29,9 @@ import { supervisorClaimant } from "../supervisor/attempt-worktrees.ts";
 import type { VerifiedRunLaunchSnapshot } from "./attempt-types.ts";
 
 /**
- * The parent's half of LLM-as-a-Verifier attempts on child worktrees (plan
- * decision 16): one launch snapshot of the parent checkout, one child
- * worktree per attempt on `pi-subagents/vf/<run>/w<i>`, owned by the run.
+ * The parent's half of LLM-as-a-Verifier attempts on child worktrees: one
+ * launch snapshot of the parent checkout, one child worktree per attempt on
+ * `pi-subagents/vf/<run>/w<i>`, owned by the run.
  *
  * Claims: the parent takes each attempt's claim before `git worktree add`
  * and holds it until the supervisor process exists; then it hands the claim
@@ -67,7 +67,7 @@ export async function describeAttemptSource(sourceCwd: string): Promise<Checkout
 	return checkout;
 }
 
-/** The run's one launch snapshot (decision 2) and the HEAD it was taken on. */
+/** The run's one launch snapshot and the HEAD it was taken on. */
 export interface AttemptLaunchSnapshot {
 	launchSnapshot: VerifiedRunLaunchSnapshot;
 	head: string;
@@ -100,7 +100,7 @@ export async function takeAttemptLaunchSnapshot(
 export interface PlannedAttempt {
 	/** 1-based attempt index. */
 	index: number;
-	/** The attempt's session file; its random id names the child (decision 18). */
+	/** The attempt's session file; its random id names the child. */
 	sessionFile: string;
 	childSessionId: string;
 	childId: string;
@@ -140,7 +140,7 @@ async function planAttempt(
 
 /**
  * The attempt's worktree as its launch receives it, so the attempt gets the
- * worktree child contract (decisions 13, 16, 20): the env that installs the
+ * worktree child contract: the env that installs the
  * child's note, guard, and identity writer, the repository root that names
  * its artifacts, and the skills of the source cwd. The launch makes no
  * worktree of its own; `createAttemptWorktrees` makes this one.
@@ -236,7 +236,7 @@ async function createAttempt(input: CreateAttemptsInput, plan: PlannedAttempt, c
 export async function createAttemptWorktrees(input: CreateAttemptsInput): Promise<ProvisionedAttempt[]> {
 	const claimant = { pid: process.pid, pgid: await readOwnProcessGroup(), sessionId: input.sessionId };
 
-	// Decision 13: every checkout of the repository plus the root of all child worktrees.
+	// Protected roots: every checkout of the repository plus the root of all child worktrees.
 	const protectedRoots = [
 		...(await listProtectedRoots(input.checkout.topLevel)),
 		...(await pathForms(input.snapshot.worktreeRoot)),

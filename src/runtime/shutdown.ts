@@ -16,8 +16,8 @@ export type ShutdownSubagentsOptions = {
 const WORKTREE_CAPTURE_BUDGET_MS = TIMEOUT_KILL_ESCALATION_MS + TIMEOUT_KILL_CONFIRM_MS + 4000;
 
 /**
- * Let the run ends of worktree children capture within the budget (plan
- * decision 9, parent exit). No capture starts after the deadline. A run that
+ * Let the run ends of worktree children capture within the budget when the
+ * parent exits. No capture starts after the deadline. A run that
  * has not started capturing by then, or has no watcher, is given up: nothing
  * is captured, the record says `stopping`, and the claim is released, so the
  * leftover sweep can take it; a capture in flight is waited for, because a

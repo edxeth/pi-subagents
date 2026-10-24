@@ -198,7 +198,7 @@ void describe("verified fan-out reattach", () => {
 
 	void it("delivers a finished run only to its authorized recipient session", async () => {
 		// A version-4 run record as its supervisor left it: the winner's
-		// branch handed back, nothing staged (plan decision 16).
+		// branch handed back, nothing staged.
 		const repo = createTestDir();
 		mkdirSync(join(repo, ".git"), { recursive: true });
 		const artifactRoot = createTestDir();

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Live test: child worktrees (ticket 12 cases) with real pi -p parents.
+ * Live test: child worktrees with real pi -p parents.
  *
  * Every case builds a private config root with setup(), a fixture Git
  * repository with uncommitted parent changes (staged, unstaged, untracked) and

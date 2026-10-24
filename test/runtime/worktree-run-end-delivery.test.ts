@@ -43,7 +43,7 @@ import {
 import { recordingParent } from "./parent-messages.ts";
 
 /**
- * Ticket 06, delivery of the run end (plan decisions 4 and 6): the parent
+ * Delivery of the run end of a worktree child: the parent
  * reads the handoff block or the kept-folder notice in every outcome, also
  * when the child produced no report of its own, and the worktree sidecar
  * counts a handoff with changes as delivered only once a steer, a wait, or a

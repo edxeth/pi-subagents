@@ -31,14 +31,14 @@ import {
 import { findLeftoverTakeover } from "./takeover-marker.ts";
 
 /**
- * The leftover sweep (plan decision 11): when a top-level session starts in a
+ * The leftover sweep: when a top-level session starts in a
  * repository, save and remove the child worktrees whose children are proven
  * stopped, and report the rest. It acts on a child only while it holds the
  * child's claim, captures only through `captureWorktree`, and never deletes a
  * branch: it cannot deliver a handoff, so it never knows whether changes were
  * handed over. Worktrees without records are never touched. An
- * LLM-as-a-Verifier attempt stays while its run record is not final (plan
- * decision 16); after that it follows the same rule. No Pi imports: the
+ * LLM-as-a-Verifier attempt stays while its run record is not final; after
+ * that it follows the same rule. No Pi imports: the
  * detached verifier supervisor loads `src/worktree/` (the run-record reader
  * is a Node-and-typebox leaf).
  */
@@ -57,7 +57,7 @@ export interface SweepOptions {
 	cwd: string;
 	/** Who takes each child's claim. Called once, and only when the repository has records to sweep. */
 	claimant: () => Promise<Claimant>;
-	/** Whether a child or a claim holder is proven gone. Default: `isProcessProvenGone` (plan decision 7). */
+	/** Whether a child or a claim holder is proven gone. Default: `isProcessProvenGone`. */
 	isGone?: (identity: ProcessIdentity) => Promise<boolean>;
 	/** Where the worktree roots a record may use are read from (see `findLayoutMismatch`). Default: `process.env`. */
 	env?: NodeJS.ProcessEnv;
@@ -235,7 +235,7 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 
 	const attemptRun = await readAttemptRun(record.owner, record.childId);
 
-	// Decision 16: a VF attempt's folder stays while its run record is not final, whatever the supervisor's state.
+	// A VF attempt's folder stays while its run record is not final, whatever the supervisor's state.
 	if (attemptRun?.final === false) return false;
 
 	if (attemptRun?.final && attemptRun.attempt === undefined) {

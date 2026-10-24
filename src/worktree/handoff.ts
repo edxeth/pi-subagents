@@ -1,10 +1,10 @@
 import { GitError, git, runGit, stripFinalNewline } from "./git.ts";
 
 /**
- * The handoff block a parent receives after a worktree child's run (plan
- * decision 4): what the child branch holds and the exact command that
- * integrates it into the parent checkout. pi-subagents never runs that
- * command itself (decision 3). No Pi imports: the detached verifier
+ * The handoff block a parent receives after a worktree child's run: what the
+ * child branch holds and the exact command that integrates it into the parent
+ * checkout. pi-subagents never runs that command itself; it hands back a
+ * branch (docs/adr/0005-child-worktrees-hand-back-a-branch.md). No Pi imports: the detached verifier
  * supervisor loads this module.
  */
 
@@ -19,7 +19,7 @@ export interface HandoffInput {
 	captureCommit: string;
 	/** The last capture commit on the child branch before this run; null on a first run. */
 	previousCaptureCommit: string | null;
-	/** Set when this run's capture went to a rescue branch (decision 9): the folder was kept. */
+	/** Set when this run's capture went to a rescue branch: the folder was kept. */
 	rescue: { branch: string; keptFolder: string } | null;
 	/** Whether an earlier run of this child already delivered a handoff with changes (from the worktree sidecar). */
 	priorHandoffWithChanges: boolean;
@@ -28,7 +28,7 @@ export interface HandoffInput {
 export interface Handoff {
 	/** The block appended after the child's report. */
 	text: string;
-	/** The run's own range is non-empty (decision 4: "no changes" means it is empty). */
+	/** The run's own range is non-empty ("no changes" means it is empty). */
 	hasChanges: boolean;
 	/** The branch may be deleted: no handoff with changes was ever delivered for the child (this run included). */
 	mayDeleteBranch: boolean;
@@ -49,7 +49,7 @@ const NEUTRAL_DIFF_OPTIONS = [
 ];
 
 /**
- * The patch half of the integration command, fixed by decision 4: full
+ * The patch half of the integration command: full
  * context and fixed prefixes, whatever `diff.context`, `diff.submodule`,
  * `diff.noprefix`, or `diff.mnemonicPrefix` say, and binary data in the patch.
  */
@@ -79,7 +79,7 @@ function requireObjectId(label: string, value: string): void {
 	}
 }
 
-/** The anchored integration command for `from..to` (decision 4); it works from any folder. */
+/** The anchored integration command for `from..to`; it works from any folder. */
 function integrationCommand(root: string, from: string, to: string): string {
 	const anchor = `git -C ${quoteForShell(root)}`;
 
@@ -122,7 +122,7 @@ function commandBlock(root: string, range: Range): string {
 	return `\`\`\`sh\n${integrationCommand(root, range.from, range.to)}\n\`\`\``;
 }
 
-/** The decision 4 notes, in every block. */
+/** The notes, in every block. */
 function notes(branch: string): string {
 	return [
 		"Notes:",

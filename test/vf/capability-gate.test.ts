@@ -168,7 +168,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.match(manifest.result?.failure?.message ?? "", /no A-T score-token logprobs/);
 		assert.equal(manifest.candidates.length, 0, "no candidate ever spawned");
 		assert.deepEqual(readdirSync(captureDir), [], "no candidate process ran");
-		// The parent made the attempt worktrees before the supervisor started (decision 16); the
+		// The parent made the attempt worktrees before the supervisor started; the
 		// failed probe made the run final, so the untouched attempts were captured and removed.
 		assert.deepEqual(
 			manifest.result?.attempts?.map((attempt) => attempt.outcome),
@@ -315,7 +315,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(retried.result?.selection?.winnerIndex, 1, "VF-GOOD candidate wins after the retry");
 		// The retry re-ranked frozen traces: exactly N candidate spawns ever.
 		assert.equal(readdirSync(captureDir).length, 3);
-		// Decision 16: the retry's winner is handed back on its branch; nothing is staged.
+		// The retry's winner is handed back on its branch; nothing is staged.
 		assert.equal(retried.result?.apply, null);
 		assert.equal(retried.result?.handoff?.branch, retried.request.candidates[0].internalBranch);
 		assert.equal(run(repo, "status", "--porcelain"), "");

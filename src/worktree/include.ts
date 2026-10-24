@@ -6,8 +6,8 @@ import { git, splitNul } from "./git.ts";
 import { isWithin, realpathOfNearestExisting } from "./paths.ts";
 
 /**
- * Copies of the ignored files a parent checkout lists in `.worktreeinclude`
- * (decision 12): files such as `.env` or `node_modules` that the launch
+ * Copies of the ignored files a parent checkout lists in `.worktreeinclude`:
+ * files such as `.env` or `node_modules` that the launch
  * snapshot leaves out because Git ignores them. Copies stay ignored in the
  * child worktree, so they are disposable and never captured. No Pi imports:
  * the detached verifier supervisor loads this module.
@@ -33,7 +33,7 @@ export interface IncludeCopyOptions {
 	parentRoot: string;
 	/** Top-level folder of the child worktree that receives the copies. */
 	worktreePath: string;
-	/** Folders a copied link must not resolve into (decision 13); the child worktree itself is exempt. */
+	/** Folders a copied link must not resolve into (the guard's protected roots); the child worktree itself is exempt. */
 	protectedRoots: readonly string[];
 }
 
@@ -87,7 +87,7 @@ async function inBatches<T, R>(items: readonly T[], task: (item: T) => Promise<R
 async function planCopy(parentRoot: string, relativePath: string): Promise<PlannedCopy | undefined> {
 	// Git lists an untracked nested repository as one folder ending in `/` and never
 	// descends into it. Its copy would hold a `.git` folder, which keeps the worktree
-	// from ever being removed (decision 8), so it is not copied.
+	// from ever being removed, so it is not copied.
 	if (relativePath.endsWith("/")) return undefined;
 
 	const source = join(parentRoot, relativePath);

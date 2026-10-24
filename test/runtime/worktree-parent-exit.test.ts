@@ -42,7 +42,7 @@ import {
 import { readOwnerFile } from "../support/worktree-records.ts";
 
 /**
- * Ticket 06, parent exit (plan decision 9): with `parent-close-policy:
+ * Parent exit with a worktree child: with `parent-close-policy:
  * terminate`, a worktree child stopped by the parent's exit is captured within
  * the shutdown budget when its stop is proven; a child that is not proven
  * stopped by then is left for the leftover sweep: nothing is captured, the

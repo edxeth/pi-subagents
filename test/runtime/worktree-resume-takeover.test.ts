@@ -14,7 +14,7 @@ import {
 } from "../support/worktree-launch.ts";
 
 /**
- * Plan decision 6 (.scratch/support-worktrees/plan.md): a resume refuses a
+ * A resume refuses a
  * records folder that holds a `takeover/` folder and names it, because a
  * takeover interrupted after it moved the claim aside leaves exactly that:
  * `takeover/` and no `claim/`. Nothing is created, moved, or deleted; a

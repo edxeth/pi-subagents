@@ -39,10 +39,10 @@ import {
 import { liveClaimant } from "../support/worktree-records.ts";
 
 /**
- * Plan decision 16 and AC 10, with the REAL detached supervisor over REAL
- * attempt worktrees and the mock verifier backend: the winner is no longer
- * staged into the parent checkout; its branch is handed back with the
- * decision 4 block, runner-up branches stay, every stopped attempt is
+ * LLM-as-a-Verifier attempts on child worktrees, with the REAL detached
+ * supervisor over REAL attempt worktrees and the mock verifier backend: the
+ * winner is no longer staged into the parent checkout; its branch is handed
+ * back with the handoff block, runner-up branches stay, every stopped attempt is
  * captured, and attempt folders are removed only once the run is final. A
  * replacement supervisor finishes an interrupted cleanup and never starts an
  * attempt whose launch the record cannot rule out; a cancelled halted run is
@@ -188,7 +188,7 @@ interface SupervisorStop {
  * supervisor's process group. The kill orphans the wrapper, and a test runner
  * that is a child subreaper and reaps only at its end (the quality gate's
  * coverage runner) keeps it as a zombie; a zombie in that group would keep the
- * dead supervisor's claims from ever being proven released (decision 7 counts
+ * dead supervisor's claims from ever being proven released (proof of stop counts
  * zombies), and the replacement could never own them. Python, from the
  * verifier's own runtime, because a shell has no portable `setpgid`.
  */

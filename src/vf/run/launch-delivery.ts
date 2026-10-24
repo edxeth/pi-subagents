@@ -169,7 +169,7 @@ export function verifiedRunToSubagentResult(
 
 	if (result.ok && result.selection) {
 		const selection = result.selection;
-		// Version 4 hands back the winner's branch (plan decision 16); earlier runs staged it and render as before.
+		// Version 4 hands back the winner's branch; earlier runs staged it and render as before.
 		const handoff = isLegacyVerifiedRun(manifest) || !result.handoff ? "" : `\n\n${result.handoff.text}`;
 		const footer = verificationFooter(manifest, selection, result.apply, runDir);
 

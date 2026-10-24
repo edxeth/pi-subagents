@@ -3,7 +3,7 @@ import type { SubagentResult, WorktreeRunEndReport } from "../types.ts";
 
 /**
  * Record in the worktree sidecar that a handoff with changes reached the
- * parent (plan decision 6). Returns a notice for the parent when that fails.
+ * parent. Returns a notice for the parent when that fails.
  */
 function recordChangesDelivered(report: WorktreeRunEndReport): string {
 	const delivery = report.changesDelivery;

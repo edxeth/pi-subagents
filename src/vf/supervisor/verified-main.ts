@@ -45,7 +45,7 @@ import {
  * candidates as detached processes (one process group each), captures each
  * one on its attempt branch once it is proven stopped, then flattens + ranks
  * the completed ones and writes the terminal result. Only a final run removes
- * attempt folders and hands back the winner's branch (plan decision 16).
+ * attempt folders and hands back the winner's branch.
  * Candidates survive supervisor replacement; a takeover supervisor adopts the
  * still-running process groups instead of re-spawning them.
  *
@@ -91,7 +91,7 @@ try {
 	fail(`cannot read manifest: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-// Decision 16: a final run whose cleanup a predecessor did not finish is owned again, for the cleanup only.
+// A final run whose cleanup a predecessor did not finish is owned again, for the cleanup only.
 const cleanupOnly = !isLegacyVerifiedRun(manifest) && isFinalCleanupPending(manifest);
 
 if (isTerminalRunState(manifest.state) && !cleanupOnly) {
@@ -100,7 +100,7 @@ if (isTerminalRunState(manifest.state) && !cleanupOnly) {
 }
 
 if (isLegacyVerifiedRun(manifest)) {
-	// Decision 16: a version 2 or 3 run staged its winner; only its own (older) supervisor may drive it.
+	// A version 2 or 3 run staged its winner; only its own (older) supervisor may drive it.
 	fail(`run ${manifest.runId} has run-record version ${manifest.version}; this supervisor drives only version 4 runs`);
 }
 
@@ -175,7 +175,7 @@ function spawnCandidates(): void {
 			fail(`candidate worktree missing before spawn: ${spec.worktree}`);
 		}
 
-		// Decision 16: the launch intent is durable before the process can exist, so a crash from here
+		// The launch intent is durable before the process can exist, so a crash from here
 		// until the PID is recorded leaves an attempt that a replacement keeps instead of removing.
 		manifest.launchIntents = [...(manifest.launchIntents ?? []), spec.index];
 		writeVerifiedRunManifest(runDir, manifest);
@@ -356,7 +356,7 @@ if (cleanupOnly) {
 
 try {
 	const stopWatchdog = startWatchdog();
-	// Decision 16: own every attempt's claim before anything else, so no sweep can act on an attempt of this run.
+	// Own every attempt's claim before anything else, so no sweep can act on an attempt of this run.
 	await ownAttemptClaims(manifest, claims, CLAIM_TIMEOUT_MS);
 
 	if (settleUnknownLaunches(manifest) > 0) {
@@ -369,7 +369,7 @@ try {
 
 	// Ticket 06: gate the verifier backend BEFORE launching candidates (a
 	// fresh run only — an adopted run already paid for its candidates behind
-	// a gate a predecessor passed). Decision 16: the attempt worktrees already
+	// a gate a predecessor passed). The attempt worktrees already
 	// exist (the parent made them from the launch snapshot), so a failed gate
 	// ends a final run: `endRun` captures the untouched attempts and removes
 	// their folders, and their branches stay (`runFailureCode` keeps such a
@@ -429,7 +429,7 @@ try {
 		persistCandidateExits();
 	}
 
-	// Decision 16: every stopped attempt is captured on its branch, failed ones too; the folders stay.
+	// Every stopped attempt is captured on its branch, failed ones too; the folders stay.
 	await captureStoppedAttempts(manifest, STOP_PROOF_TIMEOUT_MS);
 	manifest.state = "verifying";
 	writeVerifiedRunManifest(runDir, manifest);
@@ -561,7 +561,7 @@ async function exitReleasingClaims(): Promise<never> {
 }
 
 /**
- * Write the terminal record and exit. For a final run (decision 16: a winner,
+ * Write the terminal record and exit. For a final run (a winner,
  * a cancellation, or a failure without a retry), the record that ends the run,
  * with the winner's handoff, is durable before any attempt folder is removed;
  * the cleanup then captures every attempt with removal and records it. A

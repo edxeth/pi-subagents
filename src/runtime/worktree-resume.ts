@@ -40,10 +40,10 @@ import { snapshotCheckout } from "../worktree/snapshot.ts";
 import { readOwnProcessGroup } from "./process-group-liveness.ts";
 
 /**
- * Resume of a worktree child (plan decisions 6 and 10). Under the claim, the
+ * Resume of a worktree child. Under the claim, the
  * child gets its worktree back before it starts. First, when a record (or a
  * `child.json`) exists, the identity in `child.json` must be proven gone
- * (decision 7) before anything is changed; a live or unconfirmed child, or a
+ * (`isProcessProvenGone`) before anything is changed; a live or unconfirmed child, or a
  * record without an identity, fails with an error naming the folder. Then:
  *
  * | Folder  | Child branch | Outcome                                                                                   |
@@ -160,7 +160,7 @@ function isContainedRelativePath(path: string): boolean {
 }
 
 /**
- * The stored layout (decisions 5, 6, 15) before anything is touched: the
+ * The stored layout before anything is touched: the
  * records folder is the child's own, the worktree path is
  * `<real root>/<repository key>/<child id>` and resolves to itself (an
  * ancestor replaced by a link would move the child out of the root), and the
@@ -214,7 +214,7 @@ function requireRecord(record: WorktreeRecord | null, metadata: PersistedWorktre
 }
 
 /**
- * Decision 7 for the child that last ran in the worktree: only its recorded
+ * Proof of stop for the child that last ran in the worktree: only its recorded
  * identity, proven gone, counts. A record's lifecycle state is no proof: it
  * may be left by an earlier run while a newer child, started after it, runs.
  */
@@ -267,7 +267,7 @@ async function assertOnChildBranch(metadata: PersistedWorktreeLaunchMetadata, ti
 	}
 }
 
-/** Decision 13: every checkout of the repository plus the root of all child worktrees. */
+/** Protected roots: every checkout of the repository plus the root of all child worktrees. */
 async function protectedRoots(metadata: PersistedWorktreeLaunchMetadata): Promise<string[]> {
 	return [...(await listProtectedRoots(metadata.commonDir)), ...(await pathForms(metadata.root))];
 }

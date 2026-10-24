@@ -112,7 +112,7 @@ class RunningWorkMap extends Map<string, RunningSubagent> {
 declare global {
 	/**
 	 * Runtime state that outlives one evaluation of this package's modules.
-	 * Pi's `/reload` keeps the process (plan section 2 and decision 6) but
+	 * Pi's `/reload` keeps the process (it emits `session_shutdown`, then `session_start`) but
 	 * evaluates every extension module afresh: its loader clears the extension
 	 * cache and imports through jiti with `moduleCache: false`. A running
 	 * child, its watcher's promise, and its claim stay in the process, so the

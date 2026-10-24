@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Live test: what the parent does with the worktree roster line and the
- * fallback warning (ticket 14), with real pi -p parents.
+ * fallback warning, with real pi -p parents.
  *
  * Cases (PI_SUBAGENT_LIVE_WORKTREE_FALLBACK_CASES, comma-separated; default all):
  *   fallback-nogit      the parent runs in a folder without Git; wt-editor

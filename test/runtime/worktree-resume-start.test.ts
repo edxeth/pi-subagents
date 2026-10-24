@@ -116,7 +116,7 @@ async function assertFailedResumeLeft(running: RunningSubagent, expected: Proces
  * the reaper, the pane shell is orphaned, and a test runner that is a child
  * subreaper and reaps only at its end (the quality gate's coverage runner)
  * keeps it as a zombie in the pane's group. Proof of stop counts zombies
- * (decision 7), so the run would never be proven stopped.
+ * (`src/worktree/liveness.ts`), so the run would never be proven stopped.
  */
 function useDetachedTmux(fixture: Fixture, failAfterIdentityIn?: string): void {
 	const reaper = join(fixture.outer, "pane-reaper.cjs");

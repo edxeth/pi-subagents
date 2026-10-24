@@ -85,7 +85,7 @@ export interface PersistedSubagentLaunchMetadata {
 	denyEnv?: string;
 	/** The child worktree this child runs in; absent for a child that runs in its source cwd and for sessions launched before worktrees existed. */
 	worktree?: PersistedWorktreeLaunchMetadata;
-	/** The llm-as-a-verifier attempt this session is; absent for every other child. Attempt sessions are not resumable (plan decision 16). */
+	/** The llm-as-a-verifier attempt this session is; absent for every other child. Attempt sessions are not resumable. */
 	verifierRun?: PersistedVerifierRunLaunchMetadata;
 }
 
@@ -100,7 +100,7 @@ export type PersistedVerifierRunLaunchMetadata = {
 };
 
 /**
- * Where a worktree child runs and what it hands back to (plan decisions 5, 6, 15, 20). Every path is absolute.
+ * Where a worktree child runs and what it hands back to. Every path is absolute.
  * A type alias, not an interface, so it stays assignable to the JSON value the metadata reader decodes.
  */
 export type PersistedWorktreeLaunchMetadata = {

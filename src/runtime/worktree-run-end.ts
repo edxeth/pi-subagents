@@ -12,7 +12,7 @@ import { recordWritesSettled, setWorktreeState } from "./worktree-record-writes.
 import { proveStopped, type StopProofOptions } from "./worktree-stop-proof.ts";
 
 /**
- * The end of a worktree child's run (plan decisions 4, 6, 7, 9): prove that
+ * The end of a worktree child's run: prove that
  * the child stopped, capture its worktree, attach the handoff block to its
  * result before the outcome is routed, and give up the claim. An unproven
  * stop captures nothing and keeps the folder, and the outcome says why and

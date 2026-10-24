@@ -45,7 +45,7 @@ import type { VerifiedCandidateSpec, VerifiedRunRequest } from "./types.ts";
  * A launch of an agent marked `llm-as-a-verifier: true` becomes ONE logical
  * child: N candidates are planned here from one resolved launch plan
  * (byte-identical prompt), each in a child worktree made here from one launch
- * snapshot of the parent checkout (plan decision 16), spawned by a detached
+ * snapshot of the parent checkout, spawned by a detached
  * supervisor, ranked when they settle, and routed back as a single outcome
  * whose winner's branch is handed back. Per-candidate steer/result routes
  * never exist in the parent.
@@ -235,7 +235,7 @@ const NO_SPEND_ADVICE =
 interface VerifiedFanOutPreflight {
 	fanout: ReturnType<typeof resolveVerifiedFanOutLaunch>;
 	verifier: ReturnType<typeof resolveVerifierModel>;
-	/** The parent checkout of the effective launch cwd (decision 15). */
+	/** The parent checkout of the effective launch cwd (after the agent's `cwd` is resolved). */
 	checkout: Checkout;
 	/** Where the attempts' session files go, as the launch planner would put them. */
 	sessionDir: string;
@@ -367,7 +367,7 @@ async function planVerifiedCandidates(
 			spawningDenied: true,
 			// createAttemptWorktrees makes this worktree before the attempt starts; the attempt gets the worktree child contract.
 			provisionedWorktree: attemptWorktree(attempt, source.snapshot.launchSnapshot, source.checkout.topLevel),
-			// Persisted in the attempt's launch metadata: subagent_resume refuses the session from any caller (decision 16).
+			// Persisted in the attempt's launch metadata: subagent_resume refuses the session from any caller.
 			verifierRun: { runId: run.runId, index },
 		});
 
@@ -525,7 +525,7 @@ export async function launchVerifiedFanOut(
 	};
 
 	try {
-		// Decision 16: ONE launch snapshot of the parent checkout, taken before the supervisor starts; every attempt starts from it.
+		// ONE launch snapshot of the parent checkout, taken before the supervisor starts; every attempt starts from it.
 		const snapshot = await takeAttemptLaunchSnapshot(checkout);
 		const attempts = await planAttempts(snapshot.launchSnapshot, runId, sessionDir, fanout.candidates);
 		// SPEC normalization profile: candidates are background, auto-exit,

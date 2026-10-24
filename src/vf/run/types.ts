@@ -30,16 +30,15 @@ import { DELIVERY_LEASE_SCHEMA, DELIVERY_RECEIPT_SCHEMA, VERIFIED_RUN_MANIFEST_S
  */
 
 /**
- * Written version. Version 4 changed the integration semantics (plan decision
- * 16): attempts run in child worktrees made from one launch snapshot, and the
- * winner's branch is handed back instead of being staged in the parent
+ * Written version. Version 4 changed the integration semantics: attempts run
+ * in child worktrees made from one launch snapshot, and the winner's branch is handed back instead of being staged in the parent
  * checkout. Builds before it reject 4, so their supervisor code never drives
  * such a run.
  */
 export const VERIFIED_RUN_MANIFEST_VERSION = 4;
 
 /**
- * Versions written before decision 16, which staged the winner into the
+ * Versions written before version 4, which staged the winner into the
  * parent checkout: 2 (pre-recipient-freeze runs) and 3. They are read and
  * their outcome is rendered as before; this build never drives them.
  */
@@ -262,7 +261,7 @@ export interface VerifiedRunManifest {
 	/** Verification attempt counter; a retry rotates the deliverable result. */
 	resultGeneration?: number;
 	/**
-	 * Version 4: the attempts whose launch began, each written before its spawn (plan decision 16). An attempt not
+	 * Version 4: the attempts whose launch began, each written before its spawn. An attempt not
 	 * listed never started; one listed without a runtime entry may have started. A record without the list proves neither.
 	 */
 	launchIntents?: number[];

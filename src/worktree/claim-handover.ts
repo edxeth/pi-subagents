@@ -11,8 +11,8 @@ import {
 import { newNonce, replaceFile } from "./record-files.ts";
 
 /**
- * Hand-over of a held claim to another live process (plan decisions 6 and
- * 16). An LLM-as-a-Verifier parent creates the attempt worktrees under its own
+ * Hand-over of a held claim to another live process. An LLM-as-a-Verifier
+ * parent creates the attempt worktrees under its own
  * claims and then gives each claim to the detached supervisor, which owns it
  * for the rest of the run. The claim folder stays in place the whole time:
  * only its `owner.json` is replaced, in one rename, so a reader sees the old or

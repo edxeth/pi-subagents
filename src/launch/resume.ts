@@ -44,8 +44,8 @@ function sameSessionFile(left: JsonValue | undefined, right: string): boolean {
 
 /**
  * The process and session-header cwd of a resumed or restarted child: the
- * source cwd, or for a worktree child `<worktree>/<relative cwd>` (plan
- * decision 10). Definitions still resolve from the source cwd.
+ * source cwd, or for a worktree child `<worktree>/<relative cwd>`.
+ * Definitions still resolve from the source cwd.
  */
 export function getResumeCwd(metadata: StoredSubagentLaunchMetadata | undefined): string | undefined {
 	const worktree = metadata?.worktree;

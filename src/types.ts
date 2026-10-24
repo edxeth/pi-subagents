@@ -116,7 +116,7 @@ export interface SubagentResult {
 }
 
 /**
- * The end of a worktree child's run as the parent reads it (plan decision 4):
+ * The end of a worktree child's run as the parent reads it:
  * the handoff block, or why the folder was kept. It stays apart from
  * `summary`, so it reaches the parent also when the child produced no report,
  * and `summary` stays the child's or the runtime's own text.
@@ -126,7 +126,7 @@ export interface WorktreeRunEndReport {
 	/**
 	 * Set when the note hands back changes: the worktree sidecar of this session
 	 * records the delivery once a steer, a wait, or a join gave the note to the
-	 * parent (decision 6), and the last capture commit to keep when the sidecar
+	 * parent, and the last capture commit to keep when the sidecar
 	 * is missing.
 	 */
 	changesDelivery?: { sessionFile: string; lastCaptureCommit: string | null };

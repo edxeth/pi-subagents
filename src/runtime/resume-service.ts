@@ -89,7 +89,7 @@ export async function resumeSubagentSession(
 	input: ResumeSessionInput,
 	runtime: ResumeServiceRuntime,
 ): Promise<RunningSubagent> {
-	// Verifier attempt sessions are not resumable (plan decision 16), whoever
+	// Verifier attempt sessions are not resumable, whoever
 	// asks: the target session names its run, or the project's run records list it.
 	assertNotVerifierAttemptSession(input.sessionFile, process.cwd());
 	// Second guard: an attempt process never resumes a session itself.
@@ -336,7 +336,7 @@ function registerResumeWatcher(
 }
 
 /**
- * Bring back a worktree child's worktree under its claim (decision 10), or
+ * Bring back a worktree child's worktree under its claim, or
  * nothing for a child that runs in its source cwd. A new launch snapshot
  * changes the invocation metadata, which is then persisted.
  */

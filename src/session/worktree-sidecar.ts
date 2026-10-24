@@ -3,7 +3,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 
 /**
- * The worktree sidecar of a worktree child (plan decision 6). The owning
+ * The worktree sidecar of a worktree child. The owning
  * session writes it next to the child's session file after each capture;
  * resume reads it. It outlives the records folder, which the sweep deletes
  * once the worktree and the child branch are gone, so resume can still tell

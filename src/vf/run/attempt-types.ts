@@ -1,5 +1,5 @@
 /**
- * The version-4 parts of the verified-run record (plan decision 16): the one
+ * The version-4 parts of the verified-run record: the one
  * launch snapshot every attempt starts from, what each attempt's capture did,
  * and the winner's handoff. `types.ts` owns the record; these types name the
  * parts that the child-worktree mechanism fills in.
@@ -38,7 +38,7 @@ export interface VerifiedAttemptCapture {
 	reason: string | null;
 }
 
-/** The winner's handoff: the decision 4 block for the winner's branch. */
+/** The winner's handoff: the handoff block for the winner's branch. */
 export interface VerifiedRunHandoff {
 	branch: string;
 	snapshotCommit: string;

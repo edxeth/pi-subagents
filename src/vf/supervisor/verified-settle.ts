@@ -17,7 +17,7 @@ import {
  * Settle phases of a verified fan-out run, executed by the detached
  * supervisor once every candidate process is gone (ticket 07):
  * take each completed attempt's capture on its attempt branch (made when the
- * attempt stopped, plan decision 16), flatten its session to a trace, collapse
+ * attempt stopped), flatten its session to a trace, collapse
  * exact duplicates, require two distinct completed candidates, then rank the
  * traces with the ticket-05 bridge and record the winner. Every failure is a
  * structured run failure — a winner is never fabricated.

@@ -232,7 +232,7 @@ export async function restartSubagentForTimeoutWrapUp(
 
 	// Under the parent's ownership of the run: a run it gave up starts no replacement, and giving up waits for this.
 	await withinWorktreeRun(running, async () => {
-		// Decision 7: no replacement while the previous generation may still run in the folder; the run end then keeps it.
+		// Proof of stop: no replacement while the previous generation may still run in the folder; the run end then keeps it.
 		const proof = await clearStoppedGeneration(running, worktree);
 
 		if (!proof.proven) {

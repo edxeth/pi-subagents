@@ -13,8 +13,8 @@ import type { VerifiedAttemptCapture, VerifiedRunHandoff, VerifiedRunLaunchSnaps
 import type { VerifiedCandidateRuntime, VerifiedCandidateSpec, VerifiedRunManifest } from "../run/types.ts";
 
 /**
- * The supervisor's half of LLM-as-a-Verifier attempts on child worktrees
- * (plan decision 16): it owns every attempt's claim for the run's duration,
+ * The supervisor's half of LLM-as-a-Verifier attempts on child worktrees:
+ * it owns every attempt's claim for the run's duration,
  * captures each attempt on its attempt branch once the attempt is proven
  * stopped (the folder stays), and, only when the run is final, captures again
  * with removal and renders the winner's handoff. It never deletes a branch
@@ -122,7 +122,7 @@ function runtimeIdentity(runtime: VerifiedCandidateRuntime): ProcessIdentity | n
 	return runtime.pgid > 0 ? { pid: runtime.pid ?? runtime.pgid, pgid: runtime.pgid } : null;
 }
 
-/** What the run record proves about whether an attempt's process was ever started (plan decision 16). */
+/** What the run record proves about whether an attempt's process was ever started. */
 export type AttemptLaunch =
 	/** The record lists its launch intents and not this attempt: no process was ever started for it. */
 	| { kind: "never-started" }
@@ -187,7 +187,7 @@ export function settleUnknownLaunches(manifest: VerifiedRunManifest): number {
 	return unknown.length;
 }
 
-/** Decision 7: the attempt process the supervisor spawned and its whole group are gone. Without an identity, nothing is proven. */
+/** Proof of stop: the attempt process the supervisor spawned and its whole group are gone. Without an identity, nothing is proven. */
 function isAttemptStopped(runtime: VerifiedCandidateRuntime): Promise<boolean> {
 	const identity = runtimeIdentity(runtime);
 
@@ -254,7 +254,7 @@ async function captureStoppedAttempt(manifest: VerifiedRunManifest, runtime: Ver
 }
 
 /**
- * Capture every settled attempt once it is proven stopped (decision 7), on
+ * Capture every settled attempt once it is proven stopped, on
  * its attempt branch, keeping its folder: failed attempts too. An attempt
  * that is not proven stopped by `timeoutMs` gets no capture and keeps its
  * folder; it can never be a verifier candidate.
@@ -370,7 +370,7 @@ async function finalizeAttempt(
 }
 
 /**
- * The decision 4 block for the winner's branch: from the launch snapshot to
+ * The handoff block for the winner's branch: from the launch snapshot to
  * the branch's tip. The stop capture already moved the branch there, and the
  * final capture of a stopped attempt finds the same tree and moves nothing,
  * so the block can be rendered before any folder is removed.

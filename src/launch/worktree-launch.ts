@@ -31,9 +31,9 @@ import {
 import { buildSourceSkillLaunchArgs } from "./skills.ts";
 
 /**
- * The launch step that puts a child in its own child worktree (plan
- * decisions 1, 5, 14, 15, 17, 20). It runs after the launch blueprint is
- * resolved against the source cwd and before the child session is seeded:
+ * The launch step that puts a child in its own child worktree (README
+ * "Child worktrees"). It runs after the launch blueprint is resolved against
+ * the source cwd and before the child session is seeded:
  * the child's process cwd and session-header cwd become
  * `<worktree>/<relative cwd>` through the `forcedCwd` path, while definitions,
  * skills, capabilities, and session paths stay resolved from the source cwd.
@@ -83,7 +83,7 @@ function inheritedValue(name: string): string | undefined {
 	return value ? value : undefined;
 }
 
-/** The inherited repository root of a nested child, else the top-level folder of the checkout a child is made from (decision 20). */
+/** The inherited repository root of a nested child, else the top-level folder of the checkout a child is made from; artifacts are filed under its name. */
 function launchRepositoryRoot(parentRoot: string): string {
 	return inheritedValue(REPOSITORY_ROOT_ENV) ?? parentRoot;
 }
@@ -99,7 +99,7 @@ export interface ChildWorktreePlacement {
 	fallback: WorktreeFallback | undefined;
 }
 
-/** The cases where no child worktree can exist (decisions 2, 14); every other failure fails the launch. */
+/** The cases where no child worktree can exist; every other failure fails the launch. */
 const FALLBACK_REASONS: Partial<Record<ChildWorktreeErrorCode, string>> = {
 	"not-a-repository": "it is not inside a Git repository",
 	"no-commits": "its current branch has no commits yet",
@@ -202,7 +202,7 @@ async function createLaunchWorktree(
 
 	try {
 		const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
-		// Decision 13: every checkout of the repository plus the root of all child worktrees.
+		// Protected roots: every checkout of the repository plus the root of all child worktrees.
 		const protectedRoots = [...(await listProtectedRoots(checkout.topLevel)), ...(await pathForms(root))];
 
 		created = await createChildWorktree({
@@ -279,7 +279,7 @@ export function persistedChildWorktreeEnv(
 
 /**
  * A child worktree its caller makes and claims itself (a verified fan-out
- * attempt, plan decision 16), at paths fixed before the launch is planned.
+ * attempt), at paths fixed before the launch is planned.
  * The launch places the child in it through `forcedCwd` and creates nothing;
  * the child gets the same worktree contract as a child whose worktree the
  * launch made.
@@ -295,7 +295,7 @@ export interface ProvisionedChildWorktree {
 	branch: string;
 }
 
-/** The internal env of a child in a provisioned worktree; the repository root follows the launch rule (decision 20). */
+/** The internal env of a child in a provisioned worktree; the repository root follows the launch rule (`launchRepositoryRoot`). */
 export function provisionedChildWorktreeEnv(worktree: ProvisionedChildWorktree) {
 	return persistedChildWorktreeEnv({ ...worktree, repositoryRoot: launchRepositoryRoot(worktree.parentRoot) });
 }
@@ -334,7 +334,7 @@ export async function runDiscardingOnFailure<T>(
  * every other child gets the root (so its own worktree children use the same
  * one) and blank per-child values, so it never acts on the worktree of the
  * parent it inherited them from. An inherited repository root passes on
- * unchanged (decision 20). The caller applies this env last, after frontmatter
+ * unchanged. The caller applies this env last, after frontmatter
  * `env` and `launchEnv`; `deny-env` filters only the parent env below it, so
  * neither can replace or drop these values.
  */

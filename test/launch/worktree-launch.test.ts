@@ -34,7 +34,7 @@ import {
 import { assertChildWorktreeError } from "../support/worktree-records.ts";
 import { childExited } from "../support/worktree-run-end.ts";
 
-/** The internal env a worktree child receives (plan decisions 5, 13, 20). */
+/** The internal env a worktree child receives. */
 const WORKTREE_ENV_KEYS = [
 	"PI_SUBAGENT_WORKTREE_ROOT",
 	"PI_SUBAGENT_WORKTREE_PATH",

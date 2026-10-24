@@ -123,7 +123,7 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		const paths = verifiedRunFilePaths(runDir);
 		assert.equal(existsSync(paths.ranking), true);
 		assert.equal(manifest.result?.artifacts.traces.length, 3);
-		// Decision 16: the winner's branch is handed back, the final run's folders are removed, branches stay.
+		// The winner's branch is handed back, the final run's folders are removed, branches stay.
 		assert.equal(manifest.result?.apply, null, "nothing is staged");
 		assert.equal(manifest.result?.handoff?.branch, manifest.request.candidates[0].internalBranch);
 		assert.equal(manifest.request.candidates[0].internalBranch, `pi-subagents/vf/${runId.replace(/^vf-/, "")}/w1`);

@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import type { ProcessIdentity } from "../../worktree/liveness.ts";
 
 /**
- * When an LLM-as-a-Verifier run is final (plan decision 16), and what the
+ * When an LLM-as-a-Verifier run is final, and what the
  * leftover sweep needs to know about one attempt of it. Attempt folders stay
  * while the run record is not final, whatever the supervisor's process state:
  * a dead supervisor is not final, because its run can still be replaced and

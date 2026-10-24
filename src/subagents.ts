@@ -259,7 +259,7 @@ async function runLeftoverWorktreeSweep(ctx: ExtensionContext, cwd: string, sess
 }
 
 /**
- * Plan decision 11: once a top-level session has started, save the leftover
+ * Once a top-level session has started, save the leftover
  * child worktrees of its repository whose children are proven stopped. A
  * child session never sweeps. The sweep runs after this event loop turn, off
  * the startup path, and returns at once when the repository has no records.
@@ -483,7 +483,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	// Clean up on real session shutdown. Pi also emits this event for the
 	// coordinator-only turn stop after async launches; that must not kill the
 	// children that the stop was created to leave running. A /reload keeps the
-	// process (plan decision 6), so it keeps the children and their claims too.
+	// process, so it keeps the children and their claims too.
 	pi.on("session_shutdown", async (event, ctx) => {
 		traceSubagentLaunch("session.shutdown", {
 			coordinatorOnlyTurnStop: stopAfterCurrentSubagentBatch,

@@ -24,8 +24,8 @@ import { gitRun as run, setupVerifiedRunFixture } from "../support/verified-runs
 import { beforeAgentStartEvent } from "../tools/extension-events.ts";
 
 /**
- * A verified fan-out attempt is a worktree child (plan decisions 13, 16, 20 in
- * .scratch/support-worktrees/plan.md): the launch gives it the internal env a
+ * A verified fan-out attempt is a worktree child: the launch gives it the
+ * internal env a
  * worktree child gets (src/launch/worktree-launch.ts), so the child extension
  * installs the note and the guard, its artifacts are filed under the
  * repository's name, and its skills come from the source cwd as for any

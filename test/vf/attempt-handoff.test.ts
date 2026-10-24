@@ -16,7 +16,7 @@ import { reapedIdentity } from "../support/process-fixtures.ts";
 import { storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
 
 /**
- * Plan decision 16 and AC 10: LLM-as-a-Verifier attempts on child worktrees,
+ * LLM-as-a-Verifier attempts on child worktrees,
  * the part without a supervisor process: a run written before version 4
  * (which staged its winner into the parent checkout) still renders as
  * before, and this version refuses to drive it. The live supervisor half of
@@ -73,7 +73,7 @@ async function storeOrphanedLegacyRun(): Promise<{ repo: string; runDir: string 
 	return { repo, runDir: writeStoredVerifiedRun(verifiedRunsBaseDir(repo), runId, record) };
 }
 
-void describe("legacy (version 2 and 3) runs under decision 16", () => {
+void describe("legacy (version 2 and 3) runs under version-4 code", () => {
 	void it("renders a legacy staged outcome as before", () => {
 		const runDir = writeLegacyRun((record) => {
 			// The old supervisor is alive (this process) and staged the winner.

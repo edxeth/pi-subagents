@@ -14,8 +14,7 @@ import { createCommittedRepository, gitOut, isolateGitForSuite } from "../suppor
 import { assert, createTestDir, join } from "../support/index.ts";
 
 /**
- * Expected results come from plan decision 13 and AC 6
- * (.scratch/support-worktrees/plan.md) and the ticket brief for the matcher.
+ * Expected results come from README "The guard".
  */
 
 const EXEMPT_TOOLS = [

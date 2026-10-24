@@ -15,8 +15,8 @@ import {
 import { snapshotCheckout } from "./snapshot.ts";
 
 /**
- * Capture of a stopped child's work and removal of its worktree (decisions 8,
- * 9, 18, 19). The caller holds the child's claim and has proven the child
+ * Capture of a stopped child's work and removal of its worktree. The caller
+ * holds the child's claim and has proven the child
  * stopped. The worktree is removed only through `git worktree remove` without
  * its force option and only when every check below shows that the child branch holds
  * all of the folder's non-ignored content; otherwise the folder stays and the
@@ -45,7 +45,7 @@ export interface CaptureInput {
 	attempt?: { runId: string; index: number };
 	/**
 	 * Capture onto the child branch but keep the folder: a VF attempt whose run is not final yet is captured
-	 * when it stops and removed only once the run is final (plan decision 16). The outcome is `kept`.
+	 * when it stops and removed only once the run is final. The outcome is `kept`.
 	 */
 	keepFolder?: boolean;
 	/** Test seam, unset in production: runs where a late write could slip in, so tests can place one without timing. */
@@ -53,7 +53,7 @@ export interface CaptureInput {
 }
 
 export interface CaptureHooks {
-	/** Runs after the child branch moved and the real index holds the capture tree, before the decision 8 checks. */
+	/** Runs after the child branch moved and the real index holds the capture tree, before the checks that the branch saved everything. */
 	afterIndexUpdate?: () => Promise<void>;
 }
 
@@ -176,8 +176,8 @@ async function findFilledGitlinkFolders(topLevel: string, tree: string): Promise
 }
 
 /**
- * The decision 8 checks after the capture is on the child branch and the real
- * index holds its tree. Returns why the folder must stay, or undefined when
+ * The checks that the branch saved everything, run after the capture is on
+ * the child branch and the real index holds its tree. Returns why the folder must stay, or undefined when
  * removing it loses nothing but ignored files. Sparse checkout was ruled out
  * before the capture.
  */
@@ -357,7 +357,7 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 
 	const { topLevel } = checkout;
 
-	// The decision 2 rules cannot capture a sparse checkout (`snapshotCheckout` refuses it), so
+	// The launch snapshot rules cannot capture a sparse checkout (`snapshotCheckout` refuses it), so
 	// nothing is captured and no ref or index changes.
 	if (await isSparseCheckout(topLevel)) {
 		return {

@@ -8,7 +8,7 @@ import {
 import { assert, createTestDir, join } from "../support/index.ts";
 
 /**
- * The worktree sidecar (plan decision 6): next to the child's session file,
+ * The worktree sidecar: next to the child's session file,
  * written by the owning session after each capture, read by resume. It holds
  * the last capture commit on the child branch and whether a handoff with
  * changes was ever delivered, and it outlives the records folder.

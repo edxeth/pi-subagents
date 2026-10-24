@@ -379,7 +379,7 @@ void describe("worktree claim", () => {
 	void it("refuses a leftover takeover/ folder when no claim exists, and creates, moves, or deletes nothing", async () => {
 		const folder = freshFolder();
 		const stopped = await reapedIdentity();
-		// A stopped child whose claim was released, then a takeover interrupted after it moved a claim aside (plan decision 6).
+		// A stopped child whose claim was released, then a takeover interrupted after it moved a claim aside.
 		const released = await acquireClaim(folder, { ...stopped, sessionId: "dead-session" });
 		await writeRecord(folder, sampleRecord());
 		await writeChildIdentity(folder, stopped);

@@ -17,9 +17,8 @@ import {
 import { liveClaimant } from "../support/worktree-records.ts";
 
 /**
- * The leftover sweep on LLM-as-a-Verifier attempts (plan decision 16, AC 10
- * "a sweep while the run is not final"): attempt folders stay while the run
- * record is not final, whatever the supervisor's process state; once it is
+ * The leftover sweep on LLM-as-a-Verifier attempts: attempt folders stay
+ * while the run record is not final, whatever the supervisor's process state; once it is
  * final, the normal rule applies (capture when proven stopped, remove, never
  * delete a branch).
  */
@@ -165,7 +164,7 @@ async function assertKept(fixture: Fixture, attempt: CreatedWorktree, label: str
 	assert.equal(existsSync(join(attempt.recordsFolder, "claim")), false, `${label}: the claim is free`);
 }
 
-void describe("leftover sweep on VF attempts (decision 16)", () => {
+void describe("leftover sweep on VF attempts", () => {
 	isolateGitForSuite();
 	after(() => killFixtureGroups());
 

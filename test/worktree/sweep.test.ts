@@ -38,7 +38,7 @@ import { liveClaimant, readOwnerFile, writeRawClaim } from "../support/worktree-
 import { assert, createTestDir, join } from "../support/index.ts";
 
 /**
- * The leftover sweep (plan decision 11, acceptance 9 at sweep level) against
+ * The leftover sweep against
  * real repositories, real child worktrees, and fixture processes standing in
  * for children and claim holders.
  */

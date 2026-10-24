@@ -50,15 +50,14 @@ import {
 import { recordingParent } from "./parent-messages.ts";
 
 /**
- * Ticket 07, plan decision 10 and AC 7: `subagent_resume` continues a
- * worktree child in its worktree. A matching folder of a stopped child is
- * reused; a missing folder is recreated from the child branch at the stored
+ * `subagent_resume` continues a worktree child in its worktree. A matching
+ * folder of a stopped child is reused; a missing folder is recreated from the child branch at the stored
  * path (also from a missing locked registration), with includes copied
  * again; a child that never handed back changes gets a new launch snapshot;
  * every other case fails with an error that names the session and changes
- * nothing. The next handoff reports the whole range and the run's own range
- * (decision 4). Real git, a fake pi, and the wiring watchers, which run the
- * run end of ticket 06. Each finished run is routed to a recording parent:
+ * nothing. The next handoff reports the whole range and the run's own range.
+ * Real git, a fake pi, and the wiring watchers, which run the run end of a
+ * worktree child. Each finished run is routed to a recording parent:
  * that steer delivers its handoff and marks a changed one delivered in the
  * worktree sidecar.
  */
@@ -650,7 +649,7 @@ void describe("resuming a worktree child", () => {
 		const first = await firstRun(fixture, CHANGE_TOP);
 		const { record } = worktreeOf(first.running);
 		const tip = gitLine(fixture.repo, ["rev-parse", record.branch]);
-		// An ignored link into the parent checkout: decision 12 refuses to copy it into a child worktree.
+		// An ignored link into the parent checkout: `.worktreeinclude` copying refuses it in a child worktree.
 		unlinkSync(join(fixture.repo, ".env"));
 		symlinkSync(join(fixture.repo, "top.txt"), join(fixture.repo, ".env"));
 

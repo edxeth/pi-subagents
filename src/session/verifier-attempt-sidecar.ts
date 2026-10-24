@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import type { PersistedVerifierRunLaunchMetadata } from "./session-files.ts";
 
 /**
- * The verifier attempt sidecar (plan decision 16): `<session file>.vf-attempt`
+ * The verifier attempt sidecar: `<session file>.vf-attempt`
  * names the llm-as-a-verifier run and attempt a session belongs to, so resume
  * refuses the session. The fan-out launch writes it for every attempt before
  * the attempt starts, in every session mode: a `session-mode: standalone`

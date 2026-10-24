@@ -9,7 +9,7 @@ import { writeChildIdentity } from "../worktree/record.ts";
 import { PI_SUBAGENTS_TOOL_NAMES } from "./tool-names.ts";
 
 /**
- * The child side of a child worktree (plan decisions 6 and 13): the prompt
+ * The child side of a child worktree: the prompt
  * note, the `tool_call` guard, and the child's process identity. Only a
  * worktree child loads this module, through the dynamic import in
  * `worktree-child-hooks.ts`, so other children never pay for its Git, `ps`,

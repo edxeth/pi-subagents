@@ -17,8 +17,8 @@ import { MISSING_ENTRY_SCHEMA } from "./record-files.ts";
 import { recordsFolder, removeRecord, type WorktreeRecord, writeRecord } from "./record.ts";
 
 /**
- * Creation of a child worktree from a launch snapshot (plan decisions 5, 6,
- * 12): `git worktree add --lock` on a new child branch, `record.json` before
+ * Creation of a child worktree from a launch snapshot: `git worktree add
+ * --lock` on a new child branch, `record.json` before
  * the child starts, then the `.worktreeinclude` copies. A failure removes
  * what this call made, never a folder or branch that existed before, and
  * never recursively. No Pi imports: the detached verifier supervisor loads
@@ -146,7 +146,7 @@ async function removeCreatedParts(parts: CreatedParts): Promise<string[]> {
 	// before this creation (checked first), so it is this call's own, and no
 	// child ever ran on it: this runs only when creation fails or when a launch
 	// discards the worktree before its child (or VF attempt) started. Every
-	// other path keeps branches (plan decisions 3 and 16).
+	// other path keeps branches: a child hands back its branch.
 	if (await branchExists(parts.topLevel, parts.branch)) {
 		const outcome = await runGit(parts.topLevel, ["branch", "-D", parts.branch]);
 
@@ -329,7 +329,7 @@ export async function removeRecreatedWorktree(commonDir: string, worktreePath: s
 
 /**
  * Recreate a missing child worktree from its existing child branch at its
- * stored path (plan decision 10), under the caller's claim. A missing
+ * stored path, under the caller's claim. A missing
  * registration at that path (locked or not) is unlocked and removed first;
  * then `git worktree add --lock` checks the branch out, and the
  * `.worktreeinclude` files are copied again from the parent's current files.

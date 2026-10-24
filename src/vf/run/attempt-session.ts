@@ -7,10 +7,10 @@ import { verifiedRunsBaseDir } from "./launch.ts";
 import { readVerifiedRunManifest } from "./types.ts";
 
 /**
- * Attempt sessions of an llm-as-a-verifier run are not resumable (plan
- * decision 16): their run owns the attempt folder and branch until it is
- * final, and follow-up work is a new launch. The decision comes from the
- * target session, never from the caller's environment.
+ * Attempt sessions of an llm-as-a-verifier run are not resumable: their run
+ * owns the attempt folder and branch until it is final, and follow-up work is
+ * a new launch. The decision comes from the target session, never from the
+ * caller's environment.
  */
 
 /** The attempt named by the session's launch metadata, which the fan-out launch writes (`src/vf/run/launch.ts`). */

@@ -21,11 +21,9 @@ import { listProtectedRoots } from "../../src/worktree/paths.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent, sessionStartEvent } from "./extension-events.ts";
 
 /**
- * The child side of a worktree child (ticket 08): the prompt note, the
- * `tool_call` guard, and `child.json`. Expected results come from plan
- * decisions 6 and 13 and AC 6 (.scratch/support-worktrees/plan.md), the
- * ticket .scratch/support-worktrees/issues/08-child-note-guard.md, and the
- * env contract of src/launch/worktree-launch.ts. Real Git builds every
+ * The child side of a worktree child: the prompt note, the `tool_call`
+ * guard, and `child.json`. Expected results come from README "The guard" and
+ * the env contract of src/launch/worktree-launch.ts. Real Git builds every
  * checkout; a real `ps` gives the process group.
  */
 
@@ -80,7 +78,7 @@ function folderContents(folder: string): Map<string, string> {
 	return contents;
 }
 
-void describe("worktree child: guard through the child extension (AC 6)", () => {
+void describe("worktree child: guard through the child extension", () => {
 	isolateGitForSuite();
 
 	void it("allows work in the worktree and blocks the parent checkout, its main checkout, and MCP inputs", async () => {

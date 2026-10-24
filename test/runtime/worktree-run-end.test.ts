@@ -30,9 +30,9 @@ import {
 import { recordingParent } from "./parent-messages.ts";
 
 /**
- * Ticket 06: when a worktree child's run ends, the parent proves the child
- * stopped (decision 7), captures its worktree and appends the handoff block
- * (decisions 4, 9), and releases the claim (decision 6). An unproven stop
+ * When a worktree child's run ends, the parent proves the child stopped,
+ * captures its worktree and appends the handoff block, and releases the
+ * claim. An unproven stop
  * captures nothing and keeps the folder, and the outcome names the folder and
  * says why.
  */
@@ -121,7 +121,7 @@ void describe("the end of a worktree child's run", () => {
 		useFakeTmux(fixture, true);
 		useFakePi(CHANGE_FILES);
 		const running = await launchInteractive(fixture);
-		// The child records its identity in session_start (ticket 08); this one has stopped.
+		// The child records its identity in session_start; this one has stopped.
 		await writeChildIdentity(worktreeOf(running).recordsFolder, await reapedIdentity());
 
 		const result = await watchSubagent(running);
@@ -145,7 +145,7 @@ void describe("the end of a worktree child's run", () => {
 
 	void it("keeps the folder and the branch when the capture cannot remove the folder, even without changes", async () => {
 		const fixture = startWriter("background");
-		// A nested repository is never saved by the branch, so removal would delete it (decision 8).
+		// A nested repository is never saved by the branch, so removal would delete it.
 		useFakePi("git init --quiet nested");
 		const running = await launchBackground(fixture);
 

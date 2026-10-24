@@ -22,7 +22,7 @@ import {
 } from "../support/verified-runs.ts";
 
 /**
- * Plan decision 16: attempt sessions of an llm-as-a-verifier run are not
+ * Attempt sessions of an llm-as-a-verifier run are not
  * resumable, whoever asks. The refusal is decided from the TARGET session:
  * the attempt's launch metadata names its run and index, and a session
  * without that record (`session-mode: standalone`, or launched by an older
@@ -81,7 +81,7 @@ afterEach(() => {
 	}
 });
 
-/** The refusal the README quotes (plan decision 16). */
+/** The refusal the README quotes. */
 function attemptRefusal(sessionFile: string, index: number, runId: string): string {
 	return (
 		`Cannot resume session ${sessionFile}: it is attempt w${index} of the llm-as-a-verifier run ${runId}; ` +
@@ -179,7 +179,7 @@ async function waitForSupervisorExit(runDir: string): Promise<void> {
 	throw new Error(`the supervisor of ${runDir} did not exit`);
 }
 
-void describe("verifier attempt sessions are not resumable (plan decision 16)", () => {
+void describe("verifier attempt sessions are not resumable", () => {
 	void it("refuses a standalone attempt from another project after its run folder is gone", async () => {
 		const { repo, fakePi, captureDir, ctx } = setupProject("session-mode: standalone\n");
 		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);

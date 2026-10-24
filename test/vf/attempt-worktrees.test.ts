@@ -23,12 +23,13 @@ import { createCommittedRepository, gitLine, gitOut, isolateGitForSuite } from "
 import { assert, createTestDir, join } from "../support/index.ts";
 
 /**
- * VF attempts on the shared child-worktree primitives (plan decisions 2, 9,
- * 16, 18): an attempt is a child worktree created from the run's one launch
- * snapshot on the branch `pi-subagents/vf/<run>/w<i>`, owned by its run, and
- * captured by the same routine as every other child. Replaces
- * `test/vf/worktrees.test.ts`, whose clean-tree preflight, sibling folders,
- * `vf/<run>/w<i>` branches, and forced removal this ticket removed.
+ * VF attempts on the shared child-worktree primitives: an attempt is a child
+ * worktree created from the run's one launch snapshot on the branch
+ * `pi-subagents/vf/<run>/w<i>`, owned by its run, and captured by the same
+ * routine as every other child. Replaces the earlier
+ * `test/vf/worktrees.test.ts`, which covered a clean-tree preflight, sibling
+ * folders, `vf/<run>/w<i>` branches, and forced removal; VF attempts use none
+ * of them any more.
  */
 
 const AGENT = "vf-worker";
@@ -73,7 +74,7 @@ async function createAttempt(parent: Parent, index: number, childId = CHILD_ID):
 	});
 }
 
-void describe("VF attempt branch names (decision 18)", () => {
+void describe("VF attempt branch names", () => {
 	void it("names attempt branches pi-subagents/vf/<run>/w<i> with one vf- and ref-safe characters", () => {
 		assert.equal(vfAttemptBranchName(RUN_ID, 2), "pi-subagents/vf/20261023-101530-ab12cd34/w2");
 		assert.equal(vfAttemptBranchName("vf-a b/c..d.lock", 1), "pi-subagents/vf/a-b-c.d/w1");

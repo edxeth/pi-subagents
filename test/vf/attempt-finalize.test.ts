@@ -38,7 +38,7 @@ import { provisionAttemptRun, settledRuntime } from "../support/attempt-runs.ts"
 
 /**
  * The supervisor's attempt cleanup on real Git worktrees, without a
- * supervisor process (plan decision 16): what the run record proves about an
+ * supervisor process: what the run record proves about an
  * attempt's process decides whether its folder may go (never started,
  * unknown, or a recorded identity proven stopped); a rescue made when an
  * attempt stopped reaches the final outcome and the footer; the cleanup is

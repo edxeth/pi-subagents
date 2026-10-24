@@ -26,8 +26,8 @@ import {
 import { recordingParent } from "./parent-messages.ts";
 
 /**
- * Ticket 06, run ends that do not go the plain way: a capture that the child
- * left its branch for (rescue, decision 9), a branch the capture cannot use,
+ * Run ends that do not go the plain way: a capture that the child left its
+ * branch for (rescue), a branch the capture cannot use,
  * bookkeeping that fails after the capture, a claim that cannot be released,
  * and a watcher that fails. Each outcome reports what actually happened to
  * the folder, the branch, and the records, and no failure hides another fact.

@@ -21,8 +21,8 @@ import {
 import { assertChildWorktreeError } from "../support/worktree-records.ts";
 
 /**
- * Who owns a child worktree while its launch is still provisional (ticket 05,
- * AC 6): a launch that fails before its child starts removes what it created
+ * Who owns a child worktree while its launch is still provisional: a launch
+ * that fails before its child starts removes what it created
  * and ends its claim; what Git refuses to remove stays, locked and recorded,
  * and only the claim is given up.
  */

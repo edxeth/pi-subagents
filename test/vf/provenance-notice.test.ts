@@ -14,7 +14,7 @@ import { storedHandedBackManifest, storedLegacyManifest, writeStoredVerifiedRun 
 /**
  * The provenance notice a non-recipient session gets for a verified run in
  * its repository: once per run and session process, never the report. A
- * version-4 run hands its winner back on a branch (plan decision 16), so the
+ * version-4 run hands its winner back on a branch, so the
  * notice names that branch and says nothing was staged; a legacy (version 3)
  * run that staged its winner keeps the old staged notice. Driven by stored
  * run records, as the current and the legacy writers leave them on disk.

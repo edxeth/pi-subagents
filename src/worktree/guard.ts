@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 /**
  * The guard matcher of a worktree child: decides whether one tool call names
  * a checkout of the repository other than the child's own worktree, or the
- * folder that holds all child worktrees (plan decision 13). Pure logic over
+ * folder that holds all child worktrees. Pure logic over
  * strings; the child-side `tool_call` handler feeds it the event's tool name
  * and input. No Pi imports: `src/worktree/` loads in the detached verifier
  * supervisor.
@@ -335,7 +335,7 @@ function stringArgument(input: GuardInput, name: string, onePath: boolean): Chec
 	return isText(value) ? [{ value, onePath }] : [];
 }
 
-/** The texts the guard checks for one tool, following the per-tool rules of decision 13. */
+/** The texts the guard checks for one tool, following the per-tool rules (README "Child worktrees"). */
 function textsToCheck(toolName: string, input: GuardInput): CheckedText[] {
 	if (toolName === CODEMODE_TOOL_NAME) return [];
 

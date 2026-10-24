@@ -5,7 +5,7 @@ import type { WorktreeChild } from "./worktree-child.ts";
 
 /**
  * Installs the worktree child's prompt note, `tool_call` guard, and
- * `child.json` write (plan decisions 6 and 13) in the mandatory child
+ * `child.json` write in the mandatory child
  * extension. Every child loads this module, so it stays lean: it reads one env
  * value, and only a worktree child imports `worktree-child.ts` (with its Git,
  * `ps`, and record imports), on its first event.

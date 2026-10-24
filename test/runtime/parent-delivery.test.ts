@@ -9,7 +9,7 @@ import { assert } from "../support/index.ts";
 import { recordingParent } from "./parent-messages.ts";
 
 /**
- * Plan decision 6: a parent `/reload` keeps its children, so a child's report
+ * A parent `/reload` keeps its children, so a child's report
  * still reaches the parent. Pi's reload makes the old runtime's `pi` throw on
  * use, so the report goes to the runtime that replaced it, also when the child
  * finishes between the reload's `session_shutdown` and its `session_start`.

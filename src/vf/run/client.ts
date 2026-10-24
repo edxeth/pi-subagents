@@ -87,7 +87,7 @@ export function startVerifiedRun(options: {
 		request: options.request,
 		candidates: [],
 		result: null,
-		// Decision 16: no attempt has started; the supervisor adds each one before spawning it.
+		// No attempt has started; the supervisor adds each one before spawning it.
 		launchIntents: [],
 	});
 	const supervisorPid = spawnVerifiedSupervisor(runDir, leaseId, options.env);
@@ -95,7 +95,7 @@ export function startVerifiedRun(options: {
 	return { runId: options.runId, runDir, leaseId, manifestPath: paths.manifest, supervisorPid };
 }
 
-/** A version-4 run whose final outcome is recorded but whose attempt cleanup has not finished (decision 16). */
+/** A version-4 run whose final outcome is recorded but whose attempt cleanup has not finished. */
 function isVerifiedRunCleanupPending(manifest: VerifiedRunManifest): boolean {
 	return !isLegacyVerifiedRun(manifest) && isFinalCleanupPending(manifest);
 }
@@ -135,7 +135,7 @@ export class LegacyVerifiedRunError extends Error {
 }
 
 /**
- * Refuse to drive a run written before version 4 (plan decision 16): such a
+ * Refuse to drive a run written before version 4: such a
  * run staged its winner into the parent checkout, and a replacement
  * supervisor or a retry would run this build's supervisor code on it. The
  * error names what is left to clean by hand.
@@ -393,7 +393,7 @@ export function requestVerifiedRunCancel(runDir: string): void {
 }
 
 /**
- * Cancel a run that halted on a retryable failure (decision 16): its record
+ * Cancel a run that halted on a retryable failure: its record
  * becomes final (`cancelled`) before anything is removed, and a supervisor
  * that only finishes the attempt cleanup is started; no candidate and no
  * verifier runs again. Its delivery generation rotates, like a retry.

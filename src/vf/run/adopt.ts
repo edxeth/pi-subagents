@@ -238,7 +238,7 @@ export async function adoptVerifiedRuns(
 		let outcome: AdoptedRunOutcome;
 
 		if (isTerminalRunState(manifest.state)) {
-			// Decision 16: a final run whose supervisor stopped during the attempt cleanup gets one that finishes it.
+			// A final run whose supervisor stopped during the attempt cleanup gets one that finishes it.
 			if (isVerifiedRunOrphaned(snapshot)) respawnForCleanup(runDir);
 
 			// oxlint-disable-next-line no-await-in-loop -- sequential: one run's delivery handshake completes before the next run's lease is taken.
@@ -448,7 +448,7 @@ function deliverVerifiedRunResult(
 /**
  * The provenance line for a non-recipient, or null when the run left nothing
  * in this repository to point at. A version-4 run hands its winner back on a
- * branch (plan decision 16), which every checkout of the repository sees; a
+ * branch, which every checkout of the repository sees; a
  * legacy run that applied its winner staged changes in the parent checkout.
  */
 function provenanceNoticeText(manifest: VerifiedRunManifest, runDir: string): string | null {

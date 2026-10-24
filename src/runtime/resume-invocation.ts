@@ -214,7 +214,7 @@ export function mergeResumeInvocationMetadata(
  * first launch entry, like the grants: a later entry cannot move the child
  * into another folder or onto another branch. Only the launch snapshot moves,
  * when a resume took a new one for a child whose branch was deleted
- * (decision 10); resume reads the snapshot from the record, not from here.
+ * and had never handed back changes; resume reads the snapshot from the record, not from here.
  */
 function anchoredWorktree(
 	first: StoredSubagentLaunchMetadata["worktree"],

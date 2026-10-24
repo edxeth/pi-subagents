@@ -9,7 +9,7 @@ import { setWorktreeState } from "./worktree-record-writes.ts";
 
 /**
  * The capture of a worktree child proven stopped, and the report the parent
- * reads about it (plan decisions 4, 6, 9). Once the capture outcome is known
+ * reads about it. Once the capture outcome is known
  * it is never lost: a later failure of the bookkeeping (the record, the
  * worktree sidecar, a deletion) is reported next to the handoff, says what
  * actually happened to the folder and the branch, and keeps any further
@@ -165,7 +165,7 @@ async function handBackRemoved(context: HandBackContext, captureCommit: string):
 	return report(context, note, handoff, captureCommit);
 }
 
-/** The child left its branch: the capture is on a rescue branch and the folder stays (decision 9). */
+/** The child left its branch: the capture is on a rescue branch and the folder stays. */
 async function handBackRescued(
 	context: HandBackContext,
 	outcome: Extract<CaptureOutcome, { kind: "rescued" }>,

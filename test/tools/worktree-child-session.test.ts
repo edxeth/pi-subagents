@@ -26,8 +26,7 @@ import { startWorktreeChild, type WorktreeChildFixture } from "../support/worktr
  * that the recorder suites cannot: Pi awaits the `session_start` write,
  * renders the note into the request, runs a real `codemode` script whose
  * nested call reaches the guard, and turns each block into the tool result the
- * model sees without running the tool. Expected results: plan decisions 6 and
- * 13 and AC 6 (.scratch/support-worktrees/plan.md).
+ * model sees without running the tool. Expected results: README "The guard".
  */
 
 const MODEL: Model<Api> = {
@@ -253,7 +252,7 @@ void describe("worktree child in a real Pi session", () => {
 		assertBlockedResult(results[0], parentFile, join(child.worktree, "escaped.txt"));
 	});
 
-	void it("runs the AC 6 matrix through Pi's real tools, codemode, and an MCP-style tool", async (t) => {
+	void it("runs the guard matrix through Pi's real tools, codemode, and an MCP-style tool", async (t) => {
 		const child = await startWorktreeChild();
 		const parentApp = join(child.parent, "src", "app.ts");
 		const ownApp = join(child.worktree, "src", "app.ts");

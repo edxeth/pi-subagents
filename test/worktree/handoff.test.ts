@@ -10,7 +10,7 @@ import { assert, createTestDir, join } from "../support/index.ts";
 
 const BRANCH = "pi-subagents/worker/0123456789ab";
 
-/** Parent settings that change or break a plain `git diff | git apply` (plan section 4). */
+/** Parent settings that change or break a plain `git diff | git apply`. */
 const HOSTILE_PARENT_CONFIG = [
 	["diff.relative", "true"],
 	["diff.context", "0"],
@@ -101,7 +101,7 @@ function blobBytes(repo: string, commit: string, path: string): Buffer {
 	return result.stdout;
 }
 
-/** The notes every block carries (decision 4). */
+/** The notes every block carries. */
 function assertCommonNotes(text: string): void {
 	assert.ok(text.includes(`\`${BRANCH}\``), "the block names the child branch");
 	assert.match(text, /do not push/i, "the block warns not to push the branch");
@@ -122,7 +122,7 @@ function numbered(changes: Readonly<Record<number, string>>): string {
 void describe("worktree handoff", () => {
 	isolateGitForSuite();
 
-	void it("generates a command that integrates every kind of change from a subdirectory of a hostile parent (AC 3)", async () => {
+	void it("generates a command that integrates every kind of change from a subdirectory of a hostile parent", async () => {
 		const root = join(createTestDir(), `it's "repo"`);
 
 		const fixture = await launchChild(
@@ -255,7 +255,7 @@ void describe("worktree handoff", () => {
 		assert.equal(readFileSync(join(fixture.parentRoot, "a.txt"), "utf8"), "a, changed\n");
 	});
 
-	void it("reports no changes, no command, and allows deleting the branch when a first run changed nothing (AC 4)", async () => {
+	void it("reports no changes, no command, and allows deleting the branch when a first run changed nothing", async () => {
 		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" }, (parent) => {
 			writeFileSync(join(parent, "uncommitted.txt"), "in the snapshot\n");
 		});
@@ -296,7 +296,7 @@ void describe("worktree handoff", () => {
 		assertCommonNotes(handoff.text);
 	});
 
-	void it("reports the own range of a resumed run that reverted work already handed back, and keeps the branch (AC 4)", async () => {
+	void it("reports the own range of a resumed run that reverted work already handed back, and keeps the branch", async () => {
 		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
 		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
 		const first = captureChild(fixture.child);
@@ -326,7 +326,7 @@ void describe("worktree handoff", () => {
 		assert.equal(readFileSync(join(fixture.parentRoot, "a.txt"), "utf8"), "a\n");
 	});
 
-	void it("keeps the branch when a resumed run changed nothing after an earlier handoff with changes (AC 4)", async () => {
+	void it("keeps the branch when a resumed run changed nothing after an earlier handoff with changes", async () => {
 		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
 		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
 		const first = captureChild(fixture.child);
@@ -344,7 +344,7 @@ void describe("worktree handoff", () => {
 		assert.deepEqual(
 			commandsIn(handoff.text).map(rangeOf),
 			[[fixture.snapshotCommit, second]],
-			"decision 4: the whole range is still reported, with its command; the empty own range has none",
+			"the whole range is still reported, with its command; the empty own range has none",
 		);
 		assert.match(handoff.text, / a\.txt +\| +2 \+-/, "the whole range carries its diffstat");
 		assertCommonNotes(handoff.text);

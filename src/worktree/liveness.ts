@@ -8,7 +8,7 @@ import {
 } from "../runtime/process-group-liveness.ts";
 
 /**
- * Proof of stop (plan decision 7): the rule that decides whether a child, or
+ * Proof of stop: the rule that decides whether a child, or
  * the holder of a claim, has stopped. A reused PID can only make it answer
  * "not proven" longer; it can never prove a live process gone. Start times are
  * not compared, because their printed form depends on time zone, locale, and

@@ -276,7 +276,7 @@ export function shutdownSubagentsForParentExit(options?: ShutdownSubagentsOption
 }
 
 /**
- * A parent `/reload` (plan decision 6): the process stays, so every child
+ * A parent `/reload`: the process stays, so every child
  * keeps running with its watcher, its registry entry, and its worktree claim;
  * nothing is stopped, released, or written. Its reports wait for the reloaded
  * runtime, and the widget stops drawing into the replaced session.
