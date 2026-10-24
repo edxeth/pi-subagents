@@ -398,6 +398,8 @@ await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
 
+await import("./tooling/pi-free-zone.test.ts");
+
 await import("./subagents-wiring.test.ts");
 
 await import("./session/session-files.test.ts");

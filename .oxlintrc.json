@@ -24,10 +24,55 @@
 		{
 			"files": ["**/*.js", "**/*.mjs", "**/*.cjs"],
 			"rules": { "eslint/no-undef": "error" }
+		},
+		{
+			"files": [
+				"src/worktree/**",
+				"src/vf/supervisor/main.ts",
+				"src/vf/supervisor/verified-main.ts",
+				"src/vf/supervisor/attempt-worktrees.ts",
+				"src/vf/supervisor/manifest.ts",
+				"src/vf/supervisor/outcome-message.ts",
+				"src/vf/supervisor/verified-settle.ts",
+				"src/vf/verifier/bridge-contract.ts",
+				"src/vf/verifier/bridge.ts",
+				"src/vf/verifier/venv.ts",
+				"src/vf/run/manifest-schema.ts",
+				"src/vf/run/run-finality.ts",
+				"src/vf/run/types.ts",
+				"src/vf/flatten.ts",
+				"src/vf/model-ref.ts",
+				"src/agents/config-dir.ts",
+				"src/agents/definitions.ts",
+				"src/agents/model-refs.ts",
+				"src/runtime/process-group-liveness.ts",
+				"src/session/session-json.ts",
+				"src/session/session.ts",
+				"src/tools/optional-dependency.ts",
+				"src/tools/tool-names.ts"
+			],
+			"rules": {
+				"eslint/no-restricted-imports": [
+					"error",
+					{
+						"patterns": [
+							{
+								"group": ["@earendil-works/*"],
+								"allowTypeImports": true,
+								"message": "This file is in the pi-free zone (boundaries in .fallowrc.json): it loads in the detached verifier supervisor, outside Pi."
+							}
+						]
+					}
+				],
+				"typescript/no-import-type-side-effects": "error",
+				"pi-free/no-export-type-side-effects": "error",
+				"pi-free/no-unseen-load": "error"
+			}
 		}
 	],
 	"jsPlugins": [
-		{ "name": "anti-slop", "specifier": "./tools/oxlint/anti-slop/index.ts" }
+		{ "name": "anti-slop", "specifier": "./tools/oxlint/anti-slop/index.ts" },
+		{ "name": "pi-free", "specifier": "./tools/oxlint/pi-free/index.ts" }
 	],
 	"ignorePatterns": [
 		".agent/**",

@@ -1386,9 +1386,9 @@ Static checks use local dev-dependency binaries (install with `bun install`):
 | Script | Tool | Purpose |
 | --- | --- | --- |
 | `npm run typecheck` | `tsc --noEmit` (TypeScript 7, native compiler) | Independent typecheck. |
-| `npm run lint` / `npm run lint:fix` | Oxlint 1.86.0 + `oxlint-tsgolint` | Type-aware lint with the vendored anti-slop plugin (`tools/oxlint/anti-slop`, see `tools/oxlint/anti-slop/UPSTREAM.md`). `lint:fix` applies safe autofixes only. |
-| `npm run format` / `npm run format:check` | Oxfmt | Formatting for `src`, `test`, and `scripts`: tabs, double quotes, semicolons, `printWidth` 120. Import sorting is off. |
-| `npm run check:dead-code` | Fallow | Unused files, exports, types, and dependencies, plus circular imports. All at `error` severity. |
+| `npm run lint` / `npm run lint:fix` | Oxlint 1.86.0 + `oxlint-tsgolint` | Type-aware lint with the vendored anti-slop plugin (`tools/oxlint/anti-slop`, see `tools/oxlint/anti-slop/UPSTREAM.md`), plus the `pi-free` zone rules for the files the detached verifier supervisors load (the override in `.oxlintrc.json` and `tools/oxlint/pi-free/`): no `@earendil-works/*` value import, no inline `{ type X }` import or re-export, and no load the import graph cannot follow (`require()` or `import()` without a quoted string, `createRequire` outside `const require = createRequire(import.meta.url)`, `node:module` reached any other way, `process.getBuiltinModule`). A static guard over the module syntax in use, not a sandbox. `lint:fix` applies safe autofixes only. |
+| `npm run format` / `npm run format:check` | Oxfmt | Formatting for `src`, `test`, `scripts`, and `tools/oxlint/pi-free`: tabs, double quotes, semicolons, `printWidth` 120. Import sorting is off. |
+| `npm run check:dead-code` | Fallow | Unused files, exports, types, and dependencies, plus circular imports and the `pi-free` architecture zone (`boundaries` in `.fallowrc.json`: the detached verifier supervisors and `src/worktree/` value-import only zone files; top-level `import type` and `export type` may reach anything). All at `error` severity. |
 | `npm run size` | `scripts/check-file-sizes.mjs` | `src` ≤ 600 LOC, `test` ≤ 1000 LOC. |
 | `npm run verify` | all of the above plus `npm test` | Stops at the first failing check. |
 
