@@ -298,7 +298,7 @@ await import("./runtime/resume-env-deny.test.ts");
 
 await import("./runtime/resume-legacy-worktree.test.ts");
 
-await import("./runtime/resume-worktree-refusal.test.ts");
+await import("./runtime/worktree-resume.test.ts");
 
 await import("./runtime/skill-visibility-env.test.ts");
 

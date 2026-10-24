@@ -3,6 +3,7 @@ import { buildAppendSystemInheritancePlan } from "../launch/append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary.ts";
 import { parseEnvString } from "../launch/env.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
+import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { SubagentTimeoutVerdict } from "../session/timeout-sidecar.ts";
@@ -75,6 +76,11 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 		invocationMetadata: input.invocationMetadata,
 		resumedAutoExit: input.resumedAutoExit,
 	});
+
+	// Last, as at launch: neither frontmatter env nor anything above can replace the worktree a child runs in.
+	if (input.invocationMetadata?.worktree) {
+		Object.assign(envVars, persistedChildWorktreeEnv(input.invocationMetadata.worktree));
+	}
 
 	return {
 		envVars,

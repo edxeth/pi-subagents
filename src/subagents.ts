@@ -514,6 +514,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		muxUnavailableResult: () => muxUnavailableResult("tab-title"),
 	});
 
+	// A resumed worktree child's claim is taken with the id of the session that resumes it.
+	const getParentSession = () =>
+		latestContext && {
+			sessionId: latestContext.sessionManager.getSessionId(),
+			sessionFile: latestContext.sessionManager.getSessionFile(),
+		};
+
 	registerSubagentResumeTool(pi, shouldRegister, {
 		getShellReadyDelayMs,
 		isMuxAvailable,
@@ -524,6 +531,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		startWidgetRefresh,
 		getLaunchedSubagentResult,
 		runningSubagents,
+		getParentSession,
 		getContextWindow: (modelRef) => widgetManager.resolveModelContextWindow(modelRef),
 		modelRegistry: {
 			getAvailable: () => latestContext?.modelRegistry.getAvailable() ?? [],
@@ -541,6 +549,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		startWidgetRefresh,
 		getContextWindow: (modelRef: string) => widgetManager.resolveModelContextWindow(modelRef),
 		runningSubagents,
+		getParentSession,
 		pi,
 		wireSubagentSteerBack,
 		orchestrator,

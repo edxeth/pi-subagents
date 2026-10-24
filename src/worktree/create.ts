@@ -2,7 +2,7 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Value } from "typebox/value";
 import { ChildWorktreeError } from "./errors.ts";
-import { git, runGit } from "./git.ts";
+import { git, runGit, splitNul } from "./git.ts";
 import { copyWorktreeIncludes } from "./include.ts";
 import {
 	assertWorktreeRootOutsideCheckouts,
@@ -262,6 +262,149 @@ export async function createChildWorktree(input: CreateWorktreeInput): Promise<C
 		return { worktreePath, branch, recordsFolder: records, record, copiedIncludes };
 	} catch (error) {
 		return rollBack(parts, error instanceof Error ? error : new Error(String(error)));
+	}
+}
+
+export interface RecreateWorktreeInput {
+	/** Git common dir of the repository; the Git calls run there. */
+	commonDir: string;
+	/** The stored real path of the child worktree's top-level folder. */
+	worktreePath: string;
+	/** The existing child branch. */
+	branch: string;
+	/** Top-level folder of the parent checkout, whose current `.worktreeinclude` files are copied. */
+	parentRoot: string;
+	/** Protected roots for the include-link check. */
+	protectedRoots: readonly string[];
+}
+
+/** One entry of `git worktree list --porcelain -z`. */
+interface Registration {
+	path: string;
+	/** `refs/heads/<name>`; undefined for a detached or bare entry. */
+	branchRef: string | undefined;
+	locked: boolean;
+}
+
+/** Every registered worktree, also missing ones, with its branch and lock. */
+async function listRegistrations(cwd: string): Promise<Registration[]> {
+	const registrations: Registration[] = [];
+	let current: Registration | undefined;
+
+	for (const line of splitNul(await git(cwd, ["worktree", "list", "--porcelain", "-z"]))) {
+		if (line.startsWith("worktree ")) {
+			current = { path: line.slice("worktree ".length), branchRef: undefined, locked: false };
+			registrations.push(current);
+		} else if (current && line.startsWith("branch ")) {
+			current.branchRef = line.slice("branch ".length);
+		} else if (current && (line === "locked" || line.startsWith("locked "))) {
+			current.locked = true;
+		}
+	}
+
+	return registrations;
+}
+
+/**
+ * Remove a worktree that `recreateChildWorktree` made when the resumed child
+ * never starts: unlock it and `git worktree remove` it without --force. The
+ * child branch stays. When Git refuses, the worktree is locked again and the
+ * error names it.
+ */
+export async function removeRecreatedWorktree(commonDir: string, worktreePath: string): Promise<void> {
+	// A failed add may stop before the lock; unlock's own refusal ("not locked") is then expected.
+	await runGit(commonDir, ["worktree", "unlock", worktreePath]);
+
+	const outcome = await runGit(commonDir, ["worktree", "remove", worktreePath]);
+
+	if (outcome.status === 0) return;
+
+	await runGit(commonDir, ["worktree", "lock", "--reason", LOCK_REASON, worktreePath]);
+
+	throw new ChildWorktreeError(
+		"rollback-incomplete",
+		`removing the unused child worktree ${worktreePath} failed (${outcome.stderr.trim()}), so it stays, locked`,
+	);
+}
+
+/**
+ * Recreate a missing child worktree from its existing child branch at its
+ * stored path (plan decision 10), under the caller's claim. A missing
+ * registration at that path (locked or not) is unlocked and removed first;
+ * then `git worktree add --lock` checks the branch out, and the
+ * `.worktreeinclude` files are copied again from the parent's current files.
+ * Returns the copied relative paths. Fails with `worktree-folder-exists`,
+ * or `branch-checked-out` when another worktree has the branch checked out,
+ * before anything is changed. A failed `worktree add` or include copy
+ * removes the new worktree without --force (never the branch); what stays
+ * is locked and named in the error.
+ */
+export async function recreateChildWorktree(input: RecreateWorktreeInput): Promise<string[]> {
+	const { commonDir, worktreePath, branch } = input;
+
+	if (await entryExists(worktreePath)) {
+		throw new ChildWorktreeError(
+			"worktree-folder-exists",
+			`the child worktree folder ${worktreePath} already exists, so it is not recreated`,
+		);
+	}
+
+	// Git may record the folder in either spelling when the root is reached through a link.
+	const ownPaths = new Set([worktreePath, await realpathOfNearestExisting(worktreePath)]);
+	const registrations = await listRegistrations(commonDir);
+
+	const elsewhere = registrations.find(
+		(registration) => registration.branchRef === `refs/heads/${branch}` && !ownPaths.has(registration.path),
+	);
+
+	if (elsewhere) {
+		throw new ChildWorktreeError(
+			"branch-checked-out",
+			`the child branch ${branch} is checked out in the worktree ${elsewhere.path}; pi-subagents never forces Git to check a branch out twice, so switch that worktree to another branch first`,
+		);
+	}
+
+	const stale = registrations.find((registration) => ownPaths.has(registration.path));
+
+	if (stale) {
+		// The folder is gone, so the registration holds nothing. Only this path's registration is removed
+		// (a lock blocks the removal); a repository-wide prune would also drop other stale worktrees.
+		if (stale.locked) await git(commonDir, ["worktree", "unlock", stale.path]);
+
+		await git(commonDir, ["worktree", "remove", stale.path]);
+	}
+
+	await mkdir(dirname(worktreePath), { recursive: true });
+
+	try {
+		await git(commonDir, ["worktree", "add", "--quiet", "--lock", "--reason", LOCK_REASON, worktreePath, branch]);
+
+		return await copyWorktreeIncludes({
+			parentRoot: input.parentRoot,
+			worktreePath,
+			protectedRoots: input.protectedRoots,
+		});
+	} catch (error) {
+		const cause = error instanceof Error ? error : new Error(String(error));
+
+		let leftover: string | undefined;
+
+		try {
+			// A failed add can still leave its checkout (a failing post-checkout hook): remove it when it is registered.
+			if ((await listRegistrations(commonDir)).some((registration) => ownPaths.has(registration.path))) {
+				await removeRecreatedWorktree(commonDir, worktreePath);
+			} else if (await entryExists(worktreePath)) {
+				leftover = `the folder ${worktreePath} stays: Git did not register it, so it is never deleted`;
+			}
+		} catch (cleanup) {
+			leftover = cleanup instanceof Error ? cleanup.message : String(cleanup);
+		}
+
+		if (leftover !== undefined) {
+			throw new ChildWorktreeError("rollback-incomplete", `${cause.message}; ${leftover}`, { cause });
+		}
+
+		throw cause;
 	}
 }
 

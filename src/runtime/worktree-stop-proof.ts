@@ -1,6 +1,6 @@
 import type { RunningChildWorktree, RunningSubagent, SubagentResult } from "../types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../worktree/liveness.ts";
-import { readChildIdentity } from "../worktree/record.ts";
+import { readChildIdentity, removeChildIdentity } from "../worktree/record.ts";
 
 /** Proof that a worktree child stopped (plan decision 7), before its run end may capture. */
 
@@ -53,7 +53,7 @@ async function allGone(identities: readonly ProcessIdentity[], isGone: StopProof
 export async function proveStopped(
 	running: RunningSubagent,
 	worktree: RunningChildWorktree,
-	result: SubagentResult,
+	result: Pick<SubagentResult, "timeoutKillFailed">,
 	options: StopProofOptions,
 ): Promise<StopProof> {
 	if (result.timeoutKillFailed === true || running.timeoutKillFailed === true) {
@@ -88,4 +88,26 @@ export async function proveStopped(
 	}
 
 	return { proven: true };
+}
+
+/**
+ * Before the claim holder starts a replacement generation in the same
+ * worktree (the timeout restart): the generation that ran must be proven
+ * stopped by the run end's rule. Only then is its `child.json` removed, so
+ * until the replacement writes its own identity the folder counts as not
+ * proven stopped and no sweep takes it. When the proof fails, nothing is
+ * touched and the caller must not start the replacement: a kept identity
+ * would let a sweep, once the old process exits, prove the wrong generation
+ * gone and remove the replacement's folder.
+ */
+export async function clearStoppedGeneration(
+	running: RunningSubagent,
+	worktree: RunningChildWorktree,
+	options: StopProofOptions = {},
+): Promise<StopProof> {
+	const proof = await proveStopped(running, worktree, { timeoutKillFailed: running.timeoutKillFailed }, options);
+
+	if (proof.proven) await removeChildIdentity(worktree.recordsFolder);
+
+	return proof;
 }
