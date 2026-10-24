@@ -83,6 +83,23 @@ export interface ShutdownRuntime {
 	closeRunningSurface(running: RunningSubagent): Promise<void>;
 }
 
+/**
+ * Let the verified fan-outs go at a parent `/reload`, as a real exit does:
+ * their detached supervisor owns them, and the reloaded session adopts them
+ * again from their run folders. Every other child stays as it is.
+ */
+export function releaseVerifiedRunsForReload(runningSubagents: Map<string, RunningSubagent>): void {
+	for (const agent of runningSubagents.values()) {
+		if (!agent.verifiedRunDir) continue;
+
+		clearSubagentShutdownTimer(agent);
+		agent.allowSteerDelivery = false;
+		agent.resultOwner = undefined;
+		agent.deliveryState = "detached";
+		runningSubagents.delete(agent.id);
+	}
+}
+
 export function terminateBackgroundChildProcess(running: RunningSubagent, signal: NodeJS.Signals): void {
 	if (!running.childProcess?.pid) return;
 

@@ -109,5 +109,22 @@ class RunningWorkMap extends Map<string, RunningSubagent> {
 	}
 }
 
-/** The same module-owned registry is shared by every launch, watcher and resume path. */
-export const outstandingWork = new OutstandingWork();
+declare global {
+	/**
+	 * Runtime state that outlives one evaluation of this package's modules.
+	 * Pi's `/reload` keeps the process (plan section 2 and decision 6) but
+	 * evaluates every extension module afresh: its loader clears the extension
+	 * cache and imports through jiti with `moduleCache: false`. A running
+	 * child, its watcher's promise, and its claim stay in the process, so the
+	 * state a later evaluation must see lives in a `globalThis` slot that every
+	 * evaluation adopts: this registry, the completed results, the spawn width,
+	 * the parent delivery, and the run ends and record writes of worktree
+	 * children. The version in each name changes whenever the stored value's
+	 * structure does, so an evaluation of incompatible code starts afresh
+	 * instead of adopting a value it does not understand.
+	 */
+	var piSubagentsOutstandingWorkV1: OutstandingWork | undefined;
+}
+
+/** The same registry is shared by every launch, watcher and resume path, and by every evaluation of this module. */
+export const outstandingWork = (globalThis.piSubagentsOutstandingWorkV1 ??= new OutstandingWork());

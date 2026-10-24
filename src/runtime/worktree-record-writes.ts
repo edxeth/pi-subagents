@@ -1,8 +1,16 @@
 import type { RunningChildWorktree } from "../types.ts";
 import { type WorktreeLifecycleState, writeRecord } from "../worktree/record.ts";
 
-/** The last record write of each worktree child, so writes land in the order they were asked for. */
-const recordWrites = new WeakMap<RunningChildWorktree, Promise<void>>();
+declare global {
+	/**
+	 * The last record write of each worktree child, so writes land in the order
+	 * they were asked for. Kept across module evaluations like
+	 * `piSubagentsOutstandingWorkV1`, so the order holds across a parent `/reload`.
+	 */
+	var piSubagentsWorktreeRecordWritesV1: WeakMap<RunningChildWorktree, Promise<void>> | undefined;
+}
+
+const recordWrites = (globalThis.piSubagentsWorktreeRecordWritesV1 ??= new WeakMap());
 
 /**
  * Write the record with `state` (and a new last capture commit when given),

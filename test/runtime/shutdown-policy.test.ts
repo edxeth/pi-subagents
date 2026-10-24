@@ -1,7 +1,7 @@
 import { ChildProcess } from "node:child_process";
 import type { RunningSubagent } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
-import { shutdownSubagentsForParentExitWithRuntime } from "../../src/runtime/shutdown.ts";
+import { releaseVerifiedRunsForReload, shutdownSubagentsForParentExitWithRuntime } from "../../src/runtime/shutdown.ts";
 import {
 	afterEach,
 	assert,
@@ -188,5 +188,49 @@ void describe("subagent shutdown policy", () => {
 
 		assert.equal(sent.length, 0);
 		assert.equal(getCompletedSubagentResultForTest(abandon.id), undefined);
+	});
+
+	void it("lets only the verified fan-outs go at a parent reload, as a real exit would, and keeps every other child", () => {
+		const base = {
+			task: "work",
+			mode: "background" as const,
+			executionState: "running" as const,
+			startTime: Date.now(),
+			sessionFile: "/tmp/reload-policy.jsonl",
+		};
+
+		const ordinary: RunningSubagent = {
+			...base,
+			id: "ordinary",
+			name: "Ordinary",
+			deliveryState: "awaited",
+			parentClosePolicy: "terminate",
+			resultOwner: { kind: "wait", ownerId: "wait:reload-1" },
+		};
+
+		const verified: RunningSubagent = {
+			...base,
+			id: "verified",
+			name: "Verified",
+			deliveryState: "awaited",
+			parentClosePolicy: "continue",
+			resultOwner: { kind: "wait", ownerId: "wait:reload-2" },
+			verifiedRunDir: "/tmp/runs/vf-reload",
+		};
+
+		const registry = new Map([
+			[ordinary.id, ordinary],
+			[verified.id, verified],
+		]);
+
+		releaseVerifiedRunsForReload(registry);
+
+		assert.deepEqual([...registry.keys()], ["ordinary"], "the reloaded session adopts the fan-out again");
+		assert.equal(verified.allowSteerDelivery, false);
+		assert.equal(verified.resultOwner, undefined);
+		assert.equal(verified.deliveryState, "detached");
+		assert.equal(ordinary.allowSteerDelivery, undefined, "an ordinary child keeps reporting");
+		assert.deepEqual(ordinary.resultOwner, { kind: "wait", ownerId: "wait:reload-1" });
+		assert.equal(ordinary.deliveryState, "awaited");
 	});
 });
