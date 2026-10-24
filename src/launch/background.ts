@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../agents/titles.ts";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
-import { buildPiPromptArgs } from "../session/session-files.ts";
+import { buildPiPromptArgs, type PersistedVerifierRunLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
@@ -68,12 +68,14 @@ export async function buildBackgroundLaunchPlan(
 		spawningDenied?: boolean;
 		/** The worktree a verified fan-out attempt runs in, made by the fan-out launch. */
 		provisionedWorktree?: ProvisionedChildWorktree;
+		/** The verified run and attempt index of a fan-out attempt. */
+		verifierRun?: PersistedVerifierRunLaunchMetadata;
 	} = {},
 ): Promise<BackgroundLaunchPlan> {
 	const launch = await coordinateSubagentLaunch(
 		params,
 		{ ...ctx, autoExit: true },
-		{ mode: "background", provisionedWorktree: options.provisionedWorktree },
+		{ mode: "background", provisionedWorktree: options.provisionedWorktree, verifierRun: options.verifierRun },
 	);
 
 	return runDiscardingOnFailure(launch.worktree, () => planCoordinatedBackgroundLaunch(launch, params, ctx, options));

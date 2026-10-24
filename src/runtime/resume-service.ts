@@ -20,6 +20,7 @@ import {
 } from "../session/session-files.ts";
 import { parseSpawnEnv } from "../spawn/policy.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
+import { assertNotVerifierAttemptSession } from "../vf/run/attempt-session.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
 import { buildResumedRunningRecord } from "./resume-running-record.ts";
 import { ChildNotStartedError, deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
@@ -88,17 +89,16 @@ export async function resumeSubagentSession(
 	input: ResumeSessionInput,
 	runtime: ResumeServiceRuntime,
 ): Promise<RunningSubagent> {
-	// Verified fan-out candidates are non-resumable (SPEC): their run is
-	// finalized and their worktree workspace is deleted after selection, so a
-	// resume would resurrect a session whose cwd no longer exists. Follow-up
-	// work starts a fresh launch against the updated source tree.
+	// Verifier attempt sessions are not resumable (plan decision 16), whoever
+	// asks: the target session names its run, or the project's run records list it.
+	assertNotVerifierAttemptSession(input.sessionFile, process.cwd());
+	// Second guard: an attempt process never resumes a session itself.
 	const verifiedRunDir = process.env.PI_SUBAGENT_VF_RUN_DIR;
 
 	if (verifiedRunDir && verifiedRunDir.trim()) {
 		throw new Error(
-			`Session ${input.sessionFile} was one finished attempt of an llm-as-a-verifier run; ` +
-				"its worktree was removed after selection, so it cannot be resumed. " +
-				"Start a new launch of the agent for follow-up work.",
+			`Session ${input.sessionFile} cannot be resumed from an attempt of the llm-as-a-verifier run in ${verifiedRunDir}; ` +
+				"attempts do not resume sessions. Start a new launch of the agent for follow-up work.",
 		);
 	}
 

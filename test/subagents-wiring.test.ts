@@ -118,7 +118,10 @@ async function until(condition: () => boolean, timeoutMs = 6000): Promise<boolea
 	return probe();
 }
 
-function adoptionCtx(dir: string, overrides: { mode?: "print"; sessionFile?: string } = {}) {
+function adoptionCtx(
+	dir: string,
+	overrides: { mode?: "print"; sessionFile?: string; ui?: ReturnType<typeof recordingUi> } = {},
+) {
 	const sessionManager = SessionManager.inMemory(dir);
 	Object.defineProperty(sessionManager, "getSessionId", { value: () => "session-origin" });
 
@@ -131,7 +134,17 @@ function adoptionCtx(dir: string, overrides: { mode?: "print"; sessionFile?: str
 		hasUI: false,
 		mode: overrides.mode,
 		sessionManager,
+		ui: overrides.ui,
 	});
+}
+
+/** A version-3 run without a supervisor in `dir`'s artifact project: this version refuses to replace it. */
+function seedOrphanedLegacyRun(runId: string, dir: string): void {
+	const artifactRoot = join(dir, "artifacts");
+	process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+	const runDir = join(artifactRoot, getArtifactProjectName(dir), "vf-runs", runId);
+	mkdirSync(runDir, { recursive: true });
+	writeVerifiedRunManifest(runDir, { ...adoptionManifest(runId, dir), state: "running" });
 }
 
 function writeAgent(agentsDir: string, file: string, frontmatter: string, body = "Body."): void {
@@ -754,6 +767,58 @@ void describe("subagents extension wiring", () => {
 			assert.ok(!readVerifiedRunDeliveryReceipt(runDir));
 
 			await host.shutdownSession(ctx);
+		});
+
+		void it("shows the refused replacement of a legacy run as a warning notice, not as a message to the model", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			seedOrphanedLegacyRun("run-adopt-legacy", dir);
+			const host = new SubagentsExtensionHost();
+			const ctx = adoptionCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			const refusal = () => ctx.ui.notifications.find((notice) => notice.message.includes("run-adopt-legacy"));
+			assert.ok(await until(() => refusal() !== undefined), "the refusal notice arrives");
+			assert.equal(refusal()?.type, "warning");
+			assert.match(
+				refusal()?.message ?? "",
+				/^Cannot replace the supervisor: run run-adopt-legacy has run-record version 3/,
+			);
+			assert.equal(host.sentMessages.length, 0, "the model is not told");
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("shows the legacy refusal at the next start of a session whose context was stale", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			seedOrphanedLegacyRun("run-adopt-legacy-stale", dir);
+			const host = new SubagentsExtensionHost();
+			subagentsExtension(host.api);
+
+			const stale = adoptionCtx(dir, {
+				ui: recordingUi({
+					notify: () => {
+						throw new Error("This extension ctx is stale after session replacement or reload.");
+					},
+				}),
+			});
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, stale);
+
+			const usable = adoptionCtx(dir);
+
+			const refusals = () =>
+				usable.ui.notifications.filter((notice) => notice.message.includes("run-adopt-legacy-stale"));
+
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, usable);
+			assert.ok(await until(() => refusals().length > 0), "the next start shows the refusal");
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, usable);
+			assert.equal(refusals().length, 1, "exactly one notice once it was shown");
+
+			await host.shutdownSession(usable);
 		});
 	});
 

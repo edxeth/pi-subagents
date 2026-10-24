@@ -2,8 +2,10 @@ import { existsSync } from "node:fs";
 import { getMuxBackend, resolveHerdrPlacementPolicy, resolveZellijPlacementPolicy } from "../mux.ts";
 import { ChildSessionStorage } from "../session/child-session-storage.ts";
 import { getEntryCount } from "../session/session.ts";
+import { writeVerifierAttemptSidecar } from "../session/verifier-attempt-sidecar.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
+	type PersistedVerifierRunLaunchMetadata,
 	type ResumeMode,
 	resolveEffectiveSessionMode,
 	type SubagentSessionMode,
@@ -38,6 +40,8 @@ interface CoordinationOptions {
 	systemPrompt?: string;
 	/** The worktree the caller makes for this child (a verified fan-out attempt, placed with `forcedCwd`); none is created here. */
 	provisionedWorktree?: ProvisionedChildWorktree;
+	/** The verified run this child is an attempt of; persisted so resume refuses the session. */
+	verifierRun?: PersistedVerifierRunLaunchMetadata;
 }
 
 interface CoordinatedSystemPrompt {
@@ -222,6 +226,12 @@ async function finishCoordinatedLaunch(
 		placement,
 		worktree?.metadata,
 	);
+
+	if (options.verifierRun) {
+		launchMetadata.verifierRun = options.verifierRun;
+		// The launch metadata below is persisted only when the session file exists (not for standalone); the sidecar always is.
+		writeVerifierAttemptSidecar(prepared.subagentSessionFile, options.verifierRun);
+	}
 
 	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
 

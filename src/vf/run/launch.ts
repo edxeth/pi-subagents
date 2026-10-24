@@ -336,7 +336,7 @@ interface AttemptSource {
 async function planVerifiedCandidates(
 	params: SubagentParamsInput,
 	candidateCtx: SubagentLaunchContext,
-	runDir: string,
+	run: { runId: string; runDir: string },
 	attempts: readonly PlannedAttempt[],
 	source: AttemptSource,
 ): Promise<PlannedCandidates> {
@@ -367,6 +367,8 @@ async function planVerifiedCandidates(
 			spawningDenied: true,
 			// createAttemptWorktrees makes this worktree before the attempt starts; the attempt gets the worktree child contract.
 			provisionedWorktree: attemptWorktree(attempt, source.snapshot.launchSnapshot, source.checkout.topLevel),
+			// Persisted in the attempt's launch metadata: subagent_resume refuses the session from any caller (decision 16).
+			verifierRun: { runId: run.runId, index },
 		});
 
 		if (plan.launch.prepared.subagentSessionFile !== attempt.sessionFile) {
@@ -392,10 +394,9 @@ async function planVerifiedCandidates(
 		}
 
 		denyCandidateSpawning(plan.launch.envVars);
-		// Ticket 08: candidate sessions are non-resumable (decision 16 keeps
-		// that); this marker lets subagent_resume fail with the precise error
-		// instead of resurrecting a session whose worktree may be gone.
-		plan.launch.envVars.PI_SUBAGENT_VF_RUN_DIR = runDir;
+		// The attempt process knows it is one: subagent_resume run from inside an
+		// attempt refuses, a second guard next to the target's own marker above.
+		plan.launch.envVars.PI_SUBAGENT_VF_RUN_DIR = run.runDir;
 		specs.push({
 			index,
 			sessionFile: attempt.sessionFile,
@@ -532,7 +533,7 @@ export async function launchVerifiedFanOut(
 		// the agent definition is preserved.
 		const candidateCtx: SubagentLaunchContext = { ...ctx, autoExit: true };
 		const source = { checkout, snapshot };
-		const planned = await planVerifiedCandidates(params, candidateCtx, runDir, attempts, source);
+		const planned = await planVerifiedCandidates(params, candidateCtx, { runId, runDir }, attempts, source);
 
 		const mockVerifier = process.env[MOCK_VERIFIER_ENV];
 		const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteria.path, mockVerifier);

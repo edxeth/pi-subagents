@@ -32,12 +32,20 @@ export interface SentParentMessage {
 	text: string;
 }
 
+/** A notice the extension showed on the parent's screen. */
+export interface ParentNotice {
+	message: string;
+	type: string | undefined;
+}
+
 export interface ParentRuntime {
 	runner: ExtensionRunner;
 	/** Custom messages this runtime's extension sent, in order. */
 	sent: SentParentMessage[];
 	/** Errors the extension's handlers raised; Pi reports them instead of throwing. */
 	errors: string[];
+	/** Notices the extension showed through `ctx.ui.notify`, in order. */
+	notices: ParentNotice[];
 	/** Call the subagent tool with `params`, as one tool call of the model. */
 	callSubagentTool(params: Record<string, string>): Promise<AgentToolResult<unknown>>;
 }
@@ -96,10 +104,19 @@ export async function startParentRuntime(
 	const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, cwd, sessionManager, modelRegistry);
 	const sent: SentParentMessage[] = [];
 	const errors: string[] = [];
+	const notices: ParentNotice[] = [];
 
 	runner.bindCore(coreActions(sent, SettingsManager.inMemory()), CONTEXT_ACTIONS);
-	// Pi spreads the UI into its own wrapper, so the UI is a plain object: Pi's no-op UI with a theme to render with.
-	runner.setUIContext({ ...runner.createContext().ui, theme: rendererTheme() }, "tui");
+	// Pi spreads the UI into its own wrapper, so the UI is a plain object: Pi's no-op UI with a theme to render with,
+	// and a notify that records what the user would see.
+	runner.setUIContext(
+		{
+			...runner.createContext().ui,
+			theme: rendererTheme(),
+			notify: (message, type) => notices.push({ message, type }),
+		},
+		"tui",
+	);
 	runner.onError((error) => errors.push(`${error.event}: ${error.error}`));
 	await runner.emit({ type: "session_start", reason });
 
@@ -109,6 +126,7 @@ export async function startParentRuntime(
 		runner,
 		sent,
 		errors,
+		notices,
 		callSubagentTool: async (params) => {
 			const tool = runner.getToolDefinition("subagent");
 

@@ -94,6 +94,7 @@ function fullMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 		env: "A=1",
 		denyEnv: "SECRET_*",
 		worktree: sampleWorktree(),
+		verifierRun: { runId: "vf-20261024-000000-0123abcd", index: 2 },
 	};
 }
 
@@ -398,6 +399,12 @@ void describe("launch metadata reader", () => {
 				{ field: "worktree", value: "/agent/worktrees/repo-0123/0123456789ab" },
 				{ field: "worktree", value: { ...sampleWorktree(), branch: 7 } },
 				{ field: "worktree", value: { ...sampleWorktree(), worktreePath: "" } },
+				// The attempt marker refuses the resume, so a damaged one must refuse it too.
+				{ field: "verifierRun", value: "vf-20261024-000000-0123abcd" },
+				{ field: "verifierRun", value: { runId: "", index: 1 } },
+				{ field: "verifierRun", value: { runId: "vf-20261024-000000-0123abcd", index: 0 } },
+				{ field: "verifierRun", value: { runId: "vf-20261024-000000-0123abcd", index: 1.5 } },
+				{ field: "verifierRun", value: { runId: "vf-20261024-000000-0123abcd" } },
 			];
 
 			for (const { field, value } of malformedPolicyFields) {
