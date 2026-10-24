@@ -32,6 +32,7 @@ import {
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
 import { setWorktreeState } from "./worktree-record-writes.ts";
+import { clearStoppedGeneration } from "./worktree-stop-proof.ts";
 import { withinWorktreeRun } from "./worktree-run-end.ts";
 
 export interface TimeoutWrapUpRuntime {
@@ -231,6 +232,15 @@ export async function restartSubagentForTimeoutWrapUp(
 
 	// Under the parent's ownership of the run: a run it gave up starts no replacement, and giving up waits for this.
 	await withinWorktreeRun(running, async () => {
+		// Decision 7: no replacement while the previous generation may still run in the folder; the run end then keeps it.
+		const proof = await clearStoppedGeneration(running, worktree);
+
+		if (!proof.proven) {
+			throw new Error(
+				`The wrap-up restart was refused because the previous child is not proven stopped: ${proof.reason}.`,
+			);
+		}
+
 		await setWorktreeState(worktree, "restarting");
 		await startWrapUpGeneration(running, runtime, signal);
 		await setWorktreeState(worktree, "running");

@@ -27,7 +27,9 @@ export type ChildWorktreeErrorCode =
 	/** The child branch a new child worktree must start already exists; it is never reused or deleted. */
 	| "child-branch-exists"
 	/** A failed creation could not remove everything it made; the message lists what stays. */
-	| "rollback-incomplete";
+	| "rollback-incomplete"
+	/** The child branch is checked out in another registered worktree; Git is never forced to check it out twice. */
+	| "branch-checked-out";
 
 export class ChildWorktreeError extends Error {
 	readonly code: ChildWorktreeErrorCode;

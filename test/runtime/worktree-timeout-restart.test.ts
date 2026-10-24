@@ -1,13 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
 import { watchBackgroundSubagent } from "../../src/runtime/wiring.ts";
-import type { RunningSubagent } from "../../src/types.ts";
-import { readRecord } from "../../src/worktree/record.ts";
+import type { RunningChildWorktree, RunningSubagent } from "../../src/types.ts";
+import { isProcessProvenGone, type ProcessIdentity } from "../../src/worktree/liveness.ts";
+import { readChildIdentity, readRecord, writeChildIdentity } from "../../src/worktree/record.ts";
+import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
 import { gitLine, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
+import { killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-fixtures.ts";
 import {
 	type Fixture,
 	launchContext,
@@ -54,8 +57,49 @@ function logged(log: string, key: string): string {
 	return line.slice(key.length + 1);
 }
 
+/** A worktree child whose first generation exited, in its wrap-up, with a wrap-up child that marks `started` and waits for `release`. */
+interface StoppedGeneration {
+	fixture: Fixture;
+	running: RunningSubagent;
+	worktree: RunningChildWorktree;
+	started: string;
+	release: string;
+}
+
+/** Launch a worktree child that exits at once and leaves `identity` in `child.json`, and prepare its wrap-up restart. */
+async function stoppedGeneration(identity: ProcessIdentity): Promise<StoppedGeneration> {
+	const fixture = startFixture();
+	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(createTestDir(), "fake-pi", "#!/bin/sh\nexit 0\n");
+	const running = await launchWriter(fixture);
+	const worktree = running.worktree;
+	assert.ok(worktree && running.childProcess);
+
+	if (running.childProcess.exitCode === null) await once(running.childProcess, "exit");
+	await writeChildIdentity(worktree.recordsFolder, identity);
+	openWrapUp(running);
+	const started = join(fixture.outer, "wrap-up-started");
+	const release = join(fixture.outer, "release");
+	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+		createTestDir(),
+		"fake-pi",
+		`#!/bin/sh\n: > '${started}'\ncat > /dev/null\nwhile [ ! -e '${release}' ]; do sleep 0.1; done\n`,
+	);
+
+	return { fixture, running, worktree, started, release };
+}
+
+/** Resolves once `identity` is proven gone (decision 7); fails after `attempts` probes 100 ms apart. */
+async function untilGone(identity: ProcessIdentity, attempts = 50): Promise<void> {
+	if (await isProcessProvenGone(identity)) return;
+
+	assert.ok(attempts > 1, `PID ${identity.pid} is proven gone in time`);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	await untilGone(identity, attempts - 1);
+}
+
 void describe("a worktree child's timeout report-only restart", () => {
 	isolateGitForSuite();
+	afterEach(killFixtureGroups);
 
 	void it("runs the restarted child in the worktree, keeps the claim, and captures nothing in the gap", async () => {
 		const fixture = startFixture();
@@ -109,6 +153,100 @@ void describe("a worktree child's timeout report-only restart", () => {
 		assert.match(runEndNote(result), /## Worktree handoff/, "the run end captures once the run ended");
 		assert.ok(!existsSync(record.worktreePath));
 		assert.equal((await readRecord(recordsFolder)).state, "captured");
+	});
+
+	void it("removes the stopped generation's child.json before the wrap-up child starts", async () => {
+		const { running, worktree, release } = await stoppedGeneration(await reapedIdentity());
+		const firstChild = running.childProcess;
+
+		try {
+			await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+
+			assert.notEqual(running.childProcess, firstChild, "the wrap-up child is started");
+			assert.equal(
+				await readChildIdentity(worktree.recordsFolder),
+				null,
+				"no identity until the wrap-up child writes one",
+			);
+		} finally {
+			writeFileSync(release, "");
+			const wrapUp = running.childProcess;
+
+			if (wrapUp && wrapUp.exitCode === null && wrapUp.signalCode === null) await once(wrapUp, "exit");
+			await worktree.claim.release();
+		}
+	});
+
+	void it("refuses the restart while the recorded child may still run, so a later sweep never removes a live child's folder", async () => {
+		const live = startSleeperGroup();
+		const { fixture, running, worktree, started, release } = await stoppedGeneration(live);
+		const { record, recordsFolder } = worktree;
+		const firstChild = running.childProcess;
+		const stateBefore = (await readRecord(recordsFolder)).state;
+
+		try {
+			await assert.rejects(
+				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
+				new RegExp(`restart was refused because the previous child is not proven stopped.*PID ${live.pid}`),
+			);
+		} finally {
+			// A wrongly started wrap-up child must not keep the test run alive.
+			writeFileSync(release, "");
+		}
+
+		assert.equal(running.childProcess, firstChild, "no replacement is spawned");
+		assert.ok(!existsSync(started), "no wrap-up child ran in the folder");
+		assert.deepEqual(await readChildIdentity(recordsFolder), live, "child.json is unchanged");
+		assert.equal((await readRecord(recordsFolder)).state, stateBefore, "the record state is unchanged");
+		assert.ok(existsSync(join(recordsFolder, "claim", "owner.json")), "the claim stays held");
+		assert.ok(existsSync(record.worktreePath), "the folder stays");
+
+		// The old process exits and the parent is lost: the sweep acts by the normal proof rules.
+		killFixtureGroups();
+		await untilGone(live);
+		await worktree.claim.release();
+
+		const notice = await sweepLeftoverWorktrees({
+			cwd: fixture.repo,
+			claimant: () => Promise.resolve({ pid: process.pid, pgid: process.pid, sessionId: "sweeping-session" }),
+		});
+
+		assert.deepEqual(
+			notice?.saved.map((saved) => [saved.worktreePath, saved.outcome]),
+			[[record.worktreePath, "removed"]],
+			"the stopped child's folder is captured and removed",
+		);
+		assert.ok(!existsSync(started), "no replacement ever had the folder as its cwd");
+	});
+
+	void it("reports the refused restart in the outcome and keeps the folder for a child not proven stopped", async () => {
+		const fixture = startFixture();
+		const gate = join(fixture.outer, "first-generation-exits");
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			createTestDir(),
+			"fake-pi",
+			`#!/bin/sh\nwhile [ ! -e '${gate}' ]; do sleep 0.1; done\nexit 0\n`,
+		);
+		const running = await launchWriter(fixture);
+		const worktree = running.worktree;
+		assert.ok(worktree);
+		openWrapUp(running);
+		const watching = watchBackgroundSubagent(running);
+		const live = startSleeperGroup();
+		await writeChildIdentity(worktree.recordsFolder, live);
+		writeFileSync(gate, "");
+
+		const result = await watching;
+
+		assert.match(
+			result.summary,
+			/wrap-up continuation failed to start: .*restart was refused because the previous child is not proven stopped/s,
+		);
+		assert.match(runEndNote(result), /not proven stopped/);
+		assert.ok(existsSync(worktree.record.worktreePath), "the folder stays");
+		assert.deepEqual(await readChildIdentity(worktree.recordsFolder), live, "child.json is unchanged");
+		assert.equal((await readRecord(worktree.recordsFolder)).state, "stopping");
+		assert.ok(!existsSync(join(worktree.recordsFolder, "claim")), "the run end released the claim");
 	});
 
 	void it("keeps the claim and the state restarting when the restart cannot start", async () => {

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rmdir, unlink } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -225,6 +225,16 @@ export async function writeChildIdentity(folder: string, identity: ProcessIdenti
 	assertAbsolute(folder, "the records folder");
 	assertProcessIdentity(identity, "a child identity");
 	await replaceFile(join(folder, CHILD_FILE), `${JSON.stringify({ pid: identity.pid, pgid: identity.pgid })}\n`);
+}
+
+/**
+ * Remove a stale `child.json` (a missing one is fine; `rm` without `recursive` removes one file) before the claim
+ * holder starts a child. The holder may remove it but never write it: only the child's own write names the running
+ * process, and a folder without one is not proven stopped (decision 7) until the new child writes it.
+ */
+export async function removeChildIdentity(folder: string): Promise<void> {
+	assertAbsolute(folder, "the records folder");
+	await rm(join(folder, CHILD_FILE), { force: true });
 }
 
 /** Read `child.json`: null when the child has not written it; `malformed-record` when it cannot be used. */

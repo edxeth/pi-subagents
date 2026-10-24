@@ -16,6 +16,7 @@ import {
 	readChildIdentity,
 	readRecord,
 	recordsFolder,
+	removeChildIdentity,
 	removeRecordsFolder,
 	writeChildIdentity,
 	writeRecord,
@@ -152,6 +153,19 @@ void describe("worktree record and child identity", () => {
 		assert.deepEqual(await readChildIdentity(folder), { pid: 222, pgid: 222 });
 		assert.deepEqual(JSON.parse(readFileSync(join(folder, "child.json"), "utf8")), { pid: 222, pgid: 222 });
 		assert.deepEqual(readdirSync(folder).toSorted(), ["child.json", "record.json"]);
+	});
+
+	void it("removes only child.json for the claim holder, and accepts a folder without one", async () => {
+		const folder = freshFolder();
+		await writeRecord(folder, sampleRecord());
+		await writeChildIdentity(folder, { pid: 111, pgid: 110 });
+
+		await removeChildIdentity(folder);
+
+		assert.equal(await readChildIdentity(folder), null);
+		assert.deepEqual(readdirSync(folder), ["record.json"], "the record stays");
+		await removeChildIdentity(folder);
+		await assert.rejects(removeChildIdentity("relative/folder"), /absolute/);
 	});
 
 	void it("refuses to write a record or an identity that a reader would reject, and leaves no file behind", async () => {
