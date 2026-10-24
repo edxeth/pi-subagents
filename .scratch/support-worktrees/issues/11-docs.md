@@ -1,7 +1,7 @@
 # 11: Document child worktrees
 
 Label: ready-for-agent
-Status: open
+Status: done (a80dad457)
 Blocked by: 01 to 10
 
 ## Context

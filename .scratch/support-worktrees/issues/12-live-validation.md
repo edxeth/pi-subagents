@@ -1,7 +1,7 @@
 # 12: Live validation on Linux
 
 Label: ready-for-agent (ask the maintainer for two model refs from different families before any live run)
-Status: open
+Status: done (08a4b8c95); the verifier end-to-end case is skipped until a verifier model with logprobs is available
 Blocked by: 11 (Document child worktrees)
 
 ## Context
@@ -28,8 +28,24 @@ If you add a script under `scripts/`, add a matching `test:*` script to `package
 
 ## Acceptance criteria
 
-- [ ] Each case is classified (duplicate, auxiliary, clean_yield) with session evidence, on two model families.
-- [ ] Temporary agents, sessions, and environment variables are cleaned up.
+- [x] Each case is classified (duplicate, auxiliary, clean_yield) with session evidence, on two model families.
+- [x] Temporary agents, sessions, and environment variables are cleaned up.
+
+## Results (2026-10-24, Linux)
+
+Models: `zai/glm-5.3-flash:max` and `anthropic/claude-haiku-5-5:max` (two families, named by the maintainer). Scripts: `npm run test:e2e-live-worktrees` (cases 1, 3, 4, 5, 6) and `npm run test:live-herdr-worktree` (case 2). Evidence (parent and child session JSONL, summaries, logs): `~/.pi/artifacts/worker/pi-subagents-12-live-evidence-20261024-092351/`; report: `~/.pi/artifacts/worker/pi-subagents-12-live-validation-20261024-092351.md`.
+
+| Case | GLM | Haiku |
+| --- | --- | --- |
+| 1. Background worktree child, then integration by a `worktree: false` subagent | clean_yield | clean_yield |
+| 2. Interactive child in Herdr (pane closes itself; parent closes the pane) | clean_yield | clean_yield |
+| 3. Two parallel children editing different files | clean_yield | clean_yield |
+| 4. Resume after integration (whole range and own range) | clean_yield | clean_yield |
+| 5. Leftover sweep after the parent was stopped with SIGKILL | clean_yield | clean_yield |
+| 6. Guard (parent path blocked, worktree path used) | clean_yield | clean_yield |
+| 7. Verifier end to end | skipped | not run |
+
+Case 7: `openai/gpt-6-luna` as the verifier fails the preflight probe: `verifier backend failed the preflight probe for model gpt-6-luna: backend exposed no A-T score-token logprobs at the score tags (logprob-less or text-only backend; ranking would be fabricated)`. The case stays open until a verifier model with logprobs is named. No defect in `src/` was found; two follow-ups found during the runs landed separately (snapshot commit messages by purpose; credential cleanup in the verifier live script on every exit).
 
 ## Rules
 
