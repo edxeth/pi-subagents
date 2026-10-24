@@ -175,7 +175,7 @@ function writeAgents(ctx) {
 	);
 
 	// Children auto-load <agent dir>/extensions/*; only the sleeper is stalled,
-	// so no model is asked to wait (AGENTS.md: models do not reliably sleep).
+	// so no model is asked to wait (scripts/AGENTS.md: models do not reliably sleep).
 	writeFileSync(
 		join(ctx.extensionsDir, "wt-stall.ts"),
 		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -318,7 +318,7 @@ function check(failures, condition, message) {
 }
 
 /**
- * Parent/child outcome (AGENTS.md "Classify parent/child outcomes"): a parent
+ * Parent/child outcome (the classification in scripts/AGENTS.md): a parent
  * that did file work itself is duplicate; a child that did not produce the
  * requested change is auxiliary; otherwise clean_yield.
  */

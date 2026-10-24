@@ -436,7 +436,7 @@ function assertTrue(condition, what) {
 }
 
 /**
- * Outcome of one parent/child pair, in the AGENTS.md vocabulary: `duplicate`
+ * Outcome of one parent/child pair, in the scripts/AGENTS.md vocabulary: `duplicate`
  * when the parent did the child's work itself, `auxiliary` when the child
  * called a tool outside its scenario, `clean_yield` otherwise.
  */
