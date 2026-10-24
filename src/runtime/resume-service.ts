@@ -20,10 +20,9 @@ import {
 } from "../session/session-files.ts";
 import { parseSpawnEnv } from "../spawn/policy.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
-import { removeChildIdentity } from "../worktree/record.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
 import { buildResumedRunningRecord } from "./resume-running-record.ts";
-import { deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
+import { ChildNotStartedError, deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
 import {
 	loadResumeTargetDefaults,
 	resolveResumeSpawnAccess,
@@ -372,12 +371,28 @@ async function prepareResumedWorktree(
 	};
 }
 
-/** Run the steps before the child starts; when one fails, the worktree this resume prepared is given back. */
+/**
+ * A delivery failure after which the resumed child may run (the command may
+ * have reached its pane). Its worktree is kept, never rolled back.
+ */
+class ChildMayHaveStartedError extends Error {}
+
+/**
+ * Run the steps up to the child's start. When one fails before any child can
+ * have started, the worktree this resume prepared is rolled back; when the
+ * child may have started, everything is kept and only the claim is released.
+ */
 async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined, steps: () => Promise<T>): Promise<T> {
 	try {
 		return await steps();
 	} catch (error) {
 		if (!worktree) throw error;
+
+		if (error instanceof ChildMayHaveStartedError) {
+			await worktree.releaseAfterUncertainStart();
+
+			throw error;
+		}
 
 		try {
 			await worktree.abandon();
@@ -394,6 +409,37 @@ async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined,
 		}
 
 		throw error;
+	}
+}
+
+/**
+ * Start the child, invalidating the identity of the worktree's last child
+ * first (it was proven gone under the claim). A start that failed in a way
+ * that proves no child ran stays a plain failure, which rolls the resume back
+ * and puts that identity back. Any other delivery failure becomes
+ * `ChildMayHaveStartedError`: the folder keeps no identity, so it is not
+ * proven stopped (fail closed), and nothing is removed.
+ */
+async function startResumedChild(
+	worktree: PreparedWorktreeResume | undefined,
+	deliver: () => Promise<void>,
+): Promise<void> {
+	if (!worktree) return deliver();
+
+	await worktree.invalidateChildIdentity();
+
+	try {
+		await deliver();
+	} catch (error) {
+		if (error instanceof ChildNotStartedError) throw error;
+
+		const { worktreePath, branch } = worktree.worktree.record;
+		const reason = error instanceof Error ? error.message : String(error);
+
+		throw new ChildMayHaveStartedError(
+			`${reason}; the resumed child may have started, so its worktree ${worktreePath}, the branch ${branch}, and the records in ${worktree.worktree.recordsFolder} are kept, not proven stopped, until the child records its identity`,
+			{ cause: error },
+		);
 	}
 }
 
@@ -502,14 +548,14 @@ async function resumeSubagentSessionWithoutWidth(
 			expandedTask,
 			extensionArgs,
 			parityArgs,
+			confirmStart: worktree !== undefined,
 		};
 
-		// The preparation proved the last child gone under the claim, so its identity is stale. Without it, the
-		// folder is not proven stopped until the resumed child writes its own on `session_start`.
-		if (worktree) await removeChildIdentity(worktree.worktree.recordsFolder);
-
-		if (records.metadata.mode === "background") deliverResumedBackground(delivery);
-		else await deliverResumedInteractive({ ...delivery, runtime, displayName });
+		await startResumedChild(worktree, () =>
+			records.metadata.mode === "background"
+				? deliverResumedBackground(delivery)
+				: deliverResumedInteractive({ ...delivery, runtime, displayName }),
+		);
 
 		return resumed;
 	});

@@ -1,8 +1,10 @@
 import { spawn, type SpawnOptions } from "node:child_process";
+import { once } from "node:events";
 import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs } from "../launch/resume.ts";
+import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "../launch/spawn-acknowledgement.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
 import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
 import { getZellijShellCommand, resolveZellijTarget } from "../mux/zellij-runtime.ts";
@@ -22,6 +24,23 @@ export interface ResumeDeliveryInput {
 	expandedTask: string | undefined;
 	extensionArgs: string[];
 	parityArgs: string[];
+	/**
+	 * Wait until the child is known to have started (a worktree resume): a
+	 * failure that proves it never ran then rejects with `ChildNotStartedError`.
+	 */
+	confirmStart?: boolean;
+}
+
+/**
+ * A delivery failure that proves the resumed child never started: no process
+ * was spawned, no command reached a pane, or the pane launcher reported that
+ * it could not start the child. Every other delivery failure may have started
+ * one.
+ */
+export class ChildNotStartedError extends Error {}
+
+function notStarted(error: Error): ChildNotStartedError {
+	return new ChildNotStartedError(error.message, { cause: error });
 }
 
 export interface ResumeInteractiveDeliveryInput extends ResumeDeliveryInput {
@@ -34,7 +53,42 @@ export interface ResumeInteractiveDeliveryInput extends ResumeDeliveryInput {
  * (if any) written to stdin, and bounded stdout/stderr tails kept on the
  * running record.
  */
-export function deliverResumedBackground(input: ResumeDeliveryInput): void {
+export async function deliverResumedBackground(input: ResumeDeliveryInput): Promise<void> {
+	let child: ReturnType<typeof spawn>;
+
+	try {
+		// Building the invocation (a malformed PI_SUBAGENT_PI_COMMAND) and a spawn that Node refuses at once both fail before any process exists.
+		child = spawnResumedBackground(input);
+	} catch (error) {
+		throw notStarted(error instanceof Error ? error : new Error(String(error)));
+	}
+
+	if (input.expandedTask !== undefined) {
+		child.stdin?.end(input.expandedTask);
+	} else {
+		child.stdin?.end();
+	}
+
+	child.unref();
+	input.running.childProcess = child;
+	child.stdout?.on("data", (chunk: Buffer) => {
+		input.running.stdoutTail = rememberTail(input.running.stdoutTail, chunk);
+	});
+	child.stderr?.on("data", (chunk: Buffer) => {
+		input.running.stderrTail = rememberTail(input.running.stderrTail, chunk);
+	});
+
+	if (!input.confirmStart) return;
+
+	try {
+		// A failed spawn reports its error before `spawn`; Node emits `spawn` only once the process runs.
+		await once(child, "spawn");
+	} catch (error) {
+		throw notStarted(error instanceof Error ? error : new Error(String(error)));
+	}
+}
+
+function spawnResumedBackground(input: ResumeDeliveryInput): ReturnType<typeof spawn> {
 	const invocation = getPiInvocation([
 		...buildResumePiArgs(input.sessionFile, "background"),
 		...input.extensionArgs,
@@ -53,22 +107,7 @@ export function deliverResumedBackground(input: ResumeDeliveryInput): void {
 
 	if (input.resumeCwd) spawnOptions.cwd = input.resumeCwd;
 
-	const child = spawn(invocation.command, invocation.args, spawnOptions);
-
-	if (input.expandedTask !== undefined) {
-		child.stdin?.end(input.expandedTask);
-	} else {
-		child.stdin?.end();
-	}
-
-	child.unref();
-	input.running.childProcess = child;
-	child.stdout?.on("data", (chunk: Buffer) => {
-		input.running.stdoutTail = rememberTail(input.running.stdoutTail, chunk);
-	});
-	child.stderr?.on("data", (chunk: Buffer) => {
-		input.running.stderrTail = rememberTail(input.running.stderrTail, chunk);
-	});
+	return spawn(invocation.command, invocation.args, spawnOptions);
 }
 
 /**
@@ -77,6 +116,22 @@ export function deliverResumedBackground(input: ResumeDeliveryInput): void {
  * shell command, and dispose of the command capsule when delivery fails.
  */
 export async function deliverResumedInteractive(input: ResumeInteractiveDeliveryInput): Promise<void> {
+	let shell: ResumeShellDelivery;
+
+	try {
+		shell = await prepareResumeShell(input);
+	} catch (error) {
+		// No command exists yet, so no pane can have started the child.
+		throw notStarted(error instanceof Error ? error : new Error(String(error)));
+	}
+
+	await deliverResumeShellCommand(input, shell);
+
+	if (input.confirmStart) await confirmResumedChildStarted(input, shell.doneSentinelFile);
+}
+
+/** The surface (or zellij target) and the shell command for it; nothing reaches a pane here. */
+async function prepareResumeShell(input: ResumeInteractiveDeliveryInput): Promise<ResumeShellDelivery> {
 	const surfaceName = input.invocationMetadata?.sessionTitle ?? input.displayName;
 
 	const { zellijContext, zellijTarget, ordinarySurface } = await resolveResumeInteractiveSurface(input, surfaceName);
@@ -95,17 +150,44 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 
 	if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
 
+	if (input.confirmStart) shellCommandInput.acknowledgeSpawn = true;
+
 	const { command, dispose } = buildInteractiveShellCommand(shellCommandInput);
 
-	await deliverResumeShellCommand(input, {
-		surfaceName,
-		zellijContext,
-		zellijTarget,
-		ordinarySurface,
-		command,
-		dispose,
-		doneSentinelFile,
-	});
+	return { surfaceName, zellijContext, zellijTarget, ordinarySurface, command, dispose, doneSentinelFile };
+}
+
+/**
+ * Hold the resume until the pane launcher reports the child's start, as a
+ * worktree launch does. Only a report that the child never started fails the
+ * resume as not started. Without a readable report in time the child may run:
+ * the resume stands and the uncertainty is reported.
+ */
+async function confirmResumedChildStarted(
+	input: ResumeInteractiveDeliveryInput,
+	doneSentinelFile: string,
+): Promise<void> {
+	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS);
+
+	if (acknowledgement.outcome === "unconfirmed") {
+		console.warn(
+			`[pi-subagents] could not confirm that the pane started the resumed child of session ${input.sessionFile} (${acknowledgement.reason}); it may run`,
+		);
+
+		return;
+	}
+
+	if (acknowledgement.cleanupWarning) {
+		console.warn(
+			`[pi-subagents] spawn acknowledgement of session ${input.sessionFile}: ${acknowledgement.cleanupWarning}`,
+		);
+	}
+
+	if (acknowledgement.outcome === "failed") {
+		throw new ChildNotStartedError(
+			`The pane could not start the resumed child of session ${input.sessionFile}: ${acknowledgement.error}`,
+		);
+	}
 }
 
 // Zellij gets a window target; every other backend gets an ordinary pane surface.
@@ -231,7 +313,8 @@ function applyResumeSurfaceEnv(
  * command is delivered; there is nothing to send it to otherwise.
  */
 function requireCreatedResumeSurface(surface: string | undefined): string {
-	if (!surface) throw new Error("The resume surface was not created.");
+	// Nothing was sent, so no pane can have started the child.
+	if (!surface) throw new ChildNotStartedError("The resume surface was not created.");
 
 	return surface;
 }
