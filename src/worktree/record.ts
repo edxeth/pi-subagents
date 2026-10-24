@@ -217,9 +217,9 @@ export async function readRecord(folder: string): Promise<WorktreeRecord> {
 }
 
 /**
- * Write `child.json`, replacing an earlier identity. Only the child calls
- * this; it never creates the records folder, so a child cannot bring back a
- * folder that was removed.
+ * Write `child.json`, replacing an earlier identity: the child on `session_start`, or a resume's claim holder writing
+ * back the exact identity it proved stopped when the start provably did not happen. Never creates the records
+ * folder, so no caller can bring back a folder that was removed.
  */
 export async function writeChildIdentity(folder: string, identity: ProcessIdentity): Promise<void> {
 	assertAbsolute(folder, "the records folder");
@@ -229,8 +229,8 @@ export async function writeChildIdentity(folder: string, identity: ProcessIdenti
 
 /**
  * Remove a stale `child.json` (a missing one is fine; `rm` without `recursive` removes one file) before the claim
- * holder starts a child. The holder may remove it but never write it: only the child's own write names the running
- * process, and a folder without one is not proven stopped (decision 7) until the new child writes it.
+ * holder starts a child. A folder without one is not proven stopped (decision 7) until the new child writes it. The
+ * holder writes an identity only to put back the one it proved stopped, when the start provably did not happen.
  */
 export async function removeChildIdentity(folder: string): Promise<void> {
 	assertAbsolute(folder, "the records folder");

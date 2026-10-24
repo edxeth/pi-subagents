@@ -4,9 +4,15 @@ import { Value } from "typebox/value";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../session/session-files.ts";
 import { readWorktreeSidecar, writeWorktreeSidecar } from "../session/worktree-sidecar.ts";
 import type { RunningChildWorktree } from "../types.ts";
-import { createChildWorktree, recreateChildWorktree, removeRecreatedWorktree } from "../worktree/create.ts";
+import {
+	createChildWorktree,
+	type CreatedWorktree,
+	discardCreatedWorktree,
+	recreateChildWorktree,
+	removeRecreatedWorktree,
+} from "../worktree/create.ts";
 import { readBranchTip, runGit, stripFinalNewline } from "../worktree/git.ts";
-import { isProcessProvenGone } from "../worktree/liveness.ts";
+import { isProcessProvenGone, type ProcessIdentity } from "../worktree/liveness.ts";
 import {
 	childBranchName,
 	childWorktreePath,
@@ -23,7 +29,10 @@ import {
 	readChildIdentity,
 	readRecord,
 	recordsFolder,
+	removeChildIdentity,
 	removeRecordsFolder,
+	writeChildIdentity,
+	writeRecord,
 	type WorktreeOwner,
 	type WorktreeRecord,
 } from "../worktree/record.ts";
@@ -73,13 +82,36 @@ export interface PreparedWorktreeResume {
 	worktree: RunningChildWorktree;
 	/** The launch metadata to run with; a new launch snapshot changes `snapshotCommit`. */
 	metadata: PersistedWorktreeLaunchMetadata;
-	/** Undo a resume whose child never started: remove a worktree this resume made (never a branch), then release the claim. */
+	/**
+	 * Undo a resume whose child provably never started, back to the state
+	 * before it: see `rollBackResume`. Never after a start that may have run a
+	 * child: use `releaseAfterUncertainStart` then.
+	 */
 	abandon(): Promise<void>;
+	/**
+	 * After a start that may have run a child: keep the folder, its
+	 * registration, the branch, and the records (without an identity, so the
+	 * folder is not proven stopped), and only release the claim.
+	 */
+	releaseAfterUncertainStart(): Promise<void>;
+	/**
+	 * Right before the child starts: remove `child.json`, whose identity the
+	 * preparation proved gone. Until the resumed child writes its own on
+	 * `session_start`, the folder is not proven stopped and no sweep takes it.
+	 */
+	invalidateChildIdentity(): Promise<void>;
 }
 
-/** What one resume did so far: whether it made the worktree folder, which a failure removes again. */
+/** What one resume did so far, which a failure before the child's start undoes. */
 interface ResumeProgress {
+	/** Whether it made the worktree folder (recreated from the branch, or new). */
 	made: boolean;
+	/** The identity in `child.json` that the preparation proved gone, or null when there was none. */
+	provenGone: ProcessIdentity | null;
+	/** A new launch snapshot this resume created: its folder, branch, and record. */
+	created: CreatedWorktree | undefined;
+	/** The record that a new launch snapshot replaced, or null when there was none. */
+	replacedRecord: WorktreeRecord | null;
 }
 
 function resumeError(sessionFile: string, reason: string, cause?: Error): Error {
@@ -186,7 +218,7 @@ function requireRecord(record: WorktreeRecord | null, metadata: PersistedWorktre
  * identity, proven gone, counts. A record's lifecycle state is no proof: it
  * may be left by an earlier run while a newer child, started after it, runs.
  */
-async function assertChildStopped(metadata: PersistedWorktreeLaunchMetadata): Promise<void> {
+async function assertChildStopped(metadata: PersistedWorktreeLaunchMetadata): Promise<ProcessIdentity> {
 	const identity = await readChildIdentity(metadata.recordsFolder);
 
 	if (!identity) {
@@ -200,6 +232,8 @@ async function assertChildStopped(metadata: PersistedWorktreeLaunchMetadata): Pr
 			`child ${metadata.childId} of the worktree ${metadata.worktreePath} still runs or is not proven stopped (PID ${identity.pid}, process group ${identity.pgid})`,
 		);
 	}
+
+	return identity;
 }
 
 /** The folder must be the child's registered worktree with HEAD on the existing child branch. */
@@ -333,6 +367,8 @@ async function createFromNewSnapshot(
 	});
 
 	progress.made = true;
+	progress.created = created;
+	progress.replacedRecord = record;
 
 	return created.record;
 }
@@ -349,7 +385,8 @@ async function readyWorktree(
 	if (record) assertRecordMatches(record, metadata);
 
 	// Every route below may start the child's session again, so the last child must be gone first.
-	if (record || (await readChildIdentity(metadata.recordsFolder))) await assertChildStopped(metadata);
+	if (record || (await readChildIdentity(metadata.recordsFolder)))
+		progress.provenGone = await assertChildStopped(metadata);
 
 	const tip = await readBranchTip(metadata.commonDir, metadata.branch);
 
@@ -378,37 +415,48 @@ async function readyWorktree(
 	return existing;
 }
 
-/** Remove what this resume made, keeping every branch, and give the claim up. */
-async function abandonResume(
-	claim: Claim,
-	metadata: PersistedWorktreeLaunchMetadata,
-	progress: ResumeProgress,
-): Promise<void> {
-	try {
-		if (progress.made) await removeRecreatedWorktree(metadata.commonDir, metadata.worktreePath);
-	} finally {
-		await claim.release();
-	}
-}
-
 /**
- * Undo a resume that failed under the claim. A records folder that the
- * claim itself created (the sweep had removed it) goes with the claim,
- * unless a record was written into it meanwhile.
+ * Undo a resume under its claim when no child of it ever ran, back to the
+ * state before it, so the same session can be resumed again:
+ *
+ * - a worktree recreated from the existing branch is removed; the branch stays;
+ * - a new launch snapshot is discarded as a failed first launch is (its
+ *   folder, its new branch, and its record), and a record it replaced is
+ *   written back;
+ * - the identity proven gone is written back to `child.json`;
+ * - a records folder that only the claim created goes with the claim;
+ *   otherwise the claim is released.
  */
-async function undoFailedResume(
+async function rollBackResume(
 	claim: Claim,
 	metadata: PersistedWorktreeLaunchMetadata,
 	progress: ResumeProgress,
 	recordsExisted: boolean,
 ): Promise<void> {
-	if (progress.made || recordsExisted || (await pathExists(join(claim.folder, RECORD_FILE)))) {
-		await abandonResume(claim, metadata, progress);
+	let recordsFolderIsOurs: boolean;
 
-		return;
+	try {
+		if (progress.created) {
+			await discardCreatedWorktree(progress.created);
+
+			if (progress.replacedRecord) await writeRecord(metadata.recordsFolder, progress.replacedRecord);
+		} else if (progress.made) {
+			await removeRecreatedWorktree(metadata.commonDir, metadata.worktreePath);
+		}
+
+		// The owner's only write of child.json: the exact identity proven gone under this claim, put back
+		// after a start that proves no child ran, so it can only name a process that is gone.
+		if (progress.provenGone) await writeChildIdentity(metadata.recordsFolder, progress.provenGone);
+
+		recordsFolderIsOurs = !recordsExisted && !(await pathExists(join(claim.folder, RECORD_FILE)));
+	} catch (error) {
+		await claim.release();
+
+		throw error;
 	}
 
-	await removeRecordsFolder(claim.folder);
+	if (recordsFolderIsOurs) await removeRecordsFolder(claim.folder);
+	else await claim.release();
 }
 
 async function failUnderClaim(input: WorktreeResumeInput, undo: () => Promise<void>, cause: Error): Promise<never> {
@@ -459,7 +507,7 @@ export async function prepareWorktreeResume(input: WorktreeResumeInput): Promise
 		throw resumeError(sessionFile, cause.message, cause);
 	}
 
-	const progress: ResumeProgress = { made: false };
+	const progress: ResumeProgress = { made: false, provenGone: null, created: undefined, replacedRecord: null };
 	let record: WorktreeRecord;
 
 	try {
@@ -470,12 +518,14 @@ export async function prepareWorktreeResume(input: WorktreeResumeInput): Promise
 	} catch (error) {
 		const cause = error instanceof Error ? error : new Error(String(error));
 
-		return failUnderClaim(input, () => undoFailedResume(claim, metadata, progress, recordsExisted), cause);
+		return failUnderClaim(input, () => rollBackResume(claim, metadata, progress, recordsExisted), cause);
 	}
 
 	return {
 		worktree: { claim, record, recordsFolder: metadata.recordsFolder, commonDir: metadata.commonDir },
 		metadata: { ...metadata, snapshotCommit: record.snapshotCommit },
-		abandon: () => abandonResume(claim, metadata, progress),
+		abandon: () => rollBackResume(claim, metadata, progress, recordsExisted),
+		releaseAfterUncertainStart: () => claim.release(),
+		invalidateChildIdentity: () => removeChildIdentity(metadata.recordsFolder),
 	};
 }

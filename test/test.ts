@@ -300,6 +300,8 @@ await import("./runtime/resume-legacy-worktree.test.ts");
 
 await import("./runtime/worktree-resume.test.ts");
 
+await import("./runtime/worktree-resume-start.test.ts");
+
 await import("./runtime/skill-visibility-env.test.ts");
 
 await import("./runtime/resume-placement.test.ts");
