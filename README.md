@@ -177,6 +177,7 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `no-session` | `false` | Use an ephemeral child session file and delete it after completion |
 | `trust-project` | `false` | Whether interactive child launches pass Pi's `--approve` flag and trust project-local files/settings. Background children always generate `--no-approve` for safety; use `flags` only as an explicit advanced override. |
 | `auto-exit` | `false` | Close the child after a normal completion. Background launches always use `true`; `false` is ignored there. |
+| `worktree` | unset | `true` runs the child in its own Git worktree, started from a snapshot of the parent checkout, and hands back a branch. `false` keeps the child in the parent checkout, also when `PI_SUBAGENT_WORKTREE=1`. Unset means `PI_SUBAGENT_WORKTREE` decides. Only `true` and `false` count; any other value leaves the field unset. `llm-as-a-verifier` agents ignore it. See [Child worktrees](#child-worktrees). |
 | `system-prompt` | task body | `append` adds the agent body to the child's own Pi system prompt (Pi's default unless the child has an applicable `SYSTEM.md`); `replace` replaces that base prompt with the agent body. The parent agent's system prompt is never inherited. |
 | `session-mode` | `lineage-only` | `standalone`, `lineage-only`, or `fork` |
 | `flags` | unset | Extra CLI flags passed to the child pi process (e.g. `--verbose` or `--some-custom-flag`). Appended after all generated args — last-wins semantics against conflicting generated args, including `--approve` / `--no-approve`. Use only as an advanced escape hatch for extension-registered flags or pi built-in flags not covered by other frontmatter fields. |
@@ -471,11 +472,23 @@ llm-as-a-verifier-criteria: code-change
 
 ### What happens on a launch
 
-1. Pi checks that the source tree is a clean Git repository. Then each attempt gets its own [git worktree](https://git-scm.com/docs/git-worktree). A worktree is a private copy of the repo. It separates the file changes of each attempt. It is not a sandbox: paths outside the repo, the network, and shared services stay shared. All attempts get the same task.
+1. Pi takes one [launch snapshot](#what-a-worktree-launch-does) of your checkout for the whole run: your current files as Git records them, including uncommitted and untracked files, but not ignored files. Your tree does not have to be clean. Each attempt gets its own [git worktree](https://git-scm.com/docs/git-worktree) from that snapshot, on the branch `pi-subagents/vf/<run>/w<i>`, where `<run>` is the run id without its `vf-` prefix. Each attempt also gets the note and the [guard](#the-guard) of a worktree child. A worktree is a private copy of the repo. It separates the file changes of each attempt. It is not a sandbox: paths outside the repo, the network, and shared services stay shared. All attempts get the same task.
 2. When the attempts finish, the verifier LLM reads what each attempt did. It scores the attempts against the criteria file. At least two attempts must give different results. If all attempts give the same result, or the verifier cannot tell them apart, the run fails. Nothing is applied to your tree.
-3. You get one result: the report of the winning attempt, plus a short footer. If the winner changed code, the change is staged in your working tree. It is not committed. Inspect it with `git diff --staged`. If your tree changed during the run, nothing is applied, and the winner stays on a Git branch that the footer names.
+3. You get one result: the report of the winning attempt, the [handoff block](#the-handoff) of the winner's branch, and a short footer. The footer names the winner's branch, the branches of the other attempts, which stay so you can inspect them, and the folders of the other attempts that stay. It also prints the run's artifacts folder. The footer does not name the winner's folder: what the cleanup did with it (`removed`, `kept` with a reason, or `rescued`) and its path are in `manifest.json` in that artifacts folder, under `result.attempts`. Nothing is staged or applied to your tree. To use the winner, run the integration command from the handoff, or let a subagent with `worktree: false` run it. A run without a winner gives its failure message, and its footer names every attempt branch; there is nothing to integrate.
 
 A run continues if you close or reload the parent session: a detached supervisor owns it end-to-end. The report is delivered only to the session that launched the run, or an ancestor of it — whichever starts next — and waits on disk until then. To stop a run early, kill the child with `subagent_kill` from the launching session; other sessions are refused unless you confirm the cancel yourself in the `/subagents` overlay.
+
+Every attempt that is proven stopped is captured on its branch, also a failed or cancelled one. An attempt that is not proven stopped gets no capture and keeps its folder. Only completed attempts with a capture go to the verifier. The attempt folders stay while the run is not final, also when its supervisor died, so a replacement supervisor and a verification retry can still use them. A run is final when the winner was handed back, when you cancelled the run (`subagent_kill` or the overlay), or when its failure cannot be retried. Then the supervisor removes each attempt folder by the [cleanup rules](#cleanup-and-the-leftover-sweep) of a worktree child. It never deletes an attempt branch. The `worktree` field changes nothing for these agents.
+
+A run that halted on a verifier failure that can be retried (`verifier-failed`, `degenerate-scores`, `comparison-count`, or `cache`) is not final, so its folders stay. Its failure message names the retry call. No tool or command retries or cancels such a run: call `retryVerifiedRunVerification(<run dir>)` or `cancelVerifiedRun(<run dir>)` from `src/vf/run/client.ts`. A retry ranks the saved attempts again without running them. A cancel makes the run final and starts a supervisor that only removes the folders; no attempt and no verifier runs again.
+
+A run started by an earlier version of pi-subagents (run-record version 2 or 3) finishes under the old rules while its old supervisor runs: the winner is staged in your tree, and the result looks as before. pi-subagents never starts a replacement supervisor or a verification retry for such a run, because either would run the new supervisor code on it. If an unfinished legacy run loses its old supervisor, this version cannot finish it. At session start, an attempted replacement of that supervisor is refused without registering a watcher. The refusal is shown as a warning notice once per session and run in the current Pi process, including across `/reload`. If that session's context has become stale, the notice is not counted as shown and is retried the next time that session starts. A new Pi process can show the notice again. A direct call to `retryVerifiedRunVerification` fails with the same kind of refusal. The refusal names what to clean by hand, for example:
+
+```text
+Cannot replace the supervisor: run vf-20261020-101500-1a2b3c4d has run-record version 3; it was created by an earlier pi-subagents version that staged the winner into the parent checkout, and this version never drives such a run. Clean up by hand in /home/me/project: remove the attempt worktree folders <folders> (`git worktree remove <folder>`), and delete the branches <branches> once nothing on them is needed.
+```
+
+The cleanup is your step: pi-subagents never does it for such a run. Remove each attempt folder that the message names with `git worktree remove <folder>`, and delete each branch that it names once nothing on it is needed.
 
 The verifier makes many small API calls: a 3-attempt run with the `code-change` criteria makes about 72 calls. Budget accordingly.
 
@@ -655,7 +668,39 @@ Use `caller_ping` when the child needs the parent. The child sends a message up,
 
 Resume tries to preserve the original launch shape: mode, model, prompt style, cwd, tools, extensions, and lifecycle settings. A resumed child should continue as the same child, even if the agent file changed after the first launch.
 
-One exception: attempt sessions of an `llm-as-a-verifier` launch are never resumable — their worktree copy is removed after the winner is picked. `subagent_resume` refuses with a dedicated error; launch the agent again instead.
+Do not resume attempt sessions of an `llm-as-a-verifier` launch. New attempts carry a `<session file>.vf-attempt` sidecar in every session mode, including `session-mode: standalone`. `subagent_resume` refuses attempts identified by their launch metadata or sidecar from every caller, even if the run folder was deleted:
+
+```text
+Cannot resume session <session file>: it is attempt w<i> of the llm-as-a-verifier run <run id>; attempt sessions are not resumable. Launch the agent again for follow-up work.
+```
+
+Keep the `.vf-attempt` sidecar beside its session file. If resume needs this sidecar and it cannot be read or is malformed, resume fails and the error names the file.
+
+Older attempt sessions may have neither a launch-metadata marker nor a sidecar. For these sessions, pi-subagents looks for the session file in the run records of the caller's project. If the run folder is missing, its record is unreadable, or the caller uses another project's run records, the lookup cannot identify the attempt and the tool may allow the resume. Do not resume such an old attempt.
+
+Launch the agent again for follow-up work. The branches of the attempts stay for integration and inspection.
+
+A [worktree child](#child-worktrees) resumes in its own worktree, on its child branch, in the same subfolder. `subagent_resume` takes the child's claim first. When the child's records folder exists, the child that ran last must be [proven stopped](#cleanup-and-the-leftover-sweep) by the identity it recorded in `child.json`. This holds for every case below, and a child that may still run fails the resume:
+
+- If the folder still exists, the child continues there. The resume fails, naming the folder, when the folder is no longer on the child branch or its record does not match the session.
+- If the folder was removed and the child branch exists, pi-subagents creates the folder again at the same path from the child branch. A leftover registration of the missing folder, locked or not, is removed first. It copies the `.worktreeinclude` files again, from the parent's current files.
+- If the child branch is checked out in another worktree, the resume fails: `the child branch <branch> is checked out in the worktree <folder>; pi-subagents never forces Git to check a branch out twice, so switch that worktree to another branch first`.
+- If the child branch was deleted and no handoff with changes was ever delivered for the child (pi-subagents deleted it as "no changes"), the child starts from a new launch snapshot, on a new branch with the same name. If a handoff with changes was delivered, the resume fails: `the child branch <branch> was deleted after this child handed back changes on it (an integrator deletes the branch to end the child); start a new launch for follow-up work`. It also fails when nothing shows which case holds: the worktree sidecar `<session file>.worktree` is missing, and no record without a capture exists.
+- A session launched before child worktrees existed has no worktree record. It resumes in its old folder, even with `PI_SUBAGENT_WORKTREE=1`.
+
+Each error from preparing the worktree starts with `Cannot resume the worktree child of session <session file>:`, and the claim is released. Before that step, a child worktree record in the session file that cannot be decoded fails the resume before anything changes: `Cannot resume session <session file>: its stored child worktree record is malformed, so the folder the child runs in and the branch it hands back are unknown. Nothing was changed.` A child that died before it recorded its identity can never be proven stopped, so it cannot be resumed:
+
+```text
+Cannot resume the worktree child of session <session file>: child 3f2a9c1d7e04 of the worktree <folder> is not proven stopped: it never recorded its process identity (<records folder>/child.json is missing)
+```
+
+The leftover sweep keeps such a folder as well. Recover it by hand: make sure that no process of the child runs, check the folder and save what you need, then run `git worktree unlock <folder>` and `git worktree remove <folder>`.
+
+Right before the resumed child starts, pi-subagents removes the old `child.json`, so the folder counts as not proven stopped until the new child records its own identity. When the start provably failed, pi-subagents writes the old identity back and undoes what the resume made (a recreated folder, or a new snapshot with its branch and record), so you can resume again. When the start failed but the child may have started, the folder, the branch, and the records stay without an identity, and the error says so. If no child runs then, use the recovery by hand above.
+
+The resumed run ends with a handoff that shows all runs and this run separately (see [The handoff](#the-handoff)).
+
+The report-only restart of `timeout-warn-threshold` also runs in the same worktree. The parent keeps the claim through the restart and captures nothing in between. It restarts only when the interrupted child is proven stopped. Otherwise the restart fails with `The wrap-up restart was refused because the previous child is not proven stopped: <reason>.`, and the folder stays.
 
 ## Child output
 
@@ -918,6 +963,262 @@ By default a child cannot launch subagents: `spawning` is `false`, which removes
 Two environment variables set global ceilings when you start Pi: `PI_SUBAGENT_SPAWN_DEPTH` and `PI_SUBAGENT_SPAWN_WIDTH`. An agent file can tighten these for its own subtree but never raise them.
 
 A child's launch allowances are saved in its launch metadata and narrowed again on resume — resuming never restores a larger allowance, and the first metadata entry is authoritative, so a child cannot grant itself more by writing to its own session file.
+
+## Child worktrees
+
+By default a child works in the parent's folder. Two children that edit files, or a child and the parent, can then overwrite each other's work. A child worktree prevents that: the child runs in its own Git worktree, and when its run ends it hands back a branch. pi-subagents never writes a child's changes into your checkout. You, the parent model, or another subagent integrate them.
+
+Turn it on per agent:
+
+```md
+---
+name: worker
+description: Implement one bounded change.
+worktree: true
+---
+```
+
+Or start Pi with `PI_SUBAGENT_WORKTREE=1` to use worktrees for every agent that has no `worktree` field. `worktree: false` keeps an agent in the parent checkout, also when `PI_SUBAGENT_WORKTREE=1` is set. There is no per-launch parameter. `llm-as-a-verifier` agents ignore the field, because their attempts always get worktrees.
+
+A worktree separates files only. Paths outside it, the network, and shared services stay shared. It is not a sandbox.
+
+### When a launch gets a worktree
+
+The worktree belongs to the Git repository that holds the child's working folder: the agent's `cwd`, else the parent's cwd. Some launches cannot get one:
+
+| Case | `worktree: true` | `PI_SUBAGENT_WORKTREE=1` alone |
+| --- | --- | --- |
+| The folder is not inside a Git repository | The launch fails | The child runs in its folder, without a worktree |
+| The repository has no commits | The launch fails | The child runs in its folder, without a worktree |
+| The parent has no session file (`pi --no-session`) | The launch fails | The child runs in its folder, without a worktree |
+| The parent checkout uses sparse checkout | The launch fails | The launch fails |
+| The worktree folder lies inside a checkout of the repository | The launch fails | The launch fails |
+
+The errors say what to change, for example:
+
+```text
+/home/me/project is a Git repository without commits; a child worktree needs a commit to start from
+worktree: true needs a parent session file to own the child worktree of agent "worker"; start pi with a persistent session (--session or --session-dir)
+/home/me/project has sparse checkout enabled; sparse checkout is not supported for child worktrees (run `git sparse-checkout disable` first)
+the worktree root /home/me/project/.worktrees is inside the checkout /home/me/project; set PI_SUBAGENT_WORKTREE_DIR to a folder outside every checkout of the repository
+```
+
+### What a worktree launch does
+
+1. **Launch snapshot.** pi-subagents records the parent checkout as Git sees it: HEAD plus every tracked, staged, unstaged, and untracked file that Git does not ignore. It works on a private copy of the index, so your index, files, and branches do not change. Files flagged `assume-unchanged` or `skip-worktree` are read from disk. When nothing differs from HEAD, the snapshot is HEAD. Otherwise it is a new commit on top of HEAD, made as `pi-subagents <pi-subagents@localhost>` with hooks and signing turned off. Ignored files are not in the snapshot; see [`.worktreeinclude`](#worktreeinclude).
+2. **Worktree.** pi-subagents runs `git worktree add --lock --reason pi-subagents`. It creates the folder `<root>/<repo>-<hash>/<child id>` on the new branch `pi-subagents/<agent>/<child id>`, which starts at the snapshot.
+   - `<root>` is `PI_SUBAGENT_WORKTREE_DIR`, else `worktrees` in the Pi agent config root (`$PI_CODING_AGENT_DIR/worktrees` or `~/.pi/agent/worktrees`). The top-level session resolves it once, and nested children use the same folder, so a project `.pi/agent` folder cannot move it.
+   - `<repo>` is the repository's folder name, made safe by the rule below, and `<hash>` is 12 hex digits of a hash of its Git common dir. All checkouts of one repository share one `<repo>-<hash>` folder.
+   - `<child id>` is the first 12 hex digits of the child's session id.
+   - `<repo>` and the `<agent>` part of the branch name go through one rule that makes a name safe for a folder and a branch. Each run of characters other than ASCII letters, digits, `.`, `_`, and `-` becomes one `-`. Each run of dots becomes one dot. Dots and dashes at the start and at the end are removed, and a trailing `.lock` is removed; these two steps repeat until nothing changes. An empty result becomes `repo` or `agent`. For example, the agent `review.lock` gets the branch `pi-subagents/review/<child id>`, and the agent `my agent!` gets `pi-subagents/my-agent/<child id>`.
+   - The lock keeps `git worktree prune` and `git worktree remove` away from the folder while pi-subagents owns it.
+   - pi-subagents never reuses a folder or a branch that already exists. The launch then fails with `the child worktree folder <folder> already exists; pi-subagents never reuses or touches a folder it did not create`, or with `the child branch <branch> already exists in <checkout>; pi-subagents never reuses or deletes a branch it did not create`.
+3. **Records.** pi-subagents writes an ownership record to the records folder `<git common dir>/pi-subagents/<child id>/`. Every checkout of the repository finds it there, and Git never captures it. The parent holds the child's claim in that folder for the whole run (see [Cleanup and the leftover sweep](#cleanup-and-the-leftover-sweep)).
+4. **Ignored files.** pi-subagents copies the ignored files that [`.worktreeinclude`](#worktreeinclude) lists.
+5. **Start.** The child starts in `<worktree>/<path>`, where `<path>` is its working folder relative to the top of the repository. Its session file records that folder. Agent definitions, skills, and session paths still resolve from the original folder. The child gets the project skills that Pi would find in the original folder, under the same project trust, because an ignored `.pi/skills` folder exists only there.
+
+If a step fails before the child starts, pi-subagents removes the worktree, the branch, and the record that it made, without `--force`. If something stays, the error names it.
+
+A worktree child that may launch subagents gives its own worktree children a snapshot of its worktree. They hand back to it, and they use the same root. Artifacts of every child in such a chain are filed under the name of the top-level session's repository, not under a worktree folder.
+
+### The handoff
+
+When the run ends and the child's processes are proven gone, pi-subagents captures the worktree: it commits the worktree's files, by the same rules as the snapshot, to the child branch. Then it adds a handoff block to the result, after the child's report. The block comes with every outcome: a normal end, a timeout, a provider error, a kill, and a `caller_ping`, also when the child wrote no report. The expanded result view in the TUI shows it too:
+
+````md
+## Worktree handoff
+
+- Child branch: `pi-subagents/worker/3f2a9c1d7e04`
+- Launch snapshot: `b6f7fa6ce87261e90d5d3e79234732c0d80377be`
+- Capture commit: `7fc63d2d744bbf3b08bb58472e3440fef16bf8c9`
+
+Changes from the launch snapshot to the capture commit:
+
+```text
+ src/auth.ts    | 3 ++-
+ src/session.ts | 1 +
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+```
+
+To integrate them into the parent checkout, run this command exactly as written (it works from any folder):
+
+```sh
+git -C '/home/me/project' diff --no-ext-diff --no-textconv --no-color --no-relative --submodule=short -U3 --src-prefix=a/ --dst-prefix=b/ --binary b6f7fa6ce87261e90d5d3e79234732c0d80377be 7fc63d2d744bbf3b08bb58472e3440fef16bf8c9 | git -C '/home/me/project' apply --whitespace=nowarn --no-ignore-whitespace
+```
+
+Notes:
+- An integration command applies nothing when a hunk conflicts or an added path already exists. After any failure, check `git status` in the parent checkout before you retry.
+- Keep the branch until the integration is verified. `git branch -D pi-subagents/worker/3f2a9c1d7e04` after integration also ends the ability to resume this child.
+- Do not push the branch: it contains the parent's uncommitted files from launch.
+````
+
+The command takes the diff from the launch snapshot to the capture commit and applies it at the top-level folder of the parent checkout. `-C` names that folder, so the command works from any folder.
+
+It uses `git apply`, not `git merge`. The first commit of the child branch is the launch snapshot, and it holds your uncommitted and untracked files from launch. A merge or a cherry-pick would commit that work into your history, and both refuse to run when you have uncommitted changes in a file that the child changed. The diff from the snapshot holds only the child's changes, and `git apply` writes them on top of your uncommitted work.
+
+The options make the result the same whatever your Git settings say. A plain `git apply` run from a subfolder silently skips the paths outside it and still exits 0; `-C` prevents that. The other options turn off external diff tools, textconv filters, color, `diff.relative`, custom context and prefix settings, and whitespace fixing.
+
+`git apply` applies nothing when a hunk conflicts, an added path already exists, or a deleted file is gone. It is not atomic for write errors: when a folder is not writable, files before it can already be written. After any failure, check `git status` before you retry.
+
+The block has other forms:
+
+- **No changes.** The block says that the run changed nothing and has no command. If the folder was removed and no handoff with changes was ever delivered for the child, pi-subagents also deletes the child branch and the records folder, and says so after the block: ``No handoff with changes was ever delivered for this child, so its worktree, its branch `<branch>`, and its records were removed.`` A handoff counts as delivered when its text reached the parent: as a result message, or as the tool result of a blocking launch. A folder that stays always keeps its branch. pi-subagents records each delivery in the worktree sidecar `<session file>.worktree`; when that write fails, the result says so and tells you to keep the branch.
+- **Resumed run.** The block shows two ranges: all runs, from the launch snapshot, and this run, from the previous capture. Each range that holds changes has its own command. Run only one: the all-runs command when your checkout holds none of the earlier handoffs' changes, the this-run command when it holds them.
+- **Rescue.** If the child left its branch (a detached HEAD or another branch), the capture goes to a rescue branch `pi-subagents/<agent>/<child id>-rescue-<n>`. The child branch does not move, and the folder stays. The block has no command: inspect the rescue branch and the folder before you integrate anything from them. The rescue commit can include commits made on the branch the child switched to.
+
+After you integrate and check the result, delete the branch with `git branch -D <branch>`. This also ends the ability to resume the child.
+
+#### Integrate with a subagent
+
+An integrating subagent must run in the parent checkout: give it `worktree: false`, which matters most when `PI_SUBAGENT_WORKTREE=1` is set. A worktree child cannot integrate. Its guard blocks commands that name the parent checkout, and anything it changes lands on its own branch.
+
+```md
+---
+name: integrator
+description: Apply a handed-back child branch to the parent checkout and check the result.
+worktree: false
+tools: read, bash, grep
+---
+
+Run the integration command from the handoff exactly as written. If it fails, run git status, report what conflicts, and stop. Never push branches.
+```
+
+In orchestrator mode the parent cannot run `bash`, so it delegates integration to an agent like this one.
+
+### Cleanup and the leftover sweep
+
+After the capture, pi-subagents removes the worktree folder only when the child branch holds everything in it except ignored files:
+
+- a fresh snapshot of the worktree has the same tree as the capture commit;
+- `git status --porcelain --untracked-files=all --ignore-submodules=none` shows nothing;
+- no `.git` file or folder exists below the top of the worktree, and every submodule (gitlink) folder is empty or missing.
+
+Then it runs `git worktree unlock` and `git worktree remove` without `--force`. If Git refuses, the folder stays and is locked again. pi-subagents never uses `--force` and never deletes a folder recursively. When the folder stays after a capture on the child branch, a line after the handoff block names the folder, the branch, and the reason: ``The child worktree <folder> was kept (branch `<branch>`): <reason>``. Ignored files in the folder, including the `.worktreeinclude` copies, are disposable: removal deletes them, and changes the child made to them are not saved.
+
+A child counts as stopped only when every process known for it is gone: the PID and process group that the child writes to `child.json` in its records folder each time its session starts, and, for a background child, the process that the parent spawned. A process is gone when its PID no longer exists and no member of its process group remains. After the child exits, pi-subagents waits up to 2 seconds for this proof. An unconfirmed kill, a pane that did not close, a surviving group member, or a child that never wrote `child.json` and that the parent did not spawn itself keeps the folder without a capture, and the result says so:
+
+```text
+The child worktree <folder> was kept (branch `pi-subagents/worker/3f2a9c1d7e04`): nothing was captured, because the child is not proven stopped: <reason>. Its records stay for the leftover sweep or a resume, which act only once the child is proven stopped.
+```
+
+**Parent exit.** When the parent session exits, it stops its worktree children (`parent-close-policy: terminate`) and waits up to 10 seconds in total for them to be proven stopped and captured. A capture that has started is waited for. A child that is not captured by then keeps its folder: nothing is captured, its record says `stopping`, and its claim is released for the leftover sweep. A child that `parent-close-policy: continue` leaves running is handed to the sweep at once: its claim is released, its records stay as they are, and nothing is captured when it ends later. A parent `/reload` is not an exit: running children, their watchers, and their claims stay, and the reloaded session receives their results.
+
+**Leftover sweep.** A folder stays when Pi exits during a run, when the stop cannot be proven, or when the folder holds content the branch cannot save. Each time a top-level session starts or reloads, pi-subagents sweeps the repository of the session's folder in the background. It stops at once when `<git common dir>/pi-subagents/` does not exist. For each child there, it takes the child's claim, and skips the child when the claim holder runs or is not proven stopped. It captures a child that is proven stopped, removes its folder by the rules above, and shows one line per child:
+
+```text
+Saved leftover child 3f2a9c1d7e04 on branch pi-subagents/worker/3f2a9c1d7e04 and removed its worktree /home/me/.pi/agent/worktrees/project-1a2b3c4d5e6f/3f2a9c1d7e04.
+Kept leftover child worktree /home/me/.pi/agent/worktrees/project-1a2b3c4d5e6f/9e8d7c6b5a43 (child 9e8d7c6b5a43): the child may still be running: PID 41235 or process group 41230 is not proven gone
+Deleted the records folder /home/me/project/.git/pi-subagents/0a1b2c3d4e5f: its worktree and child branch are gone.
+```
+
+The sweep rules:
+
+- It never touches a worktree without a record, and a child session never sweeps.
+- It never delivers a handoff and never deletes a branch. To integrate a branch that the sweep saved, resume the child: its next handoff includes the saved work. Or, when you integrated none of the child's earlier handoffs, use the integration command with the `snapshotCommit` from `record.json` in the records folder as the first commit and the branch as the second.
+- It deletes a records folder when the worktree and the child branch are both gone. While the branch exists, the records stay, because resume needs them.
+- A child that was captured before and whose folder stayed (a rescue, or content the branch cannot save) is listed on every sweep. Check the folder, then remove it yourself with `git worktree unlock <folder>` and `git worktree remove <folder>`.
+- A child that never wrote `child.json` is listed, not captured: `no process identity recorded (child.json is missing), so the child cannot be proven stopped`. See the recovery by hand in [Resuming child sessions](#resuming-child-sessions).
+- A child launched under another `PI_SUBAGENT_WORKTREE_DIR` is listed on every sweep and never captured, until Pi runs with that setting again. The sweep cannot tell which root an unknown folder belongs to, because `record.json` does not store the root. The reason names the folders that this session expects and says to start Pi with that setting.
+- The folders of `llm-as-a-verifier` attempts stay while their run is not final, and the sweep lists nothing for them. After that, the rules above apply, with the process that the supervisor recorded for the attempt.
+
+**Claims and `takeover/`.** Launch, resume, the timeout restart, capture, removal, and the sweep act on a child only while they hold its claim: the `claim/` folder in the child's records folder. A claim whose holder is proven gone is taken over inside a short-lived `takeover/` folder. pi-subagents never removes a leftover `takeover/` folder or an unreadable claim by itself. The sweep keeps such a child and lists the message, and `subagent_resume` fails with it, also when no claim exists:
+
+```text
+/home/me/project/.git/pi-subagents/3f2a9c1d7e04/takeover exists: another session is taking over this claim, or a takeover was interrupted; it is never removed automatically, delete /home/me/project/.git/pi-subagents/3f2a9c1d7e04/takeover only when no Pi session uses this repository
+```
+
+An unreadable claim gives `the claim <folder>/claim cannot be read (<reason>); delete <folder>/claim only when no Pi session uses this repository`. To fix either, close every Pi session that uses the repository, then delete the folder that the message names:
+
+```bash
+rm -r '/home/me/project/.git/pi-subagents/3f2a9c1d7e04/takeover'
+```
+
+Two other errors look similar but need a different response. Do not delete anything for them:
+
+- A claim that a session holds gives `the claim <path> is held by session <id> (PID <pid>, process group <pgid>), which is running or not proven stopped`. The claim is readable and valid, and the session that holds it may still work on the child. `subagent_resume` fails with this message, and the sweep skips the child without a notice. Wait until that session releases the claim, or until its process is gone, and try again.
+- A `record.json` or `child.json` in the records folder that cannot be used gives `the worktree record file <file> cannot be used: <reason>`. The reason says whether the file is missing, unreadable, or malformed. pi-subagents then does not act on the child: the resume fails, and the sweep keeps the folder and lists the message. Check the folder and the branch by hand, as for a child that is not proven stopped.
+
+### `.worktreeinclude`
+
+The launch snapshot leaves out ignored files, such as `.env` or `node_modules`. To give a child copies of some of them, list them in `.worktreeinclude` at the top level of the parent checkout, in `.gitignore` syntax:
+
+```gitignore
+.env
+.env.local
+node_modules/
+```
+
+pi-subagents copies each file that the list matches and that Git ignores. A file that Git does not ignore is already in the snapshot, so the list does not copy it.
+
+- Regular files keep their mode. On file systems that support it (APFS, Btrfs, XFS), the copy is a clone and takes little space.
+- Symbolic links are copied as links with the same target text, so relative links such as `node_modules/.bin/*` keep working. After all copies are made, pi-subagents resolves each copied link from its new place, through every link in its chain.
+  - A link that resolves within the child's own worktree is allowed, although that worktree is inside the worktree root.
+  - The launch fails when any place in the chain is inside another checkout of the repository or elsewhere in the worktree root, also when the chain ends outside it. An example is an absolute link into the parent checkout: `links copied for .worktreeinclude resolve into a protected checkout: <link> (resolves to <path>, inside <checkout>)`.
+  - A chain of more than 40 links fails the launch: `the link <path> copied for .worktreeinclude cannot be resolved: it passes more than 40 links (a link loop)`.
+- Untracked nested repositories are not copied, and neither are entries that are not files or links.
+- A copy never replaces an entry. When a destination already exists in the worktree, or a folder on its way is a link or a file, the launch fails before anything is copied: `the child worktree already holds entries where .worktreeinclude copies must go, so nothing was copied: <entries>`.
+- A listed file that cannot be read fails the launch: `cannot read <file>, which .worktreeinclude lists for the child worktree: <error>`.
+- After copying, the worktree must show no untracked entries, because a capture would save them into the branch. Otherwise the launch fails: `copies made for .worktreeinclude show as untracked in the child worktree <worktree>, so a capture would save them: <paths>`.
+
+The copies stay ignored in the worktree, so they are disposable: removal deletes them, and the branch never holds them. When resume creates a missing folder again, it copies the files again from the parent's current files.
+
+### The guard
+
+A worktree child gets a note in its system prompt. The note names its worktree and the parent checkout, tells the child to work only in the worktree, and tells it to use the same path in its worktree when its task, earlier messages, or files name a path in the parent checkout. It says that tool calls naming another checkout of the repository or another child's worktree are blocked, and that the child branch is checked out on purpose: the child may commit on it, but must not create, switch, or push branches. It lists the folders whose content is never saved: the gitlink entries of the worktree's HEAD, that is, submodules and untracked nested repositories that have a commit.
+
+A guard in the child then blocks tool calls that name a protected folder: any checkout of the repository (as `git worktree list` records it, as its real path, and in its `~/` form), and the worktree root that holds the other children's worktrees. The child's own worktree is allowed. What the guard reads depends on the tool:
+
+| Tool | What the guard checks |
+| --- | --- |
+| `read`, `write`, `edit`, `ls`, `grep`, `find` | The `path` argument, resolved as Pi resolves it (`@`, `file://`, `.`, `..`) |
+| `bash` | The command text |
+| `codemode` | Not the script. Each tool call the script makes is checked by the rule of that tool |
+| pi-subagents tools | Nothing; they are exempt |
+| Any other tool (extensions, MCP) | Every string in the input |
+
+A match stops at a path boundary: `/home/me/project` does not match `/home/me/project.bak` or `/home/me/project-old`. The block message names the path and its equivalent in the worktree:
+
+```text
+Blocked: /home/me/project/src/auth.ts is in a checkout of this repository outside your worktree. You work only in your own worktree /home/me/.pi/agent/worktrees/project-1a2b3c4d5e6f/3f2a9c1d7e04. Use the same path in your worktree instead: /home/me/.pi/agent/worktrees/project-1a2b3c4d5e6f/3f2a9c1d7e04/src/auth.ts
+```
+
+The guard lists the checkouts again when a check comes more than 30 seconds after the last listing, so a checkout added while the child runs is protected within 30 seconds. When a new listing fails, the last one stays in use. When the guard cannot be built at all, it fails closed: it blocks every tool call except pi-subagents' own tools with `Blocked: the worktree guard could not check this call (<error>).`
+
+On every session start, also after a reload, the child writes its PID and process group to `child.json` in its records folder, which the [proof of stop](#cleanup-and-the-leftover-sweep) needs. When that write fails, the child shows a warning.
+
+The guard is a guardrail, not a sandbox. It matches text only. It does not resolve relative paths, `..` outside a file tool's path, variables such as `$HOME`, shell escapes, or paths built at runtime. Programs that write files on their own get through, and Git hooks and filters run outside it. Use OS or container isolation for a hard boundary.
+
+### Unsupported cases and limits
+
+- **Sparse checkout.** A parent checkout with sparse checkout enabled fails the launch (see the table above). If the child turns sparse checkout on in its worktree, nothing is captured, and the folder stays.
+- **Submodules.** They are not initialized in a child worktree, so their folders are empty. Content written into a submodule folder is not saved, and it keeps the folder, because removal would delete it.
+- **Untracked nested repositories.** These are folders in the parent checkout with their own `.git` that the parent does not track.
+  - One that has a commit is saved in the snapshot as a gitlink, so it arrives as an empty folder. The child note lists it. Nothing written in it is ever saved, and content in it keeps the folder.
+  - One without a commit is left out of the snapshot. It is absent in the child, and the child note does not list it. Ordinary files that the child writes later at that path are saved like any other file.
+- **Writes during the snapshot.** The snapshot is not atomic. A file that the parent writes while the snapshot runs can be read half-written.
+- **Large untracked files.** Untracked files that Git does not ignore are written into the repository's object store at every launch. Ignore large files, and list them in `.worktreeinclude` when a child needs them.
+
+### Git hooks and filters
+
+`git worktree add` runs with your Git configuration. A `post-checkout` hook and filters such as Git LFS run in every new worktree, and again when resume creates a missing folder. They run outside the guard and outside Pi's project trust (`trust-project`), and they add time to every launch. Clean and smudge filters can also change file bytes between the parent checkout and the worktree. The snapshot and capture commits themselves run with hooks and signing turned off.
+
+### Context files and project settings
+
+Pi loads context files (`AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md`) from the agent config root and from every ancestor of the working folder. A worktree child works below the worktree root, so it sees other files than a child in the parent checkout:
+
+- Context files inside the repository load from the worktree. The worktree holds them when Git tracks them, or when they are untracked and not ignored. An ignored one is there only when `.worktreeinclude` lists it.
+- Context files in the folders above the repository load only when they are also above the worktree root. With the default root, `~/AGENTS.md` still loads, but `~/code/AGENTS.md` for a repository in `~/code/project` does not.
+
+Pi in the child also reads project settings (`.pi/settings.json`) from its working folder in the worktree. An ignored `.pi/` folder is missing there unless `.worktreeinclude` lists it.
+
+### Do not push child branches
+
+A child branch starts with the launch snapshot, so it holds your uncommitted and untracked files from launch, including files you did not mean to commit. `git push --all` or `git push --mirror` publishes them. Keep child branches local, and delete them after integration.
+
+### Git version
+
+Child worktrees need Git 2.36 or later. pi-subagents lists the checkouts of a repository with `git worktree list --porcelain -z`, which Git 2.36 added, and creates locked worktrees with `git worktree add --lock --reason`, which needs Git 2.33. pi-subagents does not check the version; with an older Git, the launch fails with Git's own error.
+
 ## Parent shutdown policy
 
 Set `parent-close-policy` in the agent frontmatter:
@@ -935,6 +1236,8 @@ parent-close-policy: continue
 | `continue` | Leave the child running and stop delivering its result to the closed parent |
 
 The default is `terminate`.
+
+A parent `/reload` is not an exit: children keep running, and the reloaded session receives their results. For worktree children at parent exit, see [Cleanup and the leftover sweep](#cleanup-and-the-leftover-sweep).
 
 ## UI
 
@@ -977,6 +1280,8 @@ User-facing knobs:
 | `PI_SUBAGENT_PI_COMMAND` | Launch children through a wrapper command |
 | `PI_SUBAGENT_MUX` | Force `herdr`, `cmux`, `tmux`, `zellij`, or `wezterm` |
 | `PI_CODING_AGENT_DIR` | Use a different Pi agent config root |
+| `PI_SUBAGENT_WORKTREE` | Set `1` to run children in [child worktrees](#child-worktrees) for agents without a `worktree` field. Any other value leaves it off |
+| `PI_SUBAGENT_WORKTREE_DIR` | Folder that holds child worktrees (default: `worktrees` in the Pi agent config root, `$PI_CODING_AGENT_DIR/worktrees` or `~/.pi/agent/worktrees`). It must lie outside every checkout of the repository. The top-level session reads it; nested children use the same folder |
 | `PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN` | Set `1` to let the parent keep running after async launches |
 | `PI_SUBAGENT_DISABLE_CHILD_CONTEXT_BOUNDARY` | Set `1` for raw forks with no boundary marker |
 | `PI_SUBAGENT_DISABLE_SESSION_TITLES` | Disable automatic child session names |
@@ -1006,6 +1311,9 @@ Runtime internals you may see while debugging:
 - `PI_SUBAGENT_SKILL_VISIBILITY` (serialized `name=auto|manual` annotations for the child prompt rewrite)
 - `PI_SUBAGENT_LLM_VERIFIER_VENV` (llm-as-a-verifier: pre-provisioned `llm-verifier` venv root)
 - `PI_SUBAGENT_SUPERVISOR_RUNTIME` (llm-as-a-verifier: command that runs the detached supervisor `.ts` entry)
+- `PI_SUBAGENT_WORKTREE_ROOT` (child worktrees: the worktree folder that the top-level session resolved; every nested child uses it)
+- `PI_SUBAGENT_WORKTREE_PATH`, `PI_SUBAGENT_WORKTREE_PARENT_ROOT`, `PI_SUBAGENT_WORKTREE_RECORDS`, `PI_SUBAGENT_WORKTREE_BRANCH` (child worktrees: the child's own worktree, the top-level folder of the parent checkout, the child's records folder, and the child branch; `llm-as-a-verifier` attempts get them too; blank for a child without a worktree)
+- `PI_SUBAGENT_REPOSITORY_ROOT` (child worktrees: the top-level session's repository root, passed down the whole chain; artifacts are filed under its name)
 
 Live test knobs:
 

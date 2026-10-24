@@ -67,7 +67,7 @@ A separate Git worktree that pi-subagents creates for one child session, so the 
 _Avoid_: Sandbox, isolated repo.
 
 **Launch snapshot**:
-The content of the parent checkout, as Git records it when a child worktree is created: committed, staged, unstaged, and untracked files, but not ignored files. The child worktree starts from it, and the child's changes are measured against it.
+The content of the parent checkout, as Git records it when a child worktree is created: committed, staged, unstaged, and untracked files, but not ignored files and not the content of untracked nested repositories. The child worktree starts from it, and the child's changes are measured against it.
 _Avoid_: Base commit, HEAD.
 
 **Child branch**:
@@ -78,7 +78,7 @@ _Avoid_: Worktree branch, result branch.
 A branch that pi-subagents creates to save a child's work when the child worktree was no longer on its child branch at capture. It is never handed back as a child branch.
 
 **Integration**:
-Applying a child branch's changes, measured from its launch snapshot, to the parent checkout. The parent session, another subagent, or the user integrates; pi-subagents never writes a child's changes into the parent checkout.
+Applying a child branch's changes, measured from its launch snapshot (or, for the latest run of a resumed child, from the previous capture), to the parent checkout. The parent session, another subagent, or the user integrates; pi-subagents never writes a child's changes into the parent checkout.
 _Avoid_: Merge, apply-back.
 
 ## Example dialogue
