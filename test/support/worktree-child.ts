@@ -45,7 +45,7 @@ export async function startWorktreeChild(): Promise<WorktreeChildFixture> {
 	createCommittedRepository(join(parent, "vendor", "lib"), { "lib.txt": "nested\n" });
 
 	const checkout = await describeCheckout(parent);
-	const snapshot = await snapshotCheckout(checkout);
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 	const root = join(outer, "agent", "worktrees");
 	await acquireClaim(recordsFolder(checkout.commonDir, CHILD_ID), liveClaimant());
 

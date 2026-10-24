@@ -118,6 +118,24 @@ function blob(repo: string, commit: string, path: string): string {
 	return gitOut(repo, ["show", `${commit}:${path}`]);
 }
 
+function commitSubject(repo: string, commit: string): string {
+	return gitLine(repo, ["log", "-1", "--format=%s", commit]);
+}
+
+/** The subjects, sorted, of the commit objects whose only parent is `parent` and that no ref reaches. */
+function unreferencedChildCommits(repo: string, parent: string): string[] {
+	const reachable = new Set(gitOut(repo, ["rev-list", "--all"]).trim().split("\n"));
+
+	return gitOut(repo, ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"])
+		.trim()
+		.split("\n")
+		.filter((line) => line.startsWith("commit "))
+		.map((line) => line.slice("commit ".length))
+		.filter((commit) => !reachable.has(commit) && gitLine(repo, ["log", "-1", "--format=%P", commit]) === parent)
+		.map((commit) => commitSubject(repo, commit))
+		.toSorted();
+}
+
 interface WorktreeRegistration {
 	registered: boolean;
 	locked: boolean;
@@ -190,6 +208,7 @@ void describe("worktree capture and removal", () => {
 			"the capture's parent is the expected tip",
 		);
 		assert.equal(branchTip(child.parent, BRANCH), capture, "the child branch moved to the capture");
+		assert.equal(commitSubject(child.parent, capture), "pi-subagents capture", "the capture commit names its step");
 		assert.deepEqual(treePaths(child.parent, capture), [
 			".gitignore",
 			"flag-edit.txt",
@@ -367,6 +386,11 @@ void describe("worktree capture and removal", () => {
 
 		const capture = assertKept(outcome, child, "fresh snapshot");
 		assert.equal(branchTip(child.parent, BRANCH), capture, "the capture is saved on the branch");
+		assert.deepEqual(
+			unreferencedChildCommits(child.parent, capture),
+			["pi-subagents capture check"],
+			"the differing fresh snapshot is a commit on the capture, named for the check and on no branch",
+		);
 		assert.equal(blob(child.parent, capture, "a.txt"), "a\n", "the capture does not hold the late bytes");
 		assert.equal(blob(child.parent, capture, "b.txt"), "captured\n");
 		assert.equal(

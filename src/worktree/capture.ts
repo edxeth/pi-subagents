@@ -183,7 +183,9 @@ async function findFilledGitlinkFolders(topLevel: string, tree: string): Promise
  */
 async function findUnsavedContent(checkout: Checkout, captureTree: string): Promise<string | undefined> {
 	const { topLevel } = checkout;
-	const fresh = await snapshotCheckout(checkout);
+	// A worktree that still matches the capture gives back HEAD (the capture) and no new commit.
+	// A worktree that differs gives a commit that no ref points to; only its tree is compared.
+	const fresh = await snapshotCheckout(checkout, { message: "pi-subagents capture check" });
 
 	if (fresh.tree !== captureTree) {
 		return `the worktree ${topLevel} changed after the capture: a fresh snapshot has tree ${fresh.tree}, the capture has tree ${captureTree}`;
@@ -380,7 +382,7 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 		};
 	}
 
-	const capture = await snapshotCheckout(checkout);
+	const capture = await snapshotCheckout(checkout, { message: "pi-subagents capture" });
 
 	// `expectedTip === null` here means HEAD left the branch: the refusal above caught the on-branch case.
 	if (headRef !== childRef || expectedTip === null) {

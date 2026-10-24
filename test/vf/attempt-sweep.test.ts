@@ -43,7 +43,7 @@ async function startRun(count: number): Promise<Fixture> {
 	const runDir = join(outer, "vf-runs", RUN_ID);
 	mkdirSync(runDir, { recursive: true });
 	const checkout = await describeCheckout(repo);
-	const snapshot = await snapshotCheckout(checkout);
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 	const attempts: CreatedWorktree[] = [];
 
 	for (let index = 1; index <= count; index += 1) {

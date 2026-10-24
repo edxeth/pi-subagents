@@ -514,6 +514,10 @@ void describe("resuming a worktree child", () => {
 		const newRecord = await readRecord(recordsFolder);
 		assert.notEqual(newRecord.snapshotCommit, record.snapshotCommit);
 		assert.equal(gitLine(fixture.repo, ["rev-parse", `${record.branch}^`]), newRecord.snapshotCommit);
+		assert.equal(
+			gitLine(fixture.repo, ["log", "-1", "--format=%s", newRecord.snapshotCommit]),
+			"pi-subagents launch snapshot",
+		);
 		const entries = readSubagentLaunchMetadataEntries(first.running.sessionFile);
 		assert.equal(
 			entries.at(-1)?.worktree?.snapshotCommit,

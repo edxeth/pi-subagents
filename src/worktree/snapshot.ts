@@ -34,6 +34,15 @@ const SNAPSHOT_IDENTITY_ENV = {
 	GIT_COMMITTER_EMAIL: "pi-subagents@localhost",
 } as const;
 
+interface SnapshotOptions {
+	/**
+	 * The message of the snapshot commit, made only when the snapshot differs
+	 * from HEAD. It names the step that took the snapshot, so a launch snapshot
+	 * and the captures after it differ in `git log` of a child branch.
+	 */
+	message: "pi-subagents launch snapshot" | "pi-subagents capture" | "pi-subagents capture check";
+}
+
 export interface CheckoutSnapshot {
 	/** The snapshot commit; equals `head` when nothing differs from HEAD. */
 	commit: string;
@@ -199,11 +208,12 @@ async function writeSnapshotTree(topLevel: string): Promise<SnapshotTree> {
 
 /**
  * Snapshot a checkout: its HEAD when nothing differs, otherwise a commit of
- * the snapshot tree whose parent is HEAD. Fails with `no-commits` on an
- * unborn HEAD and with `sparse-checkout` when sparse checkout is enabled.
+ * the snapshot tree whose parent is HEAD, with `options.message`. Fails with
+ * `no-commits` on an unborn HEAD and with `sparse-checkout` when sparse
+ * checkout is enabled.
  * Moves no ref and leaves the checkout's index and files untouched.
  */
-export async function snapshotCheckout(checkout: Checkout): Promise<CheckoutSnapshot> {
+export async function snapshotCheckout(checkout: Checkout, options: SnapshotOptions): Promise<CheckoutSnapshot> {
 	const head = await resolveHead(checkout);
 	await rejectSparseCheckout(checkout);
 	const { tree, unsavedFolders } = await writeSnapshotTree(checkout.topLevel);
@@ -213,7 +223,7 @@ export async function snapshotCheckout(checkout: Checkout): Promise<CheckoutSnap
 
 	const commit = await git(
 		checkout.topLevel,
-		[...SNAPSHOT_COMMIT_CONFIG, "commit-tree", tree, "-p", head, "-m", "pi-subagents snapshot"],
+		[...SNAPSHOT_COMMIT_CONFIG, "commit-tree", tree, "-p", head, "-m", options.message],
 		{ env: SNAPSHOT_IDENTITY_ENV },
 	);
 

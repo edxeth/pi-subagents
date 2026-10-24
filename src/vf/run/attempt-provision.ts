@@ -83,7 +83,7 @@ export async function takeAttemptLaunchSnapshot(
 	root: string = launchWorktreeRoot(),
 ): Promise<AttemptLaunchSnapshot> {
 	await assertWorktreeRootOutsideCheckouts(root, await listRepositoryCheckouts(checkout.topLevel));
-	const snapshot = await snapshotCheckout(checkout);
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 
 	return {
 		launchSnapshot: {

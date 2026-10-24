@@ -347,7 +347,7 @@ async function createFromNewSnapshot(
 
 	writeWorktreeSidecar(sessionFile, { lastCaptureCommit: null, handoffWithChangesDelivered: false });
 
-	const snapshot = await snapshotCheckout(checkout);
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 
 	const created = await createChildWorktree({
 		checkout,

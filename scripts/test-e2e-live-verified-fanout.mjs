@@ -34,7 +34,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { constants, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeVerifierModelRef } from "../src/vf/model-ref.ts";
 import { copyLiveConfig, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
@@ -81,6 +81,41 @@ const RUN_TIMEOUT_MS = Number(process.env.PI_SUBAGENT_VF_E2E_TIMEOUT_MS ?? 25 * 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-vf-e2e-"));
+
+let tmpRootHandled = false;
+
+/**
+ * Remove the temp root, which holds a copy of the caller's auth.json, once on
+ * every way out: the end of a passing run, a thrown error or failed assertion
+ * (the "exit" event), and a signal. A signal handler alone ends no process, so
+ * it exits, which runs the "exit" listener. PI_SUBAGENT_KEEP_E2E_TMP=1 keeps
+ * the root for inspection.
+ */
+function removeTmpRoot() {
+	if (tmpRootHandled) return;
+	tmpRootHandled = true;
+
+	if (keepTmp) {
+		console.error(`[vf-e2e] kept tmp root (it holds a copy of auth.json): ${tmpRoot}`);
+
+		return;
+	}
+
+	try {
+		rmSync(tmpRoot, { recursive: true, force: true });
+	} catch (error) {
+		console.error(
+			`[vf-e2e] could not remove ${tmpRoot}, which holds a copy of auth.json; remove it by hand: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		process.exitCode = 1;
+	}
+}
+
+process.on("exit", removeTmpRoot);
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+	process.on(signal, () => process.exit(128 + constants.signals[signal]));
+}
 
 const configDir = join(tmpRoot, "agent");
 
@@ -414,8 +449,5 @@ console.error(
 
 console.error(`[vf-e2e] artifacts: ${runDir}`);
 
-if (!keepTmp) {
-	try {
-		rmSync(tmpRoot, { recursive: true, force: true });
-	} catch {}
-}
+// Now, not at "exit": the run timeout's timer keeps the process alive after a pass.
+removeTmpRoot();

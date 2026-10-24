@@ -183,7 +183,7 @@ export async function prepareChildWorktree(
 	let created: CreatedWorktree;
 
 	try {
-		const snapshot = await snapshotCheckout(checkout);
+		const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 		// Decision 13: every checkout of the repository plus the root of all child worktrees.
 		const protectedRoots = [...(await listProtectedRoots(checkout.topLevel)), ...(await pathForms(root))];
 

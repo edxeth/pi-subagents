@@ -8,6 +8,8 @@ import { assert, createTestDir, join } from "../support/index.ts";
 
 const FIXED_IDENTITY = "pi-subagents <pi-subagents@localhost>";
 
+const LAUNCH_SNAPSHOT = { message: "pi-subagents launch snapshot" } as const;
+
 function treePaths(repo: string, commit: string): string[] {
 	return gitOut(repo, ["ls-tree", "-r", "--name-only", commit]).trim().split("\n").toSorted();
 }
@@ -64,7 +66,7 @@ void describe("launch snapshot", () => {
 		const indexBefore = readFileSync(join(repo, ".git", "index"));
 		const head = gitLine(repo, ["rev-parse", "HEAD"]);
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		// No Git command may run between the snapshot and this read: `git status` would refresh the index.
 		assert.ok(readFileSync(join(repo, ".git", "index")).equals(indexBefore), "the parent's index is byte-identical");
@@ -88,6 +90,11 @@ void describe("launch snapshot", () => {
 		assert.equal(blob(repo, snapshot.commit, "skip-edit.txt"), "skip edited\n");
 		assert.equal(blob(repo, snapshot.commit, "untracked.txt"), "fresh\n");
 		assert.equal(gitLine(repo, ["log", "-1", "--format=%an <%ae>", snapshot.commit]), FIXED_IDENTITY);
+		assert.equal(
+			gitLine(repo, ["log", "-1", "--format=%B", snapshot.commit]),
+			"pi-subagents launch snapshot",
+			"the commit message is the caller's message and nothing else",
+		);
 		assert.equal(gitLine(repo, ["rev-parse", "HEAD"]), head, "HEAD did not move");
 		assert.equal(gitLine(repo, ["rev-parse", "main"]), head, "the branch did not move");
 
@@ -122,7 +129,7 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "sub", "inside.txt"), "never saved\n");
 		const head = gitLine(repo, ["rev-parse", "HEAD"]);
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(snapshot.head, head);
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["sub-notes.txt", "tracked.txt", "untracked.txt"]);
@@ -139,7 +146,7 @@ void describe("launch snapshot", () => {
 		initRepositoryWithoutCommits(join(repo, "new", "deep", "inner"));
 		writeFileSync(join(repo, "new", "deep", "inner", "x.txt"), "never saved\n");
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "new/file.txt"]);
 		assert.deepEqual(snapshot.unsavedFolders, ["new/deep/inner"]);
@@ -151,7 +158,7 @@ void describe("launch snapshot", () => {
 		const nestedHead = gitLine(nested, ["rev-parse", "HEAD"]);
 		initRepositoryWithoutCommits(join(repo, "empty"));
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(treeEntry(repo, snapshot.commit, "lib"), `160000 commit ${nestedHead}\tlib`);
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "lib"]);
@@ -164,7 +171,7 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "ignored", "hidden", "x.txt"), "ignored\n");
 		const head = gitLine(repo, ["rev-parse", "HEAD"]);
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(snapshot.commit, head);
 		assert.deepEqual(snapshot.unsavedFolders, []);
@@ -179,7 +186,7 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "mod", "new.txt"), "untracked in the submodule\n");
 		const head = gitLine(repo, ["rev-parse", "HEAD"]);
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(snapshot.commit, head);
 		assert.deepEqual(snapshot.unsavedFolders, []);
@@ -191,7 +198,7 @@ void describe("launch snapshot", () => {
 		// As a wildcard, `lib*` would also match this file.
 		writeFileSync(join(repo, "library.txt"), "kept\n");
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "library.txt"]);
 		assert.deepEqual(snapshot.unsavedFolders, ["lib*"]);
@@ -214,7 +221,7 @@ void describe("launch snapshot", () => {
 		try {
 			process.env.GIT_LITERAL_PATHSPECS = "1";
 			process.env.GIT_ICASE_PATHSPECS = "1";
-			const snapshot = await snapshotCheckout(await describeCheckout(repo));
+			const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 			assert.deepEqual(treePaths(repo, snapshot.commit), expected);
 			assert.deepEqual(snapshot.unsavedFolders, ["sub"]);
@@ -229,7 +236,7 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "debug.log"), "ignored only\n");
 		const head = gitLine(repo, ["rev-parse", "HEAD"]);
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(snapshot.commit, head);
 		assert.equal(snapshot.head, head);
@@ -248,7 +255,7 @@ void describe("launch snapshot", () => {
 		const mainIndexBefore = readFileSync(join(repo, ".git", "index"));
 		const linkedHead = gitLine(linked, ["rev-parse", "HEAD"]);
 
-		const snapshot = await snapshotCheckout(await describeCheckout(linked));
+		const snapshot = await snapshotCheckout(await describeCheckout(linked), LAUNCH_SNAPSHOT);
 
 		assert.ok(readFileSync(linkedIndex).equals(indexBefore));
 		assert.ok(readFileSync(join(repo, ".git", "index")).equals(mainIndexBefore));
@@ -264,7 +271,7 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "new.txt"), "x\n");
 		assert.throws(() => gitOut(repo, ["config", "--get", "user.email"]), /exit 1/, "no identity is configured");
 
-		const snapshot = await snapshotCheckout(await describeCheckout(repo));
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(gitLine(repo, ["log", "-1", "--format=%an <%ae>", snapshot.commit]), FIXED_IDENTITY);
 		assert.equal(gitLine(repo, ["log", "-1", "--format=%cn <%ce>", snapshot.commit]), FIXED_IDENTITY);
@@ -277,7 +284,7 @@ void describe("launch snapshot", () => {
 		try {
 			for (const [index, key] of inherited.entries()) process.env[key] = `inherited-${index}@localhost`;
 			writeFileSync(join(repo, "first.txt"), "x\n");
-			const populated = await snapshotCheckout(await describeCheckout(repo));
+			const populated = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 			assert.equal(gitLine(repo, ["log", "-1", "--format=%an <%ae>", populated.commit]), FIXED_IDENTITY);
 			assert.equal(gitLine(repo, ["log", "-1", "--format=%cn <%ce>", populated.commit]), FIXED_IDENTITY);
@@ -286,7 +293,7 @@ void describe("launch snapshot", () => {
 			process.env.GIT_AUTHOR_NAME = "";
 			process.env.GIT_COMMITTER_NAME = "";
 			writeFileSync(join(repo, "second.txt"), "y\n");
-			const empty = await snapshotCheckout(await describeCheckout(repo));
+			const empty = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 			assert.equal(gitLine(repo, ["log", "-1", "--format=%an <%ae>", empty.commit]), FIXED_IDENTITY);
 			assert.equal(gitLine(repo, ["log", "-1", "--format=%cn <%ce>", empty.commit]), FIXED_IDENTITY);
@@ -300,7 +307,7 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "b.txt"), "b\n");
 
 		const checkout = await describeCheckout(repo);
-		const snapshot = await snapshotCheckout(checkout);
+		const snapshot = await snapshotCheckout(checkout, LAUNCH_SNAPSHOT);
 
 		assert.equal(checkout.topLevel, realpathSync(repo));
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "b.txt"]);
@@ -311,7 +318,7 @@ void describe("launch snapshot", () => {
 		gitOut(repo, ["sparse-checkout", "set", "--cone", "sub"]);
 		const checkout = await describeCheckout(repo);
 
-		await assert.rejects(snapshotCheckout(checkout), (error: Error) => {
+		await assert.rejects(snapshotCheckout(checkout, LAUNCH_SNAPSHOT), (error: Error) => {
 			assert.ok(error instanceof ChildWorktreeError);
 			assert.equal(error.code, "sparse-checkout");
 			assert.match(error.message, /sparse checkout/i);
@@ -322,7 +329,7 @@ void describe("launch snapshot", () => {
 		});
 
 		gitOut(repo, ["sparse-checkout", "disable"]);
-		const snapshot = await snapshotCheckout(checkout);
+		const snapshot = await snapshotCheckout(checkout, LAUNCH_SNAPSHOT);
 		assert.equal(snapshot.commit, snapshot.head);
 	});
 
@@ -333,7 +340,7 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "a.txt"), "a\n");
 		const checkout = await describeCheckout(repo);
 
-		await assert.rejects(snapshotCheckout(checkout), (error: Error) => {
+		await assert.rejects(snapshotCheckout(checkout, LAUNCH_SNAPSHOT), (error: Error) => {
 			assert.ok(error instanceof ChildWorktreeError);
 			assert.equal(error.code, "no-commits");
 			assert.ok(error.message.includes(checkout.topLevel));

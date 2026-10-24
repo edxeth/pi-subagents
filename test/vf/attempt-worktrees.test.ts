@@ -52,7 +52,7 @@ function startParent(): Parent {
 
 async function createAttempt(parent: Parent, index: number, childId = CHILD_ID): Promise<CreatedWorktree> {
 	const checkout = await describeCheckout(parent.repo);
-	const snapshot = await snapshotCheckout(checkout);
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 
 	return createChildWorktree({
 		checkout,
@@ -115,6 +115,20 @@ void describe("VF attempt worktrees (real git)", () => {
 		assert.deepEqual(record.owner, { kind: "vf-run", runId: RUN_ID, runDir: join(parent.outer, "vf-runs", RUN_ID) });
 		assert.equal(record.branch, created.branch);
 		assert.equal(record.childId, CHILD_ID);
+	});
+
+	void it("takes the run's launch snapshot of a dirty parent as a commit on HEAD named for the launch", async () => {
+		const parent = startParent();
+		writeFileSync(join(parent.repo, "untracked.txt"), "untracked\n");
+		const head = gitLine(parent.repo, ["rev-parse", "HEAD"]);
+
+		const snapshot = await takeAttemptLaunchSnapshot(await describeAttemptSource(parent.repo), parent.root);
+		const { commit } = snapshot.launchSnapshot;
+
+		assert.equal(snapshot.head, head);
+		assert.notEqual(commit, head, "the dirty parent makes the snapshot a commit of its own");
+		assert.equal(gitLine(parent.repo, ["rev-parse", `${commit}^`]), head);
+		assert.equal(gitLine(parent.repo, ["log", "-1", "--format=%s", commit]), "pi-subagents launch snapshot");
 	});
 
 	void it("captures a stopped attempt on its attempt branch and removes the folder, keeping the branch", async () => {

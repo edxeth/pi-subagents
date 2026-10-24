@@ -109,6 +109,8 @@ void describe("launching into a child worktree", () => {
 		const source = join(fixture.repo, "pkg", "sub");
 		// Pi discovers project skills in the cwd's .pi folder: the source cwd's, which no worktree holds.
 		write(source, ".pi/skills/probe/SKILL.md", "---\nname: probe\ndescription: Probe skill.\n---\nProbe.\n");
+		// Uncommitted parent work makes the launch snapshot a commit of its own.
+		write(fixture.repo, "parent-edit.txt", "uncommitted\n");
 		const childLog = join(fixture.outer, "child.log");
 		const envLines = WORKTREE_ENV_KEYS.map((key) => `printf '${key}=%s\\n' "\${${key}-unset}" >> '${childLog}'`);
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
@@ -155,6 +157,16 @@ void describe("launching into a child worktree", () => {
 		assert.ok(log.includes(`PI_SUBAGENT_REPOSITORY_ROOT=${fixture.repo}\n`), log);
 
 		const snapshotCommit = gitLine(fixture.repo, ["rev-parse", branch]);
+		assert.equal(
+			gitLine(fixture.repo, ["rev-parse", `${snapshotCommit}^`]),
+			gitLine(fixture.repo, ["rev-parse", "HEAD"]),
+			"the launch snapshot's parent is HEAD",
+		);
+		assert.equal(
+			gitLine(fixture.repo, ["log", "-1", "--format=%s", snapshotCommit]),
+			"pi-subagents launch snapshot",
+			"the launch snapshot commit names its step",
+		);
 		assert.deepEqual(running.launchMetadata?.worktree, {
 			childId,
 			recordsFolder: records,

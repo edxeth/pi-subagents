@@ -36,7 +36,7 @@ async function launchChild(
 	createCommittedRepository(root, files);
 	beforeLaunch(root);
 	const checkout = await describeCheckout(root);
-	const snapshot = await snapshotCheckout(checkout);
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 	const child = join(createTestDir(), "child");
 	gitOut(checkout.topLevel, ["worktree", "add", "--quiet", "-b", BRANCH, child, snapshot.commit]);
 

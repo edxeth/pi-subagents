@@ -69,7 +69,7 @@ async function startParent(
 }
 
 async function createInput(parent: Parent, overrides: Partial<CreateWorktreeInput> = {}): Promise<CreateWorktreeInput> {
-	const snapshot = await snapshotCheckout(parent.checkout);
+	const snapshot = await snapshotCheckout(parent.checkout, { message: "pi-subagents launch snapshot" });
 
 	return {
 		checkout: parent.checkout,
