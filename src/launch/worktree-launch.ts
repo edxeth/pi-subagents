@@ -7,9 +7,9 @@ import {
 	type ResumeMode,
 	subagentSessionFileId,
 } from "../session/session-files.ts";
-import type { RunningChildWorktree, SubagentParamsInput } from "../types.ts";
+import type { RunningChildWorktree, SubagentParamsInput, WorktreeFallback } from "../types.ts";
 import { createChildWorktree, type CreatedWorktree, discardCreatedWorktree } from "../worktree/create.ts";
-import { ChildWorktreeError } from "../worktree/errors.ts";
+import { ChildWorktreeError, type ChildWorktreeErrorCode } from "../worktree/errors.ts";
 import {
 	type Checkout,
 	describeCheckout,
@@ -20,7 +20,7 @@ import {
 } from "../worktree/paths.ts";
 import { acquireClaim, type Claim, recordsFolder, removeRecordsFolder } from "../worktree/record.ts";
 import { resolveHead, snapshotCheckout } from "../worktree/snapshot.ts";
-import { resolveSubagentWorktree, type SubagentWorktreeChoice } from "./policy.ts";
+import { resolveSubagentWorktree } from "./policy.ts";
 import {
 	getApprovalLaunchArgs,
 	getFlagsLaunchArgs,
@@ -93,25 +93,33 @@ export function launchWorktreeRoot(): string {
 	return resolve(inheritedValue(ROOT_ENV) ?? resolveWorktreeRoot(process.env));
 }
 
-/**
- * The checkout of the child's source cwd, or undefined when the global
- * default alone asked for a worktree where none can be made: outside a
- * repository or in a repository without commits (decisions 2, 14).
- */
+/** Where a launch runs its child: in a new child worktree, in its source folder after a fallback, or in its source folder because it never tried. */
+export interface ChildWorktreePlacement {
+	worktree: LaunchedChildWorktree | undefined;
+	fallback: WorktreeFallback | undefined;
+}
+
+/** The cases where no child worktree can exist (decisions 2, 14); every other failure fails the launch. */
+const FALLBACK_REASONS: Partial<Record<ChildWorktreeErrorCode, string>> = {
+	"not-a-repository": "it is not inside a Git repository",
+	"no-commits": "its current branch has no commits yet",
+};
+
+const NO_SESSION_FILE_REASON = "this session has no session file";
+
+/** The checkout of the child's source cwd, or the fallback when no worktree can exist there. */
 async function describeLaunchCheckout(
 	sourceCwd: string,
-	choice: SubagentWorktreeChoice,
-): Promise<Checkout | undefined> {
+): Promise<{ checkout: Checkout } | { fallback: WorktreeFallback }> {
 	try {
 		const checkout = await describeCheckout(sourceCwd);
 		await resolveHead(checkout);
 
-		return checkout;
+		return { checkout };
 	} catch (error) {
-		const unavailable =
-			error instanceof ChildWorktreeError && (error.code === "not-a-repository" || error.code === "no-commits");
+		const reason = error instanceof ChildWorktreeError ? FALLBACK_REASONS[error.code] : undefined;
 
-		if (unavailable && choice === "global-default") return undefined;
+		if (reason !== undefined) return { fallback: { folder: sourceCwd, reason } };
 
 		throw error;
 	}
@@ -140,36 +148,46 @@ async function endClaimOfFailedCreation(claim: Claim, cause: Error): Promise<nev
 }
 
 /**
- * Create the child worktree a launch asks for, or return undefined when the
- * child runs in its source cwd: no worktree requested, an internal launch that
- * places the child itself (`forcedCwd`, verified fan-out attempts), or the
- * global default alone where no worktree can be made. Fails the launch for
- * `worktree: true` outside a repository, without commits, or without a parent
- * session file to own the worktree.
+ * Create the child worktree a launch asks for. The child runs in its source
+ * cwd without one when no worktree is requested or an internal launch places
+ * the child itself (`forcedCwd`, verified fan-out attempts), and with a
+ * fallback when no worktree can exist: outside a repository, without commits,
+ * or without a parent session file to own it. Every other failure fails the
+ * launch.
  */
 export async function prepareChildWorktree(
 	params: Pick<SubagentParamsInput, "agent" | "forcedCwd">,
 	prepared: PreparedSubagentLaunch,
 	ctx: Pick<SubagentLaunchContext, "sessionManager">,
-): Promise<LaunchedChildWorktree | undefined> {
-	const choice = resolveSubagentWorktree(prepared.agentDefs);
+): Promise<ChildWorktreePlacement> {
+	if (!resolveSubagentWorktree(prepared.agentDefs) || params.forcedCwd)
+		return { worktree: undefined, fallback: undefined };
 
-	if (choice === "off" || params.forcedCwd) return undefined;
-
+	const sourceCwd = prepared.runtimePaths.targetCwdForSession;
 	const parentSessionFile = prepared.sessionFile;
 
-	if (!parentSessionFile) {
-		if (choice === "global-default") return undefined;
+	// No session can own the worktree's records and handoff deliveries.
+	if (!parentSessionFile)
+		return { worktree: undefined, fallback: { folder: sourceCwd, reason: NO_SESSION_FILE_REASON } };
 
-		throw new Error(
-			`worktree: true needs a parent session file to own the child worktree of agent "${params.agent}"; start pi with a persistent session (--session or --session-dir)`,
-		);
-	}
+	const located = await describeLaunchCheckout(sourceCwd);
 
-	const checkout = await describeLaunchCheckout(prepared.runtimePaths.targetCwdForSession, choice);
+	if ("fallback" in located) return { worktree: undefined, fallback: located.fallback };
 
-	if (!checkout) return undefined;
+	return {
+		worktree: await createLaunchWorktree(params, prepared, ctx, located.checkout, parentSessionFile),
+		fallback: undefined,
+	};
+}
 
+/** Create the child worktree of a launch in `checkout`, owned by the parent session file. */
+async function createLaunchWorktree(
+	params: Pick<SubagentParamsInput, "agent">,
+	prepared: PreparedSubagentLaunch,
+	ctx: Pick<SubagentLaunchContext, "sessionManager">,
+	checkout: Checkout,
+	parentSessionFile: string,
+): Promise<LaunchedChildWorktree> {
 	const root = launchWorktreeRoot();
 	const childSessionId = subagentSessionFileId(prepared.subagentSessionFile);
 	const childId = shortChildId(childSessionId);

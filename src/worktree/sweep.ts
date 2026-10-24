@@ -80,12 +80,18 @@ interface SweptChild {
 const CAPTURED_KEPT_REASON =
 	"this child was captured before and its worktree stays: the child had left its child branch, or the folder holds content its branch cannot save; check the folder, then remove it by hand";
 
-/** The checkout that contains `cwd`, or undefined outside a Git repository. */
+/** The checkout that contains `cwd`, or undefined outside a Git repository or in one that Git cannot read. */
 async function findCheckout(cwd: string): Promise<Checkout | undefined> {
 	try {
 		return await describeCheckout(cwd);
 	} catch (error) {
-		if (error instanceof ChildWorktreeError && error.code === "not-a-repository") return undefined;
+		// The sweep cannot act in a repository Git cannot read, so it skips it; a launch there fails and names the reason.
+		if (
+			error instanceof ChildWorktreeError &&
+			(error.code === "not-a-repository" || error.code === "repository-unreadable")
+		) {
+			return undefined;
+		}
 
 		throw error;
 	}

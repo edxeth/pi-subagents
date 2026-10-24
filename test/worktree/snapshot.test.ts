@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { describe, it } from "node:test";
 import { ChildWorktreeError } from "../../src/worktree/errors.ts";
 import { describeCheckout } from "../../src/worktree/paths.ts";
-import { snapshotCheckout } from "../../src/worktree/snapshot.ts";
+import { resolveHead, snapshotCheckout } from "../../src/worktree/snapshot.ts";
 import { createCommittedRepository, gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join } from "../support/index.ts";
 
@@ -347,5 +347,28 @@ void describe("launch snapshot", () => {
 
 			return true;
 		});
+	});
+
+	// Only an unborn HEAD means "no commits"; a HEAD that names a missing commit is a broken repository.
+	void it("reports a HEAD that names a missing commit as unreadable, not as no commits", async () => {
+		const missingCommit = "0123456789012345678901234567890123456789";
+		const onBranch = createCommittedRepository(join(createTestDir(), "on-branch"));
+		writeFileSync(join(onBranch, ".git", "refs", "heads", "main"), `${missingCommit}\n`);
+		const detached = createCommittedRepository(join(createTestDir(), "detached"));
+		writeFileSync(join(detached, ".git", "HEAD"), `${missingCommit}\n`);
+
+		for (const repo of [onBranch, detached]) {
+			// oxlint-disable-next-line no-await-in-loop -- two independent fixtures, checked one after the other for a readable failure.
+			const checkout = await describeCheckout(repo);
+
+			// oxlint-disable-next-line no-await-in-loop -- see above.
+			await assert.rejects(resolveHead(checkout), (error: Error) => {
+				assert.ok(error instanceof ChildWorktreeError);
+				assert.equal(error.code, "repository-unreadable", error.message);
+				assert.ok(error.message.includes(checkout.topLevel), error.message);
+
+				return true;
+			});
+		}
 	});
 });

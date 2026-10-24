@@ -217,6 +217,7 @@ function buildBackgroundRunningRecord(
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
 		worktree: runningChildWorktree(launch.worktree),
+		worktreeFallback: launch.worktreeFallback,
 	};
 }
 

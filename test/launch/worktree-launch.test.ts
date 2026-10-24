@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import { parseArgs } from "@earendil-works/pi-coding-agent";
@@ -27,10 +27,12 @@ import {
 	projectAgents,
 	registeredWorktrees,
 	startFixture,
+	useFakeTmux,
 	write,
 	writeAgent,
 } from "../support/worktree-launch.ts";
 import { assertChildWorktreeError } from "../support/worktree-records.ts";
+import { childExited } from "../support/worktree-run-end.ts";
 
 /** The internal env a worktree child receives (plan decisions 5, 13, 20). */
 const WORKTREE_ENV_KEYS = [
@@ -204,6 +206,7 @@ void describe("launching into a child worktree", () => {
 		assert.equal(dirname(dirname(plain.forcedCwd)), fixture.root);
 		assert.equal(optOut.worktree, undefined);
 		assert.equal(optOut.forcedCwd, undefined, "worktree: false runs in the parent's folder");
+		assert.equal(optOut.worktreeFallback, undefined, "an agent that never tries a worktree has no fallback to report");
 		assert.equal(optOut.launchMetadata.worktree, undefined);
 		assert.equal(optOut.envVars.PI_SUBAGENT_WORKTREE_PATH, "", "a non-worktree child is told it has no worktree");
 		assert.equal(optOut.envVars.PI_SUBAGENT_WORKTREE_RECORDS, "");
@@ -212,35 +215,135 @@ void describe("launching into a child worktree", () => {
 		await plain.worktree.claim.release();
 	});
 
-	for (const repoKind of ["none", "no-commits"] as const) {
-		void it(`ignores the global default and fails worktree: true in ${repoKind === "none" ? "a folder outside any repository" : "a repository without commits"}`, async () => {
-			const fixture = startFixture(repoKind);
+	const FALLBACK_FOLDERS = {
+		none: { label: "outside any repository", reason: "it is not inside a Git repository" },
+		"no-commits": { label: "in a repository without commits", reason: "its current branch has no commits yet" },
+		orphan: {
+			label: "on an orphan branch of a repository with commits",
+			reason: "its current branch has no commits yet",
+		},
+	} as const;
+
+	for (const repoKind of ["none", "no-commits", "orphan"] as const) {
+		const { label, reason } = FALLBACK_FOLDERS[repoKind];
+
+		void it(`runs worktree: true and the global default in the source folder ${label}, and names the reason`, async () => {
+			const fixture = startFixture(repoKind === "orphan" ? "committed" : repoKind);
+
+			if (repoKind === "orphan") gitLine(fixture.repo, ["checkout", "--quiet", "--orphan", "scratch"]);
 			writeAgent(projectAgents(fixture), "plain", "mode: background");
 			writeAgent(projectAgents(fixture), "isolated", "mode: background\nworktree: true");
 			process.env.PI_SUBAGENT_WORKTREE = "1";
 
-			const fallback = await coordinate("plain", fixture.repo, fixture.parentSession);
+			for (const agent of ["plain", "isolated"]) {
+				// oxlint-disable-next-line no-await-in-loop -- the two agents launch one after the other into the same folder.
+				const launch = await coordinate(agent, fixture.repo, fixture.parentSession);
 
-			assert.equal(fallback.worktree, undefined);
-			assert.equal(fallback.forcedCwd, undefined, "the global default alone runs the child in the parent's folder");
-			await assert.rejects(coordinate("isolated", fixture.repo, fixture.parentSession), (error: Error) =>
-				assertChildWorktreeError(error, repoKind === "none" ? "not-a-repository" : "no-commits", fixture.repo),
-			);
+				assert.equal(launch.worktree, undefined, agent);
+				assert.equal(launch.forcedCwd, undefined, `${agent} runs in the parent's folder`);
+				assert.equal(launch.launchMetadata.worktree, undefined, agent);
+				assert.deepEqual(launch.worktreeFallback, { folder: fixture.repo, reason }, agent);
+			}
+
 			assert.ok(!existsSync(fixture.root), "no worktree root is created");
+
+			if (repoKind !== "none") assert.ok(!existsSync(join(fixture.repo, ".git", "pi-subagents")), "no records");
 		});
 	}
 
-	void it("needs a parent session file for worktree: true and falls back for the global default", async () => {
+	// The tool reads the fallback from the running child (README "When a launch gets a worktree").
+	void it("carries the fallback into the running child of a background and an interactive launch", async () => {
+		const fixture = startFixture("none");
+		writeAgent(projectAgents(fixture), "hidden", "mode: background\nworktree: true");
+		writeAgent(projectAgents(fixture), "pane", "mode: interactive\nworktree: true");
+		useFakeTmux(fixture, false);
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(createTestDir(), "fake-pi", "#!/bin/sh\n:\n");
+		const fallback = { folder: fixture.repo, reason: "it is not inside a Git repository" };
+
+		const background = await launchBackgroundSubagentWithRuntime(
+			params("hidden"),
+			launchContext(fixture.repo, fixture.parentSession),
+			{ getContextWindow: () => undefined },
+		);
+
+		const interactive = await launchInteractiveSubagent(
+			params("pane"),
+			launchContext(fixture.repo, fixture.parentSession),
+			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+		);
+
+		assert.deepEqual(background.worktreeFallback, fallback);
+		assert.deepEqual(interactive.worktreeFallback, fallback);
+		assert.equal(background.worktree, undefined);
+		assert.equal(interactive.worktree, undefined);
+		await childExited(background);
+	});
+
+	void it("names the agent's own cwd as the folder it falls back to", async () => {
+		const fixture = startFixture();
+		const elsewhere = join(fixture.outer, "elsewhere");
+		mkdirSync(elsewhere);
+		writeAgent(projectAgents(fixture), "isolated", `mode: background\nworktree: true\ncwd: ${elsewhere}`);
+
+		const launch = await coordinate("isolated", fixture.repo, fixture.parentSession);
+
+		assert.equal(launch.worktree, undefined);
+		assert.deepEqual(launch.worktreeFallback, { folder: elsewhere, reason: "it is not inside a Git repository" });
+	});
+
+	void it("runs a standalone child of a parent without a session file in its source folder for worktree: true and the global default", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "plain", "mode: background\nsession-mode: standalone");
 		writeAgent(projectAgents(fixture), "isolated", "mode: background\nsession-mode: standalone\nworktree: true");
 		process.env.PI_SUBAGENT_WORKTREE = "1";
 
-		const fallback = await coordinate("plain", fixture.repo, null);
+		for (const agent of ["plain", "isolated"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the two agents launch one after the other into the same folder.
+			const launch = await coordinate(agent, fixture.repo, null);
 
-		assert.equal(fallback.worktree, undefined);
-		await assert.rejects(coordinate("isolated", fixture.repo, null), /worktree: true needs a parent session file/);
+			assert.equal(launch.worktree, undefined, agent);
+			assert.deepEqual(
+				launch.worktreeFallback,
+				{ folder: fixture.repo, reason: "this session has no session file" },
+				agent,
+			);
+		}
+
 		assert.equal(registeredWorktrees(fixture.repo).length, 1);
+
+		// Without a session file no worktree is tried, so a checkout that would fail a worktree launch does not matter.
+		gitLine(fixture.repo, ["sparse-checkout", "set", "pkg"]);
+		const sparse = await coordinate("isolated", fixture.repo, null);
+
+		assert.deepEqual(sparse.worktreeFallback, { folder: fixture.repo, reason: "this session has no session file" });
+	});
+
+	// Only a missing repository or an unborn HEAD falls back; a repository that Git refuses or cannot use is a real fault.
+	void it("fails worktree: true and the global default in a repository Git cannot read or with sparse checkout", async () => {
+		const unreadable = startFixture();
+		writeFileSync(join(unreadable.repo, ".git", "config"), "[core\n");
+		const damagedHead = startFixture();
+		rmSync(join(damagedHead.repo, ".git", "HEAD"));
+		const sparse = startFixture();
+		gitLine(sparse.repo, ["sparse-checkout", "set", "pkg"]);
+		process.env.PI_SUBAGENT_WORKTREE = "1";
+
+		for (const [fixture, code] of [
+			[unreadable, "repository-unreadable"],
+			[damagedHead, "repository-unreadable"],
+			[sparse, "sparse-checkout"],
+		] as const) {
+			writeAgent(projectAgents(fixture), "plain", "mode: background");
+			writeAgent(projectAgents(fixture), "isolated", "mode: background\nworktree: true");
+			process.env.PI_CODING_AGENT_DIR = join(fixture.outer, "agent");
+
+			for (const agent of ["plain", "isolated"]) {
+				// oxlint-disable-next-line no-await-in-loop -- each launch must fail before the next one starts.
+				await assert.rejects(coordinate(agent, fixture.repo, fixture.parentSession), (error: Error) =>
+					assertChildWorktreeError(error, code, fixture.repo),
+				);
+			}
+		}
 	});
 
 	void it("removes the worktree, branch, records, and claim when the launch fails before the child starts", async () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, renameSync, symlinkSync } from "node:fs";
+import { mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { describe, it } from "node:test";
 import { ChildWorktreeError } from "../../src/worktree/errors.ts";
@@ -41,12 +41,124 @@ void describe("worktree paths: checkouts", () => {
 		);
 	});
 
-	void it("fails for a folder that does not exist with an error that names it", async () => {
+	// A mistyped agent cwd must fail clearly, not fall back and then fail to start the child there.
+	void it("fails for a folder that does not exist with its own error that names it", async () => {
 		const missing = join(createTestDir(), "missing");
 
 		await assert.rejects(describeCheckout(missing), (error: Error) =>
-			assertChildWorktreeError(error, "not-a-repository", missing),
+			assertChildWorktreeError(error, "folder-missing", missing),
 		);
+	});
+
+	// Git answers "not a git repository" for a repository whose HEAD it cannot read; that is a damaged repository, not none.
+	void it("reports a repository whose HEAD Git does not recognize as unreadable, from its top and a subfolder", async () => {
+		const missingHead = createCommittedRepository(join(createTestDir(), "missing-head"));
+		rmSync(join(missingHead, ".git", "HEAD"));
+		const garbageHead = createCommittedRepository(join(createTestDir(), "garbage-head"));
+		writeFileSync(join(garbageHead, ".git", "HEAD"), "garbage\n");
+		mkdirSync(join(garbageHead, "sub"));
+
+		for (const folder of [missingHead, garbageHead, join(garbageHead, "sub")]) {
+			// oxlint-disable-next-line no-await-in-loop -- independent fixtures, checked one after the other for a readable failure.
+			await assert.rejects(describeCheckout(folder), (error: Error) =>
+				assertChildWorktreeError(error, "repository-unreadable", folder),
+			);
+		}
+	});
+
+	// Git's discovery stops before a GIT_CEILING_DIRECTORIES entry; a .git above it is not this folder's repository.
+	void it("looks for a .git entry only where Git's own discovery looks", async () => {
+		const damaged = createCommittedRepository(join(createTestDir(), "damaged"));
+		rmSync(join(damaged, ".git", "HEAD"));
+		const sub = join(damaged, "sub");
+		mkdirSync(sub);
+		const saved = process.env.GIT_CEILING_DIRECTORIES;
+		process.env.GIT_CEILING_DIRECTORIES = damaged;
+
+		try {
+			await assert.rejects(describeCheckout(sub), (error: Error) =>
+				assertChildWorktreeError(error, "not-a-repository", sub),
+			);
+		} finally {
+			if (saved === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+			else process.env.GIT_CEILING_DIRECTORIES = saved;
+		}
+	});
+
+	// Git drops a ceiling it cannot canonicalize, and does not resolve links in entries after an empty one.
+	void it("keeps looking for a .git entry past ceilings that Git itself ignores", async () => {
+		const outer = realpathSync(createTestDir());
+		const repo = createCommittedRepository(join(outer, "repo"));
+		const sub = join(repo, "sub");
+		mkdirSync(sub);
+		symlinkSync(repo, join(outer, "alias"));
+		const saved = process.env.GIT_CEILING_DIRECTORIES;
+
+		try {
+			// Written by hand: join() would collapse "absent/.." to the repository itself, a real ceiling.
+			for (const ceilings of [
+				`${repo}/absent/..`,
+				`:${join(outer, "alias")}`,
+				`:${repo}/absent/..`,
+				`:${repo}//`,
+				`:${repo}/.`,
+				`:${repo}/sub/..`,
+				`:${outer}//repo`,
+			]) {
+				process.env.GIT_CEILING_DIRECTORIES = ceilings;
+				writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+				// oxlint-disable-next-line no-await-in-loop -- each ceiling setting is one case; Git must reach the repository first.
+				assert.equal((await describeCheckout(sub)).topLevel, repo, `Git reaches the repository with ${ceilings}`);
+				writeFileSync(join(repo, ".git", "HEAD"), "garbage\n");
+				// oxlint-disable-next-line no-await-in-loop -- see above
+				await assert.rejects(describeCheckout(sub), (error: Error) =>
+					assertChildWorktreeError(error, "repository-unreadable", sub),
+				);
+			}
+		} finally {
+			if (saved === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+			else process.env.GIT_CEILING_DIRECTORIES = saved;
+		}
+	});
+
+	void it("recognizes a folder outside any repository under a translated Git", async () => {
+		const plain = join(createTestDir(), "plain");
+		mkdirSync(plain);
+		const saved = { LANGUAGE: process.env.LANGUAGE, LC_ALL: process.env.LC_ALL };
+		// Git translates "not a git repository" through gettext; LANGUAGE picks German where an en_US locale exists.
+		process.env.LANGUAGE = "de";
+		process.env.LC_ALL = "en_US.UTF-8";
+
+		try {
+			await assert.rejects(describeCheckout(plain), (error: Error) =>
+				assertChildWorktreeError(error, "not-a-repository", plain),
+			);
+		} finally {
+			for (const [key, value] of Object.entries(saved)) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		}
+	});
+
+	// Only Git's own "not a git repository" answer means no repository; any other refusal is a broken repository.
+	void it("reports a repository that Git cannot read as unreadable, naming the folder", async () => {
+		const brokenLink = join(createTestDir(), "broken-link");
+		mkdirSync(brokenLink);
+		writeFileSync(join(brokenLink, ".git"), `gitdir: ${join(brokenLink, "missing")}\n`);
+		const badConfig = createCommittedRepository(join(createTestDir(), "bad-config"));
+		writeFileSync(join(badConfig, ".git", "config"), "[core\n");
+		// Git quotes this folder's path in its error, so the words "not a git repository (or any ..." appear in stderr.
+		const quoting = join(createTestDir(), "not a git repository (or any of the parent directories");
+		mkdirSync(quoting);
+		writeFileSync(join(quoting, ".git"), `gitdir: ${join(quoting, "missing")}\n`);
+
+		for (const folder of [brokenLink, badConfig, quoting]) {
+			// oxlint-disable-next-line no-await-in-loop -- two independent fixtures, checked one after the other for a readable failure.
+			await assert.rejects(describeCheckout(folder), (error: Error) =>
+				assertChildWorktreeError(error, "repository-unreadable", folder),
+			);
+		}
 	});
 
 	void it("describes a subdirectory by the top-level real path, the common dir, and the relative path", async () => {

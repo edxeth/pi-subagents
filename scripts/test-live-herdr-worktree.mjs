@@ -6,7 +6,11 @@
  *
  * Scenarios:
  *   async-auto   async: true, auto-exit: true. The pane closes itself; the
- *                handoff reaches the parent as the delivered report.
+ *                handoff reaches the parent as the delivered report. The
+ *                launch result names the child branch.
+ *   async-fallback  the same agent shape started in a folder without Git: the
+ *                launch result starts with the fallback warning, the child
+ *                edits that folder, and no handoff arrives.
  *   sync-manual  async: false, auto-exit: false. The operator (this script)
  *                closes the pane after the child replied; the handoff is in
  *                the subagent tool result.
@@ -20,7 +24,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import {
@@ -189,7 +193,7 @@ ${finish}
 	);
 }
 
-function parentCommand(ctx) {
+function parentCommand(ctx, cwd = ctx.repo) {
 	const unset = [
 		rootIsolationUnsetFlags(),
 		[
@@ -231,7 +235,7 @@ function parentCommand(ctx) {
 		"--no-context-files",
 	].join(" ");
 
-	return `cd ${shellQuote(ctx.repo)} && env ${unset} ${assignments} ${args}`;
+	return `cd ${shellQuote(cwd)} && env ${unset} ${assignments} ${args}`;
 }
 
 function findParent(ctx, marker) {
@@ -438,6 +442,15 @@ async function runScenario(ctx, scenario) {
 	check(worktreePath !== null && !existsSync(worktreePath), `the worktree folder ${worktreePath} still exists`);
 	check(sameState(parentState(ctx.repo), before), "the parent checkout changed");
 
+	if (scenario.async) {
+		check(
+			subagentToolTexts(outcome.events).some((text) =>
+				text.includes(`It edits its own worktree on branch ${handoff?.branch ?? "pi-subagents/"}`),
+			),
+			"the async launch result does not name the child branch",
+		);
+	}
+
 	const ownWork = (outcome.events ?? [])
 		.filter((event) => event.type === "message" && event.message?.role === "assistant")
 		.flatMap((event) => event.message.content ?? [])
@@ -466,6 +479,127 @@ async function runScenario(ctx, scenario) {
 		worktreeMetadata: child?.metadata?.worktree ?? null,
 		parentOwnWork: ownWork,
 		git: gitEvidence(ctx.repo),
+		failures,
+	};
+}
+
+/** Every folder under the scenarios' shared worktree root, sorted; empty when the root does not exist. */
+function listWorktreeFolders(ctx) {
+	const root = join(ctx.tmpRoot, "worktrees");
+
+	return existsSync(root) ? readdirSync(root, { recursive: true }).map(String).toSorted() : [];
+}
+
+/** The texts of the parent's subagent tool results: the launch acknowledgement of an async child. */
+function subagentToolTexts(events) {
+	return events
+		.filter((event) => event.message?.role === "toolResult" && event.message.toolName === "subagent")
+		.map((event) => entryText(event));
+}
+
+/**
+ * The async fallback: the parent runs in a folder without Git, so the
+ * worktree child runs there without a worktree. Its launch result starts with
+ * the fallback warning, its edit lands in the folder, and no handoff arrives.
+ */
+async function runFallbackScenario(ctx, scenario) {
+	const failures = [];
+
+	const check = (condition, message) => {
+		if (!condition) failures.push(message);
+	};
+
+	const folder = join(ctx.tmpRoot, "plain folder");
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(join(folder, "notes.txt"), "notes-base\n");
+	writeChildAgent(ctx, scenario);
+	let childPaneId = "";
+	// Earlier scenarios share the root and leave their own worktree folders there.
+	const worktreesBefore = listWorktreeFolders(ctx);
+
+	const created = herdrResult([
+		"tab",
+		"create",
+		"--cwd",
+		folder,
+		"--label",
+		`${ctx.marker} ${scenario.name}`,
+		"--no-focus",
+	]);
+
+	if (created.tab?.tab_id) ctx.teardown.trackSurface({ kind: "tab", id: created.tab.tab_id });
+	const parentPaneId = (created.root_pane ?? created.pane)?.pane_id ?? "";
+
+	if (parentPaneId) ctx.teardown.trackSurface({ kind: "pane", id: parentPaneId });
+
+	if (!parentPaneId) throw new Error(`herdr tab create returned no pane: ${JSON.stringify(created)}`);
+	await sleep(500);
+	herdr(["pane", "run", parentPaneId, parentCommand(ctx, folder)]);
+	await waitForStartup(parentPaneId);
+
+	const prompt = [
+		`Call subagent with name "${scenario.childName}", agent "${scenario.agentName}", title "${scenario.title}", task "Append the line ${scenario.editLine} to the file notes.txt in your current working directory. Change nothing else.".`,
+		"Do not read, edit, or write files yourself and do not use bash yourself.",
+		`When the subagent's report has reached you, reply with exactly ${scenario.doneText} and nothing else.`,
+	].join(" ");
+
+	await submitPrompt(ctx, parentPaneId, prompt, scenario.doneText);
+
+	const outcome = await pollUntil(
+		() => {
+			if (!childPaneId) {
+				childPaneId = findChildPane(scenario.agentName, parentPaneId);
+
+				if (childPaneId) ctx.teardown.trackSurface({ kind: "pane", id: childPaneId });
+			}
+
+			const parent = findParent(ctx, scenario.doneText);
+
+			const done = parent
+				? getAssistantTexts(parent.events).some(
+						(text) => text.includes(scenario.doneText) && !text.includes("Call subagent"),
+					)
+				: false;
+
+			return done && childReplied(ctx, scenario) ? parent : undefined;
+		},
+		{ timeoutMs: SCENARIO_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
+	);
+
+	if (!outcome) {
+		throw new Error(`${scenario.name}: timed out; parent screen:\n${readScreen(parentPaneId).slice(-2500)}`);
+	}
+
+	const launchTexts = subagentToolTexts(outcome.events);
+	const warning = `Warning: sub-agent "${scenario.childName}" works directly in ${realpathSync(folder)}, not in a child worktree: it is not inside a Git repository.`;
+	const notes = readFileSync(join(folder, "notes.txt"), "utf8");
+
+	check(childPaneId !== "", "no child pane was observed");
+	check(
+		launchTexts.some((text) => text.startsWith(warning)),
+		"the launch result does not start with the fallback warning",
+	);
+	check(!launchTexts.some((text) => text.includes("It edits its own worktree")), "the launch result names a worktree");
+	check(handoffEntries(outcome.events).length === 0, "a handoff reached the parent");
+	check(notes === `notes-base\n${scenario.editLine}\n`, "the folder's notes.txt lacks the edit");
+	check(!existsSync(join(folder, ".git")), "a repository was created in the folder");
+	check(JSON.stringify(listWorktreeFolders(ctx)) === JSON.stringify(worktreesBefore), "a worktree folder was created");
+
+	const ownWork = (outcome.events ?? [])
+		.filter((event) => event.type === "message" && event.message?.role === "assistant")
+		.flatMap((event) => event.message.content ?? [])
+		.filter((part) => part.type === "toolCall" && !part.name.startsWith("subagent"));
+
+	check(ownWork.length === 0, "the parent did work itself");
+
+	return {
+		scenario: scenario.name,
+		classification: ownWork.length > 0 ? "duplicate" : notes.includes(scenario.editLine) ? "clean_yield" : "auxiliary",
+		parentSessionFile: outcome.file,
+		launchTexts,
+		childPaneId,
+		child: findChild(ctx, scenario.agentName) ? childSummary(findChild(ctx, scenario.agentName).file) : null,
+		parentOwnWork: ownWork,
 		failures,
 	};
 }
@@ -509,6 +643,18 @@ async function runScenarios(ctx, results) {
 			childDoneText: "WT_TUI_AUTO_CHILD_OK",
 		},
 		{
+			name: "async-fallback",
+			fallback: true,
+			async: true,
+			autoExit: true,
+			agentName: "wt-tui-fallback",
+			childName: `wt-tui-${token}-fallback`,
+			title: "TUI worktree fallback",
+			editLine: "tui-edit-fallback",
+			doneText: "WT_TUI_FALLBACK_DONE",
+			childDoneText: "WT_TUI_FALLBACK_CHILD_OK",
+		},
+		{
 			name: "sync-manual",
 			async: false,
 			autoExit: false,
@@ -528,7 +674,7 @@ async function runScenarios(ctx, results) {
 
 		try {
 			// oxlint-disable-next-line no-await-in-loop -- scenarios share the Herdr workspace; one at a time
-			result = await runScenario(ctx, scenario);
+			result = await (scenario.fallback ? runFallbackScenario(ctx, scenario) : runScenario(ctx, scenario));
 		} catch (error) {
 			result = { scenario: scenario.name, failures: [error instanceof Error ? error.message : String(error)] };
 		}

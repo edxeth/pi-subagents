@@ -36,6 +36,7 @@
 		"test:e2e-live-mixed-batch": "node scripts/test-e2e-live-mixed-batch.mjs",
 		"test:e2e-live-verified-fanout": "node scripts/test-e2e-live-verified-fanout.mjs",
 		"test:e2e-live-worktrees": "node scripts/test-e2e-live-worktrees.mjs",
+		"test:e2e-live-worktree-fallback": "node scripts/test-e2e-live-worktree-fallback.mjs",
 		"test:frontmatter-timeout": "node scripts/test-frontmatter-timeout.mjs",
 		"test:frontmatter-idle-timeout": "node scripts/test-frontmatter-idle-timeout.mjs",
 		"test:frontmatter-timeout-warn": "node scripts/test-frontmatter-timeout-warn.mjs",

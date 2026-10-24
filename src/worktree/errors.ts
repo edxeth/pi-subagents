@@ -1,9 +1,13 @@
 /** Why a child worktree could not be prepared or used; callers branch on the code, users read the message. */
 export type ChildWorktreeErrorCode =
-	/** The folder is not inside a Git working tree (or does not exist). */
+	/** Git finds no repository at or above the folder. */
 	| "not-a-repository"
+	/** The folder does not exist. */
+	| "folder-missing"
 	/** The repository has no commits, so there is nothing to snapshot from. */
 	| "no-commits"
+	/** Git refuses or fails to read the repository (a broken `.git` link or config, an unsafe owner, a HEAD that names a missing commit). */
+	| "repository-unreadable"
 	/** The checkout has sparse checkout enabled, which this version does not support. */
 	| "sparse-checkout"
 	/** The worktree root lies inside a checkout of the repository. */

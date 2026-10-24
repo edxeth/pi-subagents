@@ -177,7 +177,7 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `no-session` | `false` | Use an ephemeral child session file and delete it after completion |
 | `trust-project` | `false` | Whether interactive child launches pass Pi's `--approve` flag and trust project-local files/settings. Background children always generate `--no-approve` for safety; use `flags` only as an explicit advanced override. |
 | `auto-exit` | `false` | Close the child after a normal completion. Background launches always use `true`; `false` is ignored there. |
-| `worktree` | unset | `true` runs the child in its own Git worktree, started from a snapshot of the parent checkout, and hands back a branch. `false` keeps the child in the parent checkout, also when `PI_SUBAGENT_WORKTREE=1`. Unset means `PI_SUBAGENT_WORKTREE` decides. Only `true` and `false` count; any other value leaves the field unset. `llm-as-a-verifier` agents ignore it. See [Child worktrees](#child-worktrees). |
+| `worktree` | unset | `true` runs the child in its own Git worktree, started from a snapshot of the parent checkout, and hands back a branch. Where no worktree can exist, the child runs in its folder and the launch result says so. `false` keeps the child in the parent checkout, also when `PI_SUBAGENT_WORKTREE=1`. Unset means `PI_SUBAGENT_WORKTREE` decides. Any other value fails to load, because a typo must not turn isolation off. `llm-as-a-verifier` agents ignore it. See [Child worktrees](#child-worktrees). |
 | `system-prompt` | task body | `append` adds the agent body to the child's own Pi system prompt (Pi's default unless the child has an applicable `SYSTEM.md`); `replace` replaces that base prompt with the agent body. The parent agent's system prompt is never inherited. |
 | `session-mode` | `lineage-only` | `standalone`, `lineage-only`, or `fork` |
 | `flags` | unset | Extra CLI flags passed to the child pi process (e.g. `--verbose` or `--some-custom-flag`). Appended after all generated args — last-wins semantics against conflicting generated args, including `--approve` / `--no-approve`. Use only as an advanced escape hatch for extension-registered flags or pi built-in flags not covered by other frontmatter fields. |
@@ -542,10 +542,11 @@ Ambient awareness is the quiet note Pi gives the parent model about available ag
 
 Pi stores that note as a hidden custom message. The user does not see it as chat. The LLM sees it as context before it decides whether to call `subagent`.
 
-The note contains agents with `description` fields and labels each one by what the child would see:
+The note contains agents with `description` fields and describes each one by how its subagent behaves, with a rule line for each label it uses. For example:
 
-- `isolated context` means the child starts clean. The parent must write a self-contained task.
-- `forked context` means the child sees the parent transcript. The parent can rely on context already in the chat.
+- `context: fresh_chat_needs_full_brief` means the child starts clean. The parent must write a self-contained task.
+- `context: copy_of_this_chat` means the child sees the parent transcript. The parent can rely on context already in the chat.
+- `workspace: own_worktree` means the child edits its own [child worktree](#child-worktrees) and its changes reach the parent checkout only through the handoff. It appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents. It states the agent's setting, not the folder's state: the launch result says when a launch fell back.
 
 Pi sends ambient awareness once when a top-level session first needs it, then sends a fresh copy after reload if the agent list changed.
 
@@ -984,21 +985,32 @@ A worktree separates files only. Paths outside it, the network, and shared servi
 
 ### When a launch gets a worktree
 
-The worktree belongs to the Git repository that holds the child's working folder: the agent's `cwd`, else the parent's cwd. Some launches cannot get one:
+The worktree belongs to the Git repository that holds the child's working folder: the agent's `cwd`, else the parent's cwd. `worktree: true` and `PI_SUBAGENT_WORKTREE=1` act the same here. Where no worktree can exist, the child runs in its folder without one:
 
-| Case | `worktree: true` | `PI_SUBAGENT_WORKTREE=1` alone |
-| --- | --- | --- |
-| The folder is not inside a Git repository | The launch fails | The child runs in its folder, without a worktree |
-| The repository has no commits | The launch fails | The child runs in its folder, without a worktree |
-| The parent has no session file (`pi --no-session`) | The launch fails | The child runs in its folder, without a worktree |
-| The parent checkout uses sparse checkout | The launch fails | The launch fails |
-| The worktree folder lies inside a checkout of the repository | The launch fails | The launch fails |
+- The folder is not inside a Git repository: Git itself answers "not a git repository", and no `.git` entry exists where Git looks for one (the folder and its parents, up to a `GIT_CEILING_DIRECTORIES` entry or a filesystem boundary, as Git does).
+- The current branch has no commits yet: its HEAD names a branch that does not exist, in a new repository or on an orphan branch.
+- The parent has no session file (`pi --no-session`), so no session can own the worktree. Only a `standalone` child gets this far; a `lineage-only` or `fork` child fails without a parent session file anyway.
+
+The tool result then starts with a warning that names the child, the folder, and the reason, so the parent knows that the edits land in that folder and that no handoff comes:
+
+```text
+Warning: sub-agent "notes-writer" works directly in /home/me/notes, not in a child worktree: it is not inside a Git repository. Its edits land there, and its result has no handoff to integrate.
+```
+
+pi-subagents never runs `git init` or commits to make a worktree possible. The choice holds for the child's whole life: a child that fell back resumes in its folder, also after you create a repository there.
+
+Every other failure fails the launch, because a repository exists but cannot be used safely:
+
+- The folder does not exist, for example a mistyped agent `cwd`.
+- Git refuses or cannot read the repository, for example a broken `.git` link or config, a repository owned by another user, or a HEAD that names a missing commit.
+- Git answers "not a git repository", but a `.git` entry exists where Git looks for one, for example with a missing or damaged `.git/HEAD`.
+- The parent checkout uses sparse checkout.
+- The worktree folder lies inside a checkout of the repository.
 
 The errors say what to change, for example:
 
 ```text
-/home/me/project is a Git repository without commits; a child worktree needs a commit to start from
-worktree: true needs a parent session file to own the child worktree of agent "worker"; start pi with a persistent session (--session or --session-dir)
+Git cannot read the repository of /home/me/project (git rev-parse: fatal: detected dubious ownership in repository at '/home/me/project' ...)
 /home/me/project has sparse checkout enabled; sparse checkout is not supported for child worktrees (run `git sparse-checkout disable` first)
 the worktree root /home/me/project/.worktrees is inside the checkout /home/me/project; set PI_SUBAGENT_WORKTREE_DIR to a folder outside every checkout of the repository
 ```
@@ -1015,7 +1027,7 @@ the worktree root /home/me/project/.worktrees is inside the checkout /home/me/pr
    - pi-subagents never reuses a folder or a branch that already exists. The launch then fails with `the child worktree folder <folder> already exists; pi-subagents never reuses or touches a folder it did not create`, or with `the child branch <branch> already exists in <checkout>; pi-subagents never reuses or deletes a branch it did not create`.
 3. **Records.** pi-subagents writes an ownership record to the records folder `<git common dir>/pi-subagents/<child id>/`. Every checkout of the repository finds it there, and Git never captures it. The parent holds the child's claim in that folder for the whole run (see [Cleanup and the leftover sweep](#cleanup-and-the-leftover-sweep)).
 4. **Ignored files.** pi-subagents copies the ignored files that [`.worktreeinclude`](#worktreeinclude) lists.
-5. **Start.** The child starts in `<worktree>/<path>`, where `<path>` is its working folder relative to the top of the repository. Its session file records that folder. Agent definitions, skills, and session paths still resolve from the original folder. The child gets the project skills that Pi would find in the original folder, under the same project trust, because an ignored `.pi/skills` folder exists only there.
+5. **Start.** The child starts in `<worktree>/<path>`, where `<path>` is its working folder relative to the top of the repository. Its session file records that folder. Agent definitions, skills, and session paths still resolve from the original folder. The child gets the project skills that Pi would find in the original folder, under the same project trust, because an ignored `.pi/skills` folder exists only there. An async launch result, and the result of an async `subagent_resume`, add: `It edits its own worktree on branch <branch>; your files change only when you integrate the handoff in its result.`
 
 If a step fails before the child starts, pi-subagents removes the worktree, the branch, and the record that it made, without `--force`. If something stays, the error names it.
 
@@ -1190,7 +1202,7 @@ The guard is a guardrail, not a sandbox. It matches text only. It does not resol
 
 ### Unsupported cases and limits
 
-- **Sparse checkout.** A parent checkout with sparse checkout enabled fails the launch (see the table above). If the child turns sparse checkout on in its worktree, nothing is captured, and the folder stays.
+- **Sparse checkout.** A parent checkout with sparse checkout enabled fails the launch (see [When a launch gets a worktree](#when-a-launch-gets-a-worktree)). If the child turns sparse checkout on in its worktree, nothing is captured, and the folder stays.
 - **Submodules.** They are not initialized in a child worktree, so their folders are empty. Content written into a submodule folder is not saved, and it keeps the folder, because removal would delete it.
 - **Untracked nested repositories.** These are folders in the parent checkout with their own `.git` that the parent does not track.
   - One that has a commit is saved in the snapshot as a gitlink, so it arrives as an empty folder. The child note lists it. Nothing written in it is ever saved, and content in it keeps the folder.

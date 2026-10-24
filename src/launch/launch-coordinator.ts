@@ -10,7 +10,7 @@ import {
 	resolveEffectiveSessionMode,
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
-import type { SubagentParamsInput } from "../types.ts";
+import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
@@ -68,6 +68,8 @@ export interface CoordinatedSubagentLaunch {
 	launchEntryCount: number;
 	/** The child worktree the child runs in; undefined when it runs in its source cwd. */
 	worktree: LaunchedChildWorktree | undefined;
+	/** Set when the launch tried a child worktree and runs in its source cwd instead. */
+	worktreeFallback: WorktreeFallback | undefined;
 }
 
 /** Internal runtime-only overrides carried by trusted internal launches. */
@@ -169,11 +171,17 @@ export async function coordinateSubagentLaunch(
 	// workspace. Freeze it, then apply runtime-only overrides on top.
 	freezeLaunchBlueprint(prepared);
 	// A child worktree is the forced cwd of its child: blueprint first, worktree second, then the seeded header.
-	const worktree = await prepareChildWorktree(params, prepared, ctx);
+	const { worktree, fallback } = await prepareChildWorktree(params, prepared, ctx);
 	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(runtimeOverrides, ctx.cwd);
 
 	return runDiscardingOnFailure(worktree, () =>
-		finishCoordinatedLaunch(params, ctx, options, { prepared, runtimeOverrides, forcedCwd, worktree }),
+		finishCoordinatedLaunch(params, ctx, options, {
+			prepared,
+			runtimeOverrides,
+			forcedCwd,
+			worktree,
+			worktreeFallback: fallback,
+		}),
 	);
 }
 
@@ -183,6 +191,7 @@ interface PlacedLaunch {
 	runtimeOverrides: LaunchRuntimeOverrides;
 	forcedCwd: string | undefined;
 	worktree: LaunchedChildWorktree | undefined;
+	worktreeFallback: WorktreeFallback | undefined;
 }
 
 async function finishCoordinatedLaunch(
@@ -191,7 +200,7 @@ async function finishCoordinatedLaunch(
 	options: CoordinationOptions,
 	placed: PlacedLaunch,
 ): Promise<CoordinatedSubagentLaunch> {
-	const { prepared, runtimeOverrides, forcedCwd, worktree } = placed;
+	const { prepared, runtimeOverrides, forcedCwd, worktree, worktreeFallback } = placed;
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
 	const noSessionSeedMode = noSession ? getNoSessionSeedMode(sessionMode) : null;
@@ -261,6 +270,7 @@ async function finishCoordinatedLaunch(
 		skillLaunchArgs,
 		launchEntryCount,
 		worktree,
+		worktreeFallback,
 	};
 }
 

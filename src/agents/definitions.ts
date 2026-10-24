@@ -100,11 +100,16 @@ function parseOptionalBoolean(raw: string | undefined): boolean | undefined {
 	return raw === "true";
 }
 
-/** Resolve a strict boolean flag: only the literals "true" and "false" decide; anything else stays unset. */
-function parseStrictBoolean(raw: string | undefined): boolean | undefined {
-	const literal = oneOf(raw, ["true", "false"]);
+/**
+ * Resolve the `worktree` field, rejecting anything but `true`/`false`. It
+ * asks for isolation, so a typo fails agent loading instead of silently
+ * leaving the choice to `PI_SUBAGENT_WORKTREE`.
+ */
+function parseWorktree(raw: string | undefined, present: boolean, path: string): boolean | undefined {
+	if (!present) return undefined;
 
-	return literal === undefined ? undefined : literal === "true";
+	if (raw === "true" || raw === "false") return raw === "true";
+	throw new Error(`worktree must be "true" or "false" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
 }
 
 /**
@@ -266,7 +271,7 @@ function parseAgentDefinition(
 	setOptionalField(definition, "llmAsVerifierCandidates", llmAsVerifierCandidates);
 	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
 	setOptionalField(definition, "llmAsVerifierCriteria", llmAsVerifierCriteria);
-	setOptionalField(definition, "worktree", parseStrictBoolean(get("worktree")));
+	setOptionalField(definition, "worktree", parseWorktree(get("worktree"), hasKey("worktree"), path));
 
 	return definition;
 }

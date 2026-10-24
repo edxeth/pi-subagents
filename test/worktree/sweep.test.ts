@@ -226,6 +226,22 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(claimantRequests, 0, "no claimant is needed when there is nothing to sweep");
 	});
 
+	// The sweep cannot act where Git refuses the repository; it must leave every child as it is.
+	void it("skips a repository Git cannot read and leaves its children untouched", async () => {
+		const repository = startRepository();
+		const child = await leaveChild(repository, "c00000000009");
+		const config = join(repository.commonDir, "config");
+		const goodConfig = readFileSync(config, "utf8");
+		writeFileSync(config, "[core\n");
+
+		const notice = await sweepLeftoverWorktrees({ cwd: repository.repo, claimant: async () => liveClaimant() });
+
+		writeFileSync(config, goodConfig);
+		assert.equal(notice, null);
+		await assertUntouched(repository, child, "unreadable repository");
+		assert.ok(claimFree(child), "no claim is left behind");
+	});
+
 	void it("captures a dead child, removes its worktree, names its branch, and records the capture", async () => {
 		const repository = startRepository();
 		const child = await leaveChild(repository, "c00000000001");

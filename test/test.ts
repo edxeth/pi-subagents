@@ -42,6 +42,10 @@ await import("./tools/subagent-tool-input.test.ts");
 
 await import("./tools/subagent-launch-errors.test.ts");
 
+await import("./tools/worktree-launch-notes.test.ts");
+
+await import("./tools/resume-tool-worktree.test.ts");
+
 await import("./tools/subagent-kill-tool.test.ts");
 
 await import("./tools/skill-visibility.test.ts");

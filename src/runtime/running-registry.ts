@@ -166,8 +166,23 @@ export function getStartedSubagentDetails(running: RunningSubagent): StartedSuba
 	};
 }
 
+/** The sentence that tells the parent a started child edits its own worktree; empty for a child without one. */
+function worktreeSentence(running: Pick<RunningSubagent, "worktree">): string {
+	if (!running.worktree) return "";
+
+	return `It edits its own worktree on branch ${running.worktree.record.branch}; your files change only when you integrate the handoff in its result.`;
+}
+
+/** The text of an async `subagent_resume` result. */
+export function formatResumedSubagentText(running: Pick<RunningSubagent, "name" | "worktree">): string {
+	const sentence = worktreeSentence(running);
+
+	return `Session "${running.name}" resumed.${sentence ? ` ${sentence}` : ""}`;
+}
+
 function getStartedSubagentResult(running: RunningSubagent) {
 	const isAsync = running.async ?? !(running.blocking ?? false);
+	const sentence = worktreeSentence(running);
 
 	if (isAsync) requestSubagentBatchStop();
 
@@ -177,6 +192,7 @@ function getStartedSubagentResult(running: RunningSubagent) {
 				type: "text" as const,
 				text:
 					`Sub-agent "${running.name}" launched ${isAsync ? "async" : "sync"} with id ${running.id}. ` +
+					(sentence ? `${sentence} ` : "") +
 					(isAsync
 						? `Results will be delivered automatically as a steer message when it finishes. `
 						: `The parent is waiting for this result before continuing. `) +

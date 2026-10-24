@@ -57,18 +57,38 @@ export interface CheckoutSnapshot {
 	unsavedFolders: string[];
 }
 
-/** The checkout's HEAD commit. Fails with `no-commits` on an unborn HEAD. */
+/**
+ * The checkout's HEAD commit. Fails with `no-commits` on an unborn HEAD (HEAD
+ * names a branch that does not exist yet: a new repository or an orphan
+ * branch), and with `repository-unreadable`
+ * when HEAD names a commit Git cannot read.
+ */
 export async function resolveHead(checkout: Checkout): Promise<string> {
 	const outcome = await runGit(checkout.topLevel, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
 
-	if (outcome.status !== 0) {
+	if (outcome.status === 0) return outcome.stdout.trim();
+
+	if (await isUnbornHead(checkout.topLevel)) {
 		throw new ChildWorktreeError(
 			"no-commits",
-			`${checkout.topLevel} is a Git repository without commits; a child worktree needs a commit to start from`,
+			`the current branch of ${checkout.topLevel} has no commits yet; a child worktree needs a commit to start from`,
 		);
 	}
 
-	return outcome.stdout.trim();
+	throw new ChildWorktreeError(
+		"repository-unreadable",
+		`the HEAD of ${checkout.topLevel} does not resolve to a commit; check the repository with \`git status\``,
+	);
+}
+
+/** HEAD names a branch, and `show-ref --verify` reports that branch missing (exit 1); a broken branch exits 128. */
+async function isUnbornHead(topLevel: string): Promise<boolean> {
+	const head = await runGit(topLevel, ["symbolic-ref", "--quiet", "HEAD"]);
+
+	if (head.status !== 0) return false;
+	const branch = await runGit(topLevel, ["show-ref", "--verify", "--quiet", head.stdout.trim()]);
+
+	return branch.status === 1;
 }
 
 /**

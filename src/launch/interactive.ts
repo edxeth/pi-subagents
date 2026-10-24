@@ -494,5 +494,6 @@ async function startInteractiveChild(
 		doneSentinelFile,
 		zellijTarget,
 		worktree: runningChildWorktree(launch.worktree),
+		worktreeFallback: launch.worktreeFallback,
 	};
 }

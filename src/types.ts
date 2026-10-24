@@ -227,8 +227,18 @@ export interface RunningSubagent {
 	surfaceClosePromise?: Promise<void>;
 	/** The child worktree this child runs in, with the claim the parent holds until the run ends. */
 	worktree?: RunningChildWorktree;
+	/** Set when the launch tried a child worktree and the child runs in its source folder instead. */
+	worktreeFallback?: WorktreeFallback;
 	/** Why the runtime cannot be sure it stopped the child (a pane close that failed); a worktree child then keeps its folder. */
 	stopUnprovenReason?: string;
+}
+
+/** Why a launch that tried a child worktree runs in its source folder instead; the parent is told in the tool result. */
+export interface WorktreeFallback {
+	/** The child's source folder, where it runs and edits. */
+	folder: string;
+	/** Completes "not in a child worktree: <reason>". */
+	reason: string;
 }
 
 /**

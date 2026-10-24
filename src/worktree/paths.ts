@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
@@ -29,23 +29,126 @@ const SHORT_HEX_LENGTH = 12;
 const BRANCH_NAMESPACE = "pi-subagents";
 
 /**
- * Describe the checkout that contains `cwd`. Fails with `not-a-repository`
- * when the folder is missing or not inside a Git working tree.
+ * Git's fatal line for a folder outside every repository. The call runs with
+ * `LC_ALL=C`, so gettext ignores `LANGUAGE` and the text is untranslated.
+ * It is matched from the start of Git's first `fatal:` line, so a path that
+ * quotes these words inside another error does not match.
+ */
+const NOT_A_REPOSITORY = /^fatal: not a git repository \(or any (of the parent directories|parent up to mount point)/;
+
+/** Whether Git's stderr says that no repository holds the folder; warnings may come before the fatal line. */
+function saysNotARepository(stderr: string): boolean {
+	const fatal = stderr.split("\n").find((line) => line.startsWith("fatal: "));
+
+	return fatal !== undefined && NOT_A_REPOSITORY.test(fatal);
+}
+
+/** Git's boolean words for "true", as `git config --type=bool` reads them. */
+const GIT_TRUE = new Set(["1", "true", "yes", "on"]);
+
+/**
+ * The `GIT_CEILING_DIRECTORIES` entries as Git's discovery uses them
+ * (`canonicalize_ceiling_entry` in Git's setup.c): relative entries are
+ * dropped; entries before an empty entry are replaced by their real path, or
+ * dropped when Git cannot resolve them; entries after an empty entry are kept
+ * as written, minus one trailing slash, without resolving links or `.` and
+ * `..`. An entry this function keeps but Git
+ * would not could hide a damaged `.git` and let a launch fall back, so it
+ * keeps nothing Git drops.
+ */
+async function ceilingDirectories(env: NodeJS.ProcessEnv): Promise<Set<string>> {
+	const ceilings = new Set<string>();
+	let afterEmptyEntry = false;
+
+	for (const entry of (env.GIT_CEILING_DIRECTORIES ?? "").split(":")) {
+		if (entry === "") afterEmptyEntry = true;
+		else if (!isAbsolute(entry)) continue;
+		// Git keeps these literally, without exactly one trailing slash; a form no real path matches never stops the walk.
+		else if (afterEmptyEntry) ceilings.add(entry.length > 1 && entry.endsWith("/") ? entry.slice(0, -1) : entry);
+		else {
+			// oxlint-disable-next-line no-await-in-loop -- entries resolve in order; the empty-entry marker changes the rule for the rest
+			const real = await realpath(entry).then(
+				(path) => path,
+				() => undefined,
+			);
+
+			// An entry that does not resolve is not an ancestor of an existing folder, so dropping it matches Git.
+			if (real !== undefined) ceilings.add(real);
+		}
+	}
+
+	return ceilings;
+}
+
+async function hasGitEntry(folder: string): Promise<boolean> {
+	return lstat(join(folder, ".git")).then(
+		() => true,
+		() => false,
+	);
+}
+
+/**
+ * The nearest folder at or above `cwd` that holds a `.git` entry, searched
+ * only where Git's own discovery searches: it stops before a
+ * `GIT_CEILING_DIRECTORIES` entry and, unless `GIT_DISCOVERY_ACROSS_FILESYSTEM`
+ * is true, at a filesystem boundary. Git said "not a git repository" for
+ * `cwd`, so a `.git` found here is one Git does not recognize, for example
+ * one whose HEAD is missing or damaged.
+ */
+async function findUnrecognizedGitFolder(cwd: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+	const ceilings = await ceilingDirectories(env);
+	const acrossFilesystems = GIT_TRUE.has((env.GIT_DISCOVERY_ACROSS_FILESYSTEM ?? "").trim().toLowerCase());
+	let folder = await realpath(cwd);
+	const device = (await stat(folder)).dev;
+
+	for (;;) {
+		// oxlint-disable-next-line no-await-in-loop -- each step decides whether Git's discovery goes one folder up
+		if (await hasGitEntry(folder)) return folder;
+		const parent = dirname(folder);
+
+		if (parent === folder || ceilings.has(parent)) return undefined;
+
+		// oxlint-disable-next-line no-await-in-loop -- see above
+		if (!acrossFilesystems && (await stat(parent)).dev !== device) return undefined;
+		folder = parent;
+	}
+}
+
+/**
+ * Describe the checkout that contains `cwd`. Fails with `folder-missing` when
+ * the folder does not exist, with `not-a-repository` when Git finds no
+ * repository at or above it, and with `repository-unreadable` when Git fails
+ * for any other reason or does not recognize a `.git` its discovery reaches.
  */
 export async function describeCheckout(cwd: string): Promise<Checkout> {
 	if (!existsSync(cwd)) {
-		throw new ChildWorktreeError(
-			"not-a-repository",
-			`${cwd} is not inside a Git repository: the folder does not exist`,
-		);
+		throw new ChildWorktreeError("folder-missing", `the folder ${cwd} does not exist`);
 	}
 
-	const outcome = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
+	const outcome = await runGit(cwd, ["rev-parse", "--show-toplevel"], { env: { LC_ALL: "C" } });
 
 	if (outcome.status !== 0) {
+		const detail = outcome.stderr.trim();
+
+		const unrecognized = saysNotARepository(detail) ? await findUnrecognizedGitFolder(cwd, process.env) : undefined;
+
+		if (saysNotARepository(detail) && unrecognized === undefined) {
+			throw new ChildWorktreeError(
+				"not-a-repository",
+				`${cwd} is not inside a Git repository (git rev-parse: ${detail})`,
+			);
+		}
+
+		if (unrecognized !== undefined) {
+			throw new ChildWorktreeError(
+				"repository-unreadable",
+				`${join(unrecognized, ".git")} exists, but Git does not recognize it as a repository (for example, its HEAD is missing or damaged), so no child worktree can be made for ${cwd}; repair that repository first (\`git status\` in ${unrecognized} shows Git's error)`,
+			);
+		}
+
 		throw new ChildWorktreeError(
-			"not-a-repository",
-			`${cwd} is not inside a Git repository (git rev-parse: ${outcome.stderr.trim()})`,
+			"repository-unreadable",
+			`Git cannot read the repository of ${cwd} (git rev-parse: ${detail})`,
 		);
 	}
 
