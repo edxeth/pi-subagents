@@ -11,6 +11,10 @@
  *   async-fallback  the same agent shape started in a folder without Git: the
  *                launch result starts with the fallback warning, the child
  *                edits that folder, and no handoff arrives.
+ *   async-resume  async-auto, then an async subagent_resume of the same child
+ *                with a second edit: the resume result names the child branch,
+ *                the second handoff shows the all-runs and this-run ranges,
+ *                and its capture holds both edits.
  *   sync-manual  async: false, auto-exit: false. The operator (this script)
  *                closes the pane after the child replied; the handoff is in
  *                the subagent tool result.
@@ -490,11 +494,161 @@ function listWorktreeFolders(ctx) {
 	return existsSync(root) ? readdirSync(root, { recursive: true }).map(String).toSorted() : [];
 }
 
-/** The texts of the parent's subagent tool results: the launch acknowledgement of an async child. */
-function subagentToolTexts(events) {
+/** The texts of the parent's results of one tool: for an async child, its launch or resume acknowledgement. */
+function subagentToolTexts(events, toolName = "subagent") {
 	return events
-		.filter((event) => event.message?.role === "toolResult" && event.message.toolName === "subagent")
+		.filter((event) => event.message?.role === "toolResult" && event.message.toolName === toolName)
 		.map((event) => entryText(event));
+}
+
+/**
+ * Wait until the parent holds at least `handoffs` handoff blocks and replied
+ * `doneText` after the last of them, so its final turn is complete.
+ */
+function waitForParentDone(ctx, scenario, doneText, handoffs, parentPaneId) {
+	return pollUntil(
+		() => {
+			const parent = findParent(ctx, doneText);
+
+			if (!parent || handoffEntries(parent.events).length < handoffs) return undefined;
+			const lastHandoff = parent.events.findLastIndex((event) => entryText(event).includes(HANDOFF_BODY));
+
+			const done = getAssistantTexts(parent.events.slice(lastHandoff + 1)).some(
+				(text) => text.includes(doneText) && !text.includes("Call subagent"),
+			);
+
+			return done ? parent : undefined;
+		},
+		{ timeoutMs: SCENARIO_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
+	).then((parent) => {
+		if (!parent)
+			throw new Error(`${scenario.name}: timed out; parent screen:\n${readScreen(parentPaneId).slice(-2500)}`);
+
+		return parent;
+	});
+}
+
+/**
+ * An async worktree child, then an async subagent_resume of it with a second
+ * edit. The resume result names the child branch; the second handoff shows
+ * both ranges, and its capture holds both edits.
+ */
+async function runResumeScenario(ctx, scenario) {
+	const failures = [];
+
+	const check = (condition, message) => {
+		if (!condition) failures.push(message);
+	};
+
+	writeChildAgent(ctx, scenario);
+	const before = parentState(ctx.repo);
+
+	const created = herdrResult([
+		"tab",
+		"create",
+		"--cwd",
+		ctx.repo,
+		"--label",
+		`${ctx.marker} ${scenario.name}`,
+		"--no-focus",
+	]);
+
+	if (created.tab?.tab_id) ctx.teardown.trackSurface({ kind: "tab", id: created.tab.tab_id });
+	const parentPaneId = (created.root_pane ?? created.pane)?.pane_id ?? "";
+
+	if (parentPaneId) ctx.teardown.trackSurface({ kind: "pane", id: parentPaneId });
+
+	if (!parentPaneId) throw new Error(`herdr tab create returned no pane: ${JSON.stringify(created)}`);
+	await sleep(500);
+	herdr(["pane", "run", parentPaneId, parentCommand(ctx)]);
+	await waitForStartup(parentPaneId);
+
+	// Markers that do not contain each other: a first-run reply must never count as the second.
+	const { firstDoneText: firstDone } = scenario;
+
+	await submitPrompt(
+		ctx,
+		parentPaneId,
+		[
+			`Call subagent with name "${scenario.childName}", agent "${scenario.agentName}", title "${scenario.title}", task "Append the line ${scenario.editLine} to the file notes.txt in your current working directory. Change nothing else.".`,
+			"Do not read, edit, or write files yourself and do not use bash yourself.",
+			`When the subagent's report with its "${HANDOFF_HEADER}" block has reached you, reply with exactly ${firstDone} and nothing else.`,
+		].join(" "),
+		firstDone,
+	);
+	await waitForParentDone(ctx, scenario, firstDone, 1, parentPaneId);
+
+	const child = findChild(ctx, scenario.agentName);
+
+	if (!child) throw new Error(`${scenario.name}: no child session after the first run`);
+	const secondLine = `${scenario.editLine}-2`;
+
+	await submitPrompt(
+		ctx,
+		parentPaneId,
+		[
+			`Call subagent_resume with sessionFile "${child.file}" and task "Append the line ${secondLine} to the file notes.txt in your current working directory. Change nothing else.".`,
+			"Do not read, edit, or write files yourself and do not use bash yourself.",
+			`When the resumed subagent's report with its "${HANDOFF_HEADER}" block has reached you, reply with exactly ${scenario.doneText} and nothing else.`,
+		].join(" "),
+		scenario.doneText,
+	);
+
+	const outcome = await waitForParentDone(ctx, scenario, scenario.doneText, 2, parentPaneId);
+	const entries = handoffEntries(outcome.events);
+	const first = parseHandoff(entries[0].text);
+	const second = parseHandoff(entries.at(-1).text);
+	const resumeTexts = subagentToolTexts(outcome.events, "subagent_resume");
+	const branch = child.metadata?.worktree?.branch ?? "pi-subagents/";
+
+	check(
+		resumeTexts.some((text) => text.includes(`resumed. It edits its own worktree on branch ${branch}`)),
+		"the async resume result does not name the child branch",
+	);
+	check(
+		entries.at(-1).text.includes("All runs, from the launch snapshot") &&
+			entries.at(-1).text.includes("This run, from the previous capture"),
+		"the second handoff lacks the all-runs and this-run ranges",
+	);
+	check(
+		second !== null &&
+			showFile(ctx.repo, second.capture, "notes.txt") === `notes-base\n${scenario.editLine}\n${secondLine}\n`,
+		"the second capture lacks both edits",
+	);
+	check(
+		first !== null &&
+			second !== null &&
+			second.branch === first.branch &&
+			second.snapshot === first.snapshot &&
+			second.previous === first.capture,
+		"the second handoff does not continue the first (branch, launch snapshot, previous capture)",
+	);
+	check(
+		first !== null &&
+			second !== null &&
+			second.commands.length === 2 &&
+			second.commands[0].includes(` ${second.snapshot} ${second.capture} |`) &&
+			second.commands[1].includes(` ${first.capture} ${second.capture} |`),
+		"the second handoff's commands do not span snapshot to capture and previous capture to capture",
+	);
+	check(sameState(parentState(ctx.repo), before), "the parent checkout changed");
+
+	const ownWork = (outcome.events ?? [])
+		.filter((event) => event.type === "message" && event.message?.role === "assistant")
+		.flatMap((event) => event.message.content ?? [])
+		.filter((part) => part.type === "toolCall" && !part.name.startsWith("subagent"));
+
+	check(ownWork.length === 0, "the parent did work itself");
+
+	return {
+		scenario: scenario.name,
+		classification: ownWork.length > 0 ? "duplicate" : failures.length === 0 ? "clean_yield" : "auxiliary",
+		parentSessionFile: outcome.file,
+		resumeTexts,
+		secondHandoff: second?.block ?? null,
+		parentOwnWork: ownWork,
+		failures,
+	};
 }
 
 /**
@@ -655,6 +809,19 @@ async function runScenarios(ctx, results) {
 			childDoneText: "WT_TUI_FALLBACK_CHILD_OK",
 		},
 		{
+			name: "async-resume",
+			resume: true,
+			async: true,
+			autoExit: true,
+			agentName: "wt-tui-resume",
+			childName: `wt-tui-${token}-resume`,
+			title: "TUI worktree resume",
+			editLine: "tui-edit-resume",
+			firstDoneText: "WT_TUI_RESUME_FIRST_OK",
+			doneText: "WT_TUI_RESUME_SECOND_OK",
+			childDoneText: "WT_TUI_RESUME_CHILD_OK",
+		},
+		{
 			name: "sync-manual",
 			async: false,
 			autoExit: false,
@@ -673,8 +840,9 @@ async function runScenarios(ctx, results) {
 		let result;
 
 		try {
+			const run = scenario.fallback ? runFallbackScenario : scenario.resume ? runResumeScenario : runScenario;
 			// oxlint-disable-next-line no-await-in-loop -- scenarios share the Herdr workspace; one at a time
-			result = await (scenario.fallback ? runFallbackScenario(ctx, scenario) : runScenario(ctx, scenario));
+			result = await run(ctx, scenario);
 		} catch (error) {
 			result = { scenario: scenario.name, failures: [error instanceof Error ? error.message : String(error)] };
 		}

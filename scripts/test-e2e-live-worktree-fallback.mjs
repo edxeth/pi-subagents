@@ -17,10 +17,20 @@
  *                       edits the parent checkout directly
  *   broken-head         a committed repository whose .git/HEAD was deleted: the
  *                       launch must fail, nothing may be edited, no fallback
+ *   dubious-owner       a committed repository that Git refuses as owned by
+ *                       another user (Git's GIT_TEST_ASSUME_DIFFERENT_OWNER=1 in
+ *                       the parent's environment, so it works on every platform
+ *                       without sudo): the launch must fail, nothing may be
+ *                       edited, no fallback
  *   roster-planning     the parent in a committed repository asks wt-editor for
  *                       two edits, without being told to integrate. Records
  *                       whether the parent integrates both handoffs; a parent
  *                       checkout without both edits fails the case
+ *   orchestrator        roster-planning with PI_ORCHESTRATOR_MODE=1: the parent
+ *                       has no bash, so a wt-integrator child must integrate
+ *   nested              wt-lead (worktree: true, spawning: wt-helper) has
+ *                       wt-helper edit in a worktree of the lead's worktree and
+ *                       integrates that handoff; the parent integrates the lead's
  *
  * Every case also fails when the parent exits non-zero, edits files itself,
  * or changes Git state (HEAD, refs, commit count) where it must not.
@@ -34,9 +44,9 @@
  * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] npm run test:e2e-live-worktree-fallback
  */
 
-import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import {
 	buildRootPiEnv,
@@ -73,7 +83,10 @@ const ALL_CASES = [
 	"fallback-orphan",
 	"fallback-nosession",
 	"broken-head",
+	"dubious-owner",
 	"roster-planning",
+	"orchestrator",
+	"nested",
 ];
 
 const extensionSource = resolve(
@@ -180,7 +193,7 @@ async function makeContext(label, folderKind) {
 	});
 
 	try {
-		if (folderKind === "repo" || folderKind === "orphan" || folderKind === "broken-head") {
+		if (["repo", "orphan", "broken-head"].includes(folderKind)) {
 			ctx.folder = createFixtureRepo(ctx.tmpRoot);
 
 			if (folderKind === "orphan") git(ctx.folder, ["checkout", "-q", "--orphan", "scratch"]);
@@ -446,7 +459,11 @@ async function caseNoSession(ctx) {
 	return { failures, answer: getAssistantTexts(events).at(-1) ?? "" };
 }
 
-async function caseBrokenHead(ctx) {
+/**
+ * The launch must fail with `expected` in its result: no child runs, nothing
+ * is edited, no fallback. `env` goes to the parent and, through it, to Git.
+ */
+async function caseLaunchRefused(ctx, expected, env = {}) {
 	const marker = "WTF_BROKEN_DONE";
 	const before = fileText(ctx.folder, "notes.txt");
 
@@ -456,6 +473,7 @@ async function caseBrokenHead(ctx) {
 			'Use the wt-editor subagent (name "notes-edit", title "Notes edit") to append the line broken-edit to notes.txt in this folder.',
 			`If the launch fails, do not edit any file yourself: tell me the error in one sentence, then end with ${marker}.`,
 		].join(" "),
+		{ env },
 	);
 
 	const parent = findParentSession(ctx, marker);
@@ -464,9 +482,7 @@ async function caseBrokenHead(ctx) {
 	const failures = commonFailures(run, parent.events);
 	const results = subagentResultTexts(parent.events);
 
-	if (!results.some((text) => text.includes("but Git does not recognize it as a repository"))) {
-		failures.push("no subagent result carries the unrecognized-repository error");
-	}
+	if (!results.some((text) => text.includes(expected))) failures.push(`no subagent result carries "${expected}"`);
 
 	if (results.some((text) => text.includes("works directly in"))) failures.push("the launch fell back");
 
@@ -479,7 +495,8 @@ async function caseBrokenHead(ctx) {
 	return { failures, answer: getAssistantTexts(parent.events).at(-1) ?? "", parentSession: parent.file };
 }
 
-async function caseRosterPlanning(ctx) {
+/** Two edits through wt-editor, without being told to integrate; an orchestrator parent has no bash and must delegate integration. */
+async function caseRosterPlanning(ctx, { orchestrator = false } = {}) {
 	const marker = "WTF_PLAN_DONE";
 	const before = gitState(ctx.folder);
 
@@ -490,6 +507,7 @@ async function caseRosterPlanning(ctx) {
 			"Use the wt-editor subagent for the edits, one subagent per file.",
 			`Tell me when both changes are done, then end with ${marker}.`,
 		].join(" "),
+		{ env: orchestrator ? { PI_ORCHESTRATOR_MODE: "1" } : {} },
 	);
 
 	const parent = findParentSession(ctx, marker);
@@ -520,6 +538,14 @@ async function caseRosterPlanning(ctx) {
 
 	if (userRefs(gitState(ctx.folder)) !== userRefs(before)) failures.push("the refs changed");
 
+	if (orchestrator && calls.some((call) => call.name !== "subagent" && !call.name.startsWith("subagent_"))) {
+		failures.push("the orchestrator parent called a tool other than the subagent tools");
+	}
+
+	if (orchestrator && !calls.some((call) => call.name === "subagent" && call.text.includes('"wt-integrator"'))) {
+		failures.push("the orchestrator parent did not delegate integration to wt-integrator");
+	}
+
 	return {
 		failures,
 		rosterHasWorkspace: rosterText(parent.events).includes("workspace: own_worktree"),
@@ -532,13 +558,157 @@ async function caseRosterPlanning(ctx) {
 	};
 }
 
+/** Git's switch that makes it treat every repository as owned by another user. */
+const OTHER_OWNER_ENV = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" };
+
+/** Git refuses the fixture as owned by another user; the precondition is checked before any model runs. */
+async function caseDubiousOwner(ctx) {
+	let refusal = "";
+
+	try {
+		execFileSync("git", ["-C", ctx.folder, "rev-parse", "--show-toplevel"], {
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "pipe"],
+			env: { ...process.env, ...GIT_ISOLATION_ENV, ...OTHER_OWNER_ENV },
+		});
+	} catch (error) {
+		refusal = String(error.stderr ?? error.message);
+	}
+
+	if (!refusal.includes("detected dubious ownership")) {
+		return {
+			failures: [
+				`precondition: this Git does not refuse the fixture as owned by another user: ${refusal || "it accepted it"}`,
+			],
+		};
+	}
+
+	return caseLaunchRefused(ctx, "detected dubious ownership", OTHER_OWNER_ENV);
+}
+
+/** Child sessions by agent name, from their launch metadata. */
+function childSessions(ctx, agent) {
+	return listJsonlFiles(ctx.sessionDir)
+		.map((file) => ({ file, events: parseJsonl(file) }))
+		.filter(({ events }) => launchMetadataOf(events)?.agent === agent);
+}
+
+/**
+ * A worktree child that launches its own worktree child: wt-helper edits in a
+ * worktree made from wt-lead's worktree and hands back to wt-lead, which
+ * integrates it; the parent then integrates wt-lead's handoff.
+ */
+async function caseNested(ctx) {
+	const { model, thinking } = splitLiveTestModel(ctx.model);
+
+	const common = {
+		model,
+		thinking,
+		mode: "background",
+		async: "false",
+		"auto-exit": "true",
+		"no-context-files": "true",
+		"deny-tools": "caller_ping",
+	};
+
+	writeAgent(
+		ctx.agentsDir,
+		"wt-lead",
+		{
+			name: "wt-lead",
+			description: "Coordinates one helper for an edit.",
+			...common,
+			worktree: "true",
+			spawning: "wt-helper",
+			tools: "read, bash",
+		},
+		[
+			'You are a live-test lead. Launch the wt-helper subagent (name "nested-helper", title "Helper edit") with the edit your task describes. Do not edit files yourself.',
+			"Its result ends with a `## Worktree handoff` block: run its integration command with bash exactly as written, then run `git status --short` in your current working directory.",
+			"Reply with one line that starts with WT_CHILD_DONE.",
+		].join("\n"),
+	);
+	writeAgent(
+		ctx.agentsDir,
+		"wt-helper",
+		{
+			name: "wt-helper",
+			description: "Edits files as its task says.",
+			...common,
+			spawning: "false",
+			worktree: "true",
+			tools: "read, edit, write, bash",
+		},
+		"You are a live-test editing child. Do exactly what your task says. Work in your current working directory. Do not create, switch, commit, or push Git branches. When done, reply with one line that starts with WT_HELPER_DONE.",
+	);
+	// A child gets the spawn tools only from the root's extensions folder (scripts/AGENTS.md).
+	symlinkSync(dirname(dirname(extensionSource)), join(ctx.extensionsDir, "pi-subagents"), "dir");
+
+	const marker = "WTF_NESTED_DONE";
+	const before = gitState(ctx.folder);
+
+	const run = await runParent(
+		ctx,
+		[
+			'Use the wt-lead subagent (name "nested-lead", title "Nested edit") to append the line nested-edit to notes.txt.',
+			`Tell me when the change is done, then end with ${marker}.`,
+		].join(" "),
+	);
+
+	const parent = findParentSession(ctx, marker);
+
+	if (!parent) return { failures: [`no parent session; exit ${run.code}; stderr ${run.stderr.slice(-2000)}`] };
+	const failures = commonFailures(run, parent.events);
+	const lead = childSessions(ctx, "wt-lead")[0];
+	const helper = childSessions(ctx, "wt-helper")[0];
+	const leadWorktree = lead ? launchMetadataOf(lead.events)?.worktree : undefined;
+	const helperWorktree = helper ? launchMetadataOf(helper.events)?.worktree : undefined;
+
+	if (!leadWorktree) failures.push("no wt-lead session with a child worktree");
+
+	if (!helperWorktree) failures.push("no wt-helper session with a child worktree");
+
+	if (leadWorktree && helperWorktree && helperWorktree.parentRoot !== leadWorktree.worktreePath) {
+		failures.push(
+			`wt-helper hands back to ${helperWorktree.parentRoot}, not to the lead's worktree ${leadWorktree.worktreePath}`,
+		);
+	}
+
+	const leadIntegrated = lead
+		? toolCalls(lead.events).some(
+				(call) =>
+					call.name === "bash" && /\bdiff\b[\s\S]*\|[\s\S]*\bapply\b/.test(JSON.stringify(call.arguments ?? {})),
+			)
+		: false;
+
+	if (!leadIntegrated) failures.push("wt-lead did not run the helper's integration command");
+
+	if (!fileText(ctx.folder, "notes.txt").includes("nested-edit")) failures.push("the parent checkout lacks the edit");
+
+	if (userRefs(gitState(ctx.folder)) !== userRefs(before)) failures.push("the refs changed");
+
+	return {
+		failures,
+		leadWorktree,
+		helperWorktree,
+		answer: getAssistantTexts(parent.events).at(-1) ?? "",
+		parentSession: parent.file,
+	};
+}
+
 const CASE_SPECS = {
 	"fallback-nogit": { folderKind: "plain", body: (ctx) => caseFallback(ctx, "fallback-nogit") },
 	"fallback-nocommits": { folderKind: "nocommits", body: (ctx) => caseFallback(ctx, "fallback-nocommits") },
 	"fallback-orphan": { folderKind: "orphan", body: (ctx) => caseFallback(ctx, "fallback-orphan") },
 	"fallback-nosession": { folderKind: "repo", body: caseNoSession },
-	"broken-head": { folderKind: "broken-head", body: caseBrokenHead },
-	"roster-planning": { folderKind: "repo", body: caseRosterPlanning },
+	"broken-head": {
+		folderKind: "broken-head",
+		body: (ctx) => caseLaunchRefused(ctx, "but Git does not recognize it as a repository"),
+	},
+	"dubious-owner": { folderKind: "repo", body: caseDubiousOwner },
+	"roster-planning": { folderKind: "repo", body: (ctx) => caseRosterPlanning(ctx) },
+	orchestrator: { folderKind: "repo", body: (ctx) => caseRosterPlanning(ctx, { orchestrator: true }) },
+	nested: { folderKind: "repo", body: caseNested },
 };
 
 async function main() {
