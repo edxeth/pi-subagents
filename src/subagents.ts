@@ -188,6 +188,9 @@ function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext
 		triggerTurn: ctx.mode !== "print",
 		confirmPersisted: sessionFile ? (deliveryId) => confirmDeliveryInTranscript(sessionFile, deliveryId) : undefined,
 		updateWidget: () => widgetManager.update(),
+		// A legacy run this version refuses to drive: the user learns what to clean by hand.
+		// A stale context reports false, and the next start of this session shows it.
+		notify: (message) => showSessionStartNotice(ctx, message, "warning", "verified-run"),
 	}).catch(() => {
 		// Adoption is best-effort at startup; a failure must never block
 		// the session from starting.
@@ -196,13 +199,26 @@ function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext
 
 type SweepNoticeLevel = "info" | "warning" | "error";
 
-function showLeftoverSweepNotice(ctx: ExtensionContext, message: string, level: SweepNoticeLevel): void {
+/**
+ * Show a notice from work that runs after session start: the leftover worktree
+ * sweep or verified-run adoption. Returns whether the session's screen got it.
+ */
+function showSessionStartNotice(
+	ctx: ExtensionContext,
+	message: string,
+	level: SweepNoticeLevel,
+	source: "worktree-sweep" | "verified-run",
+): boolean {
 	try {
 		ctx.ui.notify(message, level);
+
+		return true;
 	} catch (error) {
-		// The session that started the sweep was replaced or reloaded while it ran, so its
+		// The session that started the work was replaced or reloaded while it ran, so its
 		// context is stale and has no screen left; the trace log keeps the notice.
-		traceSubagentLaunch("worktree-sweep.notice-undelivered", { message, level, error: String(error) });
+		traceSubagentLaunch(`${source}.notice-undelivered`, { message, level, error: String(error) });
+
+		return false;
 	}
 }
 
@@ -234,12 +250,12 @@ async function runLeftoverWorktreeSweep(ctx: ExtensionContext, cwd: string, sess
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 
-		showLeftoverSweepNotice(ctx, `The leftover worktree sweep in ${cwd} failed: ${reason}`, "error");
+		showSessionStartNotice(ctx, `The leftover worktree sweep in ${cwd} failed: ${reason}`, "error", "worktree-sweep");
 
 		return;
 	}
 
-	if (notice) showLeftoverSweepNotice(ctx, notice.message, notice.level);
+	if (notice) showSessionStartNotice(ctx, notice.message, notice.level, "worktree-sweep");
 }
 
 /**

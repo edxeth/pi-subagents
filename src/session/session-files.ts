@@ -85,7 +85,19 @@ export interface PersistedSubagentLaunchMetadata {
 	denyEnv?: string;
 	/** The child worktree this child runs in; absent for a child that runs in its source cwd and for sessions launched before worktrees existed. */
 	worktree?: PersistedWorktreeLaunchMetadata;
+	/** The llm-as-a-verifier attempt this session is; absent for every other child. Attempt sessions are not resumable (plan decision 16). */
+	verifierRun?: PersistedVerifierRunLaunchMetadata;
 }
+
+/**
+ * The verified run an attempt session belongs to, written by the fan-out launch.
+ * A type alias, not an interface, so it stays assignable to the JSON value the metadata reader decodes.
+ */
+export type PersistedVerifierRunLaunchMetadata = {
+	runId: string;
+	/** 1-based attempt index: the attempt is `w<index>`. */
+	index: number;
+};
 
 /**
  * Where a worktree child runs and what it hands back to (plan decisions 5, 6, 15, 20). Every path is absolute.
@@ -140,8 +152,8 @@ export type StoredSubagentLaunchMetadata = { version: 1; mode: ResumeMode } & Pa
 
 /**
  * Stored fields that resume turns into launch arguments, environment, budgets
- * or agent and model selection. A present value that fails its decode makes
- * the whole launch policy unknown.
+ * or agent and model selection, or into a refusal (`verifierRun`). A present
+ * value that fails its decode makes the whole launch policy unknown.
  */
 export type StoredPolicyField =
 	| "tools"
@@ -171,7 +183,8 @@ export type StoredPolicyField =
 	| "flags"
 	| "env"
 	| "denyEnv"
-	| "worktree";
+	| "worktree"
+	| "verifierRun";
 
 export const SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
 

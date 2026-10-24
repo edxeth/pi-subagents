@@ -11,6 +11,7 @@ import {
 import {
 	attachVerifiedRun,
 	isVerifiedRunOrphaned,
+	LegacyVerifiedRunError,
 	listVerifiedRuns,
 	respawnVerifiedSupervisor,
 	waitForVerifiedRunResult,
@@ -45,6 +46,17 @@ const adoptedRunDirs = new Set<string>();
 
 const noticedRunDirs = new Set<string>();
 
+declare global {
+	/**
+	 * `<session id>\0<run dir>` of every legacy refusal already shown to that
+	 * session. Kept across module evaluations like `piSubagentsOutstandingWorkV1`:
+	 * a `/reload` evaluates this module afresh but is the same session.
+	 */
+	var piSubagentsShownLegacyRefusalsV1: Set<string> | undefined;
+}
+
+const shownLegacyRefusals = (globalThis.piSubagentsShownLegacyRefusalsV1 ??= new Set());
+
 export interface AdoptedRunOutcome {
 	runDir: string;
 	runId: string;
@@ -58,7 +70,8 @@ export interface AdoptedRunOutcome {
 		| "lease-held"
 		| "rotated"
 		| "unconfirmed"
-		| "foreign";
+		| "foreign"
+		| "legacy-refused";
 }
 
 interface AdoptVerifiedRunsOptions {
@@ -69,6 +82,12 @@ interface AdoptVerifiedRunsOptions {
 	 * sessions have no turn to trigger at startup). Default true. */
 	triggerTurn?: boolean;
 	updateWidget?: () => void;
+	/**
+	 * Shows the user a notice outside the transcript: a run this version
+	 * refuses to drive. Returns false when the session could not show it (its
+	 * context went stale), so a later start of the session shows it again.
+	 */
+	notify?: (message: string) => boolean;
 }
 
 /** Map a failed lease acquisition to its adopt outcome. */
@@ -165,9 +184,11 @@ function adoptLiveRun(
 		try {
 			respawnVerifiedSupervisor(runDir);
 			respawned = true;
-		} catch {
-			// A concurrent parent may have respawned first; the watcher below
-			// still collects the result.
+		} catch (error) {
+			// A legacy run without its old supervisor never finishes: no watcher, only the cleanup it needs.
+			if (error instanceof LegacyVerifiedRunError) return refuseLegacyRun(manifest, runDir, error, options);
+			// Otherwise a concurrent parent may have respawned first; the watcher
+			// below still collects the result.
 		}
 	}
 
@@ -175,6 +196,20 @@ function adoptLiveRun(
 	adoptedRunDirs.add(runDir);
 
 	return { runDir, runId: manifest.runId, action: respawned ? "respawned" : "watching" };
+}
+
+/** Tell each session once that this version will not drive the legacy run, and what to clean by hand; once means once shown. */
+function refuseLegacyRun(
+	manifest: VerifiedRunManifest,
+	runDir: string,
+	error: LegacyVerifiedRunError,
+	options: AdoptVerifiedRunsOptions,
+): AdoptedRunOutcome {
+	const key = `${options.sessionId ?? ""}\0${runDir}`;
+
+	if (!shownLegacyRefusals.has(key) && options.notify?.(error.message)) shownLegacyRefusals.add(key);
+
+	return { runDir, runId: manifest.runId, action: "legacy-refused" };
 }
 
 export async function adoptVerifiedRuns(

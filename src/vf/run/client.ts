@@ -126,6 +126,14 @@ function spawnVerifiedSupervisor(runDir: string, leaseId: string, env?: NodeJS.P
 	return child.pid;
 }
 
+/** This version refuses to drive a run written before version 4; the message says what to clean by hand. */
+export class LegacyVerifiedRunError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "LegacyVerifiedRunError";
+	}
+}
+
 /**
  * Refuse to drive a run written before version 4 (plan decision 16): such a
  * run staged its winner into the parent checkout, and a replacement
@@ -138,7 +146,7 @@ function assertNotLegacyRun(manifest: VerifiedRunManifest, action: string): void
 	const folders = manifest.request.candidates.map((candidate) => candidate.worktree);
 	const branches = manifest.request.candidates.map((candidate) => candidate.internalBranch);
 
-	throw new Error(
+	throw new LegacyVerifiedRunError(
 		`Cannot ${action}: run ${manifest.runId} has run-record version ${manifest.version}; it was created by an earlier pi-subagents version that staged the winner into the parent checkout, and this version never drives such a run. ` +
 			`Clean up by hand in ${manifest.request.sourceRepo}: remove the attempt worktree folders ${folders.join(", ")} (\`git worktree remove <folder>\`), and delete the branches ${branches.join(", ")} once nothing on them is needed.`,
 	);
