@@ -1,7 +1,7 @@
 # 07: Resume a worktree child
 
 Label: ready-for-agent
-Status: open
+Status: done (87f9c11f2)
 Blocked by: 06 (Capture and hand back when a worktree child's run ends)
 
 ## Context
