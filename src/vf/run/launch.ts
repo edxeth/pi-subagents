@@ -25,6 +25,7 @@ import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
 import { newRunId } from "../supervisor/run-client.ts";
 import {
 	type AttemptLaunchSnapshot,
+	attemptWorktree,
 	createAttemptWorktrees,
 	describeAttemptSource,
 	discardAttemptWorktrees,
@@ -320,6 +321,12 @@ interface PlannedCandidates {
 	piCommandArgs: string[];
 }
 
+/** The run's launch source: the parent checkout and its one launch snapshot. */
+interface AttemptSource {
+	checkout: Checkout;
+	snapshot: AttemptLaunchSnapshot;
+}
+
 /**
  * Plan every candidate launch in its attempt worktree, with its pre-chosen
  * session file. Candidate 1 freezes the task and env snapshot every later
@@ -331,6 +338,7 @@ async function planVerifiedCandidates(
 	candidateCtx: SubagentLaunchContext,
 	runDir: string,
 	attempts: readonly PlannedAttempt[],
+	source: AttemptSource,
 ): Promise<PlannedCandidates> {
 	const specs: VerifiedCandidateSpec[] = [];
 	let frozenTaskArg: string | undefined;
@@ -357,6 +365,8 @@ async function planVerifiedCandidates(
 			frozenTaskArg,
 			frozenFullTask,
 			spawningDenied: true,
+			// createAttemptWorktrees makes this worktree before the attempt starts; the attempt gets the worktree child contract.
+			provisionedWorktree: attemptWorktree(attempt, source.snapshot.launchSnapshot, source.checkout.topLevel),
 		});
 
 		if (plan.launch.prepared.subagentSessionFile !== attempt.sessionFile) {
@@ -412,7 +422,7 @@ async function planVerifiedCandidates(
 function buildVerifiedRunRequest(
 	params: SubagentParamsInput,
 	fanout: ReturnType<typeof resolveVerifiedFanOutLaunch>,
-	source: { checkout: Checkout; snapshot: AttemptLaunchSnapshot },
+	source: AttemptSource,
 	planned: PlannedCandidates,
 	frozenVerifier: VerifiedRunRequest["verifier"],
 	endpoint: SessionEndpoint,
@@ -521,12 +531,12 @@ export async function launchVerifiedFanOut(
 		// non-spawning workers with durable sessions; everything else about
 		// the agent definition is preserved.
 		const candidateCtx: SubagentLaunchContext = { ...ctx, autoExit: true };
-		const planned = await planVerifiedCandidates(params, candidateCtx, runDir, attempts);
+		const source = { checkout, snapshot };
+		const planned = await planVerifiedCandidates(params, candidateCtx, runDir, attempts, source);
 
 		const mockVerifier = process.env[MOCK_VERIFIER_ENV];
 		const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteria.path, mockVerifier);
 		const endpoint = sessionEndpoint(ctx);
-		const source = { checkout, snapshot };
 		const request = buildVerifiedRunRequest(params, fanout, source, planned, frozenVerifier, endpoint);
 
 		const provisioned = await createAttemptWorktrees({

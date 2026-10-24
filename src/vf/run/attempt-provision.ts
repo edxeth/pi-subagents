@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { resolveSubagentRuntimePaths } from "../../launch/runtime-paths.ts";
-import { launchWorktreeRoot } from "../../launch/worktree-launch.ts";
+import { launchWorktreeRoot, type ProvisionedChildWorktree } from "../../launch/worktree-launch.ts";
 import { readOwnProcessGroup } from "../../runtime/process-group-liveness.ts";
 import { generateSubagentSessionFile, subagentSessionFileId } from "../../session/session-files.ts";
 import type { SubagentParamsInput } from "../../types.ts";
@@ -135,6 +135,27 @@ async function planAttempt(
 		worktreePath,
 		recordsFolder: recordsFolder(snapshot.commonDir, childId),
 		cwd: join(worktreePath, snapshot.relativeCwd),
+	};
+}
+
+/**
+ * The attempt's worktree as its launch receives it, so the attempt gets the
+ * worktree child contract (decisions 13, 16, 20): the env that installs the
+ * child's note, guard, and identity writer, the repository root that names
+ * its artifacts, and the skills of the source cwd. The launch makes no
+ * worktree of its own; `createAttemptWorktrees` makes this one.
+ */
+export function attemptWorktree(
+	attempt: PlannedAttempt,
+	snapshot: VerifiedRunLaunchSnapshot,
+	parentRoot: string,
+): ProvisionedChildWorktree {
+	return {
+		root: snapshot.worktreeRoot,
+		worktreePath: attempt.worktreePath,
+		parentRoot,
+		recordsFolder: attempt.recordsFolder,
+		branch: attempt.branch,
 	};
 }
 

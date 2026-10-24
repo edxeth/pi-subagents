@@ -35,7 +35,7 @@ import {
 } from "./prep.ts";
 import { writeTaskArtifact } from "./prompt-artifacts.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
-import { runDiscardingOnFailure, runningChildWorktree } from "./worktree-launch.ts";
+import { type ProvisionedChildWorktree, runDiscardingOnFailure, runningChildWorktree } from "./worktree-launch.ts";
 
 export interface BackgroundLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
@@ -62,9 +62,19 @@ export interface BackgroundLaunchPlan {
 export async function buildBackgroundLaunchPlan(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
-	options: { frozenTaskArg?: string; frozenFullTask?: string; spawningDenied?: boolean } = {},
+	options: {
+		frozenTaskArg?: string;
+		frozenFullTask?: string;
+		spawningDenied?: boolean;
+		/** The worktree a verified fan-out attempt runs in, made by the fan-out launch. */
+		provisionedWorktree?: ProvisionedChildWorktree;
+	} = {},
 ): Promise<BackgroundLaunchPlan> {
-	const launch = await coordinateSubagentLaunch(params, { ...ctx, autoExit: true }, { mode: "background" });
+	const launch = await coordinateSubagentLaunch(
+		params,
+		{ ...ctx, autoExit: true },
+		{ mode: "background", provisionedWorktree: options.provisionedWorktree },
+	);
 
 	return runDiscardingOnFailure(launch.worktree, () => planCoordinatedBackgroundLaunch(launch, params, ctx, options));
 }

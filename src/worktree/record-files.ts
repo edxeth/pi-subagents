@@ -11,6 +11,9 @@ import { Value } from "typebox/value";
  * verifier supervisor loads it.
  */
 
+/** When a person may delete a records-folder entry that pi-subagents refuses to remove: the end of every such message. */
+export const MANUAL_REMEDY = "only when no Pi session uses this repository";
+
 /** Temporary files and claim folders are named `<final name>.<nonce>.tmp` until their rename. */
 export const TEMPORARY_SUFFIX = ".tmp";
 

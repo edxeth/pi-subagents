@@ -17,7 +17,7 @@ import { Type } from "typebox";
 import type { ProcessProbe } from "../../src/runtime/process-group-liveness.ts";
 import { ChildWorktreeError } from "../../src/worktree/errors.ts";
 import { isProcessProvenGone } from "../../src/worktree/liveness.ts";
-import { acquireClaim } from "../../src/worktree/record.ts";
+import { acquireClaim, writeChildIdentity, writeRecord } from "../../src/worktree/record.ts";
 import { Value } from "typebox/value";
 import {
 	adoptFixtureGroup,
@@ -35,6 +35,7 @@ import {
 	liveClaimant,
 	outsideSentinelFolder,
 	readOwnerFile,
+	sampleRecord,
 	writeRawClaim,
 } from "../support/worktree-records.ts";
 import { assert, createDeferred, createTestDir, join } from "../support/index.ts";
@@ -91,6 +92,18 @@ process.stdin.on("end", () => {
 });
 process.stdout.write("ready\\n");
 `;
+
+/** Every entry below `folder`, keyed by relative path: a folder as "<folder>", a file as its text. */
+function folderContents(folder: string): Map<string, string> {
+	const contents = new Map<string, string>();
+
+	for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+		const path = join(entry.parentPath, entry.name);
+		contents.set(path.slice(folder.length + 1), entry.isDirectory() ? "<folder>" : readFileSync(path, "utf8"));
+	}
+
+	return contents;
+}
 
 function lineReader(child: ChildProcessWithoutNullStreams): () => Promise<string> {
 	let buffered = "";
@@ -361,6 +374,36 @@ void describe("worktree claim", () => {
 
 		assert.equal(existsSync(takeover), true, "takeover/ must stay");
 		assert.deepEqual(readOwnerFile(folder), stale.owner, "the stale claim is left alone");
+	});
+
+	void it("refuses a leftover takeover/ folder when no claim exists, and creates, moves, or deletes nothing", async () => {
+		const folder = freshFolder();
+		const stopped = await reapedIdentity();
+		// A stopped child whose claim was released, then a takeover interrupted after it moved a claim aside (plan decision 6).
+		const released = await acquireClaim(folder, { ...stopped, sessionId: "dead-session" });
+		await writeRecord(folder, sampleRecord());
+		await writeChildIdentity(folder, stopped);
+		await released.release();
+		const takeover = join(folder, "takeover");
+		mkdirSync(takeover);
+		writeFileSync(join(takeover, "taker.json"), `${JSON.stringify(stopped)}\n`);
+		const movedAside = join(folder, `stale.${HEX_A}`);
+		mkdirSync(movedAside);
+		writeFileSync(join(movedAside, "owner.json"), `${JSON.stringify({ ...stopped, sessionId: "s", nonce: HEX_A })}\n`);
+		const before = folderContents(folder);
+		assert.ok(!before.has("claim"), "no claim exists");
+
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			// oxlint-disable-next-line eslint/no-await-in-loop -- A retry must meet the same refusal.
+			await assert.rejects(acquireClaim(folder, liveClaimant()), (error: Error) => {
+				assertChildWorktreeError(error, "claim-unreadable", takeover);
+				assert.match(error.message, /only when no Pi session uses/);
+
+				return true;
+			});
+		}
+
+		assert.deepEqual(folderContents(folder), before, "no claim was created and nothing was moved or deleted");
 	});
 
 	void it("does not take over a claim whose holder is alive or answers with a permission error", async () => {

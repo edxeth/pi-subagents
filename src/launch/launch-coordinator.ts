@@ -27,8 +27,18 @@ import {
 	childWorktreeEnv,
 	type LaunchedChildWorktree,
 	prepareChildWorktree,
+	type ProvisionedChildWorktree,
+	provisionedChildWorktreeEnv,
 	runDiscardingOnFailure,
 } from "./worktree-launch.ts";
+
+/** How a launch is coordinated. */
+interface CoordinationOptions {
+	mode: ResumeMode;
+	systemPrompt?: string;
+	/** The worktree the caller makes for this child (a verified fan-out attempt, placed with `forcedCwd`); none is created here. */
+	provisionedWorktree?: ProvisionedChildWorktree;
+}
 
 interface CoordinatedSystemPrompt {
 	flag: "--system-prompt" | "--append-system-prompt";
@@ -123,7 +133,7 @@ function applyChildSessionEnv(
 	prepared: PreparedSubagentLaunch,
 	params: SubagentParamsInput,
 	launchMetadata: PersistedSubagentLaunchMetadata,
-	worktree: LaunchedChildWorktree | undefined,
+	worktreeEnv: Record<string, string>,
 ): Record<string, string> {
 	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
 
@@ -138,7 +148,7 @@ function applyChildSessionEnv(
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
 	// Last, so frontmatter env and launchEnv cannot replace the worktree contract.
-	Object.assign(envVars, childWorktreeEnv(worktree));
+	Object.assign(envVars, worktreeEnv);
 
 	return envVars;
 }
@@ -146,7 +156,7 @@ function applyChildSessionEnv(
 export async function coordinateSubagentLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
-	options: { mode: ResumeMode; systemPrompt?: string },
+	options: CoordinationOptions,
 ): Promise<CoordinatedSubagentLaunch> {
 	const runtimeOverrides = resolveRuntimeOverrides(params);
 	const prepared = await prepareSubagentLaunch(params, ctx, options.mode);
@@ -174,7 +184,7 @@ interface PlacedLaunch {
 async function finishCoordinatedLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
-	options: { mode: ResumeMode; systemPrompt?: string },
+	options: CoordinationOptions,
 	placed: PlacedLaunch,
 ): Promise<CoordinatedSubagentLaunch> {
 	const { prepared, runtimeOverrides, forcedCwd, worktree } = placed;
@@ -215,8 +225,14 @@ async function finishCoordinatedLaunch(
 
 	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
 
-	const envVars = applyChildSessionEnv(prepared, params, launchMetadata, worktree);
-	const skillLaunchArgs = await childSkillLaunchArgs(worktree, prepared, options.mode, ctx.cwd);
+	const { provisionedWorktree } = options;
+
+	const worktreeEnv = provisionedWorktree
+		? provisionedChildWorktreeEnv(provisionedWorktree)
+		: childWorktreeEnv(worktree);
+
+	const envVars = applyChildSessionEnv(prepared, params, launchMetadata, worktreeEnv);
+	const skillLaunchArgs = await childSkillLaunchArgs(worktree ?? provisionedWorktree, prepared, options.mode, ctx.cwd);
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 

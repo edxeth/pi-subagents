@@ -14,6 +14,7 @@ import {
 	inspectClaimFolder,
 	isOwnedClaimFolder,
 	isOwnedRecordsFile,
+	MANUAL_REMEDY,
 	MISSING_ENTRY_SCHEMA,
 	NONCE_SOURCE,
 	newNonce,
@@ -22,6 +23,7 @@ import {
 	replaceFile,
 	TEMPORARY_SUFFIX,
 } from "./record-files.ts";
+import { enterTakeover, findLeftoverTakeover, leftoverTakeover, TAKEOVER_DIR, TAKER_FILE } from "./takeover-marker.ts";
 
 /**
  * The per-child records folder `<git common dir>/pi-subagents/<child id>/`
@@ -97,10 +99,6 @@ export const CLAIM_DIR = "claim";
 
 export const OWNER_FILE = "owner.json";
 
-const TAKEOVER_DIR = "takeover";
-
-const TAKER_FILE = "taker.json";
-
 /** `stale.<nonce>`: a claim moved aside during a takeover; `released.<nonce>`: a claim moved aside while it is released. */
 const STALE_PREFIX = "stale.";
 
@@ -114,8 +112,6 @@ const MAX_CLAIM_ROUNDS = 5;
 
 /** One plain path segment: no separator, and not `.` or `..`. */
 const CHILD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
-const MANUAL_REMEDY = "only when no Pi session uses this repository";
 
 const NON_EMPTY_STRING = Type.String({ minLength: 1 });
 
@@ -289,24 +285,6 @@ function unreadableClaim(claimPath: string, reason: string): ChildWorktreeError 
 	);
 }
 
-function leftoverTakeover(takeoverPath: string): ChildWorktreeError {
-	return new ChildWorktreeError(
-		"claim-unreadable",
-		`${takeoverPath} exists: another session is taking over this claim, or a takeover was interrupted; it is never removed automatically, delete ${takeoverPath} ${MANUAL_REMEDY}`,
-	);
-}
-
-/**
- * The `claim-unreadable` error for a leftover `takeover/` folder in `folder`,
- * or undefined when there is none. Such a folder is never removed
- * automatically; the message names it and says when to delete it.
- */
-export async function findLeftoverTakeover(folder: string): Promise<ChildWorktreeError | undefined> {
-	const takeoverPath = join(folder, TAKEOVER_DIR);
-
-	return (await pathExists(takeoverPath)) ? leftoverTakeover(takeoverPath) : undefined;
-}
-
 function claimHeld(claimPath: string, holder: ClaimOwner): ChildWorktreeError {
 	return new ChildWorktreeError(
 		"claim-held",
@@ -395,23 +373,6 @@ async function createClaim(folder: string, owner: ClaimOwner): Promise<boolean> 
 	}
 }
 
-/** Enter the exclusive `takeover/` folder. An existing one is reported, never removed. */
-async function enterTakeover(folder: string, taker: ClaimOwner): Promise<string> {
-	const takeoverPath = join(folder, TAKEOVER_DIR);
-
-	try {
-		await mkdir(takeoverPath);
-	} catch (error) {
-		if (Value.Check(EXISTING_ENTRY_SCHEMA, error)) throw leftoverTakeover(takeoverPath);
-
-		throw error;
-	}
-
-	await replaceFile(join(takeoverPath, TAKER_FILE), `${JSON.stringify({ pid: taker.pid, pgid: taker.pgid })}\n`);
-
-	return takeoverPath;
-}
-
 /**
  * Take over a claim whose holder was judged gone (plan decision 6). Under
  * `takeover/`, no other taker can move the claim; the claim can still be
@@ -478,7 +439,9 @@ export async function releaseClaim(folder: string, owner: ClaimOwner): Promise<v
  * needed. A claim whose holder is proven gone is taken over under
  * `takeover/`. Fails with `claim-held` when the holder runs or is not
  * proven stopped, and with `claim-unreadable` for a claim without a valid
- * `owner.json` or a leftover `takeover/` folder.
+ * `owner.json` or a leftover `takeover/` folder. A `takeover/` folder is
+ * refused also when no claim exists: a takeover interrupted after it moved
+ * the claim aside leaves exactly that, and only a person may remove it.
  */
 export async function acquireClaim(folder: string, claimant: Claimant, options: ClaimOptions = {}): Promise<Claim> {
 	assertAbsolute(folder, "the records folder");
@@ -513,6 +476,12 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 
 	for (let round = 0; round < MAX_CLAIM_ROUNDS; round += 1) {
 		// Rounds are sequential on purpose: each one acts on what the previous one saw.
+		// oxlint-disable-next-line no-await-in-loop
+		const takeover = await findLeftoverTakeover(folder);
+
+		// Before a claim is created or taken; nothing is created, moved, or removed.
+		if (takeover !== undefined) throw takeover;
+
 		// oxlint-disable-next-line no-await-in-loop
 		if (await createClaim(folder, owner)) return claim;
 

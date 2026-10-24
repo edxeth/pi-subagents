@@ -83,6 +83,11 @@ function inheritedValue(name: string): string | undefined {
 	return value ? value : undefined;
 }
 
+/** The inherited repository root of a nested child, else the top-level folder of the checkout a child is made from (decision 20). */
+function launchRepositoryRoot(parentRoot: string): string {
+	return inheritedValue(REPOSITORY_ROOT_ENV) ?? parentRoot;
+}
+
 /** The inherited root of a nested child, else the root this top-level session resolves. */
 export function launchWorktreeRoot(): string {
 	return resolve(inheritedValue(ROOT_ENV) ?? resolveWorktreeRoot(process.env));
@@ -202,7 +207,7 @@ export async function prepareChildWorktree(
 		return endClaimOfFailedCreation(claim, error instanceof Error ? error : new Error(String(error)));
 	}
 
-	const repositoryRoot = inheritedValue(REPOSITORY_ROOT_ENV) ?? checkout.topLevel;
+	const repositoryRoot = launchRepositoryRoot(checkout.topLevel);
 
 	const worktree: LaunchedChildWorktree = {
 		claim,
@@ -238,7 +243,12 @@ export async function prepareChildWorktree(
  * metadata: the launch, the resume, and the timeout restart give the child
  * the same values.
  */
-export function persistedChildWorktreeEnv(metadata: PersistedWorktreeLaunchMetadata) {
+export function persistedChildWorktreeEnv(
+	metadata: Pick<
+		PersistedWorktreeLaunchMetadata,
+		"root" | "worktreePath" | "parentRoot" | "recordsFolder" | "branch" | "repositoryRoot"
+	>,
+) {
 	return {
 		[ROOT_ENV]: metadata.root,
 		[PATH_ENV]: metadata.worktreePath,
@@ -247,6 +257,29 @@ export function persistedChildWorktreeEnv(metadata: PersistedWorktreeLaunchMetad
 		[BRANCH_ENV]: metadata.branch,
 		[REPOSITORY_ROOT_ENV]: metadata.repositoryRoot,
 	};
+}
+
+/**
+ * A child worktree its caller makes and claims itself (a verified fan-out
+ * attempt, plan decision 16), at paths fixed before the launch is planned.
+ * The launch places the child in it through `forcedCwd` and creates nothing;
+ * the child gets the same worktree contract as a child whose worktree the
+ * launch made.
+ */
+export interface ProvisionedChildWorktree {
+	/** The folder that holds every child worktree. */
+	root: string;
+	/** The worktree (real path). */
+	worktreePath: string;
+	/** Top-level folder of the parent checkout the child hands back to. */
+	parentRoot: string;
+	recordsFolder: string;
+	branch: string;
+}
+
+/** The internal env of a child in a provisioned worktree; the repository root follows the launch rule (decision 20). */
+export function provisionedChildWorktreeEnv(worktree: ProvisionedChildWorktree) {
+	return persistedChildWorktreeEnv({ ...worktree, repositoryRoot: launchRepositoryRoot(worktree.parentRoot) });
 }
 
 /** Remove a created worktree whose child never started, then its records folder and claim. */
@@ -325,7 +358,7 @@ function childTrustsProject(prepared: PreparedSubagentLaunch, mode: ResumeMode):
  * would discover at the source cwd under the same project trust.
  */
 export async function childSkillLaunchArgs(
-	worktree: LaunchedChildWorktree | undefined,
+	worktree: LaunchedChildWorktree | ProvisionedChildWorktree | undefined,
 	prepared: PreparedSubagentLaunch,
 	mode: ResumeMode,
 	parentCwd: string,

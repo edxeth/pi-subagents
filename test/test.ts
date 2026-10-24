@@ -110,6 +110,8 @@ await import("./vf/attempt-handoff.test.ts");
 
 await import("./vf/attempt-handoff-live.test.ts");
 
+await import("./vf/attempt-child-contract.test.ts");
+
 await import("./tools/tool-policy.test.ts");
 
 await import("./tools/builtin-extension-policy.test.ts");
@@ -299,6 +301,8 @@ await import("./runtime/resume-env-deny.test.ts");
 await import("./runtime/resume-legacy-worktree.test.ts");
 
 await import("./runtime/worktree-resume.test.ts");
+
+await import("./runtime/worktree-resume-takeover.test.ts");
 
 await import("./runtime/skill-visibility-env.test.ts");
 

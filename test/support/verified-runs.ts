@@ -62,6 +62,16 @@ if (captureDir) {
 				session,
 				denyTools: process.env.PI_DENY_TOOLS ?? "",
 				spawnBudget: process.env.PI_SUBAGENT_SPAWN_BUDGET ?? "",
+				worktreeEnv: Object.fromEntries(
+					[
+						"PI_SUBAGENT_WORKTREE_ROOT",
+						"PI_SUBAGENT_WORKTREE_PATH",
+						"PI_SUBAGENT_WORKTREE_PARENT_ROOT",
+						"PI_SUBAGENT_WORKTREE_RECORDS",
+						"PI_SUBAGENT_WORKTREE_BRANCH",
+						"PI_SUBAGENT_REPOSITORY_ROOT",
+					].map((key) => [key, process.env[key] ?? null]),
+				),
 			},
 			null,
 			2,

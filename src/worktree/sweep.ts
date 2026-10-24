@@ -20,7 +20,6 @@ import {
 	acquireClaim,
 	type Claim,
 	type Claimant,
-	findLeftoverTakeover,
 	readChildIdentity,
 	readRecord,
 	recordsFolder,
@@ -29,6 +28,7 @@ import {
 	type WorktreeOwner,
 	type WorktreeRecord,
 } from "./record.ts";
+import { findLeftoverTakeover } from "./takeover-marker.ts";
 
 /**
  * The leftover sweep (plan decision 11): when a top-level session starts in a
