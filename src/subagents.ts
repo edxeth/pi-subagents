@@ -31,11 +31,13 @@ export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 
 import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
+import { resumeParentDelivery } from "./runtime/parent-delivery.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
 	getShellReadyDelayMs,
 	getWatcherSignal,
+	keepSubagentsAcrossReload,
 	launchBackgroundSubagent,
 	launchSubagent,
 	moduleAbortController,
@@ -377,6 +379,10 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		resetSubagentBatchStopRequest();
 		applySubagentLineage(ctx);
 		attachWidgetContext(ctx);
+		// After a /reload, reports of children that ran on come to this runtime.
+		resumeParentDelivery(pi);
+
+		if (event.reason === "reload" && ctx.hasUI && runningSubagents.size > 0) startWidgetRefresh();
 		orchestrator.handleSessionStart(ctx, event.reason);
 		adoptVerifiedRunsAtSessionStart(pi, ctx);
 		scheduleLeftoverWorktreeSweep(ctx);
@@ -460,7 +466,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 	// Clean up on real session shutdown. Pi also emits this event for the
 	// coordinator-only turn stop after async launches; that must not kill the
-	// children that the stop was created to leave running.
+	// children that the stop was created to leave running. A /reload keeps the
+	// process (plan decision 6), so it keeps the children and their claims too.
 	pi.on("session_shutdown", async (event, ctx) => {
 		traceSubagentLaunch("session.shutdown", {
 			coordinatorOnlyTurnStop: stopAfterCurrentSubagentBatch,
@@ -479,9 +486,15 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		orchestrator.handleSessionShutdown(ctx);
 
 		moduleAbortController.abort();
-		widgetManager.reset();
-		resetSubagentBatchStopRequest();
-		await shutdownSubagentsForParentExit();
+
+		if (event.reason === "reload") {
+			resetSubagentBatchStopRequest();
+			keepSubagentsAcrossReload(pi);
+		} else {
+			widgetManager.reset();
+			resetSubagentBatchStopRequest();
+			await shutdownSubagentsForParentExit();
+		}
 
 		if (ctx.hasUI) {
 			ctx.ui.setWidget("subagent-status", undefined);

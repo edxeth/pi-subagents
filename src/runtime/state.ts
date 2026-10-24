@@ -4,12 +4,18 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { getSubagentTerminalStopReason } from "../session/session.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentCompletionStatus, SubagentResult } from "../types.ts";
+import { resetParentDeliveryForTest } from "./parent-delivery.ts";
 import { releaseSpawnWidthSlot, resetSpawnWidthForTest } from "./spawn-width.ts";
 import { SubagentWidgetManager } from "./widget.ts";
 
 export const runningSubagents = outstandingWork.running;
 
-export const completedSubagentResults = new Map<string, CompletedSubagentResult>();
+declare global {
+	/** Kept across module evaluations like `piSubagentsOutstandingWorkV1`: a child that finishes after a parent `/reload` is found by id. */
+	var piSubagentsCompletedResultsV1: Map<string, CompletedSubagentResult> | undefined;
+}
+
+export const completedSubagentResults = (globalThis.piSubagentsCompletedResultsV1 ??= new Map());
 
 /**
  * Manual interactive children (auto-exit: false) complete when the operator
@@ -214,6 +220,7 @@ export function resetRuntimeStateForTest(resetAmbient: () => void): void {
 	runningSubagents.clear();
 	completedSubagentResults.clear();
 	resetSpawnWidthForTest();
+	resetParentDeliveryForTest();
 	resetSubagentBatchStopRequest();
 	widgetManager.reset();
 }

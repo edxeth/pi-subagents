@@ -60,7 +60,16 @@ interface RunEnd {
 	work: Set<Promise<void>>;
 }
 
-const runEnds = new WeakMap<RunningChildWorktree, RunEnd>();
+declare global {
+	/**
+	 * Kept across module evaluations like `piSubagentsOutstandingWorkV1`: after
+	 * a parent `/reload`, the new evaluation's parent exit must find the run
+	 * end the old watcher owns.
+	 */
+	var piSubagentsWorktreeRunEndsV1: WeakMap<RunningChildWorktree, RunEnd> | undefined;
+}
+
+const runEnds = (globalThis.piSubagentsWorktreeRunEndsV1 ??= new WeakMap());
 
 function runEndOf(worktree: RunningChildWorktree): RunEnd {
 	const existing = runEnds.get(worktree);

@@ -284,6 +284,10 @@ await import("./runtime/worktree-run-end.test.ts");
 
 await import("./runtime/worktree-parent-exit.test.ts");
 
+await import("./runtime/worktree-parent-reload.test.ts");
+
+await import("./runtime/parent-delivery.test.ts");
+
 await import("./runtime/worktree-timeout-restart.test.ts");
 
 await import("./runtime/worktree-run-end-delivery.test.ts");

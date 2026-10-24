@@ -248,7 +248,7 @@ export function routeDetachedSubagentCompletion(
 }
 
 function handleDetachedSubagentOutcome(
-	pi: ExtensionAPI,
+	pi: Pick<ExtensionAPI, "sendMessage">,
 	running: RunningSubagent,
 	result: SubagentResult,
 	formatElapsed: (elapsed: number) => string,
@@ -264,7 +264,7 @@ function handleDetachedSubagentOutcome(
 }
 
 export function wireSubagentSteerBackWithDeps(
-	pi: ExtensionAPI,
+	pi: Pick<ExtensionAPI, "sendMessage">,
 	running: RunningSubagent,
 	watchPromise: Promise<SubagentResult>,
 	formatElapsed: (elapsed: number) => string,

@@ -1,10 +1,22 @@
 export const MAX_SPAWN_WIDTH = 16;
 
-let liveSlotCount = 0;
+interface SpawnWidthSlots {
+	live: number;
+	owners: Set<{ spawnWidthSlotAcquired?: boolean }>;
+}
+
+declare global {
+	/**
+	 * Kept across module evaluations like `piSubagentsOutstandingWorkV1`: a
+	 * child that keeps running across a parent `/reload` still holds its slot,
+	 * and its old watcher releases it in the same count.
+	 */
+	var piSubagentsSpawnWidthSlotsV1: SpawnWidthSlots | undefined;
+}
+
+const slots = (globalThis.piSubagentsSpawnWidthSlotsV1 ??= { live: 0, owners: new Set() });
 
 let configuredWidth: number | null | undefined;
-
-const slotOwners = new Set<{ spawnWidthSlotAcquired?: boolean }>();
 
 function parseConfiguredWidth(raw: string | undefined): number | null {
 	if (raw === undefined || !/^\d+$/.test(raw.trim())) return null;
@@ -45,28 +57,28 @@ export function tryAcquireSlots(count: number, limit: number | null): boolean {
 	if (count <= 0) return true;
 	const effectiveLimit = limit === null ? null : getEffectiveSpawnWidthLimit(limit);
 
-	if (effectiveLimit !== null && liveSlotCount + count > effectiveLimit) return false;
-	liveSlotCount += count;
+	if (effectiveLimit !== null && slots.live + count > effectiveLimit) return false;
+	slots.live += count;
 
 	return true;
 }
 
 export function releaseSlots(count: number): void {
 	if (count <= 0) return;
-	liveSlotCount = Math.max(0, liveSlotCount - count);
+	slots.live = Math.max(0, slots.live - count);
 }
 
 export function getLiveSlotCount(): number {
-	return liveSlotCount;
+	return slots.live;
 }
 
 export function claimSpawnWidthSlot(owner: { spawnWidthSlotAcquired?: boolean }): void {
 	owner.spawnWidthSlotAcquired = true;
-	slotOwners.add(owner);
+	slots.owners.add(owner);
 }
 
 export function releaseSpawnWidthSlot(owner: { spawnWidthSlotAcquired?: boolean }): void {
-	if (!slotOwners.delete(owner)) return;
+	if (!slots.owners.delete(owner)) return;
 	owner.spawnWidthSlotAcquired = false;
 	releaseSlots(1);
 }
@@ -79,8 +91,8 @@ export function releaseSpawnWidthSlotOnCompletion<T>(
 }
 
 export function resetSpawnWidthForTest(): void {
-	for (const owner of slotOwners) owner.spawnWidthSlotAcquired = false;
-	slotOwners.clear();
-	liveSlotCount = 0;
+	for (const owner of slots.owners) owner.spawnWidthSlotAcquired = false;
+	slots.owners.clear();
+	slots.live = 0;
 	configuredWidth = undefined;
 }

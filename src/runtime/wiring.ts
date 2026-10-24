@@ -23,7 +23,9 @@ import {
 	stopRunningSubagentWithDeps,
 	wireSubagentSteerBackWithDeps,
 } from "./running-registry.ts";
+import { type ParentMessageSink, parentMessageSink, suspendParentDelivery } from "./parent-delivery.ts";
 import {
+	releaseVerifiedRunsForReload,
 	type ShutdownRuntime,
 	type ShutdownSubagentsOptions,
 	shutdownSubagentsForParentExitWithRuntime,
@@ -163,12 +165,13 @@ function routeDetachedSubagentCompletion(
 	return routeDetachedSubagentCompletionWithDeps(pi, running, result, formatElapsed, updateWidget);
 }
 
+/** Route the child's outcome to the parent: through `pi`, or through the runtime that replaced it on a `/reload`. */
 export function wireSubagentSteerBack(
 	pi: ExtensionAPI,
 	running: RunningSubagent,
 	watchPromise: Promise<SubagentResult>,
 ): void {
-	wireSubagentSteerBackWithDeps(pi, running, watchPromise, formatElapsed, updateWidget);
+	wireSubagentSteerBackWithDeps(parentMessageSink(pi), running, watchPromise, formatElapsed, updateWidget);
 }
 
 function getWaitRuntime(): WaitRuntime {
@@ -270,6 +273,18 @@ function getShutdownRuntime(): ShutdownRuntime {
 
 export function shutdownSubagentsForParentExit(options?: ShutdownSubagentsOptions) {
 	return shutdownSubagentsForParentExitWithRuntime(getShutdownRuntime(), options);
+}
+
+/**
+ * A parent `/reload` (plan decision 6): the process stays, so every child
+ * keeps running with its watcher, its registry entry, and its worktree claim;
+ * nothing is stopped, released, or written. Its reports wait for the reloaded
+ * runtime, and the widget stops drawing into the replaced session.
+ */
+export function keepSubagentsAcrossReload(pi: ParentMessageSink): void {
+	suspendParentDelivery(pi);
+	widgetManager.detachContext();
+	releaseVerifiedRunsForReload(runningSubagents);
 }
 
 export function shutdownSubagentsForTest(options?: ShutdownSubagentsOptions) {
