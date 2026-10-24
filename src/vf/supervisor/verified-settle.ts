@@ -5,17 +5,31 @@ import { findLastSubagentOutputWithSource, getEntries } from "../../session/sess
 import { flattenSessionTrace } from "../flatten.ts";
 import { defaultVerifierCachePath, runVerifierSelect } from "../verifier/bridge.ts";
 import type { VerifierSelectResponse } from "../verifier/bridge-contract.ts";
-import { snapshotCandidateWorktree, type CandidateSnapshot, type CandidateWorktree } from "../worktrees.ts";
-import type { VerifiedCandidateRuntime, VerifiedRunManifest, VerifiedRunSelection } from "../run/types.ts";
+import {
+	verifiedRunFilePaths,
+	type VerifiedCandidateRuntime,
+	type VerifiedRunManifest,
+	type VerifiedRunResult,
+	type VerifiedRunSelection,
+} from "../run/types.ts";
 
 /**
  * Settle phases of a verified fan-out run, executed by the detached
  * supervisor once every candidate process is gone (ticket 07):
- * snapshot each candidate's worktree, flatten its session to a trace, collapse
+ * take each completed attempt's capture on its attempt branch (made when the
+ * attempt stopped), flatten its session to a trace, collapse
  * exact duplicates, require two distinct completed candidates, then rank the
  * traces with the ticket-05 bridge and record the winner. Every failure is a
  * structured run failure — a winner is never fabricated.
  */
+
+/** A completed attempt's content: its capture commit on the attempt branch. */
+interface CandidateSnapshot {
+	commit: string;
+	treeHash: string;
+	/** The capture tree differs from the launch snapshot's tree. */
+	changed: boolean;
+}
 
 export interface SettledCandidate {
 	spec: VerifiedRunManifest["request"]["candidates"][number];
@@ -54,16 +68,14 @@ function flattenCandidateTrace(sessionFile: string): string {
 	return flattened.text;
 }
 
-/** Snapshot + flatten every settled candidate; completed requires exit 0 (or an adopted session with a report). */
+/** Take the capture of and flatten every settled candidate; completed requires exit 0 (or an adopted session with a report) and a capture. */
 export function settleCandidates(manifest: VerifiedRunManifest): SettledCandidate[] {
 	return manifest.request.candidates.map((spec) => {
 		const runtime = requireCandidateRuntime(manifest, spec);
 		const completed = candidateCompleted(spec, runtime);
 		const report = completed ? extractCandidateReport(spec.sessionFile) : "";
 
-		const { snapshot, snapshotError } = completed
-			? snapshotCandidate(manifest, spec)
-			: { snapshot: null, snapshotError: undefined };
+		const { snapshot, snapshotError } = completed ? captureOf(runtime) : { snapshot: null, snapshotError: undefined };
 
 		const trace = completed && !snapshotError ? safeTrace(manifest, spec.index, spec.sessionFile) : null;
 		const reportHash = createHash("sha256").update(report).digest("hex");
@@ -118,15 +130,18 @@ interface CandidateSnapshotOutcome {
 	snapshotError?: string;
 }
 
-function snapshotCandidate(
-	manifest: VerifiedRunManifest,
-	spec: VerifiedRunManifest["request"]["candidates"][number],
-): CandidateSnapshotOutcome {
-	try {
-		return { snapshot: snapshotCandidateWorktree(worktreeFor(manifest, spec)) };
-	} catch (error) {
-		return { snapshot: null, snapshotError: error instanceof Error ? error.message : String(error) };
+/** The capture made when the attempt stopped; an attempt without one is not a candidate. */
+function captureOf(runtime: VerifiedCandidateRuntime): CandidateSnapshotOutcome {
+	if (runtime.capture === undefined) {
+		return {
+			snapshot: null,
+			snapshotError: runtime.captureError ?? `attempt w${runtime.index} has no capture on its attempt branch`,
+		};
 	}
+
+	const { commit, tree, changed } = runtime.capture;
+
+	return { snapshot: { commit, treeHash: tree, changed } };
 }
 
 /** Distinctness key only for a fully snapshotted candidate; duplicates collapse by tree hash + report hash. */
@@ -137,20 +152,6 @@ function distinctSettledKey(
 	reportHash: string,
 ): string | null {
 	return completed && snapshot && !snapshotError ? `${snapshot.treeHash}:${reportHash}` : null;
-}
-
-function worktreeFor(
-	manifest: VerifiedRunManifest,
-	spec: VerifiedRunManifest["request"]["candidates"][number],
-): CandidateWorktree {
-	return {
-		runId: manifest.runId,
-		index: spec.index,
-		repoRoot: manifest.request.sourceRepo,
-		path: spec.worktree,
-		branch: spec.internalBranch,
-		baseCommit: manifest.request.baseCommit,
-	};
 }
 
 function safeTrace(manifest: VerifiedRunManifest, index: number, sessionFile: string): string | null {
@@ -224,7 +225,7 @@ function insufficientCandidatesError(
 
 	return new SettleAbort(
 		"insufficient-distinct-candidates",
-		`run ${manifest.runId} failed: only ${distinct.length} different finished attempt(s); at least two are required, so nothing was applied.${equivalenceNote}`,
+		`run ${manifest.runId} failed: only ${distinct.length} different finished attempt(s); at least two are required, so no winner was handed back.${equivalenceNote}`,
 	);
 }
 
@@ -319,4 +320,33 @@ export async function selectWinner(
 	};
 
 	return { selection, response };
+}
+
+/** The result of a run that stopped without a winner; `traces` names the trace artifacts already written. */
+export function failureResult(
+	startedAt: number,
+	code: string,
+	message: string,
+	traces: string[] = [],
+): VerifiedRunResult {
+	return {
+		ok: false,
+		selection: null,
+		apply: null,
+		failure: { code, message },
+		artifacts: { traces, report: "winner-report.md", ranking: "ranking.json" },
+		elapsedMs: Date.now() - startedAt,
+		finishedAt: new Date().toISOString(),
+	};
+}
+
+/** Write the winner's report and the verifier's ranking next to the run record. */
+export function writeResultArtifacts(
+	artifactDir: string,
+	winnerReport: string,
+	response: VerifierSelectResponse,
+): void {
+	const paths = verifiedRunFilePaths(artifactDir);
+	writeFileSync(paths.report, winnerReport, "utf8");
+	writeFileSync(paths.ranking, `${JSON.stringify(response, null, "\t")}\n`, "utf8");
 }

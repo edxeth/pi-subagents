@@ -4,8 +4,10 @@ import { isJsonObject, parseJson, readJsonString, type JsonObject } from "../../
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { buildParentEnvSnapshot } from "../../launch/child-env.ts";
 import { buildBackgroundLaunchPlan } from "../../launch/background.ts";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { SubagentLaunchContext } from "../../launch/prep.ts";
+import { ChildWorktreeError } from "../../worktree/errors.ts";
+import type { Checkout } from "../../worktree/paths.ts";
 import { runningSubagents } from "../../runtime/state.ts";
 import {
 	claimSpawnWidthSlot,
@@ -20,9 +22,19 @@ import { resolveVerifiedFanOutLaunch } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
 import { VerifierCriteriaError } from "../criteria.ts";
 import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
-import { WorktreeError } from "../worktrees.ts";
-import { candidateWorktreeBranchName, candidateWorktreeDirName, preflightWorktreeSource } from "../worktrees.ts";
 import { newRunId } from "../supervisor/run-client.ts";
+import {
+	type AttemptLaunchSnapshot,
+	attemptWorktree,
+	createAttemptWorktrees,
+	describeAttemptSource,
+	discardAttemptWorktrees,
+	handOverAttemptClaims,
+	type PlannedAttempt,
+	planAttempts,
+	resolveAttemptPaths,
+	takeAttemptLaunchSnapshot,
+} from "./attempt-provision.ts";
 import { waitForVerifiedOutcome } from "./launch-delivery.ts";
 import { startVerifiedRun, verifiedRunDirFor } from "./client.ts";
 import type { VerifiedCandidateSpec, VerifiedRunRequest } from "./types.ts";
@@ -32,9 +44,11 @@ import type { VerifiedCandidateSpec, VerifiedRunRequest } from "./types.ts";
  *
  * A launch of an agent marked `llm-as-a-verifier: true` becomes ONE logical
  * child: N candidates are planned here from one resolved launch plan
- * (byte-identical prompt), spawned in isolated git worktrees by a detached
- * supervisor, ranked when they settle, and routed back as a single outcome.
- * Per-candidate steer/result routes never exist in the parent.
+ * (byte-identical prompt), each in a child worktree made here from one launch
+ * snapshot of the parent checkout, spawned by a detached
+ * supervisor, ranked when they settle, and routed back as a single outcome
+ * whose winner's branch is handed back. Per-candidate steer/result routes
+ * never exist in the parent.
  */
 
 export class VerifiedLaunchError extends Error {
@@ -200,32 +214,38 @@ function requireFanoutPlan(taskArg: string | undefined, baseEnv: Record<string, 
 
 /**
  * Pre-flight rejections are configuration facts, not transient failures:
- * relaunching without a change cannot succeed, and fixing them usually means
- * committing/stashing the parent's own work or a user decision.
+ * relaunching without a change cannot succeed, and fixing them usually needs
+ * a user decision (another folder, a first commit, another worktree root).
  */
 function isConfigurationFactError(
 	error: unknown,
-): error is VerifiedLaunchError | WorktreeError | VerifierProfileError | VerifierCriteriaError {
+): error is VerifiedLaunchError | ChildWorktreeError | VerifierProfileError | VerifierCriteriaError {
 	return (
 		error instanceof VerifiedLaunchError ||
-		error instanceof WorktreeError ||
+		error instanceof ChildWorktreeError ||
 		error instanceof VerifierProfileError ||
 		error instanceof VerifierCriteriaError
 	);
 }
 
+const NO_SPEND_ADVICE =
+	"No attempt was launched and nothing was paid. Relaunching will fail the same way. Ask the user how to proceed; do not commit, stash, or edit agent or config files on your own.";
+
 /** Everything the candidate loop and request need from the pre-flight gate. */
 interface VerifiedFanOutPreflight {
 	fanout: ReturnType<typeof resolveVerifiedFanOutLaunch>;
 	verifier: ReturnType<typeof resolveVerifierModel>;
-	preflight: ReturnType<typeof preflightWorktreeSource>;
+	/** The parent checkout of the effective launch cwd (after the agent's `cwd` is resolved). */
+	checkout: Checkout;
+	/** Where the attempts' session files go, as the launch planner would put them. */
+	sessionDir: string;
 }
 
-function preflightVerifiedFanOut(
+async function preflightVerifiedFanOut(
 	params: SubagentParamsInput,
 	agentDefs: AgentDefaults,
 	ctx: SubagentLaunchContext,
-): VerifiedFanOutPreflight {
+): Promise<VerifiedFanOutPreflight> {
 	try {
 		const fanout = resolveVerifiedFanOutLaunch(
 			{
@@ -245,11 +265,19 @@ function preflightVerifiedFanOut(
 			);
 		}
 
-		return { fanout, verifier, preflight: preflightWorktreeSource(ctx.cwd) };
+		const paths = resolveAttemptPaths(params, agentDefs, ctx.cwd, ctx.sessionManager.getSessionFile() ?? null);
+		// Outside a repository or without commits there is nothing to snapshot; the error names the folder.
+		const checkout = await describeAttemptSource(paths.targetCwdForSession);
+
+		return { fanout, verifier, checkout, sessionDir: paths.sessionDir };
 	} catch (error) {
 		if (isConfigurationFactError(error)) {
-			error.message +=
-				" No attempt was launched and nothing was paid. Relaunching will fail the same way. Ask the user how to proceed; do not commit, stash, or edit agent or config files on your own.";
+			const where =
+				error instanceof ChildWorktreeError
+					? " llm-as-a-verifier runs its attempts in child worktrees of the launch folder's Git repository."
+					: "";
+
+			error.message += `${where} ${NO_SPEND_ADVICE}`;
 		}
 
 		throw error;
@@ -293,19 +321,24 @@ interface PlannedCandidates {
 	piCommandArgs: string[];
 }
 
+/** The run's launch source: the parent checkout and its one launch snapshot. */
+interface AttemptSource {
+	checkout: Checkout;
+	snapshot: AttemptLaunchSnapshot;
+}
+
 /**
- * Plan every candidate worktree launch. Candidate 1 freezes the task and env
- * snapshot every later candidate must reproduce byte-for-byte (the frozen-plan
- * contract); divergence in any later candidate aborts the launch.
+ * Plan every candidate launch in its attempt worktree, with its pre-chosen
+ * session file. Candidate 1 freezes the task and env snapshot every later
+ * candidate must reproduce byte-for-byte (the frozen-plan contract);
+ * divergence in any later candidate aborts the launch.
  */
 async function planVerifiedCandidates(
 	params: SubagentParamsInput,
 	candidateCtx: SubagentLaunchContext,
-	repoParent: string,
-	runId: string,
-	runDir: string,
-	repoRoot: string,
-	candidateCount: number,
+	run: { runId: string; runDir: string },
+	attempts: readonly PlannedAttempt[],
+	source: AttemptSource,
 ): Promise<PlannedCandidates> {
 	const specs: VerifiedCandidateSpec[] = [];
 	let frozenTaskArg: string | undefined;
@@ -316,13 +349,14 @@ async function planVerifiedCandidates(
 	let modelRef: string | undefined;
 	let piCommandArgs: string[] = [];
 
-	for (let index = 1; index <= candidateCount; index++) {
-		const worktree = join(repoParent, candidateWorktreeDirName(repoRoot, runId, index));
+	for (const attempt of attempts) {
+		const { index } = attempt;
 
 		const candidateParams: SubagentParamsInput = {
 			...params,
 			background: true,
-			forcedCwd: worktree,
+			forcedCwd: attempt.cwd,
+			sessionFile: attempt.sessionFile,
 		};
 
 		// Candidate 1 freezes the task and env every later candidate must reproduce.
@@ -331,7 +365,18 @@ async function planVerifiedCandidates(
 			frozenTaskArg,
 			frozenFullTask,
 			spawningDenied: true,
+			// createAttemptWorktrees makes this worktree before the attempt starts; the attempt gets the worktree child contract.
+			provisionedWorktree: attemptWorktree(attempt, source.snapshot.launchSnapshot, source.checkout.topLevel),
+			// Persisted in the attempt's launch metadata: subagent_resume refuses the session from any caller.
+			verifierRun: { runId: run.runId, index },
 		});
+
+		if (plan.launch.prepared.subagentSessionFile !== attempt.sessionFile) {
+			throw new VerifiedLaunchError(
+				`candidate ${index} was planned with session file ${plan.launch.prepared.subagentSessionFile}, not its attempt's ${attempt.sessionFile}`,
+				"session-file",
+			);
+		}
 
 		if (index === 1) {
 			frozenTaskArg = plan.taskArg;
@@ -349,15 +394,16 @@ async function planVerifiedCandidates(
 		}
 
 		denyCandidateSpawning(plan.launch.envVars);
-		// Ticket 08: candidate sessions are non-resumable once their run is
-		// finalized; this marker lets subagent_resume fail with the precise
-		// error instead of resurrecting a session in a deleted worktree.
-		plan.launch.envVars.PI_SUBAGENT_VF_RUN_DIR = runDir;
+		// The attempt process knows it is one: subagent_resume run from inside an
+		// attempt refuses, a second guard next to the target's own marker above.
+		plan.launch.envVars.PI_SUBAGENT_VF_RUN_DIR = run.runDir;
 		specs.push({
 			index,
-			sessionFile: plan.launch.prepared.subagentSessionFile,
-			worktree,
-			internalBranch: candidateWorktreeBranchName(runId, index),
+			sessionFile: attempt.sessionFile,
+			worktree: attempt.worktreePath,
+			internalBranch: attempt.branch,
+			childId: attempt.childId,
+			recordsFolder: attempt.recordsFolder,
 			args: plan.args,
 			env: plan.launch.envVars,
 			launchEntryCount: plan.launch.launchEntryCount,
@@ -377,7 +423,7 @@ async function planVerifiedCandidates(
 function buildVerifiedRunRequest(
 	params: SubagentParamsInput,
 	fanout: ReturnType<typeof resolveVerifiedFanOutLaunch>,
-	preflight: ReturnType<typeof preflightWorktreeSource>,
+	source: AttemptSource,
 	planned: PlannedCandidates,
 	frozenVerifier: VerifiedRunRequest["verifier"],
 	endpoint: SessionEndpoint,
@@ -390,8 +436,9 @@ function buildVerifiedRunRequest(
 		piCommandArgs: planned.piCommandArgs,
 		taskArtifact: planned.frozen.taskArg.slice(1),
 		taskPrompt: planned.fullTask,
-		sourceRepo: preflight.repoRoot,
-		baseCommit: preflight.baseCommit,
+		sourceRepo: source.checkout.topLevel,
+		baseCommit: source.snapshot.head,
+		launchSnapshot: source.snapshot.launchSnapshot,
 		agent: params.agent,
 		candidateCount: fanout.candidates,
 		candidates: planned.specs,
@@ -450,11 +497,10 @@ export async function launchVerifiedFanOut(
 	ctx: SubagentLaunchContext,
 	options: { signal?: AbortSignal; awaited?: boolean; slotsPreReserved?: boolean } = {},
 ): Promise<VerifiedFanOutLaunch> {
-	const { fanout, verifier, preflight } = preflightVerifiedFanOut(params, agentDefs, ctx);
+	const { fanout, verifier, checkout, sessionDir } = await preflightVerifiedFanOut(params, agentDefs, ctx);
 
 	const runId = newRunId();
 	const runDir = verifiedRunDirFor(verifiedRunsBaseDir(ctx.cwd), runId);
-	const repoParent = dirname(preflight.repoRoot);
 
 	// Slot accounting: the fan-out's N candidates consume N spawn slots,
 	// reserved before any worktree creation or verifier spend. The subagent
@@ -479,32 +525,42 @@ export async function launchVerifiedFanOut(
 	};
 
 	try {
+		// ONE launch snapshot of the parent checkout, taken before the supervisor starts; every attempt starts from it.
+		const snapshot = await takeAttemptLaunchSnapshot(checkout);
+		const attempts = await planAttempts(snapshot.launchSnapshot, runId, sessionDir, fanout.candidates);
 		// SPEC normalization profile: candidates are background, auto-exit,
 		// non-spawning workers with durable sessions; everything else about
 		// the agent definition is preserved.
 		const candidateCtx: SubagentLaunchContext = { ...ctx, autoExit: true };
-
-		const planned = await planVerifiedCandidates(
-			params,
-			candidateCtx,
-			repoParent,
-			runId,
-			runDir,
-			preflight.repoRoot,
-			fanout.candidates,
-		);
+		const source = { checkout, snapshot };
+		const planned = await planVerifiedCandidates(params, candidateCtx, { runId, runDir }, attempts, source);
 
 		const mockVerifier = process.env[MOCK_VERIFIER_ENV];
 		const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteria.path, mockVerifier);
 		const endpoint = sessionEndpoint(ctx);
-		const request = buildVerifiedRunRequest(params, fanout, preflight, planned, frozenVerifier, endpoint);
+		const request = buildVerifiedRunRequest(params, fanout, source, planned, frozenVerifier, endpoint);
 
-		const started = startVerifiedRun({
-			baseDir: verifiedRunsBaseDir(ctx.cwd),
-			runId,
-			request,
+		const provisioned = await createAttemptWorktrees({
+			checkout,
+			snapshot: snapshot.launchSnapshot,
+			attempts,
+			agent: params.agent,
+			owner: { runId, runDir },
+			sessionId: ctx.sessionManager.getSessionId(),
 		});
 
+		let started: ReturnType<typeof startVerifiedRun>;
+
+		try {
+			started = startVerifiedRun({ baseDir: verifiedRunsBaseDir(ctx.cwd), runId, request });
+		} catch (error) {
+			// No supervisor runs, so no attempt ever starts: its worktrees and attempt branches go with the launch
+			// (`discardCreatedWorktree`, the one rollback that deletes branches).
+			return await discardAttemptWorktrees(provisioned, error instanceof Error ? error : new Error(String(error)));
+		}
+
+		// The supervisor owns the attempts from here; the parent may exit at any time after this.
+		await handOverAttemptClaims(provisioned, runId, started.supervisorPid);
 		reservedExtra = 0; // ownership transferred to the completion promise
 
 		const { running, startTime } = buildVerifiedRunningEntry(

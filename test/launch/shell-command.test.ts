@@ -51,6 +51,25 @@ void describe("interactive shell command builder", () => {
 		}
 	});
 
+	void it("names the spawn acknowledgement markers next to the done sentinel only when asked", () => {
+		const plain = buildInteractiveShellCommand({ piArgs: [], envOverrides: {}, doneSentinelFile: "/tmp/done.txt" });
+
+		const acknowledged = buildInteractiveShellCommand({
+			piArgs: [],
+			envOverrides: {},
+			doneSentinelFile: "/tmp/done.txt",
+			acknowledgeSpawn: true,
+		});
+
+		const plainCapsule = JSON.parse(readFileSync(plain.capsulePath, "utf8"));
+		const acknowledgedCapsule = JSON.parse(readFileSync(acknowledged.capsulePath, "utf8"));
+		assert.equal("spawnedFile" in plainCapsule || "spawnFailedFile" in plainCapsule, false, "nothing waits on them");
+		assert.equal(acknowledgedCapsule.spawnedFile, "/tmp/done.txt.spawned");
+		assert.equal(acknowledgedCapsule.spawnFailedFile, "/tmp/done.txt.spawn-failed");
+		plain.dispose();
+		acknowledged.dispose();
+	});
+
 	void it("filters the parent snapshot with deny-env patterns and strips shell bookkeeping", () => {
 		const previousGlobal = process.env.PI_SUBAGENT_ENV_DENY;
 		process.env.TEST_DENY_A = "a";

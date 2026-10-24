@@ -110,6 +110,20 @@ void describe("artifact storage", () => {
 		assert.equal(getArtifactProjectName(nested), "real-project");
 		assert.equal(getProjectArtifactsDir(nested), join(explicitRoot, "real-project", "artifacts"));
 	});
+
+	void it("names the project after PI_SUBAGENT_REPOSITORY_ROOT when a worktree child inherits it", () => {
+		const worktree = join(dir, "worktrees", "repo-0123", "0123456789ab");
+		mkdirSync(join(worktree, "src"), { recursive: true });
+		writeFileSync(join(worktree, ".git"), "gitdir: elsewhere\n");
+
+		assert.equal(getArtifactProjectName(join(worktree, "src")), "0123456789ab", "without the variable: today's rule");
+		process.env.PI_SUBAGENT_REPOSITORY_ROOT = join(dir, "top-level-repo");
+		assert.equal(getArtifactProjectName(join(worktree, "src")), "top-level-repo");
+		assert.equal(
+			getProjectArtifactsDir(join(worktree, "src")),
+			join(homedir(), ".pi", "history", "top-level-repo", "artifacts"),
+		);
+	});
 });
 
 void describe("child context boundary", () => {

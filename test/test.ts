@@ -14,6 +14,8 @@ await import("./session/exit-sidecar.test.ts");
 
 await import("./session/timeout-sidecar.test.ts");
 
+await import("./session/worktree-sidecar.test.ts");
+
 await import("./session/launch-metadata-reader.test.ts");
 
 await import("./session/orchestrator-state.test.ts");
@@ -40,6 +42,10 @@ await import("./tools/subagent-tool-input.test.ts");
 
 await import("./tools/subagent-launch-errors.test.ts");
 
+await import("./tools/worktree-launch-notes.test.ts");
+
+await import("./tools/resume-tool-worktree.test.ts");
+
 await import("./tools/subagent-kill-tool.test.ts");
 
 await import("./tools/skill-visibility.test.ts");
@@ -52,7 +58,35 @@ await import("./vf/supervisor.test.ts");
 
 await import("./vf/supervisor-runtime.test.ts");
 
-await import("./vf/worktrees.test.ts");
+await import("./vf/attempt-worktrees.test.ts");
+
+await import("./vf/attempt-sweep.test.ts");
+
+await import("./vf/attempt-finalize.test.ts");
+
+await import("./worktree/git.test.ts");
+
+await import("./worktree/paths.test.ts");
+
+await import("./worktree/snapshot.test.ts");
+
+await import("./worktree/record.test.ts");
+
+await import("./worktree/claim.test.ts");
+
+await import("./worktree/liveness.test.ts");
+
+await import("./worktree/include.test.ts");
+
+await import("./worktree/capture.test.ts");
+
+await import("./worktree/guard.test.ts");
+
+await import("./worktree/handoff.test.ts");
+
+await import("./worktree/sweep.test.ts");
+
+await import("./worktree/create.test.ts");
 
 await import("./vf/flatten.test.ts");
 
@@ -70,11 +104,19 @@ await import("./vf/verified-run.test.ts");
 
 await import("./vf/delivery-protocol.test.ts");
 
+await import("./vf/provenance-notice.test.ts");
+
 await import("./vf/run-result-shapes.test.ts");
 
 await import("./vf/capability-gate.test.ts");
 
-await import("./vf/apply-gate.test.ts");
+await import("./vf/attempt-handoff.test.ts");
+
+await import("./vf/attempt-handoff-live.test.ts");
+
+await import("./vf/attempt-child-contract.test.ts");
+
+await import("./vf/attempt-resume.test.ts");
 
 await import("./tools/tool-policy.test.ts");
 
@@ -87,6 +129,10 @@ await import("./tools/subagent-context-reminders.test.ts");
 await import("./tools/timeout-reminders.test.ts");
 
 await import("./tools/child-progress-stamp.test.ts");
+
+await import("./tools/worktree-child.test.ts");
+
+await import("./tools/worktree-child-session.test.ts");
 
 await import("./tools/exit-signal.test.ts");
 
@@ -156,6 +202,10 @@ await import("./launch/model-tags.test.ts");
 
 await import("./launch/env-frontmatter.test.ts");
 
+await import("./launch/worktree-launch.test.ts");
+
+await import("./launch/worktree-launch-ownership.test.ts");
+
 await import("./agents/definitions-agent-list.test.ts");
 
 await import("./agents/agent-list-runtime-contract.test.ts");
@@ -171,6 +221,8 @@ await import("./agents/verified-field.test.ts");
 await import("./agents/verified-field-split.test.ts");
 
 await import("./agents/enabled-toggle.test.ts");
+
+await import("./agents/worktree-field.test.ts");
 
 await import("./spawn/policy.test.ts");
 
@@ -234,6 +286,20 @@ await import("./runtime/wait.test.ts");
 
 await import("./runtime/shutdown-policy.test.ts");
 
+await import("./runtime/worktree-run-end.test.ts");
+
+await import("./runtime/worktree-parent-exit.test.ts");
+
+await import("./runtime/worktree-parent-reload.test.ts");
+
+await import("./runtime/parent-delivery.test.ts");
+
+await import("./runtime/worktree-timeout-restart.test.ts");
+
+await import("./runtime/worktree-run-end-delivery.test.ts");
+
+await import("./runtime/worktree-run-end-failures.test.ts");
+
 await import("./runtime/resume-tool.test.ts");
 
 await import("./runtime/resume-prompt-delivery.test.ts");
@@ -241,6 +307,14 @@ await import("./runtime/resume-prompt-delivery.test.ts");
 await import("./runtime/resume-zellij-delivery.test.ts");
 
 await import("./runtime/resume-env-deny.test.ts");
+
+await import("./runtime/resume-legacy-worktree.test.ts");
+
+await import("./runtime/worktree-resume.test.ts");
+
+await import("./runtime/worktree-resume-takeover.test.ts");
+
+await import("./runtime/worktree-resume-start.test.ts");
 
 await import("./runtime/skill-visibility-env.test.ts");
 
@@ -257,6 +331,8 @@ await import("./runtime/final-context-usage.test.ts");
 await import("./runtime/interactive-watch-usage-source.test.ts");
 
 await import("./runtime/interactive-watch-timeout.test.ts");
+
+await import("./runtime/interactive-watch-sentinel-cleanup.test.ts");
 
 await import("./runtime/resume-grant.test.ts");
 
@@ -325,6 +401,8 @@ await import("./runtime/cache-warming-extension-loading.test.ts");
 await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
+
+await import("./tooling/pi-free-zone.test.ts");
 
 await import("./subagents-wiring.test.ts");
 

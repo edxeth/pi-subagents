@@ -2,14 +2,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults, type AgentDefaults } from "../../src/agents/definitions.ts";
-import { candidateWorktreeBranchName } from "../../src/vf/worktrees.ts";
 import {
 	cancelVerifiedRun,
 	listVerifiedRuns,
 	respawnVerifiedSupervisor,
 	waitForVerifiedRunResult,
 } from "../../src/vf/run/client.ts";
-import { launchVerifiedFanOut, VerifiedLaunchError } from "../../src/vf/run/launch.ts";
+import { launchVerifiedFanOut, VerifiedLaunchError, verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
 import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
@@ -103,7 +102,7 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir, runId } = buildSupervisedRun(repo, fakePi, captureDir, [
+		const { runDir, runId } = await buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", change: "good change" },
 			{ marker: "VF-MID", change: "mid change" },
 			{ marker: "", change: "plain change" },
@@ -124,22 +123,20 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		const paths = verifiedRunFilePaths(runDir);
 		assert.equal(existsSync(paths.ranking), true);
 		assert.equal(manifest.result?.artifacts.traces.length, 3);
-		assert.equal(manifest.result?.apply?.applied, true, "winner applied by the live supervisor");
-		assert.equal(existsSync(manifest.request.candidates[0].worktree), false, "worktree removed after apply");
-		assert.equal(
-			run(repo, "show-ref", "--verify", `refs/heads/${candidateWorktreeBranchName(runId, 1)}`).length > 0,
-			true,
-			"winner snapshot branch retained",
-		);
-		// The winner's change is staged in the source repo (cherry-pick --no-commit).
-		assert.equal(run(repo, "status", "--porcelain"), "A  change.txt");
+		// The winner's branch is handed back, the final run's folders are removed, branches stay.
+		assert.equal(manifest.result?.apply, null, "nothing is staged");
+		assert.equal(manifest.result?.handoff?.branch, manifest.request.candidates[0].internalBranch);
+		assert.equal(manifest.request.candidates[0].internalBranch, `pi-subagents/vf/${runId.replace(/^vf-/, "")}/w1`);
+		assert.equal(existsSync(manifest.request.candidates[0].worktree), false, "folder removed once final");
+		assert.equal(run(repo, "show", `${manifest.request.candidates[0].internalBranch}:change.txt`), "good change");
+		assert.equal(run(repo, "status", "--porcelain"), "", "the parent checkout is unchanged");
 	});
 
 	void it("fails the whole run when fewer than two distinct candidates completed", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
+		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", change: "good change" },
 			{ marker: "VF-MID", exitCode: 1, change: "mid change" },
 		]);
@@ -157,7 +154,7 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
+		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", change: "identical" },
 			{ marker: "VF-GOOD", change: "identical" },
 		]);
@@ -167,35 +164,11 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		assert.equal(manifest.result?.failure?.code, "insufficient-distinct-candidates");
 	});
 
-	void it("fails closed before spend when the source base drifted", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-
-		const { runDir } = buildSupervisedRun(
-			repo,
-			fakePi,
-			captureDir,
-			[
-				{ marker: "VF-GOOD", change: "a" },
-				{ marker: "VF-MID", change: "b" },
-			],
-			{ baseCommit: "0123456789012345678901234567890123456789" },
-		);
-
-		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		assert.equal(manifest.state, "failed");
-		assert.equal(manifest.result?.failure?.code, "base-drift");
-		// No worktrees were created and no candidate ever spawned.
-		const siblings = readdirSync(parent).filter((name) => name.includes("-vf-"));
-		assert.deepEqual(siblings, []);
-		assert.deepEqual(readdirSync(captureDir), []);
-	});
-
 	void it("cancels a live run: candidates killed, state cancelled, nothing applied", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
+		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", beforeMs: 30_000, change: "a" },
 			{ marker: "VF-MID", beforeMs: 30_000, change: "b" },
 		]);
@@ -216,7 +189,7 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
+		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", beforeMs: 4_000, change: "good change" },
 			{ marker: "VF-MID", beforeMs: 4_000, change: "mid change" },
 		]);
@@ -233,6 +206,10 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		// The replacement adopted the ORIGINAL candidates: exactly one spawn
 		// each, never a re-spawn.
 		assert.equal(readdirSync(captureDir).length, 2);
+		// It took over the dead supervisor's claims, captured the attempts, and handed back the winner.
+		assert.equal(manifest.result?.handoff?.branch, manifest.request.candidates[0].internalBranch);
+
+		for (const spec of manifest.request.candidates) assert.equal(existsSync(spec.worktree), false, spec.worktree);
 	});
 });
 
@@ -311,10 +288,12 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		// Apply gate: worktrees removed, branch retained; the winner tree here
 		// equals the base (candidates wrote no change), so nothing is staged.
 		assert.equal(existsSync(finalManifest.result?.selection?.winnerWorktree ?? ""), false);
+		assert.equal(finalManifest.result?.handoff?.hasChanges, false);
+		assert.match(result.summary, /## Worktree handoff/);
 		assert.equal(
-			run(repo, "show-ref", "--verify", `refs/heads/${candidateWorktreeBranchName(runId, 1)}`).length > 0,
+			run(repo, "show-ref", "--verify", `refs/heads/${finalManifest.request.candidates[0].internalBranch}`).length > 0,
 			true,
-			"winner snapshot branch retained",
+			"winner branch retained",
 		);
 		assert.equal(run(repo, "status", "--porcelain"), "");
 		rmSync(artifactRoot, { recursive: true, force: true });
@@ -342,8 +321,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			},
 		);
 		assert.deepEqual(listVerifiedRuns(artifactRoot), [], "no run was started");
-		const siblings = readdirSync(parent).filter((name) => name.includes("-vf-"));
-		assert.deepEqual(siblings, [], "no worktrees created");
+		assert.equal(existsSync(join(parent, "worktrees")), false, "no worktrees created");
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 
@@ -467,21 +445,89 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		}
 	});
 
-	void it("fails closed on a dirty source tree before any spend", async () => {
+	void it("launches from a dirty parent: every attempt starts from the one launch snapshot", async () => {
 		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 		const agentDefs = loadVfAgent(repo);
 		writeFileSync(join(repo, "dirty.txt"), "dirty\n");
+		const statusBefore = run(repo, "status", "--porcelain");
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+
+		const { running, runDir } = await launchVerifiedFanOut(
+			{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
+			agentDefs,
+			ctx,
+		);
+
+		assert.ok(running.completionPromise);
+		await running.completionPromise;
+		const manifest = readVerifiedRunManifest(runDir);
+		assert.equal(manifest.version, 4);
+
+		for (const spec of manifest.request.candidates) {
+			assert.equal(run(repo, "show", `${spec.internalBranch}:dirty.txt`), "dirty");
+		}
+
+		assert.equal(run(repo, "status", "--porcelain"), statusBefore, "the parent checkout is unchanged");
+		rmSync(artifactRoot, { recursive: true, force: true });
+	});
+
+	void it("fails the launch outside a Git repository, naming the folder, before anything is created", async () => {
+		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
+		const agentDefs = loadVfAgent(repo);
+		const outside = createTestDir();
+		const artifactRoot = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		await assert.rejects(
+			launchVerifiedFanOut(
+				{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker", cwd: outside },
+				agentDefs,
+				ctx,
+			),
+			(error: Error) => error.message.includes(outside) && /not inside a Git repository/.test(error.message),
+		);
+		assert.deepEqual(listVerifiedRuns(artifactRoot), []);
+		rmSync(artifactRoot, { recursive: true, force: true });
+	});
+
+	void it("rolls back the attempt worktrees and their branches when the supervisor cannot start", async () => {
+		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
+		const agentDefs = loadVfAgent(repo);
+		const artifactRoot = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		// An override without a command: the supervisor spawn fails after the parent made the attempts.
+		process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME = '""';
+		const statusBefore = run(repo, "status", "--porcelain");
+
 		await assert.rejects(
 			launchVerifiedFanOut(
 				{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
 				agentDefs,
 				ctx,
 			),
-			/dirty/,
+			/PI_SUBAGENT_SUPERVISOR_RUNTIME did not contain a command/,
 		);
-		assert.deepEqual(listVerifiedRuns(artifactRoot), []);
+
+		// The run record was written before the spawn failed; it names the attempts the launch made.
+		const [runDir] = listVerifiedRuns(verifiedRunsBaseDir(repo));
+		assert.ok(runDir, "the launch wrote its run record before starting the supervisor");
+		const specs = readVerifiedRunManifest(runDir).request.candidates;
+		assert.ok(specs.length > 1, "the fan-out planned several attempts");
+
+		// No attempt ever ran, so nothing of it stays: no branch, no worktree, no records folder.
+		for (const spec of specs) {
+			assert.equal(existsSync(spec.worktree), false, `the attempt folder ${spec.worktree} was removed`);
+			assert.ok(spec.recordsFolder, "a version 4 attempt names its records folder");
+			assert.equal(existsSync(spec.recordsFolder), false, `the records folder ${spec.recordsFolder} was removed`);
+		}
+
+		assert.equal(run(repo, "branch", "--list", "pi-subagents/vf/*"), "", "the attempt branches were deleted");
+		assert.equal(
+			run(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)?.length,
+			1,
+			"only the parent checkout",
+		);
+		assert.equal(run(repo, "status", "--porcelain"), statusBefore, "the parent checkout is unchanged");
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 

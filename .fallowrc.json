@@ -11,6 +11,46 @@
 		{ "implements": "ExtensionAPI", "members": ["*"] },
 		{ "implements": "TUI", "members": ["*"] }
 	],
+	// The detached verifier supervisors (src/vf/supervisor/main.ts and verified-main.ts, spawned by path) run
+	// outside Pi, so their runtime import closure loads no Pi package. The pi-free zone lists that closure; a
+	// pi-free file may value-import pi-free files only. Top-level `import type` / `export type` are erased at
+	// runtime and may reach anything; the inline `{ type X }` forms still load the module, and the oxlint rules
+	// for the same file list reject them (.oxlintrc.json: the override with the pi-free plugin). Zones match in
+	// order, so pi-free comes before the catch-all. test/tooling/pi-free-zone.test.ts keeps the two lists identical.
+	"boundaries": {
+		"zones": [
+			{
+				"name": "pi-free",
+				"patterns": [
+					"src/worktree/**",
+					"src/vf/supervisor/main.ts",
+					"src/vf/supervisor/verified-main.ts",
+					"src/vf/supervisor/attempt-worktrees.ts",
+					"src/vf/supervisor/manifest.ts",
+					"src/vf/supervisor/outcome-message.ts",
+					"src/vf/supervisor/verified-settle.ts",
+					"src/vf/verifier/bridge-contract.ts",
+					"src/vf/verifier/bridge.ts",
+					"src/vf/verifier/venv.ts",
+					"src/vf/run/manifest-schema.ts",
+					"src/vf/run/run-finality.ts",
+					"src/vf/run/types.ts",
+					"src/vf/flatten.ts",
+					"src/vf/model-ref.ts",
+					"src/agents/config-dir.ts",
+					"src/agents/definitions.ts",
+					"src/agents/model-refs.ts",
+					"src/runtime/process-group-liveness.ts",
+					"src/session/session-json.ts",
+					"src/session/session.ts",
+					"src/tools/optional-dependency.ts",
+					"src/tools/tool-names.ts"
+				]
+			},
+			{ "name": "pi-host", "patterns": ["**"] }
+		],
+		"rules": [{ "from": "pi-free", "allow": ["pi-free"], "allowTypeOnly": ["pi-host"] }]
+	},
 	"rules": {
 		"unused-files": "error",
 		"unused-exports": "error",
@@ -21,6 +61,7 @@
 		"unresolved-imports": "error",
 		"duplicate-exports": "error",
 		"circular-dependencies": "error",
+		"boundary-violation": "error",
 		"stale-suppressions": "error"
 	}
 }

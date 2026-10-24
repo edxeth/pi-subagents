@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
+import { parseArgs } from "@earendil-works/pi-coding-agent";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,7 +33,12 @@ import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
-import { buildSkillLaunchPlan, formatInjectedSkills, type SkillLaunchPlan } from "./skills.ts";
+import {
+	buildSkillLaunchPlan,
+	buildSourceSkillLaunchArgs,
+	formatInjectedSkills,
+	type SkillLaunchPlan,
+} from "./skills.ts";
 
 export { normalizeModelRef, resolveAvailableModelRef } from "./child-launch-plan.ts";
 
@@ -162,7 +168,8 @@ export async function prepareSubagentLaunch(
 		skillLaunchPlan,
 		sessionFile,
 		runtimePaths,
-		subagentSessionFile,
+		// An internal caller may choose the child session file before planning (`LaunchRuntimeOverrides.sessionFile`).
+		subagentSessionFile: params.sessionFile ?? subagentSessionFile,
 		sessionTitle,
 		denySet,
 		effectiveExtensions,
@@ -325,21 +332,44 @@ export async function getPersistedSessionParityArgs(
 
 	if (metadata.noContextFiles) args.push("--no-context-files");
 	args.push(...getSubagentToolLaunchArgs(metadata.tools, new Set(metadata.denyTools), spawningAllowed));
-	args.push(
-		...(
-			await buildSkillLaunchPlan(
-				metadata.skills,
-				undefined,
-				metadata.cwd ?? process.cwd(),
-				metadata.agentConfigDir,
-				metadata.extensions,
-			)
-		).launchArgs,
-	);
+	args.push(...(await getPersistedSkillLaunchArgs(metadata, modeOverride ?? metadata.mode)));
 	args.push(...getPersistedApprovalLaunchArgs(metadata, modeOverride ?? metadata.mode));
 	args.push(...getFlagsLaunchArgs(metadata.flags));
 
 	return args;
+}
+
+/**
+ * The skill args of a resumed or restarted child. A worktree child runs in its
+ * worktree, where Pi would discover project skills from the worktree instead
+ * of the source cwd, so it gets the skills Pi discovers at the source cwd
+ * under the child's project trust, as at its launch (`childSkillLaunchArgs`).
+ */
+async function getPersistedSkillLaunchArgs(
+	metadata: StoredSubagentLaunchMetadata,
+	mode: ResumeMode,
+): Promise<string[]> {
+	const sourceCwd = metadata.cwd ?? process.cwd();
+
+	const plan = await buildSkillLaunchPlan(
+		metadata.skills,
+		undefined,
+		sourceCwd,
+		metadata.agentConfigDir,
+		metadata.extensions,
+	);
+
+	if (!metadata.worktree) return plan.launchArgs;
+
+	// Pi's own parser reads the trust flags, so an option value that looks like a flag is no approval.
+	const trustArgs = [...getPersistedApprovalLaunchArgs(metadata, mode), ...getFlagsLaunchArgs(metadata.flags)];
+
+	return buildSourceSkillLaunchArgs(plan, {
+		cwd: sourceCwd,
+		agentDir: metadata.agentConfigDir,
+		extensionSpecs: metadata.extensions,
+		projectTrusted: parseArgs(trustArgs).projectTrustOverride === true,
+	});
 }
 
 export function cleanupNoSessionSessionFile(running: Pick<RunningSubagent, "noSession" | "sessionFile">): void {

@@ -144,6 +144,7 @@ void describe("tagged model IDs in the roster", () => {
 			thinking: "high",
 			allowedModels: "synthetic/other",
 			spawning: false,
+			ownWorktree: false,
 			visibleTo: ["all"],
 		};
 
@@ -177,6 +178,7 @@ void describe("tagged model IDs in the roster", () => {
 					model: "synthetic/engine:latest",
 					thinking: "low",
 					spawning: false,
+					ownWorktree: false,
 					visibleTo: ["all"],
 				},
 			],

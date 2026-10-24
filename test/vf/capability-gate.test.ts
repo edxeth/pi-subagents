@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { basename, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
-import { candidateWorktreeBranchName } from "../../src/vf/worktrees.ts";
 import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import {
 	acquireVerifiedRunDeliveryLease,
@@ -123,7 +122,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -169,13 +168,64 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.match(manifest.result?.failure?.message ?? "", /no A-T score-token logprobs/);
 		assert.equal(manifest.candidates.length, 0, "no candidate ever spawned");
 		assert.deepEqual(readdirSync(captureDir), [], "no candidate process ran");
+		// The parent made the attempt worktrees before the supervisor started; the
+		// failed probe made the run final, so the untouched attempts were captured and removed.
 		assert.deepEqual(
-			readdirSync(parent).filter((name) => name.includes("-vf-")),
-			[],
-			"no worktrees created",
+			manifest.result?.attempts?.map((attempt) => attempt.outcome),
+			["removed", "removed"],
 		);
+
+		for (const spec of manifest.request.candidates) {
+			assert.equal(existsSync(spec.worktree), false, spec.worktree);
+			assert.equal(
+				run(repo, "rev-parse", `refs/heads/${spec.internalBranch}`),
+				manifest.request.launchSnapshot?.commit,
+				`the untouched attempt branch ${spec.internalBranch} stays at the launch snapshot`,
+			);
+		}
+
 		assert.equal(run(repo, "status", "--porcelain"), "");
 		// A pre-candidate failure cannot be retried as a verification retry.
+		assert.throws(() => retryVerifiedRunVerification(runDir), /not a selection-phase failure/);
+	});
+
+	void it("gives a verifier failure before any attempt started the code probe-failed, which is final", async () => {
+		const { repo, fakePi, captureDir, parent } = setupFixture();
+		fixtureRoot = parent;
+
+		// The criteria file is gone by the time the supervisor probes: the
+		// bridge reports a verifier failure, whose code would be retryable
+		// after the attempts ran. With no attempt started, a retry has nothing
+		// to re-rank, so the run must be final.
+		const { runDir } = await buildSupervisedRun(
+			repo,
+			fakePi,
+			captureDir,
+			[
+				{ marker: "VF-GOOD", change: "a" },
+				{ marker: "VF-MID", change: "b" },
+			],
+			{ verifier: { criteriaPath: join(parent, "deleted-criteria.md") } },
+		);
+
+		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		assert.equal(manifest.state, "failed");
+		assert.equal(manifest.result?.failure?.code, "probe-failed");
+		assert.match(manifest.result?.failure?.message ?? "", /criteria file not found/);
+		assert.doesNotMatch(manifest.result?.failure?.message ?? "", /retryVerifiedRunVerification/);
+		assert.equal(manifest.candidates.length, 0, "no attempt ever started");
+		assert.deepEqual(readdirSync(captureDir), [], "no candidate process ran");
+		// Final: the attempts were captured and their folders removed; the branches stay.
+		assert.deepEqual(
+			manifest.result?.attempts?.map((attempt) => attempt.outcome),
+			["removed", "removed"],
+		);
+
+		for (const spec of manifest.request.candidates) {
+			assert.equal(existsSync(spec.worktree), false, spec.worktree);
+			assert.match(run(repo, "rev-parse", `refs/heads/${spec.internalBranch}`), /^[0-9a-f]{40}$/);
+		}
+
 		assert.throws(() => retryVerifiedRunVerification(runDir), /not a selection-phase failure/);
 	});
 
@@ -183,7 +233,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir, runId } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -215,8 +265,8 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		}
 
 		assert.ok(
-			run(repo, "show-ref", "--verify", `refs/heads/${candidateWorktreeBranchName(runId, 1)}`).length > 0,
-			"snapshot branch retained",
+			run(repo, "show-ref", "--verify", `refs/heads/${manifest.request.candidates[0].internalBranch}`).length > 0,
+			"attempt branch retained",
 		);
 		assert.equal(existsSync(defaultVerifierCachePath(runDir)), true, "halted attempt wrote its cache");
 		assert.equal(run(repo, "status", "--porcelain"), "");
@@ -226,7 +276,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir, runId } = buildSupervisedRun(
+		const { runDir, runId } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -265,12 +315,13 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(retried.result?.selection?.winnerIndex, 1, "VF-GOOD candidate wins after the retry");
 		// The retry re-ranked frozen traces: exactly N candidate spawns ever.
 		assert.equal(readdirSync(captureDir).length, 3);
-		// Ticket 08: the retry's winner went through the apply gate.
-		assert.equal(retried.result?.apply?.applied, true);
-		assert.equal(run(repo, "status", "--porcelain"), "A  change.txt");
+		// The retry's winner is handed back on its branch; nothing is staged.
+		assert.equal(retried.result?.apply, null);
+		assert.equal(retried.result?.handoff?.branch, retried.request.candidates[0].internalBranch);
+		assert.equal(run(repo, "status", "--porcelain"), "");
 
 		for (const spec of retried.request.candidates) {
-			assert.equal(existsSync(spec.worktree), false, `worktree removed after apply: ${spec.worktree}`);
+			assert.equal(existsSync(spec.worktree), false, `worktree removed once the run is final: ${spec.worktree}`);
 		}
 
 		// A completed run has nothing left to retry.
@@ -285,7 +336,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(
+		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
 			captureDir,
@@ -321,7 +372,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
+		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", change: "identical" },
 			{ marker: "VF-GOOD", change: "identical" },
 			{ marker: "VF-MID", change: "different" },
@@ -340,7 +391,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		const { runDir } = buildSupervisedRun(repo, fakePi, captureDir, [
+		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
 			{ marker: "VF-GOOD", change: "identical" },
 			{ marker: "VF-GOOD", change: "identical" },
 		]);
@@ -358,7 +409,7 @@ function retriableManifest(
 	firstCandidateSettled = true,
 ): VerifiedRunManifest {
 	return {
-		version: 3,
+		version: 4,
 		runId: basename(runDir),
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),

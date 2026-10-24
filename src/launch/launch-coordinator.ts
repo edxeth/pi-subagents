@@ -2,13 +2,15 @@ import { existsSync } from "node:fs";
 import { getMuxBackend, resolveHerdrPlacementPolicy, resolveZellijPlacementPolicy } from "../mux.ts";
 import { ChildSessionStorage } from "../session/child-session-storage.ts";
 import { getEntryCount } from "../session/session.ts";
+import { writeVerifierAttemptSidecar } from "../session/verifier-attempt-sidecar.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
+	type PersistedVerifierRunLaunchMetadata,
 	type ResumeMode,
 	resolveEffectiveSessionMode,
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
-import type { SubagentParamsInput } from "../types.ts";
+import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
@@ -22,6 +24,25 @@ import {
 	type SubagentLaunchContext,
 } from "./prep.ts";
 import { getNoSessionSeedMode, seedPreparedSubagentSession } from "./seed-child-session.ts";
+import {
+	childSkillLaunchArgs,
+	childWorktreeEnv,
+	type LaunchedChildWorktree,
+	prepareChildWorktree,
+	type ProvisionedChildWorktree,
+	provisionedChildWorktreeEnv,
+	runDiscardingOnFailure,
+} from "./worktree-launch.ts";
+
+/** How a launch is coordinated. */
+interface CoordinationOptions {
+	mode: ResumeMode;
+	systemPrompt?: string;
+	/** The worktree the caller makes for this child (a verified fan-out attempt, placed with `forcedCwd`); none is created here. */
+	provisionedWorktree?: ProvisionedChildWorktree;
+	/** The verified run this child is an attempt of; persisted so resume refuses the session. */
+	verifierRun?: PersistedVerifierRunLaunchMetadata;
+}
 
 interface CoordinatedSystemPrompt {
 	flag: "--system-prompt" | "--append-system-prompt";
@@ -42,7 +63,13 @@ export interface CoordinatedSubagentLaunch {
 	systemPrompt?: CoordinatedSystemPrompt;
 	launchMetadata: PersistedSubagentLaunchMetadata;
 	envVars: Record<string, string>;
+	/** Skill args for the child command; a worktree child gets the skills discovered at its source cwd. */
+	skillLaunchArgs: string[];
 	launchEntryCount: number;
+	/** The child worktree the child runs in; undefined when it runs in its source cwd. */
+	worktree: LaunchedChildWorktree | undefined;
+	/** Set when the launch tried a child worktree and runs in its source cwd instead. */
+	worktreeFallback: WorktreeFallback | undefined;
 }
 
 /** Internal runtime-only overrides carried by trusted internal launches. */
@@ -112,6 +139,7 @@ function applyChildSessionEnv(
 	prepared: PreparedSubagentLaunch,
 	params: SubagentParamsInput,
 	launchMetadata: PersistedSubagentLaunchMetadata,
+	worktreeEnv: Record<string, string>,
 ): Record<string, string> {
 	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
 
@@ -125,6 +153,8 @@ function applyChildSessionEnv(
 	Object.assign(envVars, appendSystemPlan.env);
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
+	// Last, so frontmatter env and launchEnv cannot replace the worktree contract.
+	Object.assign(envVars, worktreeEnv);
 
 	return envVars;
 }
@@ -132,7 +162,7 @@ function applyChildSessionEnv(
 export async function coordinateSubagentLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
-	options: { mode: ResumeMode; systemPrompt?: string },
+	options: CoordinationOptions,
 ): Promise<CoordinatedSubagentLaunch> {
 	const runtimeOverrides = resolveRuntimeOverrides(params);
 	const prepared = await prepareSubagentLaunch(params, ctx, options.mode);
@@ -140,7 +170,37 @@ export async function coordinateSubagentLaunch(
 	// the forced cwd: definitions, capabilities, and skill text embed the source
 	// workspace. Freeze it, then apply runtime-only overrides on top.
 	freezeLaunchBlueprint(prepared);
-	const forcedCwd = resolveForcedChildCwd(runtimeOverrides, ctx.cwd);
+	// A child worktree is the forced cwd of its child: blueprint first, worktree second, then the seeded header.
+	const { worktree, fallback } = await prepareChildWorktree(params, prepared, ctx);
+	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(runtimeOverrides, ctx.cwd);
+
+	return runDiscardingOnFailure(worktree, () =>
+		finishCoordinatedLaunch(params, ctx, options, {
+			prepared,
+			runtimeOverrides,
+			forcedCwd,
+			worktree,
+			worktreeFallback: fallback,
+		}),
+	);
+}
+
+/** The launch decisions made before seeding: the frozen blueprint and where the child runs. */
+interface PlacedLaunch {
+	prepared: PreparedSubagentLaunch;
+	runtimeOverrides: LaunchRuntimeOverrides;
+	forcedCwd: string | undefined;
+	worktree: LaunchedChildWorktree | undefined;
+	worktreeFallback: WorktreeFallback | undefined;
+}
+
+async function finishCoordinatedLaunch(
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	options: CoordinationOptions,
+	placed: PlacedLaunch,
+): Promise<CoordinatedSubagentLaunch> {
+	const { prepared, runtimeOverrides, forcedCwd, worktree, worktreeFallback } = placed;
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
 	const noSessionSeedMode = noSession ? getNoSessionSeedMode(sessionMode) : null;
@@ -173,11 +233,25 @@ export async function coordinateSubagentLaunch(
 		boundarySystemPrompt,
 		systemPrompt?.text ?? (prepared.identityInSystemPrompt ? prepared.identity : options.systemPrompt),
 		placement,
+		worktree?.metadata,
 	);
+
+	if (options.verifierRun) {
+		launchMetadata.verifierRun = options.verifierRun;
+		// The launch metadata below is persisted only when the session file exists (not for standalone); the sidecar always is.
+		writeVerifierAttemptSidecar(prepared.subagentSessionFile, options.verifierRun);
+	}
 
 	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
 
-	const envVars = applyChildSessionEnv(prepared, params, launchMetadata);
+	const { provisionedWorktree } = options;
+
+	const worktreeEnv = provisionedWorktree
+		? provisionedChildWorktreeEnv(provisionedWorktree)
+		: childWorktreeEnv(worktree);
+
+	const envVars = applyChildSessionEnv(prepared, params, launchMetadata, worktreeEnv);
+	const skillLaunchArgs = await childSkillLaunchArgs(worktree ?? provisionedWorktree, prepared, options.mode, ctx.cwd);
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 
@@ -193,7 +267,10 @@ export async function coordinateSubagentLaunch(
 		systemPrompt,
 		launchMetadata,
 		envVars,
+		skillLaunchArgs,
 		launchEntryCount,
+		worktree,
+		worktreeFallback,
 	};
 }
 

@@ -12,6 +12,12 @@ import {
 } from "../../session/session-json.ts";
 import { atomicWriteFileSync, isPidAlive } from "../supervisor/manifest.ts";
 import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
+import type {
+	VerifiedAttemptCapture,
+	VerifiedAttemptStopCapture,
+	VerifiedRunHandoff,
+	VerifiedRunLaunchSnapshot,
+} from "./attempt-types.ts";
 import { DELIVERY_LEASE_SCHEMA, DELIVERY_RECEIPT_SCHEMA, VERIFIED_RUN_MANIFEST_SCHEMA } from "./manifest-schema.ts";
 
 /**
@@ -23,31 +29,33 @@ import { DELIVERY_LEASE_SCHEMA, DELIVERY_RECEIPT_SCHEMA, VERIFIED_RUN_MANIFEST_S
  * collected from here exactly once via the delivery claim.
  */
 
-/** Written version. Reader also accepts 2 (pre-recipient-freeze runs); older
- * builds reject 3 and therefore cannot run their ungated adoption on new runs. */
-const VERIFIED_RUN_MANIFEST_VERSION = 3;
+/**
+ * Written version. Version 4 changed the integration semantics: attempts run
+ * in child worktrees made from one launch snapshot, and the winner's branch is handed back instead of being staged in the parent
+ * checkout. Builds before it reject 4, so their supervisor code never drives
+ * such a run.
+ */
+export const VERIFIED_RUN_MANIFEST_VERSION = 4;
 
-const LEGACY_VERIFIED_RUN_MANIFEST_VERSION = 2;
+/**
+ * Versions written before version 4, which staged the winner into the
+ * parent checkout: 2 (pre-recipient-freeze runs) and 3. They are read and
+ * their outcome is rendered as before; this build never drives them.
+ */
+const LEGACY_VERIFIED_RUN_MANIFEST_VERSIONS: readonly number[] = [2, 3];
 
 const VERIFIED_RUN_STATES = ["provisioning", "running", "verifying", "completed", "failed", "cancelled"] as const;
 
 export type VerifiedRunState = (typeof VERIFIED_RUN_STATES)[number];
 
+/** A run written before version 4: it staged its winner, and this build never drives it. */
+export function isLegacyVerifiedRun(manifest: Pick<VerifiedRunManifest, "version">): boolean {
+	return manifest.version < VERIFIED_RUN_MANIFEST_VERSION;
+}
+
 export function isTerminalRunState(state: VerifiedRunState): boolean {
 	return state === "completed" || state === "failed" || state === "cancelled";
 }
-
-/**
- * Failure codes that left every candidate settled with its traces and
- * snapshots preserved: selection alone can be retried (the retry never
- * re-runs candidates). Everything else needs a fresh launch.
- */
-export const RETRYABLE_VERIFICATION_FAILURE_CODES = [
-	"verifier-failed",
-	"degenerate-scores",
-	"comparison-count",
-	"cache",
-] as const;
 
 class VerifiedRunError extends Error {
 	constructor(message: string) {
@@ -64,8 +72,12 @@ export interface VerifiedCandidateSpec {
 	sessionFile: string;
 	/** Absolute path of this candidate's git worktree (deterministic name). */
 	worktree: string;
-	/** Internal audit branch snapshotting this candidate. */
+	/** The attempt branch (version 4: `pi-subagents/vf/<run>/w<i>`; earlier: `vf/<run>/w<i>`). */
 	internalBranch: string;
+	/** Version 4: the attempt's child id, the short form of the random id in its session file name. */
+	childId?: string;
+	/** Version 4: the attempt's records folder, `<commonDir>/pi-subagents/<childId>`. */
+	recordsFolder?: string;
 	/** Complete argv for the candidate pi process (after the shared piCommand). */
 	args: string[];
 	/** Per-candidate env overlay on top of the frozen base env (includes PI_SUBAGENT_SESSION). */
@@ -92,9 +104,12 @@ export interface VerifiedRunRequest {
 	taskArtifact: string;
 	/** The byte-identical full task text (also the verifier `problem`). */
 	taskPrompt: string;
-	/** Source repo cwd; candidates spawn with per-candidate worktree cwds. */
+	/** Top-level folder of the parent checkout; candidates spawn with per-candidate worktree cwds. */
 	sourceRepo: string;
+	/** HEAD of the parent checkout at launch (versions 2 and 3: the clean base the winner was staged onto). */
 	baseCommit: string;
+	/** Version 4: the launch snapshot every attempt starts from, and where the attempts' worktrees live. */
+	launchSnapshot?: VerifiedRunLaunchSnapshot;
 	agent: string;
 	/** Candidate count (spec list length must match). */
 	candidateCount: number;
@@ -161,6 +176,12 @@ export interface VerifiedCandidateRuntime {
 	settled: boolean;
 	/** Spawn/adoption/timeout failure reason, if any. */
 	error?: string;
+	/** Version 4: the capture made when the attempt stopped; absent until then. */
+	capture?: VerifiedAttemptStopCapture;
+	/** Version 4: why the stopped attempt has no capture on its branch (not proven stopped, rescued, refused). */
+	captureError?: string;
+	/** Version 4: where the stop capture saved an attempt that had left its branch; its folder stays. */
+	rescue?: { branch: string; commit: string };
 }
 
 type VerifiedRunFailure = { code: string; message: string };
@@ -195,7 +216,7 @@ export interface VerifiedRunSelection {
 	runnerUpSessionFiles: string[];
 }
 
-/** Ticket 08 outcome of the guarded winner application. */
+/** Legacy (versions 2 and 3) outcome of the guarded winner application; version 4 never stages anything. */
 export interface VerifiedRunApply {
 	applied: boolean;
 	/** "applied" on success; otherwise the fail-closed skip code (source-drift, apply-conflict, ...). */
@@ -212,8 +233,12 @@ export interface VerifiedRunResult {
 	ok: boolean;
 	selection: VerifiedRunSelection | null;
 	failure: VerifiedRunFailure | null;
-	/** Guarded winner application result (null while selection has not succeeded). */
+	/** Legacy guarded winner application result; version 4 writes null. */
 	apply: VerifiedRunApply | null;
+	/** Version 4: the winner's handoff; null when the run has no winner. */
+	handoff?: VerifiedRunHandoff | null;
+	/** Version 4: the capture of every attempt, written once the run is final. */
+	attempts?: VerifiedAttemptCapture[];
 	/** Relative artifact names inside the run dir (traces/<i>.txt etc.). */
 	artifacts: { traces: string[]; report: string; ranking: string };
 	elapsedMs: number;
@@ -235,6 +260,11 @@ export interface VerifiedRunManifest {
 	result: VerifiedRunResult | null;
 	/** Verification attempt counter; a retry rotates the deliverable result. */
 	resultGeneration?: number;
+	/**
+	 * Version 4: the attempts whose launch began, each written before its spawn. An attempt not
+	 * listed never started; one listed without a runtime entry may have started. A record without the list proves neither.
+	 */
+	launchIntents?: number[];
 }
 
 export function verifiedRunFilePaths(runDir: string) {
@@ -327,9 +357,13 @@ export function readVerifiedRunManifest(runDir: string): VerifiedRunManifest {
 	// request, then a malformed body.
 	const record = readJsonObject(parsed);
 
-	if (record.version !== VERIFIED_RUN_MANIFEST_VERSION && record.version !== LEGACY_VERIFIED_RUN_MANIFEST_VERSION) {
+	const known =
+		record.version === VERIFIED_RUN_MANIFEST_VERSION ||
+		LEGACY_VERIFIED_RUN_MANIFEST_VERSIONS.some((v) => v === record.version);
+
+	if (!known) {
 		throw new VerifiedRunError(
-			`Verified-run manifest at ${manifest} has version ${JSON.stringify(record.version)}; this build understands ${VERIFIED_RUN_MANIFEST_VERSION} (and legacy ${LEGACY_VERIFIED_RUN_MANIFEST_VERSION}).`,
+			`Verified-run manifest at ${manifest} has version ${JSON.stringify(record.version)}; this build understands ${VERIFIED_RUN_MANIFEST_VERSION} (and legacy ${LEGACY_VERIFIED_RUN_MANIFEST_VERSIONS.join(", ")}).`,
 		);
 	}
 

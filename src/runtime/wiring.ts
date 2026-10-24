@@ -23,7 +23,9 @@ import {
 	stopRunningSubagentWithDeps,
 	wireSubagentSteerBackWithDeps,
 } from "./running-registry.ts";
+import { type ParentMessageSink, parentMessageSink, suspendParentDelivery } from "./parent-delivery.ts";
 import {
+	releaseVerifiedRunsForReload,
 	type ShutdownRuntime,
 	type ShutdownSubagentsOptions,
 	shutdownSubagentsForParentExitWithRuntime,
@@ -40,6 +42,7 @@ import {
 import { formatElapsed } from "./elapsed-format.ts";
 import { type WaitRuntime, waitForSubagentResult as waitForSubagentResultWithRuntime } from "./wait.ts";
 import { restartSubagentForTimeoutWrapUp } from "./timeout-wrap-up.ts";
+import { watchWorktreeRun } from "./worktree-run-end.ts";
 import { requestVerifiedRunCancel } from "../vf/run/client.ts";
 
 export { getWatcherSignal, moduleAbortController, runningSubagents, widgetManager } from "./state.ts";
@@ -162,12 +165,13 @@ function routeDetachedSubagentCompletion(
 	return routeDetachedSubagentCompletionWithDeps(pi, running, result, formatElapsed, updateWidget);
 }
 
+/** Route the child's outcome to the parent: through `pi`, or through the runtime that replaced it on a `/reload`. */
 export function wireSubagentSteerBack(
 	pi: ExtensionAPI,
 	running: RunningSubagent,
 	watchPromise: Promise<SubagentResult>,
 ): void {
-	wireSubagentSteerBackWithDeps(pi, running, watchPromise, formatElapsed, updateWidget);
+	wireSubagentSteerBackWithDeps(parentMessageSink(pi), running, watchPromise, formatElapsed, updateWidget);
 }
 
 function getWaitRuntime(): WaitRuntime {
@@ -216,11 +220,10 @@ function getBackgroundWatchRuntime(): BackgroundWatchRuntime {
 	};
 }
 
+/** Watch a background child until its run ends; a worktree child's run end captures and hands back its worktree. */
 export async function watchBackgroundSubagent(running: RunningSubagent, signal?: AbortSignal) {
-	return watchBackgroundSubagentWithRuntime(
-		running,
-		getBackgroundWatchRuntime(),
-		signal ?? moduleAbortController.signal,
+	return watchWorktreeRun(running, () =>
+		watchBackgroundSubagentWithRuntime(running, getBackgroundWatchRuntime(), signal ?? moduleAbortController.signal),
 	);
 }
 
@@ -251,8 +254,11 @@ function getInteractiveWatchRuntime(): InteractiveWatchRuntime {
 	};
 }
 
+/** Watch an interactive child until its run ends; a worktree child's run end captures and hands back its worktree. */
 export async function watchSubagent(running: RunningSubagent, signal?: AbortSignal) {
-	return watchSubagentWithRuntime(running, getInteractiveWatchRuntime(), signal ?? moduleAbortController.signal);
+	return watchWorktreeRun(running, () =>
+		watchSubagentWithRuntime(running, getInteractiveWatchRuntime(), signal ?? moduleAbortController.signal),
+	);
 }
 
 function getShutdownRuntime(): ShutdownRuntime {
@@ -267,6 +273,18 @@ function getShutdownRuntime(): ShutdownRuntime {
 
 export function shutdownSubagentsForParentExit(options?: ShutdownSubagentsOptions) {
 	return shutdownSubagentsForParentExitWithRuntime(getShutdownRuntime(), options);
+}
+
+/**
+ * A parent `/reload`: the process stays, so every child
+ * keeps running with its watcher, its registry entry, and its worktree claim;
+ * nothing is stopped, released, or written. Its reports wait for the reloaded
+ * runtime, and the widget stops drawing into the replaced session.
+ */
+export function keepSubagentsAcrossReload(pi: ParentMessageSink): void {
+	suspendParentDelivery(pi);
+	widgetManager.detachContext();
+	releaseVerifiedRunsForReload(runningSubagents);
 }
 
 export function shutdownSubagentsForTest(options?: ShutdownSubagentsOptions) {

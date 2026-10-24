@@ -11,6 +11,7 @@ import {
 import {
 	attachVerifiedRun,
 	isVerifiedRunOrphaned,
+	LegacyVerifiedRunError,
 	listVerifiedRuns,
 	respawnVerifiedSupervisor,
 	waitForVerifiedRunResult,
@@ -18,6 +19,7 @@ import {
 import {
 	acquireVerifiedRunDeliveryLease,
 	authorizedRecipientIds,
+	isLegacyVerifiedRun,
 	isTerminalRunState,
 	readVerifiedRunDeliveryReceipt,
 	releaseVerifiedRunDeliveryLease,
@@ -44,6 +46,17 @@ const adoptedRunDirs = new Set<string>();
 
 const noticedRunDirs = new Set<string>();
 
+declare global {
+	/**
+	 * `<session id>\0<run dir>` of every legacy refusal already shown to that
+	 * session. Kept across module evaluations like `piSubagentsOutstandingWorkV1`:
+	 * a `/reload` evaluates this module afresh but is the same session.
+	 */
+	var piSubagentsShownLegacyRefusalsV1: Set<string> | undefined;
+}
+
+const shownLegacyRefusals = (globalThis.piSubagentsShownLegacyRefusalsV1 ??= new Set());
+
 export interface AdoptedRunOutcome {
 	runDir: string;
 	runId: string;
@@ -57,7 +70,8 @@ export interface AdoptedRunOutcome {
 		| "lease-held"
 		| "rotated"
 		| "unconfirmed"
-		| "foreign";
+		| "foreign"
+		| "legacy-refused";
 }
 
 interface AdoptVerifiedRunsOptions {
@@ -68,6 +82,12 @@ interface AdoptVerifiedRunsOptions {
 	 * sessions have no turn to trigger at startup). Default true. */
 	triggerTurn?: boolean;
 	updateWidget?: () => void;
+	/**
+	 * Shows the user a notice outside the transcript: a run this version
+	 * refuses to drive. Returns false when the session could not show it (its
+	 * context went stale), so a later start of the session shows it again.
+	 */
+	notify?: (message: string) => boolean;
 }
 
 /** Map a failed lease acquisition to its adopt outcome. */
@@ -75,7 +95,7 @@ function leaseFailureAction(reason: "delivered" | "live-lease" | "rotated"): Ado
 	return reason === "delivered" ? "already-delivered" : reason === "rotated" ? "rotated" : "lease-held";
 }
 
-/** A non-recipient learns only that an applied winner exists, once per run and never the report. */
+/** A non-recipient learns only where the winner went (its branch, or a legacy run's staged changes), once per run and never the report. */
 function noticeNonRecipient(
 	pi: Pick<ExtensionAPI, "sendMessage">,
 	manifest: VerifiedRunManifest,
@@ -137,6 +157,15 @@ async function adoptTerminalRun(
 	return { runDir, runId: manifest.runId, action: "unconfirmed" };
 }
 
+/** Start a supervisor that only finishes a final run's attempt cleanup; a concurrent session may have started one first. */
+function respawnForCleanup(runDir: string): void {
+	try {
+		respawnVerifiedSupervisor(runDir);
+	} catch {
+		// The care lease or a live supervisor means another session already finishes it; the sweep covers the rest.
+	}
+}
+
 /** Watch a live run, respawning an orphaned supervisor first; tracking is idempotent per process. */
 function adoptLiveRun(
 	pi: Pick<ExtensionAPI, "sendMessage">,
@@ -155,9 +184,11 @@ function adoptLiveRun(
 		try {
 			respawnVerifiedSupervisor(runDir);
 			respawned = true;
-		} catch {
-			// A concurrent parent may have respawned first; the watcher below
-			// still collects the result.
+		} catch (error) {
+			// A legacy run without its old supervisor never finishes: no watcher, only the cleanup it needs.
+			if (error instanceof LegacyVerifiedRunError) return refuseLegacyRun(manifest, runDir, error, options);
+			// Otherwise a concurrent parent may have respawned first; the watcher
+			// below still collects the result.
 		}
 	}
 
@@ -165,6 +196,20 @@ function adoptLiveRun(
 	adoptedRunDirs.add(runDir);
 
 	return { runDir, runId: manifest.runId, action: respawned ? "respawned" : "watching" };
+}
+
+/** Tell each session once that this version will not drive the legacy run, and what to clean by hand; once means once shown. */
+function refuseLegacyRun(
+	manifest: VerifiedRunManifest,
+	runDir: string,
+	error: LegacyVerifiedRunError,
+	options: AdoptVerifiedRunsOptions,
+): AdoptedRunOutcome {
+	const key = `${options.sessionId ?? ""}\0${runDir}`;
+
+	if (!shownLegacyRefusals.has(key) && options.notify?.(error.message)) shownLegacyRefusals.add(key);
+
+	return { runDir, runId: manifest.runId, action: "legacy-refused" };
 }
 
 export async function adoptVerifiedRuns(
@@ -193,6 +238,9 @@ export async function adoptVerifiedRuns(
 		let outcome: AdoptedRunOutcome;
 
 		if (isTerminalRunState(manifest.state)) {
+			// A final run whose supervisor stopped during the attempt cleanup gets one that finishes it.
+			if (isVerifiedRunOrphaned(snapshot)) respawnForCleanup(runDir);
+
 			// oxlint-disable-next-line no-await-in-loop -- sequential: one run's delivery handshake completes before the next run's lease is taken.
 			outcome = await adoptTerminalRun(pi, manifest, runDir, options);
 		} else {
@@ -305,10 +353,9 @@ function registerAdoptedWatcher(
 							releaseVerifiedRunDeliveryLease(runDir, { sessionId, deliveryId: lease.deliveryId });
 						}
 					}
-				} else if (final.result?.apply?.applied && !noticedRunDirs.has(runDir)) {
-					// The observer watched this run finish: it learns the winner
-					// was staged in its repo, without ever seeing the report.
-					sendProvenanceNotice(pi, final, runDir, options.sessionId ?? "");
+				} else if (!noticedRunDirs.has(runDir) && sendProvenanceNotice(pi, final, runDir, options.sessionId ?? "")) {
+					// The observer watched this run finish: it learns where the
+					// winner went in its repo, without ever seeing the report.
 					noticedRunDirs.add(runDir);
 				}
 
@@ -399,25 +446,53 @@ function deliverVerifiedRunResult(
 }
 
 /**
- * A non-recipient session sharing this repo must never be surprised by
- * staged changes: send a terse, no-turn provenance note (never the winner
- * report) whenever an applied winner exists and this session did not
- * receive the delivery itself.
+ * The provenance line for a non-recipient, or null when the run left nothing
+ * in this repository to point at. A version-4 run hands its winner back on a
+ * branch, which every checkout of the repository sees; a
+ * legacy run that applied its winner staged changes in the parent checkout.
+ */
+function provenanceNoticeText(manifest: VerifiedRunManifest, runDir: string): string | null {
+	const result = manifest.result;
+	const origin = `(origin session ${manifest.request.parentSessionId ?? "unknown"}; this session is not a recipient)`;
+	const tail = `The report and ranking stay with the run: ${runDir}`;
+
+	if (isLegacyVerifiedRun(manifest)) {
+		if (!result?.apply?.applied) return null;
+
+		return (
+			`[llm-as-a-verifier ${manifest.runId}] A detached supervisor staged this run's winner in this repository ` +
+			`${origin}. Inspect \`git diff --staged\`. ${tail}`
+		);
+	}
+
+	if (!result?.handoff) return null;
+
+	return (
+		`[llm-as-a-verifier ${manifest.runId}] A detached supervisor handed back this run's winner on branch ` +
+		`\`${result.handoff.branch}\` in this repository ${origin}. Nothing was staged in any checkout. ${tail}`
+	);
+}
+
+/**
+ * A non-recipient session sharing this repo must never be surprised by what a
+ * run left in it: send a terse, no-turn provenance note (never the winner
+ * report) whenever the run handed back or staged a winner and this session
+ * did not receive the delivery itself. Returns whether a note was sent.
  */
 function sendProvenanceNotice(
 	pi: Pick<ExtensionAPI, "sendMessage">,
 	manifest: VerifiedRunManifest,
 	runDir: string,
 	sessionId: string,
-): void {
-	if (!manifest.result?.apply?.applied) return;
+): boolean {
+	const content = provenanceNoticeText(manifest, runDir);
+
+	if (content === null) return false;
+
 	pi.sendMessage(
 		{
 			customType: "subagent_result",
-			content:
-				`[llm-as-a-verifier ${manifest.runId}] A detached supervisor staged this run's winner in this repository ` +
-				`(origin session ${manifest.request.parentSessionId ?? "unknown"}; this session is not a recipient). ` +
-				`Inspect \`git diff --staged\`. The report and ranking stay with the run: ${runDir}`,
+			content,
 			display: true,
 			details: {
 				provenance: true,
@@ -428,4 +503,6 @@ function sendProvenanceNotice(
 		},
 		{ triggerTurn: false, deliverAs: "steer" },
 	);
+
+	return true;
 }

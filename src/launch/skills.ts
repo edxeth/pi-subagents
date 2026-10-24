@@ -68,12 +68,23 @@ async function resolveExtensionSkillResources(
 	};
 }
 
+/**
+ * The skills Pi discovers at `cwd`. `projectTrusted` undefined keeps Pi's
+ * default (project-local files count as trusted); a boolean applies the trust
+ * a child is launched with (`--approve` / `--no-approve`).
+ */
 async function discoverSkills(
 	cwd: string,
 	agentDir = getAgentConfigDir(),
 	extensionSpecs?: string[],
+	projectTrusted?: boolean,
 ): Promise<{ skills: Skill[]; betterSkillsActive: boolean }> {
-	const settingsManager = SettingsManager.create(cwd, agentDir);
+	const settingsManager = SettingsManager.create(
+		cwd,
+		agentDir,
+		projectTrusted === undefined ? undefined : { projectTrusted },
+	);
+
 	const extensionResources = await resolveExtensionSkillResources(cwd, agentDir, settingsManager, extensionSpecs);
 
 	const loader = new DefaultResourceLoader({
@@ -241,6 +252,37 @@ export async function buildSkillLaunchPlan(
 		launchArgs,
 		visibilitySpec: serializeSkillVisibility(skillEntries),
 	};
+}
+
+/** Where a child would discover its skills, and with which project trust. */
+export interface SkillDiscoverySource {
+	cwd: string;
+	agentDir: string | undefined;
+	extensionSpecs: string[] | undefined;
+	projectTrusted: boolean;
+}
+
+/**
+ * Skill args that give a child running in another folder the skills Pi would
+ * discover at `source`. Only `skills: all` (or no `skills` field) depends on
+ * the child's cwd: Pi discovers project skills from it. That selection is
+ * resolved at the source and passed as `--no-skills` plus one `--skill <file>`
+ * per skill; `--no-skills` disables Pi's own discovery, and explicit `--skill`
+ * paths still load. Agent-dir and package skills are part of the resolved list,
+ * so they are not dropped; Pi skips a file it already loaded (an `extensions:`
+ * package skill), so none is duplicated. Skills an extension adds at runtime
+ * are not affected by `--no-skills`. `none` and allowlists already pass
+ * explicit args and are returned unchanged.
+ */
+export async function buildSourceSkillLaunchArgs(
+	plan: Pick<SkillLaunchPlan, "availability" | "launchArgs">,
+	source: SkillDiscoverySource,
+): Promise<string[]> {
+	if (plan.availability.mode !== "all") return plan.launchArgs;
+
+	const discovered = await discoverSkills(source.cwd, source.agentDir, source.extensionSpecs, source.projectTrusted);
+
+	return ["--no-skills", ...discovered.skills.flatMap((skill) => ["--skill", skill.filePath])];
 }
 
 function formatSkillContext(skill: Skill, workspace: string): string {

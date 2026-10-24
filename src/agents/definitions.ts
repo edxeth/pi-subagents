@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { normalizeVerifierModelRef } from "../vf/model-ref.ts";
+import { getAgentConfigDir } from "./config-dir.ts";
+
+export { getAgentConfigDir } from "./config-dir.ts";
 
 export interface AgentDefaults {
 	enabled?: boolean;
@@ -61,6 +63,8 @@ export interface AgentDefaults {
 	 * verbatim; resolved to an absolute file at pre-flight.
 	 */
 	llmAsVerifierCriteria?: string;
+	/** `worktree`: run each child in its own child worktree. Unset means `PI_SUBAGENT_WORKTREE` decides; VF agents ignore it. */
+	worktree?: boolean;
 	contextWarnThreshold?: string;
 	contextWarnStep?: string;
 	reportContextUsage?: boolean;
@@ -79,10 +83,6 @@ export interface ResolvedAgentDefinition extends AgentDefaults {
 	path: string;
 }
 
-export function getAgentConfigDir(): string {
-	return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
-}
-
 /**
  * Take a frontmatter value only when it is one of the allowed literals.
  *
@@ -98,6 +98,18 @@ function parseOptionalBoolean(raw: string | undefined): boolean | undefined {
 	if (raw === undefined) return undefined;
 
 	return raw === "true";
+}
+
+/**
+ * Resolve the `worktree` field, rejecting anything but `true`/`false`. It
+ * asks for isolation, so a typo fails agent loading instead of silently
+ * leaving the choice to `PI_SUBAGENT_WORKTREE`.
+ */
+function parseWorktree(raw: string | undefined, present: boolean, path: string): boolean | undefined {
+	if (!present) return undefined;
+
+	if (raw === "true" || raw === "false") return raw === "true";
+	throw new Error(`worktree must be "true" or "false" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
 }
 
 /**
@@ -259,6 +271,7 @@ function parseAgentDefinition(
 	setOptionalField(definition, "llmAsVerifierCandidates", llmAsVerifierCandidates);
 	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
 	setOptionalField(definition, "llmAsVerifierCriteria", llmAsVerifierCriteria);
+	setOptionalField(definition, "worktree", parseWorktree(get("worktree"), hasKey("worktree"), path));
 
 	return definition;
 }

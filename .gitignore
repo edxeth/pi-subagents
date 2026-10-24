@@ -8,6 +8,7 @@ docs/*
 !docs/adr/
 docs/adr/*
 !docs/adr/0004-delegated-cache-warming.md
+!docs/adr/0005-child-worktrees-hand-back-a-branch.md
 !docs/agents/
 .audit/
 .fallow/

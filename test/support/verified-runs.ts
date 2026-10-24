@@ -1,15 +1,18 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { newRunId } from "../../src/vf/supervisor/run-client.ts";
 import {
-	candidateWorktreeBranchName,
-	candidateWorktreeDirName,
-	preflightWorktreeSource,
-} from "../../src/vf/worktrees.ts";
-import { startVerifiedRun } from "../../src/vf/run/client.ts";
+	createAttemptWorktrees,
+	describeAttemptSource,
+	handOverAttemptClaims,
+	planAttempts,
+	takeAttemptLaunchSnapshot,
+} from "../../src/vf/run/attempt-provision.ts";
+import type { VerifiedAttemptCapture } from "../../src/vf/run/attempt-types.ts";
+import { startVerifiedRun, verifiedRunDirFor } from "../../src/vf/run/client.ts";
 import {
 	isTerminalRunState,
 	readVerifiedRunManifest,
@@ -19,20 +22,30 @@ import {
 import { createTestDir, sleep, writeExecutable } from "./fixtures.ts";
 
 /**
- * Shared fixture harness for verified fan-out supervisor tests: a clean git
- * repo, a fake `pi` candidate that writes real session JSONL, and a
- * supervised-run builder that talks to the REAL detached supervisor and the
- * REAL ticket-05 bridge (mock verifier backend; no live API key).
+ * Shared fixture harness for verified fan-out supervisor tests: a git repo,
+ * a fake `pi` candidate that writes real session JSONL, and a supervised-run
+ * builder that provisions the attempt worktrees the way the launch does
+ * (`src/vf/run/attempt-provision.ts`) and talks to the REAL detached
+ * supervisor and the REAL ticket-05 bridge (mock verifier backend; no live
+ * API key).
  */
 
 const FAKE_PI = `
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const session = process.env.PI_SUBAGENT_SESSION ?? "";
 const captureDir = process.env.TEST_CAPTURE_DIR ?? "";
 const markerMap = process.env.TEST_MARKER_MAP ? JSON.parse(process.env.TEST_MARKER_MAP) : {};
-const slot = /-w(\\d+)$/.exec((process.cwd().split("/").pop() ?? ""));
+let branch = "";
+try {
+	branch = execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).trim();
+} catch {
+	branch = "";
+}
+// An attempt runs on pi-subagents/vf/<run>/w<i>; the slot picks its marker.
+const slot = /\\/w(\\d+)$/.exec(branch);
 const marker = process.env.TEST_MARKER ?? (slot ? markerMap[slot[1]] ?? "" : "");
 const before = Number(process.env.TEST_DELAY_BEFORE_MS ?? "0");
 const after = Number(process.env.TEST_DELAY_AFTER_MS ?? "0");
@@ -49,6 +62,16 @@ if (captureDir) {
 				session,
 				denyTools: process.env.PI_DENY_TOOLS ?? "",
 				spawnBudget: process.env.PI_SUBAGENT_SPAWN_BUDGET ?? "",
+				worktreeEnv: Object.fromEntries(
+					[
+						"PI_SUBAGENT_WORKTREE_ROOT",
+						"PI_SUBAGENT_WORKTREE_PATH",
+						"PI_SUBAGENT_WORKTREE_PARENT_ROOT",
+						"PI_SUBAGENT_WORKTREE_RECORDS",
+						"PI_SUBAGENT_WORKTREE_BRANCH",
+						"PI_SUBAGENT_REPOSITORY_ROOT",
+					].map((key) => [key, process.env[key] ?? null]),
+				),
 			},
 			null,
 			2,
@@ -108,6 +131,8 @@ export function setupVerifiedRunFixture(): VerifiedRunRepoFixture {
 	mkdirSync(captureDir, { recursive: true });
 	const fakePi = writeExecutable(parent, "fake-pi.mjs", `#!/usr/bin/env node\n${FAKE_PI}`);
 	chmodSync(fakePi, 0o755);
+	// Attempt worktrees go next to the repository, never under the developer's agent dir; test/support/env.ts restores the variable.
+	process.env.PI_SUBAGENT_WORKTREE_DIR = join(parent, "worktrees");
 
 	return { repo, parent, fakePi, captureDir };
 }
@@ -125,13 +150,17 @@ export interface SupervisedRunHandle {
 	runId: string;
 }
 
-export function buildSupervisedRun(
+/**
+ * Start a run on real attempt worktrees: one launch snapshot of `repo`, the
+ * attempts created and claimed as the launch does, the run record written,
+ * the supervisor spawned, and the claims handed over to it.
+ */
+export async function buildSupervisedRun(
 	repo: string,
 	fakePi: string,
 	captureDir: string,
 	candidates: CandidateFixture[],
 	options: {
-		baseCommit?: string;
 		baseDir?: string;
 		/** Merged over the default verifier block (mock config, model, criteria). */
 		verifier?: Partial<VerifiedRunManifest["request"]["verifier"]>;
@@ -139,12 +168,14 @@ export function buildSupervisedRun(
 		parentSessionId?: string | null;
 		authorizedRecipients?: string[];
 	} = {},
-): SupervisedRunHandle {
+): Promise<SupervisedRunHandle> {
 	const baseDir = options.baseDir ?? createTestDir();
 	const runId = newRunId();
 	const sessionDir = join(baseDir, "sessions");
 	mkdirSync(sessionDir, { recursive: true });
-	const baseCommit = options.baseCommit ?? preflightWorktreeSource(repo).baseCommit;
+	const checkout = await describeAttemptSource(repo);
+	const snapshot = await takeAttemptLaunchSnapshot(checkout);
+	const attempts = await planAttempts(snapshot.launchSnapshot, runId, sessionDir, candidates.length);
 
 	const request = {
 		kind: "verified-fanout" as const,
@@ -154,13 +185,16 @@ export function buildSupervisedRun(
 		piCommandArgs: [],
 		taskArtifact: join(baseDir, "task.md"),
 		taskPrompt: "candidate task prompt",
-		sourceRepo: repo,
-		baseCommit,
+		sourceRepo: checkout.topLevel,
+		baseCommit: snapshot.head,
+		launchSnapshot: snapshot.launchSnapshot,
 		agent: "tester",
 		candidateCount: candidates.length,
 		candidates: candidates.map((candidate, i) => {
+			const attempt = attempts[i];
+
 			const env: VerifiedCandidateSpec["env"] = {
-				PI_SUBAGENT_SESSION: join(sessionDir, `w${i + 1}.jsonl`),
+				PI_SUBAGENT_SESSION: attempt.sessionFile,
 				TEST_CAPTURE_DIR: captureDir,
 				TEST_MARKER: candidate.marker,
 				TEST_EXIT_CODE: String(candidate.exitCode ?? 0),
@@ -170,10 +204,12 @@ export function buildSupervisedRun(
 			if (candidate.change) env.TEST_CHANGE = candidate.change;
 
 			return {
-				index: i + 1,
-				sessionFile: join(sessionDir, `w${i + 1}.jsonl`),
-				worktree: join(dirname(repo), candidateWorktreeDirName(repo, runId, i + 1)),
-				internalBranch: candidateWorktreeBranchName(runId, i + 1),
+				index: attempt.index,
+				sessionFile: attempt.sessionFile,
+				worktree: attempt.worktreePath,
+				internalBranch: attempt.branch,
+				childId: attempt.childId,
+				recordsFolder: attempt.recordsFolder,
 				args: [fakePi],
 				env,
 				launchEntryCount: 0,
@@ -196,7 +232,18 @@ export function buildSupervisedRun(
 		createdAt: new Date().toISOString(),
 	};
 
+	const provisioned = await createAttemptWorktrees({
+		checkout,
+		snapshot: snapshot.launchSnapshot,
+		attempts,
+		agent: "tester",
+		owner: { runId, runDir: verifiedRunDirFor(baseDir, runId) },
+		sessionId: "test-parent-session",
+	});
+
 	const started = startVerifiedRun({ baseDir, runId, request });
+
+	await handOverAttemptClaims(provisioned, runId, started.supervisorPid);
 
 	return { runDir: started.runDir, runId };
 }
@@ -306,6 +353,137 @@ export function storedLegacyManifest(
 			finishedAt: LEGACY_MANIFEST_TIME,
 		},
 	};
+}
+
+/**
+ * A completed version-4 run record as the current writer stores it: two
+ * attempts on `pi-subagents/vf/<run>/w<i>`, w1 won and its
+ * branch was handed back with the handoff block, both folders were removed
+ * at the final capture, and nothing was staged (`apply` is null).
+ */
+export function storedHandedBackManifest(
+	runId: string,
+	sourceRepo: string,
+	authorizedRecipients: string[] = ["session-origin"],
+): VerifiedRunManifest {
+	const branch = (index: number) => `pi-subagents/vf/${runId.replace(/^vf-/, "")}/w${index}`;
+	const worktree = (index: number) => join(sourceRepo, "..", "worktrees", `attempt-${index}`);
+	const commonDir = join(sourceRepo, ".git");
+
+	const spec = (index: number): VerifiedCandidateSpec => ({
+		index,
+		sessionFile: `/s${index}.jsonl`,
+		worktree: worktree(index),
+		internalBranch: branch(index),
+		childId: `child${index}`,
+		recordsFolder: join(commonDir, "pi-subagents", `child${index}`),
+		args: [],
+		env: {},
+		launchEntryCount: 0,
+	});
+
+	return {
+		version: 4,
+		runId,
+		createdAt: LEGACY_MANIFEST_TIME,
+		updatedAt: LEGACY_MANIFEST_TIME,
+		state: "completed",
+		leaseId: "stored-lease",
+		lease: null,
+		request: {
+			kind: "verified-fanout",
+			name: "vf-test",
+			title: "VF stored run",
+			piCommand: "pi",
+			piCommandArgs: [],
+			taskArtifact: "task.md",
+			taskPrompt: "candidate task prompt",
+			sourceRepo,
+			baseCommit: "base",
+			launchSnapshot: {
+				commit: "snapshot",
+				commonDir,
+				worktreeRoot: join(sourceRepo, "..", "worktrees"),
+				relativeCwd: "",
+			},
+			agent: "tester",
+			candidateCount: 2,
+			candidates: [spec(1), spec(2)],
+			verifier: { model: "deepseek-v4-flash", thinking: null, env: {}, criteriaPath: "/criteria.md" },
+			env: {},
+			parentSessionId: "session-origin",
+			authorizedRecipients,
+			createdAt: LEGACY_MANIFEST_TIME,
+		},
+		candidates: [1, 2].map((index) => ({
+			index,
+			pid: null,
+			pgid: 0,
+			startedAt: LEGACY_MANIFEST_TIME,
+			exitCode: 0,
+			exitSignal: null,
+			settled: true,
+			capture: { commit: `capture${index}`, tree: `tree${index}`, changed: true },
+		})),
+		result: {
+			ok: true,
+			selection: {
+				winnerIndex: 1,
+				ranking: [1, 2],
+				scores: [0.9, 0.1],
+				criteria: ["correctness"],
+				model: "deepseek-v4-flash",
+				winnerSessionFile: "/s1.jsonl",
+				winnerWorktree: worktree(1),
+				winnerBranch: branch(1),
+				winnerCommit: "capture1",
+				winnerTreeHash: "tree1",
+				winnerChanged: true,
+				winnerScore: 0.9,
+				winnerReport: "Final report for VF-GOOD: stored by the version-4 writer.",
+				winnerTrace: "trace",
+				usage: { calls: 2, inputTokens: 1, outputTokens: 1 },
+				distinctCandidates: 2,
+				collapsed: [],
+				equivalences: [],
+				runnerUpSessionFiles: ["/s2.jsonl"],
+			},
+			failure: null,
+			apply: null,
+			handoff: {
+				branch: branch(1),
+				snapshotCommit: "snapshot",
+				captureCommit: "capture1",
+				text: `Stored handoff block for ${branch(1)}.`,
+				hasChanges: true,
+			},
+			attempts: [1, 2].map((index): VerifiedAttemptCapture => ({
+				index,
+				branch: branch(index),
+				worktree: worktree(index),
+				outcome: "removed",
+				captureCommit: `capture${index}`,
+				rescueBranch: null,
+				reason: null,
+			})),
+			artifacts: { traces: [], report: "winner-report.md", ranking: "ranking.json" },
+			elapsedMs: 1,
+			finishedAt: LEGACY_MANIFEST_TIME,
+		},
+	};
+}
+
+/** Store the record of run `runId` byte for byte under `<baseDir>/vf-runs/<runId>`, as its writer left it; returns the run folder. */
+export function writeStoredVerifiedRun(
+	baseDir: string,
+	runId: string,
+	record: VerifiedRunManifest | JsonObject,
+): string {
+	const runDir = verifiedRunDirFor(baseDir, runId);
+	mkdirSync(runDir, { recursive: true });
+	writeFileSync(join(runDir, "manifest.json"), `${JSON.stringify(record, null, "\t")}\n`);
+
+	return runDir;
 }
 
 export async function waitForVerifiedRunState(runDir: string, state: string): Promise<VerifiedRunManifest> {

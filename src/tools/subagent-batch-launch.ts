@@ -22,6 +22,7 @@ import { applySynchronousLaunchPolicy, type SubagentToolsWarning } from "./polic
 import { shouldForceSynchronousLaunch } from "./startup-invocation.ts";
 import { buildBatchChildDetails } from "./subagent-call-input.ts";
 import type { SubagentToolRuntime } from "./subagent-tools.ts";
+import { worktreeFallbackWarning } from "./worktree-fallback-warning.ts";
 
 async function launchSubagentByMode(
 	params: SubagentParamsInput,
@@ -121,6 +122,19 @@ export interface PreparedChildLaunch {
 }
 
 /**
+ * A batch launch failure that also carries the fallback warnings of the
+ * children that started before it: the failed tool call is the only result
+ * that can tell the parent those children edit their source folders.
+ */
+function withStartedFallbacks(failure: Error, launched: readonly RunningSubagent[]): Error {
+	const warnings = launched.flatMap((running) => worktreeFallbackWarning(running) ?? []);
+
+	if (warnings.length > 0) failure.message = `${failure.message}\n\n${warnings.join("\n\n")}`;
+
+	return failure;
+}
+
+/**
  * Launch every prepared child in order while holding spawn slots for the whole
  * batch: slot cost is reserved up front, released for children that never
  * launched when a launch fails, and each running child is wired for steer-back.
@@ -168,7 +182,7 @@ export async function launchPreparedChildren(
 		}
 	} catch (error) {
 		releaseSlots(unlaunchedSlots);
-		throw error;
+		throw withStartedFallbacks(error instanceof Error ? error : new Error(String(error)), launched);
 	}
 
 	return launched;

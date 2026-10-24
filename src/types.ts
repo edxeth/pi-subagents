@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
+import type { Claim, WorktreeRecord } from "./worktree/record.ts";
 
 export type DeliveryState = "detached" | "awaited";
 
@@ -56,6 +57,13 @@ export interface SubagentParamsInput {
 	 * model-callable tool input like `forcedCwd`.
 	 */
 	launchEnv?: Record<string, string>;
+	/**
+	 * Internal, runtime-only launch override: the child session file, chosen
+	 * before planning (a verified fan-out attempt derives its child id and
+	 * worktree from this name). Stripped from model-callable tool input like
+	 * `forcedCwd`.
+	 */
+	sessionFile?: string;
 }
 
 export interface WaitParams {
@@ -103,6 +111,25 @@ export interface SubagentResult {
 	error?: string;
 	errorMessage?: string;
 	ping?: SubagentPing;
+	/** What the end of a worktree child's run tells the parent; rendered after the report in every outcome. */
+	worktreeRunEnd?: WorktreeRunEndReport;
+}
+
+/**
+ * The end of a worktree child's run as the parent reads it:
+ * the handoff block, or why the folder was kept. It stays apart from
+ * `summary`, so it reaches the parent also when the child produced no report,
+ * and `summary` stays the child's or the runtime's own text.
+ */
+export interface WorktreeRunEndReport {
+	note: string;
+	/**
+	 * Set when the note hands back changes: the worktree sidecar of this session
+	 * records the delivery once a steer, a wait, or a join gave the note to the
+	 * parent, and the last capture commit to keep when the sidecar
+	 * is missing.
+	 */
+	changesDelivery?: { sessionFile: string; lastCaptureCommit: string | null };
 }
 
 export interface CompletedSubagentResult extends SubagentResult {
@@ -198,6 +225,34 @@ export interface RunningSubagent {
 	verifiedRunCancelDenied?: boolean;
 	zellijTarget?: { sessionName: string; parentPaneId: number };
 	surfaceClosePromise?: Promise<void>;
+	/** The child worktree this child runs in, with the claim the parent holds until the run ends. */
+	worktree?: RunningChildWorktree;
+	/** Set when the launch tried a child worktree and the child runs in its source folder instead. */
+	worktreeFallback?: WorktreeFallback;
+	/** Why the runtime cannot be sure it stopped the child (a pane close that failed); a worktree child then keeps its folder. */
+	stopUnprovenReason?: string;
+}
+
+/** Why a launch that tried a child worktree runs in its source folder instead; the parent is told in the tool result. */
+export interface WorktreeFallback {
+	/** The child's source folder, where it runs and edits. */
+	folder: string;
+	/** Completes "not in a child worktree: <reason>". */
+	reason: string;
+}
+
+/**
+ * A worktree child's ownership while it runs: the parent holds the claim on
+ * the records folder from creation until the run's capture is done, and
+ * releases it then.
+ */
+export interface RunningChildWorktree {
+	claim: Claim;
+	/** The record as last written; the run-end work replaces it with each lifecycle state. */
+	record: WorktreeRecord;
+	recordsFolder: string;
+	/** Git common dir of the repository, where captures and branch reads run. */
+	commonDir: string;
 }
 
 export interface StartedSubagentToolDetails {

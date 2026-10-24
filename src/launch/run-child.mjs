@@ -1,4 +1,4 @@
-import { readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawn } from "node:child_process";
 
@@ -126,6 +126,24 @@ const clearProcessId = () => {
 	} catch {}
 };
 
+// Spawn acknowledgement for a parent that waits for it: the capsule names a
+// marker for a started child and one for a child that could not start. Each is
+// written whole (temporary file, then rename), so the parent never reads half.
+function writeMarker(path, text) {
+	if (!isString(path) || !path) return;
+
+	const temporary = `${path}.${process.pid}.tmp`;
+
+	try {
+		writeFileSync(temporary, text, "utf8");
+		renameSync(temporary, path);
+	} catch (error) {
+		process.stderr.write(`run-child: cannot write ${path}: ${error?.message ?? error}\n`);
+	}
+}
+
+let started = false;
+
 const child = spawn(capsule.command, capsule.args, {
 	cwd: capsule.cwd || undefined,
 	env,
@@ -136,9 +154,18 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 	process.on(signal, () => child.kill(signal));
 }
 
+child.on("spawn", () => {
+	started = true;
+	writeMarker(capsule.spawnedFile, `${child.pid}\n`);
+});
+
 child.on("error", (error) => {
 	clearProcessId();
-	process.stderr.write(`run-child: ${error?.message ?? error}\n`);
+	const message = error?.message ?? String(error);
+
+	// An error after the spawn event (a failed kill) does not mean the child never ran.
+	if (!started) writeMarker(capsule.spawnFailedFile, `${message}\n`);
+	process.stderr.write(`run-child: ${message}\n`);
 	process.exit(1);
 });
 

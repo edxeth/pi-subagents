@@ -46,7 +46,7 @@ const MISSING_COMMAND_SCHEMA = Type.Object({ code: Type.Literal("ENOENT") });
  * procps and on macOS/BSD ps. Each row is `<pgid> <stat>`. A stat that starts
  * with `Z` is a zombie on both.
  */
-const PS_ARGS = ["-A", "-o", "pgid=", "-o", "stat="] as const;
+export const PS_ARGS = ["-A", "-o", "pgid=", "-o", "stat="] as const;
 
 const PS_ROW = /^\s*(\d+)\s+(\S+)\s*$/;
 
@@ -61,7 +61,7 @@ const PS_TIMEOUT_MS = 2000;
 
 const PS_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
-const readProcessTableWithPs: ProcessTableReader = (args) =>
+export const readProcessTableWithPs: ProcessTableReader = (args) =>
 	new Promise((resolve, reject) => {
 		execFile(
 			"ps",
@@ -74,8 +74,51 @@ const readProcessTableWithPs: ProcessTableReader = (args) =>
 		);
 	});
 
+/**
+ * The process group of one process. Node cannot read its own group, so this
+ * asks `ps -o pgid= -p <pid>`, which Linux procps and macOS/BSD ps both
+ * answer with the bare number. Rejects when `ps` cannot run or prints
+ * anything else.
+ */
+export async function readProcessGroup(
+	pid: number,
+	readProcessTable: ProcessTableReader = readProcessTableWithPs,
+): Promise<number> {
+	const output = await readProcessTable(["-o", "pgid=", "-p", String(pid)]);
+	const text = output.trim();
+	const pgid = Number(text);
+
+	if (!/^\d+$/.test(text) || pgid <= 0) {
+		throw new Error(`ps -o pgid= -p ${pid} printed ${JSON.stringify(text)}, not a process group id`);
+	}
+
+	return pgid;
+}
+
+/**
+ * `read`, run at most once while it succeeds: concurrent callers share one
+ * read, a successful answer is kept, and a failed read is forgotten so the
+ * next call reads again. For a group that cannot change, such as this
+ * process's own.
+ */
+export function rememberProcessGroup(read: () => Promise<number>): () => Promise<number> {
+	let remembered: Promise<number> | undefined;
+
+	return () => {
+		remembered ??= read().catch((error: Error) => {
+			remembered = undefined;
+			throw error;
+		});
+
+		return remembered;
+	};
+}
+
+/** This process's group, read once per process (the sweep and the worktree launch share it). */
+export const readOwnProcessGroup = rememberProcessGroup(() => readProcessGroup(process.pid));
+
 /** The `stat` of every process in the group, or undefined when a row cannot be read. */
-function readGroupStats(table: string, groupId: number): string[] | undefined {
+export function readGroupStats(table: string, groupId: number): string[] | undefined {
 	const stats: string[] = [];
 
 	for (const line of table.split("\n")) {

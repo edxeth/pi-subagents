@@ -46,6 +46,7 @@ import {
 	SUBAGENT_TOOL_EXPOSURE,
 	SUBAGENT_TOOL_NAME,
 } from "./tool-names.ts";
+import { worktreeFallbackWarning } from "./worktree-fallback-warning.ts";
 
 // getSubagentNameError enforces the name syntax, so the description states it in words only.
 // It does not reject generic names, so the text keeps that rule.
@@ -399,7 +400,12 @@ export function registerSubagentCoreTools(
 				if (!launched) return getSpawnWidthLimitError(widthLimit);
 
 				runtime.startWidgetRefresh();
-				const warnings = prepared.map((entry) => entry.warning?.message ?? "");
+
+				const warnings = prepared.flatMap((entry, index) => [
+					entry.warning?.message ?? "",
+					worktreeFallbackWarning(launched[index]) ?? "",
+				]);
+
 				const warningPrefix = warnings.filter(Boolean).join("\n\n");
 
 				if (launched.length === 1) {

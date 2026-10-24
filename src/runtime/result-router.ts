@@ -17,6 +17,7 @@ import {
 	getTimeoutResultDetails,
 	getUnconfirmedStopDetails,
 } from "./timeout-budget.ts";
+import { deliverWorktreeNote, withWorktreeNote } from "./worktree-delivery.ts";
 
 type ParentMessageSink = Pick<ExtensionAPI, "sendMessage">;
 
@@ -110,13 +111,15 @@ export function deliverCompletedSubagentResult(
 	}
 
 	completed.deliveredTo = "steer";
+	// The worktree note follows the outcome whatever the child reported, also when it produced nothing.
+	const worktreeNote = deliverWorktreeNote(completed);
 	const sessionRef = formatSessionRef(completed);
 	const contextRef = getCompletedContextReference(completed);
 	pi.sendMessage(
 		{
 			customType: "subagent_result",
 			content:
-				getCompletedSubagentContent(completed, formatElapsed, `${sessionRef}${contextRef}`) +
+				getCompletedSubagentContent(completed, formatElapsed, `${worktreeNote}${sessionRef}${contextRef}`) +
 				formatUnconfirmedStopWarning(completed),
 			display: true,
 			details: getCompletedResultDetails(completed),
@@ -184,6 +187,9 @@ function deliverSubagentPing(
 		? `\n\nSession: ${result.sessionFile}\nResume: pi --session ${result.sessionFile}`
 		: "";
 
+	// Rendered once: the TUI shows `details.message`, so it carries the same note as the content.
+	const worktreeNote = deliverWorktreeNote(result);
+
 	const details: SubagentPingMessageDetails = {
 		id: running.id,
 		name: ping.name,
@@ -197,7 +203,7 @@ function deliverSubagentPing(
 		elapsed: result.elapsed,
 		outputTokens: result.outputTokens,
 		sessionFile: result.sessionFile,
-		message: ping.message,
+		message: withWorktreeNote(ping.message, worktreeNote),
 		...getUnconfirmedStopDetails(result),
 	};
 
@@ -205,7 +211,7 @@ function deliverSubagentPing(
 		{
 			customType: "subagent_ping",
 			content:
-				`Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n${ping.message}${sessionRef}` +
+				`Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n${ping.message}${worktreeNote}${sessionRef}` +
 				formatUnconfirmedStopWarning(result) +
 				formatUnconfirmedResumeCaution(result),
 			display: true,

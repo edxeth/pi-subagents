@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { shellEscape } from "../mux.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -42,7 +42,16 @@ function sameSessionFile(left: JsonValue | undefined, right: string): boolean {
 	return leftFile !== undefined && normalizeSessionFilePath(leftFile) === normalizeSessionFilePath(right);
 }
 
+/**
+ * The process and session-header cwd of a resumed or restarted child: the
+ * source cwd, or for a worktree child `<worktree>/<relative cwd>`.
+ * Definitions still resolve from the source cwd.
+ */
 export function getResumeCwd(metadata: StoredSubagentLaunchMetadata | undefined): string | undefined {
+	const worktree = metadata?.worktree;
+
+	if (worktree) return join(worktree.worktreePath, worktree.relativeCwd);
+
 	return metadata?.cwd || undefined;
 }
 

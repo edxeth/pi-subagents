@@ -1,12 +1,9 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
-import { resolveSubagentTimeoutState } from "../launch/policy.ts";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../launch/resume.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
-import { resolveSubagentCwd } from "../launch/runtime-paths.ts";
 import { muxSetupHint } from "../mux.ts";
 import { mergeResumeInvocationMetadata, resolveResumeLaunchMetadataForInvocation } from "./resume-invocation.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
@@ -21,10 +18,19 @@ import {
 	writeSubagentLaunchMetadataEntry,
 	writeSubagentModelStateEntries,
 } from "../session/session-files.ts";
-import { buildResumeSpawnEnv, narrowSpawnBudget, parseSpawnEnv, resolveSpawnPolicy } from "../spawn/policy.ts";
+import { parseSpawnEnv } from "../spawn/policy.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
+import { assertNotVerifierAttemptSession } from "../vf/run/attempt-session.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
-import { deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
+import { buildResumedRunningRecord } from "./resume-running-record.ts";
+import { ChildNotStartedError, deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
+import {
+	loadResumeTargetDefaults,
+	resolveResumeSpawnAccess,
+	resolveResumeTargetAgent,
+	resolveResumeTargetCwd,
+} from "./resume-target.ts";
+import { type PreparedWorktreeResume, prepareWorktreeResume, type WorktreeResumeParent } from "./worktree-resume.ts";
 import {
 	claimSpawnWidthSlot,
 	getLiveSlotCount,
@@ -44,6 +50,12 @@ export interface ResumeServiceRuntime {
 	startWidgetRefresh(): void;
 	getContextWindow(model: string | undefined): number | undefined;
 	runningSubagents: Map<string, RunningSubagent>;
+	/**
+	 * The parent session that resumes: a worktree child's claim is taken with
+	 * its id. Undefined before the parent's session started; a worktree resume
+	 * then fails. Runtimes that never resume worktree children leave it out.
+	 */
+	getParentSession?(): WorktreeResumeParent | undefined;
 	modelRegistry?: {
 		getAvailable(): Array<{
 			provider: string;
@@ -77,17 +89,16 @@ export async function resumeSubagentSession(
 	input: ResumeSessionInput,
 	runtime: ResumeServiceRuntime,
 ): Promise<RunningSubagent> {
-	// Verified fan-out candidates are non-resumable (SPEC): their run is
-	// finalized and their worktree workspace is deleted after selection, so a
-	// resume would resurrect a session whose cwd no longer exists. Follow-up
-	// work starts a fresh launch against the updated source tree.
+	// Verifier attempt sessions are not resumable, whoever
+	// asks: the target session names its run, or the project's run records list it.
+	assertNotVerifierAttemptSession(input.sessionFile, process.cwd());
+	// Second guard: an attempt process never resumes a session itself.
 	const verifiedRunDir = process.env.PI_SUBAGENT_VF_RUN_DIR;
 
 	if (verifiedRunDir && verifiedRunDir.trim()) {
 		throw new Error(
-			`Session ${input.sessionFile} was one finished attempt of an llm-as-a-verifier run; ` +
-				"its worktree was removed after selection, so it cannot be resumed. " +
-				"Start a new launch of the agent for follow-up work.",
+			`Session ${input.sessionFile} cannot be resumed from an attempt of the llm-as-a-verifier run in ${verifiedRunDir}; ` +
+				"attempts do not resume sessions. Start a new launch of the agent for follow-up work.",
 		);
 	}
 
@@ -139,6 +150,21 @@ function assertResumeSessionFileExists(sessionFile: string): void {
 }
 
 /**
+ * A child worktree record that cannot be decoded leaves unknown where the
+ * child runs and what it hands back to: refuse before any side effect.
+ */
+function assertWorktreeRecordValid(
+	sessionFile: string,
+	...entries: Array<StoredSubagentLaunchMetadata | undefined>
+): void {
+	if (!entries.some((entry) => entry?.invalidPolicyFields?.includes("worktree"))) return;
+
+	throw new Error(
+		`Cannot resume session ${sessionFile}: its stored child worktree record is malformed, so the folder the child runs in and the branch it hands back are unknown. Nothing was changed.`,
+	);
+}
+
+/**
  * Select the records that shape the launch, validating both before anything
  * is merged: the first owns the grants, the latest carries invocation changes.
  */
@@ -148,6 +174,7 @@ function resolveResumeRecords(input: ResumeSessionInput, explicitMode: "interact
 	const launchMetadata = launchMetadataEntries[0];
 	const latestLaunchMetadata = launchMetadataEntries[launchMetadataEntries.length - 1];
 
+	assertWorktreeRecordValid(input.sessionFile, launchMetadata, latestLaunchMetadata);
 	assertResumePolicyEntriesValid(launchMetadata, latestLaunchMetadata);
 
 	const invocationMetadataSource =
@@ -171,84 +198,6 @@ function resolveResumeInvocationState(
 			: invocationMetadata;
 
 	return { resumedAutoExit, resumedInvocationMetadata };
-}
-
-function resolveResumeTargetAgent(
-	launchMetadata: StoredSubagentLaunchMetadata | undefined,
-	metadata: ResumeLaunchMetadata,
-	input: ResumeSessionInput,
-): string | undefined {
-	return launchMetadata?.agent ?? metadata.agent ?? input.agent;
-}
-
-function resolveResumeTargetCwd(records: {
-	launchMetadata: StoredSubagentLaunchMetadata | undefined;
-	invocationMetadataSource: StoredSubagentLaunchMetadata | undefined;
-}): string {
-	return records.launchMetadata?.cwd ?? records.invocationMetadataSource?.cwd ?? process.cwd();
-}
-
-function loadResumeTargetDefaults(targetAgent: string | undefined, targetCwd: string) {
-	return targetAgent ? loadAgentDefaultsFromDefinitions(targetAgent, undefined, targetCwd, resolveSubagentCwd) : null;
-}
-
-/**
- * Migration-added spawn policy gate: the caller's budget and the persisted
- * record decide whether this resume may launch at all. Throws fail-closed
- * before any side effect.
- */
-function resolveResumeTargetSpawning(launchMetadata: StoredSubagentLaunchMetadata | undefined) {
-	return launchMetadata?.spawnableAgents === true ? true : (launchMetadata?.spawnableAgents ?? false);
-}
-
-function buildResumeSpawnPolicyInput(
-	callerEnv: ReturnType<typeof parseSpawnEnv>,
-	targetAgent: string | undefined,
-	targetDefs: ReturnType<typeof loadResumeTargetDefaults>,
-	launchMetadata: StoredSubagentLaunchMetadata | undefined,
-) {
-	return {
-		callerAgent: callerEnv.callerAgent,
-		targetAgent: targetAgent ?? "",
-		callerBudget: callerEnv.callerBudget,
-		callerSpawnable: callerEnv.callerSpawnable,
-		targetSpawning: resolveResumeTargetSpawning(launchMetadata),
-		targetSpawnDepth: launchMetadata?.spawnBudget ?? 0,
-		targetSpawnWidth: targetDefs?.spawnWidth,
-		targetVisibleTo: targetDefs?.visibleTo ?? ["all"],
-		envDepthCeiling: callerEnv.envDepthCeiling,
-		envWidthCeiling: callerEnv.envWidthCeiling,
-	};
-}
-
-function resolveResumeSpawnPolicy(
-	callerEnv: ReturnType<typeof parseSpawnEnv>,
-	targetAgent: string | undefined,
-	targetDefs: ReturnType<typeof loadResumeTargetDefaults>,
-	launchMetadata: StoredSubagentLaunchMetadata | undefined,
-) {
-	const spawnPolicy = resolveSpawnPolicy(
-		buildResumeSpawnPolicyInput(callerEnv, targetAgent, targetDefs, launchMetadata),
-	);
-
-	if (!spawnPolicy.allowed) {
-		throw new Error(`Error: ${spawnPolicy.reason ?? "Spawn policy denied this target."}`);
-	}
-
-	return spawnPolicy;
-}
-
-function resolveResumeSpawnAccess(
-	callerEnv: ReturnType<typeof parseSpawnEnv>,
-	targetAgent: string | undefined,
-	targetDefs: ReturnType<typeof loadResumeTargetDefaults>,
-	launchMetadata: StoredSubagentLaunchMetadata | undefined,
-) {
-	const spawnPolicy = resolveResumeSpawnPolicy(callerEnv, targetAgent, targetDefs, launchMetadata);
-	const narrowedSpawnBudget = narrowSpawnBudget(launchMetadata, callerEnv.callerBudget, callerEnv.envDepthCeiling);
-	const resumeSpawnEnv = buildResumeSpawnEnv(launchMetadata, narrowedSpawnBudget, spawnPolicy.effectiveWidth);
-
-	return { narrowedSpawnBudget, resumeSpawnEnv };
 }
 
 function resolveResumeNames(
@@ -350,84 +299,6 @@ async function buildResumeLaunchArgs(options: {
 	return { extensionArgs, parityArgs, resumeCwd, expandedTask };
 }
 
-function resolveResumeTimeoutPolicy(
-	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-	previousTimeout: ReturnType<typeof readSubagentTimeoutSidecar>,
-	resumedTimeout: number | undefined,
-	resumedIdleTimeout: number | undefined,
-) {
-	return resolveSubagentTimeoutState({
-		timeout: resumedTimeout,
-		idleTimeout: resumedIdleTimeout,
-		timeoutWarnThreshold: invocationMetadata?.timeoutWarnThreshold,
-		onTimeout: invocationMetadata?.onTimeout ?? (previousTimeout?.blocksResume ? "block-resume" : undefined),
-	});
-}
-
-function resolveResumeParentClosePolicy(
-	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-	metadata: ResumeLaunchMetadata,
-) {
-	return invocationMetadata?.parentClosePolicy ?? metadata.parentClosePolicy ?? "terminate";
-}
-
-function resolveResumeAsyncState(
-	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-	metadata: ResumeLaunchMetadata,
-) {
-	const resumedAsync = invocationMetadata?.async ?? metadata.async ?? true;
-
-	return { resumedAsync, blocking: !resumedAsync };
-}
-
-function buildResumedRunningRecord(options: {
-	sessionFile: string;
-	task: string | undefined;
-	name: string;
-	resumedAgent: string | undefined;
-	metadata: ResumeLaunchMetadata;
-	invocationMetadata: StoredSubagentLaunchMetadata | undefined;
-	resumedInvocationMetadata: StoredSubagentLaunchMetadata | undefined;
-	resumedAutoExit: boolean;
-	resumedTimeout: number | undefined;
-	resumedIdleTimeout: number | undefined;
-	previousTimeout: ReturnType<typeof readSubagentTimeoutSidecar>;
-	entryCountBefore: number;
-	resumeStartTime: number;
-	runtime: ResumeServiceRuntime;
-}): RunningSubagent {
-	const { invocationMetadata, metadata, runtime } = options;
-	const { resumedAsync, blocking } = resolveResumeAsyncState(invocationMetadata, metadata);
-
-	return {
-		id: Math.random().toString(16).slice(2, 10),
-		name: options.name,
-		task: options.task ?? "resumed session",
-		agent: options.resumedAgent,
-		mode: metadata.mode,
-		executionState: "running",
-		deliveryState: "detached",
-		parentClosePolicy: resolveResumeParentClosePolicy(invocationMetadata, metadata),
-		async: resumedAsync,
-		blocking,
-		autoExit: options.resumedAutoExit,
-		reportContextUsage: invocationMetadata?.reportContextUsage ?? true,
-		...resolveResumeTimeoutPolicy(
-			invocationMetadata,
-			options.previousTimeout,
-			options.resumedTimeout,
-			options.resumedIdleTimeout,
-		),
-		startTime: options.resumeStartTime,
-		sessionFile: options.sessionFile,
-		launchEntryCount: options.entryCountBefore,
-		modelContextWindow: runtime.getContextWindow(invocationMetadata?.model),
-		model: invocationMetadata?.model,
-		modelRef: invocationMetadata?.modelRef,
-		launchMetadata: options.resumedInvocationMetadata,
-	};
-}
-
 /**
  * Persist the applied invocation override so later resumes inherit it: model
  * overrides as model-state entries, auto-exit corrections as launch metadata.
@@ -464,6 +335,114 @@ function registerResumeWatcher(
 			: runtime.watchSubagent(running, runtime.getWatcherSignal(running, watcherAbort));
 }
 
+/**
+ * Bring back a worktree child's worktree under its claim, or
+ * nothing for a child that runs in its source cwd. A new launch snapshot
+ * changes the invocation metadata, which is then persisted.
+ */
+async function prepareResumedWorktree(
+	input: ResumeSessionInput,
+	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
+	resumedInvocationMetadata: StoredSubagentLaunchMetadata | undefined,
+	runtime: ResumeServiceRuntime,
+) {
+	const metadata = invocationMetadata?.worktree;
+
+	if (!invocationMetadata || !metadata) return { invocationMetadata, resumedInvocationMetadata, worktree: undefined };
+
+	const worktree = await prepareWorktreeResume({
+		sessionFile: input.sessionFile,
+		metadata,
+		agent: invocationMetadata.agent,
+		parent: runtime.getParentSession?.(),
+	});
+
+	if (worktree.metadata.snapshotCommit === metadata.snapshotCommit) {
+		return { invocationMetadata, resumedInvocationMetadata, worktree };
+	}
+
+	return {
+		invocationMetadata: { ...invocationMetadata, worktree: worktree.metadata },
+		resumedInvocationMetadata: resumedInvocationMetadata && {
+			...resumedInvocationMetadata,
+			worktree: worktree.metadata,
+		},
+		worktree,
+	};
+}
+
+/**
+ * A delivery failure after which the resumed child may run (the command may
+ * have reached its pane). Its worktree is kept, never rolled back.
+ */
+class ChildMayHaveStartedError extends Error {}
+
+/**
+ * Run the steps up to the child's start. When one fails before any child can
+ * have started, the worktree this resume prepared is rolled back; when the
+ * child may have started, everything is kept and only the claim is released.
+ */
+async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined, steps: () => Promise<T>): Promise<T> {
+	try {
+		return await steps();
+	} catch (error) {
+		if (!worktree) throw error;
+
+		if (error instanceof ChildMayHaveStartedError) {
+			await worktree.releaseAfterUncertainStart();
+
+			throw error;
+		}
+
+		try {
+			await worktree.abandon();
+		} catch (cleanup) {
+			const failure = cleanup instanceof Error ? cleanup.message : String(cleanup);
+
+			// The message keeps the resume failure; the cause is the cleanup failure it hid.
+			throw new Error(
+				`${error instanceof Error ? error.message : String(error)}; giving the child worktree back also failed: ${failure}`,
+				{
+					cause: cleanup,
+				},
+			);
+		}
+
+		throw error;
+	}
+}
+
+/**
+ * Start the child, invalidating the identity of the worktree's last child
+ * first (it was proven gone under the claim). A start that failed in a way
+ * that proves no child ran stays a plain failure, which rolls the resume back
+ * and puts that identity back. Any other delivery failure becomes
+ * `ChildMayHaveStartedError`: the folder keeps no identity, so it is not
+ * proven stopped (fail closed), and nothing is removed.
+ */
+async function startResumedChild(
+	worktree: PreparedWorktreeResume | undefined,
+	deliver: () => Promise<void>,
+): Promise<void> {
+	if (!worktree) return deliver();
+
+	await worktree.invalidateChildIdentity();
+
+	try {
+		await deliver();
+	} catch (error) {
+		if (error instanceof ChildNotStartedError) throw error;
+
+		const { worktreePath, branch } = worktree.worktree.record;
+		const reason = error instanceof Error ? error.message : String(error);
+
+		throw new ChildMayHaveStartedError(
+			`${reason}; the resumed child may have started, so its worktree ${worktreePath}, the branch ${branch}, and the records in ${worktree.worktree.recordsFolder} are kept, not proven stopped, until the child records its identity`,
+			{ cause: error },
+		);
+	}
+}
+
 async function resumeSubagentSessionWithoutWidth(
 	input: ResumeSessionInput,
 	runtime: ResumeServiceRuntime,
@@ -473,18 +452,17 @@ async function resumeSubagentSessionWithoutWidth(
 	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;
 	const records = resolveResumeRecords(input, explicitMode);
 
-	const invocationMetadata = resolveResumeLaunchMetadataForInvocation(
+	const requestedMetadata = resolveResumeLaunchMetadataForInvocation(
 		records.invocationMetadataSource,
 		input.model,
 		input.thinking,
 		runtime.modelRegistry,
 	);
 
-	const { resumedAutoExit, resumedInvocationMetadata } = resolveResumeInvocationState(
-		records.metadata,
-		invocationMetadata,
-	);
+	const requestedState = resolveResumeInvocationState(records.metadata, requestedMetadata);
+	const { resumedAutoExit } = requestedState;
 
+	// Definitions resolve from the source cwd, also for a worktree child.
 	const targetAgent = resolveResumeTargetAgent(records.launchMetadata, records.metadata, input);
 	const targetCwd = resolveResumeTargetCwd(records);
 	const targetDefs = loadResumeTargetDefaults(targetAgent, targetCwd);
@@ -498,86 +476,89 @@ async function resumeSubagentSessionWithoutWidth(
 		records.launchMetadata,
 	);
 
-	const { name, displayName } = resolveResumeNames(invocationMetadata, records.metadata, input);
+	const { name, displayName } = resolveResumeNames(requestedMetadata, records.metadata, input);
 
 	assertResumeMuxAvailable(records.metadata, runtime);
 	assertResumeSessionNotRunning(runtime, input.sessionFile);
 
-	const { entryCountBefore, previousTimeout } = clearResumeSidecars(input.sessionFile);
-	const savedExtensions = resolveSavedExtensions(invocationMetadata, input.sessionFile);
-
-	const { extensionArgs, parityArgs, resumeCwd, expandedTask } = await buildResumeLaunchArgs({
-		invocationMetadata,
-		savedExtensions,
-		sessionFile: input.sessionFile,
-		sessionMode: records.metadata.mode,
-		narrowedSpawnBudget,
-		task: input.task,
-	});
-
-	const resumedAgent = invocationMetadata?.agent ?? records.metadata.agent ?? input.agent;
-
-	const {
-		envVars: resumeEnvVars,
-		resumeStartTime,
-		resumedTimeout,
-		resumedIdleTimeout,
-	} = buildResumeEnvVars({
-		sessionFile: input.sessionFile,
-		name,
-		invocationMetadata,
-		launchMetadata: records.launchMetadata,
-		savedExtensions,
-		resumeSpawnEnv,
-		previousTimeout,
-		resumedAgent,
-		resumedAutoExit,
-	});
-
-	const running = buildResumedRunningRecord({
-		sessionFile: input.sessionFile,
-		task: input.task,
-		name,
-		resumedAgent,
-		metadata: records.metadata,
-		invocationMetadata,
-		resumedInvocationMetadata,
-		resumedAutoExit,
-		resumedTimeout,
-		resumedIdleTimeout,
-		previousTimeout,
-		entryCountBefore,
-		resumeStartTime,
+	const { invocationMetadata, resumedInvocationMetadata, worktree } = await prepareResumedWorktree(
+		input,
+		requestedMetadata,
+		requestedState.resumedInvocationMetadata,
 		runtime,
-	});
+	);
 
-	if (records.metadata.mode === "background") {
-		deliverResumedBackground({
-			running,
+	const running = await untilChildStarts(worktree, async () => {
+		const { entryCountBefore, previousTimeout } = clearResumeSidecars(input.sessionFile);
+		const savedExtensions = resolveSavedExtensions(invocationMetadata, input.sessionFile);
+
+		const { extensionArgs, parityArgs, resumeCwd, expandedTask } = await buildResumeLaunchArgs({
+			invocationMetadata,
+			savedExtensions,
+			sessionFile: input.sessionFile,
+			sessionMode: records.metadata.mode,
+			narrowedSpawnBudget,
+			task: input.task,
+		});
+
+		const resumedAgent = invocationMetadata?.agent ?? records.metadata.agent ?? input.agent;
+
+		const {
+			envVars: resumeEnvVars,
+			resumeStartTime,
+			resumedTimeout,
+			resumedIdleTimeout,
+		} = buildResumeEnvVars({
 			sessionFile: input.sessionFile,
 			name,
 			invocationMetadata,
-			resumeEnvVars,
-			resumeCwd,
-			expandedTask,
-			extensionArgs,
-			parityArgs,
+			launchMetadata: records.launchMetadata,
+			savedExtensions,
+			resumeSpawnEnv,
+			previousTimeout,
+			resumedAgent,
+			resumedAutoExit,
 		});
-	} else {
-		await deliverResumedInteractive({
+
+		const resumed = buildResumedRunningRecord({
+			sessionFile: input.sessionFile,
+			task: input.task,
+			name,
+			resumedAgent,
+			metadata: records.metadata,
+			invocationMetadata,
+			resumedInvocationMetadata,
+			resumedAutoExit,
+			resumedTimeout,
+			resumedIdleTimeout,
+			previousTimeout,
+			entryCountBefore,
+			resumeStartTime,
 			runtime,
-			running,
+			worktree: worktree?.worktree,
+		});
+
+		const delivery = {
+			running: resumed,
 			sessionFile: input.sessionFile,
 			name,
-			displayName,
 			invocationMetadata,
 			resumeEnvVars,
 			resumeCwd,
 			expandedTask,
 			extensionArgs,
 			parityArgs,
-		});
-	}
+			confirmStart: worktree !== undefined,
+		};
+
+		await startResumedChild(worktree, () =>
+			records.metadata.mode === "background"
+				? deliverResumedBackground(delivery)
+				: deliverResumedInteractive({ ...delivery, runtime, displayName }),
+		);
+
+		return resumed;
+	});
 
 	persistResumeInvocationMetadata({
 		sessionFile: input.sessionFile,

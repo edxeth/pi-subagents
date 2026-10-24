@@ -1,6 +1,7 @@
 import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
 import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
+import { resolveSubagentWorktree } from "../launch/policy.ts";
 import { formatTimeoutSeconds } from "../runtime/timeout-budget.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import {
@@ -35,6 +36,8 @@ export interface AgentListEntry {
 	contextWarnThreshold?: string;
 	contextWarnStep?: string;
 	reportContextUsage?: boolean;
+	/** The child edits its own child worktree and hands back a branch: launches try a worktree, or llm-as-a-verifier attempts. */
+	ownWorktree: boolean;
 	visibleTo: string[];
 }
 
@@ -91,6 +94,7 @@ function toAgentListEntry(
 		allowedModels: agent.allowedModels,
 		allowModelOverride: agent.allowModelOverride,
 		spawning: agent.spawning ?? false,
+		ownWorktree: resolveSubagentWorktree(agent) || agent.llmAsVerifier === true,
 	};
 
 	setOptionalField(entry, "spawnDepth", agent.spawnDepth);
@@ -236,6 +240,7 @@ type AgentListReminderFlags = {
 	hasForkedContextWarn: boolean;
 	hasHiddenContextReport: boolean;
 	hasVerifiedFanOut: boolean;
+	hasOwnWorktree: boolean;
 };
 
 function getAgentListReminderFlags(
@@ -257,6 +262,7 @@ function getAgentListReminderFlags(
 		),
 		hasHiddenContextReport: entries.some((entry) => entry.reportContextUsage === false),
 		hasVerifiedFanOut: entries.some((entry) => entry.llmAsVerifier === true),
+		hasOwnWorktree: entries.some((entry) => entry.ownWorktree),
 	};
 }
 
@@ -271,6 +277,7 @@ function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOpt
 		renderModelsLine(entry, options.isKnownModel),
 		...renderSpawningLines(entry),
 		renderVerifiedFanOutLine(entry),
+		entry.ownWorktree ? "  workspace: own_worktree" : undefined,
 		...renderLimitLines(entry),
 	]
 		.filter(Boolean)
@@ -336,7 +343,11 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		),
 		...renderOptionalRule(
 			flags.hasVerifiedFanOut,
-			"- `llm-as-a-verifier: true`: one launch runs several independent attempts and an LLM verifier picks the best; you receive exactly one result. Wait for it before you launch this agent again. It needs a clean Git tree, or the launch fails at once.",
+			"- `llm-as-a-verifier: true`: one launch runs several independent attempts and an LLM verifier picks the best; you receive exactly one result. Wait for it before you launch this agent again. It needs a Git repository with at least one commit, or the launch fails at once.",
+		),
+		...renderOptionalRule(
+			flags.hasOwnWorktree,
+			"- workspace=own_worktree: the subagent edits its own Git worktree, not your checkout. Its changes reach your checkout only when you, or an agent without this line, run the command in the `## Worktree handoff` block of its result. If no worktree could be made, the launch result says so.",
 		),
 		"- If the user names an agent that is not listed, say it was not found and stop; do not suggest a different listed agent.",
 	];
@@ -383,6 +394,7 @@ export function getAgentListSignature(entries: AgentListEntry[]): string {
 			llmAsVerifierCandidates: entry.llmAsVerifierCandidates,
 			contextWarn: entry.contextWarnThreshold !== undefined ? (getContextWarnPercent(entry) ?? null) : undefined,
 			reportContextUsage: entry.reportContextUsage,
+			ownWorktree: entry.ownWorktree,
 			visibleTo: entry.visibleTo,
 		})),
 	);

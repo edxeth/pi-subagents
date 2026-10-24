@@ -138,6 +138,16 @@ export class SubagentWidgetManager {
 		this.update();
 	}
 
+	/**
+	 * The session ended while its children run on (a parent `/reload`): stop
+	 * drawing into its UI, whose context throws on use once Pi replaced it.
+	 * The next session's `attachContext` draws again.
+	 */
+	detachContext(): void {
+		this.reset();
+		this.latestCtx = null;
+	}
+
 	resolveModelContextWindow(modelRef: string | undefined): number | undefined {
 		if (!modelRef || !this.latestCtx?.modelRegistry?.find) return undefined;
 		let provider: string | undefined;

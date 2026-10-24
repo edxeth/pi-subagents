@@ -83,7 +83,48 @@ export interface PersistedSubagentLaunchMetadata {
 	env?: string;
 	/** Comma- or newline-separated env names (with `*` globs) excluded from the inherited parent env. */
 	denyEnv?: string;
+	/** The child worktree this child runs in; absent for a child that runs in its source cwd and for sessions launched before worktrees existed. */
+	worktree?: PersistedWorktreeLaunchMetadata;
+	/** The llm-as-a-verifier attempt this session is; absent for every other child. Attempt sessions are not resumable. */
+	verifierRun?: PersistedVerifierRunLaunchMetadata;
 }
+
+/**
+ * The verified run an attempt session belongs to, written by the fan-out launch.
+ * A type alias, not an interface, so it stays assignable to the JSON value the metadata reader decodes.
+ */
+export type PersistedVerifierRunLaunchMetadata = {
+	runId: string;
+	/** 1-based attempt index: the attempt is `w<index>`. */
+	index: number;
+};
+
+/**
+ * Where a worktree child runs and what it hands back to. Every path is absolute.
+ * A type alias, not an interface, so it stays assignable to the JSON value the metadata reader decodes.
+ */
+export type PersistedWorktreeLaunchMetadata = {
+	/** Short form of the child session id, from the session file name (`subagentSessionFileId`). */
+	childId: string;
+	/** `<commonDir>/pi-subagents/<childId>`: the record and the claim. */
+	recordsFolder: string;
+	/** Top-level folder of the child worktree. */
+	worktreePath: string;
+	/** The child branch. */
+	branch: string;
+	/** The launch snapshot commit. */
+	snapshotCommit: string;
+	/** Top-level folder of the parent checkout the child hands back to. */
+	parentRoot: string;
+	/** The child's cwd below the worktree's top level; empty at the top level. */
+	relativeCwd: string;
+	/** Git common dir of the repository. */
+	commonDir: string;
+	/** The worktree root every nested child of the top-level session uses. */
+	root: string;
+	/** The top-level session's repository root, which names artifacts. */
+	repositoryRoot: string;
+};
 
 /**
  * A launch metadata record as read back from a session file.
@@ -111,8 +152,8 @@ export type StoredSubagentLaunchMetadata = { version: 1; mode: ResumeMode } & Pa
 
 /**
  * Stored fields that resume turns into launch arguments, environment, budgets
- * or agent and model selection. A present value that fails its decode makes
- * the whole launch policy unknown.
+ * or agent and model selection, or into a refusal (`verifierRun`). A present
+ * value that fails its decode makes the whole launch policy unknown.
  */
 export type StoredPolicyField =
 	| "tools"
@@ -141,7 +182,9 @@ export type StoredPolicyField =
 	| "contextWarnStep"
 	| "flags"
 	| "env"
-	| "denyEnv";
+	| "denyEnv"
+	| "worktree"
+	| "verifierRun";
 
 export const SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
 
@@ -165,6 +208,20 @@ export function generateSubagentSessionFile(sessionDir: string): string {
 	].join("-");
 
 	return join(sessionDir, `${ts}_${uuid}.jsonl`);
+}
+
+/**
+ * The random id part of a session file name that `generateSubagentSessionFile`
+ * made (`<timestamp>_<id>.jsonl`). A worktree child's id comes from it, because
+ * the worktree exists before the session header does; resume recomputes it
+ * from the same name.
+ */
+export function subagentSessionFileId(sessionFile: string): string {
+	const match = /^[^_]+_([0-9a-f-]+)\.jsonl$/.exec(basename(sessionFile));
+
+	if (!match) throw new Error(`${sessionFile} is not a subagent session file name (<timestamp>_<id>.jsonl)`);
+
+	return match[1];
 }
 
 export function getDoneSentinelFile(sessionFile: string, id: string): string {

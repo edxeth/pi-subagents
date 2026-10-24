@@ -79,6 +79,22 @@ export function resolveSubagentNoSession(agentDefs: AgentDefaults | null): boole
 	return agentDefs?.noSession ?? false;
 }
 
+/**
+ * Whether a launch tries a child worktree: the agent's `worktree` field, or
+ * `PI_SUBAGENT_WORKTREE=1` for an agent without the field. Where no worktree
+ * can exist, the launch falls back to the source folder and says so.
+ * llm-as-a-verifier agents run their attempts in worktrees of their own, so
+ * the field changes nothing for them.
+ */
+export function resolveSubagentWorktree(
+	agentDefs: Pick<AgentDefaults, "worktree" | "llmAsVerifier"> | null,
+	env: { PI_SUBAGENT_WORKTREE?: string } = process.env,
+): boolean {
+	if (agentDefs?.llmAsVerifier === true) return false;
+
+	return agentDefs?.worktree ?? env.PI_SUBAGENT_WORKTREE === "1";
+}
+
 export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | null): boolean {
 	return agentDefs?.reportContextUsage ?? true;
 }

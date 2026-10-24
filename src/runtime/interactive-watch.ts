@@ -3,7 +3,7 @@ import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { PollResult } from "../mux/poll.ts";
 import { isZellijSurfaceLive } from "../mux/zellij-runtime.ts";
 import { consumeSubagentExitSignal, getMuxBackend, pollForExit } from "../mux.ts";
-import { getInteractiveProcessFile } from "../session/interactive-process.ts";
+import { getInteractiveProcessFile, getSpawnedMarkerFile } from "../session/interactive-process.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { resolveFinalContextUsage } from "./final-context-usage.ts";
@@ -80,6 +80,21 @@ async function closeTimedOutSurface(
 	if (abortOnFailure) running.abortController?.abort();
 
 	return false;
+}
+
+/**
+ * Close the child's pane after its generation ended. A close that fails may
+ * leave the child running, so the reason is kept: a worktree child is then
+ * not proven stopped and keeps its folder.
+ */
+async function closeSurfaceRecordingFailure(running: RunningSubagent, runtime: InteractiveWatchRuntime): Promise<void> {
+	const surface = running.surface;
+
+	try {
+		await runtime.closeRunningSurface(running);
+	} catch (error) {
+		running.stopUnprovenReason = `closing its pane ${surface ?? "(unknown)"} failed: ${error instanceof Error ? error.message : String(error)}`;
+	}
 }
 
 function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget): SubagentResult {
@@ -278,9 +293,7 @@ async function buildInteractiveGenerationResult(
 	const timeoutFields = recordTimeoutOutcome(running, pollResult);
 	cleanupDoneSentinel(running);
 
-	try {
-		await runtime.closeRunningSurface(running);
-	} catch {}
+	await closeSurfaceRecordingFailure(running, runtime);
 
 	return {
 		kind: "result",
@@ -342,9 +355,7 @@ async function handleInteractiveWatchError(
 	});
 	cleanupDoneSentinel(running);
 
-	try {
-		await runtime.closeRunningSurface(running);
-	} catch {}
+	await closeSurfaceRecordingFailure(running, runtime);
 
 	if (wrapUpRestartPending(running, signal)) return { kind: "restart" };
 
@@ -406,9 +417,7 @@ async function finishForWrapUpRestartIfDue(
 
 	cleanupDoneSentinel(running);
 
-	try {
-		await runtime.closeRunningSurface(running);
-	} catch {}
+	await closeSurfaceRecordingFailure(running, runtime);
 
 	return true;
 }
@@ -567,5 +576,7 @@ function cleanupDoneSentinel(running: RunningSubagent): void {
 	try {
 		rmSync(running.doneSentinelFile, { force: true });
 		rmSync(getInteractiveProcessFile(running.doneSentinelFile), { force: true });
+		// Written late when the launch stopped waiting for the start acknowledgement.
+		rmSync(getSpawnedMarkerFile(running.doneSentinelFile), { force: true });
 	} catch {}
 }

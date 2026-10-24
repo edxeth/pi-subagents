@@ -190,7 +190,7 @@ export function mergeResumeInvocationMetadata(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	laterMetadata: StoredSubagentLaunchMetadata,
 ): StoredSubagentLaunchMetadata {
-	return {
+	const merged: StoredSubagentLaunchMetadata = {
 		...launchMetadata,
 		...laterMetadata,
 		// A child can append metadata to its own session. Keep grant authority
@@ -200,4 +200,27 @@ export function mergeResumeInvocationMetadata(
 		spawnableAgents: launchMetadata.spawnableAgents,
 		denyTools: launchMetadata.denyTools,
 	};
+
+	const worktree = anchoredWorktree(launchMetadata.worktree, laterMetadata.worktree);
+
+	if (worktree) merged.worktree = worktree;
+	else delete merged.worktree;
+
+	return merged;
+}
+
+/**
+ * Where a worktree child runs and what it hands back to is anchored to the
+ * first launch entry, like the grants: a later entry cannot move the child
+ * into another folder or onto another branch. Only the launch snapshot moves,
+ * when a resume took a new one for a child whose branch was deleted
+ * and had never handed back changes; resume reads the snapshot from the record, not from here.
+ */
+function anchoredWorktree(
+	first: StoredSubagentLaunchMetadata["worktree"],
+	later: StoredSubagentLaunchMetadata["worktree"],
+): StoredSubagentLaunchMetadata["worktree"] {
+	if (!first || !later) return first;
+
+	return { ...first, snapshotCommit: later.snapshotCommit };
 }
