@@ -1270,7 +1270,9 @@ Disable child session titles with `PI_SUBAGENT_DISABLE_SESSION_TITLES=1`.
 
 ## Launching children through a wrapper
 
-By default, the extension launches children with the same Pi entrypoint it can infer from the parent. If your real Pi command goes through a wrapper, set it:
+By default, the extension launches children with the same Pi entrypoint it can infer from the parent. Interactive launches also support Bun-compiled distributions, including official standalone Pi and Pi-Bolt, when their embedded Bun supports `BUN_BE_BUN=1` (Bun 1.2.16 or newer). The launcher enables Bun runtime mode only for its helper script. The child still runs as Pi, without inheriting that launcher-only flag. Ordinary Node and Bun-script launches retain their behavior.
+
+If your real Pi command goes through a wrapper, set it:
 
 ```bash
 PI_SUBAGENT_PI_COMMAND="my-wrapper pi" my-wrapper pi
@@ -1385,6 +1387,8 @@ This is a parent-read exception to the usual child-environment contract because 
 Zellij 0.44.x needs a short focus transaction for directional and stacked placement, and stacked insertion changes client focus. Those policies require exactly one attached Zellij client. With more clients, use `floating` or detach the extras.
 
 ## Testing
+
+The test suite requires `bun` on `PATH` to compile and run the standalone-runtime regression fixture. That test executes the real interactive launcher under Node, ordinary Bun, and Bun-compiled executables. It makes no model calls.
 
 Unit tests:
 

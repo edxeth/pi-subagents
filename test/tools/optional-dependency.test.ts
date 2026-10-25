@@ -35,6 +35,13 @@ void describe("optional dependency loading", () => {
 		);
 	});
 
+	void it("recognizes Bun resolution objects with or without a module-not-found code", () => {
+		for (const code of [undefined, "MODULE_NOT_FOUND"]) {
+			const failure = { name: "ResolveMessage", message: "Cannot find package 'typebox'", code };
+			assert.equal(isMissingOptionalDependency(failure, "typebox"), true);
+		}
+	});
+
 	void it("loads the installed typebox with a callable schema builder", () => {
 		const typebox = loadOptionalTypebox();
 

@@ -32,7 +32,7 @@ export interface InteractiveShellCommandInput {
 }
 
 export interface InteractiveShellCommand {
-	/** The string typed or staged into the child pane. Paths only — never env data. */
+	/** The pane command contains control syntax and paths, never private launch data. */
 	command: string;
 	capsulePath: string;
 	/**
@@ -51,7 +51,7 @@ export function getRunChildLauncherPath(): string {
  * and timeout wrap-up.
  *
  * The observable pane command carries only the sentinel trap, the cd prefix,
- * and two paths (launcher + capsule). The pi argv and the environment travel
+ * and launcher invocation. The pi argv and the environment travel
  * inside the one-shot capsule, which the launcher unlinks before spawning.
  */
 export function buildInteractiveShellCommand(input: InteractiveShellCommandInput): InteractiveShellCommand {
@@ -78,7 +78,11 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 	const capsulePath = writeEnvCapsule(capsule);
 
 	const sentinel = buildInteractiveSentinelShellCommands(input.doneSentinelFile);
-	const launcher = `${shellEscape(process.execPath)} ${shellEscape(getRunChildLauncherPath())} ${shellEscape(capsulePath)}`;
+	// Compiled Bun apps need runtime mode to execute a script instead of their bundled entrypoint.
+	// It is also safe for ordinary Bun, so detection does not depend on the executable name.
+	// The flag stays on the launcher: the child environment comes from the capsule written above.
+	const runtimePrefix = process.versions.bun ? "env BUN_BE_BUN=1 " : "";
+	const launcher = `${runtimePrefix}${shellEscape(process.execPath)} ${shellEscape(getRunChildLauncherPath())} ${shellEscape(capsulePath)}`;
 
 	const command =
 		`trap ${shellEscape(sentinel.exitTrap)} EXIT; ` +

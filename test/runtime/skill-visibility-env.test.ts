@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
@@ -17,6 +17,22 @@ import {
 	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+
+/** Skills named by persisted metadata must exist in the test's own agent configuration. */
+function createSkillFixtureDir(): string {
+	const dir = createTestDir();
+
+	for (const name of ["context7", "tdd"]) {
+		const skillDir = join(dir, "skills", name);
+		mkdirSync(skillDir, { recursive: true });
+		writeFileSync(
+			join(skillDir, "SKILL.md"),
+			`---\nname: ${name}\ndescription: ${name} test skill.\n---\n\n# ${name}\n`,
+		);
+	}
+
+	return dir;
+}
 
 /** A neutral resume runtime whose watchers settle immediately. */
 function createResumeRuntime(): ResumeServiceRuntime {
@@ -117,18 +133,18 @@ void describe("skill visibility env on resume and timeout wrap-up", () => {
 	});
 
 	void it("resumes with the persisted annotation spec in the child env", async () => {
-		const dir = createTestDir();
+		const dir = createSkillFixtureDir();
 		assert.equal(await resumeAndCapture(dir, "context7=auto, tdd"), "V=context7=auto");
 	});
 
 	void it("clears an inherited visibility value when the persisted skills have no annotations", async () => {
-		const dir = createTestDir();
+		const dir = createSkillFixtureDir();
 		process.env.PI_SUBAGENT_SKILL_VISIBILITY = "context7=auto";
 		assert.match(await resumeAndCapture(dir, "tdd"), /^V=(|UNSET)$/);
 	});
 
 	void it("restarts timeout wrap-up with the original annotation spec, and clears it without one", async () => {
-		const dir = createTestDir();
+		const dir = createSkillFixtureDir();
 
 		for (const skills of ["context7=auto, tdd", "tdd"]) {
 			const envLog = join(dir, `wrapup-${Math.random().toString(36).slice(2)}.log`);

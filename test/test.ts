@@ -178,6 +178,8 @@ await import("./launch/run-child.test.ts");
 
 await import("./launch/shell-command.test.ts");
 
+await import("./launch/shell-command-runtime.test.ts");
+
 await import("./launch/interactive-delivery-failure.test.ts");
 
 await import("./launch/launch-coordinator.test.ts");

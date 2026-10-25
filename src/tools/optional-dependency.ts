@@ -16,6 +16,7 @@ export interface OptionalTypebox {
 	Value: typeof TypeboxValueModule;
 }
 
+/** Recognize Node errors and Bun ResolveMessage objects without treating unrelated thrown values as absence. */
 export function isMissingOptionalDependency(error: ModuleResolutionFailure, id: string): boolean {
 	const message = error.message ?? "";
 
@@ -41,7 +42,17 @@ export function loadOptionalTypebox(): OptionalTypebox | null {
 	try {
 		typeboxRoot = require("typebox").Type;
 	} catch (error) {
-		if (error instanceof Error && isMissingOptionalDependency(error, "typebox")) return null;
+		// Bun throws ResolveMessage objects rather than Error instances. Parse that native boundary
+		// here, while preserving arbitrary failures from evaluating a broken package.
+		if (error instanceof Object && "message" in error) {
+			const code = "code" in error ? (error.code ?? undefined) : undefined;
+
+			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- native load failures: the optional validator cannot validate its own absence
+			if (typeof error.message === "string" && (code === undefined || typeof code === "string")) {
+				if (isMissingOptionalDependency({ message: error.message, code }, "typebox")) return null;
+			}
+		}
+
 		throw error;
 	}
 

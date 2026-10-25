@@ -52,6 +52,12 @@ registerHooks({
 });
 `;
 
+// Official compiled Pi uses Bun ResolveMessage objects, not Error instances, for this failure.
+const BUN_BLOCK_TYPEBOX_PRELOAD = BLOCK_TYPEBOX_PRELOAD.replace(
+	"throw failure;",
+	'throw { name: "ResolveMessage", code: failure.code, message: failure.message };',
+);
+
 /**
  * Like the block above, but the failure is a corrupted package, not a missing
  * one: the optional loader must propagate it instead of degrading to the
@@ -163,6 +169,14 @@ if (mode === "caller-ping" || mode === "host-typebox") {
 		numberRejected: values.map((value) => readJsonNumber(value) === undefined),
 		positiveRejected: values.map((value) => readPositiveJsonNumber(value) === undefined),
 	}));
+} else if (mode === "loader-failure") {
+	const { loadOptionalTypebox } = await import(new URL("optional-dependency.ts", srcUrl));
+	try {
+		loadOptionalTypebox();
+		process.stdout.write(JSON.stringify({ result: "returned" }));
+	} catch (error) {
+		process.stdout.write(JSON.stringify({ result: "thrown", error }));
+	}
 } else if (mode === "value-entry-missing") {
 	const { loadOptionalTypebox } = await import(new URL("optional-dependency.ts", srcUrl));
 	let outcome;
@@ -191,6 +205,7 @@ interface ProbeOptions {
 		| "subagent-done"
 		| "exit-sidecar-supersede"
 		| "value-entry-missing"
+		| "loader-failure"
 		| "finite-json";
 }
 
@@ -236,6 +251,29 @@ void describe("absent-typebox tool registration", () => {
 		assert.ok(ping, "caller_ping must register without typebox");
 		assert.deepEqual(done.parameters, SUBAGENT_DONE_PLAIN_PARAMS);
 		assert.deepEqual(ping.parameters, CALLER_PING_PLAIN_PARAMS);
+	});
+
+	void it("registers the child tools when Bun throws a non-Error missing-package failure", async () => {
+		const { stdout } = await runRegistrationProbe({ preload: BUN_BLOCK_TYPEBOX_PRELOAD, mode: "subagent-done" });
+		const tools = registeredTools(stdout);
+		assert.deepEqual(tools.find((tool) => tool.name === "subagent_done")?.parameters, SUBAGENT_DONE_PLAIN_PARAMS);
+		assert.deepEqual(tools.find((tool) => tool.name === "caller_ping")?.parameters, CALLER_PING_PLAIN_PARAMS);
+	});
+
+	void it("preserves primitive and malformed failures from loading a broken package", async () => {
+		for (const error of [
+			null,
+			"Cannot find package 'typebox'",
+			1,
+			{},
+			{ message: 1 },
+			{ message: "Cannot find package 'typebox'", code: 1 },
+		]) {
+			const preload = BLOCK_TYPEBOX_PRELOAD.replace("throw failure;", `throw ${JSON.stringify(error)};`);
+			// oxlint-disable-next-line no-await-in-loop -- each native-loader probe owns its process and failure
+			const { stdout } = await runRegistrationProbe({ preload, mode: "loader-failure" });
+			assert.deepEqual(JSON.parse(stdout), { result: "thrown", error });
+		}
 	});
 
 	void it("uses the host-provided typebox when the package's own resolution fails", async () => {
