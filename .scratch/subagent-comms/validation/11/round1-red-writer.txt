@@ -1,0 +1,49 @@
+▶ transcript export file
+  ✔ keeps the conversation and drops thinking blocks and system material (22.517852ms)
+  ✔ follows the active branch only (4.443562ms)
+  ✔ follows an operator's branch move that no new entry shows yet (3.678722ms)
+  ✔ cuts a tool result over the cap to its head and tail, with a marker (5.014451ms)
+  ✔ never splits a multi-byte character where it cuts (25.331021ms)
+  ✔ cuts long string arguments of a tool call the same way (2.479533ms)
+  ✔ names the child, the session and the export time in the header (2.240254ms)
+  ✔ writes a private file, and reports a missing transcript (2.929596ms)
+  ✖ writes an export up to the size limit and refuses a larger one without writing anything (7.996847ms)
+  ✔ notes a last line still being written (2.523534ms)
+✖ transcript export file (84.30399ms)
+ℹ tests 10
+ℹ suites 1
+ℹ pass 9
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4621.141214
+
+✖ failing tests:
+
+test at test/session/transcript-export.test.ts:290:7
+✖ writes an export up to the size limit and refuses a larger one without writing anything (7.996847ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      bytes: 10482,
+  +   cappedToolResults: 0,
+  +   kind: 'ok',
+  +   records: 1
+  -   kind: 'too-large',
+  -   maxBytes: 10481
+    }
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/11-transcript-export-and-reading-guide/test/session/transcript-export.test.ts:303:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'ok', records: 1, bytes: 10482, cappedToolResults: 0 },
+    expected: { kind: 'too-large', bytes: 10482, maxBytes: 10481 },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+exit=1

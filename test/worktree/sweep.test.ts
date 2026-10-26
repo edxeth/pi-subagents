@@ -242,6 +242,29 @@ void describe("leftover worktree sweep", () => {
 		assert.ok(claimFree(child), "no claim is left behind");
 	});
 
+	// Transcript exports (src/runtime/transcript-export-lifetime.ts) are not worktree records: the sweep never removes them.
+	void it("leaves transcript export files alone, even beside the worktree it removes", async () => {
+		const repository = startRepository();
+		const child = await leaveChild(repository, "c00000000010");
+		const exportName = join("transcript-exports", "observer-1", "scout-c1-20261026T120000000Z-abcdef.jsonl");
+		const besideWorktree = join(layoutPath(repository, child.childId), "..", exportName);
+		const inRepository = join(repository.repo, ".pi-history", exportName);
+
+		for (const path of [besideWorktree, inRepository]) {
+			mkdirSync(join(path, ".."), { recursive: true });
+			writeFileSync(path, '{"kind":"export"}\n');
+		}
+
+		const notice = await sweep(repository);
+
+		assert.equal(notice?.saved[0]?.outcome, "removed");
+		assert.equal(existsSync(child.worktree), false, "the sweep removed the child worktree");
+		assert.deepEqual(
+			[besideWorktree, inRepository].map((path) => readFileSync(path, "utf8")),
+			['{"kind":"export"}\n', '{"kind":"export"}\n'],
+		);
+	});
+
 	void it("captures a dead child, removes its worktree, names its branch, and records the capture", async () => {
 		const repository = startRepository();
 		const child = await leaveChild(repository, "c00000000001");
