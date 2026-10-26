@@ -26,6 +26,7 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - When changing a file under `tools/oxlint/anti-slop/`: it is vendored, with one recorded deviation. Record yours in `tools/oxlint/anti-slop/UPSTREAM.md` and keep `cd tools/oxlint && sha256sum -c anti-slop.sha256` failing only on the files that file names.
 - When validating Pi compatibility: align the `@earendil-works/pi-*` devDependencies and `bun.lock` with the release under test; peer ranges alone test nothing.
 - When adding an ADR: `.gitignore` ignores `docs/adr/*` except files with their own `!docs/adr/<file>` line; add that line.
+- When adding a timer, file watcher, or socket to the child extension graph (`src/tools/subagent-done.ts` and its imports): `unref()` it and close it in `session_shutdown`. Pi's print mode returns without `process.exit`, so a live handle keeps a `pi -p` child running, and its parent, which waits for the child's `exit` event (`src/runtime/background-watch.ts`), never gets the result.
 - When changing subagent runtime behavior (launch, wait/join/detach, timeouts, session/steer/resume, mux panes, env-var or frontmatter branches): the unit tests' fake mux backends are not proof. Run a live repro built from `scripts/live-test-common.mjs` with a model the user names (`PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]`; model refs are per-user, never hardcode one; prefer `thinking high` for orchestration changes), with the branch on and off, and with two models from different families; read the parent and child session JSONL.
 
 ## Agent skills

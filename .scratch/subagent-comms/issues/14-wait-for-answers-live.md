@@ -1,0 +1,14 @@
+# 14: Wait for answers live
+
+**What to build:** A child that asked a question can wait for the answer instead of ending. An interactive auto-exit child stays open while its question is open, as it already does while its own children run, and the reply wakes it. A background child waits through a cancellable, bounded mechanism (choose between a hold before exit and an explicit wait tool, with process-signal cancellation) with an absolute deadline separate from the timeout and idle budgets. Late replies arrive as ordinary messages marked late. Contract details: `.scratch/subagent-comms/design.md` section 0 (normative once ticket 01's ADR exists).
+
+**Blocked by:** 08 (Questions replace caller_ping)
+
+**Status:** ready-for-agent
+
+- [ ] Escape and operator takeover end the wait promptly.
+- [ ] SIGTERM during a background wait exits promptly.
+- [ ] Reaching the deadline ends the run as "needs input", never as a timeout.
+- [ ] Late and duplicate replies are handled; a wait cycle is refused.
+- [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff.
+- [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.

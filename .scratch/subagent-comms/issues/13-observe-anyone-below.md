@@ -1,0 +1,12 @@
+# 13: Observe anyone below you
+
+**What to build:** A member observes any of its descendants, grandchildren and deeper, through the tree directory, with the same levels as ticket 09. Alerts still go only to the direct parent; deeper observers are told they get no alerts.
+
+**Blocked by:** 09 (Observe direct children), 12 (Message anyone in the tree)
+
+**Status:** ready-for-agent
+
+- [ ] The top-level session reads a grandchild's status and steps.
+- [ ] Non-descendants are refused.
+- [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff.
+- [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.

@@ -1,0 +1,15 @@
+# 07: Messaging rules in agent files
+
+**What to build:** Agent files declare whom they may message (`message-to`) and who may message them (`message-from`) with the full selector grammar: `all`, `none`, `parent`, `children`, `siblings`, `ancestors`, `descendants`, `root`, an agent name, `relation:agent`, and `-` exclusions. A message passes only when both sides allow it; defaults are `parent, children`. The rules a child launched with persist for resume. The tool description states the agent's reach, and an agent with `message-to: none` gets no tool. Contract details: `.scratch/subagent-comms/design.md` section 0 (normative once ticket 01's ADR exists).
+
+**Blocked by:** 03 (Parent messages a running child)
+
+**Status:** ready-for-agent
+
+- [ ] One shared evaluator implements the ADR truth table; sender and receiver both use it.
+- [ ] The agent load fails on: an unknown selector keyword, an unknown agent name (checked against the effective catalog), an agent whose name equals a keyword, an unknown frontmatter key starting with `message` or `observ`, an empty value, `none` mixed with other selectors.
+- [ ] A list of only exclusions narrows the defaults.
+- [ ] Exhaustive enumeration over a fixed 7-member, 3-agent fixture tree against a brute-force oracle, plus round-trip, order-independence and monotonicity checks; a deliberate mutation (OR instead of AND between the two sides) fails the tests and is reverted. The handoff states that the repository has no property-testing library.
+- [ ] Selectors beyond `parent` and `children` parse and validate now and match no member until ticket 12.
+- [ ] The README frontmatter reference documents both fields with examples.
+- [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
