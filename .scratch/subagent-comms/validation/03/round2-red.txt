@@ -1,0 +1,62 @@
+$ node --test --test-name-pattern="clock steps backwards|restarted sender|arrival order" test/session/inbox.test.ts   # before the fix, HEAD 563064e3f
+▶ tree inbox transport (ADR 0006, Transport)
+  ✔ lists letters in arrival order and ignores files that are not letters (7.550273ms)
+  ✖ keeps the write order when the clock steps backwards between two sends (3.402215ms)
+  ✖ sorts a letter from a restarted sender with an earlier clock after the letters already queued (5.98665ms)
+✖ tree inbox transport (ADR 0006, Transport) (20.746786ms)
+ℹ tests 3
+ℹ suites 1
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2661.274958
+
+✖ failing tests:
+
+test at test/session/inbox.test.ts:94:7
+✖ keeps the write order when the clock steps backwards between two sends (3.402215ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'm-c05ccd5a',
+      'm-fc353508',
+  -   'm-c05ccd5a'
+    ]
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/03-parent-messages-running-child/test/session/inbox.test.ts:104:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'm-c05ccd5a', 'm-fc353508' ],
+    expected: [ 'm-fc353508', 'm-c05ccd5a' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/session/inbox.test.ts:107:7
+✖ sorts a letter from a restarted sender with an earlier clock after the letters already queued (5.98665ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'm-ee7f2669',
+      'm-08e7b220',
+  -   'm-ee7f2669'
+    ]
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/03-parent-messages-running-child/test/session/inbox.test.ts:123:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'm-ee7f2669', 'm-08e7b220' ],
+    expected: [ 'm-08e7b220', 'm-ee7f2669' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+exit status: 1

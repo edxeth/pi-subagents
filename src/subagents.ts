@@ -80,6 +80,7 @@ import {
 	stopAfterCurrentSubagentBatch,
 } from "./runtime/state.ts";
 import { registerSubagentMessageRenderers } from "./tools/message-renderers.ts";
+import { registerParentMessaging } from "./tools/parent-messaging.ts";
 import { registerSubagentResumeTool } from "./tools/resume-tool.ts";
 import { isHeadlessLaunchSession, markInitialPromptLaunchComplete } from "./tools/startup-invocation.ts";
 import { readSubagentCallInput } from "./tools/subagent-call-input.ts";
@@ -568,6 +569,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		},
 	});
 
+	registerParentMessaging(pi, shouldRegister);
 	registerSubagentStatusTool(pi, shouldRegister);
 	registerSubagentMessageRenderers(pi, formatElapsed);
 

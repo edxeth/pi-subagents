@@ -120,7 +120,7 @@ Enable that and two things change:
 
 1. **Tool restriction.** Removes read, bash, edit, write,
    grep, find, and every other tool except subagent,
-   subagent_kill, subagent_resume. The LLMs cannot call what they cannot see.
+   subagent_kill, subagent_resume, subagent_message. The LLMs cannot call what they cannot see.
 2. **System prompt replacement.** Pi's "expert coding assistant" prompt gets
    replaced with one that defines the orchestrator role: decompose, delegate,
    synthesize. The replacement preserves Pi's `APPEND_SYSTEM.md` content.
@@ -663,6 +663,25 @@ Pi hides `subagent_done` for `auto-exit: true` agents. If you want an interactiv
 
 Use `caller_ping` when the child needs the parent. The child sends a message up, exits, and leaves a session file that the parent can resume.
 
+## Messaging a running child
+
+A parent can send a short note or request to one of its running direct children with the `subagent_message` tool. The tool exists in every session that can launch subagents (the top-level session, and children with `spawning`). Child-to-parent messages, questions, and messages between other members of the tree come in later releases; [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md) records the whole design.
+
+`subagent_message({ to, message, kind, reply_to })`:
+
+- `to`: the child's name when it is unique, or its id.
+- `message`: plain text, at most 2 KiB (2048 bytes of UTF-8). A longer message is refused, never truncated: put the content in a file and send its path.
+- `kind`: `note` (the default) is read at the child's next step and does not wake an idle child. `request` also wakes an idle interactive child. `question` is refused for now: a question goes only from a child to its own parent.
+- `reply_to`: the id of the message this one answers, such as `m-1a2b3c4d`. Any other value is refused.
+
+How the child sees it: the child's runtime adds the message to the child's session under a header it writes itself, for example `Message m-1a2b3c4d from your parent root (top-level session) · request`. The header says the message comes from the parent, can change the task, is not from the user, and grants no permissions. Slash commands and `/skill:` text in a message stay plain text. A child that is working sees the message at its next tool boundary; a message cannot interrupt a running tool call. A background (`pi -p`) child reads its inbox one last time just before its run ends and then takes one more model request to act on what it found; messages that arrive after that wait until a `subagent_resume`.
+
+What the tool returns (a receipt): `Accepted by scout (running bash for 12s)` when the child's runtime took the message, with the child's state (the open tool and its age, `working`, or `idle`); `Queued for scout: no receipt yet` when no runtime took it within about 2 seconds; `Dropped by scout: <reason>` when the child refused it, for example when the lines the child writes around the message (the header with the sender's name, agent and folder) come to more than 512 bytes. A receipt never means the model read the message. The tool refuses before sending when the child is unknown or ambiguous (with the list of running children), when it has ended (use `subagent_resume` and put the message in its task), when it belongs to an `llm-as-a-verifier` run, and when the parent has no session file (`pi --no-session`).
+
+How it works: each child has an inbox folder beside its session file, `<session file>.inbox/` (mode 0700, letters 0600). The sender writes a letter there through a temporary file and a rename; the child's runtime claims it by moving it into `claimed/` and deletes it only after the child's session file records the message. Who may message whom follows the default rule `parent, children`, checked by the sender and again by the child, which recognizes its parent through `PI_SUBAGENT_PARENT_INBOX`. All sessions run as the same user, so the sender's identity is cooperative, not authenticated.
+
+Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message`. `llm-as-a-verifier` attempts have neither the tool nor an inbox. Orchestrator mode keeps the tool.
+
 ## Resuming child sessions
 
 `subagent_resume` starts an existing child session again. You can pass a follow-up task.
@@ -956,7 +975,7 @@ The `tools` field has four forms:
 
 Omit `tools` when the `extensions` list already decides what the child can do. An allowlist must name every tool an extension composes inside its own tools. For example, the Code and Notebook modes of pi-codex-conversion run `exec_command`, `write_stdin`, `apply_patch`, and `view_image` inside `exec`, so an allowlist with only `exec, wait, notebook` leaves those modes without shell, patch, or image tools.
 
-Pi-subagents registers its own tools (`subagent`, `subagent_resume`, `subagent_kill`, `caller_ping`, `subagent_done`, `set_tab_title`) as `model-only`. They stay declared to the model when codemode's `only` mode or an adapter's `exec` tool hides the other tools, and scripts cannot call them, because their turn and delivery rules apply only to direct calls.
+Pi-subagents registers its own tools (`subagent`, `subagent_resume`, `subagent_kill`, `subagent_message`, `caller_ping`, `subagent_done`, `set_tab_title`) as `model-only`. They stay declared to the model when codemode's `only` mode or an adapter's `exec` tool hides the other tools, and scripts cannot call them, because their turn and delivery rules apply only to direct calls.
 
 Pi silently ignores `--tools` names that are not registered by a built-in or a loaded extension. That means a typo (for example `tools: read,edti`) leaves the child silently without `edit`. pi-subagents surfaces a non-blocking warning in the subagent result when a name is within one edit of a built-in (`edti`→`edit`, `raed`→`read`); the launch still proceeds, because a near-miss name can be a legitimate custom tool (for example `hash` is one edit from `bash`). Patterns such as `read*` are not checked. pi-subagents cannot validate arbitrary extension/custom tool names before the child loads its extensions, so ensure every custom/extension name in `tools:` is registered by an extension listed in `extensions:`.
 
@@ -987,7 +1006,7 @@ deny-tools: bash,edit,write,ask_user
 
 By default a child cannot launch subagents: `spawning` is `false`, which removes its `subagent`, `subagent_resume`, and `subagent_kill` tools. Set `spawning` only on agents that coordinate others. The four fields above define what such a child may do; this section adds the rules the table cannot show.
 
-`tools:` narrows the child's work tools; it does not revoke a spawn grant. When `spawning` is enabled, `subagent`, `subagent_resume`, and `subagent_kill` stay available alongside a narrowed `tools:` list, exactly like `caller_ping` and `subagent_done`. Use `deny-tools` (or leave `spawning` off) to take them away.
+`tools:` narrows the child's work tools; it does not revoke a spawn grant. When `spawning` is enabled, `subagent`, `subagent_resume`, `subagent_kill`, and `subagent_message` stay available alongside a narrowed `tools:` list, exactly like `caller_ping` and `subagent_done`. Use `deny-tools` (or leave `spawning` off) to take them away.
 
 `spawn-depth` is what stops two agents that launch each other from looping forever: the allowance drops by one at each level and never rises. `spawn-depth` and `spawn-width` bound a single burst of launches; they do not cap total token use over a long conversation. These fields are guardrails, not a security sandbox — a child that has `bash` or arbitrary extensions can still run `pi` itself.
 
@@ -1321,6 +1340,7 @@ User-facing knobs:
 | Variable | Use |
 | --- | --- |
 | `PI_ORCHESTRATOR_MODE` | Set `1` to turn the parent into an orchestrator (delegation-only tools, replacement system prompt) |
+| `PI_SUBAGENT_DISABLE_MESSAGING` | Set `1` to turn off messages to running children: no `subagent_message` tool, no child inbox |
 | `PI_SUBAGENT_PI_COMMAND` | Launch children through a wrapper command |
 | `PI_SUBAGENT_MUX` | Force `herdr`, `cmux`, `tmux`, `zellij`, or `wezterm` |
 | `PI_CODING_AGENT_DIR` | Use a different Pi agent config root |
@@ -1464,6 +1484,7 @@ npm run test:e2e-live-tools
 npm run test:e2e-live-extensions
 npm run test:e2e-live-builtin-tools
 npm run test:e2e-live-stop-after-turn
+npm run test:e2e-live-parent-message
 ```
 
 The live window tests require an explicit opt-in because they open real terminal windows.
@@ -1474,6 +1495,7 @@ Herdr live smoke tests are guarded and bounded:
 npm run test:live-herdr-mux
 npm run test:live-herdr-pi
 npm run test:live-herdr-timeout-wrap-up
+npm run test:live-herdr-parent-message
 ```
 
 Without opt-in variables, each Herdr smoke prints a `SKIP` line and exits before creating Herdr surfaces. Use the skip output as guard evidence only. It is not a real live smoke run.
