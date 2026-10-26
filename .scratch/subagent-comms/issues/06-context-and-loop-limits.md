@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Two agents exchanging different messages slowly stop at the pair cap, and the receipt names it.
-- [ ] Four senders into one receiver stop at the receiver caps.
-- [ ] Multibyte text and long paths respect the byte caps, header counted.
-- [ ] Budgets survive a reload and reset on a resume with a new task.
-- [ ] The same short answer to two different questions is not dropped.
+- [x] Two agents exchanging different messages slowly stop at the pair cap, and the receipt names it. (Proven for the parent-to-child direction, the only one that exists before ticket 04: `test/runtime/message-budgets.test.ts`. The child-to-parent receiver of ticket 04 must call `admitLetterToTask` too.)
+- [x] Four senders into one receiver stop at the receiver caps. (Proven at `admitLetterToTask`: the receiver's default rule admits only the parent until tickets 04 and 12.)
+- [x] Multibyte text and long paths respect the byte caps, header counted.
+- [x] Budgets survive a reload and reset on a resume with a new task.
+- [x] The same short answer to two different questions is not dropped.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
