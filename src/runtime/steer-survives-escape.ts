@@ -8,13 +8,21 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * first clears those queues and then aborts the run
  * (`InteractiveMode.restoreQueuedMessagesToEditor({ abort: true })` →
  * `AgentSession.clearQueue()` → `agent.clearAllQueues()`, Pi 1.4.0), so a
- * queued custom message is dropped without a trace. While a run is active:
+ * queued custom message is dropped without a trace.
  *
- * - While the run starts and this module has not seen its `before_agent_start`
- *   (Pi marks the session busy before it compacts and runs those handlers in
- *   extension load order), the steer is sent with `triggerTurn: false`: Pi
- *   holds it outside the queues Escape clears and records it ahead of the run's
- *   starting messages, so the model reads it in that run and an abort keeps it.
+ * While the session is busy and this module has not seen a run start
+ * (`before_agent_start`), the session may be starting a run (Pi marks it busy
+ * before it compacts and runs those handlers in extension load order) or busy
+ * without one (a manual compaction or a tree navigation). Extensions cannot
+ * tell these apart, so the steer is held here and Pi gets no copy yet. The hold
+ * ends on positive evidence: the run's `agent_start` sends it as below, or the
+ * session is seen idle (polled while the hold lasts) and the steer is sent as
+ * given, so it wakes the parent on the branch that is active by then. The run's
+ * `before_agent_start` does not end it: an Escape pressed while earlier handlers
+ * ran shows only from `agent_start` on, where Pi aborts the new loop at once.
+ *
+ * While a run is active:
+ *
  * - Inside an agent loop (the run's abort signal exists and is not aborted),
  *   a steer goes to Pi and is kept here until the session takes it into the
  *   transcript (`message_start`).
@@ -29,19 +37,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * When the run settles as aborted, kept and held steers are recorded with
  * `triggerTurn: false`: once, after the stopped run, without starting the run
  * the user just stopped. When it settles normally, held steers are sent as
- * given, so they start a run as for an idle session.
- *
- * Pi is also busy without a run during a manual compaction or a tree
- * navigation. A steer sent there starts a run in Pi, as for an idle session, and
- * Escape cannot clear it, so it goes to Pi unchanged. The module knows these
- * phases from Pi's events: a manual compaction from `session_before_compact` to
- * `session_compact` or `session_compact_failed`, a tree navigation from
- * `session_before_tree` to `session_tree`. A navigation that is cancelled or
- * fails emits no end event, so the next `agent_settled` also ends it; until
- * then, a run that starts is protected only once this module sees its
- * `before_agent_start`. A steer that arrives while an earlier-loaded extension
- * still handles `session_before_compact` or `session_before_tree` is taken for
- * a starting run: it is recorded, without waking the parent.
+ * given, so they start a run as for an idle session. When the session shuts
+ * down (quit, reload, new, resume, fork) with steers still held, they are
+ * recorded with `triggerTurn: false`, so none is lost.
  *
  * Print and RPC aborts do not clear Pi's queues, so a queued steer still
  * reaches the next run there; the module acts only in the TUI. (An RPC client
@@ -79,6 +77,9 @@ export function sendSteerSurvivingEscape(pi: SteerSink, message: SteerMessage, o
 	else pi.sendMessage(message, options);
 }
 
+/** How often a hold outside a run checks whether the session became idle. */
+const IDLE_POLL_MS = 25;
+
 /** A message and its send options. */
 interface Steer {
 	message: SteerMessage;
@@ -90,14 +91,42 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	let ctx: ExtensionContext | undefined;
 	/** From `before_agent_start` to `agent_settled`: Pi's queue can take a steer and Escape can clear it. */
 	let inRun = false;
-	/** A manual compaction is running: Pi is busy without a run. */
-	let compacting = false;
-	/** A tree navigation is running: Pi is busy without a run. */
-	let navigatingTree = false;
 	/** Steers in Pi's queue, waiting for the session to take them. */
 	const kept: Steer[] = [];
-	/** Steers that arrived between agent loops; Pi has no copy of them. */
+	/** Steers that arrived between the agent loops of a run this module saw start; Pi has no copy of them. */
 	const held: Steer[] = [];
+	/** Steers that arrived while busy before this module saw a run start; Pi has no copy of them. */
+	const heldOutsideRun: Steer[] = [];
+	/** Checks for an idle session while `heldOutsideRun` has steers. */
+	let idlePoll: ReturnType<typeof setInterval> | undefined;
+
+	const stopIdlePoll = () => {
+		clearInterval(idlePoll);
+		idlePoll = undefined;
+	};
+
+	/**
+	 * A run's `agent_start` or an idle session ends a hold outside a run. Nothing
+	 * else marks the end of a compaction or a tree navigation for every
+	 * extension load order, or of a navigation that is cancelled or fails.
+	 */
+	const pollForIdle = () => {
+		idlePoll ??= setInterval(() => {
+			if (heldOutsideRun.length === 0) {
+				stopIdlePoll();
+
+				return;
+			}
+
+			if (!ctx?.isIdle()) return;
+
+			stopIdlePoll();
+
+			for (const { message, options } of heldOutsideRun.splice(0)) pi.sendMessage(message, options);
+		}, IDLE_POLL_MS);
+		// The poll must not keep the process alive.
+		idlePoll.unref();
+	};
 
 	const send = (message: SteerMessage, options: SteerOptions) => {
 		if (!ctx || ctx.mode !== "tui" || !entersClearableQueue(options)) {
@@ -115,10 +144,8 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 		}
 
 		if (!inRun) {
-			// Busy before this module saw the run start: a run whose earlier
-			// handlers still run (Pi records the message ahead of the run's
-			// starting messages), unless Pi announced a phase without a run.
-			pi.sendMessage(message, compacting || navigatingTree ? options : { ...options, triggerTurn: false });
+			heldOutsideRun.push({ message, options });
+			pollForIdle();
 
 			return;
 		}
@@ -150,30 +177,10 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 		inRun = true;
 	});
 
-	pi.on("session_before_compact", (event) => {
-		if (event.reason === "manual") compacting = true;
-	});
-
-	pi.on("session_compact", (event) => {
-		if (event.reason === "manual") compacting = false;
-	});
-
-	pi.on("session_compact_failed", (event) => {
-		if (event.reason === "manual") compacting = false;
-	});
-
-	pi.on("session_before_tree", () => {
-		navigatingTree = true;
-	});
-
-	pi.on("session_tree", () => {
-		navigatingTree = false;
-	});
-
 	pi.on("agent_start", () => {
 		inRun = true;
 
-		for (const { message, options } of held.splice(0)) send(message, options);
+		for (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) send(message, options);
 	});
 
 	pi.on("message_start", (event) => {
@@ -193,7 +200,6 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 	pi.on("agent_settled", (event) => {
 		inRun = false;
-		navigatingTree = false;
 
 		if (event.aborted) {
 			for (const { message, options } of [...kept.splice(0), ...held.splice(0)]) {
@@ -204,6 +210,14 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 		}
 
 		for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);
+	});
+
+	pi.on("session_shutdown", () => {
+		stopIdlePoll();
+
+		for (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) {
+			pi.sendMessage(message, { ...options, triggerTurn: false });
+		}
 	});
 
 	watches.set(pi, { send });

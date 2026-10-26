@@ -157,12 +157,13 @@ async function parentSession(
 		/** An extension loaded before pi-subagents holds the `before_agent_start` of run n (from 1) until released. */
 		holdsRunStart?: number;
 		/**
-		 * Another extension's `session_before_compact` and `session_before_tree` handlers, which Pi runs after
-		 * pi-subagents' own: `hold` the first compaction (navigation) until released, then supply an offline summary;
-		 * `cancel` it at once.
+		 * Another extension's `session_before_compact` and `session_before_tree` handlers: `hold` the first compaction
+		 * (navigation) until released, then supply an offline summary; `cancel` it at once.
 		 */
 		beforeCompact?: "hold" | "cancel";
 		beforeTree?: "hold" | "cancel";
+		/** That extension is loaded before pi-subagents, so Pi runs its handlers first (default: after). */
+		phaseHandlersFirst?: boolean;
 	},
 ): Promise<ParentHarness> {
 	resetRuntimeStateForTest(() => {});
@@ -241,29 +242,36 @@ async function parentSession(
 
 					return undefined;
 				});
+
+				const registerPhaseHandlers = () => {
+					pi.on("session_before_compact", async (event) => {
+						if (options.beforeCompact === "cancel") return { cancel: true };
+
+						if (options.beforeCompact !== "hold" || compactionHeld) return undefined;
+						compactionHeld = true;
+						compactionStarted.resolve();
+						await compactionReleased.promise;
+						const { firstKeptEntryId, tokensBefore } = event.preparation;
+
+						return { compaction: { summary: "Offline summary.", firstKeptEntryId, tokensBefore } };
+					});
+					pi.on("session_before_tree", async () => {
+						if (options.beforeTree === "cancel") return { cancel: true };
+
+						if (options.beforeTree !== "hold" || treeHeld) return undefined;
+						treeHeld = true;
+						treeStarted.resolve();
+						await treeReleased.promise;
+
+						return { summary: { summary: "Offline branch summary." } };
+					});
+				};
+
+				if (options.phaseHandlersFirst) registerPhaseHandlers();
 				// What pi-subagents registers at load.
 				watchEscapeForSteers(pi);
-				pi.on("session_before_compact", async (event) => {
-					if (options.beforeCompact === "cancel") return { cancel: true };
 
-					if (options.beforeCompact !== "hold" || compactionHeld) return undefined;
-					compactionHeld = true;
-					compactionStarted.resolve();
-					await compactionReleased.promise;
-					const { firstKeptEntryId, tokensBefore } = event.preparation;
-
-					return { compaction: { summary: "Offline summary.", firstKeptEntryId, tokensBefore } };
-				});
-				pi.on("session_before_tree", async () => {
-					if (options.beforeTree === "cancel") return { cancel: true };
-
-					if (options.beforeTree !== "hold" || treeHeld) return undefined;
-					treeHeld = true;
-					treeStarted.resolve();
-					await treeReleased.promise;
-
-					return { summary: { summary: "Offline branch summary." } };
-				});
+				if (!options.phaseHandlersFirst) registerPhaseHandlers();
 				pi.on("agent_start", () => {
 					harness.agentStarts++;
 				});
@@ -424,6 +432,25 @@ function reportEntries(session: AgentSession, id: string) {
 		);
 }
 
+/** The report entries of child `id` on the session's active branch, the part of the transcript the model reads. */
+function activeReportEntries(session: AgentSession, id: string) {
+	const active = new Set(session.sessionManager.getBranch());
+
+	return reportEntries(session, id).filter((entry) => active.has(entry));
+}
+
+/** Wait up to `timeoutMs` for `condition`, which a timer-driven step makes true. */
+async function until(condition: () => boolean, timeoutMs = 2000): Promise<boolean> {
+	const deadline = Date.now() + timeoutMs;
+
+	while (!condition() && Date.now() < deadline) {
+		// oxlint-disable-next-line no-await-in-loop -- until: each check waits for the next timer tick.
+		await new Promise<void>((done) => setTimeout(done, 5));
+	}
+
+	return condition();
+}
+
 /** Index of the last entry the aborted run wrote: its final assistant message. */
 function lastAssistantIndex(session: AgentSession): number {
 	return session.sessionManager
@@ -538,7 +565,12 @@ async function escapeWhileRunStarts(h: ParentHarness, id: string, order: "before
 	const run = h.session.prompt("Work.");
 	await h.runStart.started;
 
-	if (order === "before") h.deliver(id);
+	if (order === "before") {
+		h.deliver(id);
+		// Longer than the adapter's idle poll: the busy session is checked while the report is held.
+		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+	}
+
 	pressEscape(h.session);
 
 	if (order === "after") h.deliver(id);
@@ -590,14 +622,20 @@ void test("a report that arrives while an earlier extension's before_agent_start
 	assert.ok(h.lastRequest.includes("report starting"), "the model read the report");
 });
 
-for (const phase of ["a manual compaction", "a tree navigation"] as const) {
-	void test(`a report that arrives during ${phase} still wakes the parent`, async (t) => {
+for (const [phase, order] of [
+	["a manual compaction", "after"],
+	["a manual compaction", "before"],
+	["a tree navigation", "after"],
+	["a tree navigation", "before"],
+] as const) {
+	void test(`a report that arrives during ${phase} whose handlers Pi runs ${order} pi-subagents' still wakes the parent on the active branch`, async (t) => {
 		const compaction = phase === "a manual compaction";
 
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
 			toolTurns: 0,
+			phaseHandlersFirst: order === "before",
 			...(compaction ? { beforeCompact: "hold" } : { beforeTree: "hold" }),
 		});
 
@@ -616,11 +654,14 @@ for (const phase of ["a manual compaction", "a tree navigation"] as const) {
 		h.deliver("busy");
 		(compaction ? h.compaction : h.treeNavigation).release();
 		await done;
+		assert.ok(await until(() => h.agentStarts > startsBefore), "the report started a run");
 		await settle(h.session);
 
 		assert.equal(reportEntries(h.session, "busy").length, 1);
-		assert.equal(h.agentStarts, startsBefore + 1, "the report started a run");
+		assert.equal(activeReportEntries(h.session, "busy").length, 1, "the report is on the active branch");
+		assert.equal(h.agentStarts, startsBefore + 1, "the report started one run");
 		assert.equal(h.answered, answeredBefore + 1, "the model answered the report");
+		assert.ok(h.lastRequest.includes("report busy"), "the model read the report");
 	});
 }
 
@@ -657,7 +698,15 @@ const PHASES_WITHOUT_RUN = [
 		},
 	},
 	{
-		// A cancelled navigation emits no end event; the next settled run ends it.
+		// A cancelled navigation emits no end event.
+		phase: "a tree navigation another extension cancelled",
+		options: { beforeTree: "cancel" },
+		runsBefore: 2,
+		run: async (h: ParentHarness) => {
+			assert.equal((await h.session.navigateTree(firstReplyId(h.session), { summarize: true })).cancelled, true);
+		},
+	},
+	{
 		phase: "a tree navigation another extension cancelled, and one settled run",
 		options: { beforeTree: "cancel" },
 		runsBefore: 3,
@@ -688,6 +737,35 @@ for (const { phase, options, runsBefore, run } of PHASES_WITHOUT_RUN) {
 		await escapeWhileRunStarts(h, "after-phase", "before");
 	});
 }
+
+void test("a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down", async (t) => {
+	const h = await parentSession(t, {
+		mode: "tui",
+		toolHonorsAbort: true,
+		toolTurns: 0,
+		beforeCompact: "hold",
+		phaseHandlersFirst: true,
+	});
+
+	await h.session.prompt("First.");
+	await h.session.prompt("Second.");
+	await settle(h.session);
+	const startsBefore = h.agentStarts;
+	const done = h.session.compact();
+	await h.compaction.started;
+
+	h.deliver("shutdown");
+	await h.session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
+	assert.equal(reportEntries(h.session, "shutdown").length, 1, "the report is recorded at shutdown");
+
+	h.compaction.release();
+	await done;
+	await settle(h.session);
+	// Longer than the adapter's idle poll, so a hold that outlived the shutdown would have been sent by now.
+	await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+	assert.equal(reportEntries(h.session, "shutdown").length, 1, "the report is not recorded again");
+	assert.equal(h.agentStarts, startsBefore, "the report started no run");
+});
 
 void test("a report the parent already read is not recorded again when Escape stops a later step of the same run", async (t) => {
 	const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 2 });
