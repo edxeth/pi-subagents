@@ -1,10 +1,12 @@
 import { formatMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import { launchMessageRules, messageRuleEnv } from "../../src/runtime/message-rules.ts";
+import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import {
 	afterEach,
 	assert,
 	createTestDir,
 	describe,
+	ExtensionRecorder,
 	getEffectiveAgentDefinitionsForTest,
 	it,
 	join,
@@ -46,6 +48,16 @@ function rules(frontmatter: string) {
 		to: worker?.messageTo && formatMessageRule(worker.messageTo),
 		from: worker?.messageFrom && formatMessageRule(worker.messageFrom),
 	};
+}
+
+/** The `subagent_message` tool a child launched from the worker agent with this frontmatter registers. */
+function childTool(frontmatter: string) {
+	const recorder = new ExtensionRecorder();
+	const childEnv = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "child", PI_SUBAGENT_AGENT: "worker" };
+	const ruleEnv = messageRuleEnv(launchMessageRules(loadWorker(frontmatter) ?? null));
+	registerParentMessaging(recorder.api, () => true, { ...childEnv, ...ruleEnv });
+
+	return recorder.tools.get("subagent_message");
 }
 
 void describe("message-to and message-from fields (ADR 0006, Rules in agent files)", () => {
@@ -174,6 +186,56 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 			["Message-To\t: parent", "Message-To"],
 			["observe :parent", "observe"],
 			["message -to: parent", "message -to"],
+		] as const) {
+			assert.throws(
+				() => loadWorker(line),
+				new RegExp(
+					`^Error: Unknown frontmatter key "${key}" in .*worker\\.md: keys starting with "message" or "observ" are reserved`,
+				),
+				line,
+			);
+		}
+	});
+
+	// Quotes around a key do not change which field it is (ADR 0006: a typo never widens reach).
+	void it("reads a messaging field whose key is in single or double quotes like the bare key", () => {
+		assert.deepEqual(rules(`"message-to": none\n'message-from' : parent, reviewer`), {
+			to: "none",
+			from: "parent, reviewer",
+		});
+		assert.deepEqual(rules(`'message-to':siblings:reviewer`), { to: "siblings:reviewer", from: undefined });
+
+		assert.ok(childTool("description: d"), "a child with the default rule has the tool");
+		assert.equal(childTool(`"message-to": none`), undefined);
+		assert.equal(childTool(`'message-to' : none`), undefined);
+	});
+
+	void it("validates the value of a quoted messaging key and fails the load on a quoted duplicate", () => {
+		assert.throws(
+			() => loadWorker(`"message-from": `),
+			/^Error: message-from: the value is empty.* in .*worker\.md\.$/,
+		);
+		assert.throws(() => loadWorker(`'message-to': none, parent`), /message-to: none stands alone/);
+
+		for (const [frontmatter, key] of [
+			[`message-to: all\n"message-to": none`, "message-to"],
+			[`'message-from': parent\nmessage-from: children`, "message-from"],
+			[`"message-to": parent\n'message-to': parent`, "message-to"],
+		] as const) {
+			assert.throws(
+				() => loadWorker(frontmatter),
+				new RegExp(`^Error: ${key}: the field is set more than once; keep one ${key} line .* in .*worker\\.md\\.$`),
+				frontmatter,
+			);
+		}
+	});
+
+	void it("fails the load on a quoted unknown message or observ key", () => {
+		for (const [line, key] of [
+			[`"observ-x": parent`, "observ-x"],
+			[`'observe': parent`, "observe"],
+			[`"message_to": parent`, "message_to"],
+			[`'Message-From' : parent`, "Message-From"],
 		] as const) {
 			assert.throws(
 				() => loadWorker(line),

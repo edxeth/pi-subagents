@@ -26,6 +26,16 @@ const RESERVED_KEY_PREFIXES = ["message", "observ"];
  */
 const FRONTMATTER_LINE = /^([^\s:#][^:]*):(.*)$/;
 
+/** One layer of matching single or double quotes around a key, as YAML allows: `"message-to"` is `message-to`. */
+const QUOTED_KEY = /^(["'])(.*)\1$/;
+
+/** The key a frontmatter line names; only trimming and quotes are read, not general YAML key syntax. */
+function frontmatterKey(written: string): string {
+	const key = written.trim();
+
+	return QUOTED_KEY.exec(key)?.[2] ?? key;
+}
+
 function fail(key: MessageRuleKey, reason: string, raw: string, path: string): never {
 	throw new Error(`${key}: ${reason} (got ${JSON.stringify(raw)}) in ${path}.`);
 }
@@ -42,7 +52,7 @@ function scanMessageRuleValues(frontmatter: string, path: string): Map<MessageRu
 		const match = FRONTMATTER_LINE.exec(line);
 
 		if (!match) continue;
-		const key = match[1].trim();
+		const key = frontmatterKey(match[1]);
 		const raw = match[2].trim();
 		const known = MESSAGE_RULE_KEYS.find((messageKey) => messageKey === key);
 

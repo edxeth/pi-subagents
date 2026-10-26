@@ -1,0 +1,24 @@
+▶ message-to and message-from fields (ADR 0006, Rules in agent files)
+  ✔ leaves unset fields unset, which means the default parent, children (14.619911ms)
+  ✔ reads both fields with the full grammar, agent names checked against the catalog (4.645641ms)
+  ✔ fails the load on an agent name the catalog does not have, naming the field, the value and the file (5.594939ms)
+  ✔ accepts the name of a disabled agent, which still has an agent file (1.873105ms)
+  ✔ fails the load on the malformed values the truth table lists (5.12916ms)
+  ✔ fails the load on an unknown key that starts with message or observ (7.267176ms)
+  ✔ reads a messaging field with whitespace before the colon like any other spelling of it (3.242366ms)
+  ✔ fails the load on an empty or whitespace-only value or entry, with or without whitespace before the colon (5.202424ms)
+  ✔ fails the load when a messaging field is set more than once (4.635094ms)
+  ✔ fails the load on an unknown message or observ key with whitespace before the colon (4.112044ms)
+  ✔ reads a messaging field whose key is in single or double quotes like the bare key (9.994664ms)
+  ✔ validates the value of a quoted messaging key and fails the load on a quoted duplicate (4.501695ms)
+  ✔ fails the load on a quoted unknown message or observ key (4.790284ms)
+  ✔ fails the load of an agent named like a selector keyword (4.19355ms)
+✔ message-to and message-from fields (ADR 0006, Rules in agent files) (84.055108ms)
+ℹ tests 14
+ℹ suites 1
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2941.349677

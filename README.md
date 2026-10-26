@@ -710,7 +710,7 @@ message-from: all, -siblings:worker
 ---
 ```
 
-The agent fails to load when a field is set on more than one line, when a rule has an empty value or an empty entry (`parent,,children`, also when it holds only spaces), mixes `none` with other selectors, uses a relation that is not one of the five before a colon (`root:worker`), or names an agent that has no agent file. Disabled agents count as known. An agent named like a keyword (`all`, `none`, `parent`, `children`, `siblings`, `ancestors`, `descendants`, `root`) also fails to load, and so does any unknown frontmatter key that starts with `message` or `observ` (for example `message_to`), so that a typo never changes the reach in silence. Spaces before the colon do not hide a field: `message-to : none` is read as `message-to: none`.
+The agent fails to load when a field is set on more than one line, when a rule has an empty value or an empty entry (`parent,,children`, also when it holds only spaces), mixes `none` with other selectors, uses a relation that is not one of the five before a colon (`root:worker`), or names an agent that has no agent file. Disabled agents count as known. An agent named like a keyword (`all`, `none`, `parent`, `children`, `siblings`, `ancestors`, `descendants`, `root`) also fails to load, and so does any unknown frontmatter key that starts with `message` or `observ` (for example `message_to`), so that a typo never changes the reach in silence. Spaces before the colon and quotes around the key do not hide a field: `message-to : none` and `"message-to": none` are read as `message-to: none`.
 
 The rules a child launched with stay with it: a resume and a timeout wrap-up use the rules from its first launch, also after its agent file changes.
 
