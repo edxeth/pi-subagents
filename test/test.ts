@@ -158,6 +158,8 @@ await import("./session/child-state-sidecar.test.ts");
 
 await import("./session/session-steps.test.ts");
 
+await import("./session/transcript-export.test.ts");
+
 await import("./session/task-budget-sidecar.test.ts");
 
 await import("./runtime/child-observation.test.ts");
@@ -168,7 +170,11 @@ await import("./runtime/attention-alerts.test.ts");
 
 await import("./runtime/attention-alerts-escape.test.ts");
 
+await import("./runtime/transcript-export-lifetime.test.ts");
+
 await import("./tools/subagent-status-tool.test.ts");
+
+await import("./tools/subagent-status-transcript.test.ts");
 
 await import("./tools/worktree-child.test.ts");
 

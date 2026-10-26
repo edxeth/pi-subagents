@@ -2,16 +2,26 @@
 /**
  * Herdr TUI scenario for ticket 09 (observing direct children), for the
  * orchestrator to run after the merge: an interactive parent Pi in a Herdr pane
- * launches an async interactive child that runs a long fixture command, calls
- * `subagent_status` on it while the command runs, and the harness then releases
- * the command. The outcome is checked from both session JSONL files: the parent
- * has a `subagent_status` result naming the running call, and the child has the
- * call's result.
+ * launches an async interactive child that runs a long fixture command, waits
+ * with its bash tool until that command has started, calls `subagent_status` on
+ * the child while the command runs, and the harness then releases the command.
+ * The outcome is checked from both session JSONL files: the parent has a
+ * `subagent_status` result, produced after the command started, that names the
+ * running call with its age, and the child has the call's result.
  *
  * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -35,6 +45,15 @@ const DONE_TEXT = "OBSERVE-PARENT-DONE";
 const CHILD_NAME = "observed-worker";
 
 const COMMAND = "npm test -- --grep observation";
+
+/** The running fixture call with its age, as the status digest or a roster line shows it. */
+const RUNNING_CALL_WITH_AGE = /(^running: long_command .* · |· long_command )(\d+m )?\d+s\b/m;
+
+/** Longest time the parent's bash loop waits for the child's command to start, in seconds. */
+const START_WAIT_SECONDS = 180;
+
+/** Pause after the start, so the child's throttled state file (at most two writes a second) records the call. */
+const SETTLE_SECONDS = 2;
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
@@ -87,6 +106,13 @@ function toolResults(events, toolName) {
 
 function resultText(result) {
 	return (result.message.content ?? []).map((block) => block.text ?? "").join("");
+}
+
+/** When a session entry was written, in epoch milliseconds. */
+function entryTime(entry) {
+	const at = Date.parse(entry.timestamp ?? "");
+
+	return Number.isNaN(at) ? (entry.message?.timestamp ?? Number.NaN) : at;
 }
 
 function createContext(liveModel) {
@@ -171,6 +197,9 @@ function parentCommand(ctx) {
 		"PI_SUBAGENT_EXTENSIONS=",
 		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
 		"PI_SUBAGENT_MUX=herdr",
+		// The parent's first batch may hold only the launch; the default
+		// coordinator-only stop would then end its turn before it waits and observes.
+		"PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1",
 		`PI_SUBAGENT_PI_COMMAND=${shellQuote(piBin)}`,
 		`PI_CODING_AGENT_DIR=${shellQuote(ctx.configDir)}`,
 	].join(" ");
@@ -191,9 +220,22 @@ function parentCommand(ctx) {
 	return `cd ${shellQuote(ctx.workDir)} && env ${unset} ${assignments} ${args}`;
 }
 
-const PARENT_PROMPT =
-	`Call subagent with name "${CHILD_NAME}", agent "observe-worker", task "Follow your instructions.". ` +
-	`After it starts, call subagent_status with who "${CHILD_NAME}" once. Then reply exactly "${DONE_TEXT}" and end your turn.`;
+/**
+ * The parent launches the child, waits with bash until the child's long command
+ * has started (the fixture writes the started file when the call begins), and
+ * only then observes, so the status can show the running call.
+ */
+function parentPrompt(ctx) {
+	const waitCommand = `for i in $(seq 1 ${START_WAIT_SECONDS}); do [ -e ${shellQuote(ctx.startedFile)} ] && break; sleep 1; done; sleep ${SETTLE_SECONDS}`;
+
+	return (
+		"Do these steps in order, one tool call per step. " +
+		`1. Call subagent with name "${CHILD_NAME}", agent "observe-worker", task "Follow your instructions.". ` +
+		`2. After it returns, run this exact bash command and wait for it to finish: ${waitCommand} ` +
+		`3. After the bash command finishes, call subagent_status with who "${CHILD_NAME}" once. ` +
+		`4. Then reply exactly "${DONE_TEXT}" and end your turn.`
+	);
+}
 
 function parentSession(ctx) {
 	for (const file of sessionFiles(ctx.sessionDir)) {
@@ -234,19 +276,37 @@ async function runScenario(ctx) {
 			? true
 			: undefined,
 	);
-	herdr(["pane", "send-text", paneId, PARENT_PROMPT]);
+	const prompt = parentPrompt(ctx);
+	const fail = (reason, statusText) => new Error(`${reason}\nparent prompt: ${prompt}\nstatus text: ${statusText}`);
+	herdr(["pane", "send-text", paneId, prompt]);
 	await sleep(1000);
 	herdr(["pane", "send-keys", paneId, "Enter"]);
 
 	// The parent observes while the child's long command is still running.
 	await waitFor("the child's long command", () => (existsSync(ctx.startedFile) ? true : undefined));
+	const startedAt = statSync(ctx.startedFile).mtimeMs;
+	let latestStatus = "(none)";
 
-	const observed = await waitFor("a subagent_status result in the parent session", () => {
-		const parent = parentSession(ctx);
-		const status = parent && toolResults(parent.events, "subagent_status").at(-1);
+	// Only a status produced after the command started can name it; an earlier one is not the observation under test.
+	const observed = await pollUntil(
+		() => {
+			const parent = parentSession(ctx);
+			const statuses = parent ? toolResults(parent.events, "subagent_status") : [];
 
-		return status ? { parent, status } : undefined;
-	});
+			if (statuses.length > 0) latestStatus = resultText(statuses.at(-1));
+			const status = statuses.findLast((entry) => entryTime(entry) >= startedAt);
+
+			return status ? { parent, status } : undefined;
+		},
+		{ timeoutMs: STEP_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },
+	);
+
+	if (observed === undefined) {
+		throw fail(
+			"Timed out waiting for a subagent_status result produced after the child's command started",
+			latestStatus,
+		);
+	}
 
 	writeFileSync(ctx.releaseFile, "go");
 
@@ -260,11 +320,13 @@ async function runScenario(ctx) {
 
 	const statusText = resultText(observed.status);
 
-	if (!statusText.includes("Observation data from the pi-subagents runtime"))
-		throw new Error(`status lacks the runtime header: ${statusText}`);
+	if (!statusText.includes("Observation data from the pi-subagents runtime")) {
+		throw fail("status lacks the runtime header", statusText);
+	}
 
-	if (!statusText.includes("running: long_command") && !statusText.includes("· long_command ")) {
-		throw new Error(`status does not name the running call: ${statusText}`);
+	// The digest line "running: long_command {args} · 9s", or the roster's "· long_command 9s".
+	if (!RUNNING_CALL_WITH_AGE.test(statusText)) {
+		throw fail("status does not name the running long_command with its age", statusText);
 	}
 
 	const childFile = sessionFiles(ctx.sessionDir).find(

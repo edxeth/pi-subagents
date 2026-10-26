@@ -27,6 +27,7 @@ import { directChildren } from "../runtime/observable-children.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION, readChildStateSidecar } from "../session/child-state-sidecar.ts";
 import { isPidAlive } from "../vf/supervisor/manifest.ts";
+import { registerTranscriptExportCleanup, transcriptView } from "./subagent-transcript-export.ts";
 import { SUBAGENT_STATUS_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 
 const BUDGET_SPENT_NOTE = `Observation budget spent: ${OBSERVATION_TASK_BYTES / 1024} KiB per task. Only roster lines until the next task.`;
@@ -41,7 +42,8 @@ const StatusParams = Type.Object({
 	detail: Type.Optional(
 		Type.Union([Type.Literal("status"), Type.Literal("steps"), Type.Literal("transcript")], {
 			description:
-				'"status" (default): a digest of about 1 KB. "steps": recent steps along the child\'s active branch.',
+				'"status" (default): a digest of about 1 KB. "steps": recent steps along the child\'s active branch. ' +
+				'"transcript": export the child\'s transcript to a file and return its path and a reading guide.',
 		}),
 	),
 	limit: Type.Optional(
@@ -193,25 +195,21 @@ export function registerSubagentStatusTool(
 	});
 	pi.on("agent_start", () => startObservationTurn());
 	installAttentionAlerts(pi);
+	registerTranscriptExportCleanup(pi);
 
 	pi.registerTool({
 		name: SUBAGENT_STATUS_TOOL_NAME,
 		label: "Subagent Status",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description:
-			"See where your running subagents are without asking them: one line per running child, a status digest of one child, or its recent steps. " +
+			"See where your running subagents are without asking them: one line per running child, a status digest of one child, its recent steps, or an export of its transcript. " +
 			"Their results still arrive by themselves; do not poll. Output shows tool arguments, which can contain secrets.",
 		promptSnippet: "See where your running subagents are, without asking them.",
 		parameters: StatusParams,
 		renderCall: (args, theme) => renderStatusCall(args, theme),
 		renderResult: (result, options, theme) => renderStatusResult(result, options, theme),
-		async execute(_toolCallId, params) {
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const detail = params.detail ?? "status";
-
-			if (detail === "transcript") {
-				return textResult('detail "transcript" is not available yet; use "status" or "steps".', { detail }, "refused");
-			}
-
 			const clock: ObservationClock = { now: Date.now(), isProcessAlive: isPidAlive };
 			const header = runtimeHeader(clock.now);
 
@@ -233,7 +231,18 @@ export function registerSubagentStatusTool(
 					return textResult(`${match.error ?? "Not found."} ${childList()}`, { detail, who: params.who }, "refused");
 				}
 
-				view = viewFor(match.running, detail, params.limit ?? DEFAULT_STEPS_LIMIT, clock);
+				view =
+					detail === "transcript"
+						? {
+								target: `${match.running.id}:transcript`,
+								label: `${match.running.name} [${match.running.id}]: transcript`,
+								...(await transcriptView(
+									match.running,
+									{ cwd: ctx.cwd, sessionId: ctx.sessionManager.getSessionId() },
+									clock.now,
+								)),
+							}
+						: viewFor(match.running, detail, params.limit ?? DEFAULT_STEPS_LIMIT, clock);
 			}
 
 			const unchanged = noteObservedOutput(view.target, view.fingerprint, clock.now);

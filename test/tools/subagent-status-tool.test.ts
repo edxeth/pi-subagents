@@ -290,7 +290,7 @@ void describe("subagent_status", () => {
 		assert.match(byName.text, /^auth-scout \[a1b2\]/m, "a verified run's name does not make a child ambiguous");
 	});
 
-	void it("returns recent steps, and refuses the transcript level for now", async () => {
+	void it("returns recent steps", async () => {
 		const recorder = registered();
 		const scout = runningChild("a1b2", "auth-scout");
 		const session = new ObservationSession();
@@ -300,10 +300,6 @@ void describe("subagent_status", () => {
 
 		const steps = await call(recorder, { who: "auth-scout", detail: "steps", limit: 5 });
 		assert.match(steps.text, /^12:00:00 assistant: "first" \(5 chars\)$/m);
-
-		const transcript = await call(recorder, { who: "auth-scout", detail: "transcript" });
-		assert.equal(transcript.result.isError, true);
-		assert.equal(transcript.text, 'detail "transcript" is not available yet; use "status" or "steps".');
 	});
 
 	void it("ends the turn on the third unchanged status of one target in one turn", async (t) => {
