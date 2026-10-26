@@ -1,0 +1,78 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "scenario": "interactive-wake",
+  "checks": [
+    {
+      "name": "note receipt is accepted and says the child is idle",
+      "ok": true,
+      "detail": "Accepted by msg-wake-2919698 (idle; it reads this at its next turn). Message id: m-53b73974."
+    },
+    {
+      "name": "child session records the note envelope",
+      "ok": true,
+      "detail": "m-53b73974"
+    },
+    {
+      "name": "the note starts no run in the quiet window",
+      "ok": true,
+      "detail": "0 agent_start events"
+    },
+    {
+      "name": "no assistant message follows the note",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "request receipt is accepted and says it starts a turn",
+      "ok": true,
+      "detail": "Accepted by msg-wake-2919698 (idle; this request starts a turn). Message id: m-bf725d51."
+    },
+    {
+      "name": "child session records the request envelope",
+      "ok": true,
+      "detail": "m-bf725d51"
+    },
+    {
+      "name": "the request starts a run",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child answers the request",
+      "ok": true,
+      "detail": "PLOVER-2919698"
+    },
+    {
+      "name": "the child read the earlier note at its next turn",
+      "ok": true,
+      "detail": "OSPREY-2919698"
+    }
+  ],
+  "noteReceipt": "Accepted by msg-wake-2919698 (idle; it reads this at its next turn). Message id: m-53b73974.",
+  "requestReceipt": "Accepted by msg-wake-2919698 (idle; this request starts a turn). Message id: m-bf725d51.",
+  "noteLetterId": "m-53b73974",
+  "requestLetterId": "m-bf725d51",
+  "childAnswer": [
+    "PLOVER-2919698 OSPREY-2919698"
+  ],
+  "childEvents": [
+    {
+      "at": 1793053321207,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793053323682,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793053348804,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793053350098,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ]
+}
