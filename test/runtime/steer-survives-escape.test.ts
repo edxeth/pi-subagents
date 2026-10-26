@@ -117,6 +117,12 @@ interface ParentHarness {
 	replyStarted: Promise<void>;
 	/** The first `agent_before_settle` boundary (`holdsSettleBoundary`): started, and its release. */
 	settleBoundary: { started: Promise<void>; release(): void };
+	/** The earlier-loaded `before_agent_start` handler of run `holdsRunStart`: started, and its release. */
+	runStart: { started: Promise<void>; release(): void };
+	/** The first `session_before_compact` handler (`beforeCompact: "hold"`): started, and its release. */
+	compaction: { started: Promise<void>; release(): void };
+	/** The first `session_before_tree` handler (`beforeTree: "hold"`): started, and its release. */
+	treeNavigation: { started: Promise<void>; release(): void };
 }
 
 /** A promise the test settles. */
@@ -148,6 +154,15 @@ async function parentSession(
 		holdsFirstReply?: boolean;
 		/** Another extension's asynchronous `agent_before_settle` handler holds the first boundary until released. */
 		holdsSettleBoundary?: boolean;
+		/** An extension loaded before pi-subagents holds the `before_agent_start` of run n (from 1) until released. */
+		holdsRunStart?: number;
+		/**
+		 * Another extension's `session_before_compact` and `session_before_tree` handlers, which Pi runs after
+		 * pi-subagents' own: `hold` the first compaction (navigation) until released, then supply an offline summary;
+		 * `cancel` it at once.
+		 */
+		beforeCompact?: "hold" | "cancel";
+		beforeTree?: "hold" | "cancel";
 	},
 ): Promise<ParentHarness> {
 	resetRuntimeStateForTest(() => {});
@@ -160,7 +175,8 @@ async function parentSession(
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",
-		compaction: { enabled: false },
+		// Automatic compaction off; a manual one keeps only the newest entries, so a short session has history to summarize.
+		compaction: { enabled: false, keepRecentTokens: 1 },
 		retry: { enabled: false },
 		defaultTools: [],
 	});
@@ -177,6 +193,15 @@ async function parentSession(
 	const boundaryStarted = deferred();
 	const boundaryReleased = deferred();
 	let boundaryHeld = false;
+	const runStartStarted = deferred();
+	const runStartReleased = deferred();
+	let runStarts = 0;
+	const compactionStarted = deferred();
+	const compactionReleased = deferred();
+	let compactionHeld = false;
+	const treeStarted = deferred();
+	const treeReleased = deferred();
+	let treeHeld = false;
 
 	const harness = {
 		answered: 0,
@@ -185,6 +210,9 @@ async function parentSession(
 		slowTool: { started: (n: number) => call(n).started.promise, release: (n: number) => call(n).released.resolve() },
 		replyStarted: replyStarted.promise,
 		settleBoundary: { started: boundaryStarted.promise, release: boundaryReleased.resolve },
+		runStart: { started: runStartStarted.promise, release: runStartReleased.resolve },
+		compaction: { started: compactionStarted.promise, release: compactionReleased.resolve },
+		treeNavigation: { started: treeStarted.promise, release: treeReleased.resolve },
 	};
 
 	const loader = new DefaultResourceLoader({
@@ -205,8 +233,37 @@ async function parentSession(
 					atSettled?.();
 					atSettled = undefined;
 				});
+				// Another extension's `before_agent_start` handler, which Pi runs before pi-subagents' own.
+				pi.on("before_agent_start", async () => {
+					if (++runStarts !== options.holdsRunStart) return undefined;
+					runStartStarted.resolve();
+					await runStartReleased.promise;
+
+					return undefined;
+				});
 				// What pi-subagents registers at load.
 				watchEscapeForSteers(pi);
+				pi.on("session_before_compact", async (event) => {
+					if (options.beforeCompact === "cancel") return { cancel: true };
+
+					if (options.beforeCompact !== "hold" || compactionHeld) return undefined;
+					compactionHeld = true;
+					compactionStarted.resolve();
+					await compactionReleased.promise;
+					const { firstKeptEntryId, tokensBefore } = event.preparation;
+
+					return { compaction: { summary: "Offline summary.", firstKeptEntryId, tokensBefore } };
+				});
+				pi.on("session_before_tree", async () => {
+					if (options.beforeTree === "cancel") return { cancel: true };
+
+					if (options.beforeTree !== "hold" || treeHeld) return undefined;
+					treeHeld = true;
+					treeStarted.resolve();
+					await treeReleased.promise;
+
+					return { summary: { summary: "Offline branch summary." } };
+				});
 				pi.on("agent_start", () => {
 					harness.agentStarts++;
 				});
@@ -469,6 +526,168 @@ void test("a report that arrives while an asynchronous settle boundary waits rea
 	assert.equal(h.answered, 2, "the model answered after reading the report");
 	assert.ok(h.lastRequest.includes("report boundary"));
 });
+
+/**
+ * Prompt a run whose earlier-loaded `before_agent_start` handler waits (`holdsRunStart` names this run), deliver
+ * the report of child `id` `order` Escape while it waits, and check that the report is recorded once after the
+ * stopped run and not again by the next prompt.
+ */
+async function escapeWhileRunStarts(h: ParentHarness, id: string, order: "before" | "after") {
+	const startsBefore = h.agentStarts;
+	const answeredBefore = h.answered;
+	const run = h.session.prompt("Work.");
+	await h.runStart.started;
+
+	if (order === "before") h.deliver(id);
+	pressEscape(h.session);
+
+	if (order === "after") h.deliver(id);
+	h.runStart.release();
+	await run;
+	await settle(h.session);
+
+	assert.equal(reportEntries(h.session, id).length, 1, "the report is in the transcript after the stopped run");
+	assert.equal(h.agentStarts, startsBefore + 1, "the report did not start a new run");
+	assert.equal(h.answered, answeredBefore, "no model request answered after the abort");
+
+	await h.session.prompt("Next.");
+	await settle(h.session);
+	assert.equal(reportEntries(h.session, id).length, 1, "the next run does not repeat the report");
+	assert.ok(h.lastRequest.includes(`report ${id}`), "the model reads the recorded report with the next prompt");
+}
+
+/** The parent's first model reply, a target for tree navigation. */
+function firstReplyId(session: AgentSession): string {
+	const reply = session.sessionManager
+		.getEntries()
+		.find((entry) => entry.type === "message" && entry.message.role === "assistant");
+
+	assert.ok(reply);
+
+	return reply.id;
+}
+
+for (const order of ["before", "after"] as const) {
+	void test(`a report that arrives ${order} Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt`, async (t) => {
+		const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 0, holdsRunStart: 1 });
+
+		await escapeWhileRunStarts(h, "starting", order);
+	});
+}
+
+void test("a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape", async (t) => {
+	const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 0, holdsRunStart: 1 });
+	const run = h.session.prompt("Work.");
+	await h.runStart.started;
+
+	h.deliver("starting");
+	h.runStart.release();
+	await run;
+	await settle(h.session);
+
+	assert.equal(reportEntries(h.session, "starting").length, 1);
+	assert.equal(h.agentStarts, 1, "the report joined the starting run");
+	assert.ok(h.lastRequest.includes("report starting"), "the model read the report");
+});
+
+for (const phase of ["a manual compaction", "a tree navigation"] as const) {
+	void test(`a report that arrives during ${phase} still wakes the parent`, async (t) => {
+		const compaction = phase === "a manual compaction";
+
+		const h = await parentSession(t, {
+			mode: "tui",
+			toolHonorsAbort: true,
+			toolTurns: 0,
+			...(compaction ? { beforeCompact: "hold" } : { beforeTree: "hold" }),
+		});
+
+		await h.session.prompt("First.");
+		await h.session.prompt("Second.");
+		await settle(h.session);
+		const startsBefore = h.agentStarts;
+		const answeredBefore = h.answered;
+
+		const done = compaction
+			? h.session.compact()
+			: h.session.navigateTree(firstReplyId(h.session), { summarize: true });
+
+		await (compaction ? h.compaction.started : h.treeNavigation.started);
+
+		h.deliver("busy");
+		(compaction ? h.compaction : h.treeNavigation).release();
+		await done;
+		await settle(h.session);
+
+		assert.equal(reportEntries(h.session, "busy").length, 1);
+		assert.equal(h.agentStarts, startsBefore + 1, "the report started a run");
+		assert.equal(h.answered, answeredBefore + 1, "the model answered the report");
+	});
+}
+
+/** Phases in which Pi is busy without a run, how each ends, and the runs the parent made by then. */
+const PHASES_WITHOUT_RUN = [
+	{
+		phase: "a manual compaction",
+		options: { beforeCompact: "hold" },
+		runsBefore: 2,
+		run: async (h: ParentHarness) => {
+			const done = h.session.compact();
+			await h.compaction.started;
+			h.compaction.release();
+			await done;
+		},
+	},
+	{
+		phase: "a manual compaction another extension cancelled",
+		options: { beforeCompact: "cancel" },
+		runsBefore: 2,
+		run: async (h: ParentHarness) => {
+			await assert.rejects(h.session.compact(), /Compaction cancelled/);
+		},
+	},
+	{
+		phase: "a tree navigation",
+		options: { beforeTree: "hold" },
+		runsBefore: 2,
+		run: async (h: ParentHarness) => {
+			const done = h.session.navigateTree(firstReplyId(h.session), { summarize: true });
+			await h.treeNavigation.started;
+			h.treeNavigation.release();
+			await done;
+		},
+	},
+	{
+		// A cancelled navigation emits no end event; the next settled run ends it.
+		phase: "a tree navigation another extension cancelled, and one settled run",
+		options: { beforeTree: "cancel" },
+		runsBefore: 3,
+		run: async (h: ParentHarness) => {
+			assert.equal((await h.session.navigateTree(firstReplyId(h.session), { summarize: true })).cancelled, true);
+			await h.session.prompt("Between.");
+			await settle(h.session);
+		},
+	},
+] as const;
+
+for (const { phase, options, runsBefore, run } of PHASES_WITHOUT_RUN) {
+	void test(`after ${phase}, a report that arrives while a run starts still survives Escape once`, async (t) => {
+		const h = await parentSession(t, {
+			mode: "tui",
+			toolHonorsAbort: true,
+			toolTurns: 0,
+			holdsRunStart: runsBefore + 1,
+			...options,
+		});
+
+		await h.session.prompt("First.");
+		await h.session.prompt("Second.");
+		await settle(h.session);
+		await run(h);
+
+		assert.equal(h.agentStarts, runsBefore);
+		await escapeWhileRunStarts(h, "after-phase", "before");
+	});
+}
 
 void test("a report the parent already read is not recorded again when Escape stops a later step of the same run", async (t) => {
 	const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 2 });
