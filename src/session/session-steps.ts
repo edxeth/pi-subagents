@@ -290,13 +290,24 @@ function withEditMarks(records: StepRecord[], edits: Map<string, boolean>): stri
 	});
 }
 
+/** The entries of a session's active branch, root first, with what the read left out. */
+export type ActiveBranchRead =
+	| { kind: "missing" }
+	| {
+			kind: "ok";
+			/** The session header line, when the file has one. */
+			header?: JsonObject;
+			branch: JsonObject[];
+			/** Entries with an id that are not on the active branch. */
+			offBranch: number;
+			notes: string[];
+	  };
+
 /**
- * Compact records of what the child did along its active branch, oldest first:
- * tool calls with an argument preview, result size and error flag, reply text
- * previews, prompts and steers, compactions and branch summaries. Thinking
- * blocks are dropped by block type and system messages are left out.
+ * Read a session file and walk its active branch: from the last entry, or from
+ * an operator's branch move no newer entry shows yet, back to the root.
  */
-export function readSessionSteps(sessionFile: string, context: SessionStepsContext): SessionStepsRead {
+export function readActiveBranch(sessionFile: string, branchMove: ChildBranchMove | undefined): ActiveBranchRead {
 	let text: string;
 
 	try {
@@ -308,13 +319,12 @@ export function readSessionSteps(sessionFile: string, context: SessionStepsConte
 	}
 
 	const parsed = parseLines(text);
-	const branch = activeBranch(parsed.entries, activeLeafId(parsed.entries, context.branchMove));
-	const build: StepsBuild = { outcomes: toolOutcomes(branch), running: context.runningToolIds };
+	const branch = activeBranch(parsed.entries, activeLeafId(parsed.entries, branchMove));
 
-	const records = withEditMarks(
-		branch.flatMap((entry) => entryRecords(entry, build)),
-		contextEdits(branch),
-	);
+	// The header line has an id too, but it is not a tree entry.
+	const withId = parsed.entries.filter(
+		(entry) => entry.type !== "session" && readJsonString(entry.id) !== undefined,
+	).length;
 
 	const notes: string[] = [];
 
@@ -322,5 +332,31 @@ export function readSessionSteps(sessionFile: string, context: SessionStepsConte
 
 	if (parsed.malformed > 0) notes.push(`${parsed.malformed} malformed lines skipped`);
 
-	return { kind: "ok", records, notes };
+	return {
+		kind: "ok",
+		header: parsed.entries.find((entry) => entry.type === "session"),
+		branch,
+		offBranch: withId - branch.length,
+		notes,
+	};
+}
+
+/**
+ * Compact records of what the child did along its active branch, oldest first:
+ * tool calls with an argument preview, result size and error flag, reply text
+ * previews, prompts and steers, compactions and branch summaries. Thinking
+ * blocks are dropped by block type and system messages are left out.
+ */
+export function readSessionSteps(sessionFile: string, context: SessionStepsContext): SessionStepsRead {
+	const read = readActiveBranch(sessionFile, context.branchMove);
+
+	if (read.kind === "missing") return read;
+	const build: StepsBuild = { outcomes: toolOutcomes(read.branch), running: context.runningToolIds };
+
+	const records = withEditMarks(
+		read.branch.flatMap((entry) => entryRecords(entry, build)),
+		contextEdits(read.branch),
+	);
+
+	return { kind: "ok", records, notes: read.notes };
 }

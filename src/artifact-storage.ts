@@ -49,6 +49,11 @@ export function getProjectArtifactsDir(cwd: string): string {
 	return join(getArtifactStorageRoot(), getArtifactProjectName(cwd), "artifacts");
 }
 
+/** Transcript exports of a project: one folder per observing session (see `src/runtime/transcript-export-lifetime.ts`). */
+export function getTranscriptExportsRoot(cwd: string): string {
+	return join(getArtifactStorageRoot(), getArtifactProjectName(cwd), "transcript-exports");
+}
+
 export function getSessionArtifactDir(cwd: string, sessionId: string): string {
 	return join(getProjectArtifactsDir(cwd), sessionId);
 }
