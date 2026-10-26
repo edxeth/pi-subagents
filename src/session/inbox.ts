@@ -29,13 +29,16 @@ const LETTER_FORMAT_VERSION = 1;
 const LETTER_ID = /^m-[0-9a-f]{8}$/;
 
 /**
- * A letter file name: the zero-padded send time, then this process's write
- * sequence, then the letter id. Names sort by arrival: by send time, and
- * letters one process writes in the same millisecond keep their write order,
- * so a correction is never read before the instruction it corrects. Letters
- * from two processes in the same millisecond have no order to keep.
+ * A letter file name: the zero-padded order time, then the writing process's
+ * write sequence, then the letter id. Names sort by arrival, so a correction is
+ * never read before the instruction it corrects. The order time is the send
+ * time, raised when needed to 1 ms past the newest letter already in the inbox
+ * (pending or claimed): a clock that steps backwards, in the same process or in
+ * a restarted sender, cannot put a new letter before a queued one. The letter
+ * keeps its true send time inside. The sequence only separates letters that two
+ * processes write at the same moment, which have no order to keep.
  */
-const LETTER_FILE_NAME = /^\d{15}-\d{12}-(m-[0-9a-f]{8})\.json$/;
+const LETTER_FILE_NAME = /^(\d{15})-\d{12}-(m-[0-9a-f]{8})\.json$/;
 
 const SENT_AT_DIGITS = 15;
 
@@ -128,11 +131,34 @@ function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
 	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+/** The letter file names in one folder, unsorted; none when the folder does not exist. */
+function letterNames(folder: string): string[] {
+	try {
+		return readdirSync(folder).filter((name) => LETTER_FILE_NAME.test(name));
+	} catch (error) {
+		if (isMissingFile(error)) return [];
+
+		throw error;
+	}
+}
+
+/** The newest order time among the letters waiting in an inbox or claimed from it; 0 when there are none. */
+function newestQueuedOrderTime(inbox: string): number {
+	let newest = 0;
+
+	for (const name of [...letterNames(inbox), ...letterNames(join(inbox, CLAIMED_FOLDER))]) {
+		newest = Math.max(newest, Number(LETTER_FILE_NAME.exec(name)?.[1]));
+	}
+
+	return newest;
+}
+
 /** Put a letter into an inbox, creating the inbox when it does not exist yet. */
 export function writeLetter(inbox: string, letter: Letter): void {
+	const orderTime = Math.max(letter.sentAt, newestQueuedOrderTime(inbox) + 1);
 	writeSequence += 1;
 	const sequence = String(writeSequence).padStart(WRITE_SEQUENCE_DIGITS, "0");
-	const name = `${String(letter.sentAt).padStart(SENT_AT_DIGITS, "0")}-${sequence}-${letter.id}.json`;
+	const name = `${String(orderTime).padStart(SENT_AT_DIGITS, "0")}-${sequence}-${letter.id}.json`;
 	const from: JsonObject = { ...letter.from };
 
 	writeWhole(inbox, name, {
@@ -148,20 +174,12 @@ export function writeLetter(inbox: string, letter: Letter): void {
 
 /** The file names of the letters waiting in an inbox, oldest first. */
 export function listPendingLetters(inbox: string): string[] {
-	try {
-		return readdirSync(inbox)
-			.filter((name) => LETTER_FILE_NAME.test(name))
-			.toSorted();
-	} catch (error) {
-		if (isMissingFile(error)) return [];
-
-		throw error;
-	}
+	return letterNames(inbox).toSorted();
 }
 
 /** Take one letter by an atomic rename into `claimed/`; undefined when another consumer took it first. */
 export function claimLetter(inbox: string, fileName: string): ClaimedLetter | undefined {
-	const id = LETTER_FILE_NAME.exec(fileName)?.[1];
+	const id = LETTER_FILE_NAME.exec(fileName)?.[2];
 
 	if (!id) return undefined;
 	const claimedFolder = join(inbox, CLAIMED_FOLDER);

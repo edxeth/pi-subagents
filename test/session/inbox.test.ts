@@ -15,6 +15,20 @@ import {
 } from "../../src/session/inbox.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 
+/** The letter id at the end of a letter file name. */
+const LETTER_ID_IN_NAME = /(m-[0-9a-f]{8})\.json$/;
+
+const INBOX_MODULE_URL = new URL("../../src/session/inbox.ts", import.meta.url).href;
+
+let freshModules = 0;
+
+/** Load the inbox module again as a separate instance, as a new process would. */
+async function loadFreshInboxModule(): Promise<typeof import("../../src/session/inbox.ts")> {
+	freshModules += 1;
+
+	return import(`${INBOX_MODULE_URL}?instance=${freshModules}`);
+}
+
 /** Permission bits only, as `ls -l` shows them. */
 function modeOf(path: string): number {
 	return statSync(path).mode & 0o777;
@@ -52,11 +66,11 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 
 	void it("lists letters in arrival order and ignores files that are not letters", () => {
 		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
-		const later = letter({ sentAt: 1_700_000_000_500 });
 		const earlier = letter({ sentAt: 1_700_000_000_100 });
+		const later = letter({ sentAt: 1_700_000_000_500 });
 
-		writeLetter(inbox, later);
 		writeLetter(inbox, earlier);
+		writeLetter(inbox, later);
 		writeFileSync(join(inbox, ".m-00000000.tmp"), "half a letter");
 		writeFileSync(join(inbox, "notes.txt"), "not a letter");
 
@@ -75,6 +89,57 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 
 		const claimedIds = listPendingLetters(inbox).map((name) => claimLetter(inbox, name)?.id);
 		assert.deepEqual(claimedIds, ["m-ffffffff", "m-00000000"]);
+	});
+
+	void it("keeps the write order when the clock steps backwards between two sends", () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
+		const instruction = letter({ sentAt: 1_700_000_000_000 });
+		// The clock stepped back one second (an NTP correction) before the correction was sent.
+		const correction = letter({ sentAt: 1_699_999_999_000 });
+
+		writeLetter(inbox, instruction);
+		writeLetter(inbox, correction);
+
+		const claimedIds = listPendingLetters(inbox).map((name) => claimLetter(inbox, name)?.id);
+		assert.deepEqual(claimedIds, [instruction.id, correction.id]);
+	});
+
+	void it("sorts a letter from a restarted sender with an earlier clock after the letters already queued", async () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
+		const claimedEarlier = letter({ sentAt: 1_700_000_000_000 });
+		const pending = letter({ sentAt: 1_700_000_000_005 });
+
+		writeLetter(inbox, claimedEarlier);
+		writeLetter(inbox, pending);
+		const [claimedName] = listPendingLetters(inbox);
+		assert.equal(claimLetter(inbox, claimedName)?.id, claimedEarlier.id);
+
+		// A fresh module instance stands for a new sender process: nothing of the first one's memory survives.
+		const restarted = await loadFreshInboxModule();
+		const afterRestart = letter({ sentAt: 1_699_999_999_000 });
+		restarted.writeLetter(inbox, afterRestart);
+
+		const pendingNames = listPendingLetters(inbox);
+		assert.deepEqual(
+			pendingNames.map((name) => LETTER_ID_IN_NAME.exec(name)?.[1]),
+			[pending.id, afterRestart.id],
+		);
+		// The claimed letter, which a recovery shows again, still sorts before the new one.
+		assert.deepEqual([pendingNames[1], claimedName].toSorted(), [claimedName, pendingNames[1]]);
+	});
+
+	void it("floors the order at a claimed letter when nothing is pending", async () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
+		writeLetter(inbox, letter({ sentAt: 1_700_000_000_000 }));
+		const [claimedName] = listPendingLetters(inbox);
+		claimLetter(inbox, claimedName);
+
+		const restarted = await loadFreshInboxModule();
+		restarted.writeLetter(inbox, letter({ sentAt: 1_699_999_999_000 }));
+		const [newName] = listPendingLetters(inbox);
+
+		// A recovery shows claimed letters again (ADR 0006, "Recover"); the new letter must still come after them.
+		assert.deepEqual([newName, claimedName].toSorted(), [claimedName, newName]);
 	});
 
 	void it("lists nothing for an inbox that does not exist yet", () => {
