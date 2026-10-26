@@ -61,3 +61,35 @@ Command: `node --test test/runtime/message-budgets.test.ts` with PI_SUBAGENT_* u
 ℹ pass 8
   ✖ keeps the same short answer to two different questions, and drops it repeated for one question within 10 s (44.902079ms)
 
+# Round 1: deliberate mutations of src/runtime/task-scope.ts (each reverted)
+
+Command: `node --test test/runtime/task-scope.test.ts test/runtime/message-budgets.test.ts` with PI_SUBAGENT_* unset.
+
+## R1 every installer elects itself (no election)
+- if (slot.electedAt === event) return;
++ 
+ℹ fail 2
+ℹ pass 11
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (child first) (17.600378ms)
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (main first) (10.888262ms)
+
+## R2 no PI_SUBAGENT_SESSION fallback for the key
+- return ctx.sessionManager.getSessionFile() ?? (env.PI_SUBAGENT_SESSION || undefined);
++ return ctx.sessionManager.getSessionFile();
+  ✖ continues a spent budget in a new process for a wrap-up or a resume without a task, and resets it on a resume with a new task (4636.113505ms)
+  ✖ drops every letter until the next task when the task budget file cannot be read, and says why (3.059438ms)
+ℹ fail 6
+ℹ pass 7
+  ✖ keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (child first) (93.300394ms)
+  ✖ keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (main first) (54.730382ms)
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (child first) (10.160505ms)
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (main first) (8.132008ms)
+
+## R3 every installer resets on input
+- if (slot.owner === installer && event.source
++ if (event.source
+ℹ fail 2
+ℹ pass 11
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (child first) (14.433241ms)
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (main first) (9.668257ms)
+

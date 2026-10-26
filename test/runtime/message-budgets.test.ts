@@ -3,11 +3,12 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { admitLetterToTask, installMessageTaskScope } from "../../src/runtime/message-budgets.ts";
+import { admitLetterToTask } from "../../src/runtime/message-budgets.ts";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { sendLetter } from "../../src/runtime/message-sender.ts";
+import { installTaskScope } from "../../src/runtime/task-scope.ts";
 import {
 	createLetterId,
 	inboxPathForSession,
@@ -389,7 +390,7 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		writeFileSync(`${sessionFile}.task-budget`, "{");
 		const recorder = new ExtensionRecorder();
-		installMessageTaskScope(recorder.api, sessionFile, {});
+		installTaskScope(recorder.api, { PI_SUBAGENT_SESSION: sessionFile });
 		const ctx = extensionContext();
 
 		assert.throws(

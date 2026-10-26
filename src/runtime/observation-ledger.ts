@@ -31,8 +31,10 @@ interface SeenOutput {
  * unchanged counts stay in memory: a new process sees every view afresh.
  *
  * The same task record holds what the session spent as a message receiver
- * (`message-budgets.ts`): one record per session file, so the observer and
- * the receiver of one process never overwrite each other's counts.
+ * (`message-budgets.ts`): one record per session, so the observer and the
+ * receiver of one process never overwrite each other's counts. `task-scope.ts`
+ * is the only runtime caller of the restore and start functions below: it picks the
+ * session file and decides when a task starts.
  */
 interface ObservationLedger {
 	/** Where the task budget is persisted; undefined for a session without a session file. */

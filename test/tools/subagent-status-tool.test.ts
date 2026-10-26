@@ -55,6 +55,8 @@ function runningChild(id: string, name: string, overrides: Partial<RunningSubage
 function registered(env: NodeJS.ProcessEnv = {}, shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentStatusTool(recorder.api, shouldRegister, env);
+	// As in Pi, the session starts before any input; the start elects this registration as the task scope's owner.
+	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
 	// Each test is a new task for the observer, whose ledger lives for the process.
 	humanPrompt(recorder);
 

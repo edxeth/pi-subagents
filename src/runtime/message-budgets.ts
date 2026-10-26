@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Letter } from "../session/inbox.ts";
-import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "../tools/timeout-reminders.ts";
 import {
 	DUPLICATE_WINDOW_MS,
 	PAIR_LETTERS_PER_TASK,
@@ -9,12 +7,7 @@ import {
 	RECEIVER_LETTERS_PER_TASK,
 	WAKES_PER_TASK,
 } from "./message-limits.ts";
-import {
-	recordTaskMessageSpend,
-	restoreObservationTask,
-	startObservationTask,
-	taskMessageSpend,
-} from "./observation-ledger.ts";
+import { recordTaskMessageSpend, taskMessageSpend } from "./observation-ledger.ts";
 
 /**
  * The receiver's per-task message budgets (ADR 0006, "Budgets"): letters per
@@ -24,11 +17,11 @@ import {
  * puts nothing into the receiver's context.
  *
  * The task runs from new task input (a launch, a resume with a new task, the
- * human's prompt) to the next. The spend lives in the session's task record
- * (`observation-ledger.ts`, persisted to `<session file>.task-budget`), so a
- * reload, a resume without a task, and a timeout wrap-up continue it. Letters
- * claimed at session start, before the new task's prompt arrives, count
- * against the task they were sent in.
+ * human's prompt) to the next; `task-scope.ts` decides both. The spend lives
+ * in the session's task record (`observation-ledger.ts`, persisted to
+ * `<session file>.task-budget`), so a reload, a resume without a task, and a
+ * timeout wrap-up continue it. Letters claimed at session start, before the
+ * new task's prompt arrives, count against the task they were sent in.
  *
  * Typebox-free: it runs in the child extension graph.
  */
@@ -95,22 +88,4 @@ export function admitLetterToTask(letter: Letter, rendered: string, wakes: boole
 	});
 
 	return undefined;
-}
-
-/**
- * Bind the receiver's task to its session: continue the recorded task at
- * every session start (startup, reload, a resume), and start a new one on
- * new task input. Prompts the runtime sends (`source: "extension"`) and the
- * prompt of a timeout wrap-up run start none.
- */
-export function installMessageTaskScope(pi: ExtensionAPI, sessionFile: string, env: NodeJS.ProcessEnv): void {
-	const wrapUp = env[PI_SUBAGENT_TIMEOUT_WRAP_UP] === "1";
-
-	// A separate handler: an unreadable budget file throws here, and the receiver must still start.
-	pi.on("session_start", () => restoreObservationTask(sessionFile));
-	pi.on("input", (event) => {
-		if (event.source !== "extension" && !wrapUp) startObservationTask(sessionFile);
-
-		return { action: "continue" as const };
-	});
 }

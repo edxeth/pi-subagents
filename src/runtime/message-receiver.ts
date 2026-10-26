@@ -21,9 +21,10 @@ import {
 import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import { admitLetterToTask, installMessageTaskScope } from "./message-budgets.ts";
+import { admitLetterToTask } from "./message-budgets.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { DEFAULT_MESSAGE_RULE, formatMessageRule, type MemberRelation, messageRuleAllows } from "./message-rules.ts";
+import { installTaskScope } from "./task-scope.ts";
 
 /**
  * The child side of tree messaging (ADR 0006): it claims letters from the
@@ -131,7 +132,7 @@ export function installMessageReceiver(
 	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
 	const inbox = inboxPathForSession(sessionFile);
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
-	installMessageTaskScope(pi, sessionFile, env);
+	installTaskScope(pi, env);
 	const slot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined, unacknowledged: new Map() });
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
