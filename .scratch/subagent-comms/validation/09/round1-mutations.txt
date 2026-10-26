@@ -1,0 +1,16 @@
+## Mutation 1: targeted lookup uses the unfiltered registry (findRunningSubagent(params.who))
+ℹ pass 0
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: best-fix status
+2
+## Mutation 2: new task input is not persisted (persistTask() removed from startObservationTask)
+ℹ pass 1
+ℹ fail 0
+## Mutation 3: session start never records the live branch selection
+ℹ pass 0
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: abandoned entries stay off the active branch after the reload
+## Mutation 2, rerun after strengthening the test (the new task now observes nothing before the restart)
+ℹ pass 0
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: new task input starts a new task

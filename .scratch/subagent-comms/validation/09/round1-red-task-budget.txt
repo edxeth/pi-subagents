@@ -1,0 +1,56 @@
+▶ subagent_status
+  ✖ continues a task's spent budget in a new process until new task input arrives (4245.881114ms)
+  ✔ keeps a spent budget across a reload, in the old and in the reloaded extension instance (8.187185ms)
+  ✔ keeps the budget in memory for a session without a session file (2.750247ms)
+  ✖ treats an unreadable task budget file as a spent budget until the next task, and says why (2.707922ms)
+✖ subagent_status (4263.83266ms)
+ℹ tests 4
+ℹ suites 1
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6814.000969
+
+✖ failing tests:
+
+test at test/tools/subagent-status-tool.test.ts:382:7
+✖ continues a task's spent budget in a new process until new task input arrives (4245.881114ms)
+  AssertionError [ERR_ASSERTION]: a restart without new input, such as a resume without a task, continues the task
+  + actual - expected
+  
+    [
+  +   'budget left'
+  -   'budget spent'
+    ]
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/09-observe-direct-children/test/tools/subagent-status-tool.test.ts:386:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 9)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'budget left' ],
+    expected: [ 'budget spent' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-status-tool.test.ts:424:7
+✖ treats an unreadable task budget file as a spent budget until the next task, and says why (2.707922ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/09-observe-direct-children/test/tools/subagent-status-tool.test.ts:429:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /Cannot restore the observation budget from .*observer\.jsonl\.task-budget: not JSON/,
+    operator: 'throws',
+    diff: 'simple'
+  }

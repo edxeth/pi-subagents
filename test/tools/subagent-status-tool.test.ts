@@ -1,6 +1,10 @@
-import type { ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, SessionManager, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { chargeObservationBytes, OBSERVATION_TASK_BYTES } from "../../src/runtime/observation-ledger.ts";
 import { writeChildStateSidecar, PI_SUBAGENT_DISABLE_OBSERVATION } from "../../src/session/child-state-sidecar.ts";
+import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import { ORCHESTRATOR_ALLOWED_TOOL_NAMES, PI_SUBAGENTS_TOOL_NAMES } from "../../src/tools/tool-names.ts";
 import type { RunningSubagent } from "../../src/types.ts";
@@ -16,6 +20,7 @@ import {
 	resetSubagentStateForTest,
 	setRunningSubagentForTest,
 	toolContext,
+	writeFileSync,
 } from "../support/index.ts";
 import { childStateFixture, OBSERVATION_T0, ObservationSession, textBlock } from "../support/observation-sessions.ts";
 import { rendererTheme } from "../support/theme.ts";
@@ -82,8 +87,80 @@ function startRun(recorder: ExtensionRecorder): void {
 	recorder.emit({ type: "agent_start" }, extensionContext());
 }
 
-function humanPrompt(recorder: ExtensionRecorder, source: "interactive" | "extension" = "interactive"): void {
-	recorder.emit({ type: "input", text: "next task", source }, extensionContext());
+function humanPrompt(
+	recorder: ExtensionRecorder,
+	source: "interactive" | "extension" = "interactive",
+	ctx: ExtensionContext = extensionContext(),
+): void {
+	recorder.emit({ type: "input", text: "next task", source }, ctx);
+}
+
+/** The observer's own session, kept in a file the way a parent's or a child's is. */
+interface ObserverSession {
+	ctx: ExtensionContext;
+	sessionFile: string;
+}
+
+function observerContext(): ObserverSession {
+	const sessionFile = join(createTestDir(), "observer.jsonl");
+
+	return { ctx: extensionContext({ sessionManager: SessionManager.open(sessionFile) }), sessionFile };
+}
+
+function budgetSpent(view: Awaited<ReturnType<typeof call>>): boolean {
+	return view.result.details instanceof Object && "budgetSpent" in view.result.details;
+}
+
+const execFileAsync = promisify(execFile);
+
+const REPO_ROOT = new URL("../..", import.meta.url);
+
+type ObserverStep = "new task" | "spend budget" | "observe";
+
+/**
+ * Run an observer in a new Pi-like process for `sessionFile`: the status tool
+ * registered, a session start, then the steps. Prints one line per "observe".
+ */
+async function observerProcess(sessionFile: string, steps: ObserverStep[]): Promise<string[]> {
+	const moduleUrl = (path: string) => JSON.stringify(new URL(path, REPO_ROOT).href);
+
+	const script = `
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { registerSubagentStatusTool } from ${moduleUrl("src/tools/subagent-status-tool.ts")};
+import { chargeObservationBytes, OBSERVATION_TASK_BYTES } from ${moduleUrl("src/runtime/observation-ledger.ts")};
+import { ExtensionRecorder } from ${moduleUrl("test/support/extension-recorder.ts")};
+import { extensionContext, toolContext } from ${moduleUrl("test/support/extension-context.ts")};
+const [sessionFile, ...steps] = process.argv.slice(1);
+const ctx = extensionContext({ sessionManager: SessionManager.open(sessionFile) });
+const recorder = new ExtensionRecorder();
+registerSubagentStatusTool(recorder.api, () => true, {});
+recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+for (const step of steps) {
+	if (step === "new task") recorder.emit({ type: "input", text: "next task", source: "interactive" }, ctx);
+	if (step === "spend budget") chargeObservationBytes(OBSERVATION_TASK_BYTES);
+	if (step === "observe") {
+		const result = await recorder.tools.get("subagent_status").execute("call", {}, undefined, undefined, toolContext({ hasUI: false }));
+		console.log(result.details.budgetSpent === true ? "budget spent" : "budget left");
+	}
+}`;
+
+	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("PI_SUBAGENT_")));
+
+	const { stdout } = await execFileAsync(
+		process.execPath,
+		["--input-type=module", "--eval", script, sessionFile, ...steps],
+		{ cwd: REPO_ROOT.pathname, env },
+	);
+
+	return stdout.split("\n").filter((line) => line.length > 0);
+}
+
+function taskIdOf(sessionFile: string): string {
+	const read = readTaskBudgetSidecar(sessionFile);
+
+	if (read.kind !== "ok") throw new Error(`task budget file not readable: ${JSON.stringify(read)}`);
+
+	return read.budget.taskId;
 }
 
 void describe("subagent_status", () => {
@@ -163,6 +240,50 @@ void describe("subagent_status", () => {
 			unknown.text,
 			/No running subagent matches "grandchild"\. Your running direct children: auth-scout \[a1b2\]/,
 		);
+	});
+
+	void it("leaves verified runs out of the roster, the suggestions and every lookup", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: NOW });
+		const recorder = registered();
+		const scout = runningChild("a1b2", "auth-scout");
+		writeChildStateSidecar(scout.sessionFile, childStateFixture());
+
+		// A verified run fronts its candidates with one entry whose session file is the first candidate's.
+		const candidate = runningChild("vf123456", "best-fix", {
+			verifiedRunDir: join(createTestDir(), "run"),
+			verifiedRunId: "run-0001-vf123456",
+		});
+
+		const candidateSession = new ObservationSession();
+		candidateSession.assistant([textBlock("candidate reply")]);
+		candidateSession.write(candidate.sessionFile);
+		writeChildStateSidecar(candidate.sessionFile, childStateFixture());
+		runningChild("vf999999", "auth-scout", { verifiedRunDir: join(createTestDir(), "run"), verifiedRunId: "run-0002" });
+
+		const roster = await call(recorder, {});
+		assert.match(roster.text, /^Running children \(1\):\n- auth-scout \[a1b2\]/m);
+		assert.doesNotMatch(roster.text, /best-fix|vf123456|vf999999/);
+		writeChildStateSidecar(candidate.sessionFile, childStateFixture({ turns: 9 }));
+		assert.match(
+			(await call(recorder, {})).text,
+			/running children unchanged since/,
+			"a candidate's state is no input",
+		);
+
+		for (const who of ["best-fix", "vf123456"]) {
+			for (const detail of ["status", "steps"] as const) {
+				// oxlint-disable-next-line no-await-in-loop -- one call per lookup, each asserted on its own
+				const refused = await call(recorder, { who, detail });
+				assert.equal(refused.result.isError, true, `${who} ${detail}`);
+				assert.equal(
+					refused.text,
+					`No running subagent matches "${who}". Your running direct children: auth-scout [a1b2].`,
+				);
+			}
+		}
+
+		const byName = await call(recorder, { who: "auth-scout" });
+		assert.match(byName.text, /^auth-scout \[a1b2\]/m, "a verified run's name does not make a child ambiguous");
 	});
 
 	void it("returns recent steps, and refuses the transcript level for now", async () => {
@@ -267,6 +388,69 @@ void describe("subagent_status", () => {
 			/^state: /m,
 			"the human's next prompt starts a task",
 		);
+	});
+
+	void it("continues a task's spent budget in a new process until new task input arrives", async () => {
+		const sessionFile = join(createTestDir(), "observer.jsonl");
+
+		assert.deepEqual(await observerProcess(sessionFile, ["new task", "spend budget", "observe"]), ["budget spent"]);
+		assert.deepEqual(
+			await observerProcess(sessionFile, ["observe"]),
+			["budget spent"],
+			"a restart without new input, such as a resume without a task, continues the task",
+		);
+		const taskId = taskIdOf(sessionFile);
+
+		// A task that observes nothing still replaces the spent one.
+		assert.deepEqual(await observerProcess(sessionFile, ["new task"]), []);
+		assert.notEqual(taskIdOf(sessionFile), taskId, "new task input starts a new task");
+		assert.deepEqual(
+			await observerProcess(sessionFile, ["observe"]),
+			["budget left"],
+			"the reset outlives the process",
+		);
+	});
+
+	void it("keeps a spent budget across a reload, in the old and in the reloaded extension instance", async () => {
+		const { ctx } = observerContext();
+		const recorder = registered();
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+		humanPrompt(recorder, "interactive", ctx);
+		chargeObservationBytes(OBSERVATION_TASK_BYTES);
+
+		recorder.emit({ type: "session_start", reason: "reload" }, ctx);
+		assert.equal(budgetSpent(await call(recorder, {})), true);
+
+		const reloaded = new ExtensionRecorder();
+		registerSubagentStatusTool(reloaded.api, () => true, {});
+		reloaded.emit({ type: "session_start", reason: "reload" }, ctx);
+		assert.equal(budgetSpent(await call(reloaded, {})), true);
+	});
+
+	void it("keeps the budget in memory for a session without a session file", async () => {
+		const recorder = registered();
+		chargeObservationBytes(OBSERVATION_TASK_BYTES);
+
+		recorder.emit({ type: "session_start", reason: "reload" }, extensionContext());
+		assert.equal(budgetSpent(await call(recorder, {})), true);
+		humanPrompt(recorder);
+		assert.equal(budgetSpent(await call(recorder, {})), false);
+	});
+
+	void it("treats an unreadable task budget file as a spent budget until the next task, and says why", async () => {
+		const { ctx, sessionFile } = observerContext();
+		const recorder = registered();
+		writeFileSync(`${sessionFile}.task-budget`, "{");
+
+		assert.throws(
+			() => recorder.emit({ type: "session_start", reason: "startup" }, ctx),
+			/Cannot restore the observation budget from .*observer\.jsonl\.task-budget: not JSON/,
+		);
+		assert.equal(budgetSpent(await call(recorder, {})), true);
+
+		humanPrompt(recorder, "interactive", ctx);
+		assert.equal(budgetSpent(await call(recorder, {})), false);
+		assert.equal(readTaskBudgetSidecar(sessionFile).kind, "ok", "the new task replaces the unreadable file");
 	});
 
 	void it("renders the call and the first result line", async () => {

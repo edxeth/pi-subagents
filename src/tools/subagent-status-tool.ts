@@ -17,6 +17,7 @@ import {
 	noteObservedOutput,
 	OBSERVATION_TASK_BYTES,
 	remainingObservationBytes,
+	restoreObservationTask,
 	startObservationTask,
 	startObservationTurn,
 	UNCHANGED_CALLS_TO_STOP,
@@ -25,6 +26,7 @@ import { findRunningSubagent } from "../runtime/running-registry.ts";
 import { runningSubagents } from "../runtime/state.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION, readChildStateSidecar } from "../session/child-state-sidecar.ts";
 import { isPidAlive } from "../vf/supervisor/manifest.ts";
+import type { RunningSubagent } from "../types.ts";
 import { SUBAGENT_STATUS_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 
 const BUDGET_SPENT_NOTE = `Observation budget spent: ${OBSERVATION_TASK_BYTES / 1024} KiB per task. Only roster lines until the next task.`;
@@ -84,8 +86,15 @@ function budgetSpentResult(header: string, clock: ObservationClock, detail: stri
 	return textResult([header, BUDGET_SPENT_NOTE, ...rosterLines(clock)].join("\n"), { detail, budgetSpent: true });
 }
 
-function directChildren(): ObservedChild[] {
-	return [...runningSubagents.values()];
+/**
+ * The running children this session may observe: ordinary direct children.
+ * A verified run's registry entry is left out: it fronts a supervised fan-out,
+ * and its session file is only the first candidate's, not the logical run's.
+ */
+function directChildren(): RunningSubagent[] {
+	return [...runningSubagents.values()].filter(
+		(child) => child.verifiedRunDir === undefined && child.verifiedRunId === undefined,
+	);
 }
 
 function rosterLines(clock: ObservationClock): string[] {
@@ -185,9 +194,11 @@ export function registerSubagentStatusTool(
 
 	if (!shouldRegister(SUBAGENT_TOOL_NAME) || !shouldRegister(SUBAGENT_STATUS_TOOL_NAME)) return;
 
-	// The task starts with the human's prompt; prompts the runtime sends start none.
-	pi.on("input", (event) => {
-		if (event.source !== "extension") startObservationTask();
+	// A new process for the same session (a resume without a task) and a reload continue the task.
+	pi.on("session_start", (_event, ctx) => restoreObservationTask(ctx.sessionManager.getSessionFile()));
+	// New task input (the launch or resume task, the human's prompt) starts a task; prompts the runtime sends start none.
+	pi.on("input", (event, ctx) => {
+		if (event.source !== "extension") startObservationTask(ctx.sessionManager.getSessionFile());
 
 		return { action: "continue" as const };
 	});
@@ -226,7 +237,7 @@ export function registerSubagentStatusTool(
 					fingerprint: rosterFingerprint(clock),
 				};
 			} else {
-				const match = findRunningSubagent(params.who);
+				const match = findRunningSubagent(params.who, directChildren());
 
 				if (!match.running) {
 					return textResult(`${match.error ?? "Not found."} ${childList()}`, { detail, who: params.who }, "refused");

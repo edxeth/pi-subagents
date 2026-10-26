@@ -160,6 +160,15 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		snapshot = initialSnapshot(Date.now());
 		snapshot.transcript = ctx.sessionManager.getSessionFile() !== undefined;
 		snapshot.thinkingLevel = pi.getThinkingLevel();
+		// Pi keeps an operator's branch selection across `/reload`. Until the next
+		// entry, the session file still ends with the abandoned branch, so a leaf
+		// that is not the last entry is a branch move still in effect.
+		const leafId = ctx.sessionManager.getLeafId();
+
+		if (leafId !== (ctx.sessionManager.getEntries().at(-1)?.id ?? null)) {
+			snapshot.branchMove = { leafId, at: Date.now() };
+		}
+
 		recordContext(ctx);
 		writeNow();
 	});

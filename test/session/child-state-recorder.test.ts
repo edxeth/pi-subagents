@@ -8,6 +8,7 @@ import type {
 	ToolExecutionEndEvent,
 	ToolExecutionStartEvent,
 } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../../src/session/child-state-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { installChildStateRecorder } from "../../src/session/child-state-recorder.ts";
+import { readSessionSteps } from "../../src/session/session-steps.ts";
 import {
 	afterEach,
 	assert,
@@ -308,6 +310,45 @@ void describe("child state file for observation", () => {
 		recorder.emit({ type: "session_tree", newLeafId: "entry-3", oldLeafId: "entry-9" }, ctx);
 
 		assert.deepEqual(readState(sessionFile).branchMove, { leafId: "entry-3", at: T0 + 1000 });
+	});
+
+	void it("keeps the operator's branch selection across a reload before any new entry", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: T0 });
+		const dir = createTestDir();
+		const manager = SessionManager.create(dir, dir);
+		manager.appendMessage({ role: "user", content: "keep this", timestamp: T0 });
+		const keptReply = manager.appendMessage(reply([{ type: "text", text: "kept reply" }]));
+		manager.appendMessage({ role: "user", content: "abandon this", timestamp: T0 });
+		manager.appendMessage(reply([{ type: "text", text: "abandoned reply" }]));
+		const sessionFile = manager.getSessionFile();
+
+		if (sessionFile === undefined) throw new Error("the session manager must persist to a file");
+		const ctx = extensionContext({ sessionManager: manager });
+
+		const stepTexts = () => {
+			const steps = readSessionSteps(sessionFile, {
+				branchMove: readState(sessionFile).branchMove,
+				runningToolIds: new Set(),
+			});
+
+			return steps.kind === "ok" ? steps.records.join("\n") : steps.kind;
+		};
+
+		const first = install(sessionFile);
+		first.emit(sessionStart(), ctx);
+		assert.equal(readState(sessionFile).branchMove, undefined, "the leaf is the last entry: no move to record");
+		t.mock.timers.tick(1000);
+		manager.branch(keptReply);
+		first.emit({ type: "session_tree", newLeafId: keptReply, oldLeafId: null }, ctx);
+		assert.doesNotMatch(stepTexts(), /abandon/);
+
+		first.emit(sessionShutdown("reload"), ctx);
+		t.mock.timers.tick(1000);
+		// Pi keeps the session manager, and with it the selected leaf, across a reload.
+		install(sessionFile).emit(sessionStart("reload"), ctx);
+
+		assert.match(stepTexts(), /kept reply/);
+		assert.doesNotMatch(stepTexts(), /abandon/, "abandoned entries stay off the active branch after the reload");
 	});
 
 	void it("starts a new generation on reload and writes exited at quit", (t) => {

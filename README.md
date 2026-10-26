@@ -711,7 +711,7 @@ For large output, let the child use Pi's `write` tool and mention the path in it
 
 ## Observing children
 
-A parent can see where each of its running children is without asking them. The `subagent_status` tool is registered with the spawning tools (`spawning` grants it, `deny-tools: subagent_status` removes it, orchestrator mode allows it) and only the model calls it. It shows only the caller's own running direct children; grandchildren are not observable yet.
+A parent can see where each of its running children is without asking them. The `subagent_status` tool is registered with the spawning tools (`spawning` grants it, `deny-tools: subagent_status` removes it, orchestrator mode allows it) and only the model calls it. It shows only the caller's own running direct children; grandchildren are not observable yet. A running [LLM-as-a-verifier](#llm-as-a-verifier) run is not observable either: it has no single session to show, and its attempts are not your direct children.
 
 | Call | Returns |
 | --- | --- |
@@ -726,7 +726,7 @@ The runtime computes every view, with no model call, from two sources: a state f
 The output sits under a runtime header as data, not as instructions. Limits:
 
 - The same status for one child returns "unchanged since T". The third unchanged call for one target in one turn returns an error that ends the turn: a child's result arrives by itself, so polling buys nothing.
-- Observation output counts against 32 KiB per task (from your prompt to the next). After that, each call returns only the roster lines.
+- Observation output counts against 32 KiB per task. A task starts with new task input (a launch, a resume with a new task, or your prompt) and lasts until the next. After that, each call returns only the roster lines. The task and its count are kept beside the observer's session file (`<session file>.task-budget`), so a reload, a restart, or a resume without a new task continues the task. A session without a session file keeps the count in memory only.
 
 Observation shows tool arguments, and tool arguments can contain secrets (tokens in a command line, for example). This stays within the same-user boundary: every session in the tree runs as the same user, and the parent can already read the child's session file.
 
