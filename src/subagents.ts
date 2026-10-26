@@ -32,6 +32,7 @@ export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { resumeParentDelivery } from "./runtime/parent-delivery.ts";
+import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
@@ -567,6 +568,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		},
 	});
 
+	registerSubagentStatusTool(pi, shouldRegister);
 	registerSubagentMessageRenderers(pi, formatElapsed);
 
 	registerSubagentsView(pi, {

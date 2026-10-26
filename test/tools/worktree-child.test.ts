@@ -132,6 +132,7 @@ void describe("worktree child: guard through the child extension", () => {
 			"subagent_done",
 			"subagent_kill",
 			"subagent_resume",
+			"subagent_status",
 		]);
 
 		const results = await Promise.all(
