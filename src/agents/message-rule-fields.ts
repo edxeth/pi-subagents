@@ -19,21 +19,28 @@ type MessageRuleKey = (typeof MESSAGE_RULE_KEYS)[number];
 const RESERVED_KEY_PREFIXES = ["message", "observ"];
 
 /**
- * A top-level frontmatter line: the key before the first colon, the value
- * after it. Indented lines belong to block values. The key is trimmed, so
- * `message-to : none` is the `message-to` field, not an unknown line that
- * leaves the default in place.
+ * A top-level frontmatter line with a bare key: the key before the first
+ * colon, the value after it. Indented lines belong to block values. The key
+ * is trimmed, so `message-to : none` is the `message-to` field, not an
+ * unknown line that leaves the default in place.
  */
-const FRONTMATTER_LINE = /^([^\s:#][^:]*):(.*)$/;
+const BARE_KEY_LINE = /^([^\s:#][^:]*):(.*)$/;
 
-/** One layer of matching single or double quotes around a key, as YAML allows: `"message-to"` is `message-to`. */
-const QUOTED_KEY = /^(["'])(.*)\1$/;
+/**
+ * A line whose key is in single or double quotes, as YAML allows: the key
+ * ends at the closing quote, so a colon inside the quotes belongs to the key
+ * (`"message:to"`), and the separator colon follows the closing quote.
+ */
+const QUOTED_KEY_LINE = /^(?:"([^"]*)"|'([^']*)')\s*:(.*)$/;
 
-/** The key a frontmatter line names; only trimming and quotes are read, not general YAML key syntax. */
-function frontmatterKey(written: string): string {
-	const key = written.trim();
+/** The key and the raw value of a top-level line; only bare and quoted keys are read, not general YAML key syntax. */
+function frontmatterEntry(line: string): { key: string; value: string } | undefined {
+	const quoted = QUOTED_KEY_LINE.exec(line);
 
-	return QUOTED_KEY.exec(key)?.[2] ?? key;
+	if (quoted) return { key: quoted[1] ?? quoted[2], value: quoted[3].trim() };
+	const bare = BARE_KEY_LINE.exec(line);
+
+	return bare ? { key: bare[1].trim(), value: bare[2].trim() } : undefined;
 }
 
 function fail(key: MessageRuleKey, reason: string, raw: string, path: string): never {
@@ -49,11 +56,10 @@ function scanMessageRuleValues(frontmatter: string, path: string): Map<MessageRu
 	const values = new Map<MessageRuleKey, string>();
 
 	for (const line of frontmatter.split(/\r?\n/)) {
-		const match = FRONTMATTER_LINE.exec(line);
+		const entry = frontmatterEntry(line);
 
-		if (!match) continue;
-		const key = frontmatterKey(match[1]);
-		const raw = match[2].trim();
+		if (!entry) continue;
+		const { key, value: raw } = entry;
 		const known = MESSAGE_RULE_KEYS.find((messageKey) => messageKey === key);
 
 		if (known !== undefined) {

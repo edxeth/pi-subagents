@@ -247,6 +247,36 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 		}
 	});
 
+	// A quoted key ends at its closing quote, so a colon inside the quotes is part of the key, not the separator.
+	void it("fails the load on a quoted unknown message or observ key that contains a colon", () => {
+		for (const [line, key] of [
+			[`"message:to": none`, "message:to"],
+			[`'observ:x': parent`, "observ:x"],
+			[`"Message-From:all" : parent`, "Message-From:all"],
+		] as const) {
+			assert.throws(
+				() => loadWorker(line),
+				new RegExp(
+					`^Error: Unknown frontmatter key "${key}" in .*worker\\.md: keys starting with "message" or "observ" are reserved`,
+				),
+				line,
+			);
+		}
+
+		assert.ok(
+			loadWorker(`"note:message": x`),
+			"a quoted key that does not start with message or observ is not reserved",
+		);
+	});
+
+	void it("keeps a colon in the value after a quoted messaging key", () => {
+		assert.deepEqual(rules(`"message-to": siblings:worker\n'message-from' :parent, children:scout`), {
+			to: "siblings:worker",
+			from: "parent, children:scout",
+		});
+		assert.equal(childTool(`"message-to" :none`), undefined);
+	});
+
 	void it("fails the load of an agent named like a selector keyword", () => {
 		for (const keyword of ["all", "none", "parent", "children", "siblings", "ancestors", "descendants", "root"]) {
 			assert.throws(
