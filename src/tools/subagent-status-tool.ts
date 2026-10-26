@@ -17,14 +17,13 @@ import {
 	noteObservedOutput,
 	OBSERVATION_TASK_BYTES,
 	remainingObservationBytes,
-	restoreObservationTask,
-	startObservationTask,
 	startObservationTurn,
 	UNCHANGED_CALLS_TO_STOP,
 } from "../runtime/observation-ledger.ts";
 import { installAttentionAlerts } from "../runtime/attention-alerts.ts";
 import { directChildren } from "../runtime/observable-children.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
+import { installTaskScope } from "../runtime/task-scope.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION, readChildStateSidecar } from "../session/child-state-sidecar.ts";
 import { isPidAlive } from "../vf/supervisor/manifest.ts";
 import { registerTranscriptExportCleanup, transcriptView } from "./subagent-transcript-export.ts";
@@ -185,14 +184,8 @@ export function registerSubagentStatusTool(
 
 	if (!shouldRegister(SUBAGENT_TOOL_NAME) || !shouldRegister(SUBAGENT_STATUS_TOOL_NAME)) return;
 
-	// A new process for the same session (a resume without a task) and a reload continue the task.
-	pi.on("session_start", (_event, ctx) => restoreObservationTask(ctx.sessionManager.getSessionFile()));
-	// New task input (the launch or resume task, the human's prompt) starts a task; prompts the runtime sends start none.
-	pi.on("input", (event, ctx) => {
-		if (event.source !== "extension") startObservationTask(ctx.sessionManager.getSessionFile());
-
-		return { action: "continue" as const };
-	});
+	// The task scope it shares with the message receiver: a reload or a resume without a task continues it; new task input starts one.
+	installTaskScope(pi, env);
 	pi.on("agent_start", () => startObservationTurn());
 	installAttentionAlerts(pi);
 	registerTranscriptExportCleanup(pi);
