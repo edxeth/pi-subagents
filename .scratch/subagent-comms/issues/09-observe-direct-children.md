@@ -6,11 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] Fixtures cover: sequential and parallel tools, a long streaming reply, codemode with nested calls, compaction, a context edit, an operator branch move, a truncated last line, `no-session`, and a reload or resume generation change.
-- [ ] Thinking blocks never appear; observed text sits under a runtime header as data.
-- [ ] Polling: an unchanged status returns "unchanged since T"; the third unchanged call for one target in one turn ends the turn.
-- [ ] Observation output counts against 32 KiB per task, then only roster lines are returned.
-- [ ] The README states that observation shows tool arguments, which may contain secrets, within the same-user boundary.
-- [ ] Startup cost measured; the state-file writer adds no heavy import to the child graph.
+- [x] Fixtures cover: sequential and parallel tools, a long streaming reply, codemode with nested calls, compaction, a context edit, an operator branch move, a truncated last line, `no-session`, and a reload or resume generation change.
+- [x] Thinking blocks never appear; observed text sits under a runtime header as data.
+- [x] Polling: an unchanged status returns "unchanged since T"; the third unchanged call for one target in one turn ends the turn.
+- [x] Observation output counts against 32 KiB per task, then only roster lines are returned.
+- [x] The README states that observation shows tool arguments, which may contain secrets, within the same-user boundary.
+- [x] Startup cost measured; the state-file writer adds no heavy import to the child graph.
 - [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. Scenarios: observing a background child that runs a long command, and an interactive child.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
