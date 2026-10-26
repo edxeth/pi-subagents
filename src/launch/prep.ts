@@ -31,6 +31,7 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
+import { parentInboxEnvValue } from "../session/inbox.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
 import {
@@ -510,6 +511,7 @@ export function getBaseSubagentEnvVars(
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 
 	if (sessionMode !== "standalone" && prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
+	envVars.PI_SUBAGENT_PARENT_INBOX = parentInboxEnvValue(prepared.sessionFile);
 	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 
 	return envVars;

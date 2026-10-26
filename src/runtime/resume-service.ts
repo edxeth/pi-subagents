@@ -518,6 +518,7 @@ async function resumeSubagentSessionWithoutWidth(
 			previousTimeout,
 			resumedAgent,
 			resumedAutoExit,
+			parentSessionFile: runtime.getParentSession?.()?.sessionFile,
 		});
 
 		const resumed = buildResumedRunningRecord({
