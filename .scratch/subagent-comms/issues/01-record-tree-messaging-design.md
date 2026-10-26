@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] The ADR states each decision with its reason and the rejected alternatives: Unix sockets, a parent relay, Pi RPC mode, LLM summaries, observation frontmatter (cut by the user for now), a `caller_ping` alias (rejected by the user).
-- [ ] The rules truth table covers: positive selectors union; any matching exclusion denies; a list of only exclusions narrows the defaults (`parent, children`); `none` stands alone; an empty value is rejected; unknown agent names and agents named like a keyword fail the load; the top-level session's own side is `all` but never bypasses the receiver's `message-from`.
-- [ ] The outcome precedence table lists every way a run can end (normal end, `subagent_done`, an open question on each of its two paths, operator takeover, the timeout wrap-up run, a timeout kill, a crash) and names the single winner of each.
-- [ ] Receipt meanings are defined: accepted (claimed, shown at the receiver's next step), queued (not claimed yet), dropped (receiver refused, with the budget or rule named), refused (sender-side rule or address); never "delivered" or "read".
-- [ ] `GLOSSARY.md` gains: subagent tree, tree member, tree message, inbox, receipt, task, run, wake, observation; in the existing style.
-- [ ] `.gitignore` gets the `!docs/adr/<file>` line for the new ADR (AGENTS.md rule).
-- [ ] No source change.
+- [x] The ADR states each decision with its reason and the rejected alternatives: Unix sockets, a parent relay, Pi RPC mode, LLM summaries, observation frontmatter (cut by the user for now), a `caller_ping` alias (rejected by the user).
+- [x] The rules truth table covers: positive selectors union; any matching exclusion denies; a list of only exclusions narrows the defaults (`parent, children`); `none` stands alone; an empty value is rejected; unknown agent names and agents named like a keyword fail the load; the top-level session's own side is `all` but never bypasses the receiver's `message-from`.
+- [x] The outcome precedence table lists every way a run can end (normal end, `subagent_done`, an open question on each of its two paths, operator takeover, the timeout wrap-up run, a timeout kill, a crash) and names the single winner of each.
+- [x] Receipt meanings are defined: accepted (claimed, shown at the receiver's next step), queued (not claimed yet), dropped (receiver refused, with the budget or rule named), refused (sender-side rule or address); never "delivered" or "read".
+- [x] `GLOSSARY.md` gains: subagent tree, tree member, tree message, inbox, receipt, task, run, wake, observation; in the existing style.
+- [x] `.gitignore` gets the `!docs/adr/<file>` line for the new ADR (AGENTS.md rule).
+- [x] No source change.

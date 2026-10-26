@@ -81,6 +81,42 @@ A branch that pi-subagents creates to save a child's work when the child worktre
 Applying a child branch's changes, measured from its launch snapshot (or, for the latest run of a resumed child, from the previous capture), to the parent checkout. The parent session, another subagent, or the user integrates; pi-subagents never writes a child's changes into the parent checkout.
 _Avoid_: Merge, apply-back.
 
+**Subagent tree**:
+A top-level session and every child session launched under it, at any depth.
+_Avoid_: Team, swarm, hierarchy.
+
+**Tree member**:
+One session of a subagent tree, the top-level session included. A member keeps its identity across resumes of the same session.
+_Avoid_: Peer, node, agent when referring to a running session rather than an agent definition.
+
+**Tree message**:
+Short plain text that one tree member sends to another while the sender runs. It carries no user authority and is not a child outcome.
+_Avoid_: Mail, chat, ping, steer.
+
+**Inbox**:
+The place where tree messages for one tree member wait until that member's runtime takes them. Messages for a member that is not running wait there instead of being lost.
+_Avoid_: Mailbox, queue.
+
+**Receipt**:
+What the sender learns about one tree message: accepted, queued, dropped, or refused. A receipt never states that the receiver read the message or acted on it.
+_Avoid_: Delivery confirmation, read receipt, ack.
+
+**Task**:
+The work a tree member receives in one piece of new input: its launch task, the task of a resume, or the human's prompt. Messaging and observation budgets last for one task.
+_Avoid_: Job, turn.
+
+**Run**:
+One stretch of a child session's work, from its launch, resume, or restart until it ends with one child outcome. One task can span several runs, for example a run stopped by a time limit and its wrap-up run.
+_Avoid_: Turn, generation.
+
+**Wake**:
+A model turn that a tree message starts in an idle tree member. Only messages that ask the receiver to act can wake it, and wakes have a budget per task.
+_Avoid_: Trigger, interrupt.
+
+**Observation**:
+A view of a descendant's state and recent steps that the runtime computes without a model call and that an ancestor reads without asking the descendant. A tree member observes only its own descendants.
+_Avoid_: Monitoring, inspection, summary.
+
 ## Example dialogue
 
 Developer: “Can the reviewer child use `bash`?”
@@ -94,6 +130,9 @@ Domain expert: “Those are child launch plan facts. The plan is derived before 
 
 Developer: “The worker ran in a child worktree. Is its fix already in my checkout?”
 Domain expert: “No. The worker handed back a child branch. Integration is a separate step: the parent applies the branch's changes, measured from the launch snapshot, to the parent checkout.”
+
+Developer: “The receipt says accepted. Did the child read my message?”
+Domain expert: “Not necessarily. Accepted means the child's runtime took the tree message from its inbox and will show it at the child's next step. A receipt never says read.”
 
 Developer: “Does `spawning: false` mean no tools?”
 Domain expert: “No. It only denies protocol tools for launching or resuming further subagents. Other child capabilities are controlled by tools, extensions, skills, and deny-tools.”

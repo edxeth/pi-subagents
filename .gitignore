@@ -9,6 +9,7 @@ docs/*
 docs/adr/*
 !docs/adr/0004-delegated-cache-warming.md
 !docs/adr/0005-child-worktrees-hand-back-a-branch.md
+!docs/adr/0006-tree-members-message-through-file-inboxes.md
 !docs/agents/
 .audit/
 .fallow/
