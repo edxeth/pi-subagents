@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] The export holds no thinking blocks and no system prompt material and follows the active branch.
-- [ ] The guide ships through the package manifest's skills entry and is referenced by path; check how Pi lists package skills and keep it out of every system prompt if Pi would list it.
-- [ ] Export files are removed at session end or by a size and age bound, and do not collide with the `no-session` cleanup or the worktree sweep.
-- [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. Scenario: a parent uses the export to diagnose a failed child.
+- [x] The export holds no thinking blocks and no system prompt material and follows the active branch.
+- [x] The guide ships through the package manifest's skills entry and is referenced by path; check how Pi lists package skills and keep it out of every system prompt if Pi would list it.
+- [x] Export files are removed at session end or by a size and age bound, and do not collide with the `no-session` cleanup or the worktree sweep.
+- [x] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. Scenario: a parent uses the export to diagnose a failed child.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.

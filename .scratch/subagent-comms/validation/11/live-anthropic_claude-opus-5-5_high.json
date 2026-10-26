@@ -1,0 +1,121 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "results": [
+    {
+      "label": "on",
+      "observationOff": false,
+      "child": {
+        "stdout": "FAILED",
+        "session": "/tmp/pi-fm-transcript-export-DWUvjp/sessions/child-on.jsonl",
+        "rawEntries": 9,
+        "rawThinkingBlocks": 0
+      },
+      "exported": {
+        "path": "/tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-on/inventory-worker-c-on-20261026T215911240Z-bcb528.jsonl",
+        "view": "inventory-worker [c-on] transcript exported to /tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-on/inventory-worker-c-on-20261026T215911240Z-bcb528.jsonl\n6 records, 5.5 KB, JSON lines: a header line, then one record per step along the active branch. Thinking and system material are left out; tool results over 4 KiB keep their head and tail around a marker (1 cut).\nReading guide: /home/devkit/pi-subagents-comms/11-transcript-export-and-reading-guide/skills/pi-subagents-transcript-reading/SKILL.md. Read it before the export. For a large export, give the path and one question to a reader subagent instead of reading it yourself.\nThe file is removed when this session ends, or after 24 hours.",
+        "header": {
+          "kind": "export",
+          "format": "pi-subagents-transcript-export",
+          "version": 1,
+          "child": {
+            "id": "c-on",
+            "name": "inventory-worker",
+            "agent": "worker"
+          },
+          "sessionFile": "/tmp/pi-fm-transcript-export-DWUvjp/sessions/child-on.jsonl",
+          "cwd": "/home/devkit/pi-subagents-comms/11-transcript-export-and-reading-guide",
+          "exportedAt": "2026-10-26T21:59:11.240Z",
+          "records": 6,
+          "toolResultCapBytes": 4096,
+          "cappedToolResults": 1,
+          "dropped": {
+            "thinkingBlocks": 0,
+            "systemMessages": 1,
+            "offBranchEntries": 1,
+            "otherEntries": 2
+          },
+          "notes": []
+        },
+        "records": 6,
+        "failing": {
+          "bytes": 12234,
+          "shown": 4147
+        }
+      },
+      "parent": {
+        "diagnosis": "The failing tool was `inventory_lookup`, called once with `{\"sku\":\"SKU-4471\"}` (export line 5, call `toolu_012hjYb2UWBcbCJ2VfZRPx78`).\n\nIt failed because the warehouse API returned HTTP 503 for SKU-4471. Inside the tool, `GET /v2/stock/SKU-4471` was retried 200 times (retries 0–199), and every retry returned 503 Service Unavailable.\n\nThe result was cut short in the export (12234 bytes in full), so I read its end. The last error line is: `FINAL: connection refused by inventory.internal:8443`\n\nThe worker followed its no-retry instruction and stopped with the reply `FAILED`.",
+        "parentSession": "/tmp/pi-fm-transcript-export-DWUvjp/parent-on/2026-10-26T21-59-11-734Z_01a17a39-8273-77f0-bcfa-92d08b4a8293.jsonl",
+        "readGuide": true,
+        "toolCalls": [
+          "read {\"path\":\"/home/devkit/pi-subagents-comms/11-transcript-export-and-reading-guide/skills/pi-subagents-transcript-reading/SKILL.md\",\"offset\":null,\"limit\":null}",
+          "bash {\"command\":\"F=/tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-on/inventory-worker-c-on-20261",
+          "bash {\"command\":\"F=/tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-on/inventory-worker-c-on-20261"
+        ],
+        "statusToolRegistered": true
+      },
+      "lifetime": {
+        "ageBound": "removed",
+        "reload": "kept",
+        "sessionEnd": "removed"
+      }
+    },
+    {
+      "label": "off",
+      "observationOff": true,
+      "child": {
+        "stdout": "FAILED",
+        "session": "/tmp/pi-fm-transcript-export-DWUvjp/sessions/child-off.jsonl",
+        "rawEntries": 9,
+        "rawThinkingBlocks": 0
+      },
+      "exported": {
+        "path": "/tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-off/inventory-worker-c-off-20261026T215933930Z-04f8fa.jsonl",
+        "view": "inventory-worker [c-off] transcript exported to /tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-off/inventory-worker-c-off-20261026T215933930Z-04f8fa.jsonl\n6 records, 5.5 KB, JSON lines: a header line, then one record per step along the active branch. Thinking and system material are left out; tool results over 4 KiB keep their head and tail around a marker (1 cut).\nReading guide: /home/devkit/pi-subagents-comms/11-transcript-export-and-reading-guide/skills/pi-subagents-transcript-reading/SKILL.md. Read it before the export. For a large export, give the path and one question to a reader subagent instead of reading it yourself.\nThe file is removed when this session ends, or after 24 hours.",
+        "header": {
+          "kind": "export",
+          "format": "pi-subagents-transcript-export",
+          "version": 1,
+          "child": {
+            "id": "c-off",
+            "name": "inventory-worker",
+            "agent": "worker"
+          },
+          "sessionFile": "/tmp/pi-fm-transcript-export-DWUvjp/sessions/child-off.jsonl",
+          "cwd": "/home/devkit/pi-subagents-comms/11-transcript-export-and-reading-guide",
+          "exportedAt": "2026-10-26T21:59:33.930Z",
+          "records": 6,
+          "toolResultCapBytes": 4096,
+          "cappedToolResults": 1,
+          "dropped": {
+            "thinkingBlocks": 0,
+            "systemMessages": 1,
+            "offBranchEntries": 1,
+            "otherEntries": 2
+          },
+          "notes": []
+        },
+        "records": 6,
+        "failing": {
+          "bytes": 12234,
+          "shown": 4147
+        }
+      },
+      "parent": {
+        "diagnosis": "The tool that failed is `inventory_lookup`, called once with `{\"sku\":\"SKU-4471\"}`. Its result starts with `inventory_lookup failed: warehouse API returned HTTP 503 for sku SKU-4471`. It then lists retries 0 to 199, each one `GET /v2/stock/SKU-4471 -> 503 Service Unavailable`. Its last error line is: `FINAL: connection refused by inventory.internal:8443`. The export cut the middle of this 12,234-byte result, but it keeps the end, so that last line is complete. The worker then replied `FAILED` and stopped, as its task told it to.",
+        "parentSession": "/tmp/pi-fm-transcript-export-DWUvjp/parent-off/2026-10-26T21-59-34-443Z_01a17a39-db28-70ec-b10e-a9254fc38675.jsonl",
+        "readGuide": true,
+        "toolCalls": [
+          "read {\"path\":\"/home/devkit/pi-subagents-comms/11-transcript-export-and-reading-guide/skills/pi-subagents-transcript-reading/SKILL.md\",\"offset\":null,\"limit\":null}",
+          "bash {\"command\":\"F=/tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-off/inventory-worker-c-off-202",
+          "bash {\"command\":\"F=/tmp/pi-fm-transcript-export-DWUvjp/history/11-transcript-export-and-reading-guide/transcript-exports/live-observer-off/inventory-worker-c-off-202"
+        ],
+        "statusToolRegistered": false
+      },
+      "lifetime": {
+        "ageBound": "removed",
+        "reload": "kept",
+        "sessionEnd": "removed"
+      }
+    }
+  ]
+}
