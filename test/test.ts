@@ -28,6 +28,26 @@ await import("./tools/subagent-tool-renderers.test.ts");
 
 await import("./tools/caller-ping.test.ts");
 
+await import("./tools/subagent-message-tool.test.ts");
+
+await import("./tools/subagent-done-messaging.test.ts");
+
+await import("./session/inbox.test.ts");
+
+await import("./session/inbox-transcript.test.ts");
+
+await import("./runtime/message-envelope.test.ts");
+
+await import("./runtime/message-receiver.test.ts");
+
+await import("./runtime/message-sender.test.ts");
+
+await import("./runtime/message-targets.test.ts");
+
+await import("./runtime/message-receiver-exit.test.ts");
+
+await import("./launch/parent-inbox-env.test.ts");
+
 await import("./tools/optional-dependency.test.ts");
 
 await import("./tools/optional-typebox-registration.test.ts");

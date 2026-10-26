@@ -104,6 +104,8 @@ export interface RecordedTool<TParams extends TSchema = TSchema> {
 	promptGuidelines?: string[];
 	/** How the model reaches the tool; Pi treats an omitted value as `direct`. */
 	exposure?: ToolExposure;
+	/** The parameter schema the model sees. */
+	parameters: TParams;
 	execute(
 		toolCallId: string,
 		params: Static<TParams>,
@@ -353,6 +355,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emit(event: MessageEndEvent, ctx: ExtensionContext): void;
 	emit(event: ToolCallEvent, ctx: ExtensionContext): void;
 	emit(event: ToolResultEvent, ctx: ExtensionContext): void;
+	emit(event: ToolExecutionStartEvent, ctx: ExtensionContext): void;
 	emit(event: ToolExecutionEndEvent, ctx: ExtensionContext): void;
 	emit(event: InputEvent, ctx: ExtensionContext): void;
 	emit(event: SessionBeforeCompactEvent, ctx: ExtensionContext): void;
@@ -380,6 +383,11 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emitAndCollect(event: TurnStartEvent, ctx: ExtensionContext): Promise<Array<undefined>>;
 	emitAndCollect(event: TurnEndEvent, ctx: ExtensionContext): Promise<Array<TurnEndEventResult | undefined>>;
 	emitAndCollect(event: MessageEndEvent, ctx: ExtensionContext): Promise<Array<MessageEndEventResult | undefined>>;
+	/** Boundary handlers return entries and `continue`; tests collect the answers. */
+	emitAndCollect(
+		event: AgentBeforeSettleEvent,
+		ctx: ExtensionContext,
+	): Promise<Array<AgentBeforeSettleEventResult | undefined>>;
 	/** Context handlers may rewrite the transcript; tests collect the answers. */
 	emitAndCollect(event: ContextEvent, ctx: ExtensionContext): Promise<Array<ContextEventResult | undefined>>;
 	emitAndCollect(event: never, ctx: ExtensionContext): Promise<Array<ExtensionEventHandlerResult>>;

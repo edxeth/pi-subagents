@@ -1,0 +1,129 @@
+import {
+	createLetterId,
+	inboxPathForSession,
+	type LetterSender,
+	type MessageKind,
+	pruneStaleReceipts,
+	takeReceipt,
+	writeLetter,
+} from "../session/inbox.ts";
+import { bodySizeRefusal } from "./message-limits.ts";
+
+/**
+ * The sender side of tree messaging (ADR 0006): write a letter into the
+ * receiver's inbox and wait briefly for the receiver's receipt. A receipt never
+ * says "delivered" or "read": a steer can wait behind a running tool call, and
+ * nothing proves the model read it.
+ *
+ * Typebox-free, like the receiver, so the child extension graph can send too
+ * (ticket 04, child to parent).
+ */
+
+/** How long the sender waits for a receipt; the receiver's poll backstop runs every second. */
+const RECEIPT_WAIT_MS = 2000;
+
+const RECEIPT_POLL_MS = 50;
+
+/** Receipts older than this lost their sender, which reported "queued" and stopped waiting. */
+const STALE_RECEIPT_AGE_MS = 10 * 60_000;
+
+export interface OutgoingMessage {
+	kind: MessageKind;
+	body: string;
+	replyTo: string | undefined;
+}
+
+export interface MessageRecipient {
+	/** How receipts name the receiver, for example its handle. */
+	label: string;
+	sessionFile: string;
+}
+
+export interface SendReceipt {
+	verdict: "accepted" | "queued" | "dropped";
+	messageId: string;
+	text: string;
+}
+
+export interface ReceiptWait {
+	timeoutMs?: number;
+	pollMs?: number;
+	signal?: AbortSignal;
+}
+
+/** Why the tool refuses a message to a child before writing it, or undefined. Address and rule checks come first, in the caller. */
+export function outgoingMessageRefusal(message: OutgoingMessage): string | undefined {
+	// ADR 0006, "Questions": a question goes only from a child to its own parent (ticket 08).
+	if (message.kind === "question") {
+		return 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.';
+	}
+
+	const tooLarge = bodySizeRefusal(message.body);
+
+	return tooLarge ? `Refused: ${tooLarge}. Put longer content in a file and send its path.` : undefined;
+}
+
+function delay(ms: number, signal: AbortSignal | undefined): Promise<void> {
+	return new Promise((resolve) => {
+		// Not unref'd: the tool call awaits it, and it ends within the receipt wait.
+		const timer = setTimeout(done, ms);
+
+		function done() {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", done);
+			resolve();
+		}
+
+		signal?.addEventListener("abort", done, { once: true });
+	});
+}
+
+/** Write the letter, then wait for its receipt until the time limit or an abort. */
+export async function sendLetter(
+	recipient: MessageRecipient,
+	sender: LetterSender,
+	message: OutgoingMessage,
+	wait: ReceiptWait = {},
+): Promise<SendReceipt> {
+	const inbox = inboxPathForSession(recipient.sessionFile);
+	const id = createLetterId();
+
+	pruneStaleReceipts(inbox, STALE_RECEIPT_AGE_MS);
+	writeLetter(inbox, {
+		id,
+		kind: message.kind,
+		body: message.body,
+		replyTo: message.replyTo,
+		sentAt: Date.now(),
+		from: sender,
+	});
+
+	const deadline = Date.now() + (wait.timeoutMs ?? RECEIPT_WAIT_MS);
+
+	for (;;) {
+		const receipt = takeReceipt(inbox, id);
+
+		if (receipt?.verdict === "accepted") {
+			return {
+				verdict: "accepted",
+				messageId: id,
+				text: `Accepted by ${recipient.label} (${receipt.detail}). Message id: ${id}.`,
+			};
+		}
+
+		if (receipt?.verdict === "dropped") {
+			return { verdict: "dropped", messageId: id, text: `Dropped by ${recipient.label}: ${receipt.detail}.` };
+		}
+
+		if (Date.now() >= deadline || wait.signal?.aborted) break;
+		// Polling is sequential by nature: each read follows the previous delay.
+		// oxlint-disable-next-line no-await-in-loop
+		await delay(wait.pollMs ?? RECEIPT_POLL_MS, wait.signal);
+	}
+
+	return {
+		verdict: "queued",
+		messageId: id,
+		text: `Queued for ${recipient.label}: no receipt yet. Message id: ${id}.`,
+	};
+}

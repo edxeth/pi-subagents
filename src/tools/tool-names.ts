@@ -14,6 +14,8 @@ export const SUBAGENT_KILL_TOOL_NAME = "subagent_kill";
 
 export const SET_TAB_TITLE_TOOL_NAME = "set_tab_title";
 
+export const SUBAGENT_MESSAGE_TOOL_NAME = "subagent_message";
+
 // Child-side protocol tools provided by the bundled subagent extension:
 export const CALLER_PING_TOOL_NAME = "caller_ping";
 
@@ -37,6 +39,7 @@ export const PI_SUBAGENTS_TOOL_NAMES: readonly string[] = [
 	SUBAGENT_RESUME_TOOL_NAME,
 	SUBAGENT_KILL_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
+	SUBAGENT_MESSAGE_TOOL_NAME,
 	CALLER_PING_TOOL_NAME,
 	SUBAGENT_DONE_TOOL_NAME,
 ];
@@ -66,4 +69,5 @@ export const ORCHESTRATOR_ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set([
 	SUBAGENT_KILL_TOOL_NAME,
 	SUBAGENT_RESUME_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
+	SUBAGENT_MESSAGE_TOOL_NAME,
 ]);

@@ -7,6 +7,7 @@ import {
 	SET_TAB_TITLE_TOOL_NAME,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
+	SUBAGENT_MESSAGE_TOOL_NAME,
 } from "./tool-names.ts";
 
 const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
@@ -21,6 +22,7 @@ const KNOWN_TOOL_NAMES = new Set<string>([
 	CALLER_PING_TOOL_NAME,
 	SUBAGENT_DONE_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
+	SUBAGENT_MESSAGE_TOOL_NAME,
 ]);
 
 /**
@@ -277,6 +279,9 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 		for (const spawningTool of SPAWNING_TOOL_NAMES) {
 			if (!deniedTools.has(spawningTool)) protocolTools.push(spawningTool);
 		}
+
+		// A child that can launch subagents can message them (ticket 03).
+		if (!deniedTools.has(SUBAGENT_MESSAGE_TOOL_NAME)) protocolTools.push(SUBAGENT_MESSAGE_TOOL_NAME);
 	}
 
 	return protocolTools;

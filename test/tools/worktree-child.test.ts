@@ -131,6 +131,7 @@ void describe("worktree child: guard through the child extension", () => {
 			"subagent",
 			"subagent_done",
 			"subagent_kill",
+			"subagent_message",
 			"subagent_resume",
 		]);
 
