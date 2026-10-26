@@ -29,12 +29,16 @@ export interface RunningSubagentMatch {
 export type StartedSubagentDetails = StartedSubagentToolDetails &
 	Pick<RunningSubagent, "task" | "agent" | "noSession" | "mode"> & { sessionFile?: string };
 
-export function findRunningSubagent(query: string): RunningSubagentMatch {
-	const byId = runningSubagents.get(query);
+/** A running child by id, then exact name, then case-insensitive name, among `candidates` (default: every running entry). */
+export function findRunningSubagent(
+	query: string,
+	candidates: readonly RunningSubagent[] = [...runningSubagents.values()],
+): RunningSubagentMatch {
+	const byId = candidates.find((agent) => agent.id === query);
 
 	if (byId) return { running: byId };
 
-	const exactNameMatches = [...runningSubagents.values()].filter((agent) => agent.name === query);
+	const exactNameMatches = candidates.filter((agent) => agent.name === query);
 
 	if (exactNameMatches.length === 1) return { running: exactNameMatches[0] };
 
@@ -45,7 +49,7 @@ export function findRunningSubagent(query: string): RunningSubagentMatch {
 	}
 
 	const normalizedQuery = query.toLowerCase();
-	const ciMatches = [...runningSubagents.values()].filter((agent) => agent.name.toLowerCase() === normalizedQuery);
+	const ciMatches = candidates.filter((agent) => agent.name.toLowerCase() === normalizedQuery);
 
 	if (ciMatches.length === 1) return { running: ciMatches[0] };
 

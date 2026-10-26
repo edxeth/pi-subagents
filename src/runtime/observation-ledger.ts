@@ -1,0 +1,141 @@
+import { randomUUID } from "node:crypto";
+import {
+	getTaskBudgetSidecarPath,
+	readTaskBudgetSidecar,
+	type TaskBudget,
+	writeTaskBudgetSidecar,
+} from "../session/task-budget-sidecar.ts";
+
+/** Observation output an observer may receive per task; after that, only roster lines. */
+export const OBSERVATION_TASK_BYTES = 32 * 1024;
+
+/** The unchanged status of one target, counted within one turn, that ends the turn. */
+export const UNCHANGED_CALLS_TO_STOP = 3;
+
+interface SeenOutput {
+	fingerprint: string;
+	since: number;
+}
+
+/**
+ * What one observer spent and saw. The task scope runs from new task input (a
+ * launch, a resume with a new task, the human's prompt) to the next; the turn
+ * scope (unchanged counts) from one agent run to the next.
+ *
+ * The task's identity and spent bytes are also written to the observer's
+ * `<session file>.task-budget`, so a new process for the same session without
+ * new input (a resume without a task) continues the task. A session without a
+ * session file keeps them in memory only. The last seen outputs and the turn's
+ * unchanged counts stay in memory: a new process sees every view afresh.
+ */
+interface ObservationLedger {
+	/** Where the task budget is persisted; undefined for a session without a session file. */
+	sessionFile: string | undefined;
+	task: TaskBudget;
+	seen: Map<string, SeenOutput>;
+	unchangedThisTurn: Map<string, number>;
+}
+
+declare global {
+	/** Kept across `/reload`, which must not reset a task's budget. */
+	var piSubagentsObservationLedgerV2: ObservationLedger | undefined;
+}
+
+function newTask(): TaskBudget {
+	return { taskId: randomUUID(), observationBytes: 0 };
+}
+
+const ledger = (globalThis.piSubagentsObservationLedgerV2 ??= {
+	sessionFile: undefined,
+	task: newTask(),
+	seen: new Map(),
+	unchangedThisTurn: new Map(),
+});
+
+function persistTask(): void {
+	if (ledger.sessionFile !== undefined) writeTaskBudgetSidecar(ledger.sessionFile, ledger.task);
+}
+
+/**
+ * A session starts in this process (startup, reload, or a switch): continue the
+ * task its budget file records. No file means no task was recorded for it yet.
+ * A session without a session file keeps the in-memory task.
+ *
+ * An unreadable file fails closed: the budget counts as spent until the next
+ * task, and the thrown error names the file and why, for the operator.
+ */
+export function restoreObservationTask(sessionFile: string | undefined): void {
+	ledger.sessionFile = sessionFile;
+
+	if (sessionFile === undefined) return;
+	const read = readTaskBudgetSidecar(sessionFile);
+
+	if (read.kind === "ok") {
+		ledger.task = read.budget;
+
+		return;
+	}
+
+	if (read.kind === "missing") {
+		ledger.task = newTask();
+
+		return;
+	}
+
+	ledger.task = { taskId: "unreadable", observationBytes: OBSERVATION_TASK_BYTES };
+
+	throw new Error(
+		`Cannot restore the observation budget from ${getTaskBudgetSidecarPath(sessionFile)}: ${read.reason}. ` +
+			"Observation returns roster lines only until the next task.",
+	);
+}
+
+/** New task input: a new task identity, and the budget and the record of what was seen start over. */
+export function startObservationTask(sessionFile: string | undefined): void {
+	ledger.sessionFile = sessionFile;
+	ledger.task = newTask();
+	ledger.seen.clear();
+	ledger.unchangedThisTurn.clear();
+	persistTask();
+}
+
+/** A new turn: unchanged calls are counted again from zero. */
+export function startObservationTurn(): void {
+	ledger.unchangedThisTurn.clear();
+}
+
+/** Bytes of observation output still allowed in this task. */
+export function remainingObservationBytes(): number {
+	return Math.max(0, OBSERVATION_TASK_BYTES - ledger.task.observationBytes);
+}
+
+export function chargeObservationBytes(bytes: number): void {
+	ledger.task = { ...ledger.task, observationBytes: ledger.task.observationBytes + bytes };
+	persistTask();
+}
+
+/**
+ * Record an output for a target. When it equals the last one this observer saw
+ * for that target, returns when that output was first seen and how many
+ * unchanged calls in a row this turn has made for the target, this one included.
+ */
+export function noteObservedOutput(
+	target: string,
+	fingerprint: string,
+	now: number,
+): { unchangedSince: number; unchangedCalls: number } | undefined {
+	const seen = ledger.seen.get(target);
+
+	if (seen?.fingerprint !== fingerprint) {
+		ledger.seen.set(target, { fingerprint, since: now });
+		// A change is progress: polling counts only calls that saw nothing new.
+		ledger.unchangedThisTurn.delete(target);
+
+		return undefined;
+	}
+
+	const unchangedCalls = (ledger.unchangedThisTurn.get(target) ?? 0) + 1;
+	ledger.unchangedThisTurn.set(target, unchangedCalls);
+
+	return { unchangedSince: seen.since, unchangedCalls };
+}

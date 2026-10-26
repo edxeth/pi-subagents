@@ -33,6 +33,7 @@ import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
 import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
+import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
@@ -571,6 +572,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		},
 	});
 
+	registerSubagentStatusTool(pi, shouldRegister);
 	registerSubagentMessageRenderers(pi, formatElapsed);
 
 	registerSubagentsView(pi, {

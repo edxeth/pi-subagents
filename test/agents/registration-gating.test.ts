@@ -59,7 +59,12 @@ void describe("extension registration gating", () => {
 			// The host exposes the callable `getSettings`/`registerEntryRenderer`
 			// a real Pi session has, so the cache-warming lifecycle handlers that
 			// production registers appear here too.
-			assert.deepEqual([...host.tools.keys()].toSorted(), ["subagent", "subagent_kill", "subagent_resume"]);
+			assert.deepEqual([...host.tools.keys()].toSorted(), [
+				"subagent",
+				"subagent_kill",
+				"subagent_resume",
+				"subagent_status",
+			]);
 
 			// Declared to the model even when codemode or an adapter's exec tool
 			// hides the callable tools, and never called from scripts.
