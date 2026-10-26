@@ -97,7 +97,11 @@ void describe("extension registration gating", () => {
 				"session_tree",
 				"thinking_level_select",
 				"tool_call",
+				// The top-level session's message receiver names its open tool in receipts (ticket 04).
+				"tool_execution_end",
+				"tool_execution_start",
 				"tool_result",
+				"turn_end",
 				"turn_start",
 			]);
 

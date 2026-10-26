@@ -665,7 +665,7 @@ Use `caller_ping` when the child needs the parent. The child sends a message up,
 
 ## Messaging a running child
 
-A parent can send a short note or request to one of its running direct children with the `subagent_message` tool. The tool exists in every session that can launch subagents (the top-level session, and children with `spawning`). Child-to-parent messages, questions, and messages between other members of the tree come in later releases; [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md) records the whole design.
+A parent can send a short note or request to one of its running direct children with the `subagent_message` tool, and a running child can send one to its parent (see "Messaging your parent" below). The top-level session has the tool when it can launch subagents; every subagent has it to reach its parent, plus its own running children when it has `spawning`. Questions and messages between other members of the tree come in later releases; [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md) records the whole design.
 
 `subagent_message({ to, message, kind, reply_to })`:
 
@@ -676,11 +676,23 @@ A parent can send a short note or request to one of its running direct children 
 
 How the child sees it: the child's runtime adds the message to the child's session under a header it writes itself, for example `Message m-1a2b3c4d from your parent root (top-level session) · request`. The header says the message comes from the parent, can change the task, is not from the user, and grants no permissions. Slash commands and `/skill:` text in a message stay plain text. A child that is working sees the message at its next tool boundary; a message cannot interrupt a running tool call. A background (`pi -p`) child reads its inbox one last time just before its run ends and then takes one more model request to act on what it found; messages that arrive after that wait until a `subagent_resume`.
 
-What the tool returns (a receipt): `Accepted by scout (running bash for 12s)` when the child's runtime took the message, with the child's state (the open tool and its age, `working`, or `idle`); `Queued for scout: no receipt yet` when no runtime took it within about 2 seconds; `Dropped by scout: <reason>` when the child refused it, for example when the lines the child writes around the message (the header with the sender's name, agent and folder) come to more than 512 bytes. A receipt never means the model read the message. The tool refuses before sending when the child is unknown or ambiguous (with the list of running children), when it has ended (use `subagent_resume` and put the message in its task), when it belongs to an `llm-as-a-verifier` run, and when the parent has no session file (`pi --no-session`).
+What the tool returns (a receipt): `Accepted by scout (running bash for 12s)` when the child's runtime took the message, with the child's state (the open tool and its age, `working`, or `idle`); `Queued for scout: no receipt yet` when no runtime took it within about 2 seconds; `Dropped by scout: <reason>` when the child refused it, for example when the lines the child writes around the message (the header with the sender's name, agent and folder) come to more than 512 bytes. A receipt never means the model read the message. The tool refuses before sending when the child is unknown or ambiguous (with the list of running children), when it has ended (use `subagent_resume` and put the message in its task), and when it belongs to an `llm-as-a-verifier` run.
 
 How it works: each child has an inbox folder beside its session file, `<session file>.inbox/` (mode 0700, letters 0600). The sender writes a letter there through a temporary file and a rename; the child's runtime claims it by moving it into `claimed/` and deletes it only after the child's session file records the message. Who may message whom follows the default rule `parent, children`, checked by the sender and again by the child, which recognizes its parent through `PI_SUBAGENT_PARENT_INBOX`. All sessions run as the same user, so the sender's identity is cooperative, not authenticated.
 
-Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message`. `llm-as-a-verifier` attempts have neither the tool nor an inbox. Orchestrator mode keeps the tool.
+Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message`. `llm-as-a-verifier` attempts and the timeout wrap-up run have no tool. Orchestrator mode keeps the tool.
+
+### Messaging your parent
+
+A running child sends to its parent with `to: "parent"` (a `note` or a `request`; questions come later). The parent's runtime shows the message under a header it writes itself, for example `Message m-1a2b3c4d from your child scout (worker) · note`, and says that the child's claims are to verify before relying on them. Delivery follows the parent's state as for a child: a working parent sees it at its next tool boundary, an idle interactive parent records a note without a turn and is woken by a request, and a `pi -p` parent is never woken from idle.
+
+The receipt names the parent's state, taken from the parent's own runtime, never from the message:
+
+- `Accepted by parent (idle; it reads this at its next turn)` or `(idle; this request starts a turn)`.
+- `Accepted by parent (running bash for 12s)`: the parent is inside that tool.
+- `Accepted by parent (waiting for your result; your parent reads this after you finish)`: the parent waits for this child's result (a synchronous launch, `subagent_wait`, or any launch from a `pi -p` parent). The message lands after the child's result.
+
+Every launch, resume and timeout wrap-up restart passes the parent's inbox in `PI_SUBAGENT_PARENT_INBOX`, for `standalone`, `lineage-only` and `fork` children alike. A child's own inbox stays beside its session file, so a resumed child keeps it. The top-level session starts reading its inbox at its first launch, and after a `/reload` one runtime keeps reading it. A top-level session without a session file (`pi --no-session`) gets a private temporary inbox, `<os.tmpdir()>/pi-subagents-inbox-<pid>-<random>/` (mode 0700), which it removes when Pi quits; it cannot receive after its process exits.
 
 ## Resuming child sessions
 

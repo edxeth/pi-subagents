@@ -160,8 +160,9 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE = "";
 	env.PI_PACKAGE_DIR = "";
 	env.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
-	// Never inherit a grandparent's inbox; ticket 04 passes this parent's inbox here.
-	env.PI_SUBAGENT_PARENT_INBOX = "";
+	// The inbox the run was launched or resumed with, never an inherited grandparent's.
+	// Only a verifier attempt or an adopted verified run has none; neither takes messages.
+	env.PI_SUBAGENT_PARENT_INBOX = running.parentInbox ?? "";
 }
 
 function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, running: RunningSubagent) {

@@ -48,6 +48,10 @@ await import("./runtime/message-receiver-exit.test.ts");
 
 await import("./launch/parent-inbox-env.test.ts");
 
+await import("./runtime/parent-inbox-receiver.test.ts");
+
+await import("./tools/child-messaging.test.ts");
+
 await import("./tools/optional-dependency.test.ts");
 
 await import("./tools/optional-typebox-registration.test.ts");

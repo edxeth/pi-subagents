@@ -216,6 +216,7 @@ function buildBackgroundRunningRecord(
 		model: prepared.effectiveModel,
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
+		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
 		worktree: runningChildWorktree(launch.worktree),
 		worktreeFallback: launch.worktreeFallback,
 	};

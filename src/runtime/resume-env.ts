@@ -6,7 +6,7 @@ import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/
 import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
-import { parentInboxEnvValue } from "../session/inbox.ts";
+import { openParentInbox } from "./parent-inbox.ts";
 import type { SubagentTimeoutVerdict } from "../session/timeout-sidecar.ts";
 import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
 import {
@@ -79,7 +79,7 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 		invocationMetadata: input.invocationMetadata,
 		resumedAutoExit: input.resumedAutoExit,
 	});
-	envVars.PI_SUBAGENT_PARENT_INBOX = parentInboxEnvValue(input.parentSessionFile);
+	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(input.parentSessionFile);
 
 	// Last, as at launch: neither frontmatter env nor anything above can replace the worktree a child runs in.
 	if (input.invocationMetadata?.worktree) {

@@ -1,26 +1,26 @@
-import type { ExtensionAPI, ToolRenderers } from "@earendil-works/pi-coding-agent";
-import type { LetterSender, MessageKind } from "../session/inbox.ts";
-import { inboxPathForSession } from "../session/inbox.ts";
-import { outgoingMessageRefusal, type MessageRecipient, sendLetter } from "../runtime/message-sender.ts";
+import type { ExtensionAPI, ExtensionContext, ToolRenderers } from "@earendil-works/pi-coding-agent";
+import type { MessageKind } from "../session/inbox.ts";
+import type { MessageAddress } from "../runtime/message-family.ts";
+import { outgoingMessageRefusal, sendLetter } from "../runtime/message-sender.ts";
 import { DEFAULT_MESSAGE_RULE, formatMessageRule, messageRuleAllows } from "../runtime/message-rules.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
 /**
- * The `subagent_message` tool (ADR 0006, "Topology and the tool"). Ticket 03
- * registers it in sessions that can launch subagents, so a parent can send a
- * note or a request to a running direct child. The file loads no typebox,
- * pi-ai or pi-tui at module level, so ticket 04 can register it in the child
- * extension graph for child-to-parent messages; renderers come in through the
+ * The `subagent_message` tool (ADR 0006, "Topology and the tool"). A
+ * top-level session that can launch subagents gets it from the main extension
+ * (`parent-messaging.ts`) to message its running direct children; a subagent
+ * gets it from the child extension graph (`child-messaging.ts`) to message
+ * its parent and, when it can spawn, its own children. The file loads no
+ * typebox, pi-ai or pi-tui at module level; renderers come in through the
  * options.
  */
-
-/** Where a model's `to` points: the recipient, or the refusal the model reads. */
-export type MessageAddress = { recipient: MessageRecipient; refusal?: undefined } | { refusal: string };
 
 export interface SubagentMessageToolOptions {
 	/** Resolve `to` among the members this session may address. */
 	resolveAddress(to: string): MessageAddress;
+	/** This session's own inbox: the sender identity the receiver compares with its own facts. */
+	ownInbox(ctx: ExtensionContext): string;
 	/** Who this session is, for the description: written once per launch so the prompt cache holds. */
 	self: string;
 	/** The handle and agent the runtime writes into each letter; agent is "" for the top-level session. */
@@ -31,7 +31,7 @@ export interface SubagentMessageToolOptions {
 }
 
 const PARAMETER_DESCRIPTIONS = {
-	to: "The running child to message: its name when unique, or its id.",
+	to: 'Whom to message, from the reach in this description: "parent", or a running child by its name when unique, or by its id.',
 	message: "Plain text, at most 2 KiB. Send paths, commits, line ranges and the decision, not transcripts.",
 	kind: "note (default): read at the receiver's next step; does not wake an idle receiver. request: wakes an idle receiver to act. question: only from a child to its own parent.",
 	reply_to: "The id of the message this one answers.",
@@ -108,26 +108,6 @@ function invalidInput(): Error {
 	return new Error(`subagent_message needs string to and message, and kind one of ${KINDS.join(", ")}.`);
 }
 
-/** The sender identity the runtime writes into each letter; never taken from the model. */
-function senderIdentity(
-	sender: SubagentMessageToolOptions["sender"],
-	sessionFile: string | undefined,
-	cwd: string,
-): LetterSender {
-	if (!sessionFile) {
-		throw new Error(
-			"Refused: this session has no session file, so a child cannot tell that a message comes from its parent. Start Pi with a session to message subagents.",
-		);
-	}
-
-	return {
-		inbox: inboxPathForSession(sessionFile),
-		name: sender.name,
-		agent: sender.agent,
-		cwd,
-	};
-}
-
 export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentMessageToolOptions): void {
 	pi.registerTool({
 		name: SUBAGENT_MESSAGE_TOOL_NAME,
@@ -148,17 +128,24 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			if (address.refusal !== undefined) throw new Error(address.refusal);
 
-			// The sender's own message-to rule; every recipient this ticket resolves is a child.
-			if (!messageRuleAllows(DEFAULT_MESSAGE_RULE, "child")) {
+			// The sender's own message-to rule, against the relation its runtime resolved.
+			if (!messageRuleAllows(DEFAULT_MESSAGE_RULE, address.relation)) {
 				throw new Error(
-					`Refused: your message-to rule (${formatMessageRule(DEFAULT_MESSAGE_RULE)}) does not include your children.`,
+					`Refused: your message-to rule (${formatMessageRule(DEFAULT_MESSAGE_RULE)}) does not include your ${address.relation}.`,
 				);
 			}
 
-			const refusal = outgoingMessageRefusal(input);
+			const refusal = outgoingMessageRefusal(input, address.relation);
 
 			if (refusal) throw new Error(refusal);
-			const sender = senderIdentity(options.sender, ctx.sessionManager.getSessionFile(), ctx.cwd);
+
+			// The runtime writes the sender identity into each letter; the model never chooses it.
+			const sender = {
+				inbox: options.ownInbox(ctx),
+				name: options.sender.name,
+				agent: options.sender.agent,
+				cwd: ctx.cwd,
+			};
 
 			const receipt = await sendLetter(
 				address.recipient,

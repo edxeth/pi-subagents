@@ -206,6 +206,8 @@ export interface RunningSubagent {
 	modelRef?: string;
 	/** Exact launch contract reused by an internal timeout wrap-up restart. */
 	launchMetadata?: StoredSubagentLaunchMetadata;
+	/** The PI_SUBAGENT_PARENT_INBOX this run got at launch or resume; its timeout wrap-up restart gets the same. */
+	parentInbox?: string;
 	contextLabel?: string;
 	activity?: string;
 	taskPreview?: string;

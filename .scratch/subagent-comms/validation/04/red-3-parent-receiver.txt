@@ -1,0 +1,125 @@
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✖ starts reading its inbox at its first launch, not before (13.34481ms)
+  ✖ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (2019.798487ms)
+  ✖ drops a letter from anyone who is not its child (2017.349751ms)
+  ✖ keeps one consumer across /reload and never calls the runtime it replaced (2017.129958ms)
+  ✖ gives a session without a session file a private temporary inbox, removed when the process quits (2.310587ms)
+  ✖ starts no second consumer in a subagent, whose own receiver reads its inbox (2012.969881ms)
+✖ a parent receives its children's messages (ADR 0006, ticket 04) (8086.861919ms)
+ℹ tests 6
+ℹ suites 1
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10372.810336
+
+✖ failing tests:
+
+test at test/runtime/parent-inbox-receiver.test.ts:98:7
+✖ starts reading its inbox at its first launch, not before (13.34481ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:106:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:127:7
+✖ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (2019.798487ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^Accepted by parent \(idle; it reads this at its next turn\)\./. Input:
+  
+  'Queued for parent: no receipt yet. Message id: m-c3abada3.'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:135:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Queued for parent: no receipt yet. Message id: m-c3abada3.',
+    expected: /^Accepted by parent \(idle; it reads this at its next turn\)\./,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:167:7
+✖ drops a letter from anyone who is not its child (2017.349751ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'Queued for parent: no receipt yet. Message id: m-8eba3e86.'
+  - "Dropped by parent: the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it."
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:176:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Queued for parent: no receipt yet. Message id: m-8eba3e86.',
+    expected: "Dropped by parent: the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it.",
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:186:7
+✖ keeps one consumer across /reload and never calls the runtime it replaced (2017.129958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'queued'
+  - 'accepted'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:199:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'queued',
+    expected: 'accepted',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:209:7
+✖ gives a session without a session file a private temporary inbox, removed when the process quits (2.310587ms)
+  Error: ENOENT: no such file or directory, stat '/tmp/pi-subagents-inbox-2748467-d5cc32c0e9a2a997'
+      at statSync (node:fs:2187:25)
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:216:17)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'stat',
+    path: '/tmp/pi-subagents-inbox-2748467-d5cc32c0e9a2a997'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:231:7
+✖ starts no second consumer in a subagent, whose own receiver reads its inbox (2012.969881ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:243:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit=1

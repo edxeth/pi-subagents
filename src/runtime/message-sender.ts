@@ -1,6 +1,5 @@
 import {
 	createLetterId,
-	inboxPathForSession,
 	isLetterId,
 	type LetterSender,
 	type MessageKind,
@@ -9,6 +8,7 @@ import {
 	writeLetter,
 } from "../session/inbox.ts";
 import { bodySizeRefusal } from "./message-limits.ts";
+import type { MemberRelation } from "./message-rules.ts";
 
 /**
  * The sender side of tree messaging (ADR 0006): write a letter into the
@@ -37,7 +37,7 @@ export interface OutgoingMessage {
 export interface MessageRecipient {
 	/** How receipts name the receiver, for example its handle. */
 	label: string;
-	sessionFile: string;
+	inbox: string;
 }
 
 export interface SendReceipt {
@@ -52,9 +52,13 @@ export interface ReceiptWait {
 	signal?: AbortSignal;
 }
 
-/** Why the tool refuses a message to a child before writing it, or undefined. Address and rule checks come first, in the caller. */
-export function outgoingMessageRefusal(message: OutgoingMessage): string | undefined {
-	// ADR 0006, "Questions": a question goes only from a child to its own parent (ticket 08).
+/** Why the tool refuses a message before writing it, or undefined. Address and rule checks come first, in the caller. */
+export function outgoingMessageRefusal(message: OutgoingMessage, relation: MemberRelation): string | undefined {
+	// ADR 0006, "Questions": a question goes only from a child to its own parent, which ticket 08 builds.
+	if (message.kind === "question" && relation === "parent") {
+		return 'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.';
+	}
+
 	if (message.kind === "question") {
 		return 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.';
 	}
@@ -91,7 +95,7 @@ export async function sendLetter(
 	message: OutgoingMessage,
 	wait: ReceiptWait = {},
 ): Promise<SendReceipt> {
-	const inbox = inboxPathForSession(recipient.sessionFile);
+	const { inbox } = recipient;
 	const id = createLetterId();
 
 	pruneStaleReceipts(inbox, STALE_RECEIPT_AGE_MS);
