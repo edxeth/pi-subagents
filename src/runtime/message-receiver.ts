@@ -21,9 +21,11 @@ import {
 import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import { admitLetterToTask } from "./message-budgets.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import { type MemberRelation, parentFacts, readOwnMessageRules, ruleMatches } from "./message-rules.ts";
+import { installTaskScope } from "./task-scope.ts";
 
 /**
  * The child side of tree messaging (ADR 0006): it claims letters from the
@@ -38,8 +40,10 @@ import { type MemberRelation, parentFacts, readOwnMessageRules, ruleMatches } fr
  * alive forever.
  *
  * Out of scope here: showing claimed letters again after a crash, an Escape or
- * a reload (ticket 05), budgets beyond the body cap (ticket 06), rules from
- * agent files (ticket 07), and letters from children (ticket 04).
+ * a reload (ticket 05), and letters from children (ticket 04). At intake the
+ * receiver checks its own `message-from` rule first, then the letter's shape
+ * and size, then the per-task budgets (`message-budgets.ts`), so a letter the
+ * rule refuses spends no budget.
  */
 
 /** The backstop poll beside the folder watcher, which can miss events (network folders, a recreated inbox). */
@@ -110,6 +114,11 @@ function senderRuleRefusal(letter: Letter, relation: MemberRelation, messageFrom
 		: `the sender is not this agent's parent, and its message-from rule (${rule}) does not allow it`;
 }
 
+/** Whether showing a letter starts a turn: a request that arrives while an interactive receiver is idle. */
+function wouldWake(kind: Letter["kind"], phase: DrainPhase, current: ExtensionContext): boolean {
+	return phase === "live" && kind === "request" && current.isIdle() && !isOneShot(current);
+}
+
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
 function intakeRefusal(
 	letter: Letter,
@@ -152,6 +161,7 @@ export function installMessageReceiver(
 	const { messageFrom } = readOwnMessageRules(env);
 	const inbox = inboxPathForSession(sessionFile);
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
+	installTaskScope(pi, env);
 	const slot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined, unacknowledged: new Map() });
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
@@ -186,6 +196,7 @@ export function installMessageReceiver(
 		phase: DrainPhase,
 		current: ExtensionContext,
 		drafts: CustomMessageEntryDraft[],
+		wakes: boolean,
 	) {
 		if (phase === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
@@ -200,7 +211,7 @@ export function installMessageReceiver(
 			return busyState();
 		}
 
-		if (phase === "live" && !isOneShot(current) && message.details.kind === "request") {
+		if (wakes) {
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 
 			return "idle; this request starts a turn";
@@ -225,7 +236,11 @@ export function installMessageReceiver(
 			const letter = readClaimedLetter(claimed);
 			const relation = letter ? relationOf(letter) : "other";
 			const content = letter ? renderMessageEnvelope(letter, current.cwd) : "";
-			const refusal = letter ? intakeRefusal(letter, relation, content, messageFrom) : "the letter could not be read";
+			const wakes = letter !== undefined && wouldWake(letter.kind, phase, current);
+
+			const refusal = letter
+				? (intakeRefusal(letter, relation, content, messageFrom) ?? admitLetterToTask(letter, content, wakes))
+				: "the letter could not be read";
 
 			if (!letter || refusal) {
 				deleteClaimedLetter(claimed.path);
@@ -246,7 +261,7 @@ export function installMessageReceiver(
 				},
 			};
 
-			const state = show(message, phase, current, drafts);
+			const state = show(message, phase, current, drafts, wakes);
 			slot.unacknowledged.set(letter.id, claimed.path);
 			writeReceipt(inbox, { id: letter.id, verdict: "accepted", detail: state });
 		}

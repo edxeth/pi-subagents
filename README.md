@@ -718,6 +718,21 @@ For now, a member knows only its parent and its direct children, so the rules ca
 
 The tool description states the reach of the session's `message-to` rule, for example `You can reach: your parent and your children (message-to: parent, children), when the receiver's message-from allows you.` The top-level session reads `every other member of your tree (message-to: all)`. The description is fixed for the whole run, so the prompt cache holds.
 
+### Limits
+
+Structural budgets keep messages from flooding a context or looping. A message over a limit is refused or dropped, never truncated, and the receipt names the budget, for example `Dropped by scout: the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task.`
+
+| Budget | Value | Who enforces it |
+| --- | --- | --- |
+| Message body | 2 KiB (2048 bytes of UTF-8) | The sender refuses; the receiver drops a larger letter. |
+| Lines the receiver writes around the body | 512 bytes | The receiver drops. |
+| One sender to one receiver | 8 messages per task | The receiver drops. |
+| One receiver, all senders | 24 messages and 24 KiB per task | The receiver drops. Bytes are the UTF-8 bytes of the whole message the receiver's model reads, header and folder line included. |
+| Wakes | 4 per task | The receiver drops a `request` that would start a turn in its idle session once 4 requests have done so in the task; notes, and requests to a working receiver, still pass. |
+| Duplicates | Identical text with the same `reply_to` from one sender within 10 s | The receiver drops. The same answer to two different questions passes. |
+
+The budgets count against the receiver's task, and only messages the receiver accepted count. A task starts at new task input: the launch, a `subagent_resume` with a new task, or a prompt typed by the human. A reload, a resume without a task, the timeout wrap-up run, and a turn that a message started continue the task. Messages claimed when a resumed child starts, before its new task's prompt arrives, count against the task they were sent in. The receiver keeps its spend in `<session file>.task-budget` beside its session file, in one task record with the observation budget, so both always share one task. A `no-session` child keeps it beside the session path its launch names, next to its inbox. When that file cannot be read, the child drops every message until its next task and reports which file failed and why.
+
 ## Resuming child sessions
 
 `subagent_resume` starts an existing child session again. You can pass a follow-up task.
@@ -780,7 +795,7 @@ The runtime computes every view, with no model call, from two sources: a state f
 The output sits under a runtime header as data, not as instructions. Limits:
 
 - The same status for one child returns "unchanged since T". The third unchanged call for one target in one turn returns an error that ends the turn: a child's result arrives by itself, so polling buys nothing.
-- Observation output counts against 32 KiB per task. A task starts with new task input (a launch, a resume with a new task, or your prompt) and lasts until the next. After that, each call returns only the roster lines. The task and its count are kept beside the observer's session file (`<session file>.task-budget`), so a reload, a restart, or a resume without a new task continues the task. A session without a session file keeps the count in memory only.
+- Observation output counts against 32 KiB per task. A task starts with new task input (a launch, a resume with a new task, or your prompt) and lasts until the next. After that, each call returns only the roster lines. The task and its count are kept beside the observer's session file (`<session file>.task-budget`), so a reload, a restart, or a resume without a new task continues the task. A top-level session without a session file keeps the count in memory only; a `no-session` child keeps it beside the session path its launch names.
 
 Observation shows tool arguments, and an export holds tool arguments and results; both can contain secrets (tokens in a command line, for example). This stays within the same-user boundary: every session in the tree runs as the same user, and the parent can already read the child's session file.
 
