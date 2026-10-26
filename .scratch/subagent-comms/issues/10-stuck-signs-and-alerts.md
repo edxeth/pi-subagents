@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Counters count only the child's own actions; a nudge message does not reset them.
-- [ ] Codemode scripts and sync waits on its own children never raise an alert.
-- [ ] Done and failed are not alerts (results already arrive).
-- [ ] Deduplication and the 8-alert budget are tested; a final result is never suppressed.
-- [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. Scenario: a child repeating a failing command raises exactly one alert.
+- [x] Counters count only the child's own actions; a nudge message does not reset them.
+- [x] Codemode scripts and sync waits on its own children never raise an alert.
+- [x] Done and failed are not alerts (results already arrive).
+- [x] Deduplication and the 8-alert budget are tested; a final result is never suppressed.
+- [x] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. Scenario: a child repeating a failing command raises exactly one alert.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
