@@ -258,6 +258,18 @@ export interface RunningChildWorktree {
 }
 
 export interface StartedSubagentToolDetails {
+	/**
+	 * The child's own inbox (ADR 0006), recorded also for a `no-session` child,
+	 * which exposes no resumable `sessionFile`.
+	 */
+	inbox?: string;
+	/**
+	 * The inbox of the session that launched or resumed the child. A session
+	 * that runs again with empty caches knows its children by the records whose
+	 * `parentInbox` is its own inbox (`src/session/child-launch-records.ts`), so
+	 * a fork child's inherited copy of its parent's launches does not count.
+	 */
+	parentInbox?: string;
 	id?: string;
 	name?: string;
 	title?: string;

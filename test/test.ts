@@ -38,6 +38,8 @@ await import("./session/inbox-transcript.test.ts");
 
 await import("./session/child-launch-records.test.ts");
 
+await import("./runtime/recovered-family.test.ts");
+
 await import("./runtime/message-envelope.test.ts");
 
 await import("./runtime/message-receiver.test.ts");

@@ -33,10 +33,10 @@ export type MessageAddress =
 export interface MessageFamily {
 	/**
 	 * The child that sends from this inbox: one this process runs or ran, or one
-	 * the receiver's own session records launching (`session`), which a
-	 * resumed session has no running record of.
+	 * the receiver's own session records launching (`session`, whose inbox is
+	 * `ownInbox`), which a resumed session has no running record of.
 	 */
-	childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">): FamilyChild | undefined;
+	childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">, ownInbox: string): FamilyChild | undefined;
 	/** Resolve `to` among this session's running children. */
 	resolveChild(to: string): MessageAddress;
 }

@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { inboxPathForSession } from "../session/inbox.ts";
 import type { CompletedSubagentResult, RunningSubagent, StartedSubagentToolDetails, SubagentResult } from "../types.ts";
 import type { SubagentToolResult } from "./state.ts";
 import type { TrackedSubagentMatch } from "./wait.ts";
@@ -152,8 +153,17 @@ export async function stopRunningSubagentWithDeps(
 	releaseSpawnWidthSlot(running);
 }
 
+/** The messaging facts a launch or resume records for the session that started the child (ADR 0006). */
+export function getChildMessagingRecord(
+	running: Pick<RunningSubagent, "sessionFile" | "parentInbox">,
+): Pick<StartedSubagentToolDetails, "inbox" | "parentInbox"> {
+	// A no-session child's inbox sits beside the session path its launch named, like any other child's.
+	return { inbox: inboxPathForSession(running.sessionFile), parentInbox: running.parentInbox };
+}
+
 export function getStartedSubagentDetails(running: RunningSubagent): StartedSubagentDetails {
 	return {
+		...getChildMessagingRecord(running),
 		id: running.id,
 		name: running.name,
 		title: running.title,

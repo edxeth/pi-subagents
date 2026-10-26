@@ -31,7 +31,11 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  * tool and the receiver; `deny-tools: subagent_message` removes the tool.
  */
 
-function childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">): FamilyChild | undefined {
+function childByInbox(
+	inbox: string,
+	session: Pick<SessionManager, "getEntries">,
+	ownInbox: string,
+): FamilyChild | undefined {
 	for (const running of runningSubagents.values()) {
 		if (inboxPathForSession(running.sessionFile) !== inbox) continue;
 
@@ -47,9 +51,7 @@ function childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">
 	}
 
 	// A resumed session has no running record of the children it launched before; its transcript has.
-	const recorded = recordedChildren(session.getEntries()).find(
-		(child) => inboxPathForSession(child.sessionFile) === inbox,
-	);
+	const recorded = recordedChildren(session.getEntries(), ownInbox).find((child) => child.inbox === inbox);
 
 	return recorded && { id: recorded.id, name: recorded.name, awaited: false };
 }
@@ -84,8 +86,14 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 			return { inbox: ownInboxPath(sessionFile, env), transcript: sessionFile, parentInbox: undefined };
 		},
 		// A resumed session rejoins its tree: children it launched before may have written while it was away.
-		startsAtSessionStart: (ctx) =>
-			parentInboxSlot().receiverWanted || recordedChildren(ctx.sessionManager.getEntries()).length > 0,
+		startsAtSessionStart: (ctx) => {
+			const sessionFile = ctx.sessionManager.getSessionFile();
+
+			// A session without a file cannot be resumed, so only a launch in this process starts its receiver.
+			if (parentInboxSlot().receiverWanted || !sessionFile) return parentInboxSlot().receiverWanted;
+
+			return recordedChildren(ctx.sessionManager.getEntries(), ownInboxPath(sessionFile, env)).length > 0;
+		},
 		prepareInbox: prepareParentInbox,
 	});
 

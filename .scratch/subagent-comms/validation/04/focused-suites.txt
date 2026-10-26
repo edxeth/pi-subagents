@@ -29,3 +29,4 @@ test/runtime/task-scope.test.ts
 test/session/task-budget-sidecar.test.ts
 test/tools/subagent-status-tool.test.ts
 test/session/child-launch-records.test.ts
+test/runtime/recovered-family.test.ts

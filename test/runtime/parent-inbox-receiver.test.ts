@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { sendLetter } from "../../src/runtime/message-sender.ts";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
+import { getStartedSubagentDetails } from "../../src/runtime/running-registry.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import {
 	createLetterId,
@@ -71,7 +72,7 @@ function addRunningChild(id: string, name: string, overrides: Partial<RunningSub
 
 /**
  * Record a launch in the parent's transcript the way Pi does: the `subagent`
- * tool result whose details name the child's id, handle and session file.
+ * tool result with the details the runtime writes (`getStartedSubagentDetails`).
  * Returns the inbox the child sends from.
  */
 function recordLaunch(sessionManager: SessionManager, id: string, name: string): LetterSender {
@@ -83,7 +84,24 @@ function recordLaunch(sessionManager: SessionManager, id: string, name: string):
 		toolCallId: `call-${id}`,
 		toolName: "subagent",
 		content: [{ type: "text", text: `Sub-agent "${name}" started.` }],
-		details: { id, name, sessionFile, status: "started", agent: "worker", task: "t" },
+		// Pi stores the details as JSON.
+		details: JSON.parse(
+			JSON.stringify(
+				getStartedSubagentDetails({
+					id,
+					name,
+					agent: "worker",
+					task: "t",
+					mode: "background",
+					executionState: "running",
+					deliveryState: "detached",
+					parentClosePolicy: "continue",
+					startTime: 0,
+					sessionFile,
+					parentInbox: inboxPathForSession(sessionManager.getSessionFile() ?? ""),
+				}),
+			),
+		),
 		isError: false,
 		timestamp: Date.now(),
 	});

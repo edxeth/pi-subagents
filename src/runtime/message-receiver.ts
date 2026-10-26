@@ -190,7 +190,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return { relation: "parent", awaited: false };
 		}
 
-		const child = messageFamily()?.childByInbox(letter.from.inbox, current.sessionManager);
+		const child = messageFamily()?.childByInbox(letter.from.inbox, current.sessionManager, here.inbox);
 
 		return child && { relation: "child", id: child.id, awaited: child.awaited };
 	}
