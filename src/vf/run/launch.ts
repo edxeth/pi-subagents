@@ -16,7 +16,7 @@ import {
 	releaseSpawnWidthSlotOnCompletion,
 	tryAcquireSlots,
 } from "../../runtime/spawn-width.ts";
-import { SPAWNING_TOOL_NAMES } from "../../tools/tool-names.ts";
+import { SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { resolveVerifiedFanOutLaunch } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
@@ -74,7 +74,8 @@ function denyCandidateSpawning(env: Record<string, string>): void {
 	env.PI_SUBAGENT_SPAWNABLE = "";
 	const denied = new Set((env.PI_DENY_TOOLS ?? "").split(",").filter(Boolean));
 
-	for (const tool of SPAWNING_TOOL_NAMES) denied.add(tool);
+	// Attempts stay independent: no spawning and no tree messages (ADR 0006).
+	for (const tool of [...SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME]) denied.add(tool);
 	env.PI_DENY_TOOLS = [...denied].join(",");
 }
 

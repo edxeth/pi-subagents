@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { PersistedVerifierRunLaunchMetadata } from "./session-files.ts";
+import { getVerifierAttemptSidecarPath } from "./verifier-attempt-marker.ts";
 
 /**
  * The verifier attempt sidecar: `<session file>.vf-attempt`
@@ -17,10 +18,6 @@ const SIDECAR_SCHEMA = Type.Object({
 	runId: Type.String({ minLength: 1 }),
 	index: Type.Integer({ minimum: 1 }),
 });
-
-function getVerifierAttemptSidecarPath(sessionFile: string): string {
-	return `${sessionFile}.vf-attempt`;
-}
 
 /** Write the sidecar through a temporary file, so a reader sees all of it or nothing. */
 export function writeVerifierAttemptSidecar(sessionFile: string, attempt: PersistedVerifierRunLaunchMetadata): void {

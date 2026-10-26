@@ -6,12 +6,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] A background child receives a parent note mid-run and acts on it; the parent's receipt says accepted and names the child's state.
+- [x] A background child receives a parent note mid-run and acts on it; the parent's receipt says accepted and names the child's state. (Live, `pi -p` child, the harness sends as the parent through `src/runtime/message-sender.ts`: `.scratch/subagent-comms/validation/03/live-zai.txt`, `live-anthropic.txt`. The TUI-parent form, where the parent's model calls `subagent_message`, is scenario `background-note` of `npm run test:live-herdr-parent-message`.)
 - [ ] An idle interactive child is woken by a `request`; a `note` does not wake it.
-- [ ] A `pi -p` child with the receiver installed still exits at the end of its run (regression test).
-- [ ] Sending to an exited or unknown child is refused with guidance (`subagent_resume` for an exited child).
-- [ ] Verifier attempts have no tool and refuse letters at intake; the off switch removes the tool and the receiver.
-- [ ] `/cmd` and `/skill:x` text inside a message stays plain text.
-- [ ] Startup cost is measured with the AGENTS.md hyperfine command; no new module-level typebox, pi-ai or pi-tui import enters the child extension graph; `npm run size` passes (new code in new files).
-- [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff.
+- [x] A `pi -p` child with the receiver installed still exits at the end of its run (regression test). (test/runtime/message-receiver-exit.test.ts, and live: `npm run test:e2e-live-parent-message` asserts the exit within 10 s of `session_shutdown` in every scenario, the closing cutoff included; `validation/03/live-exit-mutation.txt` shows the check failing against a leaked poll timer.)
+- [x] Sending to an exited or unknown child is refused with guidance (`subagent_resume` for an exited child).
+- [x] Verifier attempts have no tool and refuse letters at intake; the off switch removes the tool and the receiver.
+- [x] `/cmd` and `/skill:x` text inside a message stays plain text.
+- [x] Startup cost is measured with the AGENTS.md hyperfine command; no new module-level typebox, pi-ai or pi-tui import enters the child extension graph; `npm run size` passes (new code in new files).
+- [x] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. (`test:e2e-live-parent-message`, runs with `zai/glm-5.3:max` and `anthropic/claude-opus-5-5:high`: `validation/03/live-zai.txt`, `live-anthropic.txt`, `live-off.txt`. In these runs the harness is the parent, so only the child JSONL exists; the parent JSONL is read by `test:live-herdr-parent-message`.)
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
+
+Remaining for the orchestrator: run `PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=<ref> PI_SUBAGENT_LIVE_EVIDENCE_DIR=<dir> npm run test:live-herdr-parent-message` in Herdr after the merge, with two user-named models from different families. Scenario `interactive-wake` proves the idle-interactive box (a `request` wakes the child, a `note` does not); scenario `background-note` proves the first box with a TUI parent whose model calls `subagent_message`. The script lints but has not run.

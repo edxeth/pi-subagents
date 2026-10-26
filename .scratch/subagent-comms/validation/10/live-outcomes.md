@@ -18,3 +18,5 @@ Both models answered "GAVE UP" and exited with code 0. The final state file reco
 Files: `live-stuck-alert-glm.json`, `live-stuck-alert-opus.json`.
 
 Not run here: `scripts/test-live-herdr-stuck-alert.mjs` (`npm run test:live-herdr-stuck-alert`, needs `PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1`), the headed scenario with a real TUI parent that receives the alert as a wake and the child's result afterwards. It is for the orchestrator after the merge.
+
+After merging feat/comms f15d70633 (ticket 03, the child-side inbox receiver), zai/glm-5.3:max was run again: on: exit 0, 6 failing flaky_probe calls in a row, 1 alert at count 4; off: exit 0, 6 failing calls, no state file, 0 alerts (`live-stuck-alert-glm-after-merge.json`).

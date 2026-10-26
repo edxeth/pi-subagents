@@ -1,0 +1,3 @@
+Finished in 1005ms on 561 files using 16 threads.
+✓ No issues found (0.55s)
+src <= 600 LOC; test <= 1000 LOC

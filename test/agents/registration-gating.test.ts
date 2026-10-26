@@ -62,6 +62,7 @@ void describe("extension registration gating", () => {
 			assert.deepEqual([...host.tools.keys()].toSorted(), [
 				"subagent",
 				"subagent_kill",
+				"subagent_message",
 				"subagent_resume",
 				"subagent_status",
 			]);
@@ -72,7 +73,12 @@ void describe("extension registration gating", () => {
 
 			assert.deepEqual([...host.commands.keys()], ["subagents"]);
 			assert.deepEqual([...host.shortcuts.keys()], ["alt+s"]);
-			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), ["subagent_ping", "subagent_result"]);
+			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), [
+				"subagent_attention",
+				"subagent_message",
+				"subagent_ping",
+				"subagent_result",
+			]);
 			assert.deepEqual([...host.handlers.keys()].toSorted(), [
 				"agent_before_settle",
 				"agent_end",

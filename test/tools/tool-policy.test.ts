@@ -109,8 +109,18 @@ void describe("tool policy", () => {
 					"subagent",
 					"subagent_resume",
 					"subagent_kill",
+					"subagent_message",
 					"subagent_status",
 				]);
+			});
+		});
+
+		void it("lets deny-tools remove subagent_message from a spawning child's narrowed allowlist", () => {
+			withSetTabTitleEnv(undefined, () => {
+				assert.equal(
+					getSubagentToolAllowlistForTest("exec_command", ["subagent_message"], true).includes("subagent_message"),
+					false,
+				);
 			});
 		});
 
@@ -132,6 +142,7 @@ void describe("tool policy", () => {
 					"subagent_done",
 					"subagent",
 					"subagent_kill",
+					"subagent_message",
 					"subagent_status",
 				]);
 			});
@@ -141,7 +152,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
 					"--tools",
-					"exec_command,caller_ping,subagent_done,subagent,subagent_resume,subagent_kill,subagent_status",
+					"exec_command,caller_ping,subagent_done,subagent,subagent_resume,subagent_kill,subagent_message,subagent_status",
 				]);
 			});
 		});

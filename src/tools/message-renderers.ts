@@ -62,6 +62,12 @@ const ATTENTION_DETAILS_SCHEMA = Type.Object({
 	count: Type.Number(),
 });
 
+/** A delivered tree message (ADR 0006); the receiver's runtime writes these details. */
+const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
+	kind: Type.String(),
+	from: Type.Object({ name: Type.String(), agent: Type.String() }),
+});
+
 type SubagentBatchArgs = {
 	children?: BatchChildArgs[];
 };
@@ -346,6 +352,26 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 				return formatSubagentCompletionLines(result, options, theme, formatElapsed).join("\n");
 			},
 			(text) => theme.bg(details.errorMessage || (details.exitCode ?? 0) !== 0 ? "toolErrorBg" : "toolSuccessBg", text),
+		);
+	});
+
+	pi.registerMessageRenderer("subagent_message", (message, options, theme) => {
+		const details = Value.Check(INCOMING_MESSAGE_DETAILS_SCHEMA, message.details) ? message.details : undefined;
+
+		if (!details) return undefined;
+
+		return createSubagentMessageBox(
+			options,
+			() => {
+				const agentTag = details.from.agent ? theme.fg("dim", ` (${details.from.agent})`) : "";
+				const header = `${theme.fg("accent", "✉")} ${theme.fg("toolTitle", theme.bold(details.from.name))}${agentTag} ${theme.fg("dim", `· ${details.kind}`)}`;
+				const contentLines = [header];
+
+				appendExpandableLines(contentLines, getContentText(message.content), options, theme, 4);
+
+				return contentLines.join("\n");
+			},
+			(text) => theme.bg("toolPendingBg", text),
 		);
 	});
 
