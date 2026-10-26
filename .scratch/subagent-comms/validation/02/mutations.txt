@@ -1,0 +1,35 @@
+# One deliberate mutation of src/runtime/steer-survives-escape.ts per block (sed), then
+# node --test test/runtime/steer-survives-escape.test.ts; the file is restored after each block.
+== M1 re-record keeps the caller's triggerTurn
+✖ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (138.887092ms)
+✖ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (81.525537ms)
+✖ failing tests:
+ℹ fail 2
+
+== M2 no TUI gate
+✖ failing tests:
+ℹ fail 1
+✖ outside the TUI an abort keeps queued steers, so the report is not recorded twice (43.579885ms)
+
+== M3 no message_start confirm
+✖ a report the parent already read is not recorded again when Escape stops a later step of the same run (37.315605ms)
+✖ failing tests:
+ℹ fail 1
+
+== M4 no aborted-signal branch
+✖ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (43.376784ms)
+✖ failing tests:
+ℹ fail 1
+
+== M5 idle sends are kept too
+✖ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (44.280402ms)
+✖ failing tests:
+ℹ fail 1
+
+== M6 reconcile on every settle
+ℹ fail 0
+# M6 survives as an equivalent mutant under Pi 1.4.0: a run that is not aborted settles only when
+# agent.hasQueuedMessages() is false (agent-session.js _handlePostAgentRun and _runBeforeSettleBoundary),
+# and an idle send is never kept, so `kept` is empty at every non-aborted agent_settled. The guard
+# states the contract: outside an abort, a kept steer is still in Pi's queue and recording it would duplicate it.
+

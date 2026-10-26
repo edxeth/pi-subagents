@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { sendSteerSurvivingEscape } from "./steer-survives-escape.ts";
 
 /** What a watcher needs of the parent runtime to report a child's outcome. */
 export type ParentMessageSink = Pick<ExtensionAPI, "sendMessage">;
@@ -52,7 +53,7 @@ export function parentMessageSink(pi: ParentMessageSink): ParentMessageSink {
 				return;
 			}
 
-			current.sendMessage(...message);
+			sendSteerSurvivingEscape(current, ...message);
 		},
 	};
 }
@@ -70,7 +71,7 @@ export function resumeParentDelivery(pi: ParentMessageSink): void {
 
 	delivery.suspended.clear();
 
-	for (const message of delivery.held.splice(0)) pi.sendMessage(...message);
+	for (const message of delivery.held.splice(0)) sendSteerSurvivingEscape(pi, ...message);
 }
 
 export function resetParentDeliveryForTest(): void {

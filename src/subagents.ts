@@ -32,6 +32,7 @@ export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { resumeParentDelivery } from "./runtime/parent-delivery.ts";
+import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
@@ -374,6 +375,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	if (getEffectiveAgentDefinitions().length === 0) return;
 
 	publishRunningSubagentCount(() => runningSubagents.size);
+	// Before any session_start handler: reports held across a /reload are sent from one.
+	watchEscapeForSteers(pi);
 	const workReporting = registerOutstandingWorkReporting(pi);
 	// Pi can reuse this factory after /new or /resume without reloading the
 	// module. The old module controller can already be aborted at that point.

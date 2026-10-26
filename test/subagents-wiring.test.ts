@@ -11,6 +11,7 @@ import {
 	resetSubagentBatchStopRequest,
 } from "../src/runtime/state.ts";
 import { getArtifactProjectName } from "../src/artifact-storage.ts";
+import { parentMessageSink } from "../src/runtime/parent-delivery.ts";
 import {
 	readVerifiedRunDeliveryReceipt,
 	writeVerifiedRunManifest,
@@ -587,6 +588,36 @@ void describe("subagents extension wiring", () => {
 			const headerlessCtx = extensionContext({ cwd: dir, hasUI: false, sessionManager: headerless });
 			await host.emitAndCollect({ type: "session_start", reason: "reload" }, headerlessCtx);
 
+			await host.shutdownSession(ctx);
+		});
+
+		void it("records a child report that Escape cleared from the running parent's queue once the run settles", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			const host = new SubagentsExtensionHost();
+
+			const ctx = extensionContext({
+				cwd: dir,
+				hasUI: false,
+				sessionManager: SessionManager.inMemory(dir),
+				isIdle: () => false,
+			});
+
+			subagentsExtension(host.api);
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			const report = { customType: "subagent_result", content: "report", display: true, details: {} };
+			parentMessageSink(host.api).sendMessage(report, { triggerTurn: true, deliverAs: "steer" });
+			await host.emitAndCollect({ type: "agent_settled", aborted: true }, ctx);
+
+			assert.deepEqual(
+				host.sentMessages.filter(({ message }) => message === report).map(({ options }) => options),
+				[
+					{ triggerTurn: true, deliverAs: "steer" },
+					{ triggerTurn: false, deliverAs: "steer" },
+				],
+			);
 			await host.shutdownSession(ctx);
 		});
 

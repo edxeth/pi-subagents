@@ -563,6 +563,8 @@ Async launch:
 3. parent receives a “started” result
 4. child result comes back later by steer
 
+A result that arrives while the parent is idle starts a parent turn. A result that arrives while the parent works waits for the parent's next step. If you press Escape before that step, Pi's TUI drops every queued message; pi-subagents then records the result in the parent's transcript once, after the stopped run, without starting a new turn, and the model reads it with your next prompt.
+
 Sync launch:
 
 1. the agent has `async: false` in frontmatter
