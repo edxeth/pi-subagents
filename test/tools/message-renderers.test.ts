@@ -489,4 +489,50 @@ void describe("subagent message renderers", () => {
 
 		assert.equal(lines[0], "✓ subagent — completed (?)");
 	});
+	void it("renders a needs-attention alert with the child, the reason and the count, its options under expansion", () => {
+		const recorder = new ExtensionRecorder();
+		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+
+		const body = [
+			"Subagent prober [c1] (worker) needs attention: it made the same call 4 times in a row and each one failed: flaky_probe {}.",
+			"It is still running; nothing was stopped. Its own result still arrives by itself when it finishes. Choose one:",
+			"- Message it once with subagent_message: name the loop and what to do instead. Do not repeat the message.",
+			"- Stop it with subagent_kill, then subagent_resume it with guidance that removes the cause.",
+			"- If you cannot decide, tell your own parent or the user.",
+		].join("\n");
+
+		const message: CustomMessageLike = {
+			role: "custom",
+			customType: "subagent_attention",
+			content: body,
+			display: true,
+			details: { id: "c1", name: "prober", agent: "worker", reason: "same-failure", tool: "flaky_probe", count: 4 },
+			timestamp: 1_700_000_000_000,
+		};
+
+		const render = (expanded: boolean) =>
+			recorder
+				.renderCustomMessage("subagent_attention", message, { expanded, outputPad: 0 }, theme)
+				?.render(200)
+				.map(stripAnsi)
+				.map((line) => line.trimEnd())
+				.filter((line) => line.length > 0);
+
+		const collapsed = render(false);
+		const expanded = render(true);
+
+		assert.equal(collapsed?.[0], "! prober (worker) — needs attention: failing 4x: flaky_probe");
+		assert.equal(collapsed?.length, 3, "collapsed: the header, the first line and the expand hint");
+		assert.ok(expanded?.some((line) => line.includes("subagent_kill")));
+		assert.equal(
+			recorder.renderCustomMessage(
+				"subagent_attention",
+				{ ...message, details: undefined },
+				{ expanded: true, outputPad: 0 },
+				theme,
+			),
+			undefined,
+			"a message without alert details (the stopped-alerts notice) gets Pi's default rendering",
+		);
+	});
 });

@@ -22,11 +22,11 @@ import {
 	startObservationTurn,
 	UNCHANGED_CALLS_TO_STOP,
 } from "../runtime/observation-ledger.ts";
+import { installAttentionAlerts } from "../runtime/attention-alerts.ts";
+import { directChildren } from "../runtime/observable-children.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
-import { runningSubagents } from "../runtime/state.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION, readChildStateSidecar } from "../session/child-state-sidecar.ts";
 import { isPidAlive } from "../vf/supervisor/manifest.ts";
-import type { RunningSubagent } from "../types.ts";
 import { SUBAGENT_STATUS_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 
 const BUDGET_SPENT_NOTE = `Observation budget spent: ${OBSERVATION_TASK_BYTES / 1024} KiB per task. Only roster lines until the next task.`;
@@ -84,17 +84,6 @@ function textResult(text: string, details: ResultDetails, outcome: "ok" | "refus
 /** Once the task's budget is spent, every call returns the roster only; those lines are not counted. */
 function budgetSpentResult(header: string, clock: ObservationClock, detail: string) {
 	return textResult([header, BUDGET_SPENT_NOTE, ...rosterLines(clock)].join("\n"), { detail, budgetSpent: true });
-}
-
-/**
- * The running children this session may observe: ordinary direct children.
- * A verified run's registry entry is left out: it fronts a supervised fan-out,
- * and its session file is only the first candidate's, not the logical run's.
- */
-function directChildren(): RunningSubagent[] {
-	return [...runningSubagents.values()].filter(
-		(child) => child.verifiedRunDir === undefined && child.verifiedRunId === undefined,
-	);
 }
 
 function rosterLines(clock: ObservationClock): string[] {
@@ -203,6 +192,7 @@ export function registerSubagentStatusTool(
 		return { action: "continue" as const };
 	});
 	pi.on("agent_start", () => startObservationTurn());
+	installAttentionAlerts(pi);
 
 	pi.registerTool({
 		name: SUBAGENT_STATUS_TOOL_NAME,

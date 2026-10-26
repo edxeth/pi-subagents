@@ -10,13 +10,23 @@ void describe("task budget file format", () => {
 	void it("reads back the task identity and the spent bytes the writer wrote, beside the session file", () => {
 		const file = sessionFile();
 
-		writeTaskBudgetSidecar(file, { taskId: "task-7", observationBytes: 1234 });
+		writeTaskBudgetSidecar(file, { taskId: "task-7", observationBytes: 1234, attentionAlerts: 3 });
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "task-7", observationBytes: 1234 },
+			budget: { taskId: "task-7", observationBytes: 1234, attentionAlerts: 3 },
 		});
 		assert.deepEqual(readTaskBudgetSidecar(`${file}.other`), { kind: "missing" }, "the file belongs to one session");
+	});
+
+	void it("reads a file written before alerts existed as a task with no alerts sent", () => {
+		const file = sessionFile();
+		writeFileSync(`${file}.task-budget`, '{"version":1,"taskId":"t","observationBytes":5}');
+
+		assert.deepEqual(readTaskBudgetSidecar(file), {
+			kind: "ok",
+			budget: { taskId: "t", observationBytes: 5, attentionAlerts: 0 },
+		});
 	});
 
 	void it("reports a missing file as missing", () => {
@@ -31,6 +41,14 @@ void describe("task budget file format", () => {
 			['{"version":1,"observationBytes":0}', /^field taskId is missing or not a string$/],
 			['{"version":1,"taskId":"t","observationBytes":"9"}', /^field observationBytes is missing or not a byte count$/],
 			['{"version":1,"taskId":"t","observationBytes":-1}', /^field observationBytes is missing or not a byte count$/],
+			[
+				'{"version":1,"taskId":"t","observationBytes":0,"attentionAlerts":"2"}',
+				/^field attentionAlerts is not an alert count$/,
+			],
+			[
+				'{"version":1,"taskId":"t","observationBytes":0,"attentionAlerts":-1}',
+				/^field attentionAlerts is not an alert count$/,
+			],
 		];
 
 		for (const [text, reason] of cases) {

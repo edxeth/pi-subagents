@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createCallStreakCounter } from "./child-call-streak.ts";
 import {
 	type ChildRunningTool,
 	type ChildRunState,
@@ -90,6 +91,7 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 	if (!sessionFile || env[PI_SUBAGENT_DISABLE_OBSERVATION] === "1") return;
 	const path = sessionFile;
 	let snapshot = initialSnapshot(Date.now());
+	let streaks = createCallStreakCounter();
 	const running = new Map<string, ChildRunningTool>();
 	let inRun = false;
 	let lastWriteAt = Number.NEGATIVE_INFINITY;
@@ -133,10 +135,15 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		pendingWrite.unref();
 	};
 
-	/** Note activity, optionally enter a new state, and schedule a write. */
-	const touch = (state?: ChildRunState) => {
+	/**
+	 * Optionally enter a new state, and schedule a write. `activity` false: the
+	 * event is not the child's own action (a run start, which a message from
+	 * the runtime can cause), so the last activity stays.
+	 */
+	const touch = (state?: ChildRunState, activity = true) => {
 		const now = Date.now();
-		snapshot.lastActivityAt = now;
+
+		if (activity) snapshot.lastActivityAt = now;
 
 		if (state && state !== snapshot.state) {
 			snapshot.state = state;
@@ -158,6 +165,7 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		running.clear();
 		inRun = false;
 		snapshot = initialSnapshot(Date.now());
+		streaks = createCallStreakCounter();
 		snapshot.transcript = ctx.sessionManager.getSessionFile() !== undefined;
 		snapshot.thinkingLevel = pi.getThinkingLevel();
 		// Pi keeps an operator's branch selection across `/reload`. Until the next
@@ -175,12 +183,12 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 
 	pi.on("agent_start", () => {
 		inRun = true;
-		touch("waiting-model");
+		touch("waiting-model", false);
 	});
 
 	pi.on("turn_start", () => {
 		snapshot.turns += 1;
-		touch("waiting-model");
+		touch("waiting-model", false);
 	});
 
 	pi.on("message_start", (event) => {
@@ -225,6 +233,7 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 			snapshot.nestedToolCalls += 1;
 		}
 
+		streaks.started(event.toolCallId, event.args, event.parentToolCallId);
 		running.set(event.toolCallId, tool);
 		snapshot.toolCalls += 1;
 		touch("tools");
@@ -248,9 +257,17 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 			event.durationMs === undefined ? call : { ...call, durationMs: event.durationMs },
 		].slice(-RECENT_TOOL_CALLS);
 
-		if (event.isError) {
-			snapshot.lastError = { source: event.toolName, message: preview(resultText(event.result)), at: now };
-		}
+		const text = resultText(event.result);
+		snapshot.callStreak = streaks.finished({
+			id: event.toolCallId,
+			name: event.toolName,
+			argsPreview: call.args,
+			isError: event.isError,
+			resultText: text,
+			parentId: event.parentToolCallId,
+		});
+
+		if (event.isError) snapshot.lastError = { source: event.toolName, message: preview(text), at: now };
 
 		touch();
 	});

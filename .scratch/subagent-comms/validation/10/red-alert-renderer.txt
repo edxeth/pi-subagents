@@ -1,0 +1,47 @@
+▶ subagent message renderers
+  ✔ reuses final lines without repeating formatting or native layout (60.743933ms)
+  ✔ honors Pi output padding for custom result and ping messages (4.66301ms)
+  ✔ matches fresh layouts after narrow Unicode rendering and resizing back (41.354013ms)
+  ✔ refreshes content, details, expansion, and padding after invalidation (11.380216ms)
+  ✔ refreshes completion status and background after invalidation (3.811704ms)
+  ✔ rebuilds themed text and backgrounds after invalidation (6.128367ms)
+  ✔ follows Pi's real custom-message lifecycle for option, details, and theme changes (20.502156ms)
+  ✔ renders expandable task previews with the native tool expand hint (1.500768ms)
+  ✔ does not character-truncate long single-line tasks (0.943288ms)
+  ✔ renders multi-child subagent batches with response truncation (3.448176ms)
+  ✔ renders completed subagent tool results with summary and expandable tail (1.711062ms)
+  ✔ does not render no-session context metadata as child summary text (1.208548ms)
+  ✔ renders a batch child whose details have the wrong type from the launch arguments instead of skipping it (1.553219ms)
+  ✔ reads details of the wrong type as absent for a single completion result (0.97339ms)
+  ✖ renders a needs-attention alert with the child, the reason and the count, its options under expansion (3.773082ms)
+✖ subagent message renderers (168.977092ms)
+ℹ tests 15
+ℹ suites 1
+ℹ pass 14
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2836.052044
+
+✖ failing tests:
+
+test at test/tools/message-renderers.test.ts:492:7
+✖ renders a needs-attention alert with the child, the reason and the count, its options under expansion (3.773082ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - '! prober (worker) — needs attention: failing 4x: flaky_probe'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/tools/message-renderers.test.ts:521:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: '! prober (worker) — needs attention: failing 4x: flaky_probe',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

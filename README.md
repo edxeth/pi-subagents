@@ -721,7 +721,7 @@ A parent can see where each of its running children is without asking them. The 
 
 `detail: "transcript"` is refused for now.
 
-The runtime computes every view, with no model call, from two sources: a state file the child's runtime writes beside its session file (`<session file>.state`), and the child's session file. The child writes the state file on lifecycle and tool events (no heartbeat), at most twice a second. It holds the generation (new on a reload or a resume), the state and since when, the running tool calls with their start times (calls nested inside a codemode script included), counts, the last failure, context use, the thinking level, and the last reply lines. Thinking never appears. A `no-session` child writes no transcript, so it gets the status digest only. A missing or unreadable state file reads as "state unknown"; a state file from an earlier run, or from a process that ended without recording its exit, reads as "stale".
+The runtime computes every view, with no model call, from two sources: a state file the child's runtime writes beside its session file (`<session file>.state`), and the child's session file. The child writes the state file on lifecycle and tool events (no heartbeat), at most twice a second. It holds the generation (new on a reload or a resume), the state and since when, the running tool calls with their start times (calls nested inside a codemode script included), counts, the last failure, the run of identical calls that ends with the latest call, context use, the thinking level, and the last reply lines. Thinking never appears. A `no-session` child writes no transcript, so it gets the status digest only. A missing or unreadable state file reads as "state unknown"; a state file from an earlier run, or from a process that ended without recording its exit, reads as "stale".
 
 The output sits under a runtime header as data, not as instructions. Limits:
 
@@ -731,6 +731,27 @@ The output sits under a runtime header as data, not as instructions. Limits:
 Observation shows tool arguments, and tool arguments can contain secrets (tokens in a command line, for example). This stays within the same-user boundary: every session in the tree runs as the same user, and the parent can already read the child's session file.
 
 Set `PI_SUBAGENT_DISABLE_OBSERVATION=1` to turn observation off: the parent registers no `subagent_status` and children write no state file. Children inherit it, so setting it on the top-level session turns off the whole tree.
+
+### Stuck signs and needs-attention alerts
+
+The flags of a roster line and of a status digest include stuck signs. They are facts, not verdicts:
+
+| Sign | Shown when |
+| --- | --- |
+| `repeated 3x: read` | The child made the same call (same tool, same full arguments) with the same result 3 or more times in a row. |
+| `failing 3x: flaky_probe` | The same call failed 3 or more times in a row, whatever the error text. |
+| `no activity 1m 5s` | The child is in a run, no tool call is open, and it has shown no activity for more than 60 s. The limit is 2x, 5x and 10x for `medium`, `high` and `xhigh` (or `max`) thinking. |
+| `context 92%` | Context use is at 90% or more. |
+
+An open tool call's age is information only: it shows with the call, never as a sign, because a codemode script or a sync wait on the child's own children is open for long. The counters count only the child's own top-level calls. A call nested inside a codemode script, a codemode script itself (or any call that ran nested calls), and calls to the pi-subagents tools never count, and they end a run of identical calls. A message the runtime shows the child, and a run such a message starts, neither counts nor resets anything.
+
+When a running child makes the same call with the same result 5 times in a row, or the same call fails 4 times in a row, its parent gets one `subagent_attention` message: which call, the last error, and the options (message the child once with `subagent_message`, stop it with `subagent_kill` and `subagent_resume` it with guidance, or tell your own parent or the user). Nothing is stopped automatically.
+
+- Only the direct parent's runtime sends it, from the child's state file, while the child is in a run. A child that finished or failed sends its result instead, which no alert ever replaces.
+- One alert per child, generation and reason. At most 8 per task, counted in `<session file>.task-budget` like the observation output; the 8th says it is the last. An alert the budget holds back goes out in the next task if the child is still stuck.
+- A child whose result the parent waits for (a sync launch, or a wait) is not alerted on until the wait ends: the parent cannot act before the result arrives.
+- The alert wakes an idle parent, except after the user stopped the parent's run with Escape: then it is recorded without starting a turn, until the next run.
+- Alerts come with `subagent_status`: `deny-tools: subagent_status` or `PI_SUBAGENT_DISABLE_OBSERVATION=1` turns them off too.
 
 ## Child tools and extensions
 

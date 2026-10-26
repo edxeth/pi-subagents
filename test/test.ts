@@ -132,6 +132,8 @@ await import("./tools/child-progress-stamp.test.ts");
 
 await import("./session/child-state-recorder.test.ts");
 
+await import("./session/child-call-streak.test.ts");
+
 await import("./session/child-state-sidecar.test.ts");
 
 await import("./session/session-steps.test.ts");
@@ -139,6 +141,10 @@ await import("./session/session-steps.test.ts");
 await import("./session/task-budget-sidecar.test.ts");
 
 await import("./runtime/child-observation.test.ts");
+
+await import("./runtime/child-stuck-signs.test.ts");
+
+await import("./runtime/attention-alerts.test.ts");
 
 await import("./tools/subagent-status-tool.test.ts");
 

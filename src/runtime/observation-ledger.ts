@@ -9,6 +9,9 @@ import {
 /** Observation output an observer may receive per task; after that, only roster lines. */
 export const OBSERVATION_TASK_BYTES = 32 * 1024;
 
+/** Needs-attention alerts an observer may receive per task. */
+export const ATTENTION_ALERTS_PER_TASK = 8;
+
 /** The unchanged status of one target, counted within one turn, that ends the turn. */
 export const UNCHANGED_CALLS_TO_STOP = 3;
 
@@ -42,7 +45,7 @@ declare global {
 }
 
 function newTask(): TaskBudget {
-	return { taskId: randomUUID(), observationBytes: 0 };
+	return { taskId: randomUUID(), observationBytes: 0, attentionAlerts: 0 };
 }
 
 const ledger = (globalThis.piSubagentsObservationLedgerV2 ??= {
@@ -82,11 +85,15 @@ export function restoreObservationTask(sessionFile: string | undefined): void {
 		return;
 	}
 
-	ledger.task = { taskId: "unreadable", observationBytes: OBSERVATION_TASK_BYTES };
+	ledger.task = {
+		taskId: "unreadable",
+		observationBytes: OBSERVATION_TASK_BYTES,
+		attentionAlerts: ATTENTION_ALERTS_PER_TASK,
+	};
 
 	throw new Error(
 		`Cannot restore the observation budget from ${getTaskBudgetSidecarPath(sessionFile)}: ${read.reason}. ` +
-			"Observation returns roster lines only until the next task.",
+			"Observation returns roster lines only, and no needs-attention alert is sent, until the next task.",
 	);
 }
 
@@ -112,6 +119,19 @@ export function remainingObservationBytes(): number {
 export function chargeObservationBytes(bytes: number): void {
 	ledger.task = { ...ledger.task, observationBytes: ledger.task.observationBytes + bytes };
 	persistTask();
+}
+
+/** Needs-attention alerts still allowed in this task. */
+export function remainingAttentionAlerts(): number {
+	return Math.max(0, ATTENTION_ALERTS_PER_TASK - ledger.task.attentionAlerts);
+}
+
+/** Count one alert, persisted before it is sent; returns the alerts used in this task, this one included. */
+export function chargeAttentionAlert(): number {
+	ledger.task = { ...ledger.task, attentionAlerts: ledger.task.attentionAlerts + 1 };
+	persistTask();
+
+	return ledger.task.attentionAlerts;
 }
 
 /**
