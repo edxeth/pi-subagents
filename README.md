@@ -1453,6 +1453,7 @@ npm run test:e2e-live-tools
 npm run test:e2e-live-extensions
 npm run test:e2e-live-builtin-tools
 npm run test:e2e-live-stop-after-turn
+npm run test:e2e-live-parent-message
 ```
 
 The live window tests require an explicit opt-in because they open real terminal windows.
@@ -1463,6 +1464,7 @@ Herdr live smoke tests are guarded and bounded:
 npm run test:live-herdr-mux
 npm run test:live-herdr-pi
 npm run test:live-herdr-timeout-wrap-up
+npm run test:live-herdr-parent-message
 ```
 
 Without opt-in variables, each Herdr smoke prints a `SKIP` line and exits before creating Herdr surfaces. Use the skip output as guard evidence only. It is not a real live smoke run.

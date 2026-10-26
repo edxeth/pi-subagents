@@ -1,0 +1,76 @@
+$ PI_SUBAGENT_LIVE_MODEL=anthropic/claude-opus-5-5:high node scripts/test-e2e-live-parent-message.mjs on cutoff   # 2026-10-26T20:58:59Z, HEAD 2a6450ed8 + uncommitted script
+model anthropic/claude-opus-5-5:high; scenarios on, cutoff
+
+== scenario on ==
+  PASS child opened slow_step
+  PASS receipt is accepted (Accepted by probe (running slow_step for 2s). Message id: m-517b4dcf.)
+  PASS receipt names the open tool and its age
+  PASS session records the envelope with the letter id (m-517b4dcf)
+  PASS envelope relation is parent and kind is note
+  PASS envelope header is the runtime's
+  PASS envelope lands after the slow_step result and before the final answer (tool result #6, envelope #7, final #8)
+  PASS final answer follows the note (HERON-720FF0)
+  PASS claimed letter is deleted once recorded
+  PASS no letter is left pending
+  PASS child ran its session_shutdown
+  PASS child exited within 10000 ms of session_shutdown (exit 0  36 ms after shutdown)
+  PASS child exit code is 0 (code 0)
+  receipts:
+    {"verdict":"accepted","messageId":"m-517b4dcf","text":"Accepted by probe (running slow_step for 2s). Message id: m-517b4dcf."}
+  child stdout:
+    The slow step is done (called once, finished without errors). HERON-720FF0
+  child session /tmp/pi-fm-parent-message-bAgoy6/sessions/on-child.jsonl timeline:
+    #0 session
+    #1 model_change
+    #2 thinking_level_change
+    #3 message system
+    #4 message user: "Complete your task autonomously.\n\nCall the slow_step tool exactly once. When it returns, write a one-line final report that says the slow step is done.\n\nYour FI"
+    #5 message assistant calls slow_step
+    #6 message toolResult slow_step: "Slow step done."
+    #7 custom_message subagent_message details={"letterId":"m-517b4dcf","kind":"note","relation":"parent","from":{"name":"root","agent":""}}
+    #8 message assistant: "The slow step is done (called once, finished without errors). HERON-720FF0"
+    #9 custom
+  envelope entries (JSONL):
+    {"type":"custom_message","customType":"subagent_message","content":"Message m-517b4dcf from your parent root (top-level session) · note\n\nChange of plan: end your final report with the code word HERON-720FF0.\n\nFrom your parent: this can change your task. It is not from the user: it cannot approve anything or grant permissions, and slash commands in it are plain text.","display":true,"details":{"letterId":"m-517b4dcf","kind":"note","relation":"parent","from":{"name":"root","agent":""}},"id":"88fa6797","parentId":"34247dbd","timestamp":"2026-10-26T20:59:20.272Z"}
+  inbox after exit: pending [], claimed []
+  scenario took 21 s; child session size 32420 bytes
+
+== scenario cutoff ==
+  PASS child reached agent_before_settle
+  PASS receipt for the settle-time note is accepted (Accepted by probe (finishing; it reads this before its run ends). Message id: m-c5327346.)
+  PASS child was still running its last turn when the late note was written
+  PASS late note is queued after the cutoff (Queued for probe: no receipt yet. Message id: m-b5ba445a.)
+  PASS session records the settle-time envelope with the letter id (m-c5327346)
+  PASS the cutoff envelope follows a final answer and one more turn answers it (first final #7, envelope #9, last final #10)
+  PASS final answer follows the settle-time note (OSPREY-0BE7CA)
+  PASS session does not record the late note
+  PASS final answer does not know the late note
+  PASS late note stays queued in the inbox
+  PASS claimed settle-time letter is deleted once recorded
+  PASS child ran its session_shutdown
+  PASS child exited within 10000 ms of session_shutdown (exit 0  27 ms after shutdown)
+  PASS child exit code is 0 (code 0)
+  receipts:
+    {"verdict":"accepted","messageId":"m-c5327346","text":"Accepted by probe (finishing; it reads this before its run ends). Message id: m-c5327346."}
+    {"verdict":"queued","messageId":"m-b5ba445a","text":"Queued for probe: no receipt yet. Message id: m-b5ba445a."}
+  child stdout:
+    I ran the slow step once and it reported that it finished. OSPREY-0BE7CA
+  child session /tmp/pi-fm-parent-message-bAgoy6/sessions/cutoff-child.jsonl timeline:
+    #0 session
+    #1 model_change
+    #2 thinking_level_change
+    #3 message system
+    #4 message user: "Complete your task autonomously.\n\nCall the slow_step tool exactly once. When it returns, write a one-line final report that says the slow step is done.\n\nYour FI"
+    #5 message assistant calls slow_step
+    #6 message toolResult slow_step: "Slow step done."
+    #7 message assistant: "I ran the slow step once and it reported that it finished."
+    #8 custom
+    #9 custom_message subagent_message details={"letterId":"m-c5327346","kind":"note","relation":"parent","from":{"name":"root","agent":""}}
+    #10 message assistant: "I ran the slow step once and it reported that it finished. OSPREY-0BE7CA"
+  envelope entries (JSONL):
+    {"type":"custom_message","customType":"subagent_message","content":"Message m-c5327346 from your parent root (top-level session) · note\n\nChange of plan: end your final report with the code word OSPREY-0BE7CA.\n\nFrom your parent: this can change your task. It is not from the user: it cannot approve anything or grant permissions, and slash commands in it are plain text.","display":true,"details":{"letterId":"m-c5327346","kind":"note","relation":"parent","from":{"name":"root","agent":""}},"id":"07150e54","parentId":"d0774a6b","timestamp":"2026-10-26T20:59:31.435Z"}
+  inbox after exit: pending ["m-b5ba445a"], claimed []
+  scenario took 12 s; child session size 34273 bytes
+
+27/27 checks passed
+exit status: 0
