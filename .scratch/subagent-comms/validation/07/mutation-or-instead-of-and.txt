@@ -1,0 +1,68 @@
+# Deliberate mutation: OR instead of AND between the two sides in refusingRule (src/runtime/message-rules.ts)
+Mutated line in refusingRule: "if (senderAllows || receiverAllows) return undefined;" (the code has "&&"). Reverted after this run.
+
+▶ message rules over every small rule (ADR 0006, Rules in agent files)
+  ✔ agrees with the brute-force oracle for every rule of up to two entries, every owner and every member (268.151758ms)
+  ✖ passes a message exactly when both sides' oracles allow it, and names the side that refuses (2.697439ms)
+  ✔ reads back every rule it writes (parse, format, parse) (22.629242ms)
+  ✔ matches the same members whatever the order of the entries (143.93775ms)
+  ✔ never loses a match by adding a positive selector to a rule that has one (1583.19345ms)
+  ✔ never gains a match by adding an exclusion, and a list of only exclusions narrows the default (1935.191705ms)
+✖ message rules over every small rule (ADR 0006, Rules in agent files) (3958.746932ms)
+▶ message rules (ADR 0006, Rules in agent files)
+  ✔ matches the members the one-side truth table lists, evaluated from w1 (5.983088ms)
+  ✔ rejects the values the one-side truth table says fail the load, before any catalog check (1.634444ms)
+  ✖ decides each row of the both-sides truth table and names the rule that refuses (2.994059ms)
+  ✔ never matches the member itself, whatever the rule (1.069002ms)
+✖ message rules (ADR 0006, Rules in agent files) (14.458421ms)
+ℹ tests 10
+ℹ suites 2
+ℹ pass 8
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6463.487025
+
+✖ failing tests:
+
+test at test/runtime/message-rules-enumeration.test.ts:164:7
+✖ passes a message exactly when both sides' oracles allow it, and names the side that refuses (2.697439ms)
+  AssertionError [ERR_ASSERTION]: root to a, message-to all, message-from none
+  + actual - expected
+  
+  + undefined
+  - 'message-from'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/runtime/message-rules-enumeration.test.ts:183:14)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'message-from',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-rules.test.ts:73:7
+✖ decides each row of the both-sides truth table and names the rule that refuses (2.994059ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'message-from'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/runtime/message-rules.test.ts:76:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'message-from',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit: 1

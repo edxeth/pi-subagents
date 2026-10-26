@@ -1,0 +1,43 @@
+▶ message-to and message-from fields (ADR 0006, Rules in agent files)
+  ✔ leaves unset fields unset, which means the default parent, children (15.457904ms)
+  ✔ reads both fields with the full grammar, agent names checked against the catalog (4.338112ms)
+  ✔ fails the load on an agent name the catalog does not have, naming the field, the value and the file (4.979193ms)
+  ✔ accepts the name of a disabled agent, which still has an agent file (1.598899ms)
+  ✔ fails the load on the malformed values the truth table lists (4.315691ms)
+  ✔ fails the load on an unknown key that starts with message or observ (5.747877ms)
+  ✔ reads a messaging field with whitespace before the colon like any other spelling of it (2.541838ms)
+  ✔ fails the load on an empty or whitespace-only value or entry, with or without whitespace before the colon (4.086399ms)
+  ✔ fails the load when a messaging field is set more than once (2.902713ms)
+  ✔ fails the load on an unknown message or observ key with whitespace before the colon (2.953209ms)
+  ✔ reads a messaging field whose key is in single or double quotes like the bare key (7.638227ms)
+  ✔ validates the value of a quoted messaging key and fails the load on a quoted duplicate (3.141923ms)
+  ✔ fails the load on a quoted unknown message or observ key (2.93526ms)
+  ✖ fails the load on a quoted unknown message or observ key that contains a colon (2.334407ms)
+  ✔ keeps a colon in the value after a quoted messaging key (1.785587ms)
+  ✔ fails the load of an agent named like a selector keyword (3.299278ms)
+✖ message-to and message-from fields (ADR 0006, Rules in agent files) (73.905873ms)
+ℹ tests 16
+ℹ suites 1
+ℹ pass 15
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3027.078275
+
+✖ failing tests:
+
+test at test/agents/message-rule-fields.test.ts:251:7
+✖ fails the load on a quoted unknown message or observ key that contains a colon (2.334407ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: "message:to": none
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:257:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: Unknown frontmatter key "message:to" in .*worker\.md: keys starting with "message" or "observ" are reserved/,
+    operator: 'throws',
+    diff: 'simple'
+  }

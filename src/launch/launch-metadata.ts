@@ -1,4 +1,5 @@
 import type { AgentDefaults } from "../agents/definitions.ts";
+import { launchMessageRules } from "../runtime/message-rules.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
 	type PersistedWorktreeLaunchMetadata,
@@ -203,6 +204,8 @@ export function buildPersistedSubagentLaunchMetadata(
 	putLifecycleFields(defs, metadata);
 	putPlacementAndPassthroughFields(placement, defs, metadata);
 	putTruthy(metadata, "worktree", worktree);
+	// The rules the child launched with hold for every resume, even after its agent file changes.
+	Object.assign(metadata, launchMessageRules(defs));
 
 	return metadata;
 }

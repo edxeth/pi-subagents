@@ -2,7 +2,8 @@ import type { ExtensionAPI, ToolRenderers } from "@earendil-works/pi-coding-agen
 import type { LetterSender, MessageKind } from "../session/inbox.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { outgoingMessageRefusal, type MessageRecipient, sendLetter } from "../runtime/message-sender.ts";
-import { DEFAULT_MESSAGE_RULE, formatMessageRule, messageRuleAllows } from "../runtime/message-rules.ts";
+import type { MessageRule } from "../agents/message-rule-syntax.ts";
+import { describeMessageReach, type ReceiverRuleFacts, sendingRuleRefusal } from "../runtime/message-rules.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
@@ -15,8 +16,10 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names
  * options.
  */
 
-/** Where a model's `to` points: the recipient, or the refusal the model reads. */
-export type MessageAddress = { recipient: MessageRecipient; refusal?: undefined } | { refusal: string };
+/** Where a model's `to` points: the recipient with the facts its rules need, or the refusal the model reads. */
+export type MessageAddress =
+	| { recipient: MessageRecipient; rules: ReceiverRuleFacts; refusal?: undefined }
+	| { refusal: string };
 
 export interface SubagentMessageToolOptions {
 	/** Resolve `to` among the members this session may address. */
@@ -25,8 +28,8 @@ export interface SubagentMessageToolOptions {
 	self: string;
 	/** The handle and agent the runtime writes into each letter; agent is "" for the top-level session. */
 	sender: { name: string; agent: string };
-	/** Whom this session can reach, for the description. */
-	reach: string;
+	/** This session's own `message-to` rule; the reach line of the description states it. */
+	messageTo: MessageRule;
 	renderers?: ToolRenderers;
 }
 
@@ -133,7 +136,7 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 		name: SUBAGENT_MESSAGE_TOOL_NAME,
 		label: "Subagent Message",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
-		description: subagentMessageDescription(options.self, options.reach),
+		description: subagentMessageDescription(options.self, describeMessageReach(options.messageTo)),
 		promptSnippet: "Send a short note or request to a running subagent.",
 		promptGuidelines: SUBAGENT_MESSAGE_GUIDELINES,
 		parameters: buildParams(),
@@ -148,13 +151,10 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			if (address.refusal !== undefined) throw new Error(address.refusal);
 
-			// The sender's own message-to rule; every recipient this ticket resolves is a child.
-			if (!messageRuleAllows(DEFAULT_MESSAGE_RULE, "child")) {
-				throw new Error(
-					`Refused: your message-to rule (${formatMessageRule(DEFAULT_MESSAGE_RULE)}) does not include your children.`,
-				);
-			}
+			// Both ends enforce: the sender's message-to and, as far as the sender knows it, the receiver's message-from.
+			const ruleRefusal = sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules);
 
+			if (ruleRefusal) throw new Error(ruleRefusal);
 			const refusal = outgoingMessageRefusal(input);
 
 			if (refusal) throw new Error(refusal);

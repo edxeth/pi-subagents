@@ -1,0 +1,105 @@
+# Red: test/agents/message-rule-fields.test.ts against the feat/comms definitions.ts (no message-rule parsing at load)
+▶ message-to and message-from fields (ADR 0006, Rules in agent files)
+  ✔ leaves unset fields unset, which means the default parent, children (14.275785ms)
+  ✖ reads both fields with the full grammar, agent names checked against the catalog (5.009141ms)
+  ✖ fails the load on an agent name the catalog does not have, naming the field, the value and the file (2.739974ms)
+  ✔ accepts the name of a disabled agent, which still has an agent file (1.790401ms)
+  ✖ fails the load on the malformed values the truth table lists (1.938745ms)
+  ✖ fails the load on an unknown key that starts with message or observ (1.758483ms)
+  ✖ fails the load of an agent named like a selector keyword (1.390904ms)
+✖ message-to and message-from fields (ADR 0006, Rules in agent files) (31.99597ms)
+ℹ tests 7
+ℹ suites 1
+ℹ pass 2
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2534.062771
+
+✖ failing tests:
+
+test at test/agents/message-rule-fields.test.ts:59:7
+✖ reads both fields with the full grammar, agent names checked against the catalog (5.009141ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   from: undefined,
+  +   to: undefined
+  -   from: 'none',
+  -   to: 'parent, siblings:reviewer, -worker'
+    }
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:60:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { to: undefined, from: undefined },
+    expected: { to: 'parent, siblings:reviewer, -worker', from: 'none' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/agents/message-rule-fields.test.ts:75:7
+✖ fails the load on an agent name the catalog does not have, naming the field, the value and the file (2.739974ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:76:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: message-to: "helper" is neither a selector keyword nor an agent name \(got "helper"\) in .*worker\.md\.$/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at test/agents/message-rule-fields.test.ts:97:7
+✖ fails the load on the malformed values the truth table lists (1.938745ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: message-to: none, parent
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:106:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: message-to: none stands alone.* \(got "none, parent"\) in .*worker\.md\.$/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at test/agents/message-rule-fields.test.ts:110:7
+✖ fails the load on an unknown key that starts with message or observ (1.758483ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: message_to
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:112:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: Unknown frontmatter key "message_to" in .*worker\.md: keys starting with "message" or "observ" are reserved/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at test/agents/message-rule-fields.test.ts:123:7
+✖ fails the load of an agent named like a selector keyword (1.390904ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: all
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:125:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: The agent name "all" in .*all\.md is a message selector keyword/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+exit: 1

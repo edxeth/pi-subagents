@@ -31,6 +31,7 @@ import {
 } from "../tools/timeout-reminders.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
+import { messageRuleEnv } from "./message-rules.ts";
 import { setWorktreeState } from "./worktree-record-writes.ts";
 import { clearStoppedGeneration } from "./worktree-stop-proof.ts";
 import { withinWorktreeRun } from "./worktree-run-end.ts";
@@ -171,6 +172,7 @@ function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, runnin
 	applyWrapUpDenyEnv(env, invocationMetadata);
 	applyWrapUpBudgetEnv(env, running);
 	applyWrapUpIdentityEnv(env, running);
+	Object.assign(env, messageRuleEnv(invocationMetadata));
 
 	// Last, as at launch: the report-only child runs in the same worktree under the same guard.
 	if (invocationMetadata.worktree) Object.assign(env, persistedChildWorktreeEnv(invocationMetadata.worktree));

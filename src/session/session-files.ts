@@ -87,6 +87,10 @@ export interface PersistedSubagentLaunchMetadata {
 	worktree?: PersistedWorktreeLaunchMetadata;
 	/** The llm-as-a-verifier attempt this session is; absent for every other child. Attempt sessions are not resumable. */
 	verifierRun?: PersistedVerifierRunLaunchMetadata;
+	/** The agent's `message-to` rule as written by `formatMessageRule`; absent means the default `parent, children`. */
+	messageTo?: string;
+	/** The agent's `message-from` rule, like `messageTo`. */
+	messageFrom?: string;
 }
 
 /**
@@ -184,7 +188,9 @@ export type StoredPolicyField =
 	| "env"
 	| "denyEnv"
 	| "worktree"
-	| "verifierRun";
+	| "verifierRun"
+	| "messageTo"
+	| "messageFrom";
 
 export const SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
 
