@@ -567,7 +567,8 @@ async function runScenario(ctx, fixturePath, name) {
 	const scenario = {
 		name,
 		agentName: `live-message-${name}-${process.pid}`,
-		childName: `message-child-${name}-${process.pid}`,
+		// The subagent tool caps a child name at 32 characters: "msg-note-<pid>" and "msg-wake-<pid>" stay well under it.
+		childName: `msg-${name.split("-").at(-1)}-${process.pid}`,
 		readyText: `CHILD_READY_${token}`,
 		title: `Parent message probe ${process.pid}`,
 	};
