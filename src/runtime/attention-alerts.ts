@@ -1,4 +1,5 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { randomUUID } from "node:crypto";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
 	type ChildCallStreak,
 	type ChildStateSnapshot,
@@ -23,6 +24,8 @@ const ALERT_ERROR_CHARS = 200;
 
 /** What an alert's `details` hold, for the renderer and for readers of the session file. */
 export interface AttentionAlertDetails {
+	/** Names this alert; the session check that it was recorded matches it. */
+	alertId: string;
 	id: string;
 	name: string;
 	agent?: string;
@@ -37,16 +40,39 @@ export interface AttentionAlertDetails {
 	alertsPerTask: number;
 }
 
-declare global {
-	/**
-	 * Children, generations and reasons already alerted on in this process. Kept
-	 * across `/reload`, so a reload does not alert twice. A generation names its
-	 * process, so the set only grows by alerts actually sent.
-	 */
-	var piSubagentsAttentionAlertsV1: Set<string> | undefined;
+type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & { details: AttentionAlertDetails };
+
+/** An alert sent but not yet found in the parent's session. */
+interface UnrecordedAlert {
+	message: AttentionAlertMessage;
+	/** A run settled since it was sent: a steer still missing then was cleared (Escape) and is not coming. */
+	settled: boolean;
 }
 
-const alerted = (globalThis.piSubagentsAttentionAlertsV1 ??= new Set());
+/** What one process keeps across `/reload`, which replaces the extension instance but keeps the session. */
+interface AttentionAlertSlot {
+	/**
+	 * Children, generations and reasons already alerted on in this process, so
+	 * a reload does not alert twice. A generation names its process, so the set
+	 * only grows by alerts actually sent.
+	 */
+	alerted: Set<string>;
+	/** By alert id. */
+	unrecorded: Map<string, UnrecordedAlert>;
+	/** The user stopped the last run with Escape: alerts start no turn until the next run or another session. */
+	stoppedByEscape: boolean;
+}
+
+declare global {
+	/** Versioned like `piSubagentsParentDeliveryV1`: the runtimes before and after a reload share it. */
+	var piSubagentsAttentionAlertsV2: AttentionAlertSlot | undefined;
+}
+
+const slot = (globalThis.piSubagentsAttentionAlertsV2 ??= {
+	alerted: new Set(),
+	unrecorded: new Map(),
+	stoppedByEscape: false,
+});
 
 function cap(text: string, chars: number): string {
 	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
@@ -103,11 +129,12 @@ export function sendDueAttentionAlerts(sink: ParentMessageSink, pass: AttentionA
 		if (!state || !streak) continue;
 		const key = [child.sessionFile, state.generation, streak.kind].join("\n");
 
-		if (alerted.has(key) || remainingAttentionAlerts() === 0) continue;
+		if (slot.alerted.has(key) || remainingAttentionAlerts() === 0) continue;
 		const used = chargeAttentionAlert();
-		alerted.add(key);
+		slot.alerted.add(key);
 
 		const details: AttentionAlertDetails = {
+			alertId: randomUUID(),
 			id: child.id,
 			name: child.name,
 			sessionFile: child.sessionFile,
@@ -122,10 +149,71 @@ export function sendDueAttentionAlerts(sink: ParentMessageSink, pass: AttentionA
 
 		if (child.agent) details.agent = child.agent;
 
-		sink.sendMessage(
-			{ customType: ATTENTION_ALERT_MESSAGE_TYPE, content: alertText(child, state, details), display: true, details },
-			pass.wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false },
-		);
+		const message: AttentionAlertMessage = {
+			customType: ATTENTION_ALERT_MESSAGE_TYPE,
+			content: alertText(child, state, details),
+			display: true,
+			details,
+		};
+
+		slot.unrecorded.set(details.alertId, { message, settled: false });
+		sink.sendMessage(message, pass.wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
+	}
+}
+
+/**
+ * The `details.alertId` values of the alert entries the session records: a
+ * structured match on the entry type and custom type, never on text. The
+ * values are compared with the ids this runtime sent, so any other value matches nothing.
+ */
+function recordedAlertIds(entries: readonly SessionEntry[]): Set<unknown> {
+	const ids = new Set<unknown>();
+
+	for (const entry of entries) {
+		if (entry.type !== "custom_message" || entry.customType !== ATTENTION_ALERT_MESSAGE_TYPE) continue;
+		const details = entry.details;
+
+		if (details instanceof Object && "alertId" in details) ids.add(details.alertId);
+	}
+
+	return ids;
+}
+
+/**
+ * A run settled: every alert sent before it and still missing from the
+ * session was lost, because Escape clears queued steers and a run that ends
+ * normally drains them first. The next pass, not this handler, records them
+ * again: an alert sent while other `agent_settled` handlers run is deferred
+ * by Pi until they end, and is recorded by then.
+ *
+ * Accepted limitation: an abort without Escape's queue clear (an RPC abort)
+ * keeps the steer queued for the next run, so that alert shows twice. A
+ * duplicate costs less than a lost alert; extensions cannot see the queue.
+ */
+function noteAttentionRunSettled(): void {
+	for (const alert of slot.unrecorded.values()) alert.settled = true;
+}
+
+/**
+ * Record again, without a turn and without charging the budget a second time,
+ * each alert that a settled run lost: sent before the settle and not in
+ * `entries`, the parent's session. An alert counts as delivered only when
+ * the session records it, not when it is queued. Pi records an idle session's
+ * message at once, and a running session's message without a turn before
+ * that run settles, so a recorded-again alert is not lost again.
+ */
+function reshowLostAttentionAlerts(sink: ParentMessageSink, entries: readonly SessionEntry[]): void {
+	if (slot.unrecorded.size === 0) return;
+
+	const recorded = recordedAlertIds(entries);
+
+	// A Map allows deleting the current key while iterating.
+	for (const id of slot.unrecorded.keys()) if (recorded.has(id)) slot.unrecorded.delete(id);
+
+	for (const alert of slot.unrecorded.values()) {
+		if (!alert.settled) continue;
+		alert.settled = false;
+		sink.sendMessage(alert.message, { triggerTurn: false });
 	}
 }
 
@@ -133,15 +221,17 @@ export function sendDueAttentionAlerts(sink: ParentMessageSink, pass: AttentionA
  * Watch the running direct children for needs-attention alerts while the
  * session runs. The parent's runtime, not the child, decides and sends them.
  * After the user stops a run with Escape, an alert is recorded without a turn,
- * so it does not restart the run the user just stopped; the next run clears
- * that. The poll timer is unref'd and stops at shutdown. A pass that throws
- * (the task budget file cannot be written) stops the alerts for this runtime
- * and says so in the session, instead of crashing the process from a timer.
+ * so it does not restart the run the user just stopped; the next run, or
+ * another session, ends that, and a `/reload` keeps it. An alert that Escape
+ * cleared from the queue is recorded again by the first pass after the settle.
+ * The poll timer is unref'd and stops at shutdown. A pass that throws (the
+ * task budget file cannot be written) stops the alerts for this runtime and
+ * says so in the session, instead of crashing the process from a timer.
  */
 export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL_MS): void {
 	const sink = parentMessageSink(pi);
 	let timer: ReturnType<typeof setInterval> | undefined;
-	let stoppedByEscape = false;
+	let ctx: ExtensionContext | undefined;
 
 	const stop = () => {
 		clearInterval(timer);
@@ -150,7 +240,8 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 
 	const poll = () => {
 		try {
-			sendDueAttentionAlerts(sink, { wake: !stoppedByEscape, probe: { isProcessAlive: isPidAlive } });
+			if (ctx) reshowLostAttentionAlerts(sink, ctx.sessionManager.getEntries());
+			sendDueAttentionAlerts(sink, { wake: !slot.stoppedByEscape, probe: { isProcessAlive: isPidAlive } });
 		} catch (error) {
 			stop();
 			sink.sendMessage(
@@ -164,16 +255,29 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		}
 	};
 
-	pi.on("session_start", () => {
+	pi.on("session_start", (event, startCtx) => {
 		stop();
+		ctx = startCtx;
+
+		// A reload keeps the session, so the Escape stop and the alerts not yet
+		// recorded carry over; any other start shows another session.
+		if (event.reason !== "reload") {
+			slot.stoppedByEscape = false;
+			slot.unrecorded.clear();
+		}
+
 		timer = setInterval(poll, pollMs);
 		timer.unref();
 	});
-	pi.on("session_shutdown", stop);
+	pi.on("session_shutdown", () => {
+		stop();
+		ctx = undefined;
+	});
 	pi.on("agent_start", () => {
-		stoppedByEscape = false;
+		slot.stoppedByEscape = false;
 	});
 	pi.on("agent_settled", (event) => {
-		stoppedByEscape = event.aborted;
+		slot.stoppedByEscape = event.aborted;
+		noteAttentionRunSettled();
 	});
 }

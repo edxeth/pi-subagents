@@ -1,11 +1,12 @@
 import { chmodSync } from "node:fs";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	ATTENTION_ALERT_MESSAGE_TYPE,
 	type AttentionAlertDetails,
 	installAttentionAlerts,
 	sendDueAttentionAlerts,
 } from "../../src/runtime/attention-alerts.ts";
-import { startObservationTask } from "../../src/runtime/observation-ledger.ts";
+import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import {
 	type ChildCallStreak,
 	type ChildStateSnapshot,
@@ -124,7 +125,14 @@ void describe("needs-attention alerts to the direct parent", () => {
 		const [alert] = alerts;
 		assert.deepEqual(alert.options, { triggerTurn: true, deliverAs: "steer" });
 		assert.equal(alert.message.display, true);
+		const { alertId } = detailsOf(alert);
+		assert.match(
+			alertId,
+			/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+			"each alert has its own id",
+		);
 		assert.deepEqual(detailsOf(alert), {
+			alertId,
 			id: child.id,
 			name: child.name,
 			agent: "worker",
@@ -273,6 +281,110 @@ void describe("needs-attention alerts to the direct parent", () => {
 		assert.deepEqual(
 			alertsOf(recorder).map((sent) => sent.options),
 			[{ triggerTurn: false }, { triggerTurn: true, deliverAs: "steer" }],
+		);
+	});
+
+	void it("keeps the Escape stop across /reload: the next extension instance wakes no one until the next run", async () => {
+		startObservationTask(undefined);
+		const ctx = extensionContext();
+		const before = new ExtensionRecorder();
+		installAttentionAlerts(before.api, 10);
+		before.emit({ type: "session_start", reason: "startup" }, ctx);
+		before.emit({ type: "agent_start" }, ctx);
+		before.emit({ type: "agent_settled", aborted: true }, ctx);
+		before.emit({ type: "session_shutdown", reason: "reload" }, ctx);
+
+		const after = new ExtensionRecorder();
+		installAttentionAlerts(after.api, 10);
+		after.emit({ type: "session_start", reason: "reload" }, ctx);
+
+		try {
+			writeState(runningChild(), { callStreak: FAILING });
+			await sleep(60);
+			after.emit({ type: "agent_start" }, ctx);
+			writeState(runningChild(), { callStreak: FAILING });
+			await sleep(60);
+		} finally {
+			after.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+
+		assert.equal(alertsOf(before).length, 0);
+		assert.deepEqual(
+			alertsOf(after).map((sent) => sent.options),
+			[{ triggerTurn: false }, { triggerTurn: true, deliverAs: "steer" }],
+			"recorded without a turn after the reload, and waking again from the next run on",
+		);
+	});
+
+	void it("records again, after a /reload, an alert a settled run lost, never one the session recorded", async () => {
+		startObservationTask(undefined);
+		const sessionManager = SessionManager.inMemory();
+		const ctx = extensionContext({ sessionManager });
+		const before = new ExtensionRecorder();
+		installAttentionAlerts(before.api, 10);
+		before.emit({ type: "session_start", reason: "startup" }, ctx);
+		before.emit({ type: "agent_start" }, ctx);
+		const lost = runningChild();
+		writeState(lost, { callStreak: FAILING });
+		const consumed = runningChild();
+		writeState(consumed, { callStreak: FAILING });
+		await sleep(60);
+		const sent = alertsOf(before);
+		const lostAlert = sent.find((alert) => detailsOf(alert).id === lost.id);
+		const consumedAlert = sent.find((alert) => detailsOf(alert).id === consumed.id);
+		assert.ok(lostAlert && consumedAlert, "both children were alerted on");
+		// The model read one steer, so the session records it; Escape cleared the other.
+		sessionManager.appendCustomMessageEntry(
+			ATTENTION_ALERT_MESSAGE_TYPE,
+			textOf(consumedAlert),
+			true,
+			detailsOf(consumedAlert),
+		);
+		before.emit({ type: "session_shutdown", reason: "reload" }, ctx);
+
+		const after = new ExtensionRecorder();
+		installAttentionAlerts(after.api, 10);
+		after.emit({ type: "session_start", reason: "reload" }, ctx);
+
+		try {
+			await sleep(60);
+			assert.equal(alertsOf(after).length, 0, "a steer may still be queued until the run settles");
+			after.emit({ type: "agent_settled", aborted: true }, ctx);
+			await sleep(60);
+		} finally {
+			after.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+
+		assert.deepEqual(
+			alertsOf(after).map((alert) => [alert.message.details, textOf(alert), alert.options]),
+			[[detailsOf(lostAlert), textOf(lostAlert), { triggerTurn: false }]],
+			"the lost alert, unchanged, once, without a turn",
+		);
+		assert.equal(remainingAttentionAlerts(), 6, "each alert is charged once");
+	});
+
+	void it("ends the Escape stop at a session boundary: a new session's alerts wake it", async () => {
+		startObservationTask(undefined);
+		const before = new ExtensionRecorder();
+		installAttentionAlerts(before.api, 10);
+		before.emit({ type: "session_start", reason: "startup" }, extensionContext());
+		before.emit({ type: "agent_settled", aborted: true }, extensionContext());
+		before.emit({ type: "session_shutdown", reason: "new" }, extensionContext());
+
+		const after = new ExtensionRecorder();
+		installAttentionAlerts(after.api, 10);
+		after.emit({ type: "session_start", reason: "new" }, extensionContext());
+
+		try {
+			writeState(runningChild(), { callStreak: FAILING });
+			await sleep(60);
+		} finally {
+			after.emit({ type: "session_shutdown", reason: "quit" }, extensionContext());
+		}
+
+		assert.deepEqual(
+			alertsOf(after).map((sent) => sent.options),
+			[{ triggerTurn: true, deliverAs: "steer" }],
 		);
 	});
 

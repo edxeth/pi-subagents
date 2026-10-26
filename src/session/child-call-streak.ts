@@ -23,7 +23,11 @@ export interface FinishedCall {
 	/** The capped argument preview the state file shows. */
 	argsPreview: string;
 	isError: boolean;
-	resultText: string;
+	/**
+	 * The result's content blocks as `execute` returned them, images included:
+	 * two results are the same only when all of their content is.
+	 */
+	resultContent: JsonValue | undefined;
 	parentId?: string;
 }
 
@@ -61,7 +65,7 @@ export function createCallStreakCounter(): CallStreakCounter {
 
 			const kind = call.isError ? "same-failure" : "same-result";
 			// A failure counts whatever its error text; a success only with the same result.
-			const outcome = call.isError ? "" : digest(call.resultText);
+			const outcome = call.isError ? "" : digest(JSON.stringify(call.resultContent ?? null));
 			const key = [kind, call.name, argsDigest, outcome].join("\n");
 			const count = streak?.key === key ? streak.value.count + 1 : 1;
 			streak = { key, value: { kind, name: call.name, args: call.argsPreview, count } };

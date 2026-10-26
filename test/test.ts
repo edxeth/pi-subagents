@@ -166,6 +166,8 @@ await import("./runtime/child-stuck-signs.test.ts");
 
 await import("./runtime/attention-alerts.test.ts");
 
+await import("./runtime/attention-alerts-escape.test.ts");
+
 await import("./tools/subagent-status-tool.test.ts");
 
 await import("./tools/worktree-child.test.ts");

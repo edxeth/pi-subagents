@@ -37,12 +37,37 @@ function toolStart(id: string, name: string, args: JsonObject, parentId?: string
 	return event;
 }
 
+/** A tool result's content blocks, as `execute` returned them. */
+type ResultContent = JsonObject[];
+
+function textResult(text: string): ResultContent {
+	return [{ type: "text", text }];
+}
+
+/** A screenshot tool's result: the same caption with an image. */
+function screenshot(data: string): ResultContent {
+	return [
+		{ type: "text", text: "Screenshot of the page" },
+		{ type: "image", data, mimeType: "image/png" },
+	];
+}
+
 function toolEnd(id: string, name: string, text: string, isError: boolean, parentId?: string): ToolExecutionEndEvent {
+	return toolEndWith(id, name, textResult(text), isError, parentId);
+}
+
+function toolEndWith(
+	id: string,
+	name: string,
+	content: ResultContent,
+	isError: boolean,
+	parentId?: string,
+): ToolExecutionEndEvent {
 	const event: ToolExecutionEndEvent = {
 		type: "tool_execution_end",
 		toolCallId: id,
 		toolName: name,
-		result: { content: [{ type: "text", text }], details: {} },
+		result: { content, details: {} },
 		isError,
 		durationMs: 10,
 	};
@@ -74,6 +99,8 @@ interface Child {
 	sessionFile: string;
 	/** Run one top-level call to its end, one write interval later. */
 	call(name: string, args: JsonObject, result: string, isError?: boolean): void;
+	/** Run one successful top-level call that returns `content`. */
+	callReturning(name: string, args: JsonObject, content: ResultContent): void;
 	state(): ChildStateSnapshot;
 }
 
@@ -96,6 +123,13 @@ function startChild(t: TestContext): Child {
 			recorder.emit(toolStart(id, name, args), extensionContext());
 			t.mock.timers.tick(STEP_MS);
 			recorder.emit(toolEnd(id, name, result, isError), extensionContext());
+		},
+		callReturning(name, args, content) {
+			const id = `call-${++callNumber}`;
+			t.mock.timers.tick(STEP_MS);
+			recorder.emit(toolStart(id, name, args), extensionContext());
+			t.mock.timers.tick(STEP_MS);
+			recorder.emit(toolEndWith(id, name, content, false), extensionContext());
 		},
 		state() {
 			const read = readChildStateSidecar(sessionFile);
@@ -147,6 +181,27 @@ void describe("repeated-call counters in the child state file", () => {
 			["same-result", 1],
 			"a success is not part of a failure streak",
 		);
+	});
+
+	void it("compares the complete result content, images included, not only its text", (t) => {
+		const child = startChild(t);
+
+		for (const data of ["aW1hZ2UtMQ==", "aW1hZ2UtMg==", "aW1hZ2UtMw==", "aW1hZ2UtNA==", "aW1hZ2UtNQ=="]) {
+			child.callReturning("screenshot", {}, screenshot(data));
+		}
+
+		assert.equal(child.state().callStreak?.count, 1, "the same caption with a changed image is a different result");
+
+		child.callReturning("screenshot", {}, screenshot("aW1hZ2UtNQ=="));
+		child.callReturning("screenshot", {}, screenshot("aW1hZ2UtNQ=="));
+		assert.deepEqual(
+			child.state().callStreak,
+			{ kind: "same-result", name: "screenshot", args: "{}", count: 3 },
+			"an identical image result is the same result",
+		);
+
+		child.callReturning("screenshot", {}, [{ type: "image", data: "aW1hZ2UtNQ==", mimeType: "image/jpeg" }]);
+		assert.equal(child.state().callStreak?.count, 1, "an image alone, of another type, is a different result");
 	});
 
 	void it("compares the full arguments, not the capped preview", (t) => {

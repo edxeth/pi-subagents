@@ -257,17 +257,18 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 			event.durationMs === undefined ? call : { ...call, durationMs: event.durationMs },
 		].slice(-RECENT_TOOL_CALLS);
 
-		const text = resultText(event.result);
 		snapshot.callStreak = streaks.finished({
 			id: event.toolCallId,
 			name: event.toolName,
 			argsPreview: call.args,
 			isError: event.isError,
-			resultText: text,
+			resultContent: isJsonObject(event.result) ? event.result.content : undefined,
 			parentId: event.parentToolCallId,
 		});
 
-		if (event.isError) snapshot.lastError = { source: event.toolName, message: preview(text), at: now };
+		if (event.isError) {
+			snapshot.lastError = { source: event.toolName, message: preview(resultText(event.result)), at: now };
+		}
 
 		touch();
 	});

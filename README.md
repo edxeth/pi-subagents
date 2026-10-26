@@ -757,7 +757,7 @@ The flags of a roster line and of a status digest include stuck signs. They are 
 
 | Sign | Shown when |
 | --- | --- |
-| `repeated 3x: read` | The child made the same call (same tool, same full arguments) with the same result 3 or more times in a row. |
+| `repeated 3x: read` | The child made the same call (same tool, same full arguments) with the same result (its complete content, images included) 3 or more times in a row. |
 | `failing 3x: flaky_probe` | The same call failed 3 or more times in a row, whatever the error text. |
 | `no activity 1m 5s` | The child is in a run, no tool call is open, and it has shown no activity for more than 60 s. The limit is 2x, 5x and 10x for `medium`, `high` and `xhigh` (or `max`) thinking. |
 | `context 92%` | Context use is at 90% or more. |
@@ -769,7 +769,8 @@ When a running child makes the same call with the same result 5 times in a row, 
 - Only the direct parent's runtime sends it, from the child's state file, while the child is in a run. A child that finished or failed sends its result instead, which no alert ever replaces.
 - One alert per child, generation and reason. At most 8 per task, counted in `<session file>.task-budget` like the observation output; the 8th says it is the last. An alert the budget holds back goes out in the next task if the child is still stuck.
 - A child whose result the parent waits for (a sync launch, or a wait) is not alerted on until the wait ends: the parent cannot act before the result arrives.
-- The alert wakes an idle parent, except after the user stopped the parent's run with Escape: then it is recorded without starting a turn, until the next run.
+- The alert wakes an idle parent, except after the user stopped the parent's run with Escape: then it is recorded without starting a turn, until the next run or another session. A `/reload` keeps that stop.
+- An alert counts as delivered only when the parent's session records it. An alert that Escape cleared from the queue is recorded again, once and without a turn, after the run settles; it is not charged twice.
 - Alerts come with `subagent_status`: `deny-tools: subagent_status` or `PI_SUBAGENT_DISABLE_OBSERVATION=1` turns them off too.
 
 ## Child tools and extensions
