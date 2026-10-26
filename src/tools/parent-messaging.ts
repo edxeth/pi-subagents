@@ -4,6 +4,7 @@ import { installInboxReceiver, type MessageReceiverOptions } from "../runtime/me
 import { resolveChildTarget } from "../runtime/message-targets.ts";
 import { ownInboxPath, parentInboxSlot, prepareParentInbox, removeTemporaryInbox } from "../runtime/parent-inbox.ts";
 import { completedSubagentResults, runningSubagents } from "../runtime/state.ts";
+import { installTaskScope } from "../runtime/task-scope.ts";
 import { recordedChildren } from "../session/child-launch-records.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
@@ -70,6 +71,11 @@ function resolveChild(to: string): MessageAddress {
  * of a session whose transcript records a launch.
  */
 function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, options: MessageReceiverOptions): void {
+	// The parent's budgets (ADR 0006, "Budgets") charge its own task, which a prompt the human types starts. Installed
+	// before the receiver, so its session_start restores the task the drain at session start charges; with
+	// `subagent_status` also loaded, one installer acts per session start (`task-scope.ts`).
+	installTaskScope(pi, env);
+
 	const receiver = installInboxReceiver(pi, {
 		...options,
 		place: (ctx) => {

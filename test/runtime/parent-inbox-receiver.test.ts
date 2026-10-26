@@ -26,7 +26,12 @@ import {
 	it,
 	sleep,
 } from "../support/index.ts";
-import { sessionShutdownEvent, sessionStartEvent, toolExecutionEndEvent } from "../tools/extension-events.ts";
+import {
+	inputEvent,
+	sessionShutdownEvent,
+	sessionStartEvent,
+	toolExecutionEndEvent,
+} from "../tools/extension-events.ts";
 
 /** The text of a custom message's content, which Pi allows as a string or text blocks. */
 function textOf(content: string | Array<{ type: string; text?: string }>): string {
@@ -36,6 +41,10 @@ function textOf(content: string | Array<{ type: string; text?: string }>): strin
 const ALLOW_ALL = () => true;
 
 const FAST_POLL_MS = 20;
+
+/** The pair budget of ADR 0006, "Budgets": 8 messages from one sender to one receiver per task. */
+const PAIR_BUDGET_DROP =
+	"the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task";
 
 /** Ample for a receiver that polls every FAST_POLL_MS. */
 const RECEIPT_WAIT_MS = 3000;
@@ -355,6 +364,33 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, { relation: "child" });
 		} finally {
 			p.recorder.emit(sessionShutdownEvent(), resumed);
+		}
+	});
+
+	void it("charges its children's letters to its own task: the ninth from one child drops, the human's next prompt resets", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const scout = addRunningChild("c1", "scout");
+
+			for (let index = 0; index < 8; index += 1) {
+				// Each message waits for the previous receipt, as a model does.
+				// oxlint-disable-next-line no-await-in-loop
+				const receipt = await send(inbox, scout, "note", `Step ${index} done.`);
+				assert.equal(receipt.verdict, "accepted", `message ${index + 1}`);
+			}
+
+			const ninth = await send(inbox, scout, "note", "Step 8 done.");
+
+			assert.equal(ninth.text, `Dropped by parent: ${PAIR_BUDGET_DROP}.`);
+			assert.equal(p.recorder.sentMessages.length, 8, "a dropped letter puts nothing into the parent's context");
+			// A prompt the human types is new task input (src/runtime/task-scope.ts).
+			p.recorder.emit(inputEvent(undefined), p.ctx);
+			assert.equal((await send(inbox, scout, "note", "Step 9 done.")).verdict, "accepted");
+		} finally {
+			p.stop();
 		}
 	});
 
