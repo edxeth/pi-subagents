@@ -23,7 +23,7 @@ The glossary defines subagent tree, tree member, tree message, inbox, receipt, t
 2. One tool, model-only: `subagent_message({ to, message, kind, reply_to })`.
    - `to`: `parent`, `root`, a member id, a tree path such as `root/auth-scout`, or a bare name when it is unique. Sending to self is refused. An unknown or ambiguous address is refused with a bounded list of reachable members, family first, at most 20 entries. A name that now points to a different member than the one this sender last messaged under that name is refused with both candidates (ticket 12).
    - `message`: plain text, at most 2 KiB.
-   - `kind`: `note` (the default; seen at the receiver's next step; does not wake an idle receiver), `request` (wakes an idle receiver), or `question` (wakes it, and the sender cannot finish without the answer; see "Questions").
+   - `kind`: `note` (the default; seen at the receiver's next step; does not wake an idle receiver), `request` (wakes an idle receiver), or `question` (wakes it, and the sender cannot finish without the answer; for now only from a child to its own parent; see "Questions").
    - `reply_to`: the id of the message this answers.
 3. No `subagent_contacts` tool: the refusal of an unknown address carries the list.
 4. The tool description is fixed per launch, so the prompt cache holds, and states the agent's reach. Draft wording, pinned by a test in ticket 03: "Send a short message to another agent in your subagent tree. You are {self}. You can reach: {reach}. Use it only when the receiver must act before you finish: a change it depends on, a decision you need, or new direction for a child. Your final report stays the main way to report results. Send paths, commits, line ranges and the decision; put anything longer in a file and send its path. No progress updates, acknowledgements or thanks." Sideways messages are for two purposes only: "I changed something you depend on" and "who owns which files or which plan".
@@ -46,7 +46,7 @@ Replaced: the `expect_reply` boolean (now `kind`), the 32 KB body (now 2 KiB), a
 | Corrupt letter | Discarded, with a "dropped" receipt when its id can be read. |
 | Parent inbox | Each child gets its parent's inbox path explicitly (`PI_SUBAGENT_PARENT_INBOX`) at launch, resume and the timeout wrap-up restart. `standalone` children included, because they get no `PI_SUBAGENT_PARENT_SESSION`. |
 | Session without a file | A top-level session with no session file gets a private temporary inbox; it cannot receive after its process exits. A `no-session` child keeps an inbox beside its temporary session path, but writes no transcript: a claimed letter dies with its process, while the sender was told only "accepted". |
-| Watching | `fs.watch` plus a poll as a backstop. Every watcher and timer in the child extension graph is `unref()`'d and closed at `session_shutdown`; otherwise a `pi -p` child never exits and its parent never gets the result. |
+| Watching | `fs.watch` plus a poll as a backstop. Every infrastructure handle in the child extension graph (watchers, poll timers, throttle timers, sockets) is `unref()`'d and closed at `session_shutdown`; otherwise a `pi -p` child never exits and its parent never gets the result. One exemption: the 750 ms forced-exit timer of an ask-and-end question (see "Questions") stays referenced on purpose, because it must end a child whose model keeps calling tools. An operator takeover clears it, `/auto-exit` re-arms it while the outcome is recorded, and generic shutdown cleanup never clears it (as `src/tools/caller-ping.ts` does today). |
 | Reload | `/reload` keeps one consumer: the receiver lives in a versioned `globalThis` slot. A `session_shutdown` with reason `reload` does not mark the member exited. |
 | Metadata log | The tree directory (ticket 12) keeps a log of every message's metadata (sender, receiver, id, kind, bytes, verdict, time) for replay. Never the body. |
 
@@ -62,7 +62,7 @@ Replaced: a shared `tree/inbox/<member id>/` folder under the top-level session'
 | Interactive, run just stopped by Escape | Recorded without a turn, so mail does not restart a run the human just stopped. |
 | Print mode (`pi -p`), run about to settle | The inbox is drained once before the run settles (the closing cutoff). Letters that arrive later stay queued. A print-mode session never starts a turn from idle. |
 | Print-mode start (a resume) | Queued letters are recorded without a turn; the model sees them in the first request. |
-| Exited | Letters already queued stay until a resume. A new send to an exited member is refused with guidance to use `subagent_resume`. |
+| Exited | Letters already queued stay until a resume. A new send to an exited member is refused with guidance to use `subagent_resume`. One exception: a child's question to its own parent when the parent has no running process takes the ask-and-end path instead (see "Questions"). |
 | `llm-as-a-verifier` attempt | Has no inbox and refuses letters at intake; never appears in the tree directory, because attempts must stay independent. |
 
 ## Identity
@@ -168,7 +168,7 @@ The tool result tells the sender what happened to its message. A receipt never s
 | accepted | The receiver's runtime claimed the letter. It is shown at the receiver's next step. | "Accepted by {target} ({state})". The state names the receiver's open tool and its age, or that it is idle, or that it waits for this sender's result ("accepted; your parent reads this after you finish"). |
 | queued | No receiver has claimed the letter yet. | "Queued for {target}: no receipt yet". |
 | dropped | The receiver's runtime refused the letter at intake. | "Dropped by {target}: {reason}", naming the budget or rule that refused it. |
-| refused | The sender's tool refused before writing: its own `message-to`, the receiver's `message-from`, an unknown, ambiguous, stale or exited address, self, or a sender-side budget. | The rule, and for an address problem the bounded list of candidates. |
+| refused | The sender's tool refused before writing: its own `message-to`, the receiver's `message-from`, an unknown, ambiguous, stale or exited address (except a child's question to its parent; see "Questions"), self, a sender-side budget, or an unsupported question. | The rule, and for an address problem the bounded list of candidates. |
 
 A receipt carries no context use of the receiver. Replaced: the receipt states `delivered` and `uncertain`, and context use in receipts.
 
@@ -176,9 +176,18 @@ A receipt carries no context use of the receiver. Replaced: the receipt states `
 
 `kind: "question"` replaces `caller_ping`. Its outcome keeps the ping outcome: "needs input", with the open questions and the last report. A member has at most one open question at a time.
 
-The sender's tool chooses one of two paths at send time, from the parent's state:
+Supported combinations: a question goes only from a child to its own parent (`to: "parent"`, or any address that resolves to the parent). This is what ticket 08 builds; a later ticket may extend it. The tool refuses `kind: "question"` from the top-level session (it has no parent) and to any other target (a child, a sibling, the root when it is not the parent, any other member), with a refusal that names this rule and suggests `request`. Such a refusal creates no open question, records no outcome and ends no run. The parent's state is used only to choose the path of a supported question; it never applies to a message addressed to anyone else.
 
-- Ask and end: the parent cannot answer live (a print-mode parent, a parent in a sync wait for this child, or no parent process). The run ends at once as "needs input", exactly as `caller_ping` did: the outcome is recorded before the run stops, the tool result sets `terminate: true`, and the 750 ms forced-exit backstop applies, because `terminate` alone ends the loop only when every tool in the batch agrees and time limits are unset by default. An operator takeover suppresses the forced exit.
+The sender's tool checks a question in this order, and stops at the first check that fails:
+
+1. The checks for every kind: self, unknown, ambiguous or stale address, the sender's `message-to`, the parent's `message-from`, the body size, the sender-side budgets. A failure is an ordinary refusal; nothing else happens.
+2. The target is the sender's own parent. Otherwise: the unsupported-question refusal above.
+3. No other question of this member is open. Otherwise: a refusal naming the open question.
+4. The path, from the parent's state. A parent with no running process (it exited, for example under `parent-close-policy: continue`) is not refused as an exited address: the question takes the ask-and-end path, so it is not lost.
+
+The two paths:
+
+- Ask and end: the parent cannot answer live (a print-mode parent, a parent in a sync wait for this child, or a parent with no running process). The question travels in the "needs input" outcome, not as a letter, so the parent sees it once, when it reads the child's result or resumes the child. The run ends at once as "needs input", exactly as `caller_ping` did: the outcome is recorded before the run stops, the tool result sets `terminate: true`, and the 750 ms forced-exit backstop applies, because `terminate` alone ends the loop only when every tool in the batch agrees and time limits are unset by default. An operator takeover suppresses the forced exit; `/auto-exit` re-arms it.
 - Live: the parent can answer while the child runs. The question stays open, the child keeps working, and the reply arrives as a steer. A reply marks its question answered when the receiver claims the reply letter. A question still open when the run ends decides the outcome then (see the precedence table).
 
 Waiting for an answer instead of ending (an interactive auto-exit child staying open; a cancellable, bounded wait for a background child with a reply deadline separate from the time limits; late replies marked late) is ticket 14. A background parent that keeps talking with its running children needs a durable turn and changes the documented sync wait of `pi -p` parents; that is ticket 15.
@@ -187,22 +196,41 @@ Replaced: keeping `caller_ping` beside `subagent_message` (decision D5 of the dr
 
 ## Terminal outcome precedence
 
-One terminal outcome wins per run. The first outcome the child records owns the run; a later attempt is refused (as today, a "needs input" outcome may replace only a recorded failure). At the end of a run, the open-question check runs first, behind the operator-takeover guard. A budget kill is never reported as "needs input".
+One terminal outcome wins per run. Two layers decide it, and they must not be confused:
 
-| How the run ends | Winner |
+- Child side, the `.exit` sidecar. The first outcome the child's runtime records owns the sidecar; a later write is refused, except that a "needs input" outcome may replace a recorded failure (`error`). The sidecar is not the final outcome: every shutdown of the child writes an ordinary `done` when nothing was recorded first (the `session_shutdown` handler in `src/tools/subagent-done.ts`), also the shutdown that a time-limit kill or a closed pane causes.
+- Parent side, the final outcome. The parent's runtime combines the sidecar with its own facts (a cancel, an enforced time limit, the exit) and resolves one winner with the first table. An ordinary `done` in the sidecar never outranks an enforced time limit. Only a "needs input" outcome recorded before the kill does: the existing ping exception in `src/runtime/background-exit-summary.ts` (background exit) and `src/runtime/interactive-watch.ts` (the timeout record of a pane child, and the due wrap-up restart). It is not widened to other recorded outcomes.
+
+At a normal end of a run (the model ends its turn, or `subagent_done`), the open-question check runs first, behind the operator-takeover guard, and records "needs input" when a live question is open. It never runs in a shutdown that a cancel, a time limit or a crash causes, so a budget kill is never reported as "needs input".
+
+Final outcome, resolved by the parent. The rows are checked in order; the first that matches wins.
+
+| Order | Condition | Winner |
+| --- | --- | --- |
+| 1 | The parent or the user stopped the run (kill, parent shutdown policy). | cancelled. A recorded "needs input" does not change it (today's cancel result carries no ping). |
+| 2 | The child recorded "needs input" before the run stopped (an ask-and-end question, or the open-question check at a normal end). | needs input. |
+| 3 | An enforced time limit (`timeout` or `idle-timeout`) stopped the run: the main run, the wrap-up run, or a run whose pane an operator holds. | failed, marked as stopped by its time limit. The `done` that the killed child's shutdown writes does not change it. |
+| 4 | The run ended without a normal close: the process died with no recorded outcome, exited with an error, or recorded a failure (for example an unrecovered provider error). | failed. |
+| 5 | A normal close: the child's own `done` from a normal end or `subagent_done`, the report of the wrap-up run, or the operator closing the pane. | completed, with the final assistant message (for the wrap-up run, its report and the time-limit note). |
+
+Every way a run can end, and the row that decides it:
+
+| How the run ends | Winner (row) |
 | --- | --- |
-| Normal end (the model ends its turn; auto-exit or the print-mode settle), no open question | completed, with the final assistant message. |
-| Normal end with an open live question | needs input. |
-| `subagent_done`, no open question | completed. |
-| `subagent_done` with an open live question | needs input. |
-| Question, ask-and-end path | needs input. The run ends at once, also when other tools are in the same batch. |
-| Question, live path, answered before the end | The question no longer counts; another row decides. |
-| Question, live path, still open at the end | needs input (rows "normal end" and "`subagent_done`" with an open question). |
-| Operator takeover (Escape or input in an interactive child) | No automatic outcome while the operator holds the pane: the forced exit and the open-question check do not run. When the pane closes, an outcome already recorded (an ask-and-end question) wins; otherwise completed. `/auto-exit` re-arms both. |
-| Timeout wrap-up run (the report-only run after the soft threshold) | completed, with the wrap-up report and the time-limit note. Never "needs input": the run has no `subagent_message` tool, and a question left open by the stopped run does not change it. |
-| Timeout kill (`timeout` or `idle-timeout`), live question open or not | failed, marked as stopped by its time limit. Exception, unchanged: an outcome the child recorded before the kill (an ask-and-end question) outranks the kill in the three places where a ping outranks it today: `src/runtime/background-exit-summary.ts` (background exit), `src/runtime/interactive-watch.ts` (the timeout record of a pane child, and the due wrap-up restart). |
-| Crash (the process ends with no recorded outcome) | failed. An outcome recorded before the crash stands. |
-| Stopped by the parent or the user (kill, parent shutdown policy) | cancelled. An open live question does not change it. |
+| Normal end (the model ends its turn; auto-exit or the print-mode settle), no open question | completed (5). |
+| Normal end with an open live question | needs input (2). |
+| `subagent_done`, no open question | completed (5). |
+| `subagent_done` with an open live question | needs input (2). |
+| Question, ask-and-end path | needs input (2). The run ends at once, also when other tools are in the same batch. |
+| Question, live path, answered before the end | The question no longer counts; the other rows decide. |
+| Question, live path, still open at a normal end | needs input (2). |
+| Operator takeover (Escape or input in an interactive child), then the operator closes the pane | needs input (2) when an ask-and-end question was recorded before the takeover; otherwise completed (5). While the operator holds the pane there is no automatic outcome: the forced exit and the open-question check do not run. `/auto-exit` re-arms both, and the normal-end rows apply again. |
+| Operator takeover, then a time-limit kill or a crash | needs input (2) when an ask-and-end question was recorded before the takeover; otherwise row 3 or row 4. |
+| Timeout wrap-up run (the report-only run after the soft threshold) that ends with its report | completed (5), with the wrap-up report and the time-limit note. Never "needs input": the run has no `subagent_message` tool, and a question left open by the stopped run does not change it. A "needs input" recorded before the soft threshold skips the wrap-up restart (2), as a ping does today. |
+| Timeout wrap-up run killed at the hard deadline, or crashing | Row 3 or row 4. |
+| Timeout kill (`timeout` or `idle-timeout`), live question open or not | failed, time limit (3), unless "needs input" was recorded before the kill (2). |
+| Crash | failed (4), unless "needs input" was recorded before the crash (2). |
+| Stopped by the parent or the user (kill, parent shutdown policy) | cancelled (1). |
 
 ## Budgets
 
@@ -270,7 +298,7 @@ Replaced: per-run counting (now per task), the 8-per-30-s rate window, the 250 m
 ## Consequences
 
 - Version 3.0.0 is a breaking change: agents and prompts that call `caller_ping` must use `subagent_message` with `kind: "question"`.
-- Every timer and watcher added to the child extension graph is `unref()`'d and closed at `session_shutdown`; a missed one makes background children hang.
+- Every infrastructure handle (watcher, poll or throttle timer, socket) added to the child extension graph is `unref()`'d and closed at `session_shutdown`; a missed one makes background children hang. The ask-and-end forced-exit timer is the one deliberate exemption (see "Transport").
 - Each receiver may take in about 6,000 tokens of messages per task in English text; the budgets, not the models, bound it.
 - A `no-session` child can lose a claimed letter on a crash, and the sender was told only "accepted".
 - Sender identity can be forged by any process of the same user; the envelope and the no-authority guideline limit what a forged message can do, but do not prevent it.
