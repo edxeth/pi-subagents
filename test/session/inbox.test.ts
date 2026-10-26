@@ -64,6 +64,19 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 		assert.deepEqual(claimedIds, [earlier.id, later.id]);
 	});
 
+	void it("keeps the write order of letters sent in the same millisecond, whatever their ids", () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
+		// A correction must never be read before the instruction it corrects.
+		const instruction = letter({ id: "m-ffffffff" });
+		const correction = letter({ id: "m-00000000" });
+
+		writeLetter(inbox, instruction);
+		writeLetter(inbox, correction);
+
+		const claimedIds = listPendingLetters(inbox).map((name) => claimLetter(inbox, name)?.id);
+		assert.deepEqual(claimedIds, ["m-ffffffff", "m-00000000"]);
+	});
+
 	void it("lists nothing for an inbox that does not exist yet", () => {
 		assert.deepEqual(listPendingLetters(join(createTestDir(), "missing.inbox")), []);
 	});
@@ -91,10 +104,13 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 	void it("reads a corrupt letter as undefined but keeps its id from the file name", () => {
 		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
 		mkdirSync(inbox, { recursive: true });
-		writeFileSync(join(inbox, "001700000000000-m-0badf00d.json"), "{not json");
-		writeFileSync(join(inbox, "001700000000001-m-0badf00e.json"), JSON.stringify({ version: 1, id: "m-0badf00e" }));
+		writeFileSync(join(inbox, "001700000000000-000000000001-m-0badf00d.json"), "{not json");
 		writeFileSync(
-			join(inbox, "001700000000002-m-0badf00f.json"),
+			join(inbox, "001700000000001-000000000001-m-0badf00e.json"),
+			JSON.stringify({ version: 1, id: "m-0badf00e" }),
+		);
+		writeFileSync(
+			join(inbox, "001700000000002-000000000001-m-0badf00f.json"),
 			JSON.stringify({ ...letter({ id: "m-11111111" }), version: 1 }),
 		);
 

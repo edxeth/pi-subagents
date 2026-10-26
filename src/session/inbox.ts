@@ -25,10 +25,25 @@ const RECEIPTS_FOLDER = "receipts";
 
 const LETTER_FORMAT_VERSION = 1;
 
-/** A letter file name: the zero-padded send time (so names sort by arrival), then the letter id. */
-const LETTER_FILE_NAME = /^\d{15}-(m-[0-9a-f]{8})\.json$/;
+/** A letter id: `m-` and 8 lowercase hex digits. */
+const LETTER_ID = /^m-[0-9a-f]{8}$/;
+
+/**
+ * A letter file name: the zero-padded send time, then this process's write
+ * sequence, then the letter id. Names sort by arrival: by send time, and
+ * letters one process writes in the same millisecond keep their write order,
+ * so a correction is never read before the instruction it corrects. Letters
+ * from two processes in the same millisecond have no order to keep.
+ */
+const LETTER_FILE_NAME = /^\d{15}-\d{12}-(m-[0-9a-f]{8})\.json$/;
 
 const SENT_AT_DIGITS = 15;
+
+/** Room for 10^12 letters from one process; the sequence never wraps in practice. */
+const WRITE_SEQUENCE_DIGITS = 12;
+
+/** How many letters this process has written; orders letters with equal send times. */
+let writeSequence = 0;
 
 const LETTER_ID_BYTES = 4;
 
@@ -83,6 +98,10 @@ export function parentInboxEnvValue(parentSessionFile: string | null | undefined
 	return parentSessionFile ? inboxPathForSession(parentSessionFile) : "";
 }
 
+export function isLetterId(value: string): boolean {
+	return LETTER_ID.test(value);
+}
+
 export function createLetterId(): string {
 	return `m-${randomBytes(LETTER_ID_BYTES).toString("hex")}`;
 }
@@ -111,7 +130,9 @@ function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
 
 /** Put a letter into an inbox, creating the inbox when it does not exist yet. */
 export function writeLetter(inbox: string, letter: Letter): void {
-	const name = `${String(letter.sentAt).padStart(SENT_AT_DIGITS, "0")}-${letter.id}.json`;
+	writeSequence += 1;
+	const sequence = String(writeSequence).padStart(WRITE_SEQUENCE_DIGITS, "0");
+	const name = `${String(letter.sentAt).padStart(SENT_AT_DIGITS, "0")}-${sequence}-${letter.id}.json`;
 	const from: JsonObject = { ...letter.from };
 
 	writeWhole(inbox, name, {

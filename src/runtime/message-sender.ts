@@ -1,6 +1,7 @@
 import {
 	createLetterId,
 	inboxPathForSession,
+	isLetterId,
 	type LetterSender,
 	type MessageKind,
 	pruneStaleReceipts,
@@ -56,6 +57,11 @@ export function outgoingMessageRefusal(message: OutgoingMessage): string | undef
 	// ADR 0006, "Questions": a question goes only from a child to its own parent (ticket 08).
 	if (message.kind === "question") {
 		return 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.';
+	}
+
+	// The receiver copies a reply id into its envelope header, so only the id shape may pass.
+	if (message.replyTo !== undefined && !isLetterId(message.replyTo)) {
+		return "Refused: reply_to must be the id of a message, such as m-1a2b3c4d.";
 	}
 
 	const tooLarge = bodySizeRefusal(message.body);

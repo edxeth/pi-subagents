@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentBeforeSettleEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { AgentBeforeSettleEvent, ExtensionContext, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
+import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { createLetterId, inboxPathForSession, type Letter, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { assert, createTestDir, describe, extensionContext, ExtensionRecorder, it, sleep } from "../support/index.ts";
@@ -87,10 +88,11 @@ function receiverHarness(
 	};
 }
 
-function beforeSettleEvent(): AgentBeforeSettleEvent {
+/** A boundary event; `entries` holds what earlier handlers at the same boundary drafted. */
+function beforeSettleEvent(entries: SessionBoundaryDraft[] = []): AgentBeforeSettleEvent {
 	return {
 		type: "agent_before_settle",
-		entries: [],
+		entries,
 		continue: false,
 		context: { contextEntries: [], contextMessages: [], llmMessages: [], pendingMessages: [], canContinue: true },
 		outcome: "completed",
@@ -229,8 +231,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			writeLetter(h.inbox, stranger);
 			writeLetter(h.inbox, oversized);
 			writeLetter(h.inbox, question);
-			writeFileSync(join(h.inbox, "009999999999999-m-0badf00d.json"), "{torn");
-			await waitFor(() => !existsSync(join(h.inbox, "009999999999999-m-0badf00d.json")), "the claims");
+			writeFileSync(join(h.inbox, "009999999999999-000000000001-m-0badf00d.json"), "{torn");
+			await waitFor(() => !existsSync(join(h.inbox, "009999999999999-000000000001-m-0badf00d.json")), "the claims");
 			await waitFor(() => readdirSync(join(h.inbox, "receipts")).length === 4, "the receipts");
 
 			assert.equal(h.recorder.sentMessages.length, 0);
@@ -255,6 +257,55 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				verdict: "dropped",
 				detail: "the letter could not be read",
 			});
+		} finally {
+			h.stop();
+		}
+	});
+
+	void it("drops at intake a letter whose envelope without the body is over 512 bytes, or whose reply_to is not a message id", async () => {
+		const h = receiverHarness();
+		h.start();
+
+		try {
+			const parent = letter().from;
+			// The body never counts toward the envelope budget, and it is never cut.
+			const body = "b".repeat(2048);
+			const unnamed = letter({ body, from: { ...parent, name: "" } });
+			const baseBytes = Buffer.byteLength(renderMessageEnvelope(unnamed, "/repo")) - Buffer.byteLength(body);
+			const atLimit = letter({ body, from: { ...parent, name: "n".repeat(512 - baseBytes) } });
+			const overLimit = letter({ from: { ...parent, name: "n".repeat(513 - baseBytes) } });
+			// As many characters as atLimit's metadata, but two bytes each in the name.
+			const multibyte = letter({ from: { ...parent, name: "é".repeat(512 - baseBytes) } });
+			const farFolder = letter({ from: { ...parent, cwd: `/${"d".repeat(600)}` } });
+			const badReply = letter({ replyTo: "x".repeat(10_000) });
+
+			for (const sent of [atLimit, overLimit, multibyte, farFolder, badReply]) writeLetter(h.inbox, sent);
+			const receipts = join(h.inbox, "receipts");
+			await waitFor(() => existsSync(receipts) && readdirSync(receipts).length === 5, "the receipts");
+
+			assert.equal(takeReceipt(h.inbox, atLimit.id)?.verdict, "accepted");
+			assert.equal(h.recorder.sentMessages.length, 1);
+			assert.ok(textOf(h.recorder.sentMessages[0].message.content).includes(`\n\n${body}\n\n`));
+			assert.deepEqual(takeReceipt(h.inbox, overLimit.id), {
+				id: overLimit.id,
+				verdict: "dropped",
+				detail: "the envelope without the body is 513 bytes; the limit is 512 bytes",
+			});
+			assert.deepEqual(takeReceipt(h.inbox, multibyte.id), {
+				id: multibyte.id,
+				verdict: "dropped",
+				detail: `the envelope without the body is ${512 + (512 - baseBytes)} bytes; the limit is 512 bytes`,
+			});
+			assert.match(
+				takeReceipt(h.inbox, farFolder.id)?.detail ?? "",
+				/^the envelope without the body is \d+ bytes; the limit is 512 bytes$/,
+			);
+			assert.deepEqual(takeReceipt(h.inbox, badReply.id), {
+				id: badReply.id,
+				verdict: "dropped",
+				detail: "its reply_to is not a message id (m- and 8 hex digits)",
+			});
+			assert.deepEqual(readdirSync(join(h.inbox, "claimed")).length, 1, "only the accepted letter stays claimed");
 		} finally {
 			h.stop();
 		}
@@ -358,6 +409,42 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			await sleep(FAST_POLL_MS * 3);
 			assert.equal(h.recorder.sentMessages.length, 0, "the letter is shown once, in the boundary");
 			assert.equal(takeReceipt(h.inbox, closingLetter.id)?.detail, "finishing; it reads this before its run ends");
+		} finally {
+			h.stop();
+		}
+	});
+
+	void it("keeps the entries earlier handlers drafted at the cutoff boundary", async () => {
+		const h = receiverHarness({ mode: "print", pollIntervalMs: NO_POLL_MS });
+		h.setIdle(false);
+		h.start();
+
+		try {
+			const earlier: SessionBoundaryDraft = {
+				type: "custom_message",
+				customType: "another_extension",
+				content: "drafted by an extension that runs first",
+				display: false,
+			};
+
+			const closingLetter = letter();
+			writeLetter(h.inbox, closingLetter);
+			const incoming = [earlier];
+			const [result] = await h.recorder.emitAndCollect(beforeSettleEvent(incoming), h.ctx);
+			// Pi 1.4.0 emitBoundary (dist/core/extensions/runner.js): a handler's entries replace the accumulated list.
+			const committed = result?.entries ?? incoming;
+
+			assert.equal(committed.length, 2);
+			assert.deepEqual(committed[0], earlier);
+			const [, drained] = committed;
+			assert.ok(drained.type === "custom_message");
+			assert.deepEqual(drained.details, {
+				letterId: closingLetter.id,
+				kind: "note",
+				relation: "parent",
+				from: { name: "root", agent: "" },
+				replyTo: undefined,
+			});
 		} finally {
 			h.stop();
 		}

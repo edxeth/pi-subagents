@@ -329,7 +329,10 @@ function claimedLetters(files) {
 }
 
 function pendingLetterIds(files) {
-	return listPendingLetters(inboxPathForSession(files.childSession)).map((name) => name.replace(/^\d+-|\.json$/g, ""));
+	// A letter file name ends with the letter id (src/session/inbox.ts).
+	return listPendingLetters(inboxPathForSession(files.childSession)).map(
+		(name) => /(m-[0-9a-f]{8})\.json$/.exec(name)?.[1] ?? name,
+	);
 }
 
 function checkExit(checks, run, files) {

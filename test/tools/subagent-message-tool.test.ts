@@ -135,7 +135,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		}
 	});
 
-	void it("refuses before writing anything: unknown child, question, oversized body, no session file", async () => {
+	void it("refuses before writing anything: unknown child, question, oversized body, bad reply_to, no session file", async () => {
 		const tool = loadTool();
 		const childSession = addRunningChild("c2", "scout");
 
@@ -143,7 +143,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			assert.ok(tool);
 
 			const call = (
-				params: { to: string; message: string; kind?: "note" | "request" | "question" },
+				params: { to: string; message: string; kind?: "note" | "request" | "question"; reply_to?: string },
 				ctx = parentContext(),
 			) => tool.execute("call", params, undefined, undefined, ctx);
 
@@ -158,6 +158,10 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			await assert.rejects(
 				call({ to: "scout", message: "x".repeat(2049) }),
 				/the message is 2049 bytes; the limit is 2048 bytes/,
+			);
+			await assert.rejects(
+				call({ to: "scout", message: "x", reply_to: "the message above" }),
+				/^Error: Refused: reply_to must be the id of a message, such as m-1a2b3c4d\.$/,
 			);
 			await assert.rejects(
 				call({ to: "scout", message: "x" }, toolContext({ cwd: "/repo" })),

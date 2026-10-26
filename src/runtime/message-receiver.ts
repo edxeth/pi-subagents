@@ -12,6 +12,7 @@ import {
 	deleteClaimedLetter,
 	ensureInbox,
 	inboxPathForSession,
+	isLetterId,
 	type Letter,
 	listPendingLetters,
 	readClaimedLetter,
@@ -20,7 +21,7 @@ import {
 import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import { bodySizeRefusal } from "./message-limits.ts";
+import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { DEFAULT_MESSAGE_RULE, formatMessageRule, type MemberRelation, messageRuleAllows } from "./message-rules.ts";
 
 /**
@@ -88,7 +89,8 @@ function isOneShot(ctx: ExtensionContext): boolean {
 	return ctx.mode === "print" || ctx.mode === "json";
 }
 
-function intakeRefusal(letter: Letter, relation: MemberRelation): string | undefined {
+/** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
+function intakeRefusal(letter: Letter, relation: MemberRelation, envelope: string): string | undefined {
 	if (!messageRuleAllows(DEFAULT_MESSAGE_RULE, relation)) {
 		return `the sender is not this agent's parent, and its message-from rule (${formatMessageRule(DEFAULT_MESSAGE_RULE)}) does not allow it`;
 	}
@@ -96,7 +98,12 @@ function intakeRefusal(letter: Letter, relation: MemberRelation): string | undef
 	// The sender's tool refuses this too; a letter written by any other means is dropped here.
 	if (letter.kind === "question") return "a question goes only from a child to its own parent";
 
-	return bodySizeRefusal(letter.body);
+	// The envelope header names the reply id; any other text there would add context outside the body cap.
+	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
+		return "its reply_to is not a message id (m- and 8 hex digits)";
+	}
+
+	return bodySizeRefusal(letter.body) ?? envelopeSizeRefusal(envelope, letter.body);
 }
 
 /**
@@ -190,7 +197,8 @@ export function installMessageReceiver(
 			if (!claimed) continue;
 			const letter = readClaimedLetter(claimed);
 			const relation = letter ? relationOf(letter) : "other";
-			const refusal = letter ? intakeRefusal(letter, relation) : "the letter could not be read";
+			const content = letter ? renderMessageEnvelope(letter, current.cwd) : "";
+			const refusal = letter ? intakeRefusal(letter, relation, content) : "the letter could not be read";
 
 			if (!letter || refusal) {
 				deleteClaimedLetter(claimed.path);
@@ -200,7 +208,7 @@ export function installMessageReceiver(
 
 			const message: IncomingMessage = {
 				customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
-				content: renderMessageEnvelope(letter, current.cwd),
+				content,
 				display: true,
 				details: {
 					letterId: letter.id,
@@ -282,14 +290,15 @@ export function installMessageReceiver(
 	// The closing cutoff (ADR 0006): a print-mode run drains its inbox once just
 	// before it settles and takes one more request to read what it drained.
 	// Letters that arrive later stay queued for a resume.
-	pi.on("agent_before_settle", (_event, settleCtx): AgentBeforeSettleEventResult | undefined => {
+	pi.on("agent_before_settle", (event, settleCtx): AgentBeforeSettleEventResult | undefined => {
 		if (!isOneShot(settleCtx) || cutOff) return undefined;
 		ctx = settleCtx;
 		cutOff = true;
 		stopWatching();
 		const entries = drain("cutoff");
 
-		return entries.length > 0 ? { entries, continue: true } : undefined;
+		// Pi replaces the boundary's entries with a handler's list, so keep what earlier handlers drafted.
+		return entries.length > 0 ? { entries: [...event.entries, ...entries], continue: true } : undefined;
 	});
 
 	pi.on("session_shutdown", () => {

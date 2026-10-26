@@ -29,6 +29,18 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		assert.equal(outgoingMessageRefusal({ kind: "request", body: "x".repeat(2048), replyTo: undefined }), undefined);
 	});
 
+	void it("refuses before writing a reply_to that is not a message id", () => {
+		assert.equal(
+			outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "x".repeat(10_000) }),
+			"Refused: reply_to must be the id of a message, such as m-1a2b3c4d.",
+		);
+		assert.equal(
+			outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "m-1A2B3C4D" }),
+			"Refused: reply_to must be the id of a message, such as m-1a2b3c4d.",
+		);
+		assert.equal(outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "m-1a2b3c4d" }), undefined);
+	});
+
 	void it("reports accepted with the state the child's receiver names", async () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		const recorder = new ExtensionRecorder();
