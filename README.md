@@ -709,6 +709,29 @@ The child's final assistant message is its output. If that message contains text
 
 For large output, let the child use Pi's `write` tool and mention the path in its final message.
 
+## Observing children
+
+A parent can see where each of its running children is without asking them. The `subagent_status` tool is registered with the spawning tools (`spawning` grants it, `deny-tools: subagent_status` removes it, orchestrator mode allows it) and only the model calls it. It shows only the caller's own running direct children; grandchildren are not observable yet. A running [LLM-as-a-verifier](#llm-as-a-verifier) run is not observable either: it has no single session to show, and its attempts are not your direct children.
+
+| Call | Returns |
+| --- | --- |
+| `subagent_status({})` | One line per running child, at most 20: name, state and its age, the current tool and its age, context use, flags. |
+| `subagent_status({ who })` | A status digest of about 1 KB for one child (name or id): state and its age, the running tool with an argument preview and its elapsed time, last activity, turns and tool calls, context tokens and percent, thinking level, the last 3 tool calls, the last failure, the last output lines, flags. |
+| `subagent_status({ who, detail: "steps", limit })` | Recent steps along the child's active branch: tool calls with an argument preview, result size and error flag, reply text previews, prompts, compactions. Default 20 records and 4 KiB; `limit` up to 80 records and 16 KiB. Older records are dropped first, with a marker. |
+
+`detail: "transcript"` is refused for now.
+
+The runtime computes every view, with no model call, from two sources: a state file the child's runtime writes beside its session file (`<session file>.state`), and the child's session file. The child writes the state file on lifecycle and tool events (no heartbeat), at most twice a second. It holds the generation (new on a reload or a resume), the state and since when, the running tool calls with their start times (calls nested inside a codemode script included), counts, the last failure, context use, the thinking level, and the last reply lines. Thinking never appears. A `no-session` child writes no transcript, so it gets the status digest only. A missing or unreadable state file reads as "state unknown"; a state file from an earlier run, or from a process that ended without recording its exit, reads as "stale".
+
+The output sits under a runtime header as data, not as instructions. Limits:
+
+- The same status for one child returns "unchanged since T". The third unchanged call for one target in one turn returns an error that ends the turn: a child's result arrives by itself, so polling buys nothing.
+- Observation output counts against 32 KiB per task. A task starts with new task input (a launch, a resume with a new task, or your prompt) and lasts until the next. After that, each call returns only the roster lines. The task and its count are kept beside the observer's session file (`<session file>.task-budget`), so a reload, a restart, or a resume without a new task continues the task. A session without a session file keeps the count in memory only.
+
+Observation shows tool arguments, and tool arguments can contain secrets (tokens in a command line, for example). This stays within the same-user boundary: every session in the tree runs as the same user, and the parent can already read the child's session file.
+
+Set `PI_SUBAGENT_DISABLE_OBSERVATION=1` to turn observation off: the parent registers no `subagent_status` and children write no state file. Children inherit it, so setting it on the top-level session turns off the whole tree.
+
 ## Child tools and extensions
 
 `extensions`, `tools`, and `deny-tools` shape the Pi capabilities available to the child model. They are not a sandbox for untrusted code. Loaded extensions still execute with the child process permissions, and freeform `flags` can override generated CLI arguments. Use OS or container isolation for hard security boundaries.
@@ -1299,6 +1322,7 @@ User-facing knobs:
 | `PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN` | Set `1` to let the parent keep running after async launches |
 | `PI_SUBAGENT_DISABLE_CHILD_CONTEXT_BOUNDARY` | Set `1` for raw forks with no boundary marker |
 | `PI_SUBAGENT_DISABLE_SESSION_TITLES` | Disable automatic child session names |
+| `PI_SUBAGENT_DISABLE_OBSERVATION` | Set `1` to turn off [observing children](#observing-children): no `subagent_status`, no child state files |
 | `PI_ARTIFACT_PROJECT_ROOT` | Override internal artifact storage root |
 | `PI_SUBAGENT_SHELL_READY_DELAY_MS` | Change the fixed pane startup delay before Pi sends the child command (default: 500ms) |
 | `PI_SUBAGENT_ENABLE_SET_TAB_TITLE` | Register the optional `set_tab_title` tool |

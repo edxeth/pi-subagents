@@ -14,6 +14,9 @@ export const SUBAGENT_KILL_TOOL_NAME = "subagent_kill";
 
 export const SET_TAB_TITLE_TOOL_NAME = "set_tab_title";
 
+/** Observation of the caller's running children; registered with the spawning tools. */
+export const SUBAGENT_STATUS_TOOL_NAME = "subagent_status";
+
 // Child-side protocol tools provided by the bundled subagent extension:
 export const CALLER_PING_TOOL_NAME = "caller_ping";
 
@@ -39,6 +42,7 @@ export const PI_SUBAGENTS_TOOL_NAMES: readonly string[] = [
 	SET_TAB_TITLE_TOOL_NAME,
 	CALLER_PING_TOOL_NAME,
 	SUBAGENT_DONE_TOOL_NAME,
+	SUBAGENT_STATUS_TOOL_NAME,
 ];
 
 /**
@@ -66,4 +70,5 @@ export const ORCHESTRATOR_ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set([
 	SUBAGENT_KILL_TOOL_NAME,
 	SUBAGENT_RESUME_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
+	SUBAGENT_STATUS_TOOL_NAME,
 ]);

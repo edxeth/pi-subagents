@@ -128,7 +128,7 @@ void describe("resume spawn grant", () => {
 		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: true }, narrowedGranted, null).denyToolsToAdd, []);
 		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", narrowedGranted > 0), [
 			"--tools",
-			"exec_command,caller_ping,subagent_done,subagent,subagent_resume,subagent_kill",
+			"exec_command,caller_ping,subagent_done,subagent,subagent_resume,subagent_kill,subagent_status",
 			"--no-approve",
 		]);
 

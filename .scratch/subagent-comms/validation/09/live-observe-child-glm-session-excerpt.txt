@@ -1,0 +1,22 @@
+== child session on.jsonl (thinking dropped) ==
+session
+model_change
+thinking_level_change
+system (omitted)
+user ['text:Call the long_command tool exactly once with command "npm test -- --grep observation". When it returns, reply with exact'] 
+assistant ['toolCall:long_command{"command": "npm test -- --grep observation"}'] 
+toolResult ['text:command finished: 0 failures'] long_command
+assistant ['text:DONE'] 
+custom
+final state file: {"version":1,"pid":2099297,"generation":"2099297.2","state":"exited","since":1793047658127,"updatedAt":1793047658127,"lastActivityAt":1793047658127,"turns":2,"toolCalls":1,"nestedToolCalls":0,"runningTools":[],"recentToolCalls":[{"name":"long_command","args":"{\"command\":\"npm test -- --grep observation\"}","isError":false,"endedAt":1793047653959,"nested":false,"durationMs":1403}],"outputLines":["DONE"],"transcript":true,"thinkingLevel":"max","context":{"tokens":8196,"window":1000000,"percent":0.8196}}
+== child session off.jsonl (thinking dropped) ==
+session
+model_change
+thinking_level_change
+system (omitted)
+user ['text:Call the long_command tool exactly once with command "npm test -- --grep observation". When it returns, reply with exact'] 
+assistant ['toolCall:long_command{"command": "npm test -- --grep observation"}'] 
+toolResult ['text:command finished: 0 failures'] long_command
+assistant ['text:DONE'] 
+custom
+final state file: absent
