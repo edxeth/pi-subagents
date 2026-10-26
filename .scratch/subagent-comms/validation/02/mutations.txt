@@ -33,3 +33,23 @@
 # and an idle send is never kept, so `kept` is empty at every non-aborted agent_settled. The guard
 # states the contract: outside an abort, a kept steer is still in Pi's queue and recording it would duplicate it.
 
+
+# Repair round 1: mutations of the between-loop hold (same procedure).
+== R1-M1 no hold between loops (the mutant then reads .aborted of the undefined signal; the red file round1-red-settle-boundary.txt shows the round-0 behavior itself)
+✖ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (40.980088ms)
+✖ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (59.301638ms)
+✖ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (32.140517ms)
+✖ failing tests:
+ℹ fail 3
+
+== R1-M2 held steers not recorded at aborted settle
+✖ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (40.36876ms)
+✖ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (81.37881ms)
+✖ failing tests:
+ℹ fail 2
+
+== R1-M3 held steers dropped at normal settle
+✖ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (41.845711ms)
+✖ failing tests:
+ℹ fail 1
+

@@ -115,6 +115,8 @@ interface ParentHarness {
 	onSettled(handler: () => void): void;
 	/** Resolves when the held first reply started streaming (`holdsFirstReply`). */
 	replyStarted: Promise<void>;
+	/** The first `agent_before_settle` boundary (`holdsSettleBoundary`): started, and its release. */
+	settleBoundary: { started: Promise<void>; release(): void };
 }
 
 /** A promise the test settles. */
@@ -139,7 +141,14 @@ function deferred() {
  */
 async function parentSession(
 	t: TestContext,
-	options: { mode: "tui" | "print"; toolHonorsAbort: boolean; toolTurns?: number; holdsFirstReply?: boolean },
+	options: {
+		mode: "tui" | "print";
+		toolHonorsAbort: boolean;
+		toolTurns?: number;
+		holdsFirstReply?: boolean;
+		/** Another extension's asynchronous `agent_before_settle` handler holds the first boundary until released. */
+		holdsSettleBoundary?: boolean;
+	},
 ): Promise<ParentHarness> {
 	resetRuntimeStateForTest(() => {});
 	resetParentDeliveryForTest();
@@ -165,6 +174,9 @@ async function parentSession(
 	let atAgentEnd: (() => void) | undefined;
 	let atSettled: (() => void) | undefined;
 	const replyStarted = deferred();
+	const boundaryStarted = deferred();
+	const boundaryReleased = deferred();
+	let boundaryHeld = false;
 
 	const harness = {
 		answered: 0,
@@ -172,6 +184,7 @@ async function parentSession(
 		lastRequest: "",
 		slowTool: { started: (n: number) => call(n).started.promise, release: (n: number) => call(n).released.resolve() },
 		replyStarted: replyStarted.promise,
+		settleBoundary: { started: boundaryStarted.promise, release: boundaryReleased.resolve },
 	};
 
 	const loader = new DefaultResourceLoader({
@@ -196,6 +209,14 @@ async function parentSession(
 				watchEscapeForSteers(pi);
 				pi.on("agent_start", () => {
 					harness.agentStarts++;
+				});
+				pi.on("agent_before_settle", async () => {
+					if (!options.holdsSettleBoundary || boundaryHeld) return undefined;
+					boundaryHeld = true;
+					boundaryStarted.resolve();
+					await boundaryReleased.promise;
+
+					return undefined;
 				});
 				pi.on("agent_end", () => {
 					atAgentEnd?.();
@@ -406,6 +427,48 @@ for (const arrival of ["while its tool unwinds", "after its last tool boundary"]
 		assert.ok(h.lastRequest.includes("report late"), "the model reads the recorded report with the next prompt");
 	});
 }
+
+for (const order of ["after", "before"] as const) {
+	void test(`a report that arrives ${order} Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt`, async (t) => {
+		const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 0, holdsSettleBoundary: true });
+		const run = h.session.prompt("Work.");
+		await h.settleBoundary.started;
+
+		if (order === "before") h.deliver("boundary");
+		pressEscape(h.session);
+
+		if (order === "after") h.deliver("boundary");
+		h.settleBoundary.release();
+		await run;
+		await settle(h.session);
+
+		assert.equal(
+			reportEntries(h.session, "boundary").length,
+			1,
+			"the report is in the transcript after the stopped run",
+		);
+		assert.equal(h.agentStarts, 1, "the report did not start a new run");
+
+		await h.session.prompt("Next.");
+		await settle(h.session);
+		assert.equal(reportEntries(h.session, "boundary").length, 1, "the next run does not repeat the report");
+	});
+}
+
+void test("a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape", async (t) => {
+	const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 0, holdsSettleBoundary: true });
+	const run = h.session.prompt("Work.");
+	await h.settleBoundary.started;
+
+	h.deliver("boundary");
+	h.settleBoundary.release();
+	await run;
+	await settle(h.session);
+
+	assert.equal(reportEntries(h.session, "boundary").length, 1);
+	assert.equal(h.answered, 2, "the model answered after reading the report");
+	assert.ok(h.lastRequest.includes("report boundary"));
+});
 
 void test("a report the parent already read is not recorded again when Escape stops a later step of the same run", async (t) => {
 	const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 2 });

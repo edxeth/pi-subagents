@@ -8,23 +8,27 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * first clears those queues and then aborts the run
  * (`InteractiveMode.restoreQueuedMessagesToEditor({ abort: true })` →
  * `AgentSession.clearQueue()` → `agent.clearAllQueues()`, Pi 1.4.0), so a
- * queued custom message is dropped without a trace. This module keeps each
- * steer it sends while the session runs until the session takes it into the
- * transcript (`message_start`). When the run settles as aborted, the steers
- * still kept are recorded with `triggerTurn: false`: they reach the transcript
- * once, after the stopped run, and do not start the run the user just stopped.
- * A steer sent while the run is already being stopped is recorded the same way
- * at once, because Pi's queue was cleared before it arrived and would otherwise
- * hold it for the next run.
+ * queued custom message is dropped without a trace. While a run is active:
  *
- * Print and RPC aborts do not clear Pi's queues, so a kept steer still reaches
- * the next run there; the module acts only in the TUI. (An RPC client that
- * calls `clear_queue` drops them on purpose.)
+ * - Inside an agent loop (the run's abort signal exists and is not aborted),
+ *   a steer goes to Pi and is kept here until the session takes it into the
+ *   transcript (`message_start`).
+ * - Inside an agent loop that is being stopped (aborted signal), Pi's queue was
+ *   already cleared, so the steer is sent with `triggerTurn: false`: Pi appends
+ *   it when the stopped run ends.
+ * - Between agent loops (before the first loop, during retries, compaction or
+ *   an `agent_before_settle` handler), Pi exposes no signal, so an abort there
+ *   cannot be seen. The steer is held here, and Pi gets no copy yet: the next
+ *   loop's `agent_start` sends it as above, or the settle records it.
  *
- * Residual: an abort requested between two agent loops (for example during an
- * `agent_before_settle` handler) leaves no aborted signal to read, so a steer
- * sent in that window after the abort is kept, recorded at settle, and also
- * stays in Pi's queue for the next run.
+ * When the run settles as aborted, kept and held steers are recorded with
+ * `triggerTurn: false`: once, after the stopped run, without starting the run
+ * the user just stopped. When it settles normally, held steers are sent as
+ * given, so they start a run as for an idle session.
+ *
+ * Print and RPC aborts do not clear Pi's queues, so a queued steer still
+ * reaches the next run there; the module acts only in the TUI. (An RPC client
+ * that calls `clear_queue` drops them on purpose.)
  */
 
 type SteerSink = Pick<ExtensionAPI, "sendMessage">;
@@ -58,14 +62,62 @@ export function sendSteerSurvivingEscape(pi: SteerSink, message: SteerMessage, o
 	else pi.sendMessage(message, options);
 }
 
+/** A message and its send options. */
+interface Steer {
+	message: SteerMessage;
+	options: SteerOptions;
+}
+
 /** Watch the session's runs so that steers sent through `sendSteerSurvivingEscape(pi, ...)` survive Escape. Call once at extension load. */
 export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage">): void {
 	let ctx: ExtensionContext | undefined;
-	/** Steers waiting in Pi's queue for the session to take them. */
-	const kept: Array<{ message: SteerMessage; options: SteerOptions }> = [];
+	/** From `before_agent_start` to `agent_settled`: Pi's queue can take a steer and Escape can clear it. */
+	let inRun = false;
+	/** Steers in Pi's queue, waiting for the session to take them. */
+	const kept: Steer[] = [];
+	/** Steers that arrived between agent loops; Pi has no copy of them. */
+	const held: Steer[] = [];
+
+	const send = (message: SteerMessage, options: SteerOptions) => {
+		// An idle session starts a run with the message (or, while it emits
+		// `agent_settled`, defers that start), so the message is never queued.
+		if (!ctx || ctx.mode !== "tui" || !entersClearableQueue(options) || !inRun || ctx.isIdle()) {
+			pi.sendMessage(message, options);
+
+			return;
+		}
+
+		const signal = ctx.signal;
+
+		if (!signal) {
+			held.push({ message, options });
+
+			return;
+		}
+
+		if (signal.aborted) {
+			// Pi appends it when the stopped run ends.
+			pi.sendMessage(message, { ...options, triggerTurn: false });
+
+			return;
+		}
+
+		kept.push({ message, options });
+		pi.sendMessage(message, options);
+	};
 
 	pi.on("session_start", (_event, startContext) => {
 		ctx = startContext;
+	});
+
+	pi.on("before_agent_start", () => {
+		inRun = true;
+	});
+
+	pi.on("agent_start", () => {
+		inRun = true;
+
+		for (const { message, options } of held.splice(0)) send(message, options);
 	});
 
 	pi.on("message_start", (event) => {
@@ -84,32 +136,18 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	});
 
 	pi.on("agent_settled", (event) => {
-		if (!event.aborted) return;
+		inRun = false;
 
-		for (const { message, options } of kept.splice(0)) pi.sendMessage(message, { ...options, triggerTurn: false });
-	});
-
-	watches.set(pi, {
-		send(message, options) {
-			// An idle session starts a run with the message (or, while it emits
-			// `agent_settled`, defers that start), so the message is never queued.
-			if (!ctx || ctx.mode !== "tui" || !entersClearableQueue(options) || ctx.isIdle()) {
-				pi.sendMessage(message, options);
-
-				return;
-			}
-
-			// The signal stays aborted until the stopped run's last loop ends, after
-			// `agent_end` handlers ran; from there to `agent_settled` only microtasks run.
-			if (ctx.signal?.aborted) {
-				// Pi appends it when the stopped run ends.
+		if (event.aborted) {
+			for (const { message, options } of [...kept.splice(0), ...held.splice(0)]) {
 				pi.sendMessage(message, { ...options, triggerTurn: false });
-
-				return;
 			}
 
-			kept.push({ message, options });
-			pi.sendMessage(message, options);
-		},
+			return;
+		}
+
+		for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);
 	});
+
+	watches.set(pi, { send });
 }

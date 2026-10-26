@@ -400,6 +400,8 @@ await import("./runtime/completion-handoff.test.ts");
 
 await import("./runtime/steer-survives-escape.test.ts");
 
+await import("./subagents-escape-wiring.test.ts");
+
 await import("./runtime/cache-warming-extension-loading.test.ts");
 
 await import("./mux/herdr-work.test.ts");
