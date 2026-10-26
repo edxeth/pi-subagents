@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { emptyMessageSpend, type MessageBudgetSpend } from "../session/message-budget-record.ts";
 import {
 	getTaskBudgetSidecarPath,
 	readTaskBudgetSidecar,
 	type TaskBudget,
 	writeTaskBudgetSidecar,
 } from "../session/task-budget-sidecar.ts";
+import { exhaustedMessageSpend } from "./message-limits.ts";
 
 /** Observation output an observer may receive per task; after that, only roster lines. */
 export const OBSERVATION_TASK_BYTES = 32 * 1024;
@@ -27,6 +29,12 @@ interface SeenOutput {
  * new input (a resume without a task) continues the task. A session without a
  * session file keeps them in memory only. The last seen outputs and the turn's
  * unchanged counts stay in memory: a new process sees every view afresh.
+ *
+ * The same task record holds what the session spent as a message receiver
+ * (`message-budgets.ts`): one record per session, so the observer and the
+ * receiver of one process never overwrite each other's counts. `task-scope.ts`
+ * is the only runtime caller of the restore and start functions below: it picks the
+ * session file and decides when a task starts.
  */
 interface ObservationLedger {
 	/** Where the task budget is persisted; undefined for a session without a session file. */
@@ -42,7 +50,7 @@ declare global {
 }
 
 function newTask(): TaskBudget {
-	return { taskId: randomUUID(), observationBytes: 0 };
+	return { taskId: randomUUID(), observationBytes: 0, messages: emptyMessageSpend() };
 }
 
 const ledger = (globalThis.piSubagentsObservationLedgerV2 ??= {
@@ -82,11 +90,11 @@ export function restoreObservationTask(sessionFile: string | undefined): void {
 		return;
 	}
 
-	ledger.task = { taskId: "unreadable", observationBytes: OBSERVATION_TASK_BYTES };
+	ledger.task = { taskId: "unreadable", observationBytes: OBSERVATION_TASK_BYTES, messages: exhaustedMessageSpend() };
 
 	throw new Error(
 		`Cannot restore the observation budget from ${getTaskBudgetSidecarPath(sessionFile)}: ${read.reason}. ` +
-			"Observation returns roster lines only until the next task.",
+			"Observation returns roster lines only, and messages to this session are dropped, until the next task.",
 	);
 }
 
@@ -111,6 +119,17 @@ export function remainingObservationBytes(): number {
 
 export function chargeObservationBytes(bytes: number): void {
 	ledger.task = { ...ledger.task, observationBytes: ledger.task.observationBytes + bytes };
+	persistTask();
+}
+
+/** What this session spent as a message receiver in the task. */
+export function taskMessageSpend(): MessageBudgetSpend {
+	return ledger.task.messages;
+}
+
+/** Replace the task's message spend and persist it before the letter it pays for is shown. */
+export function recordTaskMessageSpend(messages: MessageBudgetSpend): void {
+	ledger.task = { ...ledger.task, messages };
 	persistTask();
 }
 

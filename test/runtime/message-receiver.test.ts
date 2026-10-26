@@ -165,7 +165,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			assert.deepEqual(h.recorder.sentMessages[0].options, { triggerTurn: false });
 			assert.equal(takeReceipt(h.inbox, note.id)?.detail, "idle; it reads this at its next turn");
 
-			const request = letter({ kind: "request" });
+			// Its own text: the same text from the same sender within 10 s is a duplicate (ticket 06).
+			const request = letter({ kind: "request", body: "Run the migration now." });
 			writeLetter(h.inbox, request);
 			await waitFor(() => h.recorder.sentMessages.length === 2, "the request");
 			assert.deepEqual(h.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });

@@ -132,13 +132,17 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 
 			assert.match((await send(inbox, scout)).text, /^Accepted by parent \(idle; it reads this at its next turn\)\./);
 
-			const wake = await send(inbox, scout, "request");
+			// Each letter has its own text: the same text from the same sender within 10 s is a duplicate (ticket 06).
+			const wake = await send(inbox, scout, "request", "Review src/db.ts now.");
 			assert.match(wake.text, /^Accepted by parent \(idle; this request starts a turn\)\./);
 			assert.deepEqual(p.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });
 
 			p.setIdle(false);
 			p.recorder.emit({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: {} }, p.ctx);
-			assert.match((await send(inbox, scout)).text, /^Accepted by parent \(running bash for \d+s\)\./);
+			assert.match(
+				(await send(inbox, scout, "note", "Tests pass on src/db.ts.")).text,
+				/^Accepted by parent \(running bash for \d+s\)\./,
+			);
 			assert.deepEqual(p.recorder.sentMessages[2].options, { deliverAs: "steer", triggerTurn: true });
 			p.recorder.emit(toolExecutionEndEvent("t1", "bash", { content: [] }), p.ctx);
 
@@ -153,7 +157,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			);
 			assert.deepEqual(p.recorder.sentMessages[3].options, { deliverAs: "steer", triggerTurn: true });
 			assert.match(
-				(await send(inbox, scout)).text,
+				(await send(inbox, scout, "note", "src/api.ts changed")).text,
 				/^Accepted by parent \(running subagent for \d+s\)\./,
 				"a wait for another child is a named tool to this one",
 			);

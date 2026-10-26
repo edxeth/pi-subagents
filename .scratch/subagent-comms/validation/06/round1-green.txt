@@ -1,0 +1,14 @@
+▶ one task scope for observation and messaging (ADR 0006, Budgets)
+  ✔ keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (child first) (96.218325ms)
+  ✔ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (child first) (8.822328ms)
+  ✔ keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (main first) (64.109488ms)
+  ✔ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (main first) (7.834619ms)
+✔ one task scope for observation and messaging (ADR 0006, Budgets) (180.125006ms)
+ℹ tests 4
+ℹ suites 1
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3440.174477

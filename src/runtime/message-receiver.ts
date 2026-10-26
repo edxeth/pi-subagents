@@ -20,10 +20,12 @@ import {
 } from "../session/inbox.ts";
 import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
+import { admitLetterToTask } from "./message-budgets.ts";
 import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { DEFAULT_MESSAGE_RULE, formatMessageRule, type MemberRelation, messageRuleAllows } from "./message-rules.ts";
+import { installTaskScope } from "./task-scope.ts";
 
 /**
  * The receiving side of tree messaging (ADR 0006): it claims letters from the
@@ -45,8 +47,8 @@ import { DEFAULT_MESSAGE_RULE, formatMessageRule, type MemberRelation, messageRu
  * alive forever.
  *
  * Out of scope here: showing claimed letters again after a crash, an Escape or
- * a reload (ticket 05), budgets beyond the body cap (ticket 06), and rules from
- * agent files (ticket 07).
+ * a reload (ticket 05) and rules from agent files (ticket 07). The per-task
+ * budgets live in `message-budgets.ts`.
  */
 
 /** The backstop poll beside the folder watcher, which can miss events (network folders, a recreated inbox). */
@@ -131,6 +133,11 @@ function unknownSenderRefusal(): string {
 	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(DEFAULT_MESSAGE_RULE)}) does not allow it`;
 }
 
+/** Whether showing a letter starts a turn: a request that arrives while an interactive receiver is idle. */
+function wouldWake(kind: Letter["kind"], phase: DrainPhase, current: ExtensionContext): boolean {
+	return phase === "live" && kind === "request" && current.isIdle() && !isOneShot(current);
+}
+
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
 function intakeRefusal(letter: Letter, sender: KnownSender, envelope: string): string | undefined {
 	if (!messageRuleAllows(DEFAULT_MESSAGE_RULE, sender.relation)) {
@@ -201,6 +208,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		phase: DrainPhase,
 		current: ExtensionContext,
 		drafts: CustomMessageEntryDraft[],
+		wakes: boolean,
 	) {
 		if (phase === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
@@ -215,7 +223,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return busyState();
 		}
 
-		if (phase === "live" && !isOneShot(current) && message.details.kind === "request") {
+		if (wakes) {
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 
 			return "idle; this request starts a turn";
@@ -253,7 +261,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		}
 
 		const content = renderMessageEnvelope(letter, current.cwd, sender);
-		const refusal = intakeRefusal(letter, sender, content);
+		const wakes = wouldWake(letter.kind, phase, current);
+		// The budgets charge only a letter that passes intake (ticket 06).
+		const refusal = intakeRefusal(letter, sender, content) ?? admitLetterToTask(letter, content, wakes);
 
 		if (refusal) {
 			drop(refusal);
@@ -274,7 +284,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			},
 		};
 
-		const state = show(message, phase, current, drafts);
+		const state = show(message, phase, current, drafts, wakes);
 		slot.unacknowledged.set(letter.id, claimed.path);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
@@ -411,5 +421,7 @@ export function installMessageReceiver(
 		parentInbox: env.PI_SUBAGENT_PARENT_INBOX || undefined,
 	};
 
+	// Before the receiver: its session_start restores the task the drain at session start charges.
+	installTaskScope(pi, env);
 	installInboxReceiver(pi, { ...options, place: () => place, startsAtSessionStart: () => true });
 }
