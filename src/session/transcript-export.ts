@@ -32,6 +32,8 @@ export interface TranscriptExportSource {
 
 export type TranscriptExportResult =
 	| { kind: "missing" }
+	/** The export would hold `bytes`, over `maxBytes`: nothing was written. */
+	| { kind: "too-large"; bytes: number; maxBytes: number }
 	| { kind: "ok"; records: number; bytes: number; cappedToolResults: number };
 
 // The record kinds of the export format (skills/pi-subagents-transcript-reading/SKILL.md describes them).
@@ -349,12 +351,14 @@ function entryRecords(entry: JsonObject, counts: ExportCounts): ExportRecord[] {
  * checkpoint of a compaction are left out; each tool result over
  * `TOOL_RESULT_CAP_BYTES` keeps its head and tail around a marker. Secrets in
  * tool arguments and results are not scrubbed. The file is private to the user
- * (mode 0600, folder 0700) and replaced atomically.
+ * (mode 0600, folder 0700) and replaced atomically. User and assistant text is
+ * not cut, so an export over `maxBytes` is refused before anything is written.
  */
 export function writeTranscriptExport(
 	source: TranscriptExportSource,
 	path: string,
 	now: number,
+	maxBytes: number,
 ): TranscriptExportResult {
 	const read = readActiveBranch(source.sessionFile, source.branchMove);
 
@@ -393,6 +397,9 @@ export function writeTranscriptExport(
 	};
 
 	const text = `${[JSON.stringify(header), ...lines].join("\n")}\n`;
+	const bytes = Buffer.byteLength(text);
+
+	if (bytes > maxBytes) return { kind: "too-large", bytes, maxBytes };
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	const temporary = `${path}.tmp-${process.pid}`;
 	writeFileSync(temporary, text, { mode: 0o600 });
@@ -401,7 +408,7 @@ export function writeTranscriptExport(
 	return {
 		kind: "ok",
 		records: lines.length,
-		bytes: Buffer.byteLength(text),
+		bytes,
 		cappedToolResults: counts.cappedToolResults,
 	};
 }

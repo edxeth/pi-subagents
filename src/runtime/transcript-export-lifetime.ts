@@ -6,11 +6,17 @@ import { getTranscriptExportsRoot } from "../artifact-storage.ts";
 /** An export older than this is removed by the next prune. */
 export const TRANSCRIPT_EXPORT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-/** The exports of one project together stay under this size; the oldest go first. */
+/**
+ * The finished exports of one project together stay under this size; the
+ * oldest go first. A single export larger than this is not written.
+ */
 export const TRANSCRIPT_EXPORTS_MAX_BYTES = 64 * 1024 * 1024;
 
 /** An export, or the temporary file of one being written (`<export>.tmp-<pid>`). */
 const EXPORT_FILE = /\.jsonl(?:\.tmp-\d+)?$/;
+
+/** The temporary file of an export still being written, or left behind by a writer that crashed. */
+const TEMPORARY_FILE = /\.tmp-\d+$/;
 
 /** One path segment of letters, digits, `.`, `_` and `-`. */
 function segment(text: string): string {
@@ -101,7 +107,10 @@ export function removeObserverTranscriptExports(cwd: string, observerSessionId: 
 }
 
 export interface PruneOptions {
-	/** The export just written: it stays even over the bounds. */
+	/**
+	 * The export just written: no bound removes it. It is no larger than the
+	 * size bound, so removing the others is enough to fit.
+	 */
 	keep?: string;
 	maxAgeMs?: number;
 	maxBytes?: number;
@@ -109,9 +118,15 @@ export interface PruneOptions {
 
 /**
  * Bound a project's exports, across all observing sessions: remove export
- * files older than the age bound, then the oldest until the rest fits in the
- * size bound. Exports outlive their session only when the session ended
- * without a clean shutdown; this removes them.
+ * files older than the age bound, then the oldest finished exports until the
+ * finished rest fits in the size bound. Exports outlive their session only
+ * when the session ended without a clean shutdown; this removes them.
+ *
+ * Other sessions write concurrently, so two things stay: a temporary file
+ * (the writer is about to rename it; only the age bound removes one a crashed
+ * writer left), and every observer folder, even an empty one (its session may
+ * have just created it to write into). An observer removes its own folder at
+ * its session end.
  */
 export function pruneTranscriptExports(root: string, now: number, options: PruneOptions = {}): void {
 	const maxAgeMs = options.maxAgeMs ?? TRANSCRIPT_EXPORT_MAX_AGE_MS;
@@ -124,15 +139,14 @@ export function pruneTranscriptExports(root: string, now: number, options: Prune
 		else kept.push(file);
 	}
 
-	let total = kept.reduce((sum, file) => sum + file.size, 0);
+	const finished = kept.filter((file) => !TEMPORARY_FILE.test(file.path));
+	let total = finished.reduce((sum, file) => sum + file.size, 0);
 
-	for (const file of kept.toSorted((a, b) => a.mtimeMs - b.mtimeMs)) {
+	for (const file of finished.toSorted((a, b) => a.mtimeMs - b.mtimeMs)) {
 		if (total <= maxBytes) break;
 
 		if (file.path === options.keep) continue;
 		rmSync(file.path, { force: true });
 		total -= file.size;
 	}
-
-	for (const dir of dirs) removeIfEmpty(dir);
 }

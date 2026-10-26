@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
 import { getTranscriptExportsRoot } from "../../src/artifact-storage.ts";
 import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
 import {
@@ -8,7 +10,9 @@ import {
 	TRANSCRIPT_EXPORTS_MAX_BYTES,
 	transcriptExportPath,
 } from "../../src/runtime/transcript-export-lifetime.ts";
+import { writeTranscriptExport } from "../../src/session/transcript-export.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
+import { ObservationSession } from "../support/observation-sessions.ts";
 
 const NOW = Date.parse("2026-10-26T12:00:00.000Z");
 
@@ -41,6 +45,56 @@ function writeAged(path: string, bytes: number, ageMs: number): string {
 	utimesSync(path, at, at);
 
 	return path;
+}
+
+/**
+ * Run `interleaved` once, just before the first `fs.<step>` call on a path
+ * inside `dir`, while `body` runs: another session acting between two steps
+ * of an export being written.
+ */
+function between<T>(step: "writeFileSync" | "renameSync", dir: string, interleaved: () => void, body: () => T): T {
+	let pending = true;
+	const { renameSync, writeFileSync: writeFile } = fs;
+
+	const interleaveBefore = (path: fs.PathOrFileDescriptor) => {
+		if (pending && String(path).startsWith(dir)) {
+			pending = false;
+			interleaved();
+		}
+	};
+
+	const hooked =
+		step === "writeFileSync"
+			? mock.method(fs, "writeFileSync", (...args: Parameters<typeof writeFile>) => {
+					interleaveBefore(args[0]);
+					writeFile(...args);
+				})
+			: mock.method(fs, "renameSync", (...args: Parameters<typeof renameSync>) => {
+					interleaveBefore(args[0]);
+					renameSync(...args);
+				});
+
+	syncBuiltinESMExports();
+
+	try {
+		const value = body();
+		assert.equal(pending, false, `no ${step} ran inside ${dir}`);
+
+		return value;
+	} finally {
+		hooked.mock.restore();
+		syncBuiltinESMExports();
+	}
+}
+
+/** A child session file with one prompt, for an export to be written from. */
+function childSession(): string {
+	const sessionFile = join(createTestDir(), "child.jsonl");
+	const session = new ObservationSession();
+	session.user("Find the auth bug.");
+	session.write(sessionFile);
+
+	return sessionFile;
 }
 
 void describe("transcript export files", () => {
@@ -95,9 +149,55 @@ void describe("transcript export files", () => {
 			"over the size bound: oldest first",
 		);
 
-		pruneTranscriptExports(exportsRoot, NOW, { keep: fresh, maxBytes: 100 });
-		assert.equal(existsSync(fresh), true, "the export just written stays even over the bound");
-		assert.equal(existsSync(join(exportsRoot, "s2")), false, "an emptied observer folder goes");
+		// The export just written fits the bound by itself: the others go to make room for it.
+		pruneTranscriptExports(exportsRoot, NOW, { keep: fresh, maxBytes: 400 });
+		assert.deepEqual(
+			[newer, fresh].map((path) => existsSync(path)),
+			[false, true],
+			"the export just written stays, the others go",
+		);
+		assert.equal(
+			existsSync(join(exportsRoot, "s2")),
+			true,
+			"another observer's emptied folder stays: that session may be about to write into it",
+		);
+	});
+
+	void it("leaves another observer's empty folder that an export is about to be written into", () => {
+		const { project, exportsRoot } = useArtifactRoot();
+		const path = transcriptExportPath(project, "observer-b", { id: "c1", name: "c" }, NOW);
+		const source = { sessionFile: childSession(), child: { id: "c1", name: "c", agent: "scout" } };
+
+		// Observer B has created its folder; observer A prunes before B writes the temporary file.
+		const result = between(
+			"writeFileSync",
+			join(path, ".."),
+			() => pruneTranscriptExports(exportsRoot, Date.now()),
+			() => writeTranscriptExport(source, path, NOW, TRANSCRIPT_EXPORTS_MAX_BYTES),
+		);
+
+		assert.equal(result.kind, "ok");
+		assert.equal(existsSync(path), true);
+	});
+
+	void it("never evicts an export still being written to fit the size bound", () => {
+		const { project, exportsRoot } = useArtifactRoot();
+		const exportA = transcriptExportPath(project, "observer-a", { id: "c1", name: "c" }, NOW);
+		mkdirSync(join(exportA, ".."), { recursive: true });
+		writeFileSync(exportA, "x".repeat(100));
+		const path = transcriptExportPath(project, "observer-b", { id: "c2", name: "c" }, NOW);
+		const source = { sessionFile: childSession(), child: { id: "c2", name: "c", agent: "scout" } };
+
+		// B has written its temporary file; A, whose new export fills the bound, prunes before B renames it.
+		const result = between(
+			"renameSync",
+			join(path, ".."),
+			() => pruneTranscriptExports(exportsRoot, Date.now(), { keep: exportA, maxBytes: 100 }),
+			() => writeTranscriptExport(source, path, NOW, TRANSCRIPT_EXPORTS_MAX_BYTES),
+		);
+
+		assert.equal(result.kind, "ok");
+		assert.deepEqual([existsSync(path), existsSync(exportA)], [true, true]);
 	});
 
 	void it("bounds exports to a day and 64 MiB per project by default", () => {

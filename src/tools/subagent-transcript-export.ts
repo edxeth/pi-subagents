@@ -6,6 +6,7 @@ import {
 	pruneTranscriptExports,
 	removeObserverTranscriptExports,
 	TRANSCRIPT_EXPORT_MAX_AGE_MS,
+	TRANSCRIPT_EXPORTS_MAX_BYTES,
 	transcriptExportPath,
 } from "../runtime/transcript-export-lifetime.ts";
 import { readChildStateSidecar } from "../session/child-state-sidecar.ts";
@@ -27,6 +28,8 @@ export interface TranscriptObserver {
 
 const HOUR_MS = 3_600_000;
 
+const MIB = 1024 * 1024;
+
 /** What the status tool shows for the transcript level, and what it depends on. */
 interface TranscriptView {
 	body: string;
@@ -37,10 +40,16 @@ function formatSize(bytes: number): string {
 	return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 }
 
+/** MiB rounded up to a tenth, so a size just over a limit never reads as equal to it. */
+function formatMiBUp(bytes: number): string {
+	return `${(Math.ceil((bytes * 10) / MIB) / 10).toFixed(1)} MiB`;
+}
+
 /**
  * The transcript level of `subagent_status`: write a filtered export of the
  * child's session and return its path and the reading guide's path. A
- * `no-session` child writes no transcript, so it has none to export. The
+ * `no-session` child writes no transcript, so it has none to export. An
+ * export over the project's size bound is refused and leaves no file. The
  * fingerprint is the new file's path, so an export never reads as unchanged.
  * The export writer loads on first use: this module is on the startup path.
  */
@@ -70,12 +79,21 @@ export async function transcriptView(
 		},
 		path,
 		now,
+		TRANSCRIPT_EXPORTS_MAX_BYTES,
 	);
 
 	if (exported.kind === "missing") {
 		const body = `${label} transcript: no transcript yet: Pi writes the session file after the child's first reply.`;
 
 		return { body, fingerprint: "missing" };
+	}
+
+	if (exported.kind === "too-large") {
+		const body =
+			`${label} transcript: not exported: the export would take ${formatMiBUp(exported.bytes)}, ` +
+			`over the ${exported.maxBytes / MIB} MiB limit on a project's transcript exports. Use detail "steps" instead.`;
+
+		return { body, fingerprint: `too-large:${exported.bytes}` };
 	}
 
 	pruneTranscriptExports(getTranscriptExportsRoot(observer.cwd), now, { keep: path });

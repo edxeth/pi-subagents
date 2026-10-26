@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { TRANSCRIPT_EXPORTS_MAX_BYTES } from "../../src/runtime/transcript-export-lifetime.ts";
 import { isJsonObject, type JsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
 import {
 	TOOL_RESULT_CAP_BYTES,
@@ -55,6 +56,7 @@ function exportOf(session: ObservationSession, options: Partial<TranscriptExport
 		{ sessionFile, child: { id: "a1b2", name: "auth-scout", agent: "scout" }, ...options },
 		path,
 		OBSERVATION_T0 + 120_000,
+		TRANSCRIPT_EXPORTS_MAX_BYTES,
 	);
 
 	return { result, path, sessionFile };
@@ -279,9 +281,27 @@ void describe("transcript export file", () => {
 			{ sessionFile: join(createTestDir(), "none.jsonl"), child: { id: "x", name: "x", agent: "x" } },
 			join(createTestDir(), "out.jsonl"),
 			OBSERVATION_T0,
+			TRANSCRIPT_EXPORTS_MAX_BYTES,
 		);
 
 		assert.deepEqual(missing, { kind: "missing" });
+	});
+
+	void it("writes an export up to the size limit and refuses a larger one without writing anything", () => {
+		const session = new ObservationSession();
+		session.user(`Long prompt: ${"p".repeat(10_000)}`);
+		const { path, sessionFile } = exportOf(session);
+		const bytes = statSync(path).size;
+		const source = { sessionFile, child: { id: "a1b2", name: "auth-scout", agent: "scout" } };
+		const dir = join(createTestDir(), "exports", "observer");
+
+		const atLimit = writeTranscriptExport(source, join(dir, "at-limit.jsonl"), OBSERVATION_T0 + 120_000, bytes);
+		assert.deepEqual(atLimit, { kind: "ok", records: 1, bytes, cappedToolResults: 0 });
+
+		const refusedDir = join(createTestDir(), "exports", "observer");
+		const over = writeTranscriptExport(source, join(refusedDir, "over.jsonl"), OBSERVATION_T0 + 120_000, bytes - 1);
+		assert.deepEqual(over, { kind: "too-large", bytes, maxBytes: bytes - 1 });
+		assert.equal(existsSync(refusedDir), false, "no file, no temporary file, no folder");
 	});
 
 	void it("notes a last line still being written", () => {
@@ -293,7 +313,12 @@ void describe("transcript export file", () => {
 		session.write(sessionFile, { truncateLast: true });
 		const path = join(dir, "out.jsonl");
 
-		writeTranscriptExport({ sessionFile, child: { id: "a", name: "a", agent: "a" } }, path, OBSERVATION_T0);
+		writeTranscriptExport(
+			{ sessionFile, child: { id: "a", name: "a", agent: "a" } },
+			path,
+			OBSERVATION_T0,
+			TRANSCRIPT_EXPORTS_MAX_BYTES,
+		);
 		const file = readExport(path);
 
 		assert.deepEqual(file.header.notes, ["the last line is still being written; it was skipped"]);

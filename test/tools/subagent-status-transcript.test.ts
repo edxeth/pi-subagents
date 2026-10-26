@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { fileURLToPath } from "node:url";
 import { chargeObservationBytes, OBSERVATION_TASK_BYTES } from "../../src/runtime/observation-ledger.ts";
+import { TRANSCRIPT_EXPORTS_MAX_BYTES } from "../../src/runtime/transcript-export-lifetime.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import { TRANSCRIPT_READING_GUIDE } from "../../src/tools/subagent-transcript-export.ts";
@@ -195,6 +196,26 @@ void describe("subagent_status transcript level", () => {
 		assert.notEqual(first, second);
 		assert.deepEqual([existsSync(first), existsSync(second)], [true, true]);
 		assert.equal(third.result.isError, undefined, "an export is not an unchanged poll");
+	});
+
+	void it("refuses an export larger than the project's export bound and keeps no file of it", async () => {
+		const { ctx, exportsDir } = observer();
+		const child = runningChild("b1", "big-scout");
+		const session = new ObservationSession();
+		// User and assistant text is not capped, so one prompt can outgrow the bound.
+		session.user("u".repeat(TRANSCRIPT_EXPORTS_MAX_BYTES));
+		session.write(child.sessionFile);
+		writeChildStateSidecar(child.sessionFile, childStateFixture());
+
+		const { result, text } = await exportCall(registered(), ctx, "big-scout");
+
+		assert.equal(result.isError, undefined);
+		assert.match(
+			text,
+			/^big-scout \[b1\] transcript: not exported: the export would take 64\.1 MiB, over the 64 MiB limit on a project's transcript exports\. Use detail "steps" instead\.$/m,
+		);
+		assert.doesNotMatch(text, /transcript exported to/);
+		assert.equal(existsSync(exportsDir) && readdirSync(exportsDir).length > 0, false, "no export file stays");
 	});
 
 	void it("has nothing to export for a no-session child or before the first reply", async () => {
