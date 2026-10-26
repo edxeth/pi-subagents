@@ -64,6 +64,7 @@ void describe("extension registration gating", () => {
 				"subagent_kill",
 				"subagent_message",
 				"subagent_resume",
+				"subagent_status",
 			]);
 
 			// Declared to the model even when codemode or an adapter's exec tool

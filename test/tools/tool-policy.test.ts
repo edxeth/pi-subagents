@@ -110,6 +110,7 @@ void describe("tool policy", () => {
 					"subagent_resume",
 					"subagent_kill",
 					"subagent_message",
+					"subagent_status",
 				]);
 			});
 		});
@@ -142,6 +143,7 @@ void describe("tool policy", () => {
 					"subagent",
 					"subagent_kill",
 					"subagent_message",
+					"subagent_status",
 				]);
 			});
 		});
@@ -150,8 +152,19 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
 					"--tools",
-					"exec_command,caller_ping,subagent_done,subagent,subagent_resume,subagent_kill,subagent_message",
+					"exec_command,caller_ping,subagent_done,subagent,subagent_resume,subagent_kill,subagent_message,subagent_status",
 				]);
+			});
+		});
+
+		void it("keeps subagent_status with the spawning tools so a spawning child can observe its own runs", () => {
+			withSetTabTitleEnv(undefined, () => {
+				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_status"), true);
+				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_status"), false);
+				assert.equal(
+					getSubagentToolAllowlistForTest("exec_command", ["subagent_status"], true).includes("subagent_status"),
+					false,
+				);
 			});
 		});
 

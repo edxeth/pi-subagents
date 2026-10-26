@@ -1,0 +1,30 @@
+▶ child state file for observation
+  ✖ keeps the operator's branch selection across a reload before any new entry (24.346932ms)
+✖ child state file for observation (27.583212ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2490.87555
+
+✖ failing tests:
+
+test at test/session/child-state-recorder.test.ts:315:7
+✖ keeps the operator's branch selection across a reload before any new entry (24.346932ms)
+  AssertionError [ERR_ASSERTION]: abandoned entries stay off the active branch after the reload
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/09-observe-direct-children/test/session/child-state-recorder.test.ts:350:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 7)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '08:00:00 user: "keep this"\n08:00:00 assistant: "kept reply" (10 chars)\n08:00:00 user: "abandon this"\n08:00:00 assistant: "abandoned reply" (15 chars)',
+    expected: /abandon/,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
