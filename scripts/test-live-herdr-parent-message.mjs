@@ -506,7 +506,7 @@ async function interactiveWake(ctx, run, checks) {
 		ctx,
 		run,
 		"request",
-		`Reply with ${requestCode} and the code word from my earlier note, then call subagent_done.`,
+		`Reply with ${requestCode} and the code word from my earlier note, then end your turn.`,
 	);
 
 	expect(
@@ -516,15 +516,20 @@ async function interactiveWake(ctx, run, checks) {
 		resultText(request),
 	);
 
-	const parent = await waitFor("the parent to record the child's report", () => {
-		const found = findParent(ctx, run.marker);
+	// A manual-lifecycle interactive child has no subagent_done tool (src/tools/denied-tools.ts), so the parent gets no
+	// report until the operator closes the pane: the proof of the wake is the child's own answer after the request.
+	const child = await waitFor("the woken child to answer the request", () => {
+		const found = findChild(ctx, run.scenario.childName);
+		const at = envelopeIndex(found?.events ?? [], request.details?.messageId);
 
-		return found && reportEntries(found.events, run.scenario.childName).length > 0 ? found : undefined;
+		return at >= 0 && assistantTextsAfter(found.events, at).some((text) => text.includes(requestCode))
+			? found
+			: undefined;
 	});
 
-	const child = findChild(ctx, run.scenario.childName);
-	const requestAt = envelopeIndex(child?.events ?? [], request.details?.messageId);
-	const answer = assistantTextsAfter(child?.events ?? [], requestAt);
+	const parent = findParent(ctx, run.marker);
+	const requestAt = envelopeIndex(child.events, request.details?.messageId);
+	const answer = assistantTextsAfter(child.events, requestAt);
 
 	const startsAfterRequest = readEvents(run.logDir, "child").filter(
 		(event) => event.event === "agent_start" && event.at >= requestSentAt,
@@ -567,7 +572,8 @@ async function runScenario(ctx, fixturePath, name) {
 	const scenario = {
 		name,
 		agentName: `live-message-${name}-${process.pid}`,
-		childName: `message-child-${name}-${process.pid}`,
+		// The subagent tool caps a child name at 32 characters: "msg-note-<pid>" and "msg-wake-<pid>" stay well under it.
+		childName: `msg-${name.split("-").at(-1)}-${process.pid}`,
 		readyText: `CHILD_READY_${token}`,
 		title: `Parent message probe ${process.pid}`,
 	};
