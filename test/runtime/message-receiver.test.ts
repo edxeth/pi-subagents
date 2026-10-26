@@ -60,18 +60,25 @@ interface ReceiverHarness {
 }
 
 function receiverHarness(
-	options: { mode?: ExtensionContext["mode"]; pollIntervalMs?: number; env?: NodeJS.ProcessEnv } = {},
+	options: {
+		mode?: ExtensionContext["mode"];
+		pollIntervalMs?: number;
+		env?: NodeJS.ProcessEnv;
+		/** The `message-from` rule the launch passed; unset means the variable is absent. */
+		messageFrom?: string;
+	} = {},
 ): ReceiverHarness {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	const recorder = new ExtensionRecorder();
 	let idle = true;
 	const mode = options.mode ?? "tui";
 
-	installMessageReceiver(
-		recorder.api,
-		options.env ?? { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX },
-		{ pollIntervalMs: options.pollIntervalMs ?? FAST_POLL_MS },
-	);
+	const launchEnv: NodeJS.ProcessEnv = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
+
+	if (options.messageFrom !== undefined) launchEnv.PI_SUBAGENT_MESSAGE_FROM = options.messageFrom;
+	installMessageReceiver(recorder.api, options.env ?? launchEnv, {
+		pollIntervalMs: options.pollIntervalMs ?? FAST_POLL_MS,
+	});
 
 	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", isIdle: () => idle });
 
@@ -508,5 +515,68 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 
 		assert.equal(existsSync(inboxPathForSession(sessionFile)), false, "a verifier attempt has no inbox");
+	});
+	// ADR 0006, "Rules in agent files": the receiver's own message-from, from its launch, decides at intake.
+	void it("accepts or drops a letter from its parent by the message-from rule its launch passed", async () => {
+		const cases: Array<[rule: string, parentAgent: string, verdict: "accepted" | "dropped"]> = [
+			["children", "", "dropped"],
+			["-parent", "", "dropped"],
+			["-children", "", "accepted"],
+			["ancestors", "", "accepted"],
+			["root", "", "accepted"],
+			["all, -root", "", "dropped"],
+			["parent:worker", "worker", "accepted"],
+			// The top-level session has no agent file, and a subagent parent is not the top-level session.
+			["parent:worker", "", "dropped"],
+			["root", "worker", "dropped"],
+			["none", "", "dropped"],
+		];
+
+		for (const [rule, parentAgent, verdict] of cases) {
+			const h = receiverHarness({ messageFrom: rule });
+			h.start();
+
+			try {
+				const sent = letter({ from: { inbox: PARENT_INBOX, name: "p", agent: parentAgent, cwd: "/repo" } });
+				writeLetter(h.inbox, sent);
+				let receipt: ReturnType<typeof takeReceipt>;
+				// One receiver at a time: each case needs its own launch environment.
+				// oxlint-disable-next-line no-await-in-loop
+				await waitFor(() => (receipt = takeReceipt(h.inbox, sent.id)) !== undefined, `the receipt under ${rule}`);
+
+				assert.equal(receipt?.verdict, verdict, `${rule} from ${parentAgent || "the top-level session"}`);
+				assert.equal(h.recorder.sentMessages.length, verdict === "accepted" ? 1 : 0, rule);
+
+				if (verdict === "dropped") {
+					assert.equal(receipt?.detail, `its message-from rule (${rule}) does not allow its parent`);
+				}
+			} finally {
+				h.stop();
+			}
+		}
+	});
+
+	// Until the tree directory exists (ticket 12) the receiver can place only its parent; anyone else matches no selector.
+	void it("drops a letter from a member it cannot place, even under message-from: all", async () => {
+		const h = receiverHarness({ messageFrom: "all" });
+		h.start();
+
+		try {
+			const sibling = letter({
+				from: { inbox: "/sessions/sibling.jsonl.inbox", name: "s", agent: "worker", cwd: "/" },
+			});
+
+			writeLetter(h.inbox, sibling);
+			let receipt: ReturnType<typeof takeReceipt>;
+			await waitFor(() => (receipt = takeReceipt(h.inbox, sibling.id)) !== undefined, "the receipt");
+
+			assert.deepEqual(receipt, {
+				id: sibling.id,
+				verdict: "dropped",
+				detail: "the sender is not this agent's parent, and its message-from rule (all) does not allow it",
+			});
+		} finally {
+			h.stop();
+		}
 	});
 });

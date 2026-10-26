@@ -48,6 +48,14 @@ await import("./runtime/message-receiver-exit.test.ts");
 
 await import("./launch/parent-inbox-env.test.ts");
 
+await import("./runtime/message-rules.test.ts");
+
+await import("./runtime/message-rules-enumeration.test.ts");
+
+await import("./agents/message-rule-fields.test.ts");
+
+await import("./launch/message-rules-launch.test.ts");
+
 await import("./tools/optional-dependency.test.ts");
 
 await import("./tools/optional-typebox-registration.test.ts");

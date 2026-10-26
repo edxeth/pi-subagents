@@ -22,7 +22,8 @@ import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
-import { DEFAULT_MESSAGE_RULE, formatMessageRule, type MemberRelation, messageRuleAllows } from "./message-rules.ts";
+import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
+import { type MemberRelation, parentFacts, readOwnMessageRules, ruleMatches } from "./message-rules.ts";
 
 /**
  * The child side of tree messaging (ADR 0006): it claims letters from the
@@ -89,11 +90,36 @@ function isOneShot(ctx: ExtensionContext): boolean {
 	return ctx.mode === "print" || ctx.mode === "json";
 }
 
+/**
+ * Why this agent's `message-from` rule drops a letter, or undefined. The
+ * receiver knows only its parent (through `PI_SUBAGENT_PARENT_INBOX`); any
+ * other sender matches no selector until the tree directory exists (ticket 12).
+ * The top-level session writes an empty agent into its letters.
+ */
+function senderRuleRefusal(letter: Letter, relation: MemberRelation, messageFrom: MessageRule): string | undefined {
+	const sender =
+		relation === "parent"
+			? parentFacts({ root: letter.from.agent === "", agent: letter.from.agent || undefined })
+			: undefined;
+
+	if (sender && ruleMatches(messageFrom, sender)) return undefined;
+	const rule = formatMessageRule(messageFrom);
+
+	return sender
+		? `its message-from rule (${rule}) does not allow its parent`
+		: `the sender is not this agent's parent, and its message-from rule (${rule}) does not allow it`;
+}
+
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
-function intakeRefusal(letter: Letter, relation: MemberRelation, envelope: string): string | undefined {
-	if (!messageRuleAllows(DEFAULT_MESSAGE_RULE, relation)) {
-		return `the sender is not this agent's parent, and its message-from rule (${formatMessageRule(DEFAULT_MESSAGE_RULE)}) does not allow it`;
-	}
+function intakeRefusal(
+	letter: Letter,
+	relation: MemberRelation,
+	envelope: string,
+	messageFrom: MessageRule,
+): string | undefined {
+	const ruleRefusal = senderRuleRefusal(letter, relation, messageFrom);
+
+	if (ruleRefusal) return ruleRefusal;
 
 	// The sender's tool refuses this too; a letter written by any other means is dropped here.
 	if (letter.kind === "question") return "a question goes only from a child to its own parent";
@@ -123,6 +149,7 @@ export function installMessageReceiver(
 	const transcript: string = sessionFile;
 	// The parent passes its inbox at launch and resume; an empty value means the child cannot recognize its parent.
 	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
+	const { messageFrom } = readOwnMessageRules(env);
 	const inbox = inboxPathForSession(sessionFile);
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
 	const slot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined, unacknowledged: new Map() });
@@ -198,7 +225,7 @@ export function installMessageReceiver(
 			const letter = readClaimedLetter(claimed);
 			const relation = letter ? relationOf(letter) : "other";
 			const content = letter ? renderMessageEnvelope(letter, current.cwd) : "";
-			const refusal = letter ? intakeRefusal(letter, relation, content) : "the letter could not be read";
+			const refusal = letter ? intakeRefusal(letter, relation, content, messageFrom) : "the letter could not be read";
 
 			if (!letter || refusal) {
 				deleteClaimedLetter(claimed.path);

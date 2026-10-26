@@ -2,6 +2,12 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { normalizeVerifierModelRef } from "../vf/model-ref.ts";
 import { getAgentConfigDir } from "./config-dir.ts";
+import {
+	assertAgentNameIsNotSelectorKeyword,
+	assertMessageRuleAgentsKnown,
+	readMessageRuleFields,
+} from "./message-rule-fields.ts";
+import type { MessageRule } from "./message-rule-syntax.ts";
 
 export { getAgentConfigDir } from "./config-dir.ts";
 
@@ -74,6 +80,10 @@ export interface AgentDefaults {
 	/** Comma- or newline-separated env names (with `*` globs) excluded from the inherited parent env. */
 	denyEnv?: string;
 	parentClosePolicy?: "terminate" | "continue";
+	/** `message-to`: whom this agent may message; unset means `parent, children`. */
+	messageTo?: MessageRule;
+	/** `message-from`: who may message this agent; unset means `parent, children`. */
+	messageFrom?: MessageRule;
 }
 
 export interface ResolvedAgentDefinition extends AgentDefaults {
@@ -124,6 +134,7 @@ function parseAgentDefinition(
 	path: string,
 	source: "project" | "global",
 	cwdBase: string,
+	knownNames: Set<string>,
 	includeDisabled = false,
 ): ResolvedAgentDefinition | null {
 	const content = readFileSync(path, "utf8");
@@ -160,9 +171,13 @@ function parseAgentDefinition(
 		return block.join("\n").trim();
 	};
 
+	const name = get("name") ?? basename(path, ".md");
+	knownNames.add(name);
 	const enabledRaw = get("enabled");
 
 	if (enabledRaw === "false" && !includeDisabled) return null;
+	assertAgentNameIsNotSelectorKeyword(name, path);
+	const messageRules = readMessageRuleFields(frontmatter, path);
 	const spawningRaw = get("spawning");
 	const autoExitRaw = get("auto-exit");
 	const allowModelOverrideRaw = get("allow-model-override");
@@ -221,7 +236,7 @@ function parseAgentDefinition(
 	const visibleTo = parseVisibleTo(get("visible-to"));
 
 	const definition: ResolvedAgentDefinition = {
-		name: get("name") ?? basename(path, ".md"),
+		name,
 		description: get("description"),
 		source,
 		path,
@@ -272,6 +287,8 @@ function parseAgentDefinition(
 	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
 	setOptionalField(definition, "llmAsVerifierCriteria", llmAsVerifierCriteria);
 	setOptionalField(definition, "worktree", parseWorktree(get("worktree"), hasKey("worktree"), path));
+	setOptionalField(definition, "messageTo", messageRules.messageTo);
+	setOptionalField(definition, "messageFrom", messageRules.messageFrom);
 
 	return definition;
 }
@@ -417,6 +434,7 @@ export function getEffectiveAgentDefinitions(
 ): ResolvedAgentDefinition[] {
 	const configDir = getAgentConfigDir();
 	const agents = new Map<string, ResolvedAgentDefinition>();
+	const knownNames = new Set<string>();
 
 	const dirs = [
 		{
@@ -437,12 +455,20 @@ export function getEffectiveAgentDefinitions(
 		for (const file of readdirSync(dir)
 			.filter((entry) => entry.endsWith(".md"))
 			.toSorted((a, b) => a.localeCompare(b))) {
-			const definition = parseAgentDefinition(join(dir, file), source, cwdBase, options.includeDisabled === true);
+			const definition = parseAgentDefinition(
+				join(dir, file),
+				source,
+				cwdBase,
+				knownNames,
+				options.includeDisabled === true,
+			);
 
 			if (!definition) continue;
 			agents.set(definition.name, definition);
 		}
 	}
+
+	for (const definition of agents.values()) assertMessageRuleAgentsKnown(definition, knownNames);
 
 	return [...agents.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 }
