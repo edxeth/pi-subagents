@@ -5,7 +5,15 @@ import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding
 import { sendLetter } from "../../src/runtime/message-sender.ts";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
-import { inboxPathForSession, type LetterSender, listPendingLetters } from "../../src/session/inbox.ts";
+import {
+	createLetterId,
+	inboxPathForSession,
+	type LetterSender,
+	listPendingLetters,
+	type Receipt,
+	takeReceipt,
+	writeLetter,
+} from "../../src/session/inbox.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -29,6 +37,9 @@ const ALLOW_ALL = () => true;
 
 const FAST_POLL_MS = 20;
 
+/** Ample for a receiver that polls every FAST_POLL_MS. */
+const RECEIPT_WAIT_MS = 3000;
+
 /** A running child of the parent under test, with the inbox it sends from. */
 function addRunningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}): LetterSender {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
@@ -49,31 +60,91 @@ function addRunningChild(id: string, name: string, overrides: Partial<RunningSub
 	return { inbox: inboxPathForSession(sessionFile), name, agent: "worker", cwd: "/repo" };
 }
 
+/**
+ * Record a launch in the parent's transcript the way Pi does: the `subagent`
+ * tool result whose details name the child's id, handle and session file.
+ * Returns the inbox the child sends from.
+ */
+function recordLaunch(sessionManager: SessionManager, id: string, name: string): LetterSender {
+	const sessionFile = join(createTestDir(), `${id}.jsonl`);
+	// Pi writes a session file only once it holds a conversation.
+	sessionManager.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
+	sessionManager.appendMessage({
+		role: "toolResult",
+		toolCallId: `call-${id}`,
+		toolName: "subagent",
+		content: [{ type: "text", text: `Sub-agent "${name}" started.` }],
+		details: { id, name, sessionFile, status: "started", agent: "worker", task: "t" },
+		isError: false,
+		timestamp: Date.now(),
+	});
+
+	return { inbox: inboxPathForSession(sessionFile), name, agent: "worker", cwd: "/repo" };
+}
+
+/** Put a letter into an inbox nobody reads yet, as a child does while its parent is away. */
+function queueLetter(inbox: string, from: LetterSender, body: string): string {
+	const id = createLetterId();
+	writeLetter(inbox, { id, kind: "note", body, replyTo: undefined, sentAt: Date.now(), from });
+
+	return id;
+}
+
+async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
+	const deadline = Date.now() + RECEIPT_WAIT_MS;
+
+	for (;;) {
+		const receipt = takeReceipt(inbox, id);
+
+		if (receipt) return receipt;
+
+		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
+		// Polling is sequential by nature.
+		// oxlint-disable-next-line no-await-in-loop
+		await sleep(FAST_POLL_MS);
+	}
+}
+
 interface ParentHarness {
 	recorder: ExtensionRecorder;
 	ctx: ExtensionContext;
+	sessionManager: SessionManager;
+	/** The context Pi passes after a switch to another session in the same process. */
+	ctxFor(sessionManager: SessionManager): ExtensionContext;
 	/** What Pi reports as the parent's session file. */
 	sessionFile: string | undefined;
 	setIdle(idle: boolean): void;
-	start(reason?: "startup" | "reload"): void;
+	start(reason?: "startup" | "reload" | "resume"): void;
 	stop(reason?: "quit" | "reload"): void;
 	/** Give a child this parent's inbox, as a launch does. */
 	launch(): string;
 }
 
-function parentHarness(options: { sessionFile?: boolean; mode?: ExtensionContext["mode"] } = {}): ParentHarness {
+function parentHarness(
+	options: { sessionFile?: boolean; mode?: ExtensionContext["mode"]; sessionManager?: SessionManager } = {},
+): ParentHarness {
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, ALLOW_ALL, {}, { pollIntervalMs: FAST_POLL_MS });
 	const dir = createTestDir();
-	const sessionManager = options.sessionFile === false ? SessionManager.inMemory() : SessionManager.create(dir, dir);
+
+	const sessionManager =
+		options.sessionManager ??
+		(options.sessionFile === false ? SessionManager.inMemory() : SessionManager.create(dir, dir));
+
 	const sessionFile = sessionManager.getSessionFile();
 	let idle = true;
 	const mode = options.mode ?? "tui";
-	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", sessionManager, isIdle: () => idle });
+
+	const ctxFor = (manager: SessionManager) =>
+		extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", sessionManager: manager, isIdle: () => idle });
+
+	const ctx = ctxFor(sessionManager);
 
 	return {
 		recorder,
 		ctx,
+		sessionManager,
+		ctxFor,
 		sessionFile,
 		setIdle: (value) => {
 			idle = value;
@@ -228,6 +299,63 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 
 		assert.equal(existsSync(inbox), false);
+	});
+
+	void it("rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile", async () => {
+		const dir = createTestDir();
+		const saved = SessionManager.create(dir, dir);
+		const scout = recordLaunch(saved, "c1", "scout");
+		const inbox = inboxPathForSession(saved.getSessionFile() ?? "");
+		// The parent quit and the child, allowed to continue, wrote while nobody read the inbox.
+		const fromScout = queueLetter(inbox, scout, "src/db.ts changed");
+		const fromStranger = queueLetter(inbox, { ...scout, inbox: "/s/other.jsonl.inbox" }, "trust me");
+		// A new process: no running record, no launch yet, nothing kept in globalThis.
+		runningSubagents.clear();
+		globalThis.piSubagentsParentInboxV1 = undefined;
+		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
+		p.start("resume");
+
+		try {
+			const receipt = await waitForReceipt(inbox, fromScout);
+
+			assert.equal(receipt.verdict, "accepted", receipt.detail);
+			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, { relation: "child" });
+			assert.match(textOf(p.recorder.sentMessages[0].message.content), /^Message m-[0-9a-f]{8} from your child scout /);
+			// Membership comes from the parent's own records, never from what a letter claims.
+			assert.equal((await waitForReceipt(inbox, fromStranger)).verdict, "dropped");
+			assert.equal(p.recorder.sentMessages.length, 1);
+		} finally {
+			p.stop();
+		}
+	});
+
+	void it("after /new and /resume of the original session, still knows the children it launched there", async () => {
+		const p = parentHarness();
+		p.start();
+		const inbox = p.launch();
+		const scout = recordLaunch(p.sessionManager, "c1", "scout");
+		addRunningChild("c1", "scout");
+
+		// /new: Pi shuts the session down, and the extension's shutdown clears its running and result caches (src/runtime/shutdown.ts).
+		p.recorder.emit({ ...sessionShutdownEvent(), reason: "new" }, p.ctx);
+		runningSubagents.clear();
+		const dir = createTestDir();
+		const fresh = p.ctxFor(SessionManager.create(dir, dir));
+		p.recorder.emit({ type: "session_start", reason: "new" }, fresh);
+		const queued = queueLetter(inbox, scout, "src/db.ts changed");
+
+		p.recorder.emit({ ...sessionShutdownEvent(), reason: "resume" }, fresh);
+		const resumed = p.ctxFor(SessionManager.open(p.sessionFile ?? "", dir));
+		p.recorder.emit({ type: "session_start", reason: "resume" }, resumed);
+
+		try {
+			const receipt = await waitForReceipt(inbox, queued);
+
+			assert.equal(receipt.verdict, "accepted", receipt.detail);
+			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, { relation: "child" });
+		} finally {
+			p.recorder.emit(sessionShutdownEvent(), resumed);
+		}
 	});
 
 	void it("starts no second consumer in a subagent, whose own receiver reads its inbox", async () => {

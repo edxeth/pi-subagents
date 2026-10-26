@@ -37,8 +37,9 @@ import { installTaskScope } from "./task-scope.ts";
  * (`installMessageReceiver`, from the child extension graph); a top-level
  * session's receiver starts at its first launch (`installInboxReceiver`,
  * wired in `src/tools/parent-messaging.ts`). Letters come from the parent
- * (`PI_SUBAGENT_PARENT_INBOX`) or from a child this process launched
- * (`message-family.ts`); any other sender is dropped.
+ * (`PI_SUBAGENT_PARENT_INBOX`) or from a child this session launched
+ * (`message-family.ts`: running, ended, or recorded in its transcript); any
+ * other sender is dropped.
  *
  * It lives in the child extension graph, so it loads no typebox, pi-ai or
  * pi-tui, and every handle it opens is `unref()`'d and closed at
@@ -82,8 +83,8 @@ export interface ReceiverPlace {
 export interface InboxReceiverOptions extends MessageReceiverOptions {
 	/** The place for the session that just started. */
 	place(ctx: ExtensionContext): ReceiverPlace;
-	/** Whether to read the inbox from session start on; otherwise `start()` begins it. */
-	startsAtSessionStart(): boolean;
+	/** Whether to read the inbox of the session that just started from its start on; otherwise `start()` begins it. */
+	startsAtSessionStart(ctx: ExtensionContext): boolean;
 	/** Create the inbox before the first watch; the default creates it with mode 0700 when missing. */
 	prepareInbox?: (inbox: string) => void;
 }
@@ -184,12 +185,12 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	const consumer = { close: stopWatching };
 
 	/** The sender as this receiver knows it: its parent or a child this process launched; undefined for anyone else. */
-	function senderOf(letter: Letter, current: ReceiverPlace): KnownSender | undefined {
-		if (current.parentInbox !== undefined && letter.from.inbox === current.parentInbox) {
+	function senderOf(letter: Letter, here: ReceiverPlace, current: ExtensionContext): KnownSender | undefined {
+		if (here.parentInbox !== undefined && letter.from.inbox === here.parentInbox) {
 			return { relation: "parent", awaited: false };
 		}
 
-		const child = messageFamily()?.childByInbox(letter.from.inbox);
+		const child = messageFamily()?.childByInbox(letter.from.inbox, current.sessionManager);
 
 		return child && { relation: "child", id: child.id, awaited: child.awaited };
 	}
@@ -247,7 +248,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (!claimed) return;
 		const letter = readClaimedLetter(claimed);
-		const sender = letter && senderOf(letter, here);
+		const sender = letter && senderOf(letter, here, current);
 
 		const drop = (reason: string) => {
 			deleteClaimedLetter(claimed.path);
@@ -359,7 +360,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		place = options.place(startCtx);
 		cutOff = false;
 
-		if (options.startsAtSessionStart()) start();
+		if (options.startsAtSessionStart(startCtx)) start();
 	});
 
 	pi.on("tool_execution_start", (event: ToolExecutionStartEvent) => {

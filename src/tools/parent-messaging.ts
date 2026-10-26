@@ -1,9 +1,10 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type FamilyChild, type MessageAddress, publishMessageFamily } from "../runtime/message-family.ts";
 import { installInboxReceiver, type MessageReceiverOptions } from "../runtime/message-receiver.ts";
 import { resolveChildTarget } from "../runtime/message-targets.ts";
 import { ownInboxPath, parentInboxSlot, prepareParentInbox, removeTemporaryInbox } from "../runtime/parent-inbox.ts";
 import { completedSubagentResults, runningSubagents } from "../runtime/state.ts";
+import { recordedChildren } from "../session/child-launch-records.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { subagentMessageRenderers } from "./subagent-message-render.ts";
@@ -17,7 +18,9 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  *   receiver knows a letter from a child and whether this session waits for
  *   that child's result, and a subagent's tool can address its own children.
  * - In a top-level session it starts the receiver of the session's own inbox
- *   at the first launch (`parent-inbox.ts`) and registers `subagent_message`
+ *   at the first launch (`parent-inbox.ts`), or at session start when the
+ *   transcript records a launch (a resumed session rejoins its tree,
+ *   `child-launch-records.ts`), and registers `subagent_message`
  *   for its running direct children. A subagent's receiver and tool live in
  *   the child extension graph (`child-messaging.ts`), so this registers
  *   neither there.
@@ -27,7 +30,7 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  * tool and the receiver; `deny-tools: subagent_message` removes the tool.
  */
 
-function childByInbox(inbox: string): FamilyChild | undefined {
+function childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">): FamilyChild | undefined {
 	for (const running of runningSubagents.values()) {
 		if (inboxPathForSession(running.sessionFile) !== inbox) continue;
 
@@ -42,7 +45,12 @@ function childByInbox(inbox: string): FamilyChild | undefined {
 		}
 	}
 
-	return undefined;
+	// A resumed session has no running record of the children it launched before; its transcript has.
+	const recorded = recordedChildren(session.getEntries()).find(
+		(child) => inboxPathForSession(child.sessionFile) === inbox,
+	);
+
+	return recorded && { id: recorded.id, name: recorded.name, awaited: false };
 }
 
 function resolveChild(to: string): MessageAddress {
@@ -56,7 +64,11 @@ function resolveChild(to: string): MessageAddress {
 	};
 }
 
-/** The top-level session's receiver: it starts at the first launch and, after that, at every session start of this process. */
+/**
+ * The top-level session's receiver: it starts at the first launch and, after
+ * that, at every session start of this process; it also starts at the start
+ * of a session whose transcript records a launch.
+ */
 function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, options: MessageReceiverOptions): void {
 	const receiver = installInboxReceiver(pi, {
 		...options,
@@ -65,7 +77,9 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 
 			return { inbox: ownInboxPath(sessionFile, env), transcript: sessionFile, parentInbox: undefined };
 		},
-		startsAtSessionStart: () => parentInboxSlot().receiverWanted,
+		// A resumed session rejoins its tree: children it launched before may have written while it was away.
+		startsAtSessionStart: (ctx) =>
+			parentInboxSlot().receiverWanted || recordedChildren(ctx.sessionManager.getEntries()).length > 0,
 		prepareInbox: prepareParentInbox,
 	});
 

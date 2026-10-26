@@ -1,3 +1,4 @@
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { MessageRecipient } from "./message-sender.ts";
 import type { MemberRelation } from "./message-rules.ts";
 
@@ -30,7 +31,12 @@ export type MessageAddress =
 	| { refusal: string; recipient?: undefined; relation?: undefined };
 
 export interface MessageFamily {
-	childByInbox(inbox: string): FamilyChild | undefined;
+	/**
+	 * The child that sends from this inbox: one this process runs or ran, or one
+	 * the receiver's own session records launching (`session`), which a
+	 * resumed session has no running record of.
+	 */
+	childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">): FamilyChild | undefined;
 	/** Resolve `to` among this session's running children. */
 	resolveChild(to: string): MessageAddress;
 }
