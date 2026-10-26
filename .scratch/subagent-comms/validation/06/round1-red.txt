@@ -1,0 +1,78 @@
+# Round 1 red: test/runtime/task-scope.test.ts against tree 0eebde818 (before src/runtime/task-scope.ts)
+# Command (PI_SUBAGENT_* unset): node --test test/runtime/task-scope.test.ts
+# Expected failures: "child first" reload (the reviewer's P1: message spend reset by reload) and both
+# "one shared task per input" cases (a second input handler reset a letter charged between handlers).
+# After this run the test only got a local variable rename (process -> spawning) and typed
+# start/input/shutdown helpers instead of one union emit; no assertion changed.
+
+▶ one task scope for observation and messaging (ADR 0006, Budgets)
+  ✖ keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (child first) (89.645799ms)
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (child first) (9.609524ms)
+  ✔ keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (main first) (61.361507ms)
+  ✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (main first) (8.327849ms)
+✖ one task scope for observation and messaging (ADR 0006, Budgets) (172.565021ms)
+ℹ tests 4
+ℹ suites 1
+ℹ pass 1
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2569.661506
+
+✖ failing tests:
+
+test at test/runtime/task-scope.test.ts:86:8
+✖ keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (child first) (89.645799ms)
+  AssertionError [ERR_ASSERTION]: the message spend survives
+  + actual - expected
+  
+  + 'accepted'
+  - 'the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/06-context-and-loop-limits/test/runtime/task-scope.test.ts:108:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'accepted',
+    expected: 'the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/task-scope.test.ts:126:8
+✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (child first) (9.609524ms)
+  AssertionError [ERR_ASSERTION]: the second handler starts no second task
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/06-context-and-loop-limits/test/runtime/task-scope.test.ts:139:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/task-scope.test.ts:126:8
+✖ starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (main first) (8.327849ms)
+  AssertionError [ERR_ASSERTION]: the second handler starts no second task
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/06-context-and-loop-limits/test/runtime/task-scope.test.ts:139:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
