@@ -21,6 +21,7 @@ import {
 import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import { admitLetterToTask, installMessageTaskScope } from "./message-budgets.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { DEFAULT_MESSAGE_RULE, formatMessageRule, type MemberRelation, messageRuleAllows } from "./message-rules.ts";
 
@@ -37,8 +38,8 @@ import { DEFAULT_MESSAGE_RULE, formatMessageRule, type MemberRelation, messageRu
  * alive forever.
  *
  * Out of scope here: showing claimed letters again after a crash, an Escape or
- * a reload (ticket 05), budgets beyond the body cap (ticket 06), rules from
- * agent files (ticket 07), and letters from children (ticket 04).
+ * a reload (ticket 05), rules from agent files (ticket 07), and letters from
+ * children (ticket 04). The per-task budgets live in `message-budgets.ts`.
  */
 
 /** The backstop poll beside the folder watcher, which can miss events (network folders, a recreated inbox). */
@@ -89,6 +90,11 @@ function isOneShot(ctx: ExtensionContext): boolean {
 	return ctx.mode === "print" || ctx.mode === "json";
 }
 
+/** Whether showing a letter starts a turn: a request that arrives while an interactive receiver is idle. */
+function wouldWake(kind: Letter["kind"], phase: DrainPhase, current: ExtensionContext): boolean {
+	return phase === "live" && kind === "request" && current.isIdle() && !isOneShot(current);
+}
+
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
 function intakeRefusal(letter: Letter, relation: MemberRelation, envelope: string): string | undefined {
 	if (!messageRuleAllows(DEFAULT_MESSAGE_RULE, relation)) {
@@ -125,6 +131,7 @@ export function installMessageReceiver(
 	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
 	const inbox = inboxPathForSession(sessionFile);
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
+	installMessageTaskScope(pi, sessionFile, env);
 	const slot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined, unacknowledged: new Map() });
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
@@ -159,6 +166,7 @@ export function installMessageReceiver(
 		phase: DrainPhase,
 		current: ExtensionContext,
 		drafts: CustomMessageEntryDraft[],
+		wakes: boolean,
 	) {
 		if (phase === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
@@ -173,7 +181,7 @@ export function installMessageReceiver(
 			return busyState();
 		}
 
-		if (phase === "live" && !isOneShot(current) && message.details.kind === "request") {
+		if (wakes) {
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 
 			return "idle; this request starts a turn";
@@ -198,7 +206,11 @@ export function installMessageReceiver(
 			const letter = readClaimedLetter(claimed);
 			const relation = letter ? relationOf(letter) : "other";
 			const content = letter ? renderMessageEnvelope(letter, current.cwd) : "";
-			const refusal = letter ? intakeRefusal(letter, relation, content) : "the letter could not be read";
+			const wakes = letter !== undefined && wouldWake(letter.kind, phase, current);
+
+			const refusal = letter
+				? (intakeRefusal(letter, relation, content) ?? admitLetterToTask(letter, content, wakes))
+				: "the letter could not be read";
 
 			if (!letter || refusal) {
 				deleteClaimedLetter(claimed.path);
@@ -219,7 +231,7 @@ export function installMessageReceiver(
 				},
 			};
 
-			const state = show(message, phase, current, drafts);
+			const state = show(message, phase, current, drafts, wakes);
 			slot.unacknowledged.set(letter.id, claimed.path);
 			writeReceipt(inbox, { id: letter.id, verdict: "accepted", detail: state });
 		}
