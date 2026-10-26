@@ -1,0 +1,125 @@
+# Round-1 src/runtime/attention-alerts.ts (git show HEAD:src/runtime/attention-alerts.ts, tip 143839fc4) with the round-2 tests
+# .scratch/subagent-comms/validation/10/run-focused.sh test/runtime/attention-alerts.test.ts test/runtime/attention-alerts-escape.test.ts
+▶ needs-attention alerts at Pi's queue boundary
+  ✔ records an alert that Escape cleared from the queue after the run settles, without a turn and charged once (293.204003ms)
+  ✔ records a consumed alert once and never shows it again after the run settles (201.067449ms)
+  ✖ leaves an alert that a rpc abort kept in the queue to the next run: recorded once (201.84591ms)
+  ✖ leaves an alert that a print abort kept in the queue to the next run: recorded once (195.080569ms)
+  ✔ records an alert once when Escape clears it during the model's open response, also after the next run (277.305945ms)
+  ✖ leaves an alert that a manual compaction's abort kept in the queue to the next run: recorded once (274.557791ms)
+✖ needs-attention alerts at Pi's queue boundary (1447.068449ms)
+▶ needs-attention alerts to the direct parent
+  ✔ alerts once when the same call failed 4 times in a row, listing the options, and wakes the parent (16.298043ms)
+  ✔ alerts when the same call and result repeat 5 times in a row, not 4 (3.167067ms)
+  ✔ alerts again for a new generation or another reason of the same child (5.06105ms)
+  ✔ sends at most 8 alerts per task, says which is the last, and sends a held one in the next task (15.447574ms)
+  ✔ never alerts on a run that is over, a stale state file, a verified run, or a child a wait owns (4.145976ms)
+  ✔ records an alert without a turn after the user stopped the run with Escape, until the next run (126.303881ms)
+  ✔ keeps the Escape stop across /reload: the next extension instance wakes no one until the next run (122.549789ms)
+  ✔ records again, after a /reload, an alert a settled run lost, never one the session recorded (183.498137ms)
+  ✖ records an alert Escape cleared again on the second pass after the settle, once and without a turn (4.653102ms)
+  ✖ leaves the queued alert alone when a manual compaction aborted the run without clearing the queue (2.667067ms)
+  ✔ ends the Escape stop at a session boundary: a new session's alerts wake it (62.609266ms)
+  ✔ comes with observation in the parent: on with subagent_status, off with PI_SUBAGENT_DISABLE_OBSERVATION (2504.208609ms)
+  ✔ polls with an unref'd timer that stops at shutdown (61.349172ms)
+  ✔ stops and says so when the task budget file cannot be written, instead of crashing (61.897922ms)
+✖ needs-attention alerts to the direct parent (3179.532948ms)
+ℹ tests 20
+ℹ suites 2
+ℹ pass 15
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5609.521939
+
+✖ failing tests:
+
+test at test/runtime/attention-alerts-escape.test.ts:314:8
+✖ leaves an alert that a rpc abort kept in the queue to the next run: recorded once (201.84591ms)
+  AssertionError [ERR_ASSERTION]: the steer is still queued after the settle
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/runtime/attention-alerts-escape.test.ts:327:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/attention-alerts-escape.test.ts:314:8
+✖ leaves an alert that a print abort kept in the queue to the next run: recorded once (195.080569ms)
+  AssertionError [ERR_ASSERTION]: the steer is still queued after the settle
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/runtime/attention-alerts-escape.test.ts:327:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/attention-alerts-escape.test.ts:358:7
+✖ leaves an alert that a manual compaction's abort kept in the queue to the next run: recorded once (274.557791ms)
+  AssertionError [ERR_ASSERTION]: the steer is still queued after the compaction
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/runtime/attention-alerts-escape.test.ts:373:10)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/attention-alerts.test.ts:366:7
+✖ records an alert Escape cleared again on the second pass after the settle, once and without a turn (4.653102ms)
+  AssertionError [ERR_ASSERTION]: the first pass may run before a manual compaction announces itself
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/runtime/attention-alerts.test.ts:380:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/attention-alerts.test.ts:396:7
+✖ leaves the queued alert alone when a manual compaction aborted the run without clearing the queue (2.667067ms)
+  AssertionError [ERR_ASSERTION]: the next run consumes the queued steer; nothing is sent again
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/runtime/attention-alerts.test.ts:421:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

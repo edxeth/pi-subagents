@@ -769,7 +769,7 @@ When a running child makes the same call with the same result 5 times in a row, 
 - One alert per child, generation and reason. At most 8 per task, counted in `<session file>.task-budget` like the observation output; the 8th says it is the last. An alert the budget holds back goes out in the next task if the child is still stuck.
 - A child whose result the parent waits for (a sync launch, or a wait) is not alerted on until the wait ends: the parent cannot act before the result arrives.
 - The alert wakes an idle parent, except after the user stopped the parent's run with Escape: then it is recorded without starting a turn, until the next run or another session. A `/reload` keeps that stop.
-- An alert counts as delivered only when the parent's session records it. An alert that Escape cleared from the queue is recorded again, once and without a turn, after the run settles; it is not charged twice.
+- An alert counts as delivered only when the parent's session records it. In the interactive TUI, Escape clears queued messages, so an alert that Escape cleared from the queue is recorded again, once and without a turn, a few seconds after the run settles; it is not charged twice. An abort that keeps the queue (RPC and print mode, or `/compact` typed while the model streams) leaves the alert queued, and the next run shows it.
 - Alerts come with `subagent_status`: `deny-tools: subagent_status` or `PI_SUBAGENT_DISABLE_OBSERVATION=1` turns them off too.
 
 ### Transcript export

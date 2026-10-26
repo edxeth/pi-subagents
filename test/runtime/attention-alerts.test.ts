@@ -363,6 +363,64 @@ void describe("needs-attention alerts to the direct parent", () => {
 		assert.equal(remainingAttentionAlerts(), 6, "each alert is charged once");
 	});
 
+	void it("records an alert Escape cleared again on the second pass after the settle, once and without a turn", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		startObservationTask(undefined);
+		const ctx = extensionContext({ mode: "tui" });
+		const parent = new ExtensionRecorder();
+		installAttentionAlerts(parent.api, 10);
+		parent.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		try {
+			parent.emit({ type: "agent_start" }, ctx);
+			writeState(runningChild(), { callStreak: FAILING });
+			t.mock.timers.tick(10);
+			parent.emit({ type: "agent_settled", aborted: true }, ctx);
+			t.mock.timers.tick(10);
+			assert.equal(alertsOf(parent).length, 1, "the first pass may run before a manual compaction announces itself");
+			t.mock.timers.tick(10);
+			t.mock.timers.tick(10);
+		} finally {
+			parent.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+
+		assert.deepEqual(
+			alertsOf(parent).map((sent) => [detailsOf(sent).alertId, sent.options]),
+			[
+				[detailsOf(alertsOf(parent)[0]).alertId, { triggerTurn: true, deliverAs: "steer" }],
+				[detailsOf(alertsOf(parent)[0]).alertId, { triggerTurn: false }],
+			],
+		);
+	});
+
+	void it("leaves the queued alert alone when a manual compaction aborted the run without clearing the queue", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		startObservationTask(undefined);
+		const ctx = extensionContext({ mode: "tui" });
+		const parent = new ExtensionRecorder();
+		installAttentionAlerts(parent.api, 10);
+		parent.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		try {
+			parent.emit({ type: "agent_start" }, ctx);
+			writeState(runningChild(), { callStreak: FAILING });
+			t.mock.timers.tick(10);
+			parent.emit({ type: "agent_settled", aborted: true }, ctx);
+			// A pass while other extensions' settle handlers still run, then the compaction starts.
+			t.mock.timers.tick(10);
+			parent.emit(
+				{ type: "session_compact_failed", reason: "manual", aborted: false, willRetry: false, fromExtension: false },
+				ctx,
+			);
+
+			for (let tick = 0; tick < 3; tick++) t.mock.timers.tick(10);
+		} finally {
+			parent.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+
+		assert.equal(alertsOf(parent).length, 1, "the next run consumes the queued steer; nothing is sent again");
+	});
+
 	void it("ends the Escape stop at a session boundary: a new session's alerts wake it", async () => {
 		startObservationTask(undefined);
 		const before = new ExtensionRecorder();

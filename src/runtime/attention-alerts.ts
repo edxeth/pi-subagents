@@ -45,8 +45,12 @@ type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & {
 /** An alert sent but not yet found in the parent's session. */
 interface UnrecordedAlert {
 	message: AttentionAlertMessage;
-	/** A run settled since it was sent: a steer still missing then was cleared (Escape) and is not coming. */
-	settled: boolean;
+	/**
+	 * Whether Escape cleared it from Pi's queue: `suspected` from an aborted
+	 * settle in interactive mode, `certain` one pass later, when a manual
+	 * compaction would have taken the suspicion back (see `markUnrecordedAlertsLost`).
+	 */
+	loss: "none" | "suspected" | "certain";
 }
 
 /** What one process keeps across `/reload`, which replaces the extension instance but keeps the session. */
@@ -156,7 +160,7 @@ export function sendDueAttentionAlerts(sink: ParentMessageSink, pass: AttentionA
 			details,
 		};
 
-		slot.unrecorded.set(details.alertId, { message, settled: false });
+		slot.unrecorded.set(details.alertId, { message, loss: "none" });
 		sink.sendMessage(message, pass.wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
 	}
 }
@@ -180,27 +184,69 @@ function recordedAlertIds(entries: readonly SessionEntry[]): Set<unknown> {
 }
 
 /**
- * A run settled: every alert sent before it and still missing from the
- * session was lost, because Escape clears queued steers and a run that ends
- * normally drains them first. The next pass, not this handler, records them
- * again: an alert sent while other `agent_settled` handlers run is deferred
- * by Pi until they end, and is recorded by then.
+ * Which aborts lose a queued alert. Extensions cannot see Pi's queue, so the
+ * decision rests on what each mode's abort does (Pi 1.4.0, files under
+ * `@earendil-works/pi-coding-agent/dist/`):
  *
- * Accepted limitation: an abort without Escape's queue clear (an RPC abort)
- * keeps the steer queued for the next run, so that alert shows twice. A
- * duplicate costs less than a lost alert; extensions cannot see the queue.
+ * - Interactive mode (`ctx.mode === "tui"`) clears the queue before every
+ *   abort of a run: Escape (`modes/interactive/interactive-mode.js:2377-2379`),
+ *   an extension's `ctx.abort()` (`agent-session.js:2819-2823` calls the
+ *   abort handler bound at `interactive-mode.js:1477-1481`, and the context
+ *   at `interactive-mode.js:1732-1734`) all call
+ *   `restoreQueuedMessagesToEditor({ abort: true })` (`:3852-3869`), which
+ *   calls `clearAllQueues()` (`:3820-3821`) and so
+ *   `AgentSession.clearQueue()` (`agent-session.js:1944-1952`) before
+ *   `abort()`. A tree move clears first too (`interactive-mode.js:4647-4649`).
+ *   An alert missing from the session after such an aborted settle was cleared.
+ * - RPC mode aborts without a clear (`modes/rpc/rpc-mode.js:327-329`), and so
+ *   does `ctx.abort()` in print and JSON mode, which bind no abort handler
+ *   (`agent-session.js:2824`, `modes/print-mode.js:53-54`). The steer stays
+ *   queued; the next run's first steering poll consumes it
+ *   (`@earendil-works/pi-agent-core/dist/agent-loop.js:90`). Recording it
+ *   again would show it twice, so these modes never do. RPC mode has a UI
+ *   (`ctx.hasUI` is true, `modes/rpc/rpc-mode.js:230-232`), so the mode, not
+ *   `hasUI`, decides.
+ * - One interactive abort keeps the queue: a manual compaction (`/compact`
+ *   typed while the model streams, which `interactive-mode.js:2611-2615`
+ *   runs before the streaming check at `:2678`, or an extension's
+ *   `ctx.compact()`) calls `abort()` (`agent-session.js:2230-2231`), which
+ *   never clears (`:1971-1982`). The compaction starts only after every
+ *   `agent_settled` handler has run, and announces itself to extensions with
+ *   `session_before_compact` before any slow step (`:2232-2261`), then with
+ *   `session_compact` or `session_compact_failed`, all with reason `manual`;
+ *   these take the suspicion back. So an aborted settle only makes a loss
+ *   suspected; the pass after the first pass that sees it makes it certain,
+ *   and the pass after that records the alert again. A pass can run while
+ *   other extensions' `agent_settled` handlers still wait, before the
+ *   compaction can announce itself.
+ *
+ * Remaining edges, each in the rare overlap of an alert still queued and a
+ * `/compact` typed while the model streams: Escape and then `/compact`
+ * within two passes lose the alert (the compaction takes the loss back), and
+ * `agent_settled` handlers of other extensions that wait longer than a whole
+ * pass interval before such a compaction show it twice. A lost alert is the
+ * side chosen in the first case: the child's stuck signs still show in its
+ * roster line and status, while a duplicate breaks one alert per child,
+ * generation and reason.
  */
-function noteAttentionRunSettled(): void {
-	for (const alert of slot.unrecorded.values()) alert.settled = true;
+function markUnrecordedAlertsLost(): void {
+	for (const alert of slot.unrecorded.values()) alert.loss = "suspected";
+}
+
+/** A manual compaction aborted the run without clearing the queue: every unrecorded steer is still queued. */
+function keepQueuedAlertsOnManualCompaction(event: { reason: "manual" | "threshold" | "overflow" }): void {
+	if (event.reason !== "manual") return;
+
+	for (const alert of slot.unrecorded.values()) alert.loss = "none";
 }
 
 /**
- * Record again, without a turn and without charging the budget a second time,
- * each alert that a settled run lost: sent before the settle and not in
- * `entries`, the parent's session. An alert counts as delivered only when
- * the session records it, not when it is queued. Pi records an idle session's
- * message at once, and a running session's message without a turn before
- * that run settles, so a recorded-again alert is not lost again.
+ * Forget the alerts the parent's session now records, and record again,
+ * without a turn and without charging the budget a second time, each alert
+ * Escape certainly cleared. An alert counts as delivered only when the
+ * session records it, not when it is queued. An idle session records a
+ * message without a turn at once; a running one before that run settles,
+ * even an aborted one (`agent-session.js` flushes it in `_startRun`'s `finally`).
  */
 function reshowLostAttentionAlerts(sink: ParentMessageSink, entries: readonly SessionEntry[]): void {
 	if (slot.unrecorded.size === 0) return;
@@ -211,9 +257,11 @@ function reshowLostAttentionAlerts(sink: ParentMessageSink, entries: readonly Se
 	for (const id of slot.unrecorded.keys()) if (recorded.has(id)) slot.unrecorded.delete(id);
 
 	for (const alert of slot.unrecorded.values()) {
-		if (!alert.settled) continue;
-		alert.settled = false;
-		sink.sendMessage(alert.message, { triggerTurn: false });
+		if (alert.loss === "suspected") alert.loss = "certain";
+		else if (alert.loss === "certain") {
+			alert.loss = "none";
+			sink.sendMessage(alert.message, { triggerTurn: false });
+		}
 	}
 }
 
@@ -223,7 +271,7 @@ function reshowLostAttentionAlerts(sink: ParentMessageSink, entries: readonly Se
  * After the user stops a run with Escape, an alert is recorded without a turn,
  * so it does not restart the run the user just stopped; the next run, or
  * another session, ends that, and a `/reload` keeps it. An alert that Escape
- * cleared from the queue is recorded again by the first pass after the settle.
+ * cleared from the queue is recorded again by the second pass after the settle.
  * The poll timer is unref'd and stops at shutdown. A pass that throws (the
  * task budget file cannot be written) stops the alerts for this runtime and
  * says so in the session, instead of crashing the process from a timer.
@@ -276,8 +324,15 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	pi.on("agent_start", () => {
 		slot.stoppedByEscape = false;
 	});
-	pi.on("agent_settled", (event) => {
+	pi.on("agent_settled", (event, settledCtx) => {
 		slot.stoppedByEscape = event.aborted;
-		noteAttentionRunSettled();
+
+		// A later pass, not this handler, records lost alerts: Pi defers an alert
+		// sent while other `agent_settled` handlers run until they end.
+		if (event.aborted && settledCtx.mode === "tui") markUnrecordedAlertsLost();
 	});
+
+	pi.on("session_before_compact", keepQueuedAlertsOnManualCompaction);
+	pi.on("session_compact", keepQueuedAlertsOnManualCompaction);
+	pi.on("session_compact_failed", keepQueuedAlertsOnManualCompaction);
 }
