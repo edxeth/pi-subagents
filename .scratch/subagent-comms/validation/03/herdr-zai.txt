@@ -1,0 +1,24 @@
+
+> pi-subagents@2.9.2 test:live-herdr-parent-message
+> node scripts/test-live-herdr-parent-message.mjs
+
+
+== scenario background-note (zai/glm-5.3:max) ==
+  PASS parent receipt is accepted (Accepted by msg-note-2842060 (running slow_step for 23s). Message id: m-0900bff3.)
+  PASS parent receipt names the open tool and its age
+  PASS child session records the envelope with the letter id (m-0900bff3)
+  PASS envelope relation is parent
+  PASS child final report follows the note (HERON-2842060)
+  PASS parent surfaces the child's report with the code word
+  parent session /tmp/pi-fm-herdr-parent-message-PLqQjN/sessions/2026-10-26T22-10-12-011Z_01a17a43-95a9-7335-857d-0cffcaea3767.jsonl; child session /tmp/pi-fm-herdr-parent-message-PLqQjN/sessions/2026-10-26T22-10-21-822Z_b5767028-33726a20-58531345-f6d6.jsonl
+
+== scenario interactive-wake (zai/glm-5.3:max) ==
+  PASS note receipt is accepted and says the child is idle (Accepted by msg-wake-2842060 (idle; it reads this at its next turn). Message id: m-fa1e68f3.)
+  PASS child session records the note envelope (m-fa1e68f3)
+  PASS the note starts no run in the quiet window (0 agent_start events)
+  PASS no assistant message follows the note
+  PASS request receipt is accepted and says it starts a turn (Accepted by msg-wake-2842060 (idle; this request starts a turn). Message id: m-f90ba4db.)
+  FAIL scenario ran to the end (Timed out waiting for the parent to record the child's report.)
+
+11/12 checks passed
+FAIL [interactive-wake] scenario ran to the end
