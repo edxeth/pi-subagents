@@ -1,0 +1,78 @@
+▶ message-to and message-from fields (ADR 0006, Rules in agent files)
+  ✔ leaves unset fields unset, which means the default parent, children (16.963956ms)
+  ✔ reads both fields with the full grammar, agent names checked against the catalog (4.73858ms)
+  ✔ fails the load on an agent name the catalog does not have, naming the field, the value and the file (6.416466ms)
+  ✔ accepts the name of a disabled agent, which still has an agent file (2.347883ms)
+  ✔ fails the load on the malformed values the truth table lists (5.077523ms)
+  ✔ fails the load on an unknown key that starts with message or observ (7.834681ms)
+  ✖ reads a messaging field with whitespace before the colon like any other spelling of it (4.418912ms)
+  ✖ fails the load on an empty or whitespace-only value or entry, with or without whitespace before the colon (2.072984ms)
+  ✖ fails the load when a messaging field is set more than once (2.122014ms)
+  ✔ fails the load on an unknown message or observ key with whitespace before the colon (4.789983ms)
+  ✔ fails the load of an agent named like a selector keyword (5.027237ms)
+✖ message-to and message-from fields (ADR 0006, Rules in agent files) (66.097126ms)
+ℹ tests 11
+ℹ suites 1
+ℹ pass 8
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2770.125838
+
+✖ failing tests:
+
+test at test/agents/message-rule-fields.test.ts:127:7
+✖ reads a messaging field with whitespace before the colon like any other spelling of it (4.418912ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   from: undefined,
+  +   to: undefined
+  -   from: 'parent, reviewer',
+  -   to: 'none'
+    }
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:128:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { to: undefined, from: undefined },
+    expected: { to: 'none', from: 'parent, reviewer' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/agents/message-rule-fields.test.ts:141:7
+✖ fails the load on an empty or whitespace-only value or entry, with or without whitespace before the colon (2.072984ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: message-from : 
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:151:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: message-from: the value is empty.* \(got ""\) in .*worker\.md\.$/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at test/agents/message-rule-fields.test.ts:156:7
+✖ fails the load when a messaging field is set more than once (2.122014ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: message-to: parent
+  message-to: none, parent
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/agents/message-rule-fields.test.ts:163:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: message-to: the field is set more than once; keep one message-to line .* in .*worker\.md\.$/,
+    operator: 'throws',
+    diff: 'simple'
+  }

@@ -1,4 +1,5 @@
 import { formatMessageRule } from "../../src/agents/message-rule-syntax.ts";
+import { launchMessageRules, messageRuleEnv } from "../../src/runtime/message-rules.ts";
 import {
 	afterEach,
 	assert,
@@ -120,6 +121,68 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 
 		// An indented line belongs to a block value, not to a key.
 		assert.ok(loadWorker("env: |\n  message_level=debug"));
+	});
+
+	// Fail closed (ADR 0006, "Rules in agent files"): whitespace around the colon must not hide a field and turn it into the default.
+	void it("reads a messaging field with whitespace before the colon like any other spelling of it", () => {
+		assert.deepEqual(rules("message-to : none\nmessage-from\t:\tparent, reviewer"), {
+			to: "none",
+			from: "parent, reviewer",
+		});
+		assert.deepEqual(rules("message-to :parent"), { to: "parent", from: undefined });
+
+		// A spaced message-to: none reaches the child as none, so the child registers no tool.
+		assert.deepEqual(messageRuleEnv(launchMessageRules(loadWorker("message-to : none") ?? null)), {
+			PI_SUBAGENT_MESSAGE_TO: "none",
+			PI_SUBAGENT_MESSAGE_FROM: "parent, children",
+		});
+	});
+
+	void it("fails the load on an empty or whitespace-only value or entry, with or without whitespace before the colon", () => {
+		for (const [frontmatter, reason] of [
+			["message-from : ", /^Error: message-from: the value is empty.* \(got ""\) in .*worker\.md\.$/],
+			["message-to :", /message-to: the value is empty/],
+			["message-to:\t", /message-to: the value is empty/],
+			["message-to\t:\t \t", /message-to: the value is empty/],
+			["message-to: parent, ,children", /message-to: the value has an empty entry/],
+			["message-from : parent,\t,children", /message-from: the value has an empty entry/],
+			["message-to : none, parent", /message-to: none stands alone/],
+		] as const) {
+			assert.throws(() => loadWorker(frontmatter), reason, frontmatter);
+		}
+	});
+
+	// One field, one value: a second line must not be ignored, whichever line is the malformed one.
+	void it("fails the load when a messaging field is set more than once", () => {
+		for (const [frontmatter, key] of [
+			["message-to: parent\nmessage-to: none, parent", "message-to"],
+			["message-to: parent\nmessage-to: parent", "message-to"],
+			["message-to: none\nmessage-to : all", "message-to"],
+			["message-from : parent\nmessage-from: children", "message-from"],
+		] as const) {
+			assert.throws(
+				() => loadWorker(frontmatter),
+				new RegExp(`^Error: ${key}: the field is set more than once; keep one ${key} line .* in .*worker\\.md\\.$`),
+				frontmatter,
+			);
+		}
+	});
+
+	void it("fails the load on an unknown message or observ key with whitespace before the colon", () => {
+		for (const [line, key] of [
+			["message_to : parent", "message_to"],
+			["Message-To\t: parent", "Message-To"],
+			["observe :parent", "observe"],
+			["message -to: parent", "message -to"],
+		] as const) {
+			assert.throws(
+				() => loadWorker(line),
+				new RegExp(
+					`^Error: Unknown frontmatter key "${key}" in .*worker\\.md: keys starting with "message" or "observ" are reserved`,
+				),
+				line,
+			);
+		}
 	});
 
 	void it("fails the load of an agent named like a selector keyword", () => {

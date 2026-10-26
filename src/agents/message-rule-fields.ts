@@ -18,18 +18,40 @@ type MessageRuleKey = (typeof MESSAGE_RULE_KEYS)[number];
  */
 const RESERVED_KEY_PREFIXES = ["message", "observ"];
 
-/** Top-level frontmatter keys; indented lines belong to block values. */
-const FRONTMATTER_KEY = /^([^\s:#][^:]*):/;
+/**
+ * A top-level frontmatter line: the key before the first colon, the value
+ * after it. Indented lines belong to block values. The key is trimmed, so
+ * `message-to : none` is the `message-to` field, not an unknown line that
+ * leaves the default in place.
+ */
+const FRONTMATTER_LINE = /^([^\s:#][^:]*):(.*)$/;
 
 function fail(key: MessageRuleKey, reason: string, raw: string, path: string): never {
 	throw new Error(`${key}: ${reason} (got ${JSON.stringify(raw)}) in ${path}.`);
 }
 
-function assertNoUnknownReservedKey(frontmatter: string, path: string): void {
-	for (const line of frontmatter.split(/\r?\n/)) {
-		const key = FRONTMATTER_KEY.exec(line)?.[1].trim();
+/**
+ * The one scan of the frontmatter for messaging keys: it finds the raw value
+ * of each messaging field and rejects a field set twice and an unknown
+ * reserved key, all with the same key reading.
+ */
+function scanMessageRuleValues(frontmatter: string, path: string): Map<MessageRuleKey, string> {
+	const values = new Map<MessageRuleKey, string>();
 
-		if (key === undefined || MESSAGE_RULE_KEYS.some((known) => known === key)) continue;
+	for (const line of frontmatter.split(/\r?\n/)) {
+		const match = FRONTMATTER_LINE.exec(line);
+
+		if (!match) continue;
+		const key = match[1].trim();
+		const raw = match[2].trim();
+		const known = MESSAGE_RULE_KEYS.find((messageKey) => messageKey === key);
+
+		if (known !== undefined) {
+			// Reading only one of two lines would hide the other, which may be the stricter or the malformed one.
+			if (values.has(known)) fail(known, `the field is set more than once; keep one ${known} line`, raw, path);
+			values.set(known, raw);
+			continue;
+		}
 
 		if (RESERVED_KEY_PREFIXES.some((prefix) => key.toLowerCase().startsWith(prefix))) {
 			throw new Error(
@@ -37,13 +59,12 @@ function assertNoUnknownReservedKey(frontmatter: string, path: string): void {
 			);
 		}
 	}
+
+	return values;
 }
 
-function readRule(frontmatter: string, key: MessageRuleKey, path: string): MessageRule | undefined {
-	const match = new RegExp(`^${key}:(.*)$`, "m").exec(frontmatter);
-
-	if (!match) return undefined;
-	const raw = match[1].trim();
+function readRule(raw: string | undefined, key: MessageRuleKey, path: string): MessageRule | undefined {
+	if (raw === undefined) return undefined;
 
 	try {
 		return parseMessageRule(raw);
@@ -59,11 +80,11 @@ interface MessageRuleFields {
 }
 
 export function readMessageRuleFields(frontmatter: string, path: string): MessageRuleFields {
-	assertNoUnknownReservedKey(frontmatter, path);
+	const values = scanMessageRuleValues(frontmatter, path);
 
 	return {
-		messageTo: readRule(frontmatter, "message-to", path),
-		messageFrom: readRule(frontmatter, "message-from", path),
+		messageTo: readRule(values.get("message-to"), "message-to", path),
+		messageFrom: readRule(values.get("message-from"), "message-from", path),
 	};
 }
 
