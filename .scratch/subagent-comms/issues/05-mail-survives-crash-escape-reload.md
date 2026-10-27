@@ -4,17 +4,17 @@
 
 **Blocked by:** 02 (Escape keeps a child's final result), 04 (Child messages its parent)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Tests stop the receiver before injection, after injection but before recording, and after recording but before deletion; each case ends with exactly one recorded copy.
 - [x] Escape during streaming with a queued letter: the letter is recorded once after the stopped run and starts no turn.
 - [x] Reload before and after a claim: one consumer, no duplicate.
 - [x] The transcript check matches the structured letter id, never a substring.
 - [x] `no-session` children (in-memory sessions) are documented: a claimed letter dies with the process, and the sender was told only accepted.
-- [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
-
-Not started (2026-10-27, orchestrator): blocked by ticket 02 (marked blocked after its third review round; see its Blocker line), directly or through tickets 05 and 08. The merged first slice (tickets 01, 03, 04, 06, 07, 09, 11) is at feat/comms 1e8e91aa7.
+- [x] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
 
 Implementer note (2026-10-27, comms-05): boxes 1 to 5 proven by real Pi SDK sessions (1.2.0 and 1.4.0) in `test/runtime/claimed-letter-recovery.test.ts` and the focused suites; evidence in `.scratch/subagent-comms/validation/05/`. Not done: the Herdr live extension of `scripts/test-live-herdr-comms-matrix.mjs` (escape scenario recording the cleared letter once, and a SIGKILL crash scenario). The worker stopped before it to stay inside its context budget; the orchestrator should run it or assign it.
 
 Live note (2026-10-27, comms-05 part 3): the Herdr live proof is done. `scripts/test-live-herdr-comms-matrix.mjs` now runs `escape` in the ticket 05 form (a request steered into the running parent survives Escape: recorded once after the stopped run, no new run, before the next human prompt) and a new `crash` scenario (a claimed, unrecorded note survives SIGKILL of the child and `subagent_resume`: recorded once, one accepted receipt, inbox clean). Both pass with zai/glm-5.3:max and anthropic/claude-opus-5-5:high in Herdr; session facts in `.scratch/subagent-comms/validation/05/herdr-zai.txt` and `herdr-anthropic.txt`, results in `.scratch/subagent-comms/validation/matrix/README.md` ("Herdr scenarios").
+
+Resolution: done (2026-10-27). Merge commit e98a3aef9 on feat/comms (tree b9137b65); modules src/runtime/claimed-letter-recovery.ts and the changed message-receiver.ts and receiver-delivery-state.ts; test/runtime/claimed-letter-recovery.test.ts (22 real-session cases on Pi 1.2.0 and 1.4.0). Design: the inbox's claimed/ folder plus a structured check of the in-memory session by details.letterId is the sole recovery (option (b) in validation/05/design-decision.md; ticket 02's adapter covers child results only, since children's receivers run in their own extension graph); a letter is steered only into a live agent loop; missing due letters are shown again at every settle, at session start and at a reload shutdown; the replaced runtime's settle handler is fenced. ADR 0006: Recover and Session-without-a-file rows updated, First slice limits removed. Review: ~/.pi/artifacts/reviewer/comms-05-review-20261027-110757.md (round 0 NEEDS CHANGES: a reload during an Escape-aborted settle stranded a due letter; round 1 APPROVE tree 1b181828; final binding APPROVE tree 4ee071dd with the serialized verify on e98a3aef9: 3191 pass, 5 skipped, 0 fail; validation/05/verify-b9137b65.log). Evidence: .scratch/subagent-comms/validation/05/ (red-before-fix.txt, round1-red/green, mutations.txt, integration-merge.md, herdr-zai.txt and herdr-anthropic.txt with the session files: escape recovery 11/11 and crash recovery 8/8 with glm and opus).
