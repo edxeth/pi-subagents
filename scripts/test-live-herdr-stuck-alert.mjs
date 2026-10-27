@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { isJsonObject } from "../src/session/session-json.ts";
 import { rootIsolationUnsetFlags } from "./live-test-common.mjs";
 import { copyLiveConfig, liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
@@ -29,7 +30,7 @@ const OPT_IN_ENV = "PI_SUBAGENT_ALLOW_LIVE_WINDOWS";
 
 const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
 
-const STEP_TIMEOUT_MS = 240_000;
+const STEP_TIMEOUT_MS = 600_000;
 
 const POLL_INTERVAL_MS = 500;
 
@@ -111,8 +112,25 @@ function createContext(liveModel) {
 		envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
 
 	copyLiveConfig(source, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
+	dropCopiedTheme(configDir);
 
 	return ctx;
+}
+
+/**
+ * The copied settings name the user's theme, but the config root carries no
+ * themes folder, so the TUI would print "Failed to load theme". Drop the key:
+ * the default theme renders the same text the harness reads.
+ */
+function dropCopiedTheme(configDir) {
+	const settings = join(configDir, "settings.json");
+
+	if (!existsSync(settings)) return;
+	const value = JSON.parse(readFileSync(settings, "utf8"));
+
+	if (!isJsonObject(value) || !("theme" in value)) return;
+	delete value.theme;
+	writeFileSync(settings, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
 }
 
 function writeFixtures(ctx) {
@@ -207,6 +225,34 @@ function parentSession(ctx) {
 	return undefined;
 }
 
+function screen(paneId) {
+	return herdr(["pane", "read", paneId, "--source", "recent", "--lines", "100", "--format", "text"]);
+}
+
+/** Time for one Enter to land in the parent's session before it is sent again. */
+const ENTER_WINDOW_MS = 8000;
+
+/** Press Enter until the parent's session records the prompt: an Enter during startup can be lost. */
+async function submitPrompt(paneId, ctx) {
+	const deadline = Date.now() + 60_000;
+
+	// Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land.
+	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	while (Date.now() < deadline) {
+		herdr(["pane", "send-keys", paneId, "Enter"]);
+		const window = Date.now() + ENTER_WINDOW_MS;
+
+		while (Date.now() < window) {
+			await sleep(POLL_INTERVAL_MS);
+
+			if (parentSession(ctx)) return;
+		}
+	}
+	/* oxlint-enable no-await-in-loop */
+
+	throw new Error(`The parent never took the prompt:\n${screen(paneId)}`);
+}
+
 async function waitFor(label, step) {
 	const value = await pollUntil(step, { timeoutMs: STEP_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS });
 
@@ -223,15 +269,11 @@ async function runScenario(ctx) {
 	const paneId = (created.root_pane ?? created.pane).pane_id;
 	herdr(["pane", "run", paneId, parentCommand(ctx)]);
 	await waitFor("parent startup", () =>
-		herdr(["pane", "read", paneId, "--source", "recent", "--lines", "100", "--format", "text"]).includes(
-			"escape interrupt",
-		)
-			? true
-			: undefined,
+		/escape interrupt|ctrl\+o|Model scope:/.test(screen(paneId)) ? true : undefined,
 	);
 	herdr(["pane", "send-text", paneId, PARENT_PROMPT]);
 	await sleep(1000);
-	herdr(["pane", "send-keys", paneId, "Enter"]);
+	await submitPrompt(paneId, ctx);
 
 	const childResult = await waitFor("the child's result in the parent session", () => {
 		const parent = parentSession(ctx);
