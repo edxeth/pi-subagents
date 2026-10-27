@@ -34,6 +34,10 @@ import { outstandingWork } from "./outstanding-work.ts";
  * hold through (3). Interactive and RPC sessions never hold: an idle
  * interactive parent is woken by a later report instead.
  *
+ * The hold starts only after a completed run: a run that ended in an error or
+ * was aborted ends as before, and the parent's close policy applies to its
+ * children (round 3 of the ticket 15 review, `design-decision.md`).
+ *
  * The hold does not start when an earlier handler of the same boundary already
  * asked Pi to continue the run (`event.continue`): that request goes on at
  * once, and the next boundary holds. Needs-attention alerts that become due
@@ -156,7 +160,9 @@ export function installDurableTurn(pi: ExtensionAPI): void {
 	pi.on("session_start", () => clearMarker());
 
 	pi.on("agent_before_settle", async (event, ctx) => {
-		if (!durableTurnEnabled(ctx.mode) || reportingChildren() === 0) return undefined;
+		// A run that ended in an error (or was aborted) ends as before the durable turn: holding would make the next
+		// report or alert an implicit retry of a failed model request (design-decision.md, round 3).
+		if (event.outcome !== "completed" || !durableTurnEnabled(ctx.mode) || reportingChildren() === 0) return undefined;
 
 		const sessionFile = watchedSession();
 
@@ -167,8 +173,11 @@ export function installDurableTurn(pi: ExtensionAPI): void {
 		await holdWhileChildrenReport();
 		const entries = slot.entries?.splice(0) ?? [];
 
-		// Pi replaces the boundary's entries with a handler's list, so keep what earlier handlers drafted.
-		if (entries.length > 0) return { entries: [...event.entries, ...entries], continue: true };
+		// The alerts' own boundary policy (`attention-alerts.ts`): record always, continue only a completed run or an
+		// already requested continuation. Pi replaces the boundary's entries with a handler's list, so keep earlier drafts.
+		if (entries.length > 0) {
+			return { entries: [...event.entries, ...entries], continue: event.outcome === "completed" || event.continue };
+		}
 
 		// Pi continues the run when a steer is queued; leaving `continue` unset keeps what earlier handlers decided.
 		return undefined;

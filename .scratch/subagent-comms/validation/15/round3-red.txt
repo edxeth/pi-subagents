@@ -1,0 +1,21 @@
+# round 3 red: the error-outcome cases against 67568a907 (tree 33d53399)
+  ✖ does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded before the durable turn) (3114.438964ms)
+  ✖ does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded after the durable turn) (3044.020912ms)
+✖ the durable turn of a print-mode parent (ticket 15) (6163.283117ms)
+ℹ pass 0
+ℹ fail 2
+✖ failing tests:
+✖ does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded before the durable turn) (3114.438964ms)
+  Error: Timed out waiting for the end of the failed run, without a hold
+✖ does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded after the durable turn) (3044.020912ms)
+  Error: Timed out waiting for the end of the failed run, without a hold
+
+# mutation M5 on the fixed tree: the hold starts after any outcome again; the outcome policy on the staged entries stays
+  ✖ does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded before the durable turn) (3095.43764ms)
+  ✔ does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded after the durable turn) (52.317693ms)
+✖ the durable turn of a print-mode parent (ticket 15) (3151.712581ms)
+ℹ pass 1
+ℹ fail 1
+✖ failing tests:
+✖ does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded before the durable turn) (3095.43764ms)
+  Error: Timed out waiting for the end of the failed run, without a hold

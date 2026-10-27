@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durable-turn.ts";
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
@@ -151,6 +152,46 @@ const alertsIn = (h: ReceiverSdkSession): number =>
 	h.session.sessionManager
 		.getEntries()
 		.filter((entry) => entry.type === "custom_message" && entry.customType === ATTENTION_ALERT_MESSAGE_TYPE).length;
+
+/** Make the session's first model request fail for good (Pi's automatic retries are off here); returns the request count. */
+function failFirstRequest(h: ReceiverSdkSession): () => number {
+	const agent = h.session.agent;
+	const original = agent.streamFunction;
+	let requests = 0;
+
+	agent.streamFunction = (model, context, options) => {
+		requests += 1;
+
+		if (requests > 1) return original(model, context, options);
+		const stream = new AssistantMessageEventStream();
+
+		const failed = {
+			role: "assistant" as const,
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			timestamp: Date.now(),
+			stopReason: "error" as const,
+			content: [],
+			errorMessage: "Permanent fixture model failure",
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+		};
+
+		stream.push({ type: "error", reason: "error", error: failed });
+		stream.end(failed);
+
+		return stream;
+	};
+
+	return () => requests;
+}
 
 void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 	void it("holds the run while children run, and continues it with each report as it arrives", async (t) => {
@@ -435,6 +476,30 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 
 			for (const child of children) child.report("Scout done.");
 			await prompt;
+		});
+	}
+
+	// README "Stuck signs and needs-attention alerts": a run that ended in an error records an alert without continuing.
+	// The durable turn holds only after a completed run (design-decision.md, round 3), so an error ends the run as
+	// before ticket 15 and a due alert is recorded at its boundary, not staged into a held continuation.
+	for (const withFirst of [true, false]) {
+		void it(`does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded ${withFirst ? "before" : "after"} the durable turn)`, async (t) => {
+			const { h, pi } = await printSession(t, "print", "after", { with: [alerts], withFirst });
+			const requests = failFirstRequest(h);
+			const child = failingChild(t, h, pi);
+			const prompt = h.session.prompt("Launch a scout.");
+			const isSettled = settled(prompt);
+
+			try {
+				await waitFor(isSettled, "the end of the failed run, without a hold");
+				assert.equal(requests(), 1, "no second model request after the error");
+				assert.equal(alertsIn(h), 1, "the alert is recorded once");
+				assert.equal(remainingAttentionAlerts(), 7, "and charged once");
+				assert.equal(runningSubagents.has(child.running.id), true, "the child still ran when the run ended");
+			} finally {
+				runningSubagents.delete(child.running.id);
+				await prompt;
+			}
 		});
 	}
 });

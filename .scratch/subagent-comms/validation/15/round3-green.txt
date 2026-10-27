@@ -1,0 +1,19 @@
+# round 3 green, 67568a907 + working tree
+## process suite alone
+  ✔ exits once its last child reported, with the report in its session (durable turn) (6305.32687ms)
+  ✔ exits promptly on SIGTERM while it waits, and its close policy stops the child (durable turn) (4673.383992ms)
+  ✔ gets the time-limit result of a child that ran out of time, then exits (durable turn) (5297.001796ms)
+  ✔ exits once its last child reported, with the report in its session (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (5734.661939ms)
+  ✔ exits promptly on SIGTERM while it waits, and its close policy stops the child (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (4659.575873ms)
+  ✔ gets the time-limit result of a child that ran out of time, then exits (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (5184.420068ms)
+  ✔ answers a child's question live during the durable turn; the child goes on and reports (5839.771479ms)
+  ✔ declines a child's question without the durable turn: the child asks and ends, and the launch returns needs input (5180.078348ms)
+  ✔ is not reaped by its caller's watcher while it holds for its own child (a nested background parent) (8681.114227ms)
+✔ a real pi -p parent with background children (ticket 15) (51559.384727ms)
+ℹ tests 9
+ℹ pass 9
+ℹ fail 0
+## focused (--test-concurrency=1): test/runtime/durable-turn.test.ts test/runtime/attention-alerts-escape.test.ts test/runtime/attention-alerts.test.ts 
+ℹ tests 51
+ℹ pass 51
+ℹ fail 0
