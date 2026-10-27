@@ -27,6 +27,8 @@ import { installQuestionOutcome } from "./question-outcome.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
+import { installAnswerHold } from "./answer-hold.ts";
+import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
 
@@ -97,7 +99,8 @@ export default function (pi: ExtensionAPI) {
 		{ autoExit, isInteractive },
 	);
 
-	installChildMessaging(pi, process.env, denied, questions);
+	const deadlineMs = replyDeadlineMs(process.env);
+	installChildMessaging(pi, process.env, denied, questions, deadlineMs);
 
 	const subagentName = process.env.PI_SUBAGENT_NAME ?? "";
 	const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
@@ -310,6 +313,21 @@ export default function (pi: ExtensionAPI) {
 
 		const AUTO_EXIT_DISABLED_MSG = "Auto-exit disabled — close manually or /auto-exit to re-enable";
 
+		// A normal end with the open-question check first; the "needs input" it records owns the sidecar against the done.
+		const endRun = (ctx: { shutdown: () => void }) => {
+			questions.recordOpenQuestionAtEnd();
+			writeExitSignal({ type: "done", outputTokens }, { supersede: true });
+			requestShutdown(ctx);
+		};
+
+		// An interactive child stays open while its question is open (ticket 14); Escape during the hold is a takeover.
+		const answerHold = installAnswerHold(pi, {
+			deadlineMs,
+			isInteractive,
+			onEscape: (ctx) => disableAutoExitByOperator(ctx),
+			endRun,
+		});
+
 		// Single owner of the disabled latch and the operator-facing status/toast.
 		// Called from the `input` handler (every qualifying operator input except the
 		// one-shot /auto-exit re-arm) and the aborted `agent_end` branch (Escape fires
@@ -322,6 +340,7 @@ export default function (pi: ExtensionAPI) {
 			const alreadyDisabled = autoExitDisabledByOperator;
 			autoExitDisabledByOperator = true;
 			questions.suppressForcedExit();
+			answerHold.release();
 
 			if (alreadyDisabled) return;
 
@@ -502,11 +521,8 @@ export default function (pi: ExtensionAPI) {
 			providerErrorRecovery.cancelPendingRecovery(true);
 			cancelPendingPiRecovery();
 
-			if (autoExitDisabledByOperator) return;
-			// The open-question check runs first; a "needs input" it records owns the sidecar against the done.
-			questions.recordOpenQuestionAtEnd();
-			writeExitSignal({ type: "done", outputTokens }, { supersede: true });
-			requestShutdown(ctx);
+			if (autoExitDisabledByOperator || answerHold.holdsAtEnd(ctx)) return;
+			endRun(ctx);
 		});
 
 		// /auto-exit re-enables auto-exit after operator interaction disabled it.

@@ -1,0 +1,161 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { inboxPathForSession } from "../../src/session/inbox.ts";
+import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
+import { createTestDir } from "./fixtures.ts";
+
+/**
+ * A real `pi -p` child process for the reply wait of ticket 14 (ADR 0006,
+ * "Questions"): Pi's own CLI in print mode, with the child extension of this
+ * checkout and an offline provider that scripts the model. The model asks its
+ * parent a question, calls `subagent_wait_answer`, and ends with
+ * `FINAL_REPORT` once the wait returns. The test acts as the parent: it
+ * answers the receipts in the parent inbox and writes the reply letter.
+ */
+
+const repoRoot = resolve(import.meta.dirname, "..", "..");
+
+const PI_CLI = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
+
+const CHILD_EXTENSION = join(repoRoot, "src", "tools", "subagent-done.ts");
+
+const EVENT_STREAM = join(repoRoot, "node_modules", "@earendil-works", "pi-ai", "dist", "utils", "event-stream.js");
+
+export const WAIT_QUESTION = "Which schema version does the import use: v1 or v2?";
+
+export const FINAL_REPORT = "Imported the tables with the answered schema version.";
+
+/** The scripted model: the question, then the wait, then the final report; the request log names each call. */
+function providerSource(requestLog: string): string {
+	return `import { appendFileSync } from "node:fs";
+import { AssistantMessageEventStream } from ${JSON.stringify(EVENT_STREAM)};
+
+const MODEL = {
+	id: "offline", name: "Offline fixture", provider: "offline", api: "anthropic-messages",
+	baseUrl: "https://invalid.example", reasoning: false, input: ["text"], contextWindow: 1000000, maxTokens: 1000,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+};
+
+function reply(content, stopReason) {
+	const message = {
+		role: "assistant", api: MODEL.api, provider: MODEL.provider, model: MODEL.id, timestamp: Date.now(), stopReason, content,
+		usage: { input: 0, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+	};
+	const stream = new AssistantMessageEventStream();
+	setTimeout(() => {
+		stream.push({ type: "done", reason: stopReason === "toolUse" ? "toolUse" : "stop", message });
+		stream.end(message);
+	}, 10);
+	return stream;
+}
+
+let requests = 0;
+
+export default function (pi) {
+	pi.registerProvider("offline", {
+		api: MODEL.api, baseUrl: MODEL.baseUrl, apiKey: "offline-key", models: [MODEL],
+		streamSimple(_model, context) {
+			requests += 1;
+			appendFileSync(${JSON.stringify(requestLog)}, JSON.stringify(context.messages) + "\\n");
+			if (requests === 1) {
+				return reply([{ type: "toolCall", id: "ask", name: "subagent_message", arguments: { to: "parent", kind: "question", message: ${JSON.stringify(WAIT_QUESTION)} } }], "toolUse");
+			}
+			if (requests === 2) return reply([{ type: "toolCall", id: "wait", name: "subagent_wait_answer", arguments: {} }], "toolUse");
+			return reply([{ type: "text", text: ${JSON.stringify(FINAL_REPORT)} }], "stop");
+		},
+	});
+}
+`;
+}
+
+export interface WaitChild {
+	process: ChildProcess;
+	sessionFile: string;
+	parentInbox: string;
+	/** Resolves with the exit code and signal, and when it came. */
+	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>;
+	/** The model requests so far, as the provider saw their messages (JSON text per request). */
+	requests(): string[];
+	/** The `.exit` sidecar, or undefined before the child writes it. */
+	sidecar(): JsonObject | undefined;
+	stdout(): string;
+	stderr(): string;
+}
+
+/** Start the child; `replyDeadlineSeconds` is its `PI_SUBAGENT_REPLY_DEADLINE`. */
+export function startWaitChild(replyDeadlineSeconds: number): WaitChild {
+	const dir = createTestDir();
+	const agentDir = join(dir, "agent");
+	mkdirSync(agentDir, { recursive: true });
+	const requestLog = join(dir, "requests.jsonl");
+	const provider = join(dir, "offline-provider.mjs");
+	writeFileSync(provider, providerSource(requestLog));
+	const sessionFile = join(dir, "scout.jsonl");
+	const parentInbox = inboxPathForSession(join(dir, "parent.jsonl"));
+	mkdirSync(parentInbox, { recursive: true, mode: 0o700 });
+
+	const env: NodeJS.ProcessEnv = { ...process.env };
+
+	// Nothing of an enclosing subagent may leak into the fixture child.
+	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
+
+	Object.assign(env, {
+		PI_CODING_AGENT_DIR: agentDir,
+		PI_OFFLINE: "1",
+		PI_SUBAGENT_SESSION: sessionFile,
+		PI_SUBAGENT_PARENT_INBOX: parentInbox,
+		PI_SUBAGENT_PARENT_PID: String(process.pid),
+		PI_SUBAGENT_PARENT_AGENT: "",
+		PI_SUBAGENT_NAME: "scout",
+		PI_SUBAGENT_AGENT: "worker",
+		PI_SUBAGENT_REPLY_DEADLINE: String(replyDeadlineSeconds),
+		PI_DENY_TOOLS: "subagent,subagent_resume,subagent_wait,subagent_kill,subagent_status",
+	});
+
+	const child = spawn(
+		process.execPath,
+		[
+			PI_CLI,
+			"-p",
+			"--no-extensions",
+			"--no-skills",
+			"--no-context-files",
+			"-e",
+			CHILD_EXTENSION,
+			"-e",
+			provider,
+			"--model",
+			"offline/offline",
+			"--session-dir",
+			join(dir, "sessions"),
+			"Import the tables.",
+		],
+		{ cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] },
+	);
+
+	let stdout = "";
+	let stderr = "";
+	child.stdout?.on("data", (chunk) => (stdout += String(chunk)));
+	child.stderr?.on("data", (chunk) => (stderr += String(chunk)));
+
+	const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>((done) => {
+		child.once("exit", (code, signal) => done({ code, signal, at: Date.now() }));
+	});
+
+	return {
+		process: child,
+		sessionFile,
+		parentInbox,
+		exited,
+		requests: () => (existsSync(requestLog) ? readFileSync(requestLog, "utf8").trim().split("\n").filter(Boolean) : []),
+		sidecar() {
+			const path = `${sessionFile}.exit`;
+			const value = existsSync(path) ? parseJson(readFileSync(path, "utf8")) : undefined;
+
+			return isJsonObject(value) ? value : undefined;
+		},
+		stdout: () => stdout,
+		stderr: () => stderr,
+	};
+}

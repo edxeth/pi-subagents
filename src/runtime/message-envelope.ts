@@ -1,4 +1,5 @@
 import type { Letter } from "../session/inbox.ts";
+import type { ReplyStanding } from "./reply-standing.ts";
 
 /**
  * The text a receiver's model reads for one tree message (ADR 0006, "Envelope
@@ -41,11 +42,24 @@ function replyHint(letter: Letter, sender: EnvelopeSender): string {
 	return `This is a request: act on it now. Answer in your final report, or with subagent_message (reply_to "${letter.id}") if you have that tool.`;
 }
 
+/** The line under the header of a reply that is not the answer to an open question (ticket 14). */
+function standingLine(standing: ReplyStanding, question: string): string {
+	return standing === "late"
+		? `Late reply: your question ${question} no longer waits for it, because the run that asked it ended without the answer. Use it if it still matters.`
+		: `Your question ${question} was already answered by an earlier message: this is another reply, not a new answer.`;
+}
+
 /** The envelope for a letter from the receiver's parent or one of its children. */
-export function renderMessageEnvelope(letter: Letter, receiverCwd: string, sender: EnvelopeSender): string {
+export function renderMessageEnvelope(
+	letter: Letter,
+	receiverCwd: string,
+	sender: EnvelopeSender,
+	standing?: ReplyStanding,
+): string {
 	const reply = letter.replyTo ? `, reply to ${letter.replyTo}` : "";
 	const header = `Message ${letter.id} from your ${sender.relation} ${letter.from.name} (${senderDescription(letter)}) · ${letter.kind}${reply}`;
-	const lines = [header, "", letter.body, "", BOUNDARY[sender.relation]];
+	const marker = standing && letter.replyTo ? [standingLine(standing, letter.replyTo)] : [];
+	const lines = [header, ...marker, "", letter.body, "", BOUNDARY[sender.relation]];
 
 	if (letter.kind !== "note") lines.push(replyHint(letter, sender));
 

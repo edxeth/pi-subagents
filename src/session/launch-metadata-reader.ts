@@ -81,7 +81,11 @@ const POLICY_BOOLEAN_FIELDS = [
 	"boundarySystemPrompt",
 ] as const satisfies readonly StoredPolicyField[];
 
-const POLICY_NUMBER_FIELDS = ["timeout", "idleTimeout"] as const satisfies readonly StoredPolicyField[];
+const POLICY_NUMBER_FIELDS = [
+	"timeout",
+	"idleTimeout",
+	"replyDeadline",
+] as const satisfies readonly StoredPolicyField[];
 
 const POLICY_STRING_LIST_FIELDS = ["denyTools", "extensions"] as const satisfies readonly StoredPolicyField[];
 

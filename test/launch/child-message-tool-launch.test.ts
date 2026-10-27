@@ -74,7 +74,7 @@ void describe("subagent_message in a narrowed non-spawning child's tools allowli
 	void it("a background launch keeps subagent_message and leaves the spawning tools out", async () => {
 		const tools = toolsList(await backgroundArgs(["tools: read, bash", "spawning: false"]));
 
-		assert.deepEqual(tools, ["read", "bash", "subagent_done", "subagent_message"]);
+		assert.deepEqual(tools, ["read", "bash", "subagent_done", "subagent_message", "subagent_wait_answer"]);
 	});
 
 	void it("a background launch drops subagent_message when deny-tools names it", async () => {
@@ -92,7 +92,7 @@ void describe("subagent_message in a narrowed non-spawning child's tools allowli
 			false,
 		);
 
-		assert.deepEqual(toolsList(resumed), ["read", "bash", "subagent_done", "subagent_message"]);
+		assert.deepEqual(toolsList(resumed), ["read", "bash", "subagent_done", "subagent_message", "subagent_wait_answer"]);
 		assert.equal(toolsList(denied).includes("subagent_message"), false);
 	});
 });

@@ -1,0 +1,35 @@
+== test/launch/reply-deadline-launch.test.ts
+✖ failing tests:
+ℹ fail 4
+ℹ pass 1
+✖ passes the agent's deadline to the child, and a blank value when it sets none (3.290055ms)
+✖ reads reply-deadline in whole seconds, and leaves it unset when the agent sets none (12.459494ms)
+✖ records the deadline in the launch metadata and resumes with it (2.346488ms)
+✖ rejects a malformed reply-deadline instead of taking the default (3.262537ms)
+✖ reply-deadline (ADR 0006, Questions; ticket 14) (25.857386ms)
+== test/tools/answer-wait-process.test.ts
+✖ failing tests:
+ℹ fail 3
+ℹ pass 0
+✖ SIGTERM during the wait exits promptly (2543.610231ms)
+✖ subagent_wait_answer in a real pi -p child (ticket 14) (7706.780334ms)
+✖ the answer ends the wait, and the child goes on and finishes (2921.601616ms)
+✖ the reply deadline ends the run as needs input with the question, never as a timeout (2238.357075ms)
+== test/tools/answer-hold.test.ts
+✖ failing tests:
+ℹ fail 1
+ℹ pass 0
+SyntaxError: The requested module '../runtime/open-question.ts' does not provide an export named 'setWaitingForAnswer'
+✖ test/tools/answer-hold.test.ts (1783.377479ms)
+== test/runtime/reply-standing.test.ts
+✖ failing tests:
+ℹ fail 1
+ℹ pass 0
+SyntaxError: The requested module './open-question.ts' does not provide an export named 'answeredBy'
+✖ test/runtime/reply-standing.test.ts (1796.128007ms)
+== test/runtime/wait-question-cycle.test.ts
+✖ failing tests:
+ℹ fail 1
+ℹ pass 3
+✖ refuses to wait for a child whose question it has not answered, and takes no ownership (10.439518ms)
+✖ subagent_wait and a child's open question (ticket 14) (124.538921ms)

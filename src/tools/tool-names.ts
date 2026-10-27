@@ -16,6 +16,9 @@ export const SET_TAB_TITLE_TOOL_NAME = "set_tab_title";
 
 export const SUBAGENT_MESSAGE_TOOL_NAME = "subagent_message";
 
+/** A background child waits for its parent's answer to its open question (ticket 14); child-side only. */
+export const SUBAGENT_WAIT_ANSWER_TOOL_NAME = "subagent_wait_answer";
+
 /** Observation of the caller's running children; registered with the spawning tools. */
 export const SUBAGENT_STATUS_TOOL_NAME = "subagent_status";
 
@@ -41,6 +44,7 @@ export const PI_SUBAGENTS_TOOL_NAMES: readonly string[] = [
 	SUBAGENT_KILL_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
+	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 	SUBAGENT_DONE_TOOL_NAME,
 	SUBAGENT_STATUS_TOOL_NAME,
 ];

@@ -34,6 +34,7 @@ import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
 import { openParentInbox } from "../runtime/parent-inbox.ts";
 import { inboxPathForSession, removeInbox } from "../session/inbox.ts";
 import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../runtime/message-rules.ts";
+import { PI_SUBAGENT_REPLY_DEADLINE } from "../runtime/reply-deadline.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
 import {
@@ -469,6 +470,7 @@ function applyTimeoutEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | n
 	putVerbatimEnvVar(envVars, PI_SUBAGENT_CONTEXT_WARN_STEP, agentDefs?.contextWarnStep);
 	putNumericEnvVar(envVars, PI_SUBAGENT_TIMEOUT, agentDefs?.timeout);
 	putNumericEnvVar(envVars, PI_SUBAGENT_IDLE_TIMEOUT, agentDefs?.idleTimeout);
+	putNumericEnvVar(envVars, PI_SUBAGENT_REPLY_DEADLINE, agentDefs?.replyDeadline);
 	putVerbatimEnvVar(envVars, PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD, agentDefs?.timeoutWarnThreshold);
 }
 

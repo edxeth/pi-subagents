@@ -44,7 +44,9 @@ import {
 	trackDeliveryState,
 } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
-import { noteShownLetter } from "./open-question.ts";
+import { answersAwaitedQuestion, noteShownLetter } from "./open-question.ts";
+import { replyStanding } from "./reply-standing.ts";
+import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
 
 /**
@@ -360,7 +362,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		// A child's question this session cannot answer while the child runs leaves unshown (`question-intake.ts`).
 		if (declineQuestion(here.inbox, claimed, letter, sender, isOneShot(current))) return true;
 
-		const wakes = wouldWake(letter.kind, phase, activity, current, delivery.stopped());
+		// The answer an idle child stays open for wakes it whatever its kind (ticket 14).
+		const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
+		const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
 		const refusal = admitLetterToTask(letter, content, wakes);
 
@@ -373,6 +377,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		noteAcceptedQuestion(claimed, letter);
 		const state = show(message, activity, drafts, wakes);
 		noteShownLetter(letter, sender.relation);
+		noteChildQuestionShown(letter, sender.relation);
 		recovery.track(here.inbox, claimed, message, wakes);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
@@ -392,7 +397,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const sender = senderOf(letter, here, current);
 
 		if (!sender) return { refusal: unknownSenderRefusal(options.messageFrom) };
-		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
+		const standing = replyStanding(letter, sender.relation, current.sessionManager.getEntries());
+		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender, standing);
 		const refusal = intakeRefusal(letter, sender, content, options.messageFrom);
 
 		if (refusal) return { refusal };
