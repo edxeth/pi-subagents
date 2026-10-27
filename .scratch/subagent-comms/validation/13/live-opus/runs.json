@@ -1,0 +1,23 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "rows": [
+    {
+      "scenario": "grandchild",
+      "mode": "off",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 20,
+      "failed": [],
+      "classification": {
+        "top/coordinator": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "coordinator/grandchild": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    }
+  ]
+}

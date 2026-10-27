@@ -228,6 +228,8 @@ await import("./runtime/transcript-export-lifetime.test.ts");
 
 await import("./tools/subagent-status-tool.test.ts");
 
+await import("./tools/subagent-status-descendants.test.ts");
+
 await import("./tools/subagent-status-transcript.test.ts");
 
 await import("./tools/worktree-child.test.ts");

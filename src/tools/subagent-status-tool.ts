@@ -22,6 +22,12 @@ import {
 } from "../runtime/observation-ledger.ts";
 import { installAttentionAlerts } from "../runtime/attention-alerts.ts";
 import { directChildren } from "../runtime/observable-children.ts";
+import {
+	loadObserverTree,
+	observableRoster,
+	type ObserverTree,
+	resolveObserved,
+} from "../runtime/observable-descendants.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
 import { installTaskScope } from "../runtime/task-scope.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION, readChildStateSidecar } from "../session/child-state-sidecar.ts";
@@ -36,7 +42,10 @@ const ROSTER_LINES = 20;
 
 const StatusParams = Type.Object({
 	who: Type.Optional(
-		Type.String({ description: "Name or id of one running direct child. Omit for one line per running child." }),
+		Type.String({
+			description:
+				"One member below you: a child, a grandchild or deeper, by id, tree path (root/lead/fixer) or unique name. Omit for one line per running member below you.",
+		}),
 	),
 	detail: Type.Optional(
 		Type.Union([Type.Literal("status"), Type.Literal("steps"), Type.Literal("transcript")], {
@@ -83,26 +92,39 @@ function textResult(text: string, details: ResultDetails, outcome: "ok" | "refus
 }
 
 /** Once the task's budget is spent, every call returns the roster only; those lines are not counted. */
-function budgetSpentResult(header: string, clock: ObservationClock, detail: string) {
-	return textResult([header, BUDGET_SPENT_NOTE, ...rosterLines(clock)].join("\n"), { detail, budgetSpent: true });
+function budgetSpentResult(header: string, clock: ObservationClock, detail: string, tree: ObserverTree | undefined) {
+	const text = [header, BUDGET_SPENT_NOTE, ...rosterLines(clock, tree)].join("\n");
+
+	return textResult(text, { detail, budgetSpent: true });
 }
 
-function rosterLines(clock: ObservationClock): string[] {
-	const children = directChildren();
+/** The members of the roster: through the tree directory every running descendant, otherwise the direct children. */
+function rosterMembers(tree: ObserverTree | undefined): ObservedChild[] {
+	return tree ? observableRoster(tree) : directChildren();
+}
 
-	if (children.length === 0) return ["No running children."];
+function rosterLines(clock: ObservationClock, tree: ObserverTree | undefined): string[] {
+	const children = rosterMembers(tree);
+	const noun = tree ? "descendants" : "children";
+
+	if (children.length === 0) return [`No running ${noun}.`];
 
 	const lines = children
 		.slice(0, ROSTER_LINES)
 		.map((child) => `- ${formatRosterLine(child, readChildStateSidecar(child.sessionFile), clock)}`);
 
 	const more = children.length - ROSTER_LINES;
+	const order = tree ? ": your direct children first, then the members below them by tree path" : "";
 
-	return [`Running children (${children.length}):`, ...lines, ...(more > 0 ? [`… ${more} more running children`] : [])];
+	return [
+		`Running ${noun} (${children.length})${order}:`,
+		...lines,
+		...(more > 0 ? [`… ${more} more running ${noun}`] : []),
+	];
 }
 
-function rosterFingerprint(clock: ObservationClock): string {
-	return directChildren()
+function rosterFingerprint(clock: ObservationClock, tree: ObserverTree | undefined): string {
+	return rosterMembers(tree)
 		.map((child) => `${child.id}=${statusFingerprint(child, readChildStateSidecar(child.sessionFile), clock)}`)
 		.join("\n");
 }
@@ -113,6 +135,32 @@ function childList(): string {
 		.map((child) => `${child.name} [${child.id}]`);
 
 	return names.length > 0 ? `Your running direct children: ${names.join(", ")}.` : "You have no running children.";
+}
+
+/**
+ * The member `who` names. Through the tree directory: any member below the
+ * observer, resolved like a message address; `lastNamed` remembers what each
+ * name resolved to, so a name that moves to another member is refused.
+ * Without it: a running direct child by name or id (ticket 09).
+ */
+function findObserved(
+	who: string,
+	tree: ObserverTree | undefined,
+	lastNamed: Map<string, string>,
+): { child: ObservedChild; refusal?: undefined } | { refusal: string } {
+	if (!tree) {
+		const match = findRunningSubagent(who, directChildren());
+
+		return match.running ? { child: match.running } : { refusal: `${match.error ?? "Not found."} ${childList()}` };
+	}
+
+	const found = resolveObserved(tree, who);
+
+	if (found.refusal !== undefined) return found;
+
+	if (found.byName !== undefined) lastNamed.set(found.byName, found.memberId);
+
+	return found;
 }
 
 /** The view a call asks for: its target key, the text, and what the text depends on. */
@@ -169,11 +217,13 @@ function renderStatusResult(result: AgentToolResult<unknown>, options: ToolRende
 }
 
 /**
- * `subagent_status`: the caller looks at its own running direct children
- * without asking them. Every level is computed by the runtime from the child's
- * state file and transcript, with no model call, and returned under a runtime
- * header as data. Output is budgeted per task, and polling an unchanged status
- * ends the turn on the third unchanged call for one target.
+ * `subagent_status`: the caller looks at its own descendants without asking
+ * them: its direct children, and through the tree directory the members below
+ * them at any depth (ticket 13). Every level is computed by the runtime from
+ * the member's state file and transcript, with no model call, and returned
+ * under a runtime header as data. Output is budgeted per task, descendants
+ * included, and polling an unchanged status ends the turn on the third
+ * unchanged call for one target.
  */
 export function registerSubagentStatusTool(
 	pi: ExtensionAPI,
@@ -189,13 +239,16 @@ export function registerSubagentStatusTool(
 	pi.on("agent_start", () => startObservationTurn());
 	installAttentionAlerts(pi);
 	registerTranscriptExportCleanup(pi);
+	// Name or path → the member id it last resolved to, for this session.
+	const lastNamed = new Map<string, string>();
+	pi.on("session_start", () => lastNamed.clear());
 
 	pi.registerTool({
 		name: SUBAGENT_STATUS_TOOL_NAME,
 		label: "Subagent Status",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description:
-			"See where your running subagents are without asking them: one line per running child, a status digest of one child, its recent steps, or an export of its transcript. " +
+			"See where your running subagents are without asking them: one line per running member below you (children, grandchildren and deeper), a status digest of one, its recent steps, or an export of its transcript. " +
 			"Their results still arrive by themselves; do not poll. Output shows tool arguments, which can contain secrets.",
 		promptSnippet: "See where your running subagents are, without asking them.",
 		parameters: StatusParams,
@@ -205,37 +258,37 @@ export function registerSubagentStatusTool(
 			const detail = params.detail ?? "status";
 			const clock: ObservationClock = { now: Date.now(), isProcessAlive: isPidAlive };
 			const header = runtimeHeader(clock.now);
+			const tree = loadObserverTree(env, ctx.sessionManager.getSessionFile() ?? undefined, lastNamed);
 
-			if (remainingObservationBytes() === 0) return budgetSpentResult(header, clock, detail);
+			if (remainingObservationBytes() === 0) return budgetSpentResult(header, clock, detail, tree);
 
 			let view: ObservationView;
 
 			if (params.who === undefined) {
 				view = {
 					target: "roster",
-					label: "running children",
-					body: rosterLines(clock).join("\n"),
-					fingerprint: rosterFingerprint(clock),
+					label: tree ? "running descendants" : "running children",
+					body: rosterLines(clock, tree).join("\n"),
+					fingerprint: rosterFingerprint(clock, tree),
 				};
 			} else {
-				const match = findRunningSubagent(params.who, directChildren());
+				const found = findObserved(params.who, tree, lastNamed);
 
-				if (!match.running) {
-					return textResult(`${match.error ?? "Not found."} ${childList()}`, { detail, who: params.who }, "refused");
-				}
+				if (found.refusal !== undefined) return textResult(found.refusal, { detail, who: params.who }, "refused");
+				const { child } = found;
 
 				view =
 					detail === "transcript"
 						? {
-								target: `${match.running.id}:transcript`,
-								label: `${match.running.name} [${match.running.id}]: transcript`,
+								target: `${child.id}:transcript`,
+								label: `${child.name} [${child.id}]: transcript`,
 								...(await transcriptView(
-									match.running,
+									child,
 									{ cwd: ctx.cwd, sessionId: ctx.sessionManager.getSessionId() },
 									clock.now,
 								)),
 							}
-						: viewFor(match.running, detail, params.limit ?? DEFAULT_STEPS_LIMIT, clock);
+						: viewFor(child, detail, params.limit ?? DEFAULT_STEPS_LIMIT, clock);
 			}
 
 			const unchanged = noteObservedOutput(view.target, view.fingerprint, clock.now);
@@ -257,7 +310,7 @@ export function registerSubagentStatusTool(
 			if (bytes > remainingObservationBytes()) {
 				chargeObservationBytes(remainingObservationBytes());
 
-				return budgetSpentResult(header, clock, detail);
+				return budgetSpentResult(header, clock, detail, tree);
 			}
 
 			chargeObservationBytes(bytes);

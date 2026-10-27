@@ -10,11 +10,28 @@ import type { RunningSubagent } from "../types.ts";
 import { stuckSigns } from "./child-attention.ts";
 import { formatElapsed } from "./elapsed-format.ts";
 
-/** The facts of a direct child the views use; a running child record has all of them. */
-export type ObservedChild = Pick<
+/** Where an observed member sits in the observer's tree (ticket 13); only a view through the tree directory has it. */
+export interface ObservedPlace {
+	/** Its tree path, such as `root/lead/fixer`; undefined when the view lacks a link up to the top-level session. */
+	path: string | undefined;
+	/** Its parent's name when that parent is not the observer: only the direct parent receives its alerts. */
+	alertsGoTo: string | undefined;
+	/** Its member record says its run ended, or names a process that is gone. */
+	exited: boolean;
+}
+
+/**
+ * The facts of an observed member the views use. A running direct child's
+ * record has all of them but `place`; a member below it is known from its
+ * member record, which does not hold the mode.
+ */
+export interface ObservedChild extends Pick<
 	RunningSubagent,
-	"id" | "name" | "agent" | "mode" | "noSession" | "startTime" | "sessionFile"
->;
+	"id" | "name" | "agent" | "noSession" | "startTime" | "sessionFile"
+> {
+	mode: RunningSubagent["mode"] | undefined;
+	place?: ObservedPlace;
+}
 
 /** Liveness of the process that wrote a state file. */
 export interface ProcessProbe {
@@ -96,10 +113,12 @@ function stateHealth(child: ObservedChild, read: ChildStateRead, probe: ProcessP
 	return { kind: "current", state };
 }
 
+/** "fixer [1a2b3c4d] (worker)", then the tree path when the view has one. */
 function identity(child: ObservedChild): string {
 	const agent = child.agent ? ` (${cap(child.agent, NAME_CHARS)})` : "";
+	const path = child.place?.path ? ` · ${child.place.path}` : "";
 
-	return `${cap(child.name, NAME_CHARS)} [${child.id}]${agent}`;
+	return `${cap(child.name, NAME_CHARS)} [${child.id}]${agent}${path}`;
 }
 
 /** The child's state when it is current: this run's file, written by a live process or recording its exit. */
@@ -113,8 +132,9 @@ export function currentChildState(
 	return health.kind === "current" ? health.state : undefined;
 }
 
+/** The flags after the mode: no-session, stale, and the stuck signs. */
 function flags(child: ObservedChild, health: StateHealth, now: number): string[] {
-	const list: string[] = [child.mode];
+	const list: string[] = [];
 
 	if (child.noSession) list.push("no-session");
 
@@ -153,7 +173,9 @@ export function formatRosterLine(child: ObservedChild, read: ChildStateRead, clo
 		if (state.context?.percent != null) parts.push(`ctx ${Math.round(state.context.percent)}%`);
 	}
 
-	parts.push(flags(child, health, clock.now).join(", "));
+	const shown = [...(child.mode ? [child.mode] : []), ...flags(child, health, clock.now)];
+
+	if (shown.length > 0) parts.push(shown.join(", "));
 
 	return parts.join(" · ");
 }
@@ -197,13 +219,30 @@ function recentCallsLine(state: ChildStateSnapshot): string | undefined {
 	return `last calls: ${calls.join("; ")}`;
 }
 
-function stateLines(health: StateHealth, now: number): string[] {
-	if (health.kind === "unknown") return [`state: unknown (${health.reason})`];
+/** The state line of a member whose member record says it has ended (ticket 13). */
+function exitedLine(health: StateHealth, read: ChildStateRead, now: number): string | undefined {
+	if (health.kind === "unknown") {
+		const why = read.kind === "missing" ? "it wrote no state file" : health.reason;
+
+		return `state: exited (its member record says so); no last known facts: ${why}`;
+	}
+
+	if (health.kind !== "stale") return undefined;
+	const { state } = health;
+
+	return `state: exited (${health.reason}); last known: ${STATE_LABELS[state.state]} for ${age(state.since, now)}`;
+}
+
+function stateLines(child: ObservedChild, health: StateHealth, read: ChildStateRead, now: number): string[] {
+	const exited = child.place?.exited ? exitedLine(health, read, now) : undefined;
+
+	if (health.kind === "unknown") return [exited ?? `state: unknown (${health.reason})`];
 	const { state } = health;
 	const stateText = `${STATE_LABELS[state.state]} for ${age(state.since, now)}`;
 
 	const lines = [
-		health.kind === "stale" ? `state: stale (${health.reason}); last known: ${stateText}` : `state: ${stateText}`,
+		exited ??
+			(health.kind === "stale" ? `state: stale (${health.reason}); last known: ${stateText}` : `state: ${stateText}`),
 	];
 
 	const running = runningLine(state, now);
@@ -236,8 +275,20 @@ function stateLines(health: StateHealth, now: number): string[] {
 export function formatStatusDigest(child: ObservedChild, read: ChildStateRead, clock: ObservationClock): string {
 	const health = stateHealth(child, read, clock);
 	const generation = health.kind === "unknown" ? "" : ` · generation ${health.state.generation}`;
-	const head = [`${identity(child)} · ${child.mode}${generation}`, ...stateLines(health, clock.now)];
-	const extraFlags = flags(child, health, clock.now).slice(1);
+	const mode = child.mode ? ` · ${child.mode}` : "";
+	const alertsGoTo = child.place?.alertsGoTo;
+
+	// ADR 0006, "Observation": alerts go only to the direct parent; a deeper observer is told it gets none.
+	const alerts =
+		alertsGoTo === undefined
+			? []
+			: [
+					`alerts: none for you: needs-attention alerts about ${cap(child.name, NAME_CHARS)} go only to its parent, ${cap(alertsGoTo, NAME_CHARS)}.`,
+				];
+
+	const head = [`${identity(child)}${mode}${generation}`, ...alerts, ...stateLines(child, health, read, clock.now)];
+
+	const extraFlags = flags(child, health, clock.now);
 	const tail = extraFlags.length > 0 ? [`flags: ${extraFlags.join(", ")}`] : [];
 
 	const output =
@@ -310,7 +361,7 @@ export function statusFingerprint(child: ObservedChild, read: ChildStateRead, pr
 	const health = stateHealth(child, read, probe);
 	const source = read.kind === "ok" ? read.raw : read.kind === "unreadable" ? read.reason : "";
 
-	return `${health.kind}|${source}`;
+	return `${health.kind}|${child.place?.exited === true}|${source}`;
 }
 
 /** What the steps view depends on: the status sources and the transcript's size and modification time. */
