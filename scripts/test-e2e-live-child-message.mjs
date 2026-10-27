@@ -55,7 +55,7 @@ const subagentDonePath = join(repoRoot, "src", "tools", "subagent-done.ts");
 
 const extensionPath = join(repoRoot, "src", "index.ts");
 
-const SCENARIOS = ["harness-on", "harness-off", "sync-on", "sync-off"];
+const SCENARIOS = ["harness-on", "harness-off", "sync-on", "sync-off", "sync-narrowed"];
 
 /** How long a child may live after its `session_shutdown`; a live handle would keep a `pi -p` child running for good. */
 const EXIT_AFTER_SHUTDOWN_LIMIT_MS = 10_000;
@@ -398,23 +398,24 @@ function findParentSession(sessionDir, code) {
 	return { file: undefined, entries: [] };
 }
 
-/** A real `pi -p` parent launches the child and sits in the sync wait while the child messages it. */
-async function scenarioSync(ctx, files, checks, off) {
+/**
+ * A real `pi -p` parent launches the child and sits in the sync wait while the child messages it.
+ * `tools` narrows the non-spawning child's tools, which must still carry `subagent_message` (ticket 04).
+ */
+async function scenarioSync(ctx, files, checks, off, tools) {
 	const code = token("OSPREY");
 
-	writeAgent(
-		ctx.agentsDir,
-		CHILD_AGENT,
-		{
-			name: CHILD_AGENT,
-			description: "Live probe that messages its parent mid-run.",
-			model: splitLiveTestModel(ctx.model).model,
-			"auto-exit": "true",
-			spawning: "false",
-			thinking: splitLiveTestModel(ctx.model).thinking,
-		},
-		"You are a probe in a live test. Follow the task exactly.",
-	);
+	const frontmatter = {
+		name: CHILD_AGENT,
+		description: "Live probe that messages its parent mid-run.",
+		model: splitLiveTestModel(ctx.model).model,
+		"auto-exit": "true",
+		spawning: "false",
+		thinking: splitLiveTestModel(ctx.model).thinking,
+	};
+
+	if (tools) frontmatter.tools = tools;
+	writeAgent(ctx.agentsDir, CHILD_AGENT, frontmatter, "You are a probe in a live test. Follow the task exactly.");
 
 	const prompt = [
 		`Call the subagent tool exactly once with agent "${CHILD_AGENT}", name "${CHILD_NAME}" and this task, copied verbatim:`,
@@ -512,6 +513,7 @@ const RUNNERS = {
 	"harness-off": (ctx, files, checks) => scenarioHarness(ctx, files, checks, true),
 	"sync-on": (ctx, files, checks) => scenarioSync(ctx, files, checks, false),
 	"sync-off": (ctx, files, checks) => scenarioSync(ctx, files, checks, true),
+	"sync-narrowed": (ctx, files, checks) => scenarioSync(ctx, files, checks, false, "read, bash"),
 };
 
 function selectedScenarios() {
