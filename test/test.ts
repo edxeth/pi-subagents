@@ -420,6 +420,8 @@ await import("./runtime/interactive-watch-usage-source.test.ts");
 
 await import("./runtime/interactive-watch-timeout.test.ts");
 
+await import("./runtime/terminal-outcome-precedence.test.ts");
+
 await import("./runtime/interactive-watch-sentinel-cleanup.test.ts");
 
 await import("./runtime/resume-grant.test.ts");

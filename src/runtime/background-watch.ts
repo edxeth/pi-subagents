@@ -4,6 +4,7 @@ import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { getEntries, readSessionEntryLike } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import {
+	buildBackgroundAbortResult,
 	buildBackgroundCancellationResult,
 	buildBackgroundExitResult,
 	buildBackgroundRestartTimeoutResult,
@@ -393,6 +394,13 @@ function watchBackgroundGeneration(
 		const finalizeExit = (code: number | null, exitSignal: ReturnType<typeof consumeSubagentExitSignal>) => {
 			if (shouldRestartForWrapUp(running, signal.aborted, exitSignal?.reason)) {
 				finish({ kind: "restart" });
+
+				return;
+			}
+
+			// A stop by the parent or the user is cancelled, as for an unconfirmed group below.
+			if (signal.aborted && !running.timeoutExpiry) {
+				finish({ kind: "result", result: buildBackgroundAbortResult(running, code, exitSignal) });
 
 				return;
 			}

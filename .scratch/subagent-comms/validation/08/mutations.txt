@@ -1,0 +1,61 @@
+# Ticket 08 precedence mutations (ADR 0006, Terminal outcome precedence). Each row swap is applied to the source, its named test is run, and the swap is reverted.
+# Date: 2026-10-27T12:49:46+01:00; base: 67767d8e338a792c9ff2d5631fdc86a79cb49373 plus the uncommitted row-1 fix of this commit.
+
+## M1: an ordinary done outranks the time limit (row 5 over row 3), background exit
+Swap: resolveBackgroundTimeoutExpiry in src/runtime/background-exit-summary.ts ignores the expiry for a done sidecar too.
+ 1 file changed, 25 insertions(+), 7 deletions(-)
+  ✖ reports the kill even though the dying child publishes a done sidecar (1021.626494ms)
+ℹ pass 0
+ℹ fail 1
+✖ reports the kill even though the dying child publishes a done sidecar (1021.626494ms)
+
+## M2: an ordinary done outranks the time limit (row 5 over row 3), pane child
+Swap: recordTimeoutOutcome in src/runtime/interactive-watch.ts lets a done poll result keep its clean exit.
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+  ✖ reports the kill even though the closing pane publishes a done sidecar (18.970886ms)
+ℹ pass 0
+ℹ fail 1
+✖ reports the kill even though the closing pane publishes a done sidecar (18.970886ms)
+
+## M3: the time limit outranks a recorded needs input (row 3 over row 2), background exit
+Swap: resolveBackgroundTimeoutExpiry keeps the expiry for a ping sidecar.
+ 1 file changed, 25 insertions(+), 7 deletions(-)
+  ✖ lets a child that asked for help keep its ping (1023.062789ms)
+ℹ pass 0
+ℹ fail 1
+✖ lets a child that asked for help keep its ping (1023.062789ms)
+
+## M4: the wrap-up restart outranks a needs input recorded before the soft threshold (wrap-up row over row 2), background
+Swap: shouldRestartForWrapUp in src/runtime/background-watch.ts ignores the ping exit reason.
++	buildBackgroundAbortResult,
+-		!signalAborted &&
+-		exitReason !== "ping"
++		!signalAborted
++		|| exitReason === "never"
++			// A stop by the parent or the user is cancelled, as for an unconfirmed group below.
+  ✖ row 2: a needs input recorded before the soft threshold skips the background wrap-up restart (2014.797918ms)
+ℹ pass 0
+ℹ fail 1
+✖ row 2: a needs input recorded before the soft threshold skips the background wrap-up restart (2014.797918ms)
+
+## M5: the wrap-up restart outranks a needs input (wrap-up row over row 2), pane child
+Swap: finishForWrapUpRestartIfDue in src/runtime/interactive-watch.ts ignores the ping of the exit sidecar.
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+  ✖ row 2: a needs input recorded before the soft threshold skips the pane wrap-up restart (read from the exit sidecar) (2121.747675ms)
+  ✔ row 2: a needs input recorded before the soft threshold skips the pane wrap-up restart (read from the pane's own poll) (1055.618245ms)
+ℹ pass 1
+ℹ fail 1
+✖ row 2: a needs input recorded before the soft threshold skips the pane wrap-up restart (read from the exit sidecar) (2121.747675ms)
+
+## M6: a needs input outranks the parent's stop (row 2 over row 1), background
+Swap: the row-1 branch in finalizeExit (src/runtime/background-watch.ts) is removed.
+ 1 file changed, 2 insertions(+)
+  ✖ row 1: a background child the parent stops is cancelled, also when its sidecar says done (21.970678ms)
+  ✖ row 1: a background child the parent stops is cancelled, also when its sidecar says ping (5.869608ms)
+ℹ pass 0
+ℹ fail 2
+✖ row 1: a background child the parent stops is cancelled, also when its sidecar says done (21.970678ms)
+✖ row 1: a background child the parent stops is cancelled, also when its sidecar says ping (5.869608ms)
+
+## After revert
+sources restored byte for byte
