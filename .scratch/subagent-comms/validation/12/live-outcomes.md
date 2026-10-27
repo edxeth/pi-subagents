@@ -51,4 +51,15 @@ No `duplicate` anywhere. Every on run: `clean_yield` for every pair. Off:
 
 ## Harness-as-top-level (scenario a)
 
-A `pi -p` top level sits in its sync wait while its children run, so its model cannot call `subagent_message` mid-run. The harness therefore plays the top-level session in-process: it registers the real `registerParentMessaging` under the scenario env. It runs its `session_start` handlers with the real top-level session file and session id, and calls the real tool. Side effects on the real tree: the root record is rewritten with the harness pid while the run lasts (the real top level writes `exited` at its quit), and the root's task budget file gets the harness's sideways charge. The receiver does not start in the harness (the context lists no recorded launch), so it never claims the real top level's letters. Scenario (b) needs none of this: the children send with their own tools.
+A `pi -p` top level sits in its sync wait while its children run, so its model cannot call `subagent_message` mid-run. The harness therefore plays the top-level session in-process: it registers the real `registerParentMessaging` under the scenario env. It runs its `session_start` handlers with the real top-level session file and session id, and calls the real tool. Side effects on the real tree: the root record is rewritten with the harness pid while the run lasts (the real top level writes `exited` at its quit), and the root's task budget file gets the harness's sideways charge. Before review round 1, the receiver did not start in the harness (the context lists no recorded launch). Since round 1 a top-level session starts its receiver when it rejoins a tree that has members, so the harness's receiver starts and reads the root's inbox; no member of scenario (a) writes to the root, and the metadata log of the round-1 rerun has no message to `root`. Scenario (b) needs none of this: the children send with their own tools.
+
+## Review round 1 rerun (2026-10-27)
+
+After the round-1 repairs (commit 5d17d5cb4), `zai/glm-5.3:max`, on mode, both scenarios, same command with `PI_SUBAGENT_LIVE_EVIDENCE_DIR=<this folder>/round1-live-glm`: console output in `round1-live-glm.txt`, evidence in `round1-live-glm/`.
+
+| Scenario | Mode | zai/glm-5.3:max |
+| --- | --- | --- |
+| (a) | on | pass (50 s, 0 failed checks) |
+| (b) | on | pass (36 s, 0 failed checks) |
+
+Every pair is `clean_yield`. The metadata logs match the earlier on runs: (a) `root → grand-open accepted` with a letter id and `root → grand-closed refused`; (b) `ctl-sender → ctl-holder refused` and `sib-sender → sib-holder accepted` with a letter id. The script ended by itself (wall time 88 s for both scenarios).

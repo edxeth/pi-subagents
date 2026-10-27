@@ -373,8 +373,9 @@ async function callTool(tool, params, ctx) {
  * (`registerParentMessaging`) under the scenario env, run its `session_start`
  * handlers with the real top-level session file (which binds that session's
  * tree directory, rewrites the root record with this process's pid, and
- * restores its task budget file; the receiver does not start, since the
- * context lists no recorded launch), then send through its tool by tree path.
+ * restores its task budget file; the tree already has members, so its
+ * receiver starts and reads the root's inbox, to which no member of this
+ * scenario writes), then send through its tool by tree path.
  * Finally write one letter with the root's identity straight into the closed
  * grandchild's inbox, past the tool, so its intake decides.
  */
