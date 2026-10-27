@@ -325,6 +325,32 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		assert.equal(routedKind(running, result), "needs input");
 	});
 
+	// Ticket 14: the reply deadline is the child's, not a time limit. A child that reached it records "needs input"
+	// and exits 0 (test/tools/answer-wait-process.test.ts); its time limit has not fired, so row 2 decides.
+	void it("row 2: a background child that reached its reply deadline under an unexpired timeout ends as needs input, not a timeout", async () => {
+		const sessionFile = makeSession();
+		const child = new ChildProcess();
+
+		const running = makeRunning(sessionFile, {
+			childProcess: child,
+			timeoutBudget: { timeoutSeconds: 600, idleTimeoutSeconds: 300 },
+		});
+
+		const watching = watchBackgroundSubagentWithRuntime(
+			running,
+			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess: () => assert.fail("no time limit fired") },
+			new AbortController().signal,
+		);
+
+		writeSubagentExitSidecar(sessionFile, NEEDS_INPUT);
+		child.emit("exit", 0);
+		const result = await settleWithin(watching, 3000, "background child at its reply deadline");
+
+		assert.equal(result.timedOut, undefined);
+		assert.deepEqual(result.ping, { name: "child", message: "Which branch should I use?" });
+		assert.equal(routedKind(running, result), "needs input");
+	});
+
 	const paneReads: Array<{ label: string; read: () => PollResult; sidecar: boolean }> = [
 		{ label: "the exit sidecar", read: () => ({ reason: "sentinel", exitCode: 0 }), sidecar: true },
 		{

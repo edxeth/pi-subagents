@@ -61,7 +61,12 @@ void describe("tool policy", () => {
 
 		void it("keeps required subagent protocol tools available when built-in tools are narrowed", () => {
 			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), ["bash", "subagent_done", "subagent_message"]);
+				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), [
+					"bash",
+					"subagent_done",
+					"subagent_message",
+					"subagent_wait_answer",
+				]);
 			});
 		});
 
@@ -71,6 +76,7 @@ void describe("tool policy", () => {
 					"bash",
 					"subagent_done",
 					"subagent_message",
+					"subagent_wait_answer",
 					"set_tab_title",
 				]);
 			});
@@ -80,12 +86,12 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("set_tab_title", []), [
 					"--tools",
-					"subagent_done,subagent_message",
+					"subagent_done,subagent_message,subagent_wait_answer",
 				]);
 				// A removed tool name in deny-tools (caller_ping, removed in 3.0.0) only passes through; it has no effect.
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("set_tab_title", ["caller_ping", "subagent_done"]), [
 					"--tools",
-					"subagent_message",
+					"subagent_message,subagent_wait_answer",
 					"--exclude-tools",
 					"caller_ping,subagent_done",
 				]);
@@ -98,6 +104,7 @@ void describe("tool policy", () => {
 					"bash",
 					"read",
 					"subagent_message",
+					"subagent_wait_answer",
 				]);
 			});
 		});
@@ -108,6 +115,7 @@ void describe("tool policy", () => {
 					"exec_command",
 					"subagent_done",
 					"subagent_message",
+					"subagent_wait_answer",
 					"subagent",
 					"subagent_resume",
 					"subagent_kill",
@@ -131,6 +139,7 @@ void describe("tool policy", () => {
 					"exec_command",
 					"subagent_done",
 					"subagent_message",
+					"subagent_wait_answer",
 				]);
 			});
 		});
@@ -141,6 +150,7 @@ void describe("tool policy", () => {
 					"exec_command",
 					"subagent_done",
 					"subagent_message",
+					"subagent_wait_answer",
 					"subagent",
 					"subagent_kill",
 					"subagent_status",
@@ -152,7 +162,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
 					"--tools",
-					"exec_command,subagent_done,subagent_message,subagent,subagent_resume,subagent_kill,subagent_status",
+					"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status",
 				]);
 			});
 		});
@@ -187,7 +197,10 @@ void describe("tool policy", () => {
 
 		void it("treats a tools value without any tool name as an empty allowlist, not as modifiers", () => {
 			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest(" , ", []), ["--tools", "subagent_done,subagent_message"]);
+				assert.deepEqual(getSubagentToolLaunchArgsForTest(" , ", []), [
+					"--tools",
+					"subagent_done,subagent_message,subagent_wait_answer",
+				]);
 			});
 		});
 
@@ -222,7 +235,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", []), [
 					"--tools",
-					"bash,subagent_done,subagent_message",
+					"bash,subagent_done,subagent_message,subagent_wait_answer",
 				]);
 			});
 		});
@@ -231,7 +244,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", []), [
 					"--tools",
-					"bash,mcp,subagent_done,subagent_message",
+					"bash,mcp,subagent_done,subagent_message,subagent_wait_answer",
 				]);
 			});
 		});
@@ -240,7 +253,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", ["mcp"]), [
 					"--tools",
-					"bash,mcp,subagent_done,subagent_message",
+					"bash,mcp,subagent_done,subagent_message,subagent_wait_answer",
 					"--exclude-tools",
 					"mcp",
 				]);
@@ -268,22 +281,22 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode", []), [
 					"--tools",
-					"read,codemode,subagent_done,subagent_message",
+					"read,codemode,subagent_done,subagent_message,subagent_wait_answer",
 				]);
 
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode,mcp__*", []), [
 					"--tools",
-					"read,codemode,mcp__*,subagent_done,subagent_message",
+					"read,codemode,mcp__*,subagent_done,subagent_message,subagent_wait_answer",
 				]);
 
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,bridge", []), [
 					"--tools",
-					"read,bridge,subagent_done,subagent_message",
+					"read,bridge,subagent_done,subagent_message,subagent_wait_answer",
 				]);
 
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read", []), [
 					"--tools",
-					"read,subagent_done,subagent_message",
+					"read,subagent_done,subagent_message,subagent_wait_answer",
 				]);
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("all", []), []);
 				assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined, []), []);

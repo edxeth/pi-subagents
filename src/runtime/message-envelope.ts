@@ -1,4 +1,5 @@
 import type { Letter } from "../session/inbox.ts";
+import type { ReplyStanding } from "./reply-standing.ts";
 import type { EnvelopeRelation } from "./tree-view.ts";
 
 /**
@@ -11,7 +12,9 @@ import type { EnvelopeRelation } from "./tree-view.ts";
  * (ticket 12). Only the parent's messages can change the task; a child's or a
  * deeper descendant's claims are to be verified; from anyone else a message is
  * information only. The header names the sender's tree path when the
- * directory knows it.
+ * directory knows it. A reply that is not the answer to an open question gets
+ * one more runtime line under the header: late, or already answered (ticket 14,
+ * `reply-standing.ts`).
  */
 
 /** The custom message type of a delivered letter; its `details.letterId` is what the transcript check looks for. */
@@ -74,11 +77,24 @@ function replyHint(letter: Letter, sender: EnvelopeSender): string {
 	return `${act} Answer with subagent_message (to "${sender.id}", reply_to "${letter.id}") if your rules allow it.`;
 }
 
-/** The envelope for a letter from a member of the receiver's tree. */
-export function renderMessageEnvelope(letter: Letter, receiverCwd: string, sender: EnvelopeSender): string {
+/** The line under the header of a reply that is not the answer to an open question (ticket 14). */
+function standingLine(standing: ReplyStanding, question: string): string {
+	return standing === "late"
+		? `Late reply: your question ${question} no longer waits for it, because the run that asked it ended without the answer. Use it if it still matters.`
+		: `Your question ${question} was already answered by an earlier message: this is another reply, not a new answer.`;
+}
+
+/** The envelope for a letter from a member of the receiver's tree; `standing` marks a late or repeated reply. */
+export function renderMessageEnvelope(
+	letter: Letter,
+	receiverCwd: string,
+	sender: EnvelopeSender,
+	standing?: ReplyStanding,
+): string {
 	const reply = letter.replyTo ? `, reply to ${letter.replyTo}` : "";
 	const header = `Message ${letter.id} from ${HEADER_RELATION[sender.relation]} ${letter.from.name} (${senderDescription(letter, sender)}) · ${letter.kind}${reply}`;
-	const lines = [header, "", letter.body, "", BOUNDARY[sender.relation]];
+	const marker = standing && letter.replyTo ? [standingLine(standing, letter.replyTo)] : [];
+	const lines = [header, ...marker, "", letter.body, "", BOUNDARY[sender.relation]];
 
 	if (letter.kind !== "note") lines.push(replyHint(letter, sender));
 

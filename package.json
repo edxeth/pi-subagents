@@ -57,6 +57,7 @@
 		"test:live-herdr-child-message": "node scripts/test-live-herdr-child-message.mjs",
 		"test:live-herdr-comms-matrix": "node scripts/test-live-herdr-comms-matrix.mjs",
 		"test:live-herdr-question": "node scripts/test-live-herdr-question.mjs",
+		"test:live-herdr-wait-answer": "node scripts/test-live-herdr-wait-answer.mjs",
 		"test:roster-limits-benchmark": "node scripts/roster-limits-benchmark.mjs",
 		"test:e2e-live-fork-compact": "node scripts/test-e2e-live-fork-compact.mjs",
 		"test:e2e-live-roster-limits": "node scripts/test-e2e-live-roster-limits.mjs",
@@ -77,7 +78,8 @@
 		"test:frontmatter-parent-close-policy": "node scripts/test-frontmatter-parent-close-policy.mjs",
 		"test:frontmatter-session-mode": "node scripts/test-frontmatter-session-mode.mjs",
 		"test:frontmatter-spawning-false": "node scripts/test-frontmatter-spawning-false.mjs",
-		"test:frontmatter-spawning-true": "node scripts/test-frontmatter-spawning-true.mjs"
+		"test:frontmatter-spawning-true": "node scripts/test-frontmatter-spawning-true.mjs",
+		"test:e2e-live-wait-answer": "node scripts/test-e2e-live-wait-answer.mjs"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": ">=0.79.0",

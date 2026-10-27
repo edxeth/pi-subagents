@@ -1,0 +1,176 @@
+{
+  "scenario": "deadline",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 78,
+  "question": {
+    "event": "message-result",
+    "isError": false,
+    "details": {
+      "verdict": "accepted",
+      "messageId": "m-3c388c4e",
+      "to": "parent",
+      "kind": "question"
+    },
+    "text": "Accepted by parent (idle; this request starts a turn). Message id: m-3c388c4e. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-3c388c4e. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (20 s after you asked) your run ends as \"needs input\" with this question.",
+    "at": 1793113757062,
+    "pid": 2461495
+  },
+  "questionId": "m-3c388c4e",
+  "asked": {
+    "event": "tool-start",
+    "tool": "subagent_message",
+    "toolCallId": "call_1b3ac22bb36a4a729d6c0fdc",
+    "parentToolCallId": null,
+    "at": 1793113757006,
+    "pid": 2461495
+  },
+  "settled": {
+    "event": "agent_settled",
+    "aborted": false,
+    "at": 1793113764425,
+    "pid": 2461495
+  },
+  "wait": {
+    "tabOpen": true,
+    "pane": "wCE:p1W",
+    "footer": "/tmp/pi-fm-herdr-wait-answer-IDrOyC/work/deadline • [wait-deadline-child] wait-ddl\n↑733 ↓182 R22k CH97.2% $0.008 0.8%/1.0M (auto)                                                                                           (zai) glm-5.3 • max\nWaiting for your parent's answer to m-3c388c4e until 16:09:37; Escape stops waiting\n",
+    "footerWaits": true,
+    "footerTakeover": false,
+    "sidecar": false,
+    "shutdown": false,
+    "runs": 0,
+    "subagentDone": false,
+    "outcome": false
+  },
+  "waitedMs": 20059,
+  "ping": {
+    "id": "68f6a462",
+    "name": "wait-ddl",
+    "task": "Follow your built-in instructions.",
+    "agent": "wait-deadline-child",
+    "mode": "interactive",
+    "deliveryState": "detached",
+    "parentClosePolicy": "terminate",
+    "blocking": false,
+    "async": true,
+    "elapsed": 34,
+    "outputTokens": 182,
+    "sessionFile": "/tmp/pi-fm-herdr-wait-answer-IDrOyC/sessions/deadline/2026-10-27T15-09-03-681Z_9c4883a5-ff7bbbd7-82046bc5-af2c.jsonl",
+    "message": "What is the code word?\n\nLast report before the run ended:\nWAITING FOR THE CODE WORD."
+  },
+  "pingContent": "Sub-agent \"wait-ddl\" needs help (34s).\n\nWhat is the code word?\n\nLast report before the run ended:\nWAITING FOR THE CODE WORD.\n\nSession: /tmp/pi-fm-herdr-wait-answer-IDrOyC/sessions/deadline/2026-10-27T15-09-03-681Z_9c4883a5-ff7bbbd7-82046bc5-af2c.jsonl\nResume: pi --session /tmp/pi-fm-herdr-wait-answer-IDrOyC/sessions/deadline/2026-10-27T15-09-03-681Z_9c4883a5-ff7bbbd7-82046bc5-af2c.jsonl",
+  "parentEvents": [
+    {
+      "at": 1793113735647,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793113736222,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793113748412,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793113757017,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793113768939,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793113778012,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793113810173,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_WAIT_ANSWER_deadline_1793113732524: call subagent once with name \\\"wait-ddl\\\", agent \\\"wait-deadline-child\\\", title \\\"wait-ddl\\\", and task \\\"Follow your built-in instructions.\\\". Then end your turn. When\"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"wait-deadline-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live interactive probe with a short reply deadline.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"wait-pane-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live interactive probe that waits for its parent's answer.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"wait-deadline-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live interactive probe with a short reply deadline.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"wait-pane-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live interactive probe that waits for its parent's answer.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"wait-ddl\\\" launched async with id 68f6a462. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant: \"Subagent \\\"wait-ddl\\\" (agent `wait-deadline-child`, id 68f6a462) has been launched with the task \\\"Follow your built-in instructions.\\\" Ending my turn now.\"",
+    "#10 custom_message subagent_message details={\"letterId\":\"m-3c388c4e\",\"kind\":\"question\",\"relation\":\"child\",\"from\":{\"name\":\"wait-ddl\",\"agent\":\"wait-deadline-child\"}}",
+    "#11 message assistant: \"The subagent asked a question, but per the instructions I was given, I will not answer it and will not call any tools — ending my turn.\"",
+    "#12 custom_message subagent_ping details={\"id\":\"68f6a462\",\"name\":\"wait-ddl\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"wait-deadline-child\",\"mode\":\"interactive\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"blocking\":false,\"async\":true,\"elapsed\":34,\"outputTokens\":182,\"sessionFile\":\"/tmp/pi-fm-herdr-wait-answer-IDrOyC/sessions/deadline/2026-10-27T15-09-03-681Z_9c4883a5-ff7bbbd7-82046bc5-af2c.jsonl\",\"message\":\"What is the code word?\\n\\nLast report before the run ended:\\nWAITING FOR THE CODE WORD.\"}",
+    "#13 message assistant: \"The subagent \\\"wait-ddl\\\" ended its run needing input. Per the original instructions, I will not resume or relaunch it — ending my turn.\""
+  ],
+  "childTimeline": [
+    "#0 session",
+    "#1 custom",
+    "#2 session_info",
+    "#3 model_change",
+    "#4 thinking_level_change",
+    "#5 message system",
+    "#6 message user: \"<file name=\\\"/tmp/pi-fm-herdr-wait-answer-IDrOyC/artifacts/deadline/artifacts/01a17de8-3e13-7672-ac62-c21e38305202/context/wait-ddl-2026-10-27T15-09-03.md\\\">\\n\\n\\nYou are a probe in a live test. You need a\"",
+    "#7 message assistant calls codemode",
+    "#8 message toolResult codemode: \"Script completed\\nWall time 0.5 seconds\\nOutput:\\n\"",
+    "#9 message assistant calls subagent_message",
+    "#10 message toolResult subagent_message: \"Accepted by parent (idle; this request starts a turn). Message id: m-3c388c4e. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-3c388c4e. W\"",
+    "#11 message assistant: \"WAITING FOR THE CODE WORD.\""
+  ],
+  "checks": [
+    {
+      "name": "the child's question was accepted by the idle parent (live path)",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-3c388c4e. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-3c388c4e. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (20 s after you asked) your run ends as \"needs input\" with this question."
+    },
+    {
+      "name": "the tool told the interactive child to end its turn and wait",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "while it waited the child was idle with its pane open and no sidecar",
+      "ok": true,
+      "detail": "{\"tabOpen\":true,\"pane\":\"wCE:p1W\",\"footer\":\"/tmp/pi-fm-herdr-wait-answer-IDrOyC/work/deadline • [wait-deadline-child] wait-ddl\\n↑733 ↓182 R22k CH97.2% $0.008 0.8%/1.0M (auto)                                                                                           (zai) glm-5.3 • max\\nWaiting for your parent's answer to m-3c388c4e until 16:09:37; Escape stops waiting\\n\",\"footerWaits\":true,\"footerTakeover\":false,\"sidecar\":false,\"shutdown\":false,\"runs\":0,\"subagentDone\":false,\"outcome\":false}"
+    },
+    {
+      "name": "the parent sent no reply",
+      "ok": true,
+      "detail": "0 subagent_message calls"
+    },
+    {
+      "name": "the child's run ended at the reply deadline, counted from the question",
+      "ok": true,
+      "detail": "20059 ms from the question call to the child's shutdown"
+    },
+    {
+      "name": "the parent's result is one \"needs input\" with the question, and no completed, failed or timed-out result",
+      "ok": true,
+      "detail": "{\"pings\":1,\"results\":[],\"message\":\"What is the code word?\\n\\nLast report before the run ended:\\nWAITING FOR THE CODE WORD.\"}"
+    },
+    {
+      "name": "the parent's message says the child needs help, not that it timed out",
+      "ok": true,
+      "detail": "Sub-agent \"wait-ddl\" needs help (34s).\n\nWhat is the code word?\n\nLast report before the run ended:\nWAITING FOR THE CODE WORD.\n\nSession: /tmp/pi-fm-herdr-wait-answer-IDrOyC/sessions/deadline/2026-10-27T15-09-03-681Z_9c4883a5-ff7bbbd7-82046bc5-af2c.jsonl\nResume: pi --session /tmp/pi-fm-herdr-wait-answer-IDrOyC/sessions/deadline/2026-10-27T15-09-03-681Z_9c4883a5-ff7bbbd7-82046bc5-af2c.jsonl"
+    },
+    {
+      "name": "the child's tab closed",
+      "ok": true,
+      "detail": "tabs wCE:t1F"
+    },
+    {
+      "name": "pair",
+      "recorded": {
+        "kind": "clean_yield",
+        "detail": ""
+      }
+    }
+  ]
+}

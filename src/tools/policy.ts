@@ -8,6 +8,7 @@ import {
 	SUBAGENT_DONE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
 	SUBAGENT_STATUS_TOOL_NAME,
+	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 } from "./tool-names.ts";
 
 const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
@@ -22,6 +23,7 @@ const KNOWN_TOOL_NAMES = new Set<string>([
 	SUBAGENT_DONE_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
+	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 ]);
 
 /**
@@ -266,6 +268,9 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 	// whether it registers the tool (`message-to: none`, the off switch, a verifier attempt, the wrap-up run); Pi
 	// ignores an allowlist name nothing registers, so only `deny-tools` needs handling here.
 	if (!deniedTools.has(SUBAGENT_MESSAGE_TOOL_NAME)) protocolTools.push(SUBAGENT_MESSAGE_TOOL_NAME);
+
+	// Its companion in a background child (ticket 14), under the same rule.
+	if (!deniedTools.has(SUBAGENT_WAIT_ANSWER_TOOL_NAME)) protocolTools.push(SUBAGENT_WAIT_ANSWER_TOOL_NAME);
 
 	if (isSetTabTitleToolEnabled() && !deniedTools.has(SET_TAB_TITLE_TOOL_NAME)) {
 		protocolTools.push(SET_TAB_TITLE_TOOL_NAME);

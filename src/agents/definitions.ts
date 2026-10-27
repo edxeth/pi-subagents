@@ -44,6 +44,8 @@ export interface AgentDefaults {
 	timeout?: number;
 	/** Seconds a child may go without session growth before the parent kills it. */
 	idleTimeout?: number;
+	/** `reply-deadline`: seconds a child may wait for its parent's answer to a question (`src/runtime/reply-deadline.ts`). */
+	replyDeadline?: number;
 	/** Raw `timeout-warn-threshold` value; launch policy validates it. */
 	timeoutWarnThreshold?: string;
 	/** What the parent allows after a timeout kill. Defaults to `report`. */
@@ -232,6 +234,7 @@ function parseAgentDefinition(
 	// into the exact runaway the field exists to prevent.
 	const timeout = parsePositiveInteger("timeout", timeoutRaw, hasKey("timeout"));
 	const idleTimeout = parsePositiveInteger("idle-timeout", idleTimeoutRaw, hasKey("idle-timeout"));
+	const replyDeadline = parsePositiveInteger("reply-deadline", get("reply-deadline"), hasKey("reply-deadline"));
 	const onTimeout = parseOnTimeout(onTimeoutRaw, hasKey("on-timeout"), path);
 	const visibleTo = parseVisibleTo(get("visible-to"));
 
@@ -283,6 +286,7 @@ function parseAgentDefinition(
 	setOptionalField(definition, "spawnWidth", spawnWidth);
 	setOptionalField(definition, "timeout", timeout);
 	setOptionalField(definition, "idleTimeout", idleTimeout);
+	setOptionalField(definition, "replyDeadline", replyDeadline);
 	setOptionalField(definition, "llmAsVerifierCandidates", llmAsVerifierCandidates);
 	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
 	setOptionalField(definition, "llmAsVerifierCriteria", llmAsVerifierCriteria);

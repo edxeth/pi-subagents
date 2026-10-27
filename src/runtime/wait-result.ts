@@ -18,6 +18,8 @@ import {
 	getTimeoutResultDetails,
 } from "./timeout-budget.ts";
 import { formatElapsed } from "./elapsed-format.ts";
+import { inboxPathForSession } from "../session/inbox.ts";
+import { unansweredChildQuestion } from "./unanswered-child-questions.ts";
 import { deliverWorktreeNote, withWorktreeNote } from "./worktree-delivery.ts";
 
 type CompletedWaitDetails = Pick<
@@ -242,6 +244,17 @@ function getWaitRejection(match: Exclude<TrackedSubagentMatch, { error: string }
 		return getSubagentWaitErrorResult(
 			`Sub-agent "${running.name}" is already owned by another synchronization call.`,
 			"already_owned",
+			{ id: running.id },
+		);
+	}
+
+	// A wait cycle (ticket 14): the child may be waiting for this session's answer while this session waits for it.
+	const question = running && unansweredChildQuestion(inboxPathForSession(running.sessionFile), running.startTime);
+
+	if (running && question) {
+		return getSubagentWaitErrorResult(
+			`Refused: sub-agent "${running.name}" asked you question ${question} and may be waiting for your answer, so waiting for its result could wait until its reply deadline. Answer first with subagent_message (to "${running.id}", reply_to "${question}"), then wait.`,
+			"question_open",
 			{ id: running.id },
 		);
 	}

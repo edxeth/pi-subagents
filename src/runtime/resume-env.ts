@@ -10,6 +10,7 @@ import { openParentInbox } from "./parent-inbox.ts";
 import { openTreeDirectory } from "./tree-identity.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
+import { PI_SUBAGENT_REPLY_DEADLINE } from "./reply-deadline.ts";
 import type { SubagentTimeoutVerdict } from "../session/timeout-sidecar.ts";
 import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
 import {
@@ -87,6 +88,10 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
 	// The first launch record owns the rules, like the grants: a record the child appended cannot widen them.
 	Object.assign(envVars, messageRuleEnv(input.launchMetadata));
+	// Like the rules: the launch's reply deadline, blank (the default) for a launch that recorded none.
+	envVars[PI_SUBAGENT_REPLY_DEADLINE] = input.launchMetadata?.replyDeadline
+		? String(input.launchMetadata.replyDeadline)
+		: "";
 	// The parent is the session that resumes the child, as its inbox above is.
 	Object.assign(envVars, parentIdentityEnv());
 

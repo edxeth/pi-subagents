@@ -18,6 +18,7 @@ import {
 	listPendingLetters,
 	readClaimedLetter,
 	removeInbox,
+	returnClaimedLetter,
 	writeReceipt,
 } from "../session/inbox.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
@@ -37,7 +38,9 @@ import {
 } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
-import { noteShownLetter } from "./open-question.ts";
+import { answersAwaitedQuestion, answersOpenQuestion, noteShownLetter } from "./open-question.ts";
+import { replyStanding } from "./reply-standing.ts";
+import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
 
 /**
@@ -60,7 +63,10 @@ import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./questi
  * question and `reply_to` placement, then the body and envelope size, then
  * whether it can answer a child's question live (`question-intake.ts`), then
  * the per-task budgets (`message-budgets.ts`), so a letter the rule refuses
- * spends no budget.
+ * spends no budget. The parent's answer to this member's own open question
+ * spends no wake, and wakes an idle child that stays open for it whatever its
+ * kind (ticket 14, `open-question.ts`); a reply that is late or repeats an
+ * answer is marked in its envelope (`reply-standing.ts`).
  *
  * It lives in the child extension graph, so it loads no typebox, pi-ai or
  * pi-tui, and every handle it opens is `unref()`'d and closed at
@@ -273,8 +279,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	/**
 	 * Claim one letter: drop it with a receipt, or show it and answer with the
-	 * receiver's state. Returns false, without claiming, while the session is
-	 * busy without a run: the letter and the ones after it wait in the inbox.
+	 * receiver's state. Returns false while the session is busy without a run,
+	 * and in the start drain for the answer a reloaded hold waits for: the
+	 * letter and the ones after it wait in the inbox.
 	 */
 	function take(
 		name: string,
@@ -300,12 +307,23 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		const { message, content, letter, sender } = rebuilt;
 
+		// The start drain never wakes; the answer a hold kept across a /reload waits for the live drain, after the
+		// new runtime has re-armed the hold (`answer-hold.ts`). The letters after it wait with it, in order.
+		if (phase === "start" && answersAwaitedQuestion(letter, sender.relation)) {
+			returnClaimedLetter(here.inbox, claimed);
+
+			return false;
+		}
+
 		// A child's question this session cannot answer while the child runs leaves unshown (`question-intake.ts`).
 		if (declineQuestion(here.inbox, claimed, letter, sender, isOneShot(current))) return true;
 
-		const wakes = wouldWake(letter.kind, phase, activity, current, delivery.stopped());
+		// The answer an idle child stays open for wakes it whatever its kind (ticket 14).
+		const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
+		const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
-		const refusal = admitLetterToTask(letter, content, wakes);
+		// The answer to this member's own question spends no wake: the member asked for it (ADR 0006, "Budgets").
+		const refusal = admitLetterToTask(letter, content, wakes && !answersOpenQuestion(letter, sender.relation));
 
 		if (refusal) {
 			dropLetter(here.inbox, claimed, refusal);
@@ -316,6 +334,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		noteAcceptedQuestion(claimed, letter);
 		const state = show(message, activity, drafts, wakes);
 		noteShownLetter(letter, sender.relation);
+		noteChildQuestionShown(letter, sender.relation);
 		recovery.track(here.inbox, claimed, message, wakes);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
@@ -335,7 +354,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const sender = knownSenderOf(letter, here, current.sessionManager);
 
 		if (!sender) return { refusal: unknownSenderRefusal(options.messageFrom) };
-		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
+		const standing = replyStanding(letter, sender.relation, current.sessionManager.getEntries());
+		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender, standing);
 		const refusal = intakeRefusal(letter, sender, content, options.messageFrom);
 
 		if (refusal) return { refusal };

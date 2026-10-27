@@ -141,6 +141,14 @@ _Avoid_: Ping and exit.
 The path of a question whose parent can answer while the child runs. The question goes to the parent's inbox, the child keeps working, and the answer arrives as a reply message.
 _Avoid_: Async question.
 
+**Reply deadline**:
+The instant a child stops waiting for the answer to its open question: `reply-deadline` seconds (600 by default) after it asked. Reaching it ends the run as "needs input". It is not a time limit: `timeout` and `idle-timeout` are separate.
+_Avoid_: Question timeout, wait timeout.
+
+**Late reply**:
+A reply to a question whose run already ended without the answer. It arrives as an ordinary message, marked late in its envelope, and answers nothing.
+_Avoid_: Stale answer, expired reply.
+
 **Wake**:
 A model turn that a tree message starts in an idle tree member. Only messages that ask the receiver to act can wake it, and wakes have a budget per task.
 _Avoid_: Trigger, interrupt.

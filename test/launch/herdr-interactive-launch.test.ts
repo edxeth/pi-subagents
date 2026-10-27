@@ -781,7 +781,8 @@ void describe("Herdr interactive launch parity", () => {
 		assert.ok(capsule.args[noExtIndex + 2].endsWith("/tools/subagent-done.ts"));
 		const toolsIndex = capsule.args.indexOf("--tools");
 		assert.notEqual(toolsIndex, -1);
-		assert.equal(capsule.args[toolsIndex + 1], "read,grep,subagent_done,subagent_message");
+		// Ticket 14: a narrowed allowlist keeps the protocol tool subagent_wait_answer (src/tools/policy.ts); only a background child registers it.
+		assert.equal(capsule.args[toolsIndex + 1], "read,grep,subagent_done,subagent_message,subagent_wait_answer");
 		const excludeIndex = capsule.args.indexOf("--exclude-tools");
 		assert.notEqual(excludeIndex, -1);
 		assert.equal(capsule.args[excludeIndex + 1], "subagent,subagent_resume,subagent_kill,grep,set_tab_title");

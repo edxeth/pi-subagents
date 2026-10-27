@@ -1,0 +1,187 @@
+{
+  "scenario": "reload-window",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 46,
+  "question": {
+    "event": "message-result",
+    "isError": false,
+    "details": {
+      "verdict": "accepted",
+      "messageId": "m-669be94d",
+      "to": "parent",
+      "kind": "question"
+    },
+    "text": "Accepted by parent (idle; this request starts a turn). Message id: m-669be94d. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-669be94d. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as \"needs input\" with this question.",
+    "at": 1793119842488,
+    "pid": 3237547
+  },
+  "questionId": "m-669be94d",
+  "asked": {
+    "event": "tool-start",
+    "tool": "subagent_message",
+    "toolCallId": "call_03d5cf59057347348aa7e4c7",
+    "parentToolCallId": null,
+    "at": 1793119842427,
+    "pid": 3237547
+  },
+  "settled": {
+    "event": "agent_settled",
+    "aborted": false,
+    "at": 1793119850253,
+    "pid": 3237547
+  },
+  "reload": {
+    "reloadShutdowns": 1,
+    "otherShutdowns": 1,
+    "markerReason": "reload",
+    "processes": 1
+  },
+  "enters": 1,
+  "window": {
+    "shutdownAt": 1793119850832,
+    "heldAt": 1793119850832,
+    "publishedAt": 1793119850848,
+    "releasedAt": 1793119853349,
+    "pendingInWindow": true,
+    "receiptInWindow": false
+  },
+  "answerId": "m-346dd43f",
+  "receipt": {
+    "id": "m-346dd43f",
+    "verdict": "accepted",
+    "detail": "idle; this request starts a turn"
+  },
+  "report": "CODE WORD: AVOCET-3209013",
+  "parentEvents": [
+    {
+      "at": 1793119824198,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793119824739,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793119831935,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793119842444,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793119847178,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793119862308,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793119867460,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_WAIT_ANSWER_reload-window_1793119821486: call subagent once with name \\\"wait-rlw\\\", agent \\\"wait-pane-child\\\", title \\\"wait-rlw\\\", and task \\\"Follow your built-in instructions.\\\". Then end your turn. Whe\"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"wait-deadline-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live interactive probe with a short reply deadline.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"wait-pane-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live interactive probe that waits for its parent's answer.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"wait-deadline-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live interactive probe with a short reply deadline.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"wait-pane-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live interactive probe that waits for its parent's answer.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"wait-rlw\\\" launched async with id 6e54cec3. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant: \"Launched subagent \\\"wait-rlw\\\" (agent: wait-pane-child, id: 6e54cec3) with the task \\\"Follow your built-in instructions.\\\" Ending my turn now.\"",
+    "#10 custom_message subagent_message details={\"letterId\":\"m-669be94d\",\"kind\":\"question\",\"relation\":\"child\",\"from\":{\"name\":\"wait-rlw\",\"agent\":\"wait-pane-child\"}}",
+    "#11 message assistant: \"The child asked a question, but per your instructions I will not answer it and will call no tool for it. Ending my turn.\"",
+    "#12 custom_message subagent_result details={\"id\":\"6e54cec3\",\"name\":\"wait-rlw\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"wait-pane-child\",\"mode\":\"interactive\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":34,\"outputTokens\":47,\"contextTokens\":8047,\"contextWindow\":1000000,\"sessionFile\":\"/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/reload-window/2026-10-27T16-50-28-119Z_7c14922f-5c693f62-b801d45f-d94e.jsonl\"}",
+    "#13 message assistant: \"Subagent \\\"wait-rlw\\\" finished on its own (34s) with CODE WORD: AVOCET-3209013. Per your instructions, I'm not resuming or relaunching it. Ending my turn.\""
+  ],
+  "childTimeline": [
+    "#0 session",
+    "#1 custom",
+    "#2 session_info",
+    "#3 model_change",
+    "#4 thinking_level_change",
+    "#5 message system",
+    "#6 message user: \"<file name=\\\"/tmp/pi-fm-herdr-wait-answer-IrToU8/artifacts/reload-window/artifacts/01a17e45-25e5-728d-b6ba-470a3e410688/context/wait-rlw-2026-10-27T16-50-28.md\\\">\\n\\n\\nYou are a probe in a live test. You n\"",
+    "#7 message assistant calls codemode",
+    "#8 message toolResult codemode: \"Script completed\\nWall time 0.5 seconds\\nOutput:\\n hold_step done\"",
+    "#9 message assistant calls subagent_message",
+    "#10 message toolResult subagent_message: \"Accepted by parent (idle; this request starts a turn). Message id: m-669be94d. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-669be94d. W\"",
+    "#11 message assistant: \"WAITING FOR THE CODE WORD.\"",
+    "#12 message system",
+    "#13 custom_message subagent_message details={\"letterId\":\"m-346dd43f\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"},\"replyTo\":\"m-669be94d\"}",
+    "#14 message assistant: \"CODE WORD: AVOCET-3209013\"",
+    "#15 custom"
+  ],
+  "checks": [
+    {
+      "name": "the child's question was accepted by the idle parent (live path)",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-669be94d. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-669be94d. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as \"needs input\" with this question."
+    },
+    {
+      "name": "the tool told the interactive child to end its turn and wait",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child reloaded in the same process (a reload shutdown, a reload session start, no other end before the answer)",
+      "ok": true,
+      "detail": "{\"reloadShutdowns\":1,\"otherShutdowns\":1,\"markerReason\":\"reload\",\"processes\":1}"
+    },
+    {
+      "name": "the answer landed inside the reload window: written while the reload was held after the old runtime's shutdown, and still unclaimed with no receipt when the reload went on",
+      "ok": true,
+      "detail": "{\"shutdownAt\":1793119850832,\"heldAt\":1793119850832,\"publishedAt\":1793119850848,\"releasedAt\":1793119853349,\"pendingInWindow\":true,\"receiptInWindow\":false,\"holdEnd\":\"released\"}"
+    },
+    {
+      "name": "Enter presses /reload took",
+      "recorded": 1
+    },
+    {
+      "name": "the answer's receipt says it starts a turn in the waiting child",
+      "ok": true,
+      "detail": "{\"id\":\"m-346dd43f\",\"verdict\":\"accepted\",\"detail\":\"idle; this request starts a turn\"}"
+    },
+    {
+      "name": "the child shows the answer once (relation parent) and its model saw it",
+      "ok": true,
+      "detail": "1 envelopes"
+    },
+    {
+      "name": "the answer started a run in the child",
+      "ok": true,
+      "detail": "1 child runs after the answer"
+    },
+    {
+      "name": "the parent records one result for the child, completed, and no \"needs input\"",
+      "ok": true,
+      "detail": "completed; 0 subagent_ping"
+    },
+    {
+      "name": "the child's report quotes the code word",
+      "ok": true,
+      "detail": "CODE WORD: AVOCET-3209013"
+    },
+    {
+      "name": "the child's tab closed after its report",
+      "ok": true,
+      "detail": "tabs wCE:t2F"
+    },
+    {
+      "name": "pair",
+      "recorded": {
+        "kind": "clean_yield",
+        "detail": ""
+      }
+    }
+  ]
+}

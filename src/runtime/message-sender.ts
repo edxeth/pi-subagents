@@ -8,6 +8,7 @@ import {
 	writeLetter,
 } from "../session/inbox.ts";
 import { bodySizeRefusal } from "./message-limits.ts";
+import { noteReplySent } from "./unanswered-child-questions.ts";
 import type { MemberRelation } from "./message-rules.ts";
 
 /**
@@ -101,8 +102,12 @@ export async function sendLetter(
 ): Promise<SendReceipt> {
 	const id = createLetterId();
 	publishLetter(recipient, sender, message, id);
+	const receipt = await awaitReceipt(recipient, id, wait);
 
-	return awaitReceipt(recipient, id, wait);
+	// A reply the receiver did not drop answers that member's question: a wait on it is no cycle any more.
+	if (receipt.verdict !== "dropped") noteReplySent(recipient.inbox, message.replyTo);
+
+	return receipt;
 }
 
 /** Write the letter under `id` into the recipient's inbox; once this returns, a receiver may take it. */

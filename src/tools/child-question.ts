@@ -42,8 +42,11 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
 	return { content: [{ type: "text", text }], details };
 }
 
-/** `parentGone`: positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`). */
-export function createAskParent(outcome: QuestionOutcome, parentGone: () => boolean): AskParent {
+/**
+ * `parentGone`: positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`).
+ * `waitHint`: how this child waits for the answer of a live question (ticket 14), for its tool result.
+ */
+export function createAskParent(outcome: QuestionOutcome, parentGone: () => boolean, waitHint: string): AskParent {
 	return async (question, signal, ctx) => {
 		const open = openQuestion();
 
@@ -58,7 +61,7 @@ export function createAskParent(outcome: QuestionOutcome, parentGone: () => bool
 
 		// Reserved before anything is awaited; never recorded again, so a reply shown during the wait stays an answer.
 		const id = createLetterId();
-		recordOpenQuestion({ id, body: question.body });
+		recordOpenQuestion({ id, body: question.body, askedAt: Date.now() });
 		let path: QuestionPath;
 
 		try {
@@ -92,7 +95,7 @@ export function createAskParent(outcome: QuestionOutcome, parentGone: () => bool
 			const { receipt } = path;
 
 			return textResult(
-				`${receipt.text} Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. If your run ends before it arrives, the run ends as "needs input" with this question.`,
+				`${receipt.text} Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. ${waitHint}`,
 				{ verdict: receipt.verdict, messageId: receipt.messageId, to, kind: "question" },
 			);
 		}

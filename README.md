@@ -189,6 +189,7 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `report-context-usage` | `true` | Add the child's final context use to the result that the parent receives. |
 | `timeout` | unset | Whole seconds for the whole run. Pi stops the child at this limit. Omit for no limit. |
 | `idle-timeout` | unset | Whole seconds without output from the child. Pi stops the child at this limit. Omit for no limit. |
+| `reply-deadline` | `600` | Whole seconds a child may wait for its parent's answer to a question, counted from when it asked. At the deadline the run ends as "needs input". It is separate from `timeout` and `idle-timeout`, which still stop the child first when they come first. See [Waiting for the answer](#waiting-for-the-answer). |
 | `llm-as-a-verifier` | `false` | `true` turns every launch into a best-of-N run: several attempts in isolated git worktrees, an LLM verifier picks the best one, the parent gets one result. See [LLM-as-a-verifier](#llm-as-a-verifier). |
 | `llm-as-a-verifier-candidates` | `3` | Number of attempts per launch. Integer `>= 2`; the upper bound is the spawn-width ceiling (16). |
 | `llm-as-a-verifier-model` | none — **required** | The verifier model: `provider/model[:thinking]` (example: `deepseek/deepseek-v4-flash:high`) or a profile name (example: `fast` loads `.pi/agents/verifiers/fast.md`). The backend must return API logprobs. |
@@ -674,6 +675,27 @@ The child's runtime chooses one of two paths from the parent's state:
 
 A question that is still open when the run ends normally (the model ends its turn, or calls `subagent_done`) makes the run end with the question instead of a completion.
 
+#### Waiting for the answer
+
+A child on the live path can wait for the answer instead of ending its run. The tool result of the question tells the model how:
+
+- A background (`pi -p`) child calls `subagent_wait_answer` (no arguments) when it cannot go on without the answer. The call returns when the answer arrives, and the answer follows as a message. The child gets the tool when it can ask its parent; `deny-tools: subagent_wait_answer` removes it.
+- An interactive `auto-exit` child ends its turn. Its pane stays open while the question is open, as it does while its own children run, and the footer shows `Waiting for your parent's answer to m-… until HH:MM:SS`. The answer starts its next turn, whatever its `kind`, and the child goes on; its next normal end closes it. A `/reload` of the waiting child keeps the wait and its deadline.
+
+The wait is bounded by the reply deadline: `reply-deadline` in the agent file, 600 seconds by default, counted from when the child asked. A resume keeps the launch's value. At the deadline the run ends as "needs input" with the question (and the last report), exactly as an open question at a normal end does, never as a timeout. A `timeout` or `idle-timeout` that comes first still stops the child, and the result is a time-limit failure. Time in the wait is silence for `idle-timeout`: set it above the reply deadline when a child must be able to wait out its deadline.
+
+Stopping the wait:
+
+- SIGTERM to a background child during the wait (a `subagent_kill`, the parent's shutdown policy, or a time limit) ends the process at once. A stopped wait records no "needs input"; the parent's own facts decide the outcome.
+- In an interactive child, Escape or typed input during the wait is an operator takeover: the wait ends, the deadline no longer ends the run, and the answer, when it comes, is shown without starting a turn unless it is a `request`. `/auto-exit` re-arms the normal-end rules: at the next normal end, the child waits again while the deadline has not passed, and ends as "needs input" when it has.
+
+Late and repeated replies:
+
+- A reply to a question whose run already ended without the answer (the deadline passed, or the run ended as "needs input" at a normal end) arrives as an ordinary message. Its header line says `Late reply: your question m-… no longer waits for it`. This also holds in a resumed run, which starts with no open question.
+- A second, different reply to a question that was already answered is shown with `Your question m-… was already answered by an earlier message`; it is not a second answer. An identical reply within 10 seconds is dropped by the duplicate budget.
+
+No wait cycle: a parent in a sync wait for the child declines its question, so the question takes the ask-and-end path and there is nothing to wait for (`subagent_wait_answer` refuses a call without an open question). In the other order, `subagent_wait` refuses a running child whose question the parent was shown and has not answered: answer it with `subagent_message` (`reply_to` the question's id) first.
+
 Both paths end in the same outcome, "needs input" in [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md). The parent shows it as a help request: `Sub-agent "scout" needs help (2m 10s).` for an async child, and `Sub-agent "scout" requested help and exited.` for a child it waited for. The result carries the question (when an open question decided the outcome at the end of the run, also the child's last report), the worktree handoff note of a [worktree child](#the-handoff), and the session file. To answer, resume the child with `subagent_resume` and put the answer in its task; the resumed run starts with no open question. A `no-session` child cannot be resumed, so its question can only be answered with a new launch.
 
 One outcome wins per run:
@@ -786,7 +808,7 @@ Structural budgets keep messages from flooding a context or looping. A message o
 | Lines the receiver writes around the body | 512 bytes | The receiver drops. |
 | One sender to one receiver | 8 messages per task | The receiver drops. |
 | One receiver, all senders | 24 messages and 24 KiB per task | The receiver drops. Bytes are the UTF-8 bytes of the whole message the receiver's model reads, header and folder line included. |
-| Wakes | 4 per task | The receiver drops a `request` that would start a turn in its idle session once 4 requests have done so in the task; notes, and requests to a working receiver, still pass. |
+| Wakes | 4 per task | The receiver drops a `request` that would start a turn in its idle session once 4 requests have done so in the task; notes, and requests to a working receiver, still pass. The reply that answers the receiver's own open question wakes it outside this budget and spends none of it, because the receiver asked for it; the pair and receiver budgets still count it. |
 | Duplicates | Identical text with the same `reply_to` from one sender within 10 s | The receiver drops. The same answer to two different questions passes. |
 
 The budgets count against the receiver's task, and only messages the receiver accepted count. A task starts at new task input: the launch, a `subagent_resume` with a new task, or a prompt typed by the human. A reload, a resume without a task, the timeout wrap-up run, and a turn that a message started continue the task. Messages claimed when a resumed child starts, before its new task's prompt arrives, count against the task they were sent in. The receiver keeps its spend in `<session file>.task-budget` beside its session file, written at the first charge of a task and removed when a new task starts, in one task record with the observation budget, so both always share one task. A `no-session` child keeps it beside the session path its launch names, next to its inbox. A top-level session counts its children's messages against its own task the same way; without a session file it keeps the spend in memory. When that file cannot be read, the child drops every message until its next task and reports which file failed and why.

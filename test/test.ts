@@ -36,6 +36,10 @@ await import("./runtime/parent-presence.test.ts");
 
 await import("./tools/question-batch-session.test.ts");
 
+await import("./tools/answer-hold.test.ts");
+
+await import("./tools/answer-wait-process.test.ts");
+
 await import("./tools/subagent-message-tool.test.ts");
 
 await import("./tools/verifier-target-refusal.test.ts");
@@ -101,6 +105,8 @@ await import("./runtime/message-rules-enumeration.test.ts");
 await import("./agents/message-rule-fields.test.ts");
 
 await import("./launch/message-rules-launch.test.ts");
+
+await import("./launch/reply-deadline-launch.test.ts");
 
 await import("./tools/optional-dependency.test.ts");
 
@@ -389,6 +395,10 @@ await import("./agents/ambient-runtime-paths.test.ts");
 await import("./launch/fork-session.test.ts");
 
 await import("./runtime/wait.test.ts");
+
+await import("./runtime/wait-question-cycle.test.ts");
+
+await import("./runtime/reply-standing.test.ts");
 
 await import("./runtime/shutdown-policy.test.ts");
 

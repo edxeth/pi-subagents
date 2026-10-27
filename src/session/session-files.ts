@@ -70,6 +70,8 @@ export interface PersistedSubagentLaunchMetadata {
 	timeout?: number;
 	/** Idle budget the parent re-arms when this session is resumed. */
 	idleTimeout?: number;
+	/** The agent's `reply-deadline` in seconds, which a resume passes again; absent when the agent set none. */
+	replyDeadline?: number;
 	timeoutWarnThreshold?: string;
 	onTimeout?: "report" | "block-resume";
 	contextWarnThreshold?: string;
@@ -180,6 +182,7 @@ export type StoredPolicyField =
 	| "boundarySystemPrompt"
 	| "timeout"
 	| "idleTimeout"
+	| "replyDeadline"
 	| "timeoutWarnThreshold"
 	| "onTimeout"
 	| "contextWarnThreshold"

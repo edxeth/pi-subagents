@@ -305,12 +305,12 @@ void describe("agent launch configuration", () => {
 
 		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", true), [
 			"--tools",
-			"exec_command,subagent_done,subagent_message,subagent,subagent_resume,subagent_kill,subagent_status",
+			"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status",
 			"--no-approve",
 		]);
 		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", false), [
 			"--tools",
-			"exec_command,subagent_done,subagent_message",
+			"exec_command,subagent_done,subagent_message,subagent_wait_answer",
 			"--no-approve",
 		]);
 	});
@@ -630,13 +630,13 @@ void describe("agent launch configuration", () => {
 			]);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("read,grep", ["grep", "subagent"]), [
 				"--tools",
-				"read,grep,subagent_done,subagent_message",
+				"read,grep,subagent_done,subagent_message,subagent_wait_answer",
 				"--exclude-tools",
 				"grep,subagent",
 			]);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", ["bash"]), [
 				"--tools",
-				"bash,subagent_done,subagent_message",
+				"bash,subagent_done,subagent_message,subagent_wait_answer",
 				"--exclude-tools",
 				"bash",
 			]);

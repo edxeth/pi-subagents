@@ -1,0 +1,121 @@
+{
+  "scenario": "off",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 23,
+  "report": "CODE WORD: UNKNOWN\n\nI called hold_step once and it returned \"Hold step done.\" I don't have a subagent_message tool, so I couldn't ask the parent for the code word.",
+  "tools": {
+    "active": [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "hold_step",
+      "codemode"
+    ],
+    "all": [
+      "read",
+      "bash",
+      "powershell",
+      "edit",
+      "write",
+      "grep",
+      "find",
+      "ls",
+      "hold_step",
+      "codemode",
+      "tool_search"
+    ]
+  },
+  "parentEvents": [
+    {
+      "at": 1793113998359,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793113998934,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793114006698,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793114013699,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793114017942,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_WAIT_ANSWER_off_1793113995443: call subagent once with name \\\"wait-off\\\", agent \\\"wait-pane-child\\\", title \\\"wait-off\\\", and task \\\"Follow your built-in instructions.\\\". Then end your turn. When that sub\"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"wait-deadline-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live interactive probe with a short reply deadline.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"wait-pane-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live interactive probe that waits for its parent's answer.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"wait-deadline-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live interactive probe with a short reply deadline.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"wait-pane-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live interactive probe that waits for its parent's answer.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"wait-off\\\" launched async with id 211ee120. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant: \"I launched the \\\"wait-off\\\" subagent. It runs in the background, so I'm ending my turn until it asks its question.\"",
+    "#10 custom_message subagent_result details={\"id\":\"211ee120\",\"name\":\"wait-off\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"wait-pane-child\",\"mode\":\"interactive\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":10,\"outputTokens\":265,\"contextTokens\":16244,\"contextWindow\":1000000,\"sessionFile\":\"/tmp/pi-fm-herdr-wait-answer-pPhS9G/sessions/off/2026-10-27T15-13-23-025Z_e62e90e4-35ae8925-2faad13e-7704.jsonl\"}",
+    "#11 message assistant: \"The \\\"wait-off\\\" subagent finished without asking me a question, so I never sent it the code word. It reported \\\"CODE WORD: UNKNOWN\\\". It said it called hold_step once, but it had no subagent_message tool\""
+  ],
+  "childTimeline": [
+    "#0 session",
+    "#1 custom",
+    "#2 session_info",
+    "#3 model_change",
+    "#4 thinking_level_change",
+    "#5 message system",
+    "#6 message user: \"<file name=\\\"/tmp/pi-fm-herdr-wait-answer-pPhS9G/artifacts/off/artifacts/01a17dec-405f-75ec-808d-c14c5266fa9f/context/wait-off-2026-10-27T15-13-23.md\\\">\\n\\n\\nYou are a probe in a live test. You need a code\"",
+    "#7 message assistant calls codemode",
+    "#8 message toolResult codemode: \"Script completed\\nWall time 0.3 seconds\\nOutput:\\n {\\\"r\\\":\\\"Hold step done.\\\",\\\"s\\\":[{\\\"name\\\":\\\"mcp__chrome_devtools__list_console_messages\\\",\\\"description\\\":\\\"List all console messages for the currently selected pa\"",
+    "#9 message assistant: \"CODE WORD: UNKNOWN\\n\\nI called hold_step once and it returned \\\"Hold step done.\\\" I don't have a subagent_message tool, so I couldn't ask the parent for the code word.\"",
+    "#10 custom"
+  ],
+  "checks": [
+    {
+      "name": "the child ran with messaging off",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child has no subagent_message tool",
+      "ok": true,
+      "detail": "[\"read\",\"bash\",\"edit\",\"write\",\"hold_step\",\"codemode\"]"
+    },
+    {
+      "name": "the child never called subagent_message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the parent records one result for the child, completed, and no \"needs input\"",
+      "ok": true,
+      "detail": "completed; 0 subagent_ping"
+    },
+    {
+      "name": "the child ended with a report",
+      "ok": true,
+      "detail": "CODE WORD: UNKNOWN\n\nI called hold_step once and it returned \"Hold step done.\" I don't have a subagent_message tool, so I couldn't ask the parent for the code word."
+    },
+    {
+      "name": "the child's tab closed after its report",
+      "ok": true,
+      "detail": "tabs wCE:t1S"
+    },
+    {
+      "name": "pair",
+      "recorded": {
+        "kind": "clean_yield",
+        "detail": ""
+      }
+    }
+  ]
+}

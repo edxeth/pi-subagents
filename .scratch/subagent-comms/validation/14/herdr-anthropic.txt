@@ -1,0 +1,74 @@
+
+== answer (anthropic/claude-opus-5-5:high) ==
+  PASS [answer] the child's question was accepted by the idle parent (live path) (Accepted by parent (idle; this request starts a turn). Message id: m-d37facfa. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-d37facfa. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as "needs input" with this question.)
+  PASS [answer] the tool told the interactive child to end its turn and wait
+  PASS [answer] while the question is open the child is idle, its pane open, the exit sidecar absent, no subagent_done, no exit ({"before":{"tabOpen":true,"pane":"wCE:p10","footer":"/tmp/pi-fm-herdr-wait-answer-pPhS9G/work/answer • [wait-pane-child] wait-ans\n↑6 ↓200 R24k W12k CH97.9% $0.071 1.2%/1.0M (auto)                                                                         (anthropic) claude-opus-5-5 • high\nWaiting for your parent's answer to m-d37facfa until 16:21:28; Escape stops waiting\n","footerWaits":true,"footerTakeover":false,"sidecar":false,"shutdown":false,"runs":0,"subagentDone":false,"outcome":false},"misses":[]})
+  PASS [answer] the parent records the question once (relation child, kind question) (1 envelopes for m-d37facfa)
+  PASS [answer] the question woke the idle parent once (1 parent runs between the question and the release)
+  PASS [answer] the parent's reply names the question in reply_to (reply_to m-d37facfa)
+  PASS [answer] the reply's receipt says it starts a turn in the waiting child (Accepted by wait-ans (idle; this request starts a turn). Message id: m-f57da857.)
+  PASS [answer] the child shows one reply to its question (relation parent) (1 envelopes with reply_to m-d37facfa)
+  PASS [answer] the child's model saw the reply
+  PASS [answer] the reply started a run in the child (1 child runs after the release)
+  PASS [answer] the child asked one question only (1 question calls)
+  PASS [answer] the parent records one result for the child, completed, and no "needs input" (completed; 0 subagent_ping)
+  PASS [answer] the child's report quotes the code word (CODE WORD: PLOVER-2478270)
+  PASS [answer] the child's tab closed after its report (tabs wCE:t1K)
+  PASS [answer] no letter stays in the parent's inbox ({"pending":[],"claimed":[]})
+  NOTE [answer] the parent's reply: {"args":{"to":"wait-ans","reply_to":"m-d37facfa","message":"The code word is PLOVER-2478270."},"result":"Accepted by wait-ans (idle; this request starts a turn). Message id: m-f57da857."}
+  NOTE [answer] pair: {"kind":"clean_yield","detail":""}
+
+== takeover (anthropic/claude-opus-5-5:high) ==
+  PASS [takeover] the child's question was accepted by the idle parent (live path) (Accepted by parent (idle; this request starts a turn). Message id: m-009bd2de. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-009bd2de. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as "needs input" with this question.)
+  PASS [takeover] the tool told the interactive child to end its turn and wait
+  PASS [takeover] after Escape the footer says auto-exit is disabled and no automatic outcome follows while the operator holds the pane ({"tabOpen":true,"pane":"wCE:p22","footer":"/tmp/pi-fm-herdr-wait-answer-pPhS9G/work/takeover • [wait-pane-child] wait-esc\n↑6 ↓200 R24k W12k CH97.9% $0.071 1.2%/1.0M (auto)                                                                         (anthropic) claude-opus-5-5 • high\nAuto-exit disabled — close manually or /auto-exit to re-enable\n","footerWaits":false,"footerTakeover":true,"sidecar":false,"shutdown":false,"runs":0,"subagentDone":false,"outcome":false})
+  PASS [takeover] /auto-exit re-armed the normal-end rules (the takeover footer is gone)
+  PASS [takeover] at the next normal end, with the question open and the deadline ahead, the child waits again: pane open, no sidecar, no outcome ({"again":{"tabOpen":true,"pane":"wCE:p22","footer":"/tmp/pi-fm-herdr-wait-answer-pPhS9G/work/takeover • [wait-pane-child] wait-esc\n↑8 ↓228 R36k W13k CH97.9% $0.075 1.3%/1.0M (auto)                                                                         (anthropic) claude-opus-5-5 • high\nWaiting for your parent's answer to m-009bd2de until 16:22:00; Escape stops waiting\n","footerWaits":true,"footerTakeover":false,"sidecar":false,"shutdown":false,"runs":0,"subagentDone":false,"outcome":false},"misses":[]})
+  PASS [takeover] the parent records the question once (relation child, kind question) (1 envelopes for m-009bd2de)
+  PASS [takeover] the question woke the idle parent once (1 parent runs between the question and the release)
+  PASS [takeover] the parent's reply names the question in reply_to (reply_to m-009bd2de)
+  PASS [takeover] the reply's receipt says it starts a turn in the waiting child (Accepted by wait-esc (idle; this request starts a turn). Message id: m-5b13c5f0.)
+  PASS [takeover] the child shows one reply to its question (relation parent) (1 envelopes with reply_to m-009bd2de)
+  PASS [takeover] the child's model saw the reply
+  PASS [takeover] the reply started a run in the child (1 child runs after the release)
+  PASS [takeover] the child asked one question only (1 question calls)
+  PASS [takeover] the parent records one result for the child, completed, and no "needs input" (completed; 0 subagent_ping)
+  PASS [takeover] the child's report quotes the code word (CODE WORD: DUNLIN-2478270)
+  PASS [takeover] the child's tab closed after its report (tabs wCE:t1N)
+  PASS [takeover] no letter stays in the parent's inbox ({"pending":[],"claimed":[]})
+  NOTE [takeover] the parent's reply: {"args":{"to":"wait-esc","reply_to":"m-009bd2de","message":"The code word is DUNLIN-2478270."},"result":"Accepted by wait-esc (idle; this request starts a turn). Message id: m-5b13c5f0."}
+  NOTE [takeover] pair: {"kind":"clean_yield","detail":""}
+
+== deadline (anthropic/claude-opus-5-5:high) ==
+  PASS [deadline] the child's question was accepted by the idle parent (live path) (Accepted by parent (idle; this request starts a turn). Message id: m-c2b2942e. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-c2b2942e. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (20 s after you asked) your run ends as "needs input" with this question.)
+  PASS [deadline] the tool told the interactive child to end its turn and wait
+  PASS [deadline] while it waited the child was idle with its pane open and no sidecar ({"tabOpen":true,"pane":"wCE:p24","footer":"/tmp/pi-fm-herdr-wait-answer-pPhS9G/work/deadline • [wait-deadline-child] wait-ddl\n↑6 ↓200 R24k W12k CH97.9% $0.071 1.2%/1.0M (auto)                                                                         (anthropic) claude-opus-5-5 • high\nWaiting for your parent's answer to m-c2b2942e until 16:13:12; Escape stops waiting\n","footerWaits":true,"footerTakeover":false,"sidecar":false,"shutdown":false,"runs":0,"subagentDone":false,"outcome":false})
+  PASS [deadline] the parent sent no reply (0 subagent_message calls)
+  PASS [deadline] the child's run ended at the reply deadline, counted from the question (20060 ms from the question call to the child's shutdown)
+  PASS [deadline] the parent's result is one "needs input" with the question, and no completed, failed or timed-out result ({"pings":1,"results":[],"message":"What is the code word?\n\nLast report before the run ended:\nWAITING FOR THE CODE WORD."})
+  PASS [deadline] the parent's message says the child needs help, not that it timed out (Sub-agent "wait-ddl" needs help (28s).
+
+What is the code word?
+
+Last report before the run ended:
+WAITING FOR THE CODE WORD.
+
+Session: /tmp/pi-fm-herdr-wait-answer-pPhS9G/sessions/deadline/2026-10-27T15-12-44-426Z_37ded08c-8fe69913-c7fa48e0-78a6.jsonl
+Resume: pi --session /tmp/pi-fm-herdr-wait-answer-pPhS9G/sessions/deadline/2026-10-27T15-12-44-426Z_37ded08c-8fe69913-c7fa48e0-78a6.jsonl)
+  PASS [deadline] the child's tab closed (tabs wCE:t1Q)
+  NOTE [deadline] pair: {"kind":"clean_yield","detail":""}
+
+== off (anthropic/claude-opus-5-5:high) ==
+  PASS [off] the child ran with messaging off
+  PASS [off] the child has no subagent_message tool (["read","bash","edit","write","hold_step","codemode"])
+  PASS [off] the child never called subagent_message
+  PASS [off] the parent records one result for the child, completed, and no "needs input" (completed; 0 subagent_ping)
+  PASS [off] the child ended with a report (CODE WORD: UNKNOWN
+
+I called hold_step once and it returned "Hold step done." I don't have a subagent_message tool, so I couldn't ask the parent for the code word.)
+  PASS [off] the child's tab closed after its report (tabs wCE:t1S)
+  NOTE [off] pair: {"kind":"clean_yield","detail":""}
+answer | pass | 33 s
+takeover | pass | 52 s
+deadline | pass | 38 s
+off | pass | 23 s

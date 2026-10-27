@@ -1,5 +1,5 @@
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
-import { forgetOpenQuestion, openQuestion } from "../runtime/open-question.ts";
+import { endOpenQuestion, forgetOpenQuestion, openQuestion } from "../runtime/open-question.ts";
 import type { JsonObject } from "../session/session-json.ts";
 
 /**
@@ -16,6 +16,12 @@ import type { JsonObject } from "../session/session-json.ts";
  *   operator-takeover guard, and never in a shutdown that a cancel, a time
  *   limit or a crash causes: those emit `session_shutdown`, after which it
  *   records nothing.
+ * - The reply deadline (ticket 14): `subagent_wait_answer` reached it with
+ *   the question still open. The run ends as "needs input" with the question
+ *   and the last report, as an ask-and-end question does, never as a timeout.
+ *
+ * Once "needs input" is recorded for an open question, the question has ended:
+ * a reply that comes later is a late reply (`src/runtime/reply-standing.ts`).
  *
  * The forced-exit timer is the one handle in this graph that is not
  * `unref()`'d (ADR 0006, "Transport", Watching): it must end a child whose
@@ -43,6 +49,12 @@ export interface QuestionOutcome {
 	askAndEnd(question: string, reason: string, ctx: { shutdown: () => void }): string;
 	/** The open-question check at a normal end: true when an open question made the outcome "needs input". */
 	recordOpenQuestionAtEnd(): boolean;
+	/**
+	 * The reply deadline passed while the run waited for the answer: record
+	 * "needs input" with the open question, then stop the run as ask and end
+	 * does. Returns the text of the tool result.
+	 */
+	endAtReplyDeadline(ctx: { shutdown: () => void }): string;
 	/** Operator takeover: the pane is theirs; cancel any pending forced exit. */
 	suppressForcedExit(): void;
 	/** `/auto-exit` re-enabled autonomous closing: enforce a recorded ask-and-end outcome again. */
@@ -64,6 +76,11 @@ function lastText(message: MessageEndEvent["message"]): string {
 		.trim();
 }
 
+declare global {
+	/** The last report of the run; versioned like `piSubagentsOpenQuestionV1`, so a `/reload` keeps it with the question. */
+	var piSubagentsLastReportV1: { text: string } | undefined;
+}
+
 export function installQuestionOutcome(
 	pi: ExtensionAPI,
 	deps: QuestionOutcomeDeps,
@@ -74,7 +91,7 @@ export function installQuestionOutcome(
 	let exitSuppressed = mode.isInteractive && !mode.autoExit;
 	let outcomeDurable = false;
 	let shutDown = false;
-	let lastReport = "";
+	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
 
 	function armForcedExit() {
@@ -100,20 +117,30 @@ export function installQuestionOutcome(
 		);
 	}
 
+	/** Record "needs input" with the open question and the last report; the question has ended then. */
+	function writeOpenQuestion(body: string) {
+		const report = lastReport.text ? `\n\nLast report before the run ended:\n${lastReport.text}` : "";
+		const written = writeNeedsInput(`${body}${report}`);
+		endOpenQuestion();
+
+		return written;
+	}
+
 	function recordOpenQuestionAtEnd(): boolean {
 		const open = openQuestion();
 
 		if (!open || shutDown) return false;
-		const report = lastReport ? `\n\nLast report before the run ended:\n${lastReport}` : "";
 
-		return writeNeedsInput(`${open.body}${report}`) === "accepted";
+		return writeOpenQuestion(open.body) === "accepted";
 	}
 
 	pi.on("session_start", (event) => {
 		shutDown = false;
 
-		// A reload keeps the run and its question; any other start is another session.
-		if (event.reason !== "reload") forgetOpenQuestion();
+		// A reload keeps the run, its question and its last report; any other start is another session.
+		if (event.reason === "reload") return;
+		forgetOpenQuestion();
+		lastReport.text = "";
 	});
 
 	pi.on("message_end", (event: MessageEndEvent) => {
@@ -121,7 +148,7 @@ export function installQuestionOutcome(
 		lastStop = event.message.stopReason;
 		const text = lastText(event.message);
 
-		if (text) lastReport = text;
+		if (text) lastReport.text = text;
 	});
 
 	// A background child without auto-exit ends its run when Pi settles; with auto-exit, and in an interactive
@@ -134,8 +161,10 @@ export function installQuestionOutcome(
 	}
 
 	// Never clears the forced exit: a recorded outcome must still end the process.
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event) => {
 		shutDown = true;
+
+		if (event.reason !== "reload") lastReport.text = "";
 	});
 
 	return {
@@ -158,6 +187,24 @@ export function installQuestionOutcome(
 				: `Your parent cannot answer while you run (${reason}). Your question is recorded as the outcome of this run, "needs input": your parent reads it with your result and can resume you with the answer. This session is closing now; make no more tool calls.`;
 		},
 		recordOpenQuestionAtEnd,
+		endAtReplyDeadline(ctx) {
+			const open = openQuestion();
+
+			if (!open) return "Your question is no longer open. Go on with your task.";
+			const written = writeOpenQuestion(open.body);
+			outcomeDurable = true;
+
+			if (exitSuppressed) {
+				return `No answer came by the reply deadline. Your question is recorded as the outcome of this run, "needs input". The operator holds this session, so it stays open. Stop here.`;
+			}
+
+			deps.requestShutdown(ctx);
+			armForcedExit();
+
+			return written === "owned"
+				? "A final outcome was already recorded for this session; it is closing now. Make no more tool calls."
+				: `No answer came by the reply deadline. Your question is recorded as the outcome of this run, "needs input": your parent reads it with your result and can resume you with the answer. This session is closing now; make no more tool calls.`;
+		},
 		suppressForcedExit() {
 			exitSuppressed = true;
 

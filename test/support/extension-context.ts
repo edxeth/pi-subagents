@@ -47,7 +47,10 @@ export interface RecordingUi extends ExtensionUIContext {
 
 /** Method overrides for the recording UI; every other member keeps its neutral behavior. */
 export type RecordingUiOverrides = Partial<
-	Pick<ExtensionUIContext, "select" | "confirm" | "input" | "editor" | "custom" | "notify" | "setStatus">
+	Pick<
+		ExtensionUIContext,
+		"select" | "confirm" | "input" | "editor" | "custom" | "notify" | "setStatus" | "onTerminalInput"
+	>
 > & {
 	/** Theme handed back from `get theme()`. Without it the theme access throws, as before. */
 	theme?: Theme;
@@ -104,8 +107,8 @@ class RecordingUiController implements RecordingUi {
 		this.notifications.push({ message, type });
 	}
 
-	onTerminalInput(_handler: Parameters<ExtensionUIContext["onTerminalInput"]>[0]): () => void {
-		return () => {};
+	onTerminalInput(handler: Parameters<ExtensionUIContext["onTerminalInput"]>[0]): () => void {
+		return this.overrides.onTerminalInput ? this.overrides.onTerminalInput(handler) : () => {};
 	}
 
 	setStatus(key: string, text: string | undefined): void {

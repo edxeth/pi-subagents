@@ -15,7 +15,8 @@ import { createAskParent } from "./child-question.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "./timeout-reminders.ts";
-import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
+import { registerAnswerWaitTool } from "./answer-wait-tool.ts";
 
 /**
  * A subagent's half of tree messaging (ADR 0006; tickets 03, 04, 07 and 12),
@@ -41,13 +42,37 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  * removes it, in an `llm-as-a-verifier` attempt, in the timeout wrap-up run,
  * or when the child can reach nobody. No renderers: they need pi-tui, which
  * this graph never loads.
+ *
+ * Waiting for an answer (ticket 14): a background child that can ask its
+ * parent also gets `subagent_wait_answer` (`answer-wait-tool.ts`), unless
+ * `deny-tools` removes it; an interactive auto-exit child ends its turn and
+ * stays open instead (`answer-hold.ts`). The tool result of a live question
+ * tells the model which way it waits.
  */
+
+const MS_PER_SECOND = 1000;
+
+/** How this child waits for the answer to a live question, as its tool result says it. */
+function waitHint(env: NodeJS.ProcessEnv, waitTool: boolean, deadlineMs: number): string {
+	const deadline = `at the reply deadline (${Math.round(deadlineMs / MS_PER_SECOND)} s after you asked)`;
+
+	if (waitTool) {
+		return `When you cannot go on without the answer, call ${SUBAGENT_WAIT_ANSWER_TOOL_NAME}: it returns when the answer arrives, and ${deadline} it ends your run as "needs input" with this question.`;
+	}
+
+	if (env.PI_SUBAGENT_SURFACE && env.PI_SUBAGENT_AUTO_EXIT === "1") {
+		return `When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and ${deadline} your run ends as "needs input" with this question.`;
+	}
+
+	return 'If your run ends before it arrives, the run ends as "needs input" with this question.';
+}
 
 export function installChildMessaging(
 	pi: ExtensionAPI,
 	env: NodeJS.ProcessEnv,
 	deniedTools: readonly string[],
 	outcome: QuestionOutcome,
+	deadlineMs: number,
 ): void {
 	// Before the receiver: its intake reads the record this session start writes. The receiver reads the same directory.
 	const directory = installChildTreeMembership(pi, env);
@@ -86,6 +111,10 @@ export function installChildMessaging(
 		messageFrom,
 	};
 
+	// A background child waits in a tool call; an interactive child's pane stays open instead.
+	const waitTool = !!parentInbox && !env.PI_SUBAGENT_SURFACE && !deniedTools.includes(SUBAGENT_WAIT_ANSWER_TOOL_NAME);
+
+	if (waitTool) registerAnswerWaitTool(pi, outcome, deadlineMs);
 	const parent = parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined;
 
 	const sources = (): TreeSources => ({
@@ -107,6 +136,10 @@ export function installChildMessaging(
 		resolveAddress: (to, _ctx, kind) =>
 			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
 		// The parent's member in the tree, not only the process that launched this child (`parent-presence.ts`).
-		askParent: createAskParent(outcome, () => parentSessionGone(directory, parentInbox, env)),
+		askParent: createAskParent(
+			outcome,
+			() => parentSessionGone(directory, parentInbox, env),
+			waitHint(env, waitTool, deadlineMs),
+		),
 	});
 }

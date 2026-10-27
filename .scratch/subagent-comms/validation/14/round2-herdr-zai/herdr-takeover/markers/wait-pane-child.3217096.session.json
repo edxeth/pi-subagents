@@ -1,0 +1,14 @@
+{
+  "agent": "wait-pane-child",
+  "name": "wait-esc",
+  "pid": 3217096,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/takeover/2026-10-27T16-47-53-370Z_7afe1d52-3fe9c298-952b095f-54f5.jsonl",
+  "sessionFile": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/takeover/2026-10-27T16-47-53-370Z_7afe1d52-3fe9c298-952b095f-54f5.jsonl",
+  "parentInbox": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/takeover/2026-10-27T16-47-49-006Z_01a17e42-cb0b-7272-bd27-f2b90d2a99e2.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/takeover/2026-10-27T16-47-49-006Z_01a17e42-cb0b-7272-bd27-f2b90d2a99e2.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/tmp/pi-fm-herdr-wait-answer-IrToU8/artifacts/takeover/artifacts/01a17e42-cb0b-7272-bd27-f2b90d2a99e2/tree",
+  "messagingOff": false
+}

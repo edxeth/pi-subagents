@@ -1,0 +1,14 @@
+{
+  "agent": "wait-deadline-child",
+  "name": "wait-ddl",
+  "pid": 3288272,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-herdr-wait-answer-My18Z9/sessions/deadline/2026-10-27T16-57-26-961Z_1a7b4b19-b8c860c7-9035d91c-985d.jsonl",
+  "sessionFile": "/tmp/pi-fm-herdr-wait-answer-My18Z9/sessions/deadline/2026-10-27T16-57-26-961Z_1a7b4b19-b8c860c7-9035d91c-985d.jsonl",
+  "parentInbox": "/tmp/pi-fm-herdr-wait-answer-My18Z9/sessions/deadline/2026-10-27T16-57-21-748Z_01a17e4b-8851-72af-b34a-5f3943d7cfc7.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-herdr-wait-answer-My18Z9/sessions/deadline/2026-10-27T16-57-21-748Z_01a17e4b-8851-72af-b34a-5f3943d7cfc7.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/tmp/pi-fm-herdr-wait-answer-My18Z9/artifacts/deadline/artifacts/01a17e4b-8851-72af-b34a-5f3943d7cfc7/tree",
+  "messagingOff": false
+}
