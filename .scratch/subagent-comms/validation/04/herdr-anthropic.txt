@@ -1,0 +1,21 @@
+
+> pi-subagents@2.9.2 test:live-herdr-child-message
+> node scripts/test-live-herdr-child-message.mjs
+
+
+== scenario child-message (anthropic/claude-opus-5-5:high) ==
+  PASS note receipt says the parent is idle and reads it at its next turn (Accepted by parent (idle; it reads this at its next turn). Message id: m-560309f5.)
+  PASS parent session records the note envelope (m-560309f5)
+  PASS note envelope relation is child and kind is note ({"letterId":"m-560309f5","kind":"note","relation":"child","from":{"name":"cmsg-probe-107254","agent":"live-child-message-107254"}})
+  PASS the note starts no parent run in the quiet window (0 agent_start events)
+  PASS no assistant message follows the note
+  PASS request receipt says the request starts a turn (Accepted by parent (idle; this request starts a turn). Message id: m-a4f3f06d.)
+  PASS parent session records the request envelope (m-a4f3f06d)
+  PASS request envelope relation is child and kind is request ({"letterId":"m-a4f3f06d","kind":"request","relation":"child","from":{"name":"cmsg-probe-107254","agent":"live-child-message-107254"}})
+  PASS request envelope carries the verify-claims line
+  PASS the request starts a parent run
+  PASS the child still waits in its third gate: the wake is not its result
+  PASS the parent records the child's report after the gates
+  parent session /tmp/pi-fm-herdr-child-message-P7zcjQ/sessions/2026-10-27T00-57-51-580Z_01a17add-14da-72ba-aff1-8de02f6f9809.jsonl; child session /tmp/pi-fm-herdr-child-message-P7zcjQ/sessions/2026-10-27T00-57-57-164Z_9db60d13-2e1df30d-09c3b6ce-18c9.jsonl
+
+12/12 checks passed
