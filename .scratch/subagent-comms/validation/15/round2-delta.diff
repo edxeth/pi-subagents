@@ -1,0 +1,158 @@
+diff --git a/src/runtime/attention-alerts.ts b/src/runtime/attention-alerts.ts
+index 7d7dbf53b..bcfe8983b 100644
+--- a/src/runtime/attention-alerts.ts
++++ b/src/runtime/attention-alerts.ts
+@@ -14,7 +14,7 @@ import {
+ import type { RunningSubagent } from "../types.ts";
+ import { isPidAlive } from "../vf/supervisor/manifest.ts";
+ import { attentionStreak } from "./child-attention.ts";
+-import { durableTurnHolding } from "./durable-turn.ts";
++import { continueHeldRun, durableTurnHolding } from "./durable-turn.ts";
+ import { currentChildState, type ProcessProbe } from "./child-observation.ts";
+ import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
+ import { directChildren } from "./observable-children.ts";
+@@ -305,8 +305,13 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
+ 			}
+ 
+ 			if (holding) {
+-				// Queued as steers; the parent sink wakes the hold, and Pi continues the run with them.
+-				for (const alert of takeDueAttentionAlerts(PROBE)) sink.sendMessage(alert, { triggerTurn: true });
++				// Every alert due now ends the hold as boundary entries: one continuation for all of them, recorded
++				// at the boundary like the injection below, and confirmed at the settle the same way.
++				const alerts = takeDueAttentionAlerts(PROBE);
++
++				if (alerts.length === 0) return;
++				injected.push(...alerts);
++				continueHeldRun(alerts.map(asEntryDraft));
+ 
+ 				return;
+ 			}
+diff --git a/src/runtime/durable-turn.ts b/src/runtime/durable-turn.ts
+index b844e6d00..ccb3732fa 100644
+--- a/src/runtime/durable-turn.ts
++++ b/src/runtime/durable-turn.ts
+@@ -1,4 +1,4 @@
+-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
++import type { CustomMessageEntryDraft, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+ import { clearDurableWaitMarker, writeDurableWaitMarker } from "../session/durable-wait-marker.ts";
+ import { outstandingWork } from "./outstanding-work.ts";
+ 
+@@ -36,8 +36,11 @@ import { outstandingWork } from "./outstanding-work.ts";
+  *
+  * The hold does not start when an earlier handler of the same boundary already
+  * asked Pi to continue the run (`event.continue`): that request goes on at
+- * once, and the next boundary holds. A needs-attention alert that becomes due
+- * during the hold is queued as a steer and wakes it (`attention-alerts.ts`).
++ * once, and the next boundary holds. Needs-attention alerts that become due
++ * during the hold end it as boundary entries (`continueHeldRun`, called by
++ * `attention-alerts.ts`): the boundary continues once with all of them, as
++ * the alerts' own boundary injection does. One steer per alert would cost one
++ * continuation each under Pi's default steering mode (`one-at-a-time`).
+  *
+  * A watched background child (`PI_SUBAGENT_SESSION`) marks its session as a
+  * durable wait from its first hold until the run settles
+@@ -61,6 +64,8 @@ const DISABLE_ENV = "PI_SUBAGENT_DISABLE_DURABLE_TURN";
+ /** The wakes of the holds in progress, shared by every evaluation of this module (a reload, the two extension graphs). */
+ interface DurableTurnSlot {
+ 	wakes: Set<() => void>;
++	/** Entries for the boundary of the held run (`continueHeldRun`), taken when the hold ends. */
++	entries?: CustomMessageEntryDraft[];
+ }
+ 
+ declare global {
+@@ -104,6 +109,17 @@ export function wakeDurableTurn(): void {
+ 	for (const wake of slot.wakes) wake();
+ }
+ 
++/**
++ * End the hold with entries the boundary records before Pi continues the run,
++ * which it then does once with all of them. Only while a run is held
++ * (`durableTurnHolding`); entries of one call and of calls before the hold
++ * ends share that continuation.
++ */
++export function continueHeldRun(entries: CustomMessageEntryDraft[]): void {
++	(slot.entries ??= []).push(...entries);
++	wakeDurableTurn();
++}
++
+ /** Hold until a wake, the session's shutdown, or no reporting child left. */
+ function holdWhileChildrenReport(): Promise<void> {
+ 	if (reportingChildren() === 0) return Promise.resolve();
+@@ -149,6 +165,10 @@ export function installDurableTurn(pi: ExtensionAPI): void {
+ 		// An earlier handler continues the run already; the boundary after that turn holds.
+ 		if (event.continue) return undefined;
+ 		await holdWhileChildrenReport();
++		const entries = slot.entries?.splice(0) ?? [];
++
++		// Pi replaces the boundary's entries with a handler's list, so keep what earlier handlers drafted.
++		if (entries.length > 0) return { entries: [...event.entries, ...entries], continue: true };
+ 
+ 		// Pi continues the run when a steer is queued; leaving `continue` unset keeps what earlier handlers decided.
+ 		return undefined;
+diff --git a/test/runtime/durable-turn.test.ts b/test/runtime/durable-turn.test.ts
+index d46fa2175..6133f94d0 100644
+--- a/test/runtime/durable-turn.test.ts
++++ b/test/runtime/durable-turn.test.ts
+@@ -6,7 +6,7 @@ import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durabl
+ import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
+ import { parentMessageSink } from "../../src/runtime/parent-delivery.ts";
+ import { wireSubagentSteerBackWithDeps } from "../../src/runtime/running-registry.ts";
+-import { startObservationTask } from "../../src/runtime/observation-ledger.ts";
++import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
+ import { runningSubagents } from "../../src/runtime/state.ts";
+ import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
+ import { hasDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
+@@ -388,4 +388,53 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
+ 			await prompt;
+ 		});
+ 	}
++
++	// README "Stuck signs and needs-attention alerts": the run continues once, with every alert due by then. Under Pi's
++	// default steering mode (one-at-a-time) one steer per alert would cost one continuation each.
++	for (const [when, withFirst] of [
++		["before", true],
++		["before", false],
++		["during", false],
++		["during", true],
++	] as const) {
++		void it(`continues the run once for two alerts that are due ${when} the hold (alerts loaded ${withFirst ? "before" : "after"} the durable turn)`, async (t) => {
++			const { h, pi } = await printSession(t, "print", "after", { with: [alerts], withFirst });
++
++			const children = [
++				startChild(t, pi, join(h.dir, "stuck-1.jsonl")),
++				startChild(t, pi, join(h.dir, "stuck-2.jsonl")),
++			];
++
++			const markStuck = () => {
++				startObservationTask(undefined);
++
++				for (const [index, child] of children.entries()) {
++					writeChildStateSidecar(
++						child.running.sessionFile,
++						childStateFixture({
++							updatedAt: Date.now(),
++							generation: `durable-turn-two-alerts-${index}`,
++							callStreak: { kind: "same-failure", name: "flaky_probe", args: "{}", count: 4 },
++						}),
++					);
++				}
++			};
++
++			if (when === "before") markStuck();
++			const prompt = h.session.prompt("Launch two scouts.");
++
++			if (when === "during") {
++				await waitFor(() => durableTurnHolding(), "the hold");
++				markStuck();
++			}
++
++			await waitFor(() => alertsIn(h) === 2 && durableTurnHolding(), "both alerts and the next hold");
++			await sleep(STILL_HELD_MS);
++			assert.equal(h.replies, 2, "the first request and one continuation for both alerts");
++			assert.equal(remainingAttentionAlerts(), 6, "both alerts charge the per-task budget once");
++
++			for (const child of children) child.report("Scout done.");
++			await prompt;
++		});
++	}
+ });
