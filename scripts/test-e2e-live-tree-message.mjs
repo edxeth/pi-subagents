@@ -16,7 +16,11 @@
  *   through the real top-level `subagent_message` tool, which this harness
  *   registers in-process with the top-level session's identity: a `pi -p`
  *   parent sits in its sync wait and cannot call the tool while its children
- *   run. Checks: the open grandchild records the envelope with the
+ *   run. The harness creates the top-level session file, claims the
+ *   session's messages for itself as a first launch does, and only then
+ *   starts `pi -p --session <file>`: one process owns a session's messages,
+ *   so the `pi -p` process launches the tree but writes no root record and
+ *   reads no inbox (`src/session/root-owner.ts`). Checks: the open grandchild records the envelope with the
  *   information-only boundary line (ADR 0006, "Envelope": the root is an
  *   ancestor above its parent); the tool refuses the closed one by its
  *   `message-from` (ADR 0006, truth table, "root to w2"), and a letter
@@ -47,9 +51,11 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { getSessionArtifactDir } from "../src/artifact-storage.ts";
 import { sendLetter } from "../src/runtime/message-sender.ts";
-import { topLevelTreeDirectory } from "../src/runtime/tree-identity.ts";
+import { openParentInbox } from "../src/runtime/parent-inbox.ts";
+import { openTreeDirectory, topLevelTreeDirectory } from "../src/runtime/tree-identity.ts";
 import { inboxPathForSession } from "../src/session/inbox.ts";
 import { readTaskBudgetSidecar } from "../src/session/task-budget-sidecar.ts";
 import {
@@ -158,8 +164,8 @@ function scenarioEnv(ctx, files, off) {
 	};
 }
 
-/** A `pi -p` top-level session with this checkout's extension, in the scenario's work folder. */
-function startTopLevel(ctx, files, prompt, off) {
+/** A `pi -p` top-level session with this checkout's extension, in the scenario's work folder; `sessionFile` opens a given one. */
+function startTopLevel(ctx, files, prompt, off, sessionFile) {
 	const args = [
 		"-p",
 		"--model",
@@ -169,6 +175,7 @@ function startTopLevel(ctx, files, prompt, off) {
 		extensionSource,
 		"--session-dir",
 		files.sessionDir,
+		...(sessionFile ? ["--session", sessionFile] : []),
 		prompt,
 	];
 
@@ -368,48 +375,78 @@ async function callTool(tool, params, ctx) {
 	}
 }
 
+/** Run every handler of one event in order, as Pi does. */
+async function emit(pi, event, eventCtx) {
+	for (const handler of pi.handlers.get(event.type) ?? []) {
+		// Pi runs one event's handlers in order.
+		// oxlint-disable-next-line no-await-in-loop
+		await handler(event, eventCtx);
+	}
+}
+
 /**
- * Act as the top-level session in-process: register its messaging half
- * (`registerParentMessaging`) under the scenario env, run its `session_start`
- * handlers with the real top-level session file (which binds that session's
- * tree directory, rewrites the root record with this process's pid, and
- * restores its task budget file; the tree already has members, so its
- * receiver starts and reads the root's inbox, to which no member of this
- * scenario writes), then send through its tool by tree path.
- * Finally write one letter with the root's identity straight into the closed
- * grandchild's inbox, past the tool, so its intake decides.
+ * Act as the top-level session in-process, before `pi -p` opens it: create
+ * the session file, register its messaging half (`registerParentMessaging`)
+ * under the scenario env, run its `session_start` handlers, then open its
+ * inbox and its tree as a first launch does (`src/launch/prep.ts`). That
+ * claims the session's messages for this process, writes the root record and
+ * starts the receiver of the root's inbox; the `pi -p` process that opens
+ * the same session later is not the owner.
  */
-async function sendAsTopLevel(ctx, files, topSessionFile, targets, code, off) {
-	const sessionId = getSessionHeader(parseJsonl(topSessionFile))?.id;
+async function startStandIn(ctx, files, off) {
+	const created = SessionManager.create(files.workDir, files.sessionDir);
+	const sessionFile = created.getSessionFile();
+
+	// A header-only file: Pi opens it as an existing session and appends to it.
+	writeFileSync(sessionFile, `${JSON.stringify(created.getHeader())}\n`);
+	const sessionId = created.getSessionId();
 	const env = buildRootPiEnv(ctx.configDir, process.env, scenarioEnv(ctx, files, off));
+	const pi = fakePi();
+
+	const toolCtx = {
+		cwd: files.workDir,
+		mode: "print",
+		hasUI: false,
+		isIdle: () => true,
+		sessionManager: {
+			getSessionFile: () => sessionFile,
+			getSessionId: () => sessionId,
+			getEntries: () => [],
+			getLeafId: () => null,
+		},
+	};
+
+	await withProcessEnv(env, async () => {
+		registerParentMessaging(pi.api, () => true, env);
+		await emit(pi, { type: "session_start", reason: "startup" }, toolCtx);
+		openParentInbox(sessionFile, env);
+		openTreeDirectory(env);
+	});
+
+	return {
+		sessionFile,
+		sessionId,
+		env,
+		pi,
+		toolCtx,
+		quit: () => withProcessEnv(env, () => emit(pi, { type: "session_shutdown", reason: "quit" }, toolCtx)),
+	};
+}
+
+/**
+ * Send as the top-level session through its tool by tree path, then write one
+ * letter with the root's identity straight into the closed grandchild's
+ * inbox, past the tool, so its intake decides.
+ */
+async function sendAsTopLevel(files, standIn, targets, code) {
+	const { sessionFile: topSessionFile, sessionId, env, pi, toolCtx } = standIn;
 	const rootInbox = inboxPathForSession(topSessionFile);
 
+	const rootLetter = (label, inbox, body) =>
+		sendLetter({ label, inbox }, { inbox: rootInbox, name: "root", agent: "", cwd: files.workDir }, note(body));
+
 	return withProcessEnv(env, async () => {
-		const pi = fakePi();
-
-		registerParentMessaging(pi.api, () => true, env);
 		const tool = pi.tools.get(SUBAGENT_MESSAGE);
-
-		const toolCtx = {
-			cwd: files.workDir,
-			sessionManager: {
-				getSessionFile: () => topSessionFile,
-				getSessionId: () => sessionId,
-				getEntries: () => [],
-				getLeafId: () => null,
-			},
-		};
-
-		const startEvent = { type: "session_start", reason: "startup" };
-
-		for (const handler of pi.handlers.get("session_start") ?? []) {
-			// Pi runs one event's handlers in order.
-			// oxlint-disable-next-line no-await-in-loop
-			await handler(startEvent, toolCtx);
-		}
-
-		const rootLetter = (label, inbox, body) =>
-			sendLetter({ label, inbox }, { inbox: rootInbox, name: "root", agent: "", cwd: files.workDir }, note(body));
 
 		if (!tool) {
 			// Messaging off: no tool; a letter written anyway must stay unclaimed.
@@ -480,7 +517,8 @@ async function scenarioGrandchild(ctx, files, checks, off) {
 		"Do not do any task yourself and call no other tool. When the result is in, reply with one line: TOP DONE.",
 	);
 
-	const run = startTopLevel(ctx, files, prompt, off);
+	const standIn = await startStandIn(ctx, files, off);
+	const run = startTopLevel(ctx, files, prompt, off, standIn.sessionFile);
 
 	const [openHeld, closedHeld] = await Promise.all(
 		[OPEN, CLOSED].map((agent) => waitForHold(files.markers, agent, run, HOLD_WAIT_MS)),
@@ -505,18 +543,13 @@ async function scenarioGrandchild(ctx, files, checks, off) {
 			openHeld.marker.name,
 			closedHeld.marker.name,
 		]);
-		sent = await sendAsTopLevel(
-			ctx,
-			files,
-			coordinator.parentSession,
-			{ open: target(openHeld), closed: target(closedHeld) },
-			code,
-			off,
-		);
+		sent = await sendAsTopLevel(files, standIn, { open: target(openHeld), closed: target(closedHeld) }, code);
 	}
 
 	releaseAll(files.markers);
 	await waitForExit(run, SCENARIO_LIMIT_MS);
+	// The owner quits last: its record says exited once the `pi -p` process, which owns nothing, has ended.
+	await standIn.quit();
 	const coord = childSession(files, COORD);
 	const open = childSession(files, OPEN);
 	const closed = childSession(files, CLOSED);
@@ -593,6 +626,11 @@ async function scenarioGrandchild(ctx, files, checks, off) {
 				record(openId) !== undefined &&
 				record(closedId) !== undefined,
 			tree.members.map((member) => `${member.id} ${member.name}`).join(", "),
+		);
+		checks.check(
+			"the root record is the owner's (this harness), not the pi -p process's that opened the session second",
+			record(ROOT_MEMBER_ID)?.pid === process.pid && record(ROOT_MEMBER_ID)?.state === "exited",
+			JSON.stringify({ pid: record(ROOT_MEMBER_ID)?.pid, state: record(ROOT_MEMBER_ID)?.state, harness: process.pid }),
 		);
 		checks.check(
 			"the records hold the launch-time message-from rules",

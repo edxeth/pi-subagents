@@ -32,6 +32,10 @@ await import("./tools/subagent-message-tool.test.ts");
 
 await import("./tools/verifier-target-refusal.test.ts");
 
+await import("./session/root-owner.test.ts");
+
+await import("./runtime/root-messaging-ownership.test.ts");
+
 await import("./tools/subagent-done-messaging.test.ts");
 
 await import("./session/inbox.test.ts");

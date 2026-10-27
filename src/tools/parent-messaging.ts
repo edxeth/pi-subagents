@@ -8,7 +8,9 @@ import { completedSubagentResults, runningSubagents } from "../runtime/state.ts"
 import { installTaskScope } from "../runtime/task-scope.ts";
 import {
 	bindTopLevelTree,
+	claimTopLevelSession,
 	leaveTopLevelTree,
+	topLevelOwnershipRefusal,
 	topLevelTreeDirectory,
 	topLevelTreeJoined,
 } from "../runtime/tree-identity.ts";
@@ -36,7 +38,9 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  *   at the first launch (`parent-inbox.ts`), or at session start when the
  *   session rejoins its tree: the tree directory has members
  *   (`tree-identity.ts`), or the transcript records a launch
- *   (`child-launch-records.ts`). It registers `subagent_message`
+ *   (`child-launch-records.ts`). The receiver starts, and the tool sends, only
+ *   in the process that owns the session's messages (`tree-identity.ts`). It
+ *   registers `subagent_message`
  *   for its running direct children. The top-level session has no agent
  *   file: its own `message-to` and `message-from` are `all`. A subagent's
  *   receiver and tool live in the child extension graph
@@ -126,6 +130,20 @@ function topLevelSelf(ctx: ExtensionContext, env: NodeJS.ProcessEnv): TreeMember
 	};
 }
 
+/** Whether the session that starts has children that may have written to it, or launched in this process. */
+function wantsReceiverAtStart(ctx: ExtensionContext, env: NodeJS.ProcessEnv): boolean {
+	const sessionFile = ctx.sessionManager.getSessionFile();
+
+	// `bindTopLevelTree` ran first: a tree with members was rejoined, even after a crash before a launch result.
+	if (parentInboxSlot().receiverWanted || topLevelTreeJoined()) return true;
+
+	// A session without a file cannot be resumed, so only a launch in this process starts its receiver.
+	if (!sessionFile) return false;
+
+	// A launch by a version without a tree directory is known only from the transcript.
+	return recordedChildren(ctx.sessionManager.getEntries(), ownInboxPath(sessionFile, env)).length > 0;
+}
+
 /**
  * The top-level session's receiver: it starts at the first launch and, after
  * that, at every session start of this process; it also starts at the start
@@ -155,30 +173,24 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 			};
 		},
 		// A resumed session rejoins its tree: children it launched before may have written while it was away.
-		startsAtSessionStart: (ctx) => {
-			const sessionFile = ctx.sessionManager.getSessionFile();
-
-			// `bindTopLevelTree` ran first: a tree with members was rejoined, even after a crash before a launch result.
-			if (parentInboxSlot().receiverWanted || topLevelTreeJoined()) return true;
-
-			// A session without a file cannot be resumed, so only a launch in this process starts its receiver.
-			if (!sessionFile) return false;
-
-			// A launch by a version without a tree directory is known only from the transcript.
-			return recordedChildren(ctx.sessionManager.getEntries(), ownInboxPath(sessionFile, env)).length > 0;
-		},
+		startsAtSessionStart: (ctx) => wantsReceiverAtStart(ctx, env) && claimTopLevelSession(),
 		prepareInbox: prepareParentInbox,
 	});
 
+	// A launch starts the receiver too, in the process that owns the session's messages only.
+	const startReceiver = () => {
+		if (claimTopLevelSession()) receiver.start();
+	};
+
 	// Only the runtime between its session start and shutdown may be started, so a reload never calls a stale one.
 	pi.on("session_start", () => {
-		parentInboxSlot().startReceiver = receiver.start;
+		parentInboxSlot().startReceiver = startReceiver;
 	});
 
 	pi.on("session_shutdown", (event) => {
 		const slot = parentInboxSlot();
 
-		if (slot.startReceiver === receiver.start) slot.startReceiver = undefined;
+		if (slot.startReceiver === startReceiver) slot.startReceiver = undefined;
 		leaveTopLevelTree(event.reason);
 
 		// A reload, /new or /resume keeps the process, and children launched before still write to its inbox.
@@ -210,8 +222,12 @@ export function registerParentMessaging(
 		ownInbox: (ctx) => ownInboxPath(ctx.sessionManager.getSessionFile(), env),
 		messageTo,
 		ledger,
-		resolveAddress: (to, ctx, kind) =>
-			resolveTreeRecipient(
+		resolveAddress: (to, ctx, kind) => {
+			const notOwner = topLevelOwnershipRefusal();
+
+			if (notOwner) return { refusal: notOwner };
+
+			return resolveTreeRecipient(
 				{
 					sources: {
 						directory: topLevelTreeDirectory(),
@@ -225,7 +241,8 @@ export function registerParentMessaging(
 				},
 				to,
 				kind,
-			),
+			);
+		},
 		renderers: subagentMessageRenderers,
 	});
 }

@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSessionArtifactDir } from "../artifact-storage.ts";
+import { claimRootOwnership, ownsRoot, releaseRootOwnership } from "../session/root-owner.ts";
 import { readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
 import { ownInboxPath } from "./parent-inbox.ts";
+import { isProcessAlive } from "./tree-members.ts";
 import { launchedTreeDirectory, type OwnMember, writeOwnRecord } from "./tree-membership.ts";
 
 /**
@@ -27,6 +29,13 @@ import { launchedTreeDirectory, type OwnMember, writeOwnRecord } from "./tree-me
  * the tree for its first launch, or at session start when its tree already has
  * members, and marks it exited when the session ends (quit, `/new`, `/resume`;
  * not a reload).
+ *
+ * Only the process that owns the session's messages does that, reads the
+ * session's inbox and sends from it (`src/session/root-owner.ts`): Pi lets a
+ * second process open the same session while the first one lives. The second
+ * process still passes the tree to the children it launches, since they are
+ * the session's children, but writes no root record and starts no receiver;
+ * once the owner's process is gone, the next claim takes the session over.
  */
 
 const TREE_FOLDER = "tree";
@@ -44,6 +53,10 @@ interface TopLevelTreeSlot {
 	own: OwnMember | undefined;
 	/** True while the record in `directory` says this session runs. */
 	joined: boolean;
+	/** This process's claim on the session whose tree is `directory`. */
+	owner: { directory: string; generation: number } | undefined;
+	/** The live process that owned the session at the last claim this process lost. */
+	otherOwner: number | undefined;
 	/** The per-process tree of a session without a file, once created. */
 	temporary: string | undefined;
 }
@@ -58,8 +71,45 @@ function slot(): TopLevelTreeSlot {
 		directory: undefined,
 		own: undefined,
 		joined: false,
+		owner: undefined,
+		otherOwner: undefined,
 		temporary: undefined,
 	});
+}
+
+/**
+ * Claim the current session's messages for this process, unless a live other
+ * process owns them; true when this process owns them.
+ */
+export function claimTopLevelSession(): boolean {
+	const current = slot();
+	const { directory } = current;
+
+	if (!directory) return false;
+
+	if (current.owner?.directory === directory) return true;
+	const ownership = claimRootOwnership(directory, isProcessAlive);
+
+	if (!ownership.owned) {
+		current.otherOwner = ownership.pid;
+
+		return false;
+	}
+
+	current.owner = { directory, generation: ownership.generation };
+	current.otherOwner = undefined;
+
+	return true;
+}
+
+/**
+ * The refusal for a send from a session another live process owns; undefined
+ * when this process owns it, or before a session start bound a tree.
+ */
+export function topLevelOwnershipRefusal(): string | undefined {
+	if (!slot().directory || claimTopLevelSession()) return undefined;
+
+	return `Refused: another live process (pid ${slot().otherOwner}) has this session open and owns its messages; send from that process.`;
 }
 
 function temporaryTree(): string {
@@ -107,7 +157,7 @@ export function bindTopLevelTree(ctx: ExtensionContext, env: NodeJS.ProcessEnv):
 	};
 	current.joined = false;
 
-	if (readMemberRecords(directory).length > 0) joinTree(directory, current.own);
+	if (readMemberRecords(directory).length > 0 && claimTopLevelSession()) joinTree(directory, current.own);
 }
 
 /** Whether the current top-level session's record in its tree says it runs: it launched, or it rejoined a tree with members. */
@@ -133,7 +183,7 @@ export function openTreeDirectory(env: NodeJS.ProcessEnv = process.env): string 
 
 	if (!current.directory || !current.own) return "";
 
-	if (!current.joined) joinTree(current.directory, current.own);
+	if (!current.joined && claimTopLevelSession()) joinTree(current.directory, current.own);
 
 	return current.directory;
 }
@@ -144,8 +194,15 @@ export function leaveTopLevelTree(reason: "quit" | "reload" | "new" | "resume" |
 
 	if (reason === "reload") return;
 
-	if (current.joined && current.directory && current.own) writeOwnRecord(current.directory, current.own, "exited");
+	const { owner } = current;
+
+	if (owner && ownsRoot(owner.directory, owner.generation)) {
+		if (current.joined && current.own) writeOwnRecord(owner.directory, current.own, "exited");
+		releaseRootOwnership(owner.directory, owner.generation);
+	}
+
 	current.joined = false;
+	current.owner = undefined;
 	current.directory = undefined;
 
 	if (reason === "quit" && current.temporary) {

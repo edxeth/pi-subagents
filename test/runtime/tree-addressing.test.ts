@@ -382,6 +382,30 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 		);
 	});
 
+	// Review round 2: an exited member cannot take a message, so it is never suggested as an alternative.
+	void it("suggests no ended member of an ambiguous name, and lists who is reachable instead", () => {
+		const twin = (id: string): TreeMember => ({
+			...member("b"),
+			id,
+			name: "twin",
+			inbox: `/t/${id}.inbox`,
+			parentInbox: inboxOf("a"),
+			running: false,
+		});
+
+		const fromA: TreeAddressing = {
+			members: [...MEMBERS, twin("x1"), twin("x2")],
+			self: member("a"),
+			lastNamed: new Map(),
+			reachable: (candidate) => candidate.id === "b" || candidate.id.startsWith("x"),
+		};
+
+		assert.equal(
+			resolveTreeAddress(fromA, "twin").refusal,
+			'Refused: "twin" names 2 members, and none of them is running. You can reach: fixer (worker, id b, root/lead/fixer).',
+		);
+	});
+
 	void it("lists only reachable running members, family first, at most 20", () => {
 		const many: TreeMember[] = Array.from({ length: 25 }, (_, index) => ({
 			...member("c"),

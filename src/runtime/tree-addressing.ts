@@ -110,17 +110,20 @@ function unknown(addressing: TreeAddressing, to: string): TreeResolution {
 }
 
 /**
- * Several members match: the ones the sender may reach are the alternatives,
- * family first, like the list of an unknown address; a candidate the rules
- * forbid is never suggested.
+ * Several members match: the ones the sender can message now are the
+ * alternatives, family first, like the list of an unknown address. A
+ * candidate that has ended or that the rules forbid is never suggested.
  */
 function ambiguous(addressing: TreeAddressing, to: string, candidates: readonly TreeMember[]): TreeResolution {
 	const count = candidates.length;
-	const reachable = reachableFamilyFirst(addressing, candidates);
+	const running = candidates.filter((member) => member.running);
+	const reachable = reachableFamilyFirst(addressing, running);
 
 	if (reachable.length === 0) {
+		const why = running.length === 0 ? "none of them is running" : "your rules reach none of them";
+
 		return {
-			refusal: `Refused: "${to}" names ${count} members, and your rules reach none of them. You can reach: ${reachableList(addressing)}.`,
+			refusal: `Refused: "${to}" names ${count} members, and ${why}. You can reach: ${reachableList(addressing)}.`,
 		};
 	}
 
