@@ -34,10 +34,18 @@ import type { AgentSettledEvent, ExtensionAPI } from "@earendil-works/pi-coding-
  * A session start other than a reload (startup, new, resume, fork) releases
  * the gate: that session has no run in flight.
  *
- * The gate is the optional `unsettled` field of the consumer's versioned
- * slot. A runtime of an older version of this package does not write it, so a
- * reload from such a version during a settle starts from "settled" and keeps
- * the old gap for that one reload. Revisit when a slot's shape changes: put
+ * The gate belongs to the session the runtime serves, by its session id
+ * (`sessionManager.getSessionId()`, which a session without a file has too,
+ * and which `/reload` keeps): one process can host two sessions (an SDK
+ * host, or a test that runs a parent and its child in one process), and one
+ * session's start or settle must not open another session's gate. The id is
+ * read once at `session_start`, because the replaced runtime's context is no
+ * longer valid when its late settle handler runs.
+ *
+ * The gate is the optional `unsettledSessions` field of the consumer's
+ * versioned slot. A runtime of an older version of this package does not
+ * write it, so a reload from such a version during a settle starts from
+ * "settled" and keeps the old gap for that one reload. Revisit when a slot's shape changes: put
  * the new shape under a new key and keep reading the old one, or the gap
  * returns for every reload across the change.
  *
@@ -46,8 +54,8 @@ import type { AgentSettledEvent, ExtensionAPI } from "@earendil-works/pi-coding-
 
 /** The part of a consumer's reload slot this module owns. */
 export interface UnsettledRunSlot {
-	/** `agent_start` was seen and its `agent_settled` has not reached this consumer yet. */
-	unsettled?: boolean;
+	/** The ids of the sessions whose `agent_start` was seen and whose `agent_settled` has not reached this consumer yet. */
+	unsettledSessions?: Set<string>;
 }
 
 export interface UnsettledRun {
@@ -69,22 +77,27 @@ export function trackUnsettledRun(
 	settled: (event: AgentSettledEvent) => void,
 ): UnsettledRun {
 	let current = false;
+	/** The session this runtime serves, from its `session_start`. */
+	let session: string | undefined;
+	const unsettled = () => (slot.unsettledSessions ??= new Set());
 
-	pi.on("session_start", (event) => {
+	pi.on("session_start", (event, ctx) => {
 		current = true;
+		session = ctx.sessionManager.getSessionId();
 
-		if (event.reason !== "reload") slot.unsettled = false;
+		if (event.reason !== "reload") unsettled().delete(session);
 	});
 	pi.on("session_shutdown", () => {
 		current = false;
 	});
 	pi.on("agent_start", () => {
-		slot.unsettled = true;
+		if (session !== undefined) unsettled().add(session);
 	});
 	pi.on("agent_settled", (event) => {
 		settled(event);
-		slot.unsettled = false;
+
+		if (session !== undefined) unsettled().delete(session);
 	});
 
-	return { unsettled: () => slot.unsettled === true, current: () => current };
+	return { unsettled: () => session !== undefined && unsettled().has(session), current: () => current };
 }
