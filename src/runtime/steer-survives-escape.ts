@@ -21,6 +21,18 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * `before_agent_start` does not end it: an Escape pressed while earlier handlers
  * ran shows only from `agent_start` on, where Pi aborts the new loop at once.
  *
+ * A release that sends held steers as given (`agent_start`, the idle poll, a
+ * normal settle) passes them one at a time through the same checks as a new
+ * steer, never as one batch, and at most one steer wakes the session. A wake
+ * from an idle session marks it busy at once, before its run reaches
+ * `before_agent_start`. While Pi emits `agent_settled` the session stays idle,
+ * and Pi defers each wake to after the settle, so this module counts a wake as
+ * pending until a run's `before_agent_start`. Either way the next steers are
+ * held until that run's `agent_start`: they join the woken run, or are recorded
+ * without a turn when Escape stopped it. They neither enter a queue that an
+ * Escape during the run's start would clear, nor start a run of their own after
+ * that Escape.
+ *
  * While a run is active:
  *
  * - Inside an agent loop (the run's abort signal exists and is not aborted),
@@ -37,8 +49,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * When the run settles as aborted, kept and held steers are recorded with
  * `triggerTurn: false`: once, after the stopped run, without starting the run
  * the user just stopped. When it settles normally, held steers are sent as
- * given, so they start a run as for an idle session. When the session shuts
- * down (quit, reload, new, resume, fork) with steers still held, they are
+ * given, so the first wakes the session as for an idle one and the rest join
+ * that run. If an earlier `agent_settled` handler made the session busy again
+ * (a manual compaction), they wait outside a run as above. When the session
+ * shuts down (quit, reload, new, resume, fork) with steers still held, they are
  * recorded with `triggerTurn: false`, so none is lost.
  *
  * Print and RPC aborts do not clear Pi's queues, so a queued steer still
@@ -97,6 +111,12 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	const held: Steer[] = [];
 	/** Steers that arrived while busy before this module saw a run start; Pi has no copy of them. */
 	const heldOutsideRun: Steer[] = [];
+	/**
+	 * A wake was sent while the session stayed idle (Pi defers wakes sent while it emits `agent_settled`) and no run
+	 * has started since. If that wake's run never reaches `before_agent_start` (its preparation fails), later steers
+	 * stay held until the next run starts or the session shuts down.
+	 */
+	let wakePending = false;
 	/** Checks for an idle session while `heldOutsideRun` has steers. */
 	let idlePoll: ReturnType<typeof setInterval> | undefined;
 
@@ -122,7 +142,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 			stopIdlePoll();
 
-			for (const { message, options } of heldOutsideRun.splice(0)) pi.sendMessage(message, options);
+			for (const { message, options } of heldOutsideRun.splice(0)) send(message, options);
 		}, IDLE_POLL_MS);
 		// The poll must not keep the process alive.
 		idlePoll.unref();
@@ -137,8 +157,9 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 		// An idle session starts a run with the message (or, while it emits
 		// `agent_settled`, defers that start), so the message is never queued.
-		if (ctx.isIdle()) {
+		if (ctx.isIdle() && !wakePending) {
 			pi.sendMessage(message, options);
+			wakePending = ctx.isIdle();
 
 			return;
 		}
@@ -175,6 +196,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 	pi.on("before_agent_start", () => {
 		inRun = true;
+		wakePending = false;
 	});
 
 	pi.on("agent_start", () => {
@@ -209,7 +231,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 			return;
 		}
 
-		for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);
+		for (const { message, options } of held.splice(0)) send(message, options);
 	});
 
 	pi.on("session_shutdown", () => {

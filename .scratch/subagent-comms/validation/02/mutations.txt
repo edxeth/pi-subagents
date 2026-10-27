@@ -232,3 +232,96 @@ idlePoll.unref() is not mutated here: it changes only whether the timer keeps a 
 ℹ fail 0
 ℹ pass 25
 
+
+# Round 4 (2026-10-27T09:18:06+01:00): release held steers one at a time through send
+Run on Pi 1.2.0 (node_modules), PI_SUBAGENT_* unset: node --test test/runtime/steer-survives-escape.test.ts
+
+## R4-M1 the idle poll releases its holds as one raw batch (reverts the round-4 fix)
+- replaced: "for (const { message, options } of heldOutsideRun.splice(0)) send(message, options);"
+- with: "for (const { message, options } of heldOutsideRun.splice(0)) pi.sendMessage(message, options);"
+
+✖ failing tests:
+ℹ fail 1
+ℹ pass 28
+✖ two reports held during a manual compaction survive Escape during the wake they start: each recorded once, also after the next prompt (168.345907ms)
+
+## R4-M2 a normal settle releases its holds as one raw batch
+- replaced: "for (const { message, options } of held.splice(0)) send(message, options);"
+- with: "for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);"
+
+ℹ fail 0
+ℹ pass 29
+
+R4-M1 is caught: it is the round-3 code path, and the new two-report Escape case fails with "report held-b is in the transcript once after the wake: 0 !== 1".
+
+R4-M2 survived the round-4 suite, but it is not an equivalent mutant (correction from round 5; the round-4 text claimed
+equivalence for every normal settle). Measured in round 5: when an earlier asynchronous agent_settled handler starts a manual
+compaction and leaves it pending, the adapter holds both reports until the compaction ends, while R4-M2 starts report runs during
+the compaction. The round-5 case "two reports held between agent loops wait for a manual compaction an earlier agent_settled
+handler starts, then wake the parent once" fails on R4-M2 with "no report started a run while the compaction waits: 5 !== 3" on
+Pi 1.2.0 and 1.4.0 (round5-red.txt), and R4-M2 is listed again as R5-M4 below, now caught.
+The round-4 settle pairs also missed a real defect: each held report became its own deferred wake, so a second wake ran after
+Escape stopped the first. Round 5 fixes that (see below).
+
+
+# Round 5 (2026-10-27T09:48:51+01:00): at most one wake for steers released together; a deferred wake counts as pending
+Run on Pi 1.2.0 (node_modules), PI_SUBAGENT_* unset, final round-5 test files: node --test test/runtime/steer-survives-escape.test.ts
+baseline:
+ℹ fail 0
+ℹ pass 30
+
+## R5-M1 send ignores a pending wake
+- replaced: "if (ctx.isIdle() && !wakePending) {"
+- with: "if (ctx.isIdle()) {"
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: the reports started one wake and no other run
+✖ failing tests:
+ℹ fail 2
+ℹ pass 28
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (234.605678ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (250.449153ms)
+
+## R5-M2 a deferred wake is never counted as pending
+- replaced: "			wakePending = ctx.isIdle();
+"
+- with: ""
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: the reports started one wake and no other run
+✖ failing tests:
+ℹ fail 2
+ℹ pass 28
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (240.198705ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (234.183343ms)
+
+## R5-M3 before_agent_start does not end a pending wake
+- replaced: "		inRun = true;
+		wakePending = false;"
+- with: "		inRun = true;"
+
+  AssertionError [ERR_ASSERTION]: a later report to the idle parent still wakes it
+✖ failing tests:
+ℹ fail 2
+ℹ pass 28
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (2231.302549ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (2238.773699ms)
+
+## R5-M4 R4-M2 again: the normal settle releases its holds as one raw batch
+- replaced: "for (const { message, options } of held.splice(0)) send(message, options);"
+- with: "for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);"
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: no report started a run while the compaction waits
+  AssertionError [ERR_ASSERTION]: the reports started one wake and no other run
+✖ failing tests:
+ℹ fail 3
+ℹ pass 27
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (239.881691ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (303.397998ms)
+✖ two reports held between agent loops wait for a manual compaction an earlier agent_settled handler starts, then wake the parent once (140.825105ms)
+
+All four mutants are caught. R5-M3 fails through the "a later report to the idle parent still wakes it" check: without the
+clear at before_agent_start the pending flag outlives the wake, and every later idle report is held instead of waking the parent.
+Not mutated: the idle poll needs no pending check of its own, because it releases through send(), which holds again while a
+wake is pending.

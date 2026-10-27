@@ -1,0 +1,96 @@
+# Round 4 green, ticket branch before the feat/comms merge (fix uncommitted on 7124dd472), 2026-10-27T09:18:17+01:00
+$ env -u PI_SUBAGENT_* node --test test/runtime/steer-survives-escape.test.ts   # Pi 1.2.0
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (140.151101ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (77.005186ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (46.409984ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (40.011673ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (39.635503ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (49.419902ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (37.270577ms)
+✔ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (132.527548ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (45.204927ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (49.073415ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (61.811021ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (55.176085ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (58.813884ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (71.198718ms)
+✔ two reports held during a manual compaction survive Escape during the wake they start: each recorded once, also after the next prompt (167.069113ms)
+✔ two reports held during a manual compaction reach the model in order, each once, when nobody presses Escape (160.961833ms)
+✔ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (131.640762ms)
+✔ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (127.413635ms)
+✔ after a manual compaction, a report that arrives while a run starts still survives Escape once (141.60277ms)
+✔ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (129.575739ms)
+✔ after a tree navigation, a report that arrives while a run starts still survives Escape once (133.15075ms)
+✔ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once (150.113738ms)
+✔ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (139.08461ms)
+✔ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down (134.848054ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (43.10638ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (48.08417ms)
+✔ a report that arrives while the parent is idle still wakes it (37.590105ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (31.891752ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (36.810806ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4646.442822
+
+$ env -u PI_SUBAGENT_* node --import ./.scratch/subagent-comms/validation/02/pi-1.4.0-hooks/register.mjs --test test/runtime/steer-survives-escape.test.ts   # Pi 1.4.0
+ℹ tests 29
+ℹ pass 29
+ℹ fail 0
+npm run typecheck: exit 0
+npm run lint: exit 0
+npm run format:check: exit 0
+npm run check:dead-code: exit 0
+npm run size: exit 0
+
+# Round 4 green after merging feat/comms 270619e1d (merge staged on b279f2735), 2026-10-27T09:19:40+01:00, PI_SUBAGENT_* unset
+
+$ node --test test/runtime/steer-survives-escape.test.ts   # Pi 1.2.0
+ℹ tests 29
+ℹ pass 29
+ℹ fail 0
+
+$ node --test test/subagents-escape-wiring.test.ts   # Pi 1.2.0
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+
+$ node --test test/subagents-wiring.test.ts   # Pi 1.2.0
+ℹ tests 31
+ℹ pass 31
+ℹ fail 0
+
+$ node --test test/runtime/message-receiver.test.ts   # Pi 1.2.0
+ℹ tests 18
+ℹ pass 18
+ℹ fail 0
+
+$ node --test test/runtime/message-receiver-delivery-state.test.ts   # Pi 1.2.0
+ℹ tests 7
+ℹ pass 7
+ℹ fail 0
+
+$ node --import ./.scratch/subagent-comms/validation/02/pi-1.4.0-hooks/register.mjs --test test/runtime/steer-survives-escape.test.ts   # Pi 1.4.0
+ℹ tests 29
+ℹ pass 29
+ℹ fail 0
+$ repeat 1: node --test test/runtime/steer-survives-escape.test.ts
+ℹ pass 29
+ℹ fail 0
+$ repeat 2: node --test test/runtime/steer-survives-escape.test.ts
+ℹ pass 29
+ℹ fail 0
+$ repeat 3: node --test test/runtime/steer-survives-escape.test.ts
+ℹ pass 29
+ℹ fail 0
+
+npm run typecheck: exit 0
+npm run lint: exit 0
+npm run format:check: exit 0
+npm run check:dead-code: exit 0
+npm run size: exit 0

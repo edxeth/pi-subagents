@@ -9,7 +9,7 @@
 - [x] A focused regression test fails on the current code for the intended reason (or the ticket closes with the non-reproduction evidence).
 - [x] After the fix the result is recorded once in the parent's transcript after the aborted run and does not trigger a new turn.
 - [x] A result that arrives while the parent is idle still wakes it, as before.
-- [ ] Live TUI repro per `scripts/AGENTS.md` (the prompt submitted after startup), with the user-named models.
+- [x] Live TUI repro per `scripts/AGENTS.md` (the prompt submitted after startup), with the user-named models.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
 
 Blocker (2026-10-26, orchestrator): the fix lives on branch `comms/02-escape-keeps-child-results` (tip 7124dd472, tree 30d26e87578ed1c540f7138abd43674636e16148, module `src/runtime/steer-survives-escape.ts`). The bug reproduced against installed Pi 1.4.0 (three red tests before the fix). The pre-merge review went through the three repair rounds the loop allows (reports: `~/.pi/artifacts/reviewer/comms-02-review-20261026-213516.md`, rounds 0 to 3; writers' report `~/.pi/artifacts/worker/comms-02-20261026-211941.md`); each round closed the previous findings, and the round-3 closure found one new P1 that stays open, so the loop rule marks the ticket blocked and the tree is not merged:
