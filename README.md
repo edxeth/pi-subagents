@@ -120,7 +120,7 @@ Enable that and two things change:
 
 1. **Tool restriction.** Removes read, bash, edit, write,
    grep, find, and every other tool except subagent,
-   subagent_kill, subagent_resume, subagent_message. The LLMs cannot call what they cannot see.
+   subagent_kill, subagent_resume, subagent_message, subagent_status. The LLMs cannot call what they cannot see.
 2. **System prompt replacement.** Pi's "expert coding assistant" prompt gets
    replaced with one that defines the orchestrator role: decompose, delegate,
    synthesize. The replacement preserves Pi's `APPEND_SYSTEM.md` content.
@@ -682,6 +682,8 @@ What the tool returns (a receipt): `Accepted by scout (running bash for 12s)` wh
 
 How it works: each child has an inbox folder beside its session file, `<session file>.inbox/` (mode 0700, letters 0600). The sender writes a letter there through a temporary file and a rename; the child's runtime claims it by moving it into `claimed/` and deletes it only after the child's session file records the message. That check reads only what was appended to the session file since the last check, and it stops for a message once a run that started after the message was shown has settled; a message that run did not record (a steer that Escape cleared) stays in `claimed/`. The child recognizes its parent through `PI_SUBAGENT_PARENT_INBOX`. All sessions run as the same user, so the sender's identity is cooperative, not authenticated.
 
+Limit of this release: a claimed message is not shown again after an Escape, a crash or a reload (ticket 05 adds that). If the operator presses Escape while a message waits as a steer for the next tool boundary, Pi drops the steer and the message is lost, although its sender holds `Accepted`; it stays in `claimed/`. The stopped state above keeps such a session from being woken, but it does not bring the message back.
+
 Who may message whom follows each agent's `message-to` and `message-from` fields; see [Message rules](#message-rules).
 
 Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message` or `message-to: none`. `llm-as-a-verifier` attempts have neither the tool nor an inbox, and the timeout wrap-up run has no tool. Orchestrator mode keeps the tool.
@@ -746,7 +748,7 @@ Structural budgets keep messages from flooding a context or looping. A message o
 | Wakes | 4 per task | The receiver drops a `request` that would start a turn in its idle session once 4 requests have done so in the task; notes, and requests to a working receiver, still pass. |
 | Duplicates | Identical text with the same `reply_to` from one sender within 10 s | The receiver drops. The same answer to two different questions passes. |
 
-The budgets count against the receiver's task, and only messages the receiver accepted count. A task starts at new task input: the launch, a `subagent_resume` with a new task, or a prompt typed by the human. A reload, a resume without a task, the timeout wrap-up run, and a turn that a message started continue the task. Messages claimed when a resumed child starts, before its new task's prompt arrives, count against the task they were sent in. The receiver keeps its spend in `<session file>.task-budget` beside its session file, in one task record with the observation budget, so both always share one task. A `no-session` child keeps it beside the session path its launch names, next to its inbox. A top-level session counts its children's messages against its own task the same way; without a session file it keeps the spend in memory. When that file cannot be read, the child drops every message until its next task and reports which file failed and why.
+The budgets count against the receiver's task, and only messages the receiver accepted count. A task starts at new task input: the launch, a `subagent_resume` with a new task, or a prompt typed by the human. A reload, a resume without a task, the timeout wrap-up run, and a turn that a message started continue the task. Messages claimed when a resumed child starts, before its new task's prompt arrives, count against the task they were sent in. The receiver keeps its spend in `<session file>.task-budget` beside its session file, written at the first charge of a task and removed when a new task starts, in one task record with the observation budget, so both always share one task. A `no-session` child keeps it beside the session path its launch names, next to its inbox. A top-level session counts its children's messages against its own task the same way; without a session file it keeps the spend in memory. When that file cannot be read, the child drops every message until its next task and reports which file failed and why.
 
 ## Resuming child sessions
 
@@ -1041,7 +1043,7 @@ The `tools` field has four forms:
 
 Omit `tools` when the `extensions` list already decides what the child can do. An allowlist must name every tool an extension composes inside its own tools. For example, the Code and Notebook modes of pi-codex-conversion run `exec_command`, `write_stdin`, `apply_patch`, and `view_image` inside `exec`, so an allowlist with only `exec, wait, notebook` leaves those modes without shell, patch, or image tools.
 
-Pi-subagents registers its own tools (`subagent`, `subagent_resume`, `subagent_kill`, `subagent_message`, `caller_ping`, `subagent_done`, `set_tab_title`) as `model-only`. They stay declared to the model when codemode's `only` mode or an adapter's `exec` tool hides the other tools, and scripts cannot call them, because their turn and delivery rules apply only to direct calls.
+Pi-subagents registers its own tools (`subagent`, `subagent_resume`, `subagent_kill`, `subagent_message`, `subagent_status`, `caller_ping`, `subagent_done`, `set_tab_title`) as `model-only`. They stay declared to the model when codemode's `only` mode or an adapter's `exec` tool hides the other tools, and scripts cannot call them, because their turn and delivery rules apply only to direct calls.
 
 Pi silently ignores `--tools` names that are not registered by a built-in or a loaded extension. That means a typo (for example `tools: read,edti`) leaves the child silently without `edit`. pi-subagents surfaces a non-blocking warning in the subagent result when a name is within one edit of a built-in (`edti`→`edit`, `raed`→`read`); the launch still proceeds, because a near-miss name can be a legitimate custom tool (for example `hash` is one edit from `bash`). Patterns such as `read*` are not checked. pi-subagents cannot validate arbitrary extension/custom tool names before the child loads its extensions, so ensure every custom/extension name in `tools:` is registered by an extension listed in `extensions:`.
 

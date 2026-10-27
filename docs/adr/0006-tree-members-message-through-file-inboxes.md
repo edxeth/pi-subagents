@@ -272,6 +272,10 @@ Replaced: per-run counting (now per task), the 8-per-30-s rate window, the 250 m
 - Ticket 08 removes `caller_ping` with no alias and sets version 3.0.0 locally (nothing is pushed). The README gets a migration note; `deny-tools: caller_ping` is documented as having no effect. Ticket 08 also updates the user's `worker.md` and `browser-checker.md` agent files, approved by the user.
 - New code lives in new typebox-free files; `src/tools/subagent-done.ts` is near the 600-line size limit, and the child extension graph must not load typebox, pi-ai or pi-tui at module level.
 
+## First slice limits
+
+Until ticket 05 lands, the "Recover" row of "Transport" is not implemented: claimed letters are not shown again after a crash, an Escape or a reload. A letter shown as a steer to a session whose operator presses Escape before the next tool boundary is dropped by Pi's queue clear and stays in `claimed/` while its sender holds "accepted". The receiver stops checking the transcript for such a letter once a run that started after it was shown has settled. The stopped-session row of "Delivery by receiver state" is implemented: mail does not wake a session the operator stopped.
+
 ## Out of scope
 
 - Messages between unrelated top-level sessions (other extensions cover that), and across machines.

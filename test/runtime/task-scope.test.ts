@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
 	ExtensionContext,
@@ -13,7 +14,7 @@ import {
 	taskMessageSpend,
 } from "../../src/runtime/observation-ledger.ts";
 import { createLetterId, inboxPathForSession, type Letter, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
-import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
+import { getTaskBudgetSidecarPath, readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import { assert, createTestDir, describe, extensionContext, ExtensionRecorder, it, sleep } from "../support/index.ts";
 
@@ -151,4 +152,29 @@ void describe("one task scope for observation and messaging (ADR 0006, Budgets)"
 			}
 		});
 	}
+});
+
+// Fable's review: every top-level session got a sidecar on its first prompt, even one that never launched a subagent.
+void describe("the task budget file exists only once something was spent", () => {
+	void it("writes no file for new task input alone, writes it at the first charge, and a new task removes it", () => {
+		const sessionFile = join(createTestDir(), "child.jsonl");
+		const env = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
+		const ctx = extensionContext({ mode: "tui", cwd: "/repo", isIdle: () => true });
+		const child = spawningChild(env, "child first");
+		child.start({ type: "session_start", reason: "startup" }, ctx);
+
+		try {
+			child.input({ type: "input", text: "the task", source: "interactive" }, ctx);
+			assert.equal(existsSync(getTaskBudgetSidecarPath(sessionFile)), false, "a reset alone writes nothing");
+
+			chargeObservationBytes(10);
+			assert.equal(readTaskBudgetSidecar(sessionFile).kind, "ok", "the first charge writes it");
+
+			child.input({ type: "input", text: "the next task", source: "interactive" }, ctx);
+			assert.equal(existsSync(getTaskBudgetSidecarPath(sessionFile)), false, "a new task removes the old spend");
+			assert.equal(remainingObservationBytes(), OBSERVATION_TASK_BYTES);
+		} finally {
+			child.shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+	});
 });

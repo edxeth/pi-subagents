@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type MessageBudgetSpend, readMessageSpend } from "./message-budget-record.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
@@ -38,6 +38,11 @@ export function writeTaskBudgetSidecar(sessionFile: string, budget: TaskBudget):
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(temporary, JSON.stringify({ version: TASK_BUDGET_VERSION, ...budget }), "utf8");
 	renameSync(temporary, path);
+}
+
+/** Remove the budget file: a missing file restores as a fresh task, so a reset writes nothing. */
+export function removeTaskBudgetSidecar(sessionFile: string): void {
+	rmSync(getTaskBudgetSidecarPath(sessionFile), { force: true });
 }
 
 /** The session's task budget, or why it cannot be used. Never throws for a missing or malformed file. */
