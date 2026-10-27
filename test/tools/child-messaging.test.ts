@@ -33,6 +33,9 @@ const CHILD_KEYS = [
 	"PI_SUBAGENT_AUTO_EXIT",
 	"PI_SUBAGENT_TIMEOUT_WRAP_UP",
 	"PI_SUBAGENT_DISABLE_MESSAGING",
+	"PI_SUBAGENT_MESSAGE_TO",
+	"PI_SUBAGENT_MESSAGE_FROM",
+	"PI_SUBAGENT_PARENT_AGENT",
 ] as const;
 
 type ChildEnv = Partial<Record<(typeof CHILD_KEYS)[number], string>>;
@@ -87,25 +90,26 @@ afterEach(() => {
 });
 
 void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
-	void it("states its reach in the description: its parent, and its own children only when it can spawn", () => {
+	// Ticket 07: the reach line states the message-to rule the child launched with.
+	void it("states its reach in the description from the message-to rule it launched with", () => {
 		const sessionFile = childSessionFile();
 		const leaf = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox"));
 		leaf.close();
-		const spawner = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox", { PI_DENY_TOOLS: "" }));
-		spawner.close();
+		const narrowed = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox", { PI_SUBAGENT_MESSAGE_TO: "parent" }));
+		narrowed.close();
 
 		assert.match(
 			leaf.tool?.description ?? "",
-			/^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent \(to: "parent"\)\. Use it only when/,
+			/^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent and your children \(message-to: parent, children\), when the receiver's message-from allows you\. Use it only when/,
 		);
 		assert.match(
-			spawner.tool?.description ?? "",
-			/ You are scout \(worker\)\. You can reach: your parent \(to: "parent"\), and your running subagents, by name or id\. /,
+			narrowed.tool?.description ?? "",
+			/ You are scout \(worker\)\. You can reach: your parent \(message-to: parent\), when the receiver's message-from allows you\. /,
 		);
 		assert.equal(leaf.tool?.exposure, "model-only");
 	});
 
-	void it("is absent with messaging off, when denied, in the wrap-up run, in a verifier attempt, and with nobody to reach", () => {
+	void it("is absent with messaging off, when denied, under message-to: none, in the wrap-up run, in a verifier attempt, and with nobody to reach", () => {
 		const sessionFile = childSessionFile();
 		const parent = "/s/parent.jsonl.inbox";
 		const attempt = childSessionFile();
@@ -114,6 +118,8 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		for (const env of [
 			childEnv(sessionFile, parent, { PI_SUBAGENT_DISABLE_MESSAGING: "1" }),
 			childEnv(sessionFile, parent, { PI_DENY_TOOLS: "subagent,subagent_message" }),
+			// Ticket 07: also a child that may spawn, so it would otherwise reach its own children.
+			childEnv(sessionFile, parent, { PI_SUBAGENT_MESSAGE_TO: "none", PI_DENY_TOOLS: "" }),
 			childEnv(sessionFile, parent, { PI_SUBAGENT_TIMEOUT_WRAP_UP: "1" }),
 			childEnv(attempt, parent),
 			childEnv(sessionFile, ""),
@@ -217,6 +223,56 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		);
 		await assert.rejects(call({ to: "parent", message: "x".repeat(2049) }), /the limit is 2048 bytes/);
 		assert.deepEqual(listPendingLetters(parentInbox), []);
+	});
+
+	// Ticket 07 at the ticket 04 seam: the child's tool checks its own message-to against its parent before writing.
+	void it("refuses its parent under its own message-to before writing, naming its rule", async () => {
+		const parentInbox = inboxPathForSession(join(createTestDir(), "parent.jsonl"));
+
+		/** Send a note to "parent" from a child launched with `overrides`; nobody reads the parent's inbox here. */
+		const sendToParent = async (overrides: ChildEnv) => {
+			const child = loadChild(childEnv(childSessionFile(), parentInbox, overrides));
+			child.close();
+			assert.ok(child.tool);
+
+			return child.tool.execute(
+				"call",
+				{ to: "parent", message: "src/db.ts changed." },
+				AbortSignal.timeout(50),
+				undefined,
+				toolContext({ cwd: "/repo" }),
+			);
+		};
+
+		// The launch of a top-level session's child names its parent's agent as "" (src/runtime/message-rules.ts).
+		const ofTopLevel = { PI_SUBAGENT_PARENT_AGENT: "" };
+
+		await assert.rejects(
+			sendToParent({ ...ofTopLevel, PI_SUBAGENT_MESSAGE_TO: "children" }),
+			/^Error: Refused: your message-to rule \(children\) does not allow parent\.$/,
+		);
+		// root and agent selectors match the parent the launch named.
+		await assert.rejects(
+			sendToParent({ PI_SUBAGENT_PARENT_AGENT: "planner", PI_SUBAGENT_MESSAGE_TO: "root" }),
+			/^Error: Refused: your message-to rule \(root\) does not allow parent\.$/,
+		);
+		await assert.rejects(
+			sendToParent({ PI_SUBAGENT_PARENT_AGENT: "planner", PI_SUBAGENT_MESSAGE_TO: "all, -parent:planner" }),
+			/^Error: Refused: your message-to rule \(all, -parent:planner\) does not allow parent\.$/,
+		);
+		assert.deepEqual(listPendingLetters(parentInbox), [], "a refused message writes nothing");
+
+		for (const allowed of [
+			{ ...ofTopLevel, PI_SUBAGENT_MESSAGE_TO: "root" },
+			{ PI_SUBAGENT_PARENT_AGENT: "planner", PI_SUBAGENT_MESSAGE_TO: "parent:planner" },
+		]) {
+			// oxlint-disable-next-line no-await-in-loop
+			const [first] = (await sendToParent(allowed)).content;
+			assert.ok(first.type === "text");
+			assert.match(first.text, /^Queued for parent: no receipt yet\./, JSON.stringify(allowed));
+		}
+
+		assert.equal(listPendingLetters(parentInbox).length, 2);
 	});
 
 	void it("addresses its own running children when it can spawn", async () => {

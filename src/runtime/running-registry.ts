@@ -155,10 +155,10 @@ export async function stopRunningSubagentWithDeps(
 
 /** The messaging facts a launch or resume records for the session that started the child (ADR 0006). */
 export function getChildMessagingRecord(
-	running: Pick<RunningSubagent, "sessionFile" | "parentInbox">,
-): Pick<StartedSubagentToolDetails, "inbox" | "parentInbox"> {
+	running: Pick<RunningSubagent, "sessionFile" | "parentInbox" | "agent">,
+): Pick<StartedSubagentToolDetails, "inbox" | "parentInbox" | "agent"> {
 	// A no-session child's inbox sits beside the session path its launch named, like any other child's.
-	return { inbox: inboxPathForSession(running.sessionFile), parentInbox: running.parentInbox };
+	return { inbox: inboxPathForSession(running.sessionFile), parentInbox: running.parentInbox, agent: running.agent };
 }
 
 export function getStartedSubagentDetails(running: RunningSubagent): StartedSubagentDetails {

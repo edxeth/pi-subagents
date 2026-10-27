@@ -30,3 +30,8 @@ test/session/task-budget-sidecar.test.ts
 test/tools/subagent-status-tool.test.ts
 test/session/child-launch-records.test.ts
 test/runtime/recovered-family.test.ts
+test/runtime/message-rules.test.ts
+test/runtime/message-rules-enumeration.test.ts
+test/agents/message-rule-fields.test.ts
+test/launch/message-rules-launch.test.ts
+test/session/launch-metadata-reader.test.ts

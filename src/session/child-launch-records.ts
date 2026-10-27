@@ -7,11 +7,12 @@ import { isJsonObject, type JsonValue, parseJson, readJsonString } from "./sessi
  * boundary": membership comes from the receiver's own facts, never from a
  * letter). Every launch or resume leaves a `subagent` or `subagent_resume`
  * tool result whose details the runtime writes (`getChildMessagingRecord` in
- * `src/runtime/running-registry.ts`): the child's id, handle and inbox, and
- * the inbox of the session that started it; a batch lists them in
- * `children`. A saved session that is resumed, in a new process or after
- * `/new`, rejoins its tree from these records: the running and result caches
- * do not survive its shutdown.
+ * `src/runtime/running-registry.ts`): the child's id, handle, inbox and
+ * agent (which the receiver's `message-from` rule matches), and the inbox of
+ * the session that started it; a batch lists them in `children`. A saved
+ * session that is resumed, in a new process or after `/new`, rejoins its
+ * tree from these records: the running and result caches do not survive its
+ * shutdown.
  *
  * Only records whose `parentInbox` is the reading session's own inbox count.
  * A fork child's transcript starts with a copy of its parent's branch,
@@ -29,6 +30,8 @@ export interface RecordedChild {
 	name: string;
 	/** The inbox the child sends from. */
 	inbox: string;
+	/** The agent file the child was launched from; undefined for a launch without one. */
+	agent: string | undefined;
 }
 
 const LAUNCH_TOOLS: ReadonlySet<string> = new Set([SUBAGENT_TOOL_NAME, SUBAGENT_RESUME_TOOL_NAME]);
@@ -41,7 +44,7 @@ function childOf(details: JsonValue | undefined, ownInbox: string): RecordedChil
 
 	if (!id || !inbox) return undefined;
 
-	return { id, name: readJsonString(details.name) ?? id, inbox };
+	return { id, name: readJsonString(details.name) ?? id, inbox, agent: readJsonString(details.agent) };
 }
 
 /** A single launch's details, or each child of a batch. */

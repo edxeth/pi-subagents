@@ -1,0 +1,37 @@
+# mutation in src/tools/subagent-message.ts (reverted afterwards; sha256 restored: true)
+# - const ruleRefusal = sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules);
+# + const ruleRefusal = address.relation === "parent" ? undefined : sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules);
+# command: env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test test/tools/child-messaging.test.ts
+▶ a child messages its parent (ADR 0006, ticket 04)
+  ✔ states its reach in the description from the message-to rule it launched with (18.124362ms)
+  ✔ is absent with messaging off, when denied, under message-to: none, in the wrap-up run, in a verifier attempt, and with nobody to reach (5.727188ms)
+  ✔ sends to "parent"; a parent in a sync wait for this child reads it after the child finishes (62.126392ms)
+  ✔ refuses before writing: an unknown address, a question to the parent, an oversized body (3.259669ms)
+  ✖ refuses its parent under its own message-to before writing, naming its rule (53.401723ms)
+  ✔ addresses its own running children when it can spawn (53.826572ms)
+✖ a child messages its parent (ADR 0006, ticket 04) (199.84675ms)
+ℹ tests 6
+ℹ suites 1
+ℹ pass 5
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2674.221778
+
+✖ failing tests:
+
+test at test/tools/child-messaging.test.ts:229:7
+✖ refuses its parent under its own message-to before writing, naming its rule (53.401723ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/tools/child-messaging.test.ts:250:3)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /^Error: Refused: your message-to rule \(children\) does not allow parent\.$/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+exit 1

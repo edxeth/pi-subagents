@@ -270,6 +270,11 @@ export interface StartedSubagentToolDetails {
 	 * a fork child's inherited copy of its parent's launches does not count.
 	 */
 	parentInbox?: string;
+	/**
+	 * The agent file the child was launched from, which its parent's
+	 * `message-from` matches; absent for a launch without one.
+	 */
+	agent?: string;
 	id?: string;
 	name?: string;
 	title?: string;

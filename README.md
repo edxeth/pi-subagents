@@ -198,6 +198,8 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `spawning` | `false` | Let this child launch subagents of its own. `true` lets it launch any agent. A comma-separated list of agent names (for example `spawning: researcher, reviewer`) lets it launch only those agents. |
 | `spawn-depth` | `1` | How many levels of subagents may run below this child. Each subagent it launches gets one less. A subagent left with `0` has no launching tools, so the chain stops. Omit to use the default. |
 | `spawn-width` | omitted | The most subagents this child may run at the same time. Must be a positive whole number. Omit for no limit (a hard ceiling of 16 always applies). |
+| `message-to` | `parent, children` | Whom this agent may send a message with `subagent_message`. A comma-separated list of selectors; see [Message rules](#message-rules). `none` removes the tool. Example: `message-to: parent, siblings:reviewer`. |
+| `message-from` | `parent, children` | Who may send a message to this agent. Same selectors as `message-to`. Example: `message-from: all, -siblings:worker`. A message passes only when the sender's `message-to` and the receiver's `message-from` both allow it. |
 | `visible-to` | `all` | Who may launch this agent: `all` (anyone), `root` (only the top-level session), or a comma-separated list of agent names. |
 | `async` | `true` | `false` makes the launch sync |
 | `mode` | `interactive` | `interactive` pane or `background` process |
@@ -678,13 +680,15 @@ How the child sees it: the child's runtime adds the message to the child's sessi
 
 What the tool returns (a receipt): `Accepted by scout (running bash for 12s)` when the child's runtime took the message, with the child's state (the open tool and its age, `working`, or `idle`); `Queued for scout: no receipt yet` when no runtime took it within about 2 seconds; `Dropped by scout: <reason>` when the child refused it, for example when the lines the child writes around the message (the header with the sender's name, agent and folder) come to more than 512 bytes. A receipt never means the model read the message. The tool refuses before sending when the child is unknown or ambiguous (with the list of running children), when it has ended (use `subagent_resume` and put the message in its task), and when it belongs to an `llm-as-a-verifier` run.
 
-How it works: each child has an inbox folder beside its session file, `<session file>.inbox/` (mode 0700, letters 0600). The sender writes a letter there through a temporary file and a rename; the child's runtime claims it by moving it into `claimed/` and deletes it only after the child's session file records the message. Who may message whom follows the default rule `parent, children`, checked by the sender and again by the child, which recognizes its parent through `PI_SUBAGENT_PARENT_INBOX`. All sessions run as the same user, so the sender's identity is cooperative, not authenticated.
+How it works: each child has an inbox folder beside its session file, `<session file>.inbox/` (mode 0700, letters 0600). The sender writes a letter there through a temporary file and a rename; the child's runtime claims it by moving it into `claimed/` and deletes it only after the child's session file records the message. The child recognizes its parent through `PI_SUBAGENT_PARENT_INBOX`. All sessions run as the same user, so the sender's identity is cooperative, not authenticated.
 
-Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message`. `llm-as-a-verifier` attempts and the timeout wrap-up run have no tool. Orchestrator mode keeps the tool.
+Who may message whom follows each agent's `message-to` and `message-from` fields; see [Message rules](#message-rules).
+
+Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message` or `message-to: none`. `llm-as-a-verifier` attempts have neither the tool nor an inbox, and the timeout wrap-up run has no tool. Orchestrator mode keeps the tool.
 
 ### Messaging your parent
 
-A running child sends to its parent with `to: "parent"` (a `note` or a `request`; questions come later). The parent's runtime shows the message under a header it writes itself, for example `Message m-1a2b3c4d from your child scout (worker) · note`, and says that the child's claims are to verify before relying on them. Delivery follows the parent's state as for a child: a working parent sees it at its next tool boundary, an idle interactive parent records a note without a turn and is woken by a request, and a `pi -p` parent is never woken from idle.
+A running child sends to its parent with `to: "parent"` (a `note` or a `request`; questions come later). The child's own `message-to` must allow its parent, and the parent's `message-from` must allow the child; see [Message rules](#message-rules). A top-level parent accepts every child, since its own rules are `all`. The parent's runtime shows the message under a header it writes itself, for example `Message m-1a2b3c4d from your child scout (worker) · note`, and says that the child's claims are to verify before relying on them. Delivery follows the parent's state as for a child: a working parent sees it at its next tool boundary, an idle interactive parent records a note without a turn and is woken by a request, and a `pi -p` parent is never woken from idle.
 
 The receipt names the parent's state, taken from the parent's own runtime, never from the message:
 
@@ -692,7 +696,41 @@ The receipt names the parent's state, taken from the parent's own runtime, never
 - `Accepted by parent (running bash for 12s)`: the parent is inside that tool.
 - `Accepted by parent (waiting for your result; your parent reads this after you finish)`: the parent waits for this child's result (a synchronous launch, `subagent_wait`, or any launch from a `pi -p` parent). The message lands after the child's result.
 
-Every launch, resume and timeout wrap-up restart passes the parent's inbox in `PI_SUBAGENT_PARENT_INBOX`, for `standalone`, `lineage-only` and `fork` children alike. A child's own inbox stays beside its session file, so a resumed child keeps it. The top-level session starts reading its inbox at its first launch, and after a `/reload` one runtime keeps reading it. A saved session that is resumed, in a new Pi process or with `/resume` after `/new`, starts reading at once when its transcript records a launch, so it gets what its children wrote while it was away; it knows them from its own launch records (the `subagent` and `subagent_resume` results, which name each child's inbox, also for a `no-session` child, and the inbox of the session that started it), never from what a letter claims. A fork child's transcript starts with a copy of its parent's launches; those siblings are not its children. A top-level session without a session file (`pi --no-session`) gets a private temporary inbox, `<os.tmpdir()>/pi-subagents-inbox-<pid>-<random>/` (mode 0700), which it removes when Pi quits; it cannot receive after its process exits.
+Every launch, resume and timeout wrap-up restart passes the parent's inbox in `PI_SUBAGENT_PARENT_INBOX`, and the parent's agent in `PI_SUBAGENT_PARENT_AGENT` (empty for the top-level session), for `standalone`, `lineage-only` and `fork` children alike. A child's own inbox stays beside its session file, so a resumed child keeps it. The top-level session starts reading its inbox at its first launch, and after a `/reload` one runtime keeps reading it. A saved session that is resumed, in a new Pi process or with `/resume` after `/new`, starts reading at once when its transcript records a launch, so it gets what its children wrote while it was away; it knows them from its own launch records (the `subagent` and `subagent_resume` results, which name each child's inbox, also for a `no-session` child, and the inbox of the session that started it), never from what a letter claims. A fork child's transcript starts with a copy of its parent's launches; those siblings are not its children. A top-level session without a session file (`pi --no-session`) gets a private temporary inbox, `<os.tmpdir()>/pi-subagents-inbox-<pid>-<random>/` (mode 0700), which it removes when Pi quits; it cannot receive after its process exits.
+
+### Message rules
+
+Two agent fields decide who may message whom: `message-to` (whom this agent may send to) and `message-from` (who may send to it). A message passes only when both allow it: the sender's `message-to` must match the receiver, and the receiver's `message-from` must match the sender. The sender's tool refuses a message that its own rule or the receiver's rule does not allow, before it writes anything; the receiver's runtime checks its own `message-from` again and drops the message if the rule does not allow it. When a field is unset, its rule is `parent, children`. The top-level session has no agent file: its own rules are `all`, but a receiver's `message-from` still applies to it.
+
+Each rule is a comma-separated list of selectors, relative to the agent that owns the field:
+
+| Selector | Matches |
+| --- | --- |
+| `all` | Every other member of the tree |
+| `none` | Nobody. It must be the only selector. On `message-to`, the agent gets no `subagent_message` tool |
+| `parent`, `children`, `siblings`, `ancestors`, `descendants` | The members in that relation |
+| `root` | The top-level session |
+| `<agent>` | Any member launched from that agent file |
+| `<relation>:<agent>` | The members in that relation launched from that agent file, for example `children:scout` |
+| `-<selector>` | An exclusion. A member that any exclusion matches is never matched |
+
+Positive selectors add up, and the order does not matter. A list of only exclusions narrows the default: `message-from: -children` allows only the parent. A member never matches itself.
+
+```yaml
+---
+name: worker
+message-to: parent, siblings:reviewer
+message-from: all, -siblings:worker
+---
+```
+
+The agent fails to load when a field is set on more than one line, when a rule has an empty value or an empty entry (`parent,,children`, also when it holds only spaces), mixes `none` with other selectors, uses a relation that is not one of the five before a colon (`root:worker`), or names an agent that has no agent file. Disabled agents count as known. An agent named like a keyword (`all`, `none`, `parent`, `children`, `siblings`, `ancestors`, `descendants`, `root`) also fails to load, and so does any unknown frontmatter key that starts with `message` or `observ` (for example `message_to`), so that a typo never changes the reach in silence. Spaces before the colon and quotes around the key do not hide a field: `message-to : none` and `"message-to": none` are read as `message-to: none`.
+
+The rules a child launched with stay with it: a resume and a timeout wrap-up use the rules from its first launch, also after its agent file changes.
+
+For now, a member knows only its parent and its direct children, so the rules can match only those members: `all` and `ancestors` cover the parent, `descendants` covers the children, `root` covers the parent when the parent is the top-level session, and an agent name covers either of them when it was launched from that agent. Siblings and members further away match no selector until the tree directory arrives in a later release, so a letter from them is dropped even under `message-from: all`. The tool addresses the parent and the running direct children (see [Messaging your parent](#messaging-your-parent)). A child is not told its parent's `message-from`: for a message to its parent, the child's tool checks only its own `message-to`, and the parent's runtime checks its `message-from` at intake and answers `Dropped by parent: its message-from rule (…) does not allow its child` when the rule refuses. A receiver matches a child by the agent its own launch records name, never by what a letter claims; a resumed parent reads that agent from its `subagent` and `subagent_resume` results.
+
+The tool description states the reach of the session's `message-to` rule, for example `You can reach: your parent and your children (message-to: parent, children), when the receiver's message-from allows you.` The top-level session reads `every other member of your tree (message-to: all)`. The description is fixed for the whole run, so the prompt cache holds.
 
 ### Limits
 
@@ -1400,6 +1438,8 @@ Runtime internals you may see while debugging:
 - `PI_SUBAGENT_SESSION`
 - `PI_SUBAGENT_SURFACE`
 - `PI_SUBAGENT_AUTO_EXIT`
+- `PI_SUBAGENT_MESSAGE_TO`, `PI_SUBAGENT_MESSAGE_FROM` (the child's own message rules, from its launch; set at every launch, resume and timeout wrap-up)
+- `PI_SUBAGENT_PARENT_INBOX`, `PI_SUBAGENT_PARENT_AGENT` (the inbox and the agent of the session that launched or resumed the child, for its messages to its parent; the agent is empty for the top-level session)
 - `PI_SUBAGENT_SKILL_VISIBILITY` (serialized `name=auto|manual` annotations for the child prompt rewrite)
 - `PI_SUBAGENT_LLM_VERIFIER_VENV` (llm-as-a-verifier: pre-provisioned `llm-verifier` venv root)
 - `PI_SUBAGENT_SUPERVISOR_RUNTIME` (llm-as-a-verifier: command that runs the detached supervisor `.ts` entry)

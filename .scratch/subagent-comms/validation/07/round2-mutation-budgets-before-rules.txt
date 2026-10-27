@@ -1,0 +1,47 @@
+# mutation: budgets admit before the rule check (admitLetterToTask(...) ?? intakeRefusal(...))
+▶ message budgets per task (ADR 0006, Budgets)
+  ✔ drops the ninth different message from one sender, sent slowly, and the sender's receipt names the pair budget (80.269487ms)
+  ✔ drops a request that would wake the idle receiver a fifth time, naming the wake budget; notes and steers still pass (46.900968ms)
+  ✖ spends no budget on letters the receiver's message-from rule drops (34.185605ms)
+  ✔ keeps the same short answer to two different questions, and drops it repeated for one question within 10 s (42.170194ms)
+  ✔ stops four senders into one receiver at the receiver's 24 messages per task (1.902645ms)
+  ✔ counts the rendered UTF-8 bytes of multibyte text from a long path, header included, against the receiver's 24 KiB (1.472487ms)
+  ✔ counts the header: a body that fits the bytes left is dropped when its rendered message does not (1.132563ms)
+  ✔ keeps a spent budget across a reload and through runtime prompts, and resets it on the human's prompt (71.015652ms)
+  ✔ continues a spent budget in a new process for a wrap-up or a resume without a task, and resets it on a resume with a new task (11432.572801ms)
+  ✔ drops every letter until the next task when the task budget file cannot be read, and says why (2.975494ms)
+✖ message budgets per task (ADR 0006, Budgets) (11718.644774ms)
+ℹ tests 10
+ℹ suites 1
+ℹ pass 9
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14086.092026
+
+✖ failing tests:
+
+test at test/runtime/message-budgets.test.ts:204:7
+✖ spends no budget on letters the receiver's message-from rule drops (34.185605ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   detail: 'the wake budget (4 wakes per task) is spent, and this request would wake the idle receiver; a note does not wake it and still passes; it resets when the receiver gets a new task',
+  -   detail: "the sender is not this agent's parent, and its message-from rule (parent, children) does not allow it",
+      id: 'm-14397bd0',
+      verdict: 'dropped'
+    }
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/07-messaging-rules-in-agent-files/test/runtime/message-budgets.test.ts:214:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { id: 'm-14397bd0', verdict: 'dropped', detail: 'the wake budget (4 wakes per task) is spent, and this request would wake the idle receiver; a note does not wake it and still passes; it resets when the receiver gets a new task' },
+    expected: { id: 'm-14397bd0', verdict: 'dropped', detail: "the sender is not this agent's parent, and its message-from rule (parent, children) does not allow it" },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+exit=1

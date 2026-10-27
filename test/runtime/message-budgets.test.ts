@@ -203,6 +203,34 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 		}
 	});
 
+	// ADR 0006: the receiver's message-from rule drops a letter at intake, before any budget admits it, so a refused letter spends nothing.
+	void it("spends no budget on letters the receiver's message-from rule drops", async () => {
+		const h = startedReceiver();
+		const stranger = otherSender("w1");
+
+		const ruleDrop =
+			"the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it";
+
+		try {
+			// 24 wake requests: enough to spend the receiver's letter budget, the wake budget and the pair budget if they counted.
+			for (let index = 0; index < 24; index += 1) {
+				const refused = letter({ from: stranger, kind: "request", body: `Refused ${index}` });
+				// oxlint-disable-next-line no-await-in-loop
+				assert.deepEqual(await h.deliver(refused), { id: refused.id, verdict: "dropped", detail: ruleDrop });
+			}
+
+			for (let index = 0; index < 8; index += 1) {
+				const allowed = letter({ kind: index < 4 ? "request" : "note", body: `Allowed ${index}` });
+				// oxlint-disable-next-line no-await-in-loop
+				assert.equal((await h.deliver(allowed)).verdict, "accepted", `parent message ${index + 1}`);
+			}
+
+			assert.equal(h.recorder.sentMessages.length, 8, "only the parent's messages reach the model");
+		} finally {
+			h.stop();
+		}
+	});
+
 	void it("keeps the same short answer to two different questions, and drops it repeated for one question within 10 s", async () => {
 		const h = startedReceiver();
 		const firstQuestion = createLetterId();

@@ -1,6 +1,6 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { MessageRecipient } from "./message-sender.ts";
-import type { MemberRelation } from "./message-rules.ts";
+import type { MemberRelation, ReceiverRuleFacts } from "./message-rules.ts";
 
 /**
  * What a session's runtime knows about its own children, shared between the
@@ -21,14 +21,19 @@ import type { MemberRelation } from "./message-rules.ts";
 export interface FamilyChild {
 	id: string;
 	name: string;
+	/** The agent file the child was launched from; undefined for a launch without one. Its parent's `message-from` matches this. */
+	agent: string | undefined;
 	/** True while this session waits for the child's result (a sync launch or `subagent_wait`). */
 	awaited: boolean;
 }
 
-/** Where a model's `to` points: the recipient and its relation to the sender, or the refusal the model reads. */
+/**
+ * Where a model's `to` points: the recipient, its relation to the sender and
+ * the facts the rules of both sides need, or the refusal the model reads.
+ */
 export type MessageAddress =
-	| { recipient: MessageRecipient; relation: MemberRelation; refusal?: undefined }
-	| { refusal: string; recipient?: undefined; relation?: undefined };
+	| { recipient: MessageRecipient; relation: MemberRelation; rules: ReceiverRuleFacts; refusal?: undefined }
+	| { refusal: string; recipient?: undefined; relation?: undefined; rules?: undefined };
 
 export interface MessageFamily {
 	/**

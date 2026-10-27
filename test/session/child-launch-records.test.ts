@@ -27,6 +27,7 @@ void describe("children a session's transcript records (ADR 0006, Trust boundary
 		toolResult(session, "subagent", {
 			id: "a1",
 			name: "scout",
+			agent: "worker",
 			sessionFile: "/s/a1.jsonl",
 			inbox: "/s/a1.jsonl.inbox",
 			parentInbox: OWN,
@@ -36,7 +37,14 @@ void describe("children a session's transcript records (ADR 0006, Trust boundary
 		toolResult(session, "subagent", {
 			status: "started",
 			children: [
-				{ id: "b1", name: "fixer", sessionFile: "/s/b1.jsonl", inbox: "/s/b1.jsonl.inbox", parentInbox: OWN },
+				{
+					id: "b1",
+					name: "fixer",
+					agent: "reviewer",
+					sessionFile: "/s/b1.jsonl",
+					inbox: "/s/b1.jsonl.inbox",
+					parentInbox: OWN,
+				},
 				{ id: "b2", name: "quiet", noSession: true, inbox: "/s/b2.jsonl.inbox", parentInbox: OWN },
 			],
 		});
@@ -44,6 +52,7 @@ void describe("children a session's transcript records (ADR 0006, Trust boundary
 		toolResult(session, "subagent_resume", {
 			id: "a1",
 			name: "scout",
+			agent: "worker",
 			sessionFile: "/s/a1.jsonl",
 			inbox: "/s/a1.jsonl.inbox",
 			parentInbox: OWN,
@@ -51,10 +60,11 @@ void describe("children a session's transcript records (ADR 0006, Trust boundary
 		});
 
 		assert.deepEqual(recordedChildren(session.getEntries(), OWN), [
-			{ id: "a1", name: "scout", inbox: "/s/a1.jsonl.inbox" },
-			{ id: "b1", name: "fixer", inbox: "/s/b1.jsonl.inbox" },
-			{ id: "b2", name: "quiet", inbox: "/s/b2.jsonl.inbox" },
-			{ id: "a1", name: "scout", inbox: "/s/a1.jsonl.inbox" },
+			{ id: "a1", name: "scout", inbox: "/s/a1.jsonl.inbox", agent: "worker" },
+			{ id: "b1", name: "fixer", inbox: "/s/b1.jsonl.inbox", agent: "reviewer" },
+			// A launch without an agent file records no agent.
+			{ id: "b2", name: "quiet", inbox: "/s/b2.jsonl.inbox", agent: undefined },
+			{ id: "a1", name: "scout", inbox: "/s/a1.jsonl.inbox", agent: "worker" },
 		]);
 	});
 

@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { sendLetter } from "../../src/runtime/message-sender.ts";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { getStartedSubagentDetails } from "../../src/runtime/running-registry.ts";
@@ -75,7 +76,7 @@ function addRunningChild(id: string, name: string, overrides: Partial<RunningSub
  * tool result with the details the runtime writes (`getStartedSubagentDetails`).
  * Returns the inbox the child sends from.
  */
-function recordLaunch(sessionManager: SessionManager, id: string, name: string): LetterSender {
+function recordLaunch(sessionManager: SessionManager, id: string, name: string, agent = "worker"): LetterSender {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
 	// Pi writes a session file only once it holds a conversation.
 	sessionManager.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
@@ -90,7 +91,7 @@ function recordLaunch(sessionManager: SessionManager, id: string, name: string):
 				getStartedSubagentDetails({
 					id,
 					name,
-					agent: "worker",
+					agent,
 					task: "t",
 					mode: "background",
 					executionState: "running",
@@ -275,7 +276,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 
 			assert.equal(
 				receipt.text,
-				"Dropped by parent: the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it.",
+				// The top-level session has no agent file: its own message-from is all (ADR 0006, Rules in agent files).
+				"Dropped by parent: the sender is neither this agent's parent nor one of its children, and its message-from rule (all) does not allow it.",
 			);
 			assert.equal(p.recorder.sentMessages.length, 0);
 		} finally {
@@ -428,6 +430,103 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.equal(recorder.sentMessages.length, 0);
 		} finally {
 			recorder.emit(sessionShutdownEvent(), ctx);
+		}
+	});
+});
+
+/**
+ * A subagent that launched children of its own: the main extension publishes
+ * its children and the child extension graph's receiver reads its inbox, as in
+ * a real subagent process. It launched with `messageFrom` and got its task.
+ */
+function subagentParent(messageFrom: string, sessionManager = SessionManager.inMemory("/repo")) {
+	const sessionFile = sessionManager.getSessionFile() ?? join(createTestDir(), "planner.jsonl");
+	const recorder = new ExtensionRecorder();
+
+	const env = {
+		PI_SUBAGENT_SESSION: sessionFile,
+		PI_SUBAGENT_PARENT_INBOX: "/s/root.jsonl.inbox",
+		PI_SUBAGENT_NAME: "planner",
+		PI_SUBAGENT_AGENT: "planner",
+		PI_SUBAGENT_MESSAGE_FROM: messageFrom,
+	};
+
+	registerParentMessaging(recorder.api, ALLOW_ALL, env);
+	installMessageReceiver(recorder.api, env, { pollIntervalMs: FAST_POLL_MS });
+	const ctx = extensionContext({ mode: "tui", hasUI: true, cwd: "/repo", sessionManager, isIdle: () => true });
+	recorder.emit(sessionStartEvent(), ctx);
+	recorder.emit(inputEvent(undefined, "interactive"), ctx);
+	const inbox = inboxPathForSession(sessionFile);
+
+	return {
+		recorder,
+		inbox,
+		/** The parent this subagent's launch named. */
+		ownParent: { inbox: env.PI_SUBAGENT_PARENT_INBOX, name: "root", agent: "", cwd: "/repo" },
+		deliver: (from: LetterSender, kind: "note" | "request", body: string) =>
+			sendLetter({ label: "planner", inbox }, from, { kind, body, replyTo: undefined }),
+		stop: () => recorder.emit(sessionShutdownEvent(), ctx),
+	};
+}
+
+void describe("the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files)", () => {
+	// The receiver's own message-from comes first at intake, so a refused letter spends no budget (ticket 06).
+	void it("accepts its child under message-from: children, and drops a sibling and its own parent by the rule before any budget", async () => {
+		const p = subagentParent("children");
+		const kid = addRunningChild("k1", "kid");
+		const sibling: LetterSender = { inbox: "/s/sibling.jsonl.inbox", name: "sib", agent: "worker", cwd: "/repo" };
+
+		try {
+			// From each, 24 wake requests: enough to spend the receiver's letter budget, the wake budget and the pair
+			// budget if they counted.
+			for (let index = 0; index < 24; index += 1) {
+				// oxlint-disable-next-line no-await-in-loop
+				const fromParent = await p.deliver(p.ownParent, "request", `Stop ${index}`);
+				assert.equal(
+					fromParent.text,
+					"Dropped by planner: its message-from rule (children) does not allow its parent.",
+					`parent message ${index + 1}`,
+				);
+				// oxlint-disable-next-line no-await-in-loop
+				const fromSibling = await p.deliver(sibling, "request", `Refused ${index}`);
+				assert.equal(
+					fromSibling.text,
+					"Dropped by planner: the sender is neither this agent's parent nor one of its children, and its message-from rule (children) does not allow it.",
+					`sibling message ${index + 1}`,
+				);
+			}
+
+			for (let index = 0; index < 8; index += 1) {
+				// oxlint-disable-next-line no-await-in-loop
+				const receipt = await p.deliver(kid, index < 4 ? "request" : "note", `Allowed ${index}`);
+				assert.equal(receipt.verdict, "accepted", `child message ${index + 1}: ${receipt.text}`);
+			}
+
+			assert.equal(p.recorder.sentMessages.length, 8, "only the child's messages reach the model");
+			assert.match(textOf(p.recorder.sentMessages[0].message.content), /^Message m-[0-9a-f]{8} from your child kid /);
+		} finally {
+			p.stop();
+		}
+	});
+
+	// ADR 0006, Trust boundary: the receiver matches the agent its own launch record names, not the letter's claim.
+	void it("matches a child by the agent its launch record names, never by the agent a letter claims", async () => {
+		const dir = createTestDir();
+		const sessionManager = SessionManager.create(dir, dir);
+		// A child this session launched before it was resumed: only its transcript records it (child-launch-records.ts).
+		const recorded = { ...recordLaunch(sessionManager, "k3", "old-kid", "worker"), agent: "reviewer" };
+		const p = subagentParent("children:worker", sessionManager);
+		const worker = addRunningChild("k1", "kid");
+		const reviewer = { ...addRunningChild("k2", "rev", { agent: "reviewer" }), agent: "worker" };
+		const refusal = "Dropped by planner: its message-from rule (children:worker) does not allow its child.";
+
+		try {
+			assert.equal((await p.deliver(worker, "note", "From the worker.")).verdict, "accepted");
+			assert.equal((await p.deliver(reviewer, "note", "From the reviewer.")).text, refusal);
+			assert.equal((await p.deliver(recorded, "note", "From the old worker.")).verdict, "accepted");
+			assert.equal(p.recorder.sentMessages.length, 2);
+		} finally {
+			p.stop();
 		}
 	});
 });

@@ -62,23 +62,34 @@ function asSubagentProcess<T>(sessionFile: string, body: () => T): T {
 	}
 }
 
-/** The PI_SUBAGENT_PARENT_INBOX a background wrap-up restart of `running` receives, read by a stand-in for pi. */
-async function wrapUpParentInbox(running: Partial<RunningSubagent>): Promise<string> {
+/** The variables a child reads to message its parent, as a wrap-up restart receives them. */
+const PARENT_MESSAGING_KEYS = [
+	"PI_SUBAGENT_PARENT_INBOX",
+	"PI_SUBAGENT_PARENT_AGENT",
+	"PI_SUBAGENT_MESSAGE_TO",
+	"PI_SUBAGENT_MESSAGE_FROM",
+] as const;
+
+/** The parent messaging variables a background wrap-up restart of `running` receives, read by a stand-in for pi. */
+async function wrapUpParentMessagingEnv(running: Partial<RunningSubagent>): Promise<Record<string, string>> {
 	const dir = createTestDir();
-	const captured = join(dir, "parent-inbox.txt");
+	const captured = join(dir, "parent-messaging-env.json");
 	const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-	const savedInbox = process.env.PI_SUBAGENT_PARENT_INBOX;
+	const saved = PARENT_MESSAGING_KEYS.map((key) => [key, process.env[key]] as const);
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 		dir,
 		"capture-pi.cjs",
 		`#!/usr/bin/env node
-require("node:fs").writeFileSync(${JSON.stringify(captured)}, process.env.PI_SUBAGENT_PARENT_INBOX ?? "<unset>");
+const keys = ${JSON.stringify(PARENT_MESSAGING_KEYS)};
+require("node:fs").writeFileSync(${JSON.stringify(captured)}, JSON.stringify(Object.fromEntries(keys.map((key) => [key, process.env[key] ?? "<unset>"]))));
 process.stdin.resume();
 process.stdin.on("end", () => {});
 `,
 	);
-	// The process that restarts the child may itself carry a grandparent's value; it must not leak through.
-	process.env.PI_SUBAGENT_PARENT_INBOX = "/s/grandparent.jsonl.inbox";
+
+	// The process that restarts the child may itself carry a grandparent's values; they must not leak through.
+	for (const key of PARENT_MESSAGING_KEYS) process.env[key] = `grandparent-${key}`;
+
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(
 		sessionFile,
@@ -122,13 +133,15 @@ process.stdin.on("end", () => {});
 		await once(record.childProcess, "exit");
 		assert.ok(existsSync(captured), "the stand-in for pi ran");
 
-		return readFileSync(captured, "utf8");
+		return JSON.parse(readFileSync(captured, "utf8"));
 	} finally {
 		if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
 
-		if (savedInbox === undefined) delete process.env.PI_SUBAGENT_PARENT_INBOX;
-		else process.env.PI_SUBAGENT_PARENT_INBOX = savedInbox;
+		for (const [key, value] of saved) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
 	}
 }
 
@@ -205,6 +218,39 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 	});
 
 	void it("passes the inbox the child was launched with to its timeout wrap-up restart", async () => {
-		assert.equal(await wrapUpParentInbox({ parentInbox: "/s/parent.jsonl.inbox" }), "/s/parent.jsonl.inbox");
+		const env = await wrapUpParentMessagingEnv({ parentInbox: "/s/parent.jsonl.inbox" });
+
+		assert.equal(env.PI_SUBAGENT_PARENT_INBOX, "/s/parent.jsonl.inbox");
+	});
+
+	// Ticket 07 merged with 04: the child's own rules and its parent's identity reach every start of the child.
+	void it("names the child's launch rules and its parent's agent at every launch, resume and wrap-up, standalone included", async () => {
+		const DEFAULT_RULE = "parent, children";
+
+		for (const env of [
+			launchEnv("/s/parent.jsonl", "standalone"),
+			launchEnv("/s/parent.jsonl", "lineage-only"),
+			resumeEnv("/s/resumer.jsonl"),
+		]) {
+			assert.equal(env.PI_SUBAGENT_MESSAGE_TO, DEFAULT_RULE);
+			assert.equal(env.PI_SUBAGENT_MESSAGE_FROM, DEFAULT_RULE);
+			// The top-level session writes "" as its agent, in its letters and here.
+			assert.equal(env.PI_SUBAGENT_PARENT_AGENT, "");
+		}
+
+		// A subagent parent launched without an agent file names the placeholder its letters carry.
+		asSubagentProcess("/s/mid.jsonl", () => {
+			assert.equal(launchEnv("/s/mid.jsonl", "standalone").PI_SUBAGENT_PARENT_AGENT, "subagent");
+			assert.equal(resumeEnv(undefined).PI_SUBAGENT_PARENT_AGENT, "subagent");
+		});
+
+		const wrapUp = await wrapUpParentMessagingEnv({ parentInbox: "/s/parent.jsonl.inbox" });
+
+		assert.deepEqual(wrapUp, {
+			PI_SUBAGENT_PARENT_INBOX: "/s/parent.jsonl.inbox",
+			PI_SUBAGENT_PARENT_AGENT: "",
+			PI_SUBAGENT_MESSAGE_TO: DEFAULT_RULE,
+			PI_SUBAGENT_MESSAGE_FROM: DEFAULT_RULE,
+		});
 	});
 });
