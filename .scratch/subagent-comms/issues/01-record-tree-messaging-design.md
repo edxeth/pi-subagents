@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The ADR states each decision with its reason and the rejected alternatives: Unix sockets, a parent relay, Pi RPC mode, LLM summaries, observation frontmatter (cut by the user for now), a `caller_ping` alias (rejected by the user).
 - [x] The rules truth table covers: positive selectors union; any matching exclusion denies; a list of only exclusions narrows the defaults (`parent, children`); `none` stands alone; an empty value is rejected; unknown agent names and agents named like a keyword fail the load; the top-level session's own side is `all` but never bypasses the receiver's `message-from`.
@@ -13,3 +13,5 @@
 - [x] `GLOSSARY.md` gains: subagent tree, tree member, tree message, inbox, receipt, task, run, wake, observation; in the existing style.
 - [x] `.gitignore` gets the `!docs/adr/<file>` line for the new ADR (AGENTS.md rule).
 - [x] No source change.
+
+Resolution: done. Merge commit 3bdf3db5a on feat/comms (ADR docs/adr/0006-tree-members-message-through-file-inboxes.md, GLOSSARY.md, .gitignore). Review: ~/.pi/artifacts/reviewer/comms-01-review-20261026-210529.md (APPROVE after one repair round, tree b06d487f). Evidence: .scratch/subagent-comms/validation/01/ (fast-checks.txt, verify-3bdf3db5a.log: 2815 pass, 0 fail). Final adversarial reviews on the whole branch: ~/.pi/artifacts/reviewer/comms-final-astra-20261027-021409.md and comms-final-fable-20261027-022424.md (both APPROVE, tree 1c7ffc665cc39b7b6c5a56840ad6eae858c9f606).
