@@ -665,6 +665,113 @@ for (const [phase, order] of [
 	});
 }
 
+/** Index of the report entry of child `id` on the session's active branch, or -1. */
+function activeReportIndex(session: AgentSession, id: string): number {
+	const [entry] = activeReportEntries(session, id);
+
+	return entry ? session.sessionManager.getBranch().indexOf(entry) : -1;
+}
+
+/**
+ * Check two reports, `held-a` and `held-b`, that were held together and released by one wake. When `escaped`, Escape
+ * stopped that wake while an earlier extension's `before_agent_start` handler waited: each report is recorded once
+ * after the stopped run and once after the next prompt, and the model reads both. Otherwise both reach the model,
+ * each once, `held-a` first on the active branch.
+ */
+async function assertHeldPair(h: ParentHarness, escaped: boolean) {
+	for (const id of ["held-a", "held-b"]) {
+		assert.equal(reportEntries(h.session, id).length, 1, `report ${id} is in the transcript once after the wake`);
+		assert.equal(activeReportEntries(h.session, id).length, 1, `report ${id} is on the active branch`);
+	}
+
+	assert.ok(
+		activeReportIndex(h.session, "held-a") < activeReportIndex(h.session, "held-b"),
+		"the reports keep their order on the active branch",
+	);
+
+	if (escaped) {
+		await h.session.prompt("Next.");
+		await settle(h.session);
+
+		for (const id of ["held-a", "held-b"]) {
+			assert.equal(reportEntries(h.session, id).length, 1, `the next run does not repeat report ${id}`);
+		}
+	}
+
+	assert.ok(h.lastRequest.includes("report held-a"), "the model reads report held-a");
+	assert.ok(h.lastRequest.includes("report held-b"), "the model reads report held-b");
+}
+
+for (const escaped of [true, false]) {
+	void test(`two reports held during a manual compaction ${escaped ? "survive Escape during the wake they start: each recorded once, also after the next prompt" : "reach the model in order, each once, when nobody presses Escape"}`, async (t) => {
+		// Runs 1 and 2 are the prompts below; run 3 is the wake, held in an earlier extension's `before_agent_start`.
+		const h = await parentSession(t, {
+			mode: "tui",
+			toolHonorsAbort: true,
+			toolTurns: 0,
+			beforeCompact: "hold",
+			phaseHandlersFirst: true,
+			holdsRunStart: 3,
+		});
+
+		await h.session.prompt("First.");
+		await h.session.prompt("Second.");
+		await settle(h.session);
+		const startsBefore = h.agentStarts;
+		const answeredBefore = h.answered;
+		const done = h.session.compact();
+		await h.compaction.started;
+
+		h.deliver("held-a");
+		h.deliver("held-b");
+		h.compaction.release();
+		await done;
+		await h.runStart.started;
+		// Longer than the adapter's idle poll: the poll sees the starting wake while a report may still be held.
+		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+
+		if (escaped) pressEscape(h.session);
+		h.runStart.release();
+		assert.ok(await until(() => !h.session.isStreaming), "the wake settled");
+		await settle(h.session);
+
+		assert.equal(h.agentStarts, startsBefore + 1, "the reports started one run");
+
+		if (escaped) assert.equal(h.answered, answeredBefore, "no model request answered after the abort");
+		await assertHeldPair(h, escaped);
+	});
+}
+
+for (const escaped of [true, false]) {
+	void test(`two reports held between agent loops and released when the run settles ${escaped ? "survive Escape during the wake they start: each recorded once, also after the next prompt" : "reach the model in order, each once, when nobody presses Escape"}`, async (t) => {
+		// Run 1 is the prompt; run 2 is the wake the settle starts, held in an earlier extension's `before_agent_start`.
+		const h = await parentSession(t, {
+			mode: "tui",
+			toolHonorsAbort: true,
+			toolTurns: 0,
+			holdsSettleBoundary: true,
+			holdsRunStart: 2,
+		});
+
+		// Pi runs the wakes requested during `agent_settled` before this prompt returns.
+		const run = h.session.prompt("Work.");
+		await h.settleBoundary.started;
+
+		h.deliver("held-a");
+		h.deliver("held-b");
+		h.settleBoundary.release();
+		await h.runStart.started;
+		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+
+		if (escaped) pressEscape(h.session);
+		h.runStart.release();
+		await run;
+		await settle(h.session);
+
+		await assertHeldPair(h, escaped);
+	});
+}
+
 /** Phases in which Pi is busy without a run, how each ends, and the runs the parent made by then. */
 const PHASES_WITHOUT_RUN = [
 	{

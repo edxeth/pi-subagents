@@ -21,6 +21,13 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * `before_agent_start` does not end it: an Escape pressed while earlier handlers
  * ran shows only from `agent_start` on, where Pi aborts the new loop at once.
  *
+ * A release that sends held steers as given (`agent_start`, the idle poll, a
+ * normal settle) passes them one at a time through the same checks as a new
+ * steer, never as one batch. The first wake marks the session busy at once,
+ * before its run reaches `before_agent_start`, so the next steers are held again
+ * until that run's `agent_start` instead of entering a queue that an Escape
+ * during the run's start would clear.
+ *
  * While a run is active:
  *
  * - Inside an agent loop (the run's abort signal exists and is not aborted),
@@ -37,9 +44,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * When the run settles as aborted, kept and held steers are recorded with
  * `triggerTurn: false`: once, after the stopped run, without starting the run
  * the user just stopped. When it settles normally, held steers are sent as
- * given, so they start a run as for an idle session. When the session shuts
- * down (quit, reload, new, resume, fork) with steers still held, they are
- * recorded with `triggerTurn: false`, so none is lost.
+ * given, so they start a run as for an idle session (Pi starts the wakes
+ * requested during `agent_settled` one after another once it settles). When
+ * the session shuts down (quit, reload, new, resume, fork) with steers still
+ * held, they are recorded with `triggerTurn: false`, so none is lost.
  *
  * Print and RPC aborts do not clear Pi's queues, so a queued steer still
  * reaches the next run there; the module acts only in the TUI. (An RPC client
@@ -122,7 +130,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 			stopIdlePoll();
 
-			for (const { message, options } of heldOutsideRun.splice(0)) pi.sendMessage(message, options);
+			for (const { message, options } of heldOutsideRun.splice(0)) send(message, options);
 		}, IDLE_POLL_MS);
 		// The poll must not keep the process alive.
 		idlePoll.unref();
@@ -209,7 +217,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 			return;
 		}
 
-		for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);
+		for (const { message, options } of held.splice(0)) send(message, options);
 	});
 
 	pi.on("session_shutdown", () => {

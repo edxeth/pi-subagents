@@ -232,3 +232,34 @@ idlePoll.unref() is not mutated here: it changes only whether the timer keeps a 
 ℹ fail 0
 ℹ pass 25
 
+
+# Round 4 (2026-10-27T09:18:06+01:00): release held steers one at a time through send
+Run on Pi 1.2.0 (node_modules), PI_SUBAGENT_* unset: node --test test/runtime/steer-survives-escape.test.ts
+
+## R4-M1 the idle poll releases its holds as one raw batch (reverts the round-4 fix)
+- replaced: "for (const { message, options } of heldOutsideRun.splice(0)) send(message, options);"
+- with: "for (const { message, options } of heldOutsideRun.splice(0)) pi.sendMessage(message, options);"
+
+✖ failing tests:
+ℹ fail 1
+ℹ pass 28
+✖ two reports held during a manual compaction survive Escape during the wake they start: each recorded once, also after the next prompt (168.345907ms)
+
+## R4-M2 a normal settle releases its holds as one raw batch
+- replaced: "for (const { message, options } of held.splice(0)) send(message, options);"
+- with: "for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);"
+
+ℹ fail 0
+ℹ pass 29
+
+R4-M1 is caught: it is the round-3 code path, and the new two-report Escape case fails with "report held-b is in the transcript once after the wake: 0 !== 1".
+
+R4-M2 survives. It is equivalent under Pi 1.2.0 and 1.4.0 for every settle that the adapter can observe in a normal session: Pi clears
+_isAgentRunActive before it emits agent_settled (agent-session.js _emitAgentSettled), so ctx.isIdle() is true there, and send() passes a
+steer through unchanged when the session is idle. A triggerTurn send made while Pi emits agent_settled is deferred to
+_deferredSettledActions and does not make the session busy, so every steer in the loop takes the same idle branch, and Pi starts
+the deferred wakes one after another after the settle (each as an idle start, outside the queue that Escape clears). The two
+settle-pair cases therefore pass on the round-3 code too; they protect the A-then-B order and the survival of B, they are not a
+regression for a reproduced defect. The two forms differ only if another extension's agent_settled handler, which Pi runs
+before this one, makes the session busy (for example by starting a manual compaction); then send() holds the steers until the
+session is idle or a run starts, and the raw loop would start a run during that phase. No test covers that ordering.
