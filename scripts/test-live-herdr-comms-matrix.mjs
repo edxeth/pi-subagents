@@ -4,23 +4,32 @@
  * Herdr panes. The pi -p scenarios are in test-e2e-live-comms-matrix.mjs; these
  * need a TUI parent with prompts submitted after startup.
  *
- * - reload: the parent launches an async background child that holds in
+ * - reload (h): the parent launches an async background child that holds in
  *   `hold_step`. The harness runs `/reload` in the idle parent, then releases
  *   the child, which sends the parent a `request`. After the reload exactly one
  *   receiver consumes the inbox: the parent session records the request once
  *   (one envelope with its letter id), the receipt says the request starts a
- *   turn, and the parent starts a run for it.
- * - escape: the parent launches an async background child, then calls
- *   `parent_hold` (a fixture tool that holds the parent's run). The child
- *   sends a note while the tool runs (receipt: accepted, naming the open tool);
- *   the harness presses Escape before the next tool boundary. Ticket 05 (shown
- *   again after Escape) is not merged, so whether the envelope is in the parent
- *   transcript after the abort is recorded, not asserted. Asserted: the child's
- *   final result still reaches the parent after the next prompt.
- * - observe-wake: the parent launches an interactive child that replies and
- *   idles. The parent calls `subagent_status` on it (it must show the child
- *   idle), then sends a `request`; the receipt says the request starts a turn
- *   and the child answers it.
+ *   turn, the parent starts a run for it, and no letter stays in the parent's
+ *   inbox.
+ * - escape (i): the parent launches an async background child, then calls
+ *   `parent_hold` (a fixture tool that holds the parent's run); the harness
+ *   presses Escape, which aborts the run. ADR 0006 ("Interactive, run just
+ *   stopped by Escape"): mail does not restart a run the human stopped. The
+ *   child's first request is recorded without a turn (receipt "recorded without
+ *   a turn because the session was stopped", the envelope in the parent
+ *   session, no parent run in a quiet window); the human's next prompt runs
+ *   normally and clears the stop, so the child's second request wakes the
+ *   parent again ("idle; this request starts a turn").
+ * - observe-wake (j): the parent launches an interactive child that replies
+ *   and idles (`auto-exit: false`, a manual lifecycle: the child has no
+ *   `subagent_done`, and the harness closes its tab). The parent calls
+ *   `subagent_status` on it (it must show the child idle), then sends a
+ *   `request`; the receipt says the request starts a turn and the child answers it.
+ *
+ * Every agent file is written before the parent starts: the parent reads its
+ * agent catalog at session start. The config root drops the copied
+ * `theme` setting, since the user's themes folder is not copied. Child names
+ * stay under the subagent tool's 32-character cap.
  *
  * Verdicts come from the parent and child session JSONL (letter ids, custom
  * message types, receipt details) and from fixture event logs (run starts and
@@ -31,7 +40,7 @@
  * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-comms-matrix.mjs [reload] [escape] [observe-wake]
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
@@ -45,11 +54,11 @@ import {
 	readAgentEvents,
 	readSessionMarkers,
 	releaseAll,
+	releaseHold,
 	resultText,
 	saveEvidence,
 	timeline,
 	toolResults,
-	waitForHold,
 	waitUntil,
 } from "./live-comms-matrix-common.mjs";
 import {
@@ -234,8 +243,9 @@ async function prompt(run, text, recorded = (events) => getUserText(events).incl
 	throw new Error(`The parent never took the prompt:\n${getScreen(run.parentPane)}`);
 }
 
-function launchPrompt(run, agent, name, task) {
-	return `${run.marker}: call subagent once with name "${name}", agent "${agent}", title "${name}", and task "${task}". Then end your turn.`;
+/** The parent's launch step; `name` stays under the subagent tool's 32-character cap. */
+function launchPrompt(run, agent, name, then = "Then end your turn.") {
+	return `${run.marker}: call subagent once with name "${name}", agent "${agent}", title "${name}", and task "Follow your built-in instructions.". ${then}`;
 }
 
 function childSession(run, agent) {
@@ -244,8 +254,9 @@ function childSession(run, agent) {
 	return { marker, file: marker?.sessionEnv, events: marker ? parseJsonl(marker.sessionEnv) : [] };
 }
 
-function childMessageResult(run, agent) {
-	return readAgentEvents(run.markers, agent).find((event) => event.event === "message-result");
+/** The child's `subagent_message` results, oldest first, from its fixture log. */
+function childMessageResults(run, agent) {
+	return readAgentEvents(run.markers, agent).filter((event) => event.event === "message-result");
 }
 
 /** The parent entries that carry a child's final result. */
@@ -253,34 +264,102 @@ function resultEntries(events) {
 	return events.filter((event) => event.type === "custom_message" && event.customType === "subagent_result");
 }
 
-/** (h) /reload while a background child runs; after it, one receiver records the child's request once and wakes once. */
-async function scenarioReload(ctx, run, checks) {
-	const AGENT = "comms-reload-child";
-	const code = `REDSHANK-${process.pid}`;
+/** The parent's own inbox, beside its session file (ADR 0006, "Transport"). */
+function parentInboxLetters(parentFile) {
+	const inbox = `${parentFile}.inbox`;
+
+	return { pending: letterNames(inbox), claimed: letterNames(join(inbox, "claimed")) };
+}
+
+function letterNames(folder) {
+	return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".json")) : [];
+}
+
+const RELOAD_AGENT = "comms-reload-child";
+
+const ESCAPE_AGENT = "comms-escape-child";
+
+const IDLE_AGENT = "comms-idle-child";
+
+const RELOAD_CODE = `REDSHANK-${process.pid}`;
+
+const IDLE_READY = `IDLE_READY_${process.pid}`;
+
+/** How long the stopped parent must stay without a run after a request: a wake would show by then. */
+const STOPPED_QUIET_WINDOW_MS = 20_000;
+
+/**
+ * Every agent the scenarios launch, written before any parent starts: Pi reads
+ * the agent catalog at session start, so a file written later is "not found".
+ * Background children deny `caller_ping` (it would end them early).
+ */
+function writeScenarioAgents(ctx) {
+	const probeBody =
+		"You are a probe in a live test. Follow the steps in your instructions exactly, one tool call at a time.";
 
 	writeAgent(
 		ctx.agentsDir,
-		AGENT,
-		agentFrontmatter(ctx, AGENT, "Live probe that holds, then asks its parent.", { async: "true" }),
-		"You are a probe in a live test. Follow the task exactly.",
+		RELOAD_AGENT,
+		agentFrontmatter(ctx, RELOAD_AGENT, "Live probe that holds, then asks its parent.", {
+			async: "true",
+			"deny-tools": "caller_ping",
+		}),
+		`${probeBody}\n\n1. Call the hold_step tool exactly once.\n2. Call subagent_message once with to "parent", kind "request" and message "Reply with one line that says ${RELOAD_CODE}.".\n3. Reply with one line: FINISHED.`,
 	);
-	const task = `1. Call the hold_step tool exactly once. 2. Then call subagent_message once with to parent, kind request, and message: Reply with one line that says ${code}. 3. Then reply with one line: FINISHED.`;
+	writeAgent(
+		ctx.agentsDir,
+		ESCAPE_AGENT,
+		agentFrontmatter(ctx, ESCAPE_AGENT, "Live probe that asks its parent twice between holds.", {
+			async: "true",
+			"deny-tools": "caller_ping",
+		}),
+		[
+			probeBody,
+			"",
+			"1. Call the hold_step tool exactly once.",
+			'2. Call subagent_message once with to "parent", kind "request" and message "First escape probe request: reply with one line FIRST SEEN.".',
+			"3. Call the hold_step tool exactly once more.",
+			'4. Call subagent_message once with to "parent", kind "request" and message "Second escape probe request: reply with one line SECOND SEEN.".',
+			"5. Reply with one line: FINISHED.",
+		].join("\n"),
+	);
+	// A manual-lifecycle interactive child (auto-exit: false) has no subagent_done (src/tools/denied-tools.ts).
+	writeAgent(
+		ctx.agentsDir,
+		IDLE_AGENT,
+		agentFrontmatter(ctx, IDLE_AGENT, "Live interactive probe that idles.", {
+			mode: "interactive",
+			async: "true",
+			"auto-exit": "false",
+			"parent-close-policy": "terminate",
+		}),
+		`Reply with exactly ${IDLE_READY} and end your turn. Then wait: your parent may send you messages. Answer a request in one line and end your turn.`,
+	);
+}
 
-	await prompt(run, launchPrompt(run, AGENT, "reload-probe", task));
-	await waitForHold(run.markers, AGENT, undefined, STEP_TIMEOUT_MS);
+/** (h) /reload while a background child holds; after it, one receiver records the child's request once and wakes once. */
+async function scenarioReload(_ctx, run, checks) {
+	const name = `reload-${process.pid}`;
+
+	await prompt(run, launchPrompt(run, RELOAD_AGENT, name));
+	await waitFor("the child to hold", () => waitForHoldNow(run, RELOAD_AGENT), run);
+	// Pi's slash-command autocomplete may take the first Enter; prompt() presses Enter again until the reload starts.
 	await prompt(run, "/reload", () =>
-		parentEvents(run).some((event) => event.event === "session_start" && event.reason === "reload"),
+		parentEvents(run).some((event) => event.event === "session_shutdown" && event.reason === "reload"),
 	);
 	await waitFor(
 		"the reload to finish",
-		() => (parentEvents(run).filter((event) => event.event === "session_start").length >= 2 ? true : undefined),
+		() =>
+			parentEvents(run).some((event) => event.event === "session_start" && event.reason === "reload")
+				? true
+				: undefined,
 		run,
 		60_000,
 	);
 	const reloadAt = Date.now();
 
 	releaseAll(run.markers);
-	const sent = await waitFor("the child's request receipt", () => childMessageResult(run, AGENT), run);
+	const sent = await waitFor("the child's request receipt", () => childMessageResults(run, RELOAD_AGENT)[0], run);
 	const letterId = sent.details?.messageId;
 
 	await waitFor(
@@ -292,7 +371,7 @@ async function scenarioReload(ctx, run, checks) {
 	const parent = findParent(run);
 	const recorded = envelopeEntries(parent.events).filter((entry) => entry.details?.letterId === letterId);
 	const starts = parentEvents(run).filter((event) => event.event === "agent_start" && event.at >= reloadAt);
-	const child = childSession(run, AGENT);
+	const left = parent.file ? parentInboxLetters(parent.file) : undefined;
 
 	checks.check(
 		"the parent reloaded",
@@ -301,11 +380,11 @@ async function scenarioReload(ctx, run, checks) {
 	checks.check("the child's request was accepted", sent.details?.verdict === "accepted", sent.text);
 	checks.check(
 		"the receipt says the request starts a turn",
-		sent.details?.text?.startsWith("Accepted by parent (idle; this request starts a turn)") === true,
-		sent.details?.text,
+		sent.text?.startsWith("Accepted by parent (idle; this request starts a turn)") === true,
+		sent.text,
 	);
 	checks.check(
-		"the parent records the request exactly once",
+		"exactly one consumer: the parent records the request once",
 		recorded.length === 1,
 		`${recorded.length} envelopes for ${letterId}`,
 	);
@@ -314,112 +393,164 @@ async function scenarioReload(ctx, run, checks) {
 		recorded[0]?.details?.relation === "child" && recorded[0]?.details?.kind === "request",
 	);
 	checks.check("the parent started a run after the reload", starts.length >= 1, `${starts.length} runs`);
+	checks.check(
+		"no letter stays in the parent's inbox",
+		left !== undefined && left.pending.length === 0 && left.claimed.length === 0,
+		JSON.stringify(left),
+	);
 	checks.record("parent runs after the reload (the request wake, then the child's result)", starts.length);
 
 	return {
 		parent,
-		child,
+		child: childSession(run, RELOAD_AGENT),
 		summary: { letterId, receipt: sent, parentEvents: parentEvents(run), parentTimeline: timeline(parent.events) },
 	};
 }
 
-/** (i) Escape while the parent holds a tool and a child's note waits as a steer. */
-async function scenarioEscape(ctx, run, checks) {
-	const AGENT = "comms-escape-child";
+/** The first hold of one agent, or undefined; never waits. */
+function waitForHoldNow(run, agent) {
+	return readAgentEvents(run.markers, agent).find((event) => event.event === "hold-start") ? true : undefined;
+}
 
-	writeAgent(
-		ctx.agentsDir,
-		AGENT,
-		agentFrontmatter(ctx, AGENT, "Live probe that notes its parent, then holds.", { async: "true" }),
-		"You are a probe in a live test. Follow the task exactly.",
-	);
-
-	const task =
-		"1. Call subagent_message once with to parent, kind note, and message: Escape probe checkpoint. 2. Then call the hold_step tool exactly once. 3. Then reply with one line: FINISHED.";
+/** (i) Escape stops the parent: a request is recorded without a run; the human's next prompt runs and clears the stop. */
+async function scenarioEscape(_ctx, run, checks) {
+	const name = `escape-${process.pid}`;
 
 	await prompt(
 		run,
-		`${launchPrompt(run, AGENT, "escape-probe", task).replace(" Then end your turn.", "")} After the subagent call returns, call the parent_hold tool once, then end your turn.`,
+		launchPrompt(
+			run,
+			ESCAPE_AGENT,
+			name,
+			"After the subagent call returns, call the parent_hold tool once, then end your turn.",
+		),
 	);
 	await waitFor(
 		"the parent to open parent_hold",
 		() => parentEvents(run).find((event) => event.event === "parent_hold_started"),
 		run,
 	);
-	const sent = await waitFor("the child's note receipt", () => childMessageResult(run, AGENT), run);
-
+	await waitFor("the child to hold", () => waitForHoldNow(run, ESCAPE_AGENT), run);
 	runHerdr(["pane", "send-keys", run.parentPane, "Escape"]);
-	await waitFor("the parent to settle after Escape", () => (isIdle(parentEvents(run)) ? true : undefined), run, 60_000);
-	const afterAbort = findParent(run);
-	const letterId = sent.details?.messageId;
 
-	checks.check("the child's note was accepted", sent.details?.verdict === "accepted", sent.text);
+	const aborted = await waitFor(
+		"the parent's aborted settle after Escape",
+		() => parentEvents(run).find((event) => event.event === "agent_settled" && event.aborted),
+		run,
+		60_000,
+	);
+
+	releaseHold(run.markers, ESCAPE_AGENT, 1);
+
+	const first = await waitFor(
+		"the child's first request receipt",
+		() => childMessageResults(run, ESCAPE_AGENT)[0],
+		run,
+	);
+
+	const firstId = first.details?.messageId;
+
+	await sleep(STOPPED_QUIET_WINDOW_MS);
+	const stopped = findParent(run);
+	const recordedFirst = envelopeEntries(stopped.events).filter((entry) => entry.details?.letterId === firstId);
+	const runsWhileStopped = parentEvents(run).filter((event) => event.event === "agent_start" && event.at > aborted.at);
+
 	checks.check(
-		"the receipt names the parent's open tool",
-		/^Accepted by parent \(running parent_hold for \d+s\)/.test(sent.details?.text ?? ""),
-		sent.details?.text,
+		"the first request is recorded without a turn because the parent was stopped",
+		first.details?.verdict === "accepted" &&
+			first.text?.startsWith("Accepted by parent (recorded without a turn because the session was stopped)") === true,
+		first.text,
 	);
 	checks.check(
-		"Escape aborted the parent's run",
-		parentEvents(run).some((event) => event.event === "agent_settled" && event.aborted),
-		JSON.stringify(parentEvents(run).slice(-3)),
+		"the parent session records the first request once",
+		recordedFirst.length === 1,
+		`${recordedFirst.length} envelopes for ${firstId}`,
 	);
-	checks.record(
-		"envelope in the parent transcript after the abort (ticket 05 not merged)",
-		envelopeIndex(afterAbort.events, letterId) >= 0,
+	checks.check(
+		"mail starts no parent run after Escape",
+		runsWhileStopped.length === 0,
+		`${runsWhileStopped.length} runs in ${STOPPED_QUIET_WINDOW_MS} ms`,
 	);
-	releaseAll(run.markers);
-	await prompt(run, "Wait for your subagent's result; when it arrives, reply with one line: RESULT SEEN.");
+
+	const promptAt = Date.now();
+
+	await prompt(run, "Reply with one line: PROMPT SEEN. Call no tool.");
+
+	const promptRun = await waitFor(
+		"the parent's run for the human prompt to settle",
+		() => {
+			const events = parentEvents(run);
+			const start = events.find((event) => event.event === "agent_start" && event.at >= promptAt);
+
+			return start && isIdle(events) ? start : undefined;
+		},
+		run,
+	);
+
+	checks.check("the human's next prompt starts a run", promptRun !== undefined);
+	const releasedAt = Date.now();
+
+	releaseHold(run.markers, ESCAPE_AGENT, 2);
+
+	const second = await waitFor(
+		"the child's second request receipt",
+		() => childMessageResults(run, ESCAPE_AGENT)[1],
+		run,
+	);
+
+	const wake = await waitFor(
+		"the parent's run for the second request",
+		() => parentEvents(run).find((event) => event.event === "agent_start" && event.at >= releasedAt),
+		run,
+	);
+
+	checks.check(
+		"after the prompt, a request wakes the parent again",
+		second.text?.startsWith("Accepted by parent (idle; this request starts a turn)") === true && wake !== undefined,
+		second.text,
+	);
 	await waitFor(
-		"the child's result after the next prompt",
+		"the child's final result",
 		() => (resultEntries(findParent(run).events).length > 0 ? true : undefined),
 		run,
 	);
 	const parent = findParent(run);
 
 	checks.check(
-		"the child's final result reaches the parent after the next prompt",
-		resultEntries(parent.events).length > 0,
+		"the parent session records the second request once",
+		envelopeEntries(parent.events).filter((entry) => entry.details?.letterId === second.details?.messageId).length ===
+			1,
 	);
-	checks.record("envelope in the parent transcript at the end", envelopeIndex(parent.events, letterId) >= 0);
 
 	return {
 		parent,
-		child: childSession(run, AGENT),
-		summary: { letterId, receipt: sent, parentEvents: parentEvents(run), parentTimeline: timeline(parent.events) },
+		child: childSession(run, ESCAPE_AGENT),
+		summary: {
+			receipts: [first, second],
+			parentEvents: parentEvents(run),
+			parentTimeline: timeline(parent.events),
+		},
 	};
 }
 
 /** (j) An idle interactive child seen with subagent_status, then woken by a request. */
-async function scenarioObserveWake(ctx, run, checks) {
-	const AGENT = "comms-idle-child";
-	const ready = `IDLE_READY_${process.pid}`;
+async function scenarioObserveWake(_ctx, run, checks) {
+	const name = `idle-${process.pid}`;
 	const code = `WHIMBREL-${process.pid}`;
 
-	writeAgent(
-		ctx.agentsDir,
-		AGENT,
-		agentFrontmatter(ctx, AGENT, "Live interactive probe that idles.", {
-			mode: "interactive",
-			async: "true",
-			"auto-exit": "false",
-			"parent-close-policy": "terminate",
-		}),
-		`Reply with exactly ${ready} and end your turn. Then wait: your parent may send you messages. Answer a request in one line.`,
-	);
-	await prompt(run, launchPrompt(run, AGENT, "idle-probe", "Follow your built-in instructions."));
+	await prompt(run, launchPrompt(run, IDLE_AGENT, name));
 	await waitFor(
 		"the child to reply and idle",
 		() => {
-			const settled = readAgentEvents(run.markers, AGENT).at(-1)?.event === "agent_settled";
+			const settled = readAgentEvents(run.markers, IDLE_AGENT).at(-1)?.event === "agent_settled";
 
-			return settled && childSession(run, AGENT).events.some((event) => event.message?.role === "assistant")
+			return settled && childSession(run, IDLE_AGENT).events.some((event) => event.message?.role === "assistant")
 				? true
 				: undefined;
 		},
 		run,
 	);
-	await prompt(run, 'Call subagent_status once with who "idle-probe". Then end your turn.');
+	await prompt(run, `Call subagent_status once with who "${name}". Then end your turn.`);
 
 	const status = await waitFor(
 		"the status result",
@@ -436,7 +567,7 @@ async function scenarioObserveWake(ctx, run, checks) {
 	);
 	await prompt(
 		run,
-		`Call subagent_message once with to "idle-probe", kind "request", and message "Reply with one line that says ${code}." Then end your turn.`,
+		`Call subagent_message once with to "${name}", kind "request", and message "Reply with one line that says ${code}." Then end your turn.`,
 	);
 
 	const receipt = await waitFor(
@@ -450,7 +581,7 @@ async function scenarioObserveWake(ctx, run, checks) {
 	const answered = await waitFor(
 		"the child to answer the request",
 		() => {
-			const child = childSession(run, AGENT);
+			const child = childSession(run, IDLE_AGENT);
 			const at = envelopeIndex(child.events, letterId);
 
 			return at >= 0 && child.events.slice(at + 1).some((event) => event.message?.role === "assistant")
@@ -463,7 +594,7 @@ async function scenarioObserveWake(ctx, run, checks) {
 	checks.check(
 		"the request was accepted and starts a turn",
 		receipt.details?.verdict === "accepted" &&
-			resultText(receipt).startsWith("Accepted by idle-probe (idle; this request starts a turn)"),
+			resultText(receipt).startsWith(`Accepted by ${name} (idle; this request starts a turn)`),
 		resultText(receipt),
 	);
 	checks.check(
@@ -472,7 +603,7 @@ async function scenarioObserveWake(ctx, run, checks) {
 	);
 	checks.check(
 		"a run started in the child after the request",
-		readAgentEvents(run.markers, AGENT).filter((event) => event.event === "agent_start").length >= 2,
+		readAgentEvents(run.markers, IDLE_AGENT).filter((event) => event.event === "agent_start").length >= 2,
 	);
 
 	return {
@@ -531,7 +662,7 @@ async function runScenario(ctx, name) {
 		checks.check("scenario ran to the end", false, error instanceof Error ? error.message : String(error));
 	} finally {
 		releaseAll(run.markers);
-		closeTabsLabelled(["idle-probe", "comms-idle-child"]);
+		closeTabsLabelled([`idle-${process.pid}`, IDLE_AGENT]);
 		closeQuiet("tab", run.parentTab);
 		closeQuiet("pane", run.parentPane);
 	}
@@ -551,6 +682,22 @@ async function runScenario(ctx, name) {
 	);
 
 	return { scenario: name, outcome, failed: failed.map((entry) => entry.name) };
+}
+
+/**
+ * The copied settings name the user's theme, but the config root carries no
+ * themes folder, so the TUI would print "Failed to load theme". Drop the key:
+ * the default theme renders the same text the harness reads.
+ */
+function dropCopiedTheme(ctx) {
+	const settings = join(ctx.configDir, "settings.json");
+
+	if (!existsSync(settings)) return;
+	const value = JSON.parse(readFileSync(settings, "utf8"));
+
+	if (!isJsonObject(value) || !("theme" in value)) return;
+	delete value.theme;
+	writeFileSync(settings, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
 }
 
 async function main() {
@@ -579,6 +726,8 @@ async function main() {
 
 	try {
 		prepareMatrixRoot(ctx);
+		dropCopiedTheme(ctx);
+		writeScenarioAgents(ctx);
 
 		for (const name of names.length > 0 ? names : SCENARIOS) {
 			// Scenarios share one Herdr server and one config root; they run one after another.

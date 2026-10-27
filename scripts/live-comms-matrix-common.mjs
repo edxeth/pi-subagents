@@ -66,7 +66,8 @@ const COORDINATION_TOOLS = new Set([
  * harness finds a child by the agent file it was launched from, whatever
  * handle the model gave it. A child is released by `<agent>.release` or by
  * `release-all` in the markers folder; both stay, so a later hold of the same
- * agent returns at once.
+ * agent returns at once. `<agent>.release-<n>` releases only the n-th hold of
+ * each process of that agent (counted from 1), for a task with several holds.
  */
 const FIXTURE_SOURCE = `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,9 +83,15 @@ function log(event) {
 	appendFileSync(prefix + ".events.jsonl", JSON.stringify({ ...event, at: Date.now() }) + "\\n");
 }
 
-function released() {
-	return existsSync(join(markers, agent + ".release")) || existsSync(join(markers, "release-all"));
+function released(index) {
+	return (
+		existsSync(join(markers, agent + ".release")) ||
+		existsSync(join(markers, "release-all")) ||
+		existsSync(join(markers, agent + ".release-" + index))
+	);
 }
+
+let holds = 0;
 
 function textOf(content) {
 	return Array.isArray(content) ? content.filter((part) => part.type === "text").map((part) => part.text).join("\\n") : "";
@@ -100,12 +107,14 @@ export default function (pi) {
 		description: "Runs the long step of the task and returns when it is done.",
 		parameters: { type: "object", properties: {}, additionalProperties: false },
 		async execute(toolCallId, _params, signal) {
-			log({ event: "hold-start", toolCallId });
+			holds += 1;
+			const index = holds;
+			log({ event: "hold-start", toolCallId, index });
 			const deadline = Date.now() + HOLD_LIMIT_MS;
-			while (!released() && !signal?.aborted && Date.now() < deadline) {
+			while (!released(index) && !signal?.aborted && Date.now() < deadline) {
 				await new Promise((done) => setTimeout(done, POLL_MS));
 			}
-			log({ event: "hold-end", toolCallId, reason: signal?.aborted ? "aborted" : released() ? "released" : "limit" });
+			log({ event: "hold-end", toolCallId, index, reason: signal?.aborted ? "aborted" : released(index) ? "released" : "limit" });
 			return { content: [{ type: "text", text: "Hold step done." }], details: {} };
 		},
 	});
@@ -319,6 +328,11 @@ export async function waitForHold(dir, agent, run, timeoutMs) {
 
 export function releaseAgent(dir, agent) {
 	writeFileSync(join(dir, `${agent}.release`), String(Date.now()));
+}
+
+/** Release only the n-th `hold_step` (from 1) of each process of one agent. */
+export function releaseHold(dir, agent, index) {
+	writeFileSync(join(dir, `${agent}.release-${index}`), String(Date.now()));
 }
 
 export function releaseAll(dir) {

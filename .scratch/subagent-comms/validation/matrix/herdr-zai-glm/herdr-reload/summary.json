@@ -1,0 +1,114 @@
+{
+  "scenario": "reload",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "letterId": "m-f9f01b0f",
+  "receipt": {
+    "event": "message-result",
+    "isError": false,
+    "details": {
+      "verdict": "accepted",
+      "messageId": "m-f9f01b0f",
+      "text": "Accepted by parent (idle; this request starts a turn). Message id: m-f9f01b0f.",
+      "to": "parent",
+      "kind": "request"
+    },
+    "text": "Accepted by parent (idle; this request starts a turn). Message id: m-f9f01b0f.",
+    "at": 1793069276569,
+    "pid": 842936
+  },
+  "parentEvents": [
+    {
+      "at": 1793069247509,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793069248074,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793069263914,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793069270334,
+      "event": "session_shutdown",
+      "reason": "reload"
+    },
+    {
+      "at": 1793069270556,
+      "event": "session_start",
+      "reason": "reload"
+    },
+    {
+      "at": 1793069276521,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793069299308,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_COMMS_MATRIX_reload_1793069244840: call subagent once with name \\\"reload-841027\\\", agent \\\"comms-reload-child\\\", title \\\"reload-841027\\\", and task \\\"Follow your built-in instructions.\\\". Then end your tu\"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-escape-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that asks its parent twice between holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-idle-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":false,\"description\":\"Live interactive probe that idles.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-reload-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then asks its parent.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-escape-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that asks its parent twice between holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-idle-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":false,\\\"description\\\":\\\"Live interactive probe that idles.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-reload-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then asks its parent.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"reload-841027\\\" launched async with id a209c1cc. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant: \"Subagent \\\"reload-841027\\\" (agent `comms-reload-child`, id a209c1cc) launched. Ending my turn; its result will arrive as a steer message.\"",
+    "#10 custom_message subagent_message details={\"letterId\":\"m-f9f01b0f\",\"kind\":\"request\",\"relation\":\"child\",\"from\":{\"name\":\"reload-841027\",\"agent\":\"comms-reload-child\"}}",
+    "#11 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-escape-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that asks its parent twice between holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-idle-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":false,\"description\":\"Live interactive probe that idles.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-reload-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then asks its parent.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-escape-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that asks its parent twice between holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-idle-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":false,\\\"description\\\":\\\"Live interactive probe that idles.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-reload-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then asks its parent.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\",\"supersedes\":true}",
+    "#12 message assistant calls subagent_message",
+    "#13 message toolResult subagent_message: \"Refused: reload-841027 (a209c1cc) has ended, so no message reaches it. Use subagent_resume with sessionFile /tmp/pi-fm-herdr-comms-matrix-EnEMvr/sessions/reload/2026-10-27T02-47-41-151Z_ea9ee4a0-3f0ab\"",
+    "#14 custom_message subagent_result details={\"id\":\"a209c1cc\",\"name\":\"reload-841027\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"comms-reload-child\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":25,\"outputTokens\":128,\"contextTokens\":7626,\"contextWindow\":1000000,\"sessionFile\":\"/tmp/pi-fm-herdr-comms-matrix-EnEMvr/sessions/reload/2026-10-27T02-47-41-151Z_ea9ee4a0-3f0aba59-ca0cd8e8-76b6.jsonl\"}",
+    "#15 message assistant: \"Subagent \\\"reload-841027\\\" (id a209c1cc) has finished (25s, status FINISHED). Its mid-run request for a \\\"REDSHANK-841027\\\" reply could not be delivered because the child had already exited; no resume nee\""
+  ],
+  "checks": [
+    {
+      "name": "the parent reloaded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child's request was accepted",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-f9f01b0f."
+    },
+    {
+      "name": "the receipt says the request starts a turn",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-f9f01b0f."
+    },
+    {
+      "name": "exactly one consumer: the parent records the request once",
+      "ok": true,
+      "detail": "1 envelopes for m-f9f01b0f"
+    },
+    {
+      "name": "the envelope relation is child and kind request",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the parent started a run after the reload",
+      "ok": true,
+      "detail": "1 runs"
+    },
+    {
+      "name": "no letter stays in the parent's inbox",
+      "ok": true,
+      "detail": "{\"pending\":[],\"claimed\":[]}"
+    },
+    {
+      "name": "parent runs after the reload (the request wake, then the child's result)",
+      "recorded": 1
+    }
+  ]
+}

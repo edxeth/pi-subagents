@@ -1,0 +1,13 @@
+{
+  "agent": "comms-escape-child",
+  "name": "escape-841027",
+  "pid": 849022,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-herdr-comms-matrix-EnEMvr/sessions/escape/2026-10-27T02-48-34-532Z_585f135f-c76e77ab-e1858d03-1cbb.jsonl",
+  "sessionFile": "/tmp/pi-fm-herdr-comms-matrix-EnEMvr/sessions/escape/2026-10-27T02-48-34-532Z_585f135f-c76e77ab-e1858d03-1cbb.jsonl",
+  "parentInbox": "/tmp/pi-fm-herdr-comms-matrix-EnEMvr/sessions/escape/2026-10-27T02-48-21-283Z_01a17b42-3e20-73c6-85bc-1ddcee1a4ced.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-herdr-comms-matrix-EnEMvr/sessions/escape/2026-10-27T02-48-21-283Z_01a17b42-3e20-73c6-85bc-1ddcee1a4ced.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}
