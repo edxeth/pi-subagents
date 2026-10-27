@@ -33,3 +33,11 @@
   ✖ ends the turn on the third unchanged roster once the budget is spent (21.951803ms)
 ℹ pass 0
 ℹ fail 2
+
+## Round 2, finding 5 mutation M5-transition-notes-roster-twice: in src/tools/subagent-status-tool.ts replace
+##   return budgetSpentResult(header, clock, detail, tree, view.target === ROSTER_TARGET);
+## with
+##   return budgetSpentResult(header, clock, detail, tree, false);
+✖ counts the call whose roster no longer fits as the first sight of the roster (4.360827ms)
+ℹ pass 30
+ℹ fail 1

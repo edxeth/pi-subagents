@@ -415,6 +415,27 @@ void describe("subagent_status", () => {
 		assert.match(third.text, /^running children unchanged since 12:01:05 UTC on 3 calls in this turn\. Stop polling/);
 	});
 
+	// fable final review 2, closure: the call that spends the last bytes notes its roster once, not twice.
+	void it("counts the call whose roster no longer fits as the first sight of the roster", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: NOW });
+		const recorder = registered();
+		const scout = runningChild("a1b2", "auth-scout");
+		writeChildStateSidecar(scout.sessionFile, childStateFixture());
+		// One byte left: too little for the first roster, which spends it and switches to the spent-budget roster.
+		chargeObservationBytes(OBSERVATION_TASK_BYTES - 1);
+		startRun(recorder);
+
+		const first = await call(recorder, {});
+
+		assert.equal(budgetSpent(first), true);
+		assert.equal((await call(recorder, {})).result.terminate, undefined);
+		assert.equal((await call(recorder, {})).result.terminate, undefined, "two unchanged calls do not stop");
+		const third = await call(recorder, {});
+
+		assert.equal(third.result.terminate, true);
+		assert.match(third.text, /^running children unchanged since 12:01:05 UTC on 3 calls in this turn\. Stop polling/);
+	});
+
 	void it("continues a task's spent budget in a new process until new task input arrives", async () => {
 		const sessionFile = join(createTestDir(), "observer.jsonl");
 

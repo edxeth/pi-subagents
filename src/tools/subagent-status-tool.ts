@@ -94,11 +94,19 @@ function textResult(text: string, details: ResultDetails, outcome: "ok" | "refus
 /**
  * Once the task's budget is spent, every call returns the roster only; those
  * lines are not counted. The roster being free, the unchanged-call stop is
- * what ends a polling loop on it: every call counts as a roster call.
+ * what ends a polling loop on it: every call counts as a roster call. A call
+ * whose own roster no longer fit already noted that roster (`rosterNoted`),
+ * and one output is noted once.
  */
-function budgetSpentResult(header: string, clock: ObservationClock, detail: string, tree: ObserverTree | undefined) {
+function budgetSpentResult(
+	header: string,
+	clock: ObservationClock,
+	detail: string,
+	tree: ObserverTree | undefined,
+	rosterNoted = false,
+) {
 	const roster = rosterView(clock, tree);
-	const { stop } = noteView(roster, detail, clock.now);
+	const stop = rosterNoted ? undefined : noteView(roster, detail, clock.now).stop;
 
 	if (stop) return stop;
 
@@ -107,9 +115,12 @@ function budgetSpentResult(header: string, clock: ObservationClock, detail: stri
 	return textResult(text, { detail, budgetSpent: true });
 }
 
+/** The observation ledger's target for the roster, whatever the call named once the budget is spent. */
+const ROSTER_TARGET = "roster";
+
 function rosterView(clock: ObservationClock, tree: ObserverTree | undefined): ObservationView {
 	return {
-		target: "roster",
+		target: ROSTER_TARGET,
 		label: tree ? "running descendants" : "running children",
 		body: rosterLines(clock, tree).join("\n"),
 		fingerprint: rosterFingerprint(clock, tree),
@@ -335,7 +346,7 @@ export function registerSubagentStatusTool(
 			if (bytes > remainingObservationBytes()) {
 				chargeObservationBytes(remainingObservationBytes());
 
-				return budgetSpentResult(header, clock, detail, tree);
+				return budgetSpentResult(header, clock, detail, tree, view.target === ROSTER_TARGET);
 			}
 
 			chargeObservationBytes(bytes);
