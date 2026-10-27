@@ -146,6 +146,8 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		});
 
 		parent.emit(sessionStartEvent(), parentCtx);
+		// The parent's run: it sits in the sync wait for this child.
+		parent.emit({ type: "agent_start" }, parentCtx);
 		const parentInbox = inboxPathForSession(sessionManager.getSessionFile() ?? "");
 		const sessionFile = childSessionFile();
 		runningSubagents.set("c1", {

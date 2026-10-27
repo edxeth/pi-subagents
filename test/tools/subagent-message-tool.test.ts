@@ -93,6 +93,8 @@ async function sendsToChild(
 	);
 	const childCtx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
 	child.emit(sessionStartEvent(), childCtx);
+	// The child's print-mode run: busy, and positively running.
+	child.emit({ type: "agent_start" }, childCtx);
 
 	try {
 		assert.ok(tool);

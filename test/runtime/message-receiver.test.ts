@@ -21,8 +21,10 @@ import { toolExecutionEndEvent, turnEndEvent } from "../tools/extension-events.t
 void describe("child message receiver (ADR 0006, Delivery by receiver state)", () => {
 	void it("shows a letter to a working child as a steer and answers with its open tool", async () => {
 		const h = receiverHarness();
-		h.setIdle(false);
 		h.start();
+		// Pi starts a run: busy, and positively running.
+		h.setIdle(false);
+		h.recorder.emit({ type: "agent_start" }, h.ctx);
 
 		try {
 			h.recorder.emit({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: {} }, h.ctx);
@@ -265,8 +267,9 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 
 	void it("drains the inbox once before a print-mode run settles and leaves later letters queued", async () => {
 		const h = receiverHarness({ mode: "print", pollIntervalMs: FAST_POLL_MS });
-		h.setIdle(false);
 		h.start();
+		h.setIdle(false);
+		h.recorder.emit({ type: "agent_start" }, h.ctx);
 
 		try {
 			// A letter that arrives while the model streams is already shown as a steer.

@@ -261,7 +261,9 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.match(wake.text, /^Accepted by parent \(idle; this request starts a turn\)\./);
 			assert.deepEqual(p.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });
 
+			// Pi starts a run: busy, and positively running.
 			p.setIdle(false);
+			p.recorder.emit({ type: "agent_start" }, p.ctx);
 			p.recorder.emit({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: {} }, p.ctx);
 			assert.match(
 				(await send(inbox, scout, "note", "Tests pass on src/db.ts.")).text,

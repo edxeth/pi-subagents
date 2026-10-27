@@ -62,6 +62,8 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		);
 		const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
 		recorder.emit(sessionStartEvent(), ctx);
+		// The child's print-mode run: busy, and positively running.
+		recorder.emit({ type: "agent_start" }, ctx);
 
 		try {
 			const receipt = await sendLetter(

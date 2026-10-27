@@ -35,6 +35,7 @@ import {
 	readOwnMessageRules,
 	ruleMatches,
 } from "./message-rules.ts";
+import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
 
 /**
@@ -71,8 +72,11 @@ import { installTaskScope } from "./task-scope.ts";
 /** The backstop poll beside the folder watcher, which can miss events (network folders, a recreated inbox). */
 const INBOX_POLL_INTERVAL_MS = 1000;
 
-/** What one process keeps across `/reload`: one consumer, and the claimed letters not yet found in the transcript. */
-interface ReceiverSlot {
+/**
+ * What one process keeps across `/reload`: one consumer, the claimed letters
+ * not yet found in the transcript, and the delivery state (`receiver-delivery-state.ts`).
+ */
+interface ReceiverSlot extends DeliveryStateSlot {
 	active: { close(): void } | undefined;
 	/** Letter id to claimed path. */
 	unacknowledged: Map<string, string>;
@@ -152,6 +156,9 @@ function isOneShot(ctx: ExtensionContext): boolean {
 /** The receipt state for a child whose parent waits for its result (ADR 0006, "Receipts"). */
 const AWAITED_STATE = "waiting for your result; your parent reads this after you finish";
 
+/** The receipt state while the operator's stop holds (ADR 0006, "Interactive, run just stopped by Escape"). */
+const STOPPED_STATE = "recorded without a turn because the session was stopped";
+
 /** The name the top-level session writes into its letters (`src/tools/parent-messaging.ts`). */
 const TOP_LEVEL_NAME = "root";
 
@@ -171,9 +178,15 @@ function unknownSenderRefusal(messageFrom: MessageRule): string {
 	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(messageFrom)}) does not allow it`;
 }
 
-/** Whether showing a letter starts a turn: a request that arrives while an interactive receiver is idle. */
-function wouldWake(kind: Letter["kind"], phase: DrainPhase, current: ExtensionContext): boolean {
-	return phase === "live" && kind === "request" && current.isIdle() && !isOneShot(current);
+/** How the receiver finds its session when it claims a letter: the closing cutoff, or what `DeliveryState` says. */
+type ClaimState = "cutoff" | "running" | "idle";
+
+/**
+ * Whether showing a letter starts a turn: a request that arrives while an
+ * interactive receiver is idle and the operator has not just stopped it.
+ */
+function wouldWake(letter: Letter, phase: DrainPhase, state: ClaimState, current: ExtensionContext, stopped: boolean) {
+	return phase === "live" && letter.kind === "request" && state === "idle" && !stopped && !isOneShot(current);
 }
 
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
@@ -209,7 +222,14 @@ function intakeRefusal(
  */
 export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOptions): InboxReceiver {
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
-	const slot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined, unacknowledged: new Map() });
+
+	const slot: ReceiverSlot = (globalThis.piSubagentsMessageReceiverV1 ??= {
+		active: undefined,
+		unacknowledged: new Map(),
+	});
+
+	const delivery: DeliveryState = trackDeliveryState(pi, slot);
+
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
 	let place: ReceiverPlace | undefined;
@@ -270,20 +290,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	}
 
 	/** Show one accepted letter and return the receiver state its receipt names. */
-	function show(
-		message: IncomingMessage,
-		phase: DrainPhase,
-		current: ExtensionContext,
-		drafts: CustomMessageEntryDraft[],
-		wakes: boolean,
-	) {
-		if (phase === "cutoff") {
+	function show(message: IncomingMessage, state: ClaimState, drafts: CustomMessageEntryDraft[], wakes: boolean) {
+		if (state === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
 
 			return "finishing; it reads this before its run ends";
 		}
 
-		if (!current.isIdle()) {
+		if (state === "running") {
 			// Seen at the next tool boundary; a steer waits behind a running tool call.
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 
@@ -296,23 +310,31 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return "idle; this request starts a turn";
 		}
 
-		// A note, a print-mode session, or session start: recorded without a turn, read at the next one.
+		// A note, a print-mode session, session start, or a stopped session: recorded without a turn, read at the next one.
 		pi.sendMessage(message, { triggerTurn: false });
 
-		return "idle; it reads this at its next turn";
+		return delivery.stopped() ? STOPPED_STATE : "idle; it reads this at its next turn";
 	}
 
-	/** Claim one letter: drop it with a receipt, or show it and answer with the receiver's state. */
+	/**
+	 * Claim one letter: drop it with a receipt, or show it and answer with the
+	 * receiver's state. Returns false, without claiming, while the session is
+	 * busy without a run: the letter and the ones after it wait in the inbox.
+	 */
 	function take(
 		name: string,
 		phase: DrainPhase,
 		current: ExtensionContext,
 		here: ReceiverPlace,
 		drafts: CustomMessageEntryDraft[],
-	) {
+	): boolean {
+		// Decided per letter: a wake for the letter before this one has just made the session busy.
+		const activity = phase === "cutoff" ? "cutoff" : delivery.activity(current);
+
+		if (activity === "held") return false;
 		const claimed = claimLetter(here.inbox, name);
 
-		if (!claimed) return;
+		if (!claimed) return true;
 		const letter = readClaimedLetter(claimed);
 		const sender = letter && senderOf(letter, here, current);
 
@@ -324,11 +346,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (!letter || !sender) {
 			drop(letter ? unknownSenderRefusal(options.messageFrom) : "the letter could not be read");
 
-			return;
+			return true;
 		}
 
 		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
-		const wakes = wouldWake(letter.kind, phase, current);
+		const wakes = wouldWake(letter, phase, activity, current, delivery.stopped());
 
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
 		const refusal =
@@ -337,7 +359,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (refusal) {
 			drop(refusal);
 
-			return;
+			return true;
 		}
 
 		const message: IncomingMessage = {
@@ -353,10 +375,12 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			},
 		};
 
-		const state = show(message, phase, current, drafts, wakes);
+		const state = show(message, activity, drafts, wakes);
 		slot.unacknowledged.set(letter.id, claimed.path);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
+
+		return true;
 	}
 
 	function drain(phase: DrainPhase): CustomMessageEntryDraft[] {
@@ -366,7 +390,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (!current || !here || (cutOff && phase !== "cutoff")) return drafts;
 
-		for (const name of listPendingLetters(here.inbox)) take(name, phase, current, here, drafts);
+		for (const name of listPendingLetters(here.inbox)) {
+			if (!take(name, phase, current, here, drafts)) break;
+		}
 
 		return drafts;
 	}
