@@ -218,8 +218,8 @@ function activeBuiltins(snapshot) {
 function assertToolSnapshot(agent, snapshot) {
 	const active = snapshot.active ?? [];
 
-	if (!active.includes("caller_ping")) {
-		throw new Error(`${agent} lost caller_ping extension tool. Snapshot: ${JSON.stringify(snapshot)}`);
+	if (!active.includes("subagent_done")) {
+		throw new Error(`${agent} lost subagent_done extension tool. Snapshot: ${JSON.stringify(snapshot)}`);
 	}
 
 	if (agent === "live-e2e-tools-none" && !active.includes("e2e_snapshot_probe")) {

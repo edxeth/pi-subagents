@@ -116,7 +116,7 @@ function launchMetadata(scenario: Scenario, overrides: MetadataOverrides = {}): 
 		cwd: join(workDir, scenario.childWorkspaceName),
 		env: `LIVE_HERDR_CHILD_ENV=${scenario.name}-env`,
 		trustProject: true,
-		denyTools: scenario.childMode === "background" ? ["subagent", "caller_ping"] : ["subagent"],
+		denyTools: ["subagent"],
 		...overrides,
 	};
 }
@@ -275,14 +275,6 @@ void describe("live-test-herdr child session contract", () => {
 		}
 	});
 
-	void it("accepts an interactive child that does not deny caller_ping", () => {
-		const file = childSession(interactiveScenario, { denyTools: ["subagent"] });
-
-		assert.doesNotThrow(() =>
-			validators.validateChildSession({ workDir: join(dir, "work") }, interactiveScenario, file),
-		);
-	});
-
 	void it("rejects missing metadata and every metadata field with the exact live-gate messages", () => {
 		const bare = sessionFile([{ type: "session", cwd: "/anywhere" }], "bare.jsonl");
 
@@ -423,21 +415,6 @@ void describe("live-test-herdr child session contract", () => {
 					childSession(interactiveScenario, { denyTools: "subagent" }),
 				),
 			'Child metadata did not preserve non-spawning deny tools: "subagent"',
-		);
-	});
-
-	void it("requires the caller_ping denial only for background children", () => {
-		const workDir = join(dir, "work");
-
-		violation(
-			backgroundScenario,
-			() =>
-				validators.validateChildSession(
-					{ workDir },
-					backgroundScenario,
-					childSession(backgroundScenario, { denyTools: ["subagent"] }),
-				),
-			'Background child fixture did not deny caller_ping: ["subagent"]',
 		);
 	});
 
