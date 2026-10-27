@@ -1,0 +1,27 @@
+# Finding 3 red: fault injected (the deadline case's reply deadline 2 s -> 600 s, a child that does not exit), unfixed test file
+# timeout 90 env -u PI_SUBAGENT_* TMPDIR=/home/devkit/tmp-verify node --test --test-name-pattern 'reply deadline' test/tools/answer-wait-process.test.ts
+
+Interrupted while running:
+
+⚠ test/tools/answer-wait-process.test.ts (test/tools/answer-wait-process.test.ts:1:1)
+
+Interrupted while running:
+
+⚠ test/tools/answer-wait-process.test.ts (test/tools/answer-wait-process.test.ts:1:1)
+✖ test/tools/answer-wait-process.test.ts (89936.170074ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 1
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 89951.01615
+
+✖ failing tests:
+
+test at test/tools/answer-wait-process.test.ts:1:1
+✖ test/tools/answer-wait-process.test.ts (89936.170074ms)
+  'Promise resolution is still pending but the event loop has already resolved'
+exit status: 124 (124 = killed by timeout(1) after 90 s: the test never failed on its own)
+wall: 90 s
