@@ -1,7 +1,7 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import type { MemberRelation } from "./message-rules.ts";
+import type { EnvelopeRelation } from "./tree-view.ts";
 import { answeredBy, endedUnanswered, openQuestion } from "./open-question.ts";
 
 /**
@@ -70,7 +70,7 @@ function askedInSession(entries: readonly SessionEntry[], questionId: string): b
 
 export function replyStanding(
 	letter: { id: string; replyTo: string | undefined },
-	relation: MemberRelation,
+	relation: EnvelopeRelation,
 	entries: readonly SessionEntry[],
 ): ReplyStanding | undefined {
 	const { replyTo } = letter;

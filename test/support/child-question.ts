@@ -37,6 +37,7 @@ const CHILD_KEYS = [
 	"PI_SUBAGENT_MESSAGE_TO",
 	"PI_SUBAGENT_MESSAGE_FROM",
 	"PI_SUBAGENT_REPLY_DEADLINE",
+	"PI_SUBAGENT_TREE_DIR",
 ] as const;
 
 export type ChildEnv = Partial<Record<(typeof CHILD_KEYS)[number], string>>;

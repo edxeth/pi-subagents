@@ -1,6 +1,7 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { MessageRecipient } from "./message-sender.ts";
 import type { MemberRelation, ReceiverRuleFacts } from "./message-rules.ts";
+import type { FamilyMember } from "./tree-members.ts";
 
 /**
  * What a session's runtime knows about its own children, shared between the
@@ -28,12 +29,31 @@ export interface FamilyChild {
 }
 
 /**
- * Where a model's `to` points: the recipient, its relation to the sender and
- * the facts the rules of both sides need, or the refusal the model reads.
+ * The receiver as the tree directory knows it; `byName` is the name or path
+ * the model addressed it by, `path` its tree path when the directory has the
+ * chain up to the top-level session.
+ */
+export interface AddressedMember {
+	id: string;
+	name: string;
+	byName: string | undefined;
+	path: string | undefined;
+}
+
+/**
+ * Where a model's `to` points: the recipient, its relation to the sender, the
+ * facts the rules of both sides need and the member it is, or the refusal the
+ * model reads. A relation of "other" is a sideways or long-hop message.
  */
 export type MessageAddress =
-	| { recipient: MessageRecipient; relation: MemberRelation; rules: ReceiverRuleFacts; refusal?: undefined }
-	| { refusal: string; recipient?: undefined; relation?: undefined; rules?: undefined };
+	| {
+			recipient: MessageRecipient;
+			relation: MemberRelation;
+			rules: ReceiverRuleFacts;
+			member: AddressedMember;
+			refusal?: undefined;
+	  }
+	| { refusal: string; recipient?: undefined; relation?: undefined; rules?: undefined; member?: undefined };
 
 export interface MessageFamily {
 	/**
@@ -42,8 +62,8 @@ export interface MessageFamily {
 	 * `ownInbox`), which a resumed session has no running record of.
 	 */
 	childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">, ownInbox: string): FamilyChild | undefined;
-	/** Resolve `to` among this session's running children. */
-	resolveChild(to: string): MessageAddress;
+	/** The children this process launched: running, and ended with a result. */
+	children(): FamilyMember[];
 }
 
 declare global {

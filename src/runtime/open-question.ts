@@ -1,4 +1,4 @@
-import type { MemberRelation } from "./message-rules.ts";
+import type { EnvelopeRelation } from "./tree-view.ts";
 
 /**
  * The open question of this member (ADR 0006, "Questions"; "Budgets": one
@@ -92,14 +92,14 @@ export function endOpenQuestion(): void {
 }
 
 /** True when this letter is the parent's reply to this member's open question. */
-export function answersOpenQuestion(letter: { replyTo: string | undefined }, relation: MemberRelation): boolean {
+export function answersOpenQuestion(letter: { replyTo: string | undefined }, relation: EnvelopeRelation): boolean {
 	const open = slot().open;
 
 	return open !== undefined && relation === "parent" && letter.replyTo === open.id;
 }
 
 /** The receiver showed a letter: a reply from the parent to the open question answers it. */
-export function noteShownLetter(letter: { id: string; replyTo: string | undefined }, relation: MemberRelation): void {
+export function noteShownLetter(letter: { id: string; replyTo: string | undefined }, relation: EnvelopeRelation): void {
 	const open = slot().open;
 
 	if (!open || !answersOpenQuestion(letter, relation)) return;
@@ -131,7 +131,7 @@ export function setWaitingForAnswer(waiting: boolean): void {
 }
 
 /** True when this letter is the answer an idle child stays open for: showing it starts a turn whatever its kind. */
-export function answersAwaitedQuestion(letter: { replyTo: string | undefined }, relation: MemberRelation): boolean {
+export function answersAwaitedQuestion(letter: { replyTo: string | undefined }, relation: EnvelopeRelation): boolean {
 	const current = slot();
 
 	return current.waiting === true && relation === "parent" && letter.replyTo === current.open?.id;

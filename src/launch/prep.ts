@@ -32,6 +32,8 @@ import { parseEnvString } from "./env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
 import { openParentInbox } from "../runtime/parent-inbox.ts";
+import { openTreeDirectory } from "../runtime/tree-identity.ts";
+import { PI_SUBAGENT_TREE_DIR } from "../runtime/tree-membership.ts";
 import { inboxPathForSession, removeInbox } from "../session/inbox.ts";
 import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../runtime/message-rules.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE } from "../runtime/reply-deadline.ts";
@@ -526,6 +528,7 @@ export function getBaseSubagentEnvVars(
 
 	if (sessionMode !== "standalone" && prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
 	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(prepared.sessionFile);
+	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
 	Object.assign(envVars, messageRuleEnv(launchMessageRules(prepared.agentDefs)), parentIdentityEnv());
 	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 

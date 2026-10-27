@@ -84,6 +84,7 @@ export function admitLetterToTask(letter: Letter, rendered: string, wakes: boole
 	if (wakes && spend.wakes >= WAKES_PER_TASK) return WAKE_DROP;
 
 	recordTaskMessageSpend({
+		...spend,
 		bytes: spend.bytes + bytes,
 		wakes: spend.wakes + (wakes ? 1 : 0),
 		accepted: [...spend.accepted, { sender: letter.from.inbox, fingerprint, sentAt: letter.sentAt }],

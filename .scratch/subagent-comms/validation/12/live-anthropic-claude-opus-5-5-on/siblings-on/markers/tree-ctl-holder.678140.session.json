@@ -1,0 +1,14 @@
+{
+  "agent": "tree-ctl-holder",
+  "name": "ctl-holder",
+  "pid": 678140,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-tree-message-J6I7wt/sessions/siblings-on/2026-10-27T11-38-15-518Z_c5853999-1036c07f-2544c7ca-30c4.jsonl",
+  "sessionFile": "/tmp/pi-fm-tree-message-J6I7wt/sessions/siblings-on/2026-10-27T11-38-15-518Z_c5853999-1036c07f-2544c7ca-30c4.jsonl",
+  "parentInbox": "/tmp/pi-fm-tree-message-J6I7wt/sessions/siblings-on/2026-10-27T11-38-03-574Z_01a17d27-33b3-7735-a2d4-05ac53de71e9.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-tree-message-J6I7wt/sessions/siblings-on/2026-10-27T11-38-03-574Z_01a17d27-33b3-7735-a2d4-05ac53de71e9.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/tmp/pi-fm-tree-message-J6I7wt/artifacts/siblings-on/artifacts/01a17d27-33b3-7735-a2d4-05ac53de71e9/tree",
+  "messagingOff": false
+}

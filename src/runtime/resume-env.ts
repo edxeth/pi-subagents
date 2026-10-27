@@ -7,6 +7,8 @@ import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import { openParentInbox } from "./parent-inbox.ts";
+import { openTreeDirectory } from "./tree-identity.ts";
+import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE } from "./reply-deadline.ts";
 import type { SubagentTimeoutVerdict } from "../session/timeout-sidecar.ts";
@@ -82,6 +84,8 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 		resumedAutoExit: input.resumedAutoExit,
 	});
 	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(input.parentSessionFile);
+	// The resumed child joins the tree of the session that resumes it, as its parent inbox above does.
+	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
 	// The first launch record owns the rules, like the grants: a record the child appended cannot widen them.
 	Object.assign(envVars, messageRuleEnv(input.launchMetadata));
 	// Like the rules: the launch's reply deadline, blank (the default) for a launch that recorded none.

@@ -58,6 +58,8 @@ export function buildResumedRunningRecord(options: {
 	worktree: RunningChildWorktree | undefined;
 	/** The PI_SUBAGENT_PARENT_INBOX the resumed child gets. */
 	parentInbox: string;
+	/** The PI_SUBAGENT_TREE_DIR the resumed child gets. */
+	treeDirectory: string;
 }): RunningSubagent {
 	const { invocationMetadata, metadata, runtime } = options;
 	const { resumedAsync, blocking } = resolveResumeAsyncState(invocationMetadata, metadata);
@@ -89,6 +91,7 @@ export function buildResumedRunningRecord(options: {
 		modelRef: invocationMetadata?.modelRef,
 		launchMetadata: options.resumedInvocationMetadata,
 		parentInbox: options.parentInbox,
+		treeDirectory: options.treeDirectory,
 		worktree: options.worktree,
 	};
 }

@@ -122,7 +122,7 @@ export function parentFactsFromAgent(agent: string | undefined): MemberFacts {
 }
 
 /** The agent this session writes into its letters: "" for the top-level session. */
-export function ownLetterAgent(env: NodeJS.ProcessEnv): string {
+function ownLetterAgent(env: NodeJS.ProcessEnv): string {
 	return env.PI_SUBAGENT_SESSION ? env.PI_SUBAGENT_AGENT || AGENTLESS_SUBAGENT : "";
 }
 
@@ -141,11 +141,6 @@ export function parentIdentityEnv(env: NodeJS.ProcessEnv = process.env) {
 /** The agent of the session that launched or resumed this child: "" for the top-level session; undefined before the variable existed. */
 export function launchedParentAgent(env: NodeJS.ProcessEnv): string | undefined {
 	return env[PI_SUBAGENT_PARENT_AGENT];
-}
-
-/** This child's parent as its own runtime knows it. */
-export function launchedParentFacts(env: NodeJS.ProcessEnv): MemberFacts {
-	return parentFactsFromAgent(launchedParentAgent(env));
 }
 
 /** A direct child as its parent sees it. */

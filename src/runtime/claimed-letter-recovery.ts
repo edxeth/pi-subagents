@@ -2,7 +2,7 @@ import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@e
 import { type ClaimedLetter, deleteClaimedLetter, type Letter, listClaimedLetters } from "../session/inbox.ts";
 import { createRecordedLetterScanner, letterIdsInSession } from "../session/inbox-transcript.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import type { MemberRelation } from "./message-rules.ts";
+import type { EnvelopeRelation } from "./tree-view.ts";
 
 /**
  * The "Recover" row of ADR 0006, "Transport": a claimed letter lives in the
@@ -70,7 +70,7 @@ import type { MemberRelation } from "./message-rules.ts";
 export interface IncomingMessageDetails {
 	letterId: string;
 	kind: Letter["kind"];
-	relation: MemberRelation;
+	relation: EnvelopeRelation;
 	from: { name: string; agent: string };
 	replyTo: string | undefined;
 }

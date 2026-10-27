@@ -1,0 +1,14 @@
+{
+  "agent": "tree-grand-closed",
+  "name": "grand-closed",
+  "pid": 666815,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-tree-message-0O6HZM/sessions/grandchild-off/2026-10-27T11-36-33-650Z_d4378d5d-30619395-f5fef1b3-ed78.jsonl",
+  "sessionFile": "/tmp/pi-fm-tree-message-0O6HZM/sessions/grandchild-off/2026-10-27T11-36-33-650Z_d4378d5d-30619395-f5fef1b3-ed78.jsonl",
+  "parentInbox": "/tmp/pi-fm-tree-message-0O6HZM/sessions/grandchild-off/2026-10-27T11-36-28-049Z_49dc6607-8255014c-35de600a-7752.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-tree-message-0O6HZM/sessions/grandchild-off/2026-10-27T11-36-28-049Z_49dc6607-8255014c-35de600a-7752.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "",
+  "messagingOff": true
+}

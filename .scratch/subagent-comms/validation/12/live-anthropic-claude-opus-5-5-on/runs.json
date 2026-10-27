@@ -1,0 +1,53 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "rows": [
+    {
+      "scenario": "grandchild",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 32,
+      "failed": [],
+      "classification": {
+        "top/coordinator": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "coordinator/grand-open": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "coordinator/grand-closed": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    },
+    {
+      "scenario": "siblings",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 27,
+      "failed": [],
+      "classification": {
+        "top/sib-holder": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "top/sib-sender": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "top/ctl-holder": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "top/ctl-sender": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    }
+  ]
+}

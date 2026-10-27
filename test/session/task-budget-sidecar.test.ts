@@ -14,6 +14,7 @@ void describe("task budget file format", () => {
 			bytes: 900,
 			wakes: 1,
 			accepted: [{ sender: "/s/root.jsonl.inbox", fingerprint: "ab12", sentAt: 5 }],
+			sideways: 1,
 		};
 
 		writeTaskBudgetSidecar(file, { taskId: "task-7", observationBytes: 1234, messages, attentionAlerts: 3 });
@@ -25,7 +26,8 @@ void describe("task budget file format", () => {
 		assert.deepEqual(readTaskBudgetSidecar(`${file}.other`), { kind: "missing" }, "the file belongs to one session");
 	});
 
-	void it("reads a file written before alerts existed as a task with no alerts sent", () => {
+	// Ticket 12: the sender's sideways count joined the message spend.
+	void it("reads a file written before alerts existed as a task with no alerts and no sideways letters sent", () => {
 		const file = sessionFile();
 		writeFileSync(
 			`${file}.task-budget`,
@@ -34,7 +36,12 @@ void describe("task budget file format", () => {
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "t", observationBytes: 5, messages: { bytes: 3, wakes: 1, accepted: [] }, attentionAlerts: 0 },
+			budget: {
+				taskId: "t",
+				observationBytes: 5,
+				messages: { bytes: 3, wakes: 1, accepted: [], sideways: 0 },
+				attentionAlerts: 0,
+			},
 		});
 	});
 
@@ -44,7 +51,12 @@ void describe("task budget file format", () => {
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "t", observationBytes: 7, messages: { bytes: 0, wakes: 0, accepted: [] }, attentionAlerts: 2 },
+			budget: {
+				taskId: "t",
+				observationBytes: 7,
+				messages: { bytes: 0, wakes: 0, accepted: [], sideways: 0 },
+				attentionAlerts: 2,
+			},
 		});
 	});
 
@@ -72,6 +84,10 @@ void describe("task budget file format", () => {
 			[
 				'{"version":1,"taskId":"t","observationBytes":0,"messages":{"bytes":0,"wakes":0}}',
 				/^field messages has no accepted list$/,
+			],
+			[
+				'{"version":1,"taskId":"t","observationBytes":0,"messages":{"bytes":0,"wakes":0,"accepted":[],"sideways":-1}}',
+				/^field messages has a sideways count that is not a count$/,
 			],
 			[
 				'{"version":1,"taskId":"t","observationBytes":0,"messages":{"bytes":0,"wakes":0,"accepted":[{"sender":"s","sentAt":1}]}}',

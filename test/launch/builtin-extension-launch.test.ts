@@ -402,7 +402,7 @@ void describe("persisted launch arguments", () => {
 
 		assert.deepEqual(args, [
 			"--tools",
-			"read,subagent_done,subagent_message",
+			"read,subagent_done,subagent_message,subagent_wait_answer",
 			"--no-approve",
 			"--tools",
 			"read,codemode",
