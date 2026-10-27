@@ -20,18 +20,41 @@ import {
 } from "../session/inbox.ts";
 import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
-import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
+import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import { messageFamily } from "./message-family.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
-import { type MemberRelation, parentFacts, readOwnMessageRules, ruleMatches } from "./message-rules.ts";
+import {
+	childFacts,
+	type MemberFacts,
+	type MemberRelation,
+	parentFactsFromAgent,
+	readOwnMessageRules,
+	ruleMatches,
+} from "./message-rules.ts";
 import { installTaskScope } from "./task-scope.ts";
 
 /**
- * The child side of tree messaging (ADR 0006): it claims letters from the
- * child's own inbox, drops the ones its rules refuse, shows the rest to the
+ * The receiving side of tree messaging (ADR 0006): it claims letters from the
+ * session's own inbox, drops the ones its rules refuse, shows the rest to the
  * model as a `subagent_message` custom message, answers each letter with a
  * receipt, and deletes a claimed letter once the transcript records it.
+ *
+ * A subagent's receiver reads its inbox from session start
+ * (`installMessageReceiver`, from the child extension graph); a top-level
+ * session's receiver starts at its first launch (`installInboxReceiver`,
+ * wired in `src/tools/parent-messaging.ts`). Letters come from the parent
+ * (`PI_SUBAGENT_PARENT_INBOX`) or from a child this session launched
+ * (`message-family.ts`: running, ended, or recorded in its transcript); any
+ * other sender is dropped. The relation comes from these facts, never from a
+ * letter field.
+ *
+ * At intake the receiver checks its own `message-from` rule first (the
+ * rules a subagent launched with, `all` for the top-level session), then the
+ * question and `reply_to` placement, then the body and envelope size, then
+ * the per-task budgets (`message-budgets.ts`), so a letter the rule refuses
+ * spends no budget.
  *
  * It lives in the child extension graph, so it loads no typebox, pi-ai or
  * pi-tui, and every handle it opens is `unref()`'d and closed at
@@ -40,10 +63,7 @@ import { installTaskScope } from "./task-scope.ts";
  * alive forever.
  *
  * Out of scope here: showing claimed letters again after a crash, an Escape or
- * a reload (ticket 05), and letters from children (ticket 04). At intake the
- * receiver checks its own `message-from` rule first, then the letter's shape
- * and size, then the per-task budgets (`message-budgets.ts`), so a letter the
- * rule refuses spends no budget.
+ * a reload (ticket 05).
  */
 
 /** The backstop poll beside the folder watcher, which can miss events (network folders, a recreated inbox). */
@@ -63,6 +83,31 @@ declare global {
 
 export interface MessageReceiverOptions {
 	pollIntervalMs?: number;
+}
+
+/** Where a receiver reads, from the session it serves. */
+export interface ReceiverPlace {
+	inbox: string;
+	/** The session file whose transcript records shown letters; undefined when the session writes none. */
+	transcript: string | undefined;
+	/** The parent's inbox, which identifies letters from the parent; undefined for a top-level session. */
+	parentInbox: string | undefined;
+}
+
+export interface InboxReceiverOptions extends MessageReceiverOptions {
+	/** This session's own `message-from` rule, which every letter must pass first. */
+	messageFrom: MessageRule;
+	/** The place for the session that just started. */
+	place(ctx: ExtensionContext): ReceiverPlace;
+	/** Whether to read the inbox of the session that just started from its start on; otherwise `start()` begins it. */
+	startsAtSessionStart(ctx: ExtensionContext): boolean;
+	/** Create the inbox before the first watch; the default creates it with mode 0700 when missing. */
+	prepareInbox?: (inbox: string) => void;
+}
+
+export interface InboxReceiver {
+	/** Begin reading the inbox of the current session; nothing happens before session start or when already reading. */
+	start: () => void;
 }
 
 /** The details of a delivered letter; `letterId` is what the transcript check matches. */
@@ -94,24 +139,23 @@ function isOneShot(ctx: ExtensionContext): boolean {
 	return ctx.mode === "print" || ctx.mode === "json";
 }
 
+/** The receipt state for a child whose parent waits for its result (ADR 0006, "Receipts"). */
+const AWAITED_STATE = "waiting for your result; your parent reads this after you finish";
+
 /**
- * Why this agent's `message-from` rule drops a letter, or undefined. The
- * receiver knows only its parent (through `PI_SUBAGENT_PARENT_INBOX`); any
- * other sender matches no selector until the tree directory exists (ticket 12).
- * The top-level session writes an empty agent into its letters.
+ * Who sent a letter, from this receiver's own facts: `facts` is what its
+ * `message-from` rule matches; `awaited` when this session waits for that
+ * child's result.
  */
-function senderRuleRefusal(letter: Letter, relation: MemberRelation, messageFrom: MessageRule): string | undefined {
-	const sender =
-		relation === "parent"
-			? parentFacts({ root: letter.from.agent === "", agent: letter.from.agent || undefined })
-			: undefined;
+type KnownSender = EnvelopeSender & { facts: MemberFacts; awaited: boolean };
 
-	if (sender && ruleMatches(messageFrom, sender)) return undefined;
-	const rule = formatMessageRule(messageFrom);
-
-	return sender
-		? `its message-from rule (${rule}) does not allow its parent`
-		: `the sender is not this agent's parent, and its message-from rule (${rule}) does not allow it`;
+/**
+ * The drop reason for a sender that is neither this session's parent nor a
+ * child it launched: such a member matches no selector until the tree
+ * directory exists (ticket 12).
+ */
+function unknownSenderRefusal(messageFrom: MessageRule): string {
+	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(messageFrom)}) does not allow it`;
 }
 
 /** Whether showing a letter starts a turn: a request that arrives while an interactive receiver is idle. */
@@ -122,16 +166,20 @@ function wouldWake(kind: Letter["kind"], phase: DrainPhase, current: ExtensionCo
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
 function intakeRefusal(
 	letter: Letter,
-	relation: MemberRelation,
+	sender: KnownSender,
 	envelope: string,
 	messageFrom: MessageRule,
 ): string | undefined {
-	const ruleRefusal = senderRuleRefusal(letter, relation, messageFrom);
-
-	if (ruleRefusal) return ruleRefusal;
+	if (!ruleMatches(messageFrom, sender.facts)) {
+		return `its message-from rule (${formatMessageRule(messageFrom)}) does not allow its ${sender.relation}`;
+	}
 
 	// The sender's tool refuses this too; a letter written by any other means is dropped here.
-	if (letter.kind === "question") return "a question goes only from a child to its own parent";
+	if (letter.kind === "question") {
+		return sender.relation === "child"
+			? "this parent takes no questions yet; send a request"
+			: "a question goes only from a child to its own parent";
+	}
 
 	// The envelope header names the reply id; any other text there would add context outside the body cap.
 	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
@@ -142,29 +190,16 @@ function intakeRefusal(
 }
 
 /**
- * Install the receiver for this child session. Nothing is installed when
- * messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`), outside a subagent, or
- * in an `llm-as-a-verifier` attempt, which has no inbox (attempts stay independent).
+ * Install a receiver for the session this extension runtime serves. Handlers
+ * are registered now; the inbox is read from session start when
+ * `startsAtSessionStart()` says so, otherwise from `start()`.
  */
-export function installMessageReceiver(
-	pi: ExtensionAPI,
-	env: NodeJS.ProcessEnv,
-	options: MessageReceiverOptions = {},
-): void {
-	const sessionFile = env.PI_SUBAGENT_SESSION;
-
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
-
-	const transcript: string = sessionFile;
-	// The parent passes its inbox at launch and resume; an empty value means the child cannot recognize its parent.
-	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
-	const { messageFrom } = readOwnMessageRules(env);
-	const inbox = inboxPathForSession(sessionFile);
+export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOptions): InboxReceiver {
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
-	installTaskScope(pi, env);
 	const slot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined, unacknowledged: new Map() });
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
+	let place: ReceiverPlace | undefined;
 	let watcher: FSWatcher | undefined;
 	let poll: ReturnType<typeof setInterval> | undefined;
 	let cutOff = false;
@@ -178,8 +213,16 @@ export function installMessageReceiver(
 
 	const consumer = { close: stopWatching };
 
-	function relationOf(letter: Letter): MemberRelation {
-		return parentInbox !== undefined && letter.from.inbox === parentInbox ? "parent" : "other";
+	/** The sender as this receiver knows it: its parent or a child this process launched; undefined for anyone else. */
+	function senderOf(letter: Letter, here: ReceiverPlace, current: ExtensionContext): KnownSender | undefined {
+		// The parent's agent is the one its runtime writes into its letters; "" is the top-level session.
+		if (here.parentInbox !== undefined && letter.from.inbox === here.parentInbox) {
+			return { relation: "parent", facts: parentFactsFromAgent(letter.from.agent), awaited: false };
+		}
+
+		const child = messageFamily()?.childByInbox(letter.from.inbox, current.sessionManager, here.inbox);
+
+		return child && { relation: "child", id: child.id, facts: childFacts(child.agent), awaited: child.awaited };
 	}
 
 	function busyState(): string {
@@ -223,55 +266,80 @@ export function installMessageReceiver(
 		return "idle; it reads this at its next turn";
 	}
 
+	/** Claim one letter: drop it with a receipt, or show it and answer with the receiver's state. */
+	function take(
+		name: string,
+		phase: DrainPhase,
+		current: ExtensionContext,
+		here: ReceiverPlace,
+		drafts: CustomMessageEntryDraft[],
+	) {
+		const claimed = claimLetter(here.inbox, name);
+
+		if (!claimed) return;
+		const letter = readClaimedLetter(claimed);
+		const sender = letter && senderOf(letter, here, current);
+
+		const drop = (reason: string) => {
+			deleteClaimedLetter(claimed.path);
+			writeReceipt(here.inbox, { id: claimed.id, verdict: "dropped", detail: reason });
+		};
+
+		if (!letter || !sender) {
+			drop(letter ? unknownSenderRefusal(options.messageFrom) : "the letter could not be read");
+
+			return;
+		}
+
+		const content = renderMessageEnvelope(letter, current.cwd, sender);
+		const wakes = wouldWake(letter.kind, phase, current);
+
+		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
+		const refusal =
+			intakeRefusal(letter, sender, content, options.messageFrom) ?? admitLetterToTask(letter, content, wakes);
+
+		if (refusal) {
+			drop(refusal);
+
+			return;
+		}
+
+		const message: IncomingMessage = {
+			customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
+			content,
+			display: true,
+			details: {
+				letterId: letter.id,
+				kind: letter.kind,
+				relation: sender.relation,
+				from: { name: letter.from.name, agent: letter.from.agent },
+				replyTo: letter.replyTo,
+			},
+		};
+
+		const state = show(message, phase, current, drafts, wakes);
+		slot.unacknowledged.set(letter.id, claimed.path);
+		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
+		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
+	}
+
 	function drain(phase: DrainPhase): CustomMessageEntryDraft[] {
 		const drafts: CustomMessageEntryDraft[] = [];
 		const current = ctx;
+		const here = place;
 
-		if (!current || (cutOff && phase !== "cutoff")) return drafts;
+		if (!current || !here || (cutOff && phase !== "cutoff")) return drafts;
 
-		for (const name of listPendingLetters(inbox)) {
-			const claimed = claimLetter(inbox, name);
-
-			if (!claimed) continue;
-			const letter = readClaimedLetter(claimed);
-			const relation = letter ? relationOf(letter) : "other";
-			const content = letter ? renderMessageEnvelope(letter, current.cwd) : "";
-			const wakes = letter !== undefined && wouldWake(letter.kind, phase, current);
-
-			const refusal = letter
-				? (intakeRefusal(letter, relation, content, messageFrom) ?? admitLetterToTask(letter, content, wakes))
-				: "the letter could not be read";
-
-			if (!letter || refusal) {
-				deleteClaimedLetter(claimed.path);
-				writeReceipt(inbox, { id: claimed.id, verdict: "dropped", detail: refusal ?? "" });
-				continue;
-			}
-
-			const message: IncomingMessage = {
-				customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
-				content,
-				display: true,
-				details: {
-					letterId: letter.id,
-					kind: letter.kind,
-					relation,
-					from: { name: letter.from.name, agent: letter.from.agent },
-					replyTo: letter.replyTo,
-				},
-			};
-
-			const state = show(message, phase, current, drafts, wakes);
-			slot.unacknowledged.set(letter.id, claimed.path);
-			writeReceipt(inbox, { id: letter.id, verdict: "accepted", detail: state });
-		}
+		for (const name of listPendingLetters(here.inbox)) take(name, phase, current, here, drafts);
 
 		return drafts;
 	}
 
 	/** Delete the claimed letters the transcript now records. */
 	function acknowledgeRecorded(): void {
-		if (slot.unacknowledged.size === 0) return;
+		const transcript = place?.transcript;
+
+		if (slot.unacknowledged.size === 0 || !transcript) return;
 		const pending = new Set(slot.unacknowledged.keys());
 
 		for (const id of findRecordedLetterIds(transcript, SUBAGENT_MESSAGE_CUSTOM_TYPE, pending)) {
@@ -280,25 +348,26 @@ export function installMessageReceiver(
 		}
 	}
 
-	/** Timer and watcher callbacks have no caller to throw to; an uncaught error would end the child. */
+	/** Timer and watcher callbacks have no caller to throw to; an uncaught error would end the session. */
 	function runInBackground(operation: () => void): void {
 		try {
 			operation();
 		} catch (error) {
-			console.error(`pi-subagents: reading the inbox ${inbox} failed: ${String(error)}`);
+			console.error(`pi-subagents: reading the inbox ${place?.inbox ?? ""} failed: ${String(error)}`);
 		}
 	}
 
-	pi.on("session_start", (_event, startCtx) => {
+	function start(): void {
+		const here = place;
+
+		if (!ctx || !here || poll || cutOff) return;
 		// One consumer per process: a runtime that missed its shutdown stops claiming now.
 		slot.active?.close();
 		slot.active = consumer;
-		ctx = startCtx;
-		cutOff = false;
-		ensureInbox(inbox);
+		(options.prepareInbox ?? ensureInbox)(here.inbox);
 		drain("start");
 
-		watcher = watch(inbox, () => runInBackground(() => drain("live")));
+		watcher = watch(here.inbox, () => runInBackground(() => drain("live")));
 		watcher.on("error", () => {
 			// The inbox was removed or cannot be watched; the poll below still runs.
 			watcher?.close();
@@ -314,6 +383,16 @@ export function installMessageReceiver(
 			pollIntervalMs,
 		);
 		poll.unref();
+	}
+
+	pi.on("session_start", (_event, startCtx) => {
+		// One consumer per process: a runtime that missed its shutdown stops claiming now.
+		slot.active?.close();
+		ctx = startCtx;
+		place = options.place(startCtx);
+		cutOff = false;
+
+		if (options.startsAtSessionStart(startCtx)) start();
 	});
 
 	pi.on("tool_execution_start", (event: ToolExecutionStartEvent) => {
@@ -333,7 +412,7 @@ export function installMessageReceiver(
 	// before it settles and takes one more request to read what it drained.
 	// Letters that arrive later stay queued for a resume.
 	pi.on("agent_before_settle", (event, settleCtx): AgentBeforeSettleEventResult | undefined => {
-		if (!isOneShot(settleCtx) || cutOff) return undefined;
+		if (!isOneShot(settleCtx) || cutOff || !poll) return undefined;
 		ctx = settleCtx;
 		cutOff = true;
 		stopWatching();
@@ -349,5 +428,39 @@ export function installMessageReceiver(
 		if (slot.active === consumer) slot.active = undefined;
 		ctx = undefined;
 		acknowledgeRecorded();
+	});
+
+	return { start };
+}
+
+/**
+ * Install the receiver for this child session. Nothing is installed when
+ * messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`), outside a subagent, or
+ * in an `llm-as-a-verifier` attempt, which has no inbox (attempts stay independent).
+ */
+export function installMessageReceiver(
+	pi: ExtensionAPI,
+	env: NodeJS.ProcessEnv,
+	options: MessageReceiverOptions = {},
+): void {
+	const sessionFile = env.PI_SUBAGENT_SESSION;
+
+	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
+
+	const place: ReceiverPlace = {
+		inbox: inboxPathForSession(sessionFile),
+		transcript: sessionFile,
+		// The parent passes its inbox at launch, resume and wrap-up; an empty value means the child cannot recognize its parent.
+		parentInbox: env.PI_SUBAGENT_PARENT_INBOX || undefined,
+	};
+
+	// Before the receiver: its session_start restores the task the drain at session start charges.
+	installTaskScope(pi, env);
+	installInboxReceiver(pi, {
+		...options,
+		// The rule this child launched with, from `PI_SUBAGENT_MESSAGE_FROM`.
+		messageFrom: readOwnMessageRules(env).messageFrom,
+		place: () => place,
+		startsAtSessionStart: () => true,
 	});
 }

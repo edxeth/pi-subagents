@@ -248,7 +248,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			assert.deepEqual(takeReceipt(h.inbox, stranger.id), {
 				id: stranger.id,
 				verdict: "dropped",
-				detail: "the sender is not this agent's parent, and its message-from rule (parent, children) does not allow it",
+				detail:
+					"the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it",
 			});
 			assert.deepEqual(takeReceipt(h.inbox, oversized.id), {
 				id: oversized.id,
@@ -279,7 +280,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			// The body never counts toward the envelope budget, and it is never cut.
 			const body = "b".repeat(2048);
 			const unnamed = letter({ body, from: { ...parent, name: "" } });
-			const baseBytes = Buffer.byteLength(renderMessageEnvelope(unnamed, "/repo")) - Buffer.byteLength(body);
+			const unnamedEnvelope = renderMessageEnvelope(unnamed, "/repo", { relation: "parent" });
+			const baseBytes = Buffer.byteLength(unnamedEnvelope) - Buffer.byteLength(body);
 			const atLimit = letter({ body, from: { ...parent, name: "n".repeat(512 - baseBytes) } });
 			const overLimit = letter({ from: { ...parent, name: "n".repeat(513 - baseBytes) } });
 			// As many characters as atLimit's metadata, but two bytes each in the name.
@@ -574,7 +576,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			assert.deepEqual(receipt, {
 				id: sibling.id,
 				verdict: "dropped",
-				detail: "the sender is not this agent's parent, and its message-from rule (all) does not allow it",
+				detail:
+					"the sender is neither this agent's parent nor one of its children, and its message-from rule (all) does not allow it",
 			});
 		} finally {
 			h.stop();

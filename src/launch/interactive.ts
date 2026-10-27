@@ -491,6 +491,7 @@ async function startInteractiveChild(
 		model: prepared.effectiveModel,
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
+		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
 		doneSentinelFile,
 		zellijTarget,
 		worktree: runningChildWorktree(launch.worktree),

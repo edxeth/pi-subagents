@@ -537,6 +537,7 @@ async function resumeSubagentSessionWithoutWidth(
 			resumeStartTime,
 			runtime,
 			worktree: worktree?.worktree,
+			parentInbox: resumeEnvVars.PI_SUBAGENT_PARENT_INBOX,
 		});
 
 		const delivery = {

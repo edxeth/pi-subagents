@@ -1,0 +1,63 @@
+# mutation in src/runtime/message-receiver.ts (reverted afterwards; sha256 restored: true)
+# - intakeRefusal(letter, sender, content, options.messageFrom) ?? admitLetterToTask(letter, content, wakes);
+# + admitLetterToTask(letter, content, wakes) ?? intakeRefusal(letter, sender, content, options.messageFrom);
+# command: env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test test/runtime/parent-inbox-receiver.test.ts test/runtime/message-budgets.test.ts
+▶ message budgets per task (ADR 0006, Budgets)
+  ✔ drops the ninth different message from one sender, sent slowly, and the sender's receipt names the pair budget (79.606741ms)
+  ✔ drops a request that would wake the idle receiver a fifth time, naming the wake budget; notes and steers still pass (46.506566ms)
+  ✔ spends no budget on letters the receiver's message-from rule drops (186.76715ms)
+  ✔ keeps the same short answer to two different questions, and drops it repeated for one question within 10 s (42.315345ms)
+  ✔ stops four senders into one receiver at the receiver's 24 messages per task (1.697232ms)
+  ✔ counts the rendered UTF-8 bytes of multibyte text from a long path, header included, against the receiver's 24 KiB (1.669155ms)
+  ✔ counts the header: a body that fits the bytes left is dropped when its rendered message does not (1.147645ms)
+  ✔ keeps a spent budget across a reload and through runtime prompts, and resets it on the human's prompt (65.815101ms)
+  ✔ continues a spent budget in a new process for a wrap-up or a resume without a task, and resets it on a resume with a new task (9528.544219ms)
+  ✔ drops every letter until the next task when the task budget file cannot be read, and says why (3.201001ms)
+✔ message budgets per task (ADR 0006, Budgets) (9961.094147ms)
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✔ starts reading its inbox at its first launch, not before (71.718081ms)
+  ✔ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (259.767043ms)
+  ✔ drops a letter from anyone who is not its child (53.049649ms)
+  ✔ keeps one consumer across /reload and never calls the runtime it replaced (114.914623ms)
+  ✔ gives a session without a session file a private temporary inbox, removed when the process quits (53.776077ms)
+  ✔ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (7.891593ms)
+  ✔ after /new and /resume of the original session, still knows the children it launched there (4.573956ms)
+  ✔ charges its children's letters to its own task: the ninth from one child drops, the human's next prompt resets (510.740551ms)
+  ✔ starts no second consumer in a subagent, whose own receiver reads its inbox (2014.956381ms)
+✔ a parent receives its children's messages (ADR 0006, ticket 04) (3095.658238ms)
+▶ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files)
+  ✖ accepts its child under message-from: children, and drops a sibling and its own parent by the rule before any budget (464.013983ms)
+  ✔ matches a child by the agent its launch record names, never by the agent a letter claims (156.536785ms)
+✖ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files) (621.361985ms)
+ℹ tests 21
+ℹ suites 3
+ℹ pass 20
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12519.122988
+
+✖ failing tests:
+
+test at test/runtime/parent-inbox-receiver.test.ts:474:7
+✖ accepts its child under message-from: children, and drops a sibling and its own parent by the rule before any budget (464.013983ms)
+  AssertionError [ERR_ASSERTION]: parent message 5
+  + actual - expected
+  
+  + 'Dropped by planner: the wake budget (4 wakes per task) is spent, and this request would wake the idle receiver; a note does not wake it and still passes; it resets when the receiver gets a new task.'
+  - 'Dropped by planner: its message-from rule (children) does not allow its parent.'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:485:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'Dropped by planner: the wake budget (4 wakes per task) is spent, and this request would wake the idle receiver; a note does not wake it and still passes; it resets when the receiver gets a new task.',
+    expected: 'Dropped by planner: its message-from rule (children) does not allow its parent.',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1

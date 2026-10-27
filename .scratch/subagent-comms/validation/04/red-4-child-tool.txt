@@ -1,0 +1,92 @@
+▶ a child messages its parent (ADR 0006, ticket 04)
+  ✖ states its reach in the description: its parent, and its own children only when it can spawn (16.636106ms)
+  ✔ is absent with messaging off, when denied, in the wrap-up run, in a verifier attempt, and with nobody to reach (5.141195ms)
+  ✖ sends to "parent"; a parent in a sync wait for this child reads it after the child finishes (13.58395ms)
+  ✖ refuses before writing: an unknown address, a question to the parent, an oversized body (3.660758ms)
+  ✖ addresses its own running children when it can spawn (2.831387ms)
+✖ a child messages its parent (ADR 0006, ticket 04) (44.931673ms)
+ℹ tests 5
+ℹ suites 1
+ℹ pass 1
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2581.658106
+
+✖ failing tests:
+
+test at test/tools/child-messaging.test.ts:90:7
+✖ states its reach in the description: its parent, and its own children only when it can spawn (16.636106ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent \(to: "parent"\)\. Use it only when/. Input:
+  
+  ''
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/tools/child-messaging.test.ts:97:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent \(to: "parent"\)\. Use it only when/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at test/tools/child-messaging.test.ts:127:7
+✖ sends to "parent"; a parent in a sync wait for this child reads it after the child finishes (13.58395ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(child.tool)
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/tools/child-messaging.test.ts:153:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test/tools/child-messaging.test.ts:186:7
+✖ refuses before writing: an unknown address, a question to the parent, an oversized body (3.660758ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(child.tool)
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/tools/child-messaging.test.ts:190:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test/tools/child-messaging.test.ts:207:7
+✖ addresses its own running children when it can spawn (2.831387ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(child.tool)
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/tools/child-messaging.test.ts:225:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+exit=1

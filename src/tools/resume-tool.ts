@@ -4,7 +4,11 @@ import { Type } from "typebox";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
 import { readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../runtime/resume-service.ts";
-import { formatResumedSubagentText, shouldAwaitSubagentLaunch } from "../runtime/running-registry.ts";
+import {
+	formatResumedSubagentText,
+	getChildMessagingRecord,
+	shouldAwaitSubagentLaunch,
+} from "../runtime/running-registry.ts";
 import { getSubagentBatchStopMetadata, markSubagentBatchBlocking, requestSubagentBatchStop } from "../runtime/state.ts";
 import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
@@ -231,6 +235,7 @@ export function registerSubagentResumeTool(
 					},
 				],
 				details: {
+					...getChildMessagingRecord(running),
 					id: running.id,
 					name: running.name,
 					sessionFile: running.sessionFile,

@@ -1,0 +1,75 @@
+▶ the parent's inbox in a child's environment (ADR 0006, Parent inbox)
+  ✔ names the launching parent's inbox in every session mode, standalone included (4.624737ms)
+  ✔ names the resuming session's inbox on resume (1.932114ms)
+  ✖ names a subagent parent's own inbox, the one its receiver reads, also when Pi gives it no session file (2.693881ms)
+  ✖ names one private temporary inbox for every child of a top-level session without a session file (1.346556ms)
+  ✖ passes the inbox the child was launched with to its timeout wrap-up restart (81.726071ms)
+✖ the parent's inbox in a child's environment (ADR 0006, Parent inbox) (95.838166ms)
+ℹ tests 5
+ℹ suites 1
+ℹ pass 2
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2569.849515
+
+✖ failing tests:
+
+test at test/launch/parent-inbox-env.test.ts:140:7
+✖ names a subagent parent's own inbox, the one its receiver reads, also when Pi gives it no session file (2.693881ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + ''
+  - '/s/mid.jsonl.inbox'
+  
+      at file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/launch/parent-inbox-env.test.ts:143:11
+      at asSubagentProcess (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/launch/parent-inbox-env.test.ts:57:10)
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/launch/parent-inbox-env.test.ts:142:3)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: '/s/mid.jsonl.inbox',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/launch/parent-inbox-env.test.ts:149:7
+✖ names one private temporary inbox for every child of a top-level session without a session file (1.346556ms)
+  AssertionError [ERR_ASSERTION]
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/launch/parent-inbox-env.test.ts:152:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test/launch/parent-inbox-env.test.ts:157:7
+✖ passes the inbox the child was launched with to its timeout wrap-up restart (81.726071ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + ''
+  - '/s/parent.jsonl.inbox'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/launch/parent-inbox-env.test.ts:158:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: '/s/parent.jsonl.inbox',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit=1

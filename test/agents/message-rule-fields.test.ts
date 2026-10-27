@@ -1,6 +1,6 @@
 import { formatMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import { launchMessageRules, messageRuleEnv } from "../../src/runtime/message-rules.ts";
-import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
+import { installChildMessaging } from "../../src/tools/child-messaging.ts";
 import {
 	afterEach,
 	assert,
@@ -55,7 +55,8 @@ function childTool(frontmatter: string) {
 	const recorder = new ExtensionRecorder();
 	const childEnv = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "child", PI_SUBAGENT_AGENT: "worker" };
 	const ruleEnv = messageRuleEnv(launchMessageRules(loadWorker(frontmatter) ?? null));
-	registerParentMessaging(recorder.api, () => true, { ...childEnv, ...ruleEnv });
+	// A subagent's tool comes from the child extension graph (ticket 04).
+	installChildMessaging(recorder.api, { ...childEnv, ...ruleEnv }, []);
 
 	return recorder.tools.get("subagent_message");
 }

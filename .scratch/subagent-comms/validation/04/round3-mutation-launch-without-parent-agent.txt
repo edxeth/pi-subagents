@@ -1,0 +1,43 @@
+# mutation in src/launch/prep.ts (reverted afterwards; sha256 restored: true)
+# - messageRuleEnv(launchMessageRules(prepared.agentDefs)), parentIdentityEnv());
+# + messageRuleEnv(launchMessageRules(prepared.agentDefs)));
+# command: env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test test/launch/parent-inbox-env.test.ts
+▶ the parent's inbox in a child's environment (ADR 0006, Parent inbox)
+  ✔ names the launching parent's inbox in every session mode, standalone included (6.650151ms)
+  ✔ names the resuming session's inbox on resume (2.930503ms)
+  ✔ names a subagent parent's own inbox, the one its receiver reads, also when Pi gives it no session file (1.687664ms)
+  ✔ names one private temporary inbox for every child of a top-level session without a session file (1.614609ms)
+  ✔ records on the running child the inbox its launch passed, for the wrap-up restart (36.749423ms)
+  ✔ passes the inbox the child was launched with to its timeout wrap-up restart (64.536014ms)
+  ✖ names the child's launch rules and its parent's agent at every launch, resume and wrap-up, standalone included (3.009983ms)
+✖ the parent's inbox in a child's environment (ADR 0006, Parent inbox) (120.682881ms)
+ℹ tests 7
+ℹ suites 1
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2701.58469
+
+✖ failing tests:
+
+test at test/launch/parent-inbox-env.test.ts:227:7
+✖ names the child's launch rules and its parent's agent at every launch, resume and wrap-up, standalone included (3.009983ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  undefined !== ''
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/launch/parent-inbox-env.test.ts:238:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: '',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1

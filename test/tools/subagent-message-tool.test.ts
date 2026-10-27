@@ -1,8 +1,11 @@
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
+import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import { inboxPathForSession, listPendingLetters } from "../../src/session/inbox.ts";
+import { installChildMessaging } from "../../src/tools/child-messaging.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import {
 	assert,
@@ -25,6 +28,20 @@ const ALLOW_ALL = () => true;
 function loadTool(env: NodeJS.ProcessEnv = {}, shouldRegister: (name: string) => boolean = ALLOW_ALL) {
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, shouldRegister, env);
+
+	return recorder.tools.get("subagent_message");
+}
+
+/**
+ * The tool of a session launched with `env`, as a real Pi process loads it: a
+ * subagent's comes from the child extension graph (ticket 04), beside the main
+ * extension, which publishes the subagent's own children.
+ */
+function loadSessionTool(env: NodeJS.ProcessEnv) {
+	const recorder = new ExtensionRecorder();
+	registerParentMessaging(recorder.api, ALLOW_ALL, env);
+
+	if (env.PI_SUBAGENT_SESSION) installChildMessaging(recorder.api, env, []);
 
 	return recorder.tools.get("subagent_message");
 }
@@ -59,9 +76,52 @@ function addRunningChild(id: string, name: string, launch: { agent?: string; mes
 	return sessionFile;
 }
 
+/** Send a request from the parent in `ctx` to a running child whose launch named `parentInbox` as its parent's. */
+async function sendsToChild(
+	ctx: ReturnType<typeof toolContext>,
+	parentInbox = inboxPathForSession(ctx.sessionManager.getSessionFile() ?? ""),
+): Promise<void> {
+	const tool = loadTool();
+	const childSession = addRunningChild("c1", "scout");
+	const child = new ExtensionRecorder();
+	installMessageReceiver(
+		child.api,
+		{ PI_SUBAGENT_SESSION: childSession, PI_SUBAGENT_PARENT_INBOX: parentInbox },
+		{
+			pollIntervalMs: 20,
+		},
+	);
+	const childCtx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
+	child.emit(sessionStartEvent(), childCtx);
+
+	try {
+		assert.ok(tool);
+
+		const result = await tool.execute(
+			"call-1",
+			{ to: "scout", message: "Use the v2 schema.", kind: "request" },
+			undefined,
+			undefined,
+			ctx,
+		);
+
+		const [first] = result.content;
+		assert.ok(first.type === "text");
+		assert.match(first.text, /^Accepted by scout \(working\)\. Message id: m-[0-9a-f]{8}\.$/);
+		assert.equal(child.sentMessages.length, 1);
+		assert.match(
+			textOf(child.sentMessages[0].message.content),
+			/^Message m-[0-9a-f]{8} from your parent root \(top-level session\) · request/,
+		);
+	} finally {
+		child.emit(sessionShutdownEvent(), childCtx);
+		runningSubagents.delete("c1");
+	}
+}
+
 /** Send "x" to `to` with the tool of a session launched with `env`. */
 async function sendFrom(env: NodeJS.ProcessEnv, to: string) {
-	const tool = loadTool(env);
+	const tool = loadSessionTool(env);
 	assert.ok(tool);
 
 	return tool.execute("call", { to, message: "x" }, undefined, undefined, parentContext());
@@ -89,10 +149,9 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		);
 	});
 
-	void it("names a nested parent by handle and agent", () => {
-		const tool = loadTool({ PI_SUBAGENT_NAME: "planner", PI_SUBAGENT_AGENT: "worker" });
-
-		assert.match(tool?.description ?? "", /You are planner \(worker\)\./);
+	void it("is left to the child extension in a subagent, which registers it with the parent in its reach", () => {
+		// test/tools/child-messaging.test.ts covers the subagent's tool.
+		assert.equal(loadTool({ PI_SUBAGENT_SESSION: "/s/mid.jsonl", PI_SUBAGENT_NAME: "planner" }), undefined);
 	});
 
 	void it("is absent when messaging is off, when denied, and when the session cannot launch subagents", () => {
@@ -108,47 +167,19 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 	});
 
 	void it("sends to a running child and returns the child's receipt", async () => {
-		const tool = loadTool();
-		const ctx = parentContext();
-		const childSession = addRunningChild("c1", "scout");
-		const child = new ExtensionRecorder();
-		const parentInbox = inboxPathForSession(ctx.sessionManager.getSessionFile() ?? "");
-		installMessageReceiver(
-			child.api,
-			{ PI_SUBAGENT_SESSION: childSession, PI_SUBAGENT_PARENT_INBOX: parentInbox },
-			{
-				pollIntervalMs: 20,
-			},
-		);
-		const childCtx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
-		child.emit(sessionStartEvent(), childCtx);
-
-		try {
-			assert.ok(tool);
-
-			const result = await tool.execute(
-				"call-1",
-				{ to: "scout", message: "Use the v2 schema.", kind: "request" },
-				undefined,
-				undefined,
-				ctx,
-			);
-
-			const [first] = result.content;
-			assert.ok(first.type === "text");
-			assert.match(first.text, /^Accepted by scout \(working\)\. Message id: m-[0-9a-f]{8}\.$/);
-			assert.equal(child.sentMessages.length, 1);
-			assert.match(
-				textOf(child.sentMessages[0].message.content),
-				/^Message m-[0-9a-f]{8} from your parent root \(top-level session\) · request/,
-			);
-		} finally {
-			child.emit(sessionShutdownEvent(), childCtx);
-			runningSubagents.delete("c1");
-		}
+		await sendsToChild(parentContext());
 	});
 
-	void it("refuses before writing anything: unknown child, question, oversized body, bad reply_to, no session file", async () => {
+	void it("sends from its private temporary inbox when the top-level session has no session file", async () => {
+		const ctx = toolContext({ cwd: "/repo" });
+		// A launch gives the child this inbox as its parent's (test/launch/parent-inbox-env.test.ts).
+		const parentInbox = openParentInbox(ctx.sessionManager.getSessionFile(), {});
+
+		assert.ok(parentInbox.startsWith(join(tmpdir(), "pi-subagents-inbox-")), parentInbox);
+		await sendsToChild(ctx, parentInbox);
+	});
+
+	void it("refuses before writing anything: unknown child, question, oversized body, bad reply_to", async () => {
 		const tool = loadTool();
 		const childSession = addRunningChild("c2", "scout");
 
@@ -176,10 +207,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 				call({ to: "scout", message: "x", reply_to: "the message above" }),
 				/^Error: Refused: reply_to must be the id of a message, such as m-1a2b3c4d\.$/,
 			);
-			await assert.rejects(
-				call({ to: "scout", message: "x" }, toolContext({ cwd: "/repo" })),
-				/this session has no session file/,
-			);
 			assert.deepEqual(listPendingLetters(inboxPathForSession(childSession)), []);
 		} finally {
 			runningSubagents.delete("c2");
@@ -190,21 +217,22 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		const child = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "planner", PI_SUBAGENT_AGENT: "worker" };
 
 		assert.match(
-			loadTool(child)?.description ?? "",
+			loadSessionTool(child)?.description ?? "",
 			/ You can reach: your parent and your children \(message-to: parent, children\), when the receiver's message-from allows you\. /,
 		);
 		assert.match(
-			loadTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "children:scout, root, -descendants:worker" })?.description ?? "",
+			loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "children:scout, root, -descendants:worker" })?.description ??
+				"",
 			/ You can reach: your children launched from the scout agent and the top-level session, except your descendants launched from the worker agent \(message-to: children:scout, root, -descendants:worker\), when/,
 		);
 		assert.match(
-			loadTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "-parent" })?.description ?? "",
+			loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "-parent" })?.description ?? "",
 			/ You can reach: your parent and your children, except your parent \(message-to: -parent\), when/,
 		);
-		assert.equal(loadTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "none" }), undefined);
-		assert.ok(loadTool({ PI_SUBAGENT_MESSAGE_TO: "none" }), "the top-level session's own rules are all");
+		assert.equal(loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "none" }), undefined);
+		assert.ok(loadSessionTool({ PI_SUBAGENT_MESSAGE_TO: "none" }), "the top-level session's own rules are all");
 		assert.throws(
-			() => loadTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "parent,," }),
+			() => loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "parent,," }),
 			/PI_SUBAGENT_MESSAGE_TO is not a message rule/,
 		);
 	});

@@ -36,6 +36,10 @@ await import("./session/inbox.test.ts");
 
 await import("./session/inbox-transcript.test.ts");
 
+await import("./session/child-launch-records.test.ts");
+
+await import("./runtime/recovered-family.test.ts");
+
 await import("./runtime/message-envelope.test.ts");
 
 await import("./runtime/message-receiver.test.ts");
@@ -51,6 +55,10 @@ await import("./runtime/message-budgets.test.ts");
 await import("./runtime/task-scope.test.ts");
 
 await import("./launch/parent-inbox-env.test.ts");
+
+await import("./runtime/parent-inbox-receiver.test.ts");
+
+await import("./tools/child-messaging.test.ts");
 
 await import("./runtime/message-rules.test.ts");
 

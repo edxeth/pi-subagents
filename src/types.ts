@@ -206,6 +206,8 @@ export interface RunningSubagent {
 	modelRef?: string;
 	/** Exact launch contract reused by an internal timeout wrap-up restart. */
 	launchMetadata?: StoredSubagentLaunchMetadata;
+	/** The PI_SUBAGENT_PARENT_INBOX this run got at launch or resume; its timeout wrap-up restart gets the same. */
+	parentInbox?: string;
 	contextLabel?: string;
 	activity?: string;
 	taskPreview?: string;
@@ -256,6 +258,23 @@ export interface RunningChildWorktree {
 }
 
 export interface StartedSubagentToolDetails {
+	/**
+	 * The child's own inbox (ADR 0006), recorded also for a `no-session` child,
+	 * which exposes no resumable `sessionFile`.
+	 */
+	inbox?: string;
+	/**
+	 * The inbox of the session that launched or resumed the child. A session
+	 * that runs again with empty caches knows its children by the records whose
+	 * `parentInbox` is its own inbox (`src/session/child-launch-records.ts`), so
+	 * a fork child's inherited copy of its parent's launches does not count.
+	 */
+	parentInbox?: string;
+	/**
+	 * The agent file the child was launched from, which its parent's
+	 * `message-from` matches; absent for a launch without one.
+	 */
+	agent?: string;
 	id?: string;
 	name?: string;
 	title?: string;
