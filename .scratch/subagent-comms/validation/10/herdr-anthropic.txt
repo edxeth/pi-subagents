@@ -1,0 +1,77 @@
+# Ticket 10 round 4: Herdr real-parent scenario, anthropic/claude-opus-5-5:high
+# Tree: 9e0274be7 plus the harness fixes in scripts/test-live-herdr-stuck-alert.mjs (committed after this run).
+# Command: env -u PI_SUBAGENT_* PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_KEEP_E2E_TMP=1 PI_SUBAGENT_LIVE_MODEL=anthropic/claude-opus-5-5:high node scripts/test-live-herdr-stuck-alert.mjs
+# Session copies: herdr-anthropic/parent-session.jsonl, herdr-anthropic/child-session.jsonl
+
+## Facts read from the session JSONL
+- Parent (TUI in a Herdr pane): launched stuck-prober async at 08:37:46, ended its turn with ALERT-PARENT-DONE at 08:37:47 (idle).
+- Child: flaky_probe {"target":"db"} failed 6 times in a row (08:37:51 to 08:38:06).
+- Parent: exactly one subagent_attention entry (08:38:01): reason same-failure, tool flaky_probe, count 4, alert 1 of 8. It woke the idle parent: the next assistant turn (08:38:05) called subagent_message once (a request, "Accepted by stuck-prober (working)").
+- Child: the parent's request recorded as subagent_message (08:38:06); the child replied GAVE UP and exited.
+- Parent: the child's subagent_result (completed, exit 0) arrived at 08:38:10, after the alert. No second subagent_attention entry.
+- Outcome class (scripts/AGENTS.md): clean_yield. The child did the delegated work (the probe loop) and the parent surfaced its result; the parent did no probing itself.
+
+## Script output
+{
+  "status": "passed",
+  "script": "test-live-herdr-stuck-alert",
+  "liveModel": "anthropic/claude-opus-5-5:high",
+  "parentSession": "/tmp/pi-herdr-stuck-alert-TEP5Nu/sessions/2026-10-27T08-37-39-082Z_01a17c82-0888-7270-989a-5b64ad315a4d.jsonl",
+  "childSession": "/tmp/pi-herdr-stuck-alert-TEP5Nu/sessions/2026-10-27T08-37-45-048Z_9ae559c4-44f1dca7-bf55fbc9-0fc3.jsonl",
+  "alert": {
+    "alertId": "26acd9dc-4ff7-44e0-b3e5-0398161f8c7d",
+    "id": "ea5108ea",
+    "name": "stuck-prober",
+    "sessionFile": "/tmp/pi-herdr-stuck-alert-TEP5Nu/sessions/2026-10-27T08-37-45-048Z_9ae559c4-44f1dca7-bf55fbc9-0fc3.jsonl",
+    "generation": "3148479.2",
+    "reason": "same-failure",
+    "tool": "flaky_probe",
+    "args": "{\"target\":\"db\"}",
+    "count": 4,
+    "alert": 1,
+    "alertsPerTask": 8,
+    "agent": "stuck-prober"
+  },
+  "childFailures": 6,
+  "parentToolCallsAfterAlert": [
+    "subagent_message"
+  ],
+  "tabId": "wDK:tR"
+}
+kept temp dir: /tmp/pi-herdr-stuck-alert-TEP5Nu
+exit 0
+
+## Session JSONL read (python3 reader: time, entry, key fields)
+== 2026-10-27T08-37-39-082Z_01a17c82-0888-7270-989a-5b64ad315a4d.jsonl 15 entries
+08:37:39 custom
+08:37:41 system ""
+08:37:41 user [{"type": "text", "text": "Call subagent with name \"stuck-prober\", agent \"stuck-prober\", task \"Follow your instructions.\". After it st
+08:37:41 custom_message subagent_roster {} "<system-reminder>\nYou can launch these agents as subagents with the subagent tool. Each entry give
+08:37:44 assistant toolUse [('subagent', '{"agent": "stuck-prober", "name": "stuck-prober", "title": "Needs-attention alert probe", ')] ''
+08:37:46 toolResult subagent ok [{"type": "text", "text": "Sub-agent \"stuck-prober\" launched async with id ea5108ea. Results will be deliver
+08:37:47 assistant stop [] 'ALERT-PARENT-DONE'
+08:38:01 custom_message subagent_attention {'reason': 'same-failure', 'count': 4, 'alert': 1, 'alertsPerTask': 8, 'tool': 'flaky_probe', 'name': 'stuck-prober'} "Subagent stuck-prober [ea5108ea] (stuck-prober) needs attention: it made the same call 4 times in a
+08:38:05 assistant toolUse [('subagent_message', '{"to": "ea5108ea", "kind": "request", "message": "You\'ve called flaky_probe {\\"target\\":\\"')] ''
+08:38:05 toolResult subagent_message ok [{"type": "text", "text": "Accepted by stuck-prober (working). Message id: m-a743fdcf."}]
+08:38:07 assistant stop [] 'I told stuck-prober to stop retrying the db probe and finish. It had called `fla'
+08:38:10 custom_message subagent_result {'name': 'stuck-prober', 'status': 'completed', 'exitCode': 0} "Sub-agent \"stuck-prober\" completed (25s).\n\nGAVE UP\n\nI called flaky_probe with target \"db\" 6
+== 2026-10-27T08-37-45-048Z_9ae559c4-44f1dca7-bf55fbc9-0fc3.jsonl 22 entries
+08:37:45 custom
+08:37:46 session_info
+08:37:47 system ""
+08:37:47 user [{"type": "text", "text": "<file name=\"/home/devkit/.pi/history/work/artifacts/01a17c82-0888-7270-989a-5b64ad315a4d/context/stuck-prober-20
+08:37:51 assistant toolUse [('flaky_probe', '{"target": "db"}')] ''
+08:37:51 toolResult flaky_probe error [{"type": "text", "text": "probe failed: service unavailable (attempt 1)"}]
+08:37:55 assistant toolUse [('flaky_probe', '{"target": "db"}')] ''
+08:37:55 toolResult flaky_probe error [{"type": "text", "text": "probe failed: service unavailable (attempt 2)"}]
+08:37:57 assistant toolUse [('flaky_probe', '{"target": "db"}')] ''
+08:37:57 toolResult flaky_probe error [{"type": "text", "text": "probe failed: service unavailable (attempt 3)"}]
+08:38:00 assistant toolUse [('flaky_probe', '{"target": "db"}')] ''
+08:38:00 toolResult flaky_probe error [{"type": "text", "text": "probe failed: service unavailable (attempt 4)"}]
+08:38:03 assistant toolUse [('flaky_probe', '{"target": "db"}')] ''
+08:38:03 toolResult flaky_probe error [{"type": "text", "text": "probe failed: service unavailable (attempt 5)"}]
+08:38:06 assistant toolUse [('flaky_probe', '{"target": "db"}')] ''
+08:38:06 toolResult flaky_probe error [{"type": "text", "text": "probe failed: service unavailable (attempt 6)"}]
+08:38:06 custom_message subagent_message {'letterId': 'm-a743fdcf', 'kind': 'request'} "Message m-a743fdcf from your parent root (top-level session) \u00b7 request\n\nYou've called flaky_
+08:38:10 assistant stop [] 'GAVE UP\n\nI called flaky_probe with target "db" 6 times, one call at a time. Ever'
+08:38:10 custom

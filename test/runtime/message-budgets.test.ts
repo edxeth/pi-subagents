@@ -428,7 +428,7 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 
 		assert.throws(
 			() => recorder.emit(sessionStartEvent(), ctx),
-			/Cannot restore the observation budget from .*child\.jsonl\.task-budget: not JSON.*messages to this session are dropped, until the next task/,
+			/Cannot restore the observation budget from .*child\.jsonl\.task-budget: not JSON.*messages to this session are dropped, and no needs-attention alert is sent, until the next task/,
 		);
 		assert.equal(admitLetterToTask(letter(), "short", false), receiverBytesDrop(0, 5));
 		recorder.emit(inputEvent(undefined, "interactive"), ctx);

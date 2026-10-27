@@ -72,6 +72,22 @@ export interface ChildStateError {
 	at: number;
 }
 
+/**
+ * The run of identical top-level calls that ends with the child's latest
+ * top-level call. `same-result`: the same tool, the same full arguments and the
+ * same result text, each succeeding. `same-failure`: the same tool and the same
+ * full arguments, each failing, whatever the error text. `args` is the capped
+ * preview of the arguments. Only the child's own top-level calls count: nested
+ * calls, codemode scripts and the subagent tools never do, and messages the
+ * runtime shows the child (a nudge) neither count nor reset it.
+ */
+export interface ChildCallStreak {
+	kind: "same-result" | "same-failure";
+	name: string;
+	args: string;
+	count: number;
+}
+
 /** Context use as Pi estimates it; tokens and percent are null right after a compaction. */
 export interface ChildContextUse {
 	tokens: number | null;
@@ -103,6 +119,8 @@ export interface ChildStateSnapshot {
 	runningTools: ChildRunningTool[];
 	recentToolCalls: ChildToolCallRecord[];
 	lastError?: ChildStateError;
+	/** Absent before the first counted call and after a call that never counts. */
+	callStreak?: ChildCallStreak;
 	context?: ChildContextUse;
 	thinkingLevel?: string;
 	/** The last lines of the child's latest reply text; thinking is never recorded. */
@@ -230,6 +248,18 @@ function decodeError(value: JsonValue | undefined): ChildStateError | undefined 
 	return source === undefined || message === undefined || at === undefined ? undefined : { source, message, at };
 }
 
+function decodeCallStreak(value: JsonValue | undefined): ChildCallStreak | undefined {
+	if (!isJsonObject(value)) return undefined;
+	const kind = value.kind === "same-result" || value.kind === "same-failure" ? value.kind : undefined;
+	const name = readJsonString(value.name);
+	const args = readJsonString(value.args);
+	const count = readJsonNumber(value.count);
+
+	if (kind === undefined || name === undefined || args === undefined || count === undefined) return undefined;
+
+	return { kind, name, args, count };
+}
+
 function decodeContext(value: JsonValue | undefined): ChildContextUse | undefined {
 	if (!isJsonObject(value)) return undefined;
 	const window = readJsonNumber(value.window);
@@ -284,6 +314,7 @@ function decodeSnapshot(value: JsonObject): ChildStateSnapshot {
 		runningTools: required(decodeList(value.runningTools, decodeRunningTool), "runningTools"),
 		recentToolCalls: required(decodeList(value.recentToolCalls, decodeToolCall), "recentToolCalls"),
 		lastError: decodeError(value.lastError),
+		callStreak: decodeCallStreak(value.callStreak),
 		context: decodeContext(value.context),
 		thinkingLevel: readJsonString(value.thinkingLevel),
 		outputLines: required(readJsonStringArray(value.outputLines), "outputLines"),

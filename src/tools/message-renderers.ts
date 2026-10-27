@@ -53,6 +53,15 @@ const PING_DETAILS_SCHEMA = Type.Object({
 	message: Type.Optional(Type.String()),
 });
 
+/** The needs-attention alert fields the renderer reads (see `AttentionAlertDetails`). */
+const ATTENTION_DETAILS_SCHEMA = Type.Object({
+	name: Type.String(),
+	agent: Type.Optional(Type.String()),
+	reason: Type.Union([Type.Literal("same-result"), Type.Literal("same-failure")]),
+	tool: Type.String(),
+	count: Type.Number(),
+});
+
 /** A delivered tree message (ADR 0006); the receiver's runtime writes these details. */
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
 	kind: Type.String(),
@@ -385,6 +394,27 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 				appendExpandableLines(contentLines, body, options, theme, 4);
 
 				appendSessionResumeFooter(contentLines, options, details.sessionFile, theme);
+
+				return contentLines.join("\n");
+			},
+			(text) => theme.bg("toolPendingBg", text),
+		);
+	});
+
+	pi.registerMessageRenderer("subagent_attention", (message, options, theme) => {
+		const details = Value.Check(ATTENTION_DETAILS_SCHEMA, message.details) ? message.details : undefined;
+
+		if (!details) return undefined;
+
+		return createSubagentMessageBox(
+			options,
+			() => {
+				const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
+				const sign = `${details.reason === "same-failure" ? "failing" : "repeated"} ${details.count}x: ${details.tool}`;
+				const header = `${theme.fg("warning", "!")} ${theme.fg("toolTitle", theme.bold(details.name))}${agentTag} ${theme.fg("dim", "—")} needs attention: ${sign}`;
+				const contentLines = [header];
+
+				appendExpandableLines(contentLines, getContentText(message.content), options, theme, 1);
 
 				return contentLines.join("\n");
 			},

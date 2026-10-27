@@ -114,6 +114,45 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 		await waitFor(() => h.runs === runsAfterPrompt + 1, "the wake after the operator's prompt");
 		await h.session.waitForIdle();
 	});
+
+	// Pi reports idle before it awaits the settle handlers of an aborted run, so the Escape is not yet reported
+	// while an earlier extension's handler waits; a wake sent then would start a run once they finish.
+	for (const reload of [false, true]) {
+		void it(`records a request that arrives while an earlier settle handler of an Escaped run waits${reload ? ", across a /reload" : ""}, without a model request`, async (t) => {
+			const h = await receiverSdkSession(t);
+			h.holdReplies();
+			const working = h.session.prompt("Long task.");
+			await waitFor(() => h.replies === 1, "the held reply");
+			const settle = h.holdSettle();
+			const aborted = h.session.abort();
+			await settle.entered;
+
+			if (reload) {
+				// The TUI refuses `/reload` only while Pi streams or compacts (interactive-mode.js, the reload command).
+				assert.equal(h.session.isStreaming || h.session.isCompacting, false, "the TUI would allow the reload");
+				await h.session.reload();
+			}
+
+			const request = letter({ kind: "request", body: "Pick up the next file." });
+			writeLetter(h.inbox, request);
+			await sleep(HELD_WAIT_MS);
+			settle.release();
+			// A run the request started would wait for its reply; release it so the count below shows it.
+			h.releaseReplies();
+			await aborted;
+			await working;
+			const receipt = await receiptOf(h.inbox, request.id);
+			await sleep(HELD_WAIT_MS);
+
+			assert.equal(h.replies, 1, "mail does not restart a run the operator stopped");
+			assert.deepEqual(receipt, {
+				id: request.id,
+				verdict: "accepted",
+				detail: "recorded without a turn because the session was stopped",
+			});
+			assert.deepEqual(h.letterIdsInSession(), [request.id]);
+		});
+	}
 });
 
 // The stopped state lives in the receiver's versioned slot, so the runtime a `/reload` loads keeps it.
