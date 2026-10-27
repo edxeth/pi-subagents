@@ -1,0 +1,34 @@
+▶ a no-session child's inbox at the end of its process (ADR 0006, Session without a file)
+  ✖ removes the inbox with its claimed and unclaimed letters when the process quits (25.651038ms)
+  ✔ keeps the inbox across /reload, where the process and its receiver go on (17.535298ms)
+  ✔ keeps a persisted child's inbox at quit: its claimed letter waits for the transcript or a resume (7.80159ms)
+✖ a no-session child's inbox at the end of its process (ADR 0006, Session without a file) (53.902165ms)
+ℹ tests 3
+ℹ suites 1
+ℹ pass 2
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2288.982815
+
+✖ failing tests:
+
+test at test/runtime/message-receiver-no-session.test.ts:55:7
+✖ removes the inbox with its claimed and unclaimed letters when the process quits (25.651038ms)
+  AssertionError [ERR_ASSERTION]: message text stayed on disk after the process ended
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-no-session.test.ts:62:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -16,6 +16,7 @@ import {
 	type Letter,
 	listPendingLetters,
 	readClaimedLetter,
+	removeInbox,
 	writeReceipt,
 } from "../session/inbox.ts";
 import { createRecordedLetterScanner } from "../session/inbox-transcript.ts";
@@ -559,5 +560,12 @@ export function installMessageReceiver(
 		messageFrom: readOwnMessageRules(env).messageFrom,
 		place: () => place,
 		startsAtSessionStart: () => true,
+	});
+
+	// ADR 0006, "Session without a file": a no-session child (Pi's in-memory session, which reports no file) writes
+	// no transcript and cannot be resumed, so its letters die with its process. Registered after the receiver, whose
+	// shutdown stops claiming first. A reload keeps the process and the receiver.
+	pi.on("session_shutdown", (event, ctx) => {
+		if (event.reason === "quit" && ctx.sessionManager.getSessionFile() === undefined) removeInbox(place.inbox);
 	});
 }

@@ -54,11 +54,15 @@ await import("./runtime/message-targets.test.ts");
 
 await import("./runtime/message-receiver-exit.test.ts");
 
+await import("./runtime/message-receiver-no-session.test.ts");
+
 await import("./runtime/message-budgets.test.ts");
 
 await import("./runtime/task-scope.test.ts");
 
 await import("./launch/parent-inbox-env.test.ts");
+
+await import("./launch/no-session-cleanup.test.ts");
 
 await import("./runtime/parent-inbox-receiver.test.ts");
 

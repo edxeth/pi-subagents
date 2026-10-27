@@ -19,7 +19,12 @@ function running(id: string, name: string, overrides: Partial<RunningSubagent> =
 	};
 }
 
-function completed(id: string, name: string, sessionFile?: string): CompletedSubagentResult {
+function completed(
+	id: string,
+	name: string,
+	sessionFile?: string,
+	overrides: Partial<CompletedSubagentResult> = {},
+): CompletedSubagentResult {
 	return {
 		id,
 		name,
@@ -34,6 +39,7 @@ function completed(id: string, name: string, sessionFile?: string): CompletedSub
 		parentClosePolicy: "terminate",
 		async: true,
 		deliveredTo: null,
+		...overrides,
 	};
 }
 
@@ -65,6 +71,14 @@ void describe("resolving the child a parent messages", () => {
 		assert.deepEqual(resolveChildTarget("scout", [], [completed("a1", "scout", "/s/a1.jsonl")]), {
 			refusal:
 				"Refused: scout (a1) has ended, so no message reaches it. Use subagent_resume with sessionFile /s/a1.jsonl and put the message in its task.",
+		});
+	});
+
+	// ADR 0006, "Session without a file": a no-session child keeps no session file, so nothing can resume it.
+	void it("refuses an exited no-session child and says it cannot be resumed", () => {
+		assert.deepEqual(resolveChildTarget("scout", [], [completed("a1", "scout", undefined, { noSession: true })]), {
+			refusal:
+				"Refused: scout (a1) has ended, so no message reaches it. It ran with no-session and kept no session file, so it cannot be resumed; launch a new subagent and put the message in its task.",
 		});
 	});
 
