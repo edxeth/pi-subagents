@@ -193,6 +193,11 @@ export function claimRootOwnership(directory: string, claimant: RootClaimant): R
 	);
 }
 
+/** The pid of the process that holds the claim on the session whose tree is `directory`; undefined when nobody does. */
+export function rootOwnerPid(directory: string): number | undefined {
+	return lockOwners(join(directory, LOCK_FOLDER)).find((owner) => owner.pid !== undefined)?.pid;
+}
+
 /** Whether `grant` still owns the session: its token file is in the lock. */
 export function holdsRootOwnership(directory: string, grant: RootGrant): boolean {
 	return existsSync(join(directory, LOCK_FOLDER, grant.token));

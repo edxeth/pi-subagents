@@ -12,7 +12,7 @@ import {
  * check 4): the path comes from the parent's state.
  *
  * - No running process: the child knows this itself, on positive evidence
- *   (`parentGone`, from `parent-process.ts`). The question takes the
+ *   (`parentGone`, from `parent-presence.ts`). The question takes the
  *   ask-and-end path at once and no letter is written, so the parent sees it
  *   only in the "needs input" outcome.
  * - Otherwise the question is written as a letter, and only the parent's

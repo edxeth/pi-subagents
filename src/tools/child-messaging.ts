@@ -3,7 +3,7 @@ import { messageFamily } from "../runtime/message-family.ts";
 import { installMessageReceiver } from "../runtime/message-receiver.ts";
 import { launchedParentAgent, readOwnMessageRules } from "../runtime/message-rules.ts";
 import { createSendLedger } from "../runtime/message-send-ledger.ts";
-import { parentProcessGone } from "../runtime/parent-process.ts";
+import { parentSessionGone } from "../runtime/parent-presence.ts";
 import { installChildTreeMembership } from "../runtime/tree-membership.ts";
 import { isProcessAlive, type TreeSources } from "../runtime/tree-members.ts";
 import { resolveTreeRecipient } from "../runtime/tree-send.ts";
@@ -106,6 +106,7 @@ export function installChildMessaging(
 		ledger,
 		resolveAddress: (to, _ctx, kind) =>
 			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
-		askParent: createAskParent(outcome, () => parentProcessGone(env)),
+		// The parent's member in the tree, not only the process that launched this child (`parent-presence.ts`).
+		askParent: createAskParent(outcome, () => parentSessionGone(directory, parentInbox, env)),
 	});
 }

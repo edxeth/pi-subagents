@@ -33,6 +33,7 @@ import {
 	subagentDoneExtension,
 	toolContext,
 } from "../support/index.ts";
+import { drive, mockExit, PAST_FORCED_EXIT_MS } from "../support/child-question.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 /**
@@ -447,8 +448,11 @@ void describe("top level to a grandchild (ADR 0006, Truth table both sides; tick
 
 void describe("a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4)", () => {
 	// Review round 1: only a child's question to its own parent takes the exception; a note or a request is refused.
-	// Ticket 08: that question takes the question path, which knows the parent's process from PI_SUBAGENT_PARENT_PID.
-	void it("refuses a note or a request to an exited parent under every address, and leaves a question to its own path", async () => {
+	// Ticket 08: that question takes the question path; the parent's record decides it has no running process, even when
+	// the launcher's PI_SUBAGENT_PARENT_PID still runs (review round 4).
+	void it("refuses a note or a request to an exited parent under every address, and leaves a question to its own path", async (t) => {
+		// Each ask-and-end arms the production forced exit; the mocked clock holds it, and the mocked exit records it.
+		const exit = mockExit(t);
 		const root = startRoot();
 		const lead = startChild("lead", root.inbox, root.directory, { PI_DENY_TOOLS: "" });
 		const fixer = startChild("fixer", lead.inbox, root.directory, { PI_SUBAGENT_PARENT_AGENT: "worker" });
@@ -473,7 +477,11 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 			});
 
 			assert.match(
-				await withEnv({ PI_SUBAGENT_PARENT_PID: String(deadPid()) }, async () => asker.send(to, "x", "question")),
+				// Driven on the mocked clock, so a question that waits for a receipt ends instead of hanging the file.
+				await drive(
+					t,
+					withEnv({ PI_SUBAGENT_PARENT_PID: String(process.pid) }, async () => asker.send(to, "x", "question")),
+				),
 				/^Your parent cannot answer while you run \(your parent has no running process\)\./,
 				`question to ${to}`,
 			);
@@ -504,9 +512,17 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 
 		// The top-level session as the parent, addressed as root: a question takes the question path too.
 		assert.match(
-			await withEnv({ PI_SUBAGENT_PARENT_PID: String(deadPid()) }, async () => scout.send("root", "x", "question")),
+			await drive(
+				t,
+				withEnv({ PI_SUBAGENT_PARENT_PID: String(process.pid) }, async () => scout.send("root", "x", "question")),
+			),
 			/^Your parent cannot answer while you run \(your parent has no running process\)\./,
 		);
+
+		// The backstop stays armed: past it, each ask-and-end process exits (here, the mocked exit).
+		assert.equal(exit.mock.callCount(), 0);
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.ok(exit.mock.callCount() >= 1);
 	});
 });
 

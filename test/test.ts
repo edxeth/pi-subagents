@@ -32,6 +32,8 @@ await import("./tools/child-question.test.ts");
 
 await import("./runtime/question-sender.test.ts");
 
+await import("./runtime/parent-presence.test.ts");
+
 await import("./tools/question-batch-session.test.ts");
 
 await import("./tools/subagent-message-tool.test.ts");

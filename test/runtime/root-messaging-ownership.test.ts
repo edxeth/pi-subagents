@@ -34,6 +34,7 @@ import {
 	sleep,
 	toolContext,
 } from "../support/index.ts";
+import { exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
 import { sessionShutdownEvent } from "../tools/extension-events.ts";
 
 /**
@@ -317,5 +318,38 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		await assert.rejects(first.send("scout"), ownedBy(next.pid));
 		first.stop();
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: next.pid, state: "running" });
+	});
+
+	// Review round 4, R3-1: the process that launched a child is not the only one that can answer it.
+	void it("lets a child whose launcher has exited ask the session's current owner, which shows the question", async (t) => {
+		// An ask-and-end arms the production forced exit (750 ms); it must not end this test process.
+		const exit = t.mock.method(process, "exit", () => {});
+
+		const { dir, sessionFile, inbox, tree } = savedSessionWithScout();
+
+		const child = loadChild(t, {
+			parentInbox: inbox,
+			env: { PI_SUBAGENT_PARENT_PID: exitedPid(), PI_SUBAGENT_TREE_DIR: tree },
+		});
+
+		child.start();
+
+		// This process opens the session and owns it; its receiver starts last (one per process).
+		const owner = openHere(sessionFile, dir);
+		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
+
+		const result = await child.ask({});
+		// Past the forced exit an ask-and-end would arm, and long enough for the receiver to show the question.
+		await sleep(PAST_FORCED_EXIT_MS);
+
+		assert.match(textOf(result), /^Accepted by parent .*Your question is open/s);
+		assert.equal(result.terminate, undefined);
+
+		assert.partialDeepStrictEqual(
+			owner.recorder.sentMessages.map((sent) => sent.message.details),
+			[{ kind: "question" }],
+		);
+		assert.equal(owner.recorder.sentMessages.length, 1);
+		assert.equal(exit.mock.callCount(), 0, "no forced exit");
 	});
 });

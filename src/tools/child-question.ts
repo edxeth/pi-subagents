@@ -42,7 +42,7 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
 	return { content: [{ type: "text", text }], details };
 }
 
-/** `parentGone`: positive evidence that the parent has no running process (`src/runtime/parent-process.ts`). */
+/** `parentGone`: positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`). */
 export function createAskParent(outcome: QuestionOutcome, parentGone: () => boolean): AskParent {
 	return async (question, signal, ctx) => {
 		const open = openQuestion();
