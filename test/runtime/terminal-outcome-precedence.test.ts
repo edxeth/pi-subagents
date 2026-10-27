@@ -2,6 +2,7 @@ import { ChildProcess } from "node:child_process";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import { watchSubagentWithRuntime } from "../../src/runtime/interactive-watch.ts";
 import { routeSubagentOutcome } from "../../src/runtime/result-router.ts";
+import { waitForSubagentResult } from "../../src/runtime/wait.ts";
 import { buildCompletedSubagentResult } from "../../src/runtime/state.ts";
 import type { PollResult } from "../../src/mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -73,6 +74,59 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent>): 
 		sessionFile,
 		...overrides,
 	};
+}
+
+/** The text the parent's model reads for a result: the routed delivery, and the answer of `subagent_wait`. */
+async function deliveredTexts(
+	running: RunningSubagent,
+	result: SubagentResult,
+): Promise<{ routed: string; waited: string }> {
+	const sent: string[] = [];
+
+	routeSubagentOutcome({
+		pi: {
+			sendMessage(message) {
+				// The routed content is a string; JSON keeps it searchable whatever its shape.
+				sent.push(JSON.stringify(message.content));
+			},
+		},
+		running: { ...running },
+		result,
+		formatElapsed: (elapsed) => `${elapsed}s`,
+		updateWidget() {},
+	});
+	const cached = buildCompletedSubagentResult(running, result);
+
+	const waited = await waitForSubagentResult(
+		{ id: running.id },
+		{
+			runningSubagents: new Map(),
+			completedSubagentResults: new Map(),
+			findTrackedSubagent: () => ({ id: cached.id, cached }),
+			cacheCompletedSubagentResult: () => assert.fail("a cached result is not cached again"),
+			updateWidget() {},
+			deliverCompletedSubagentResultViaSteer: () => assert.fail("a wait does not steer"),
+			stopRunningSubagent: () => assert.fail("a wait for a finished child stops nothing"),
+			closeSurface() {},
+		},
+	);
+
+	return {
+		routed: sent.join("\n"),
+		waited: waited.content.map((part) => (part.type === "text" ? part.text : "")).join(""),
+	};
+}
+
+/** Cancellation is what the model reads; the time limit is at most context (ADR 0006 precedence, row 1). */
+async function assertDeliveredAsCancelled(running: RunningSubagent, result: SubagentResult): Promise<void> {
+	const { routed, waited } = await deliveredTexts(running, result);
+
+	for (const text of [routed, waited]) {
+		assert.match(text, /Subagent cancelled/, text);
+		assert.doesNotMatch(text, /ran out of time/, text);
+	}
+
+	assert.match(waited, /^Sub-agent "child" was cancelled/, waited);
 }
 
 /** What the parent's router makes of a result: a ping delivery or a completion status. */
@@ -155,6 +209,8 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			child.emit("exit", 0);
 			const result = await settleWithin(watching, 3000, "background child stopped during its time-limit kill");
 
+			await assertDeliveredAsCancelled(running, result);
+
 			assert.equal(result.error, "cancelled");
 			assert.equal(result.ping, undefined);
 			assert.equal(routedKind(running, result), "cancelled");
@@ -187,6 +243,8 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			controller.abort();
 			child.emit("exit", 0);
 			const result = await settleWithin(watching, 3000, "unconfirmed group stopped during its time-limit kill");
+
+			await assertDeliveredAsCancelled(running, result);
 
 			assert.equal(result.timeoutKillFailed, true);
 			assert.equal(result.error, "cancelled");

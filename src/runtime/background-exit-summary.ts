@@ -216,6 +216,9 @@ export function buildBackgroundAbortResult(
 		summarySource: "runtime",
 		error: "cancelled",
 		ping: undefined,
+		// The stop wins over a time limit that expired first (ADR 0006 precedence, row 1): the parent reads a cancel.
+		timedOut: undefined,
+		timedOutAfter: undefined,
 	};
 }
 
