@@ -42,3 +42,59 @@ Command: node --test --test-name-pattern="open question" test/runtime/message-bu
   actual:   { verdict: 'accepted', detail: 'idle; this request starts a turn' }   (the plain request)
   expected: { verdict: 'dropped', detail: 'the wake budget (4 wakes per task) is spent, ...' }
 Killed. restored
+
+== Round 1, M6: the hold does not end when its question settles
+File: src/tools/answer-hold.ts
+- stopSettled = onQuestionSettled(() => release());
++ stopSettled = undefined;
+Command: node --test test/tools/answer-hold.test.ts
+  ✖ the shown answer ends the hold: a run preparation that crosses the old deadline ends nothing (55.569949ms)
+ℹ pass 10
+ℹ fail 1
+restored
+
+== Round 1, M7: a reload shutdown releases the hold (no restore)
+File: src/tools/answer-hold.ts
+- if (event.reason === "reload") closeHandles();
++ if (event.reason === "reload") release();
+Command: node --test test/tools/answer-hold.test.ts
+  ✖ a reload keeps the hold: the answer still wakes the child, and its next end closes it (58.678408ms)
+  ✖ a reload keeps the original deadline: with no answer the run ends as needs input (59.138527ms)
+ℹ pass 9
+ℹ fail 2
+restored
+
+== Round 1, M8: a reload shutdown writes the done sidecar again
+File: src/tools/subagent-done.ts
+- if (event.reason === "reload") return;
++ if (event.reason === "reload") void 0;
+Command: node --test test/tools/answer-hold.test.ts
+  ✖ a reload keeps the hold: the answer still wakes the child, and its next end closes it (62.003517ms)
+  ✖ a reload keeps the original deadline: with no answer the run ends as needs input (56.452473ms)
+ℹ pass 9
+ℹ fail 2
+restored
+
+== Round 1, M9: the last report is not kept across a reload
+File: src/tools/question-outcome.ts
+- const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
++ const lastReport = { text: "" };
+Command: node --test test/tools/answer-hold.test.ts
+  ✖ a reload keeps the original deadline: with no answer the run ends as needs input (58.935357ms)
+ℹ pass 10
+ℹ fail 1
+restored
+
+== Round 1, M10: the restored hold uses a fresh deadline instead of the original one
+File: src/tools/answer-hold.ts
+- arm(ctx, kept.questionId, kept.deadlineAt);
++ arm(ctx, kept.questionId, Date.now() + options.deadlineMs);
+Command: node --test test/tools/answer-hold.test.ts
+  ✖ a reload keeps the original deadline: with no answer the run ends as needs input (57.744341ms)
+ℹ pass 10
+ℹ fail 1
+restored
+
+== Round 1, the stale-deadline guard (no mutation entry: equivalent while M6's subscription holds)
+src/tools/answer-hold.ts, the deadline callback ends the run only when the open question is still the one it held for.
+The hold now ends when its question settles (killed mutation M6), and that clears the deadline timer, so the callback cannot run for an answered or ended question; a replaced question needs a new ask, which needs the old one settled first (one open question per member). Removing the guard alone therefore changes no reachable behavior; it is defense in depth for the reviewer's "a stale deadline callback must never close an answered or replaced question".

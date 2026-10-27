@@ -257,9 +257,12 @@ export default function (pi: ExtensionAPI) {
 	// the primary lifecycle signal; mux/shell sentinels are only pane-death fallback.
 	// If the run ended on an unrecovered provider error, surface that instead of a
 	// phony "done" so the parent learns it was a failure, not a clean completion.
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event) => {
 		providerErrorRecovery.cancelPendingRecovery();
 		cancelPendingPiRecovery();
+
+		// A /reload replaces this runtime while the session and its run go on: it is no end.
+		if (event.reason === "reload") return;
 
 		if (pendingProviderError) {
 			writeExitSignal({

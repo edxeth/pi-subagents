@@ -3,7 +3,16 @@ import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { answersAwaitedQuestion, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
 import { isEscapeKey } from "../../src/tools/answer-hold.ts";
 import { answerLetters, type Child, loadChild, QUESTION, sidecar } from "../support/child-question.ts";
-import { assert, commandContext, describe, extensionContext, it, recordingUi } from "../support/index.ts";
+import {
+	assert,
+	commandContext,
+	describe,
+	ExtensionRecorder,
+	extensionContext,
+	it,
+	recordingUi,
+	subagentDoneExtension,
+} from "../support/index.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import { agentEndEvent, agentStartEvent, inputEvent, messageEndEvent } from "./extension-events.ts";
 
@@ -25,27 +34,22 @@ const INTERACTIVE_AUTO_EXIT = {
 
 const REPORT = "The tables are imported; the schema table waits for the answer.";
 
-interface Pane {
-	child: Child;
-	id: string;
+/** One runtime of the child extension in a TUI pane. */
+interface Runtime {
+	recorder: ExtensionRecorder;
 	ctx: ReturnType<typeof extensionContext>;
 	shutdowns(): number;
 	/** The raw terminal input listener the hold registered, if any. */
 	input(): TerminalInputHandler | undefined;
 }
 
-/** Load the child, ask a live question on real timers, then mock the clock from now. */
-async function paneWithOpenQuestion(t: TestContext): Promise<Pane> {
-	const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
-	const ids: string[] = [];
-	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
+interface Pane extends Runtime {
+	child: Child;
+	id: string;
+}
 
-	try {
-		await child.ask({});
-	} finally {
-		clearInterval(parent);
-	}
-
+/** A TUI context for `recorder` that counts shutdown requests and keeps the raw input listener. */
+function paneRuntime(recorder: ExtensionRecorder): Runtime {
 	let shutdowns = 0;
 	let listener: TerminalInputHandler | undefined;
 
@@ -60,22 +64,51 @@ async function paneWithOpenQuestion(t: TestContext): Promise<Pane> {
 	});
 
 	const ctx = extensionContext({ ui, shutdown: () => (shutdowns += 1) });
+
+	return { recorder, ctx, shutdowns: () => shutdowns, input: () => listener };
+}
+
+/** `/reload` of the idle child: the runtime shuts down for a reload, and a new runtime of the extension starts. */
+function reload(t: TestContext, pane: Pane): Runtime {
+	pane.recorder.emit({ type: "session_shutdown", reason: "reload" }, pane.ctx);
+	const recorder = new ExtensionRecorder();
+	subagentDoneExtension(recorder.api);
+	const next = paneRuntime(recorder);
+	recorder.emit({ type: "session_start", reason: "reload" }, next.ctx);
+	t.after(() => recorder.emit({ type: "session_shutdown", reason: "quit" }, next.ctx));
+
+	return next;
+}
+
+/** Load the child, ask a live question on real timers, then mock the clock from now. */
+async function paneWithOpenQuestion(t: TestContext): Promise<Pane> {
+	const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
+	const ids: string[] = [];
+	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
+
+	try {
+		await child.ask({});
+	} finally {
+		clearInterval(parent);
+	}
+
+	const runtime = paneRuntime(child.recorder);
 	// The run that asked has started; operator input after this is a takeover.
-	child.recorder.emit(agentStartEvent(), ctx);
+	child.recorder.emit(agentStartEvent(), runtime.ctx);
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 
-	return { child, id: ids[0], ctx, shutdowns: () => shutdowns, input: () => listener };
+	return { ...runtime, child, id: ids[0] };
 }
 
 /** The model ends its turn with `text`; the shutdown request fires on the next tick. */
-function endTurn(t: TestContext, pane: Pane, text = REPORT) {
+function endTurn(t: TestContext, pane: Runtime, text = REPORT) {
 	const message = { ...assistantMessage("stop"), content: [{ type: "text" as const, text }] };
-	pane.child.recorder.emit(messageEndEvent(message), pane.ctx);
-	pane.child.recorder.emit(agentEndEvent([message]), pane.ctx);
+	pane.recorder.emit(messageEndEvent(message), pane.ctx);
+	pane.recorder.emit(agentEndEvent([message]), pane.ctx);
 	t.mock.timers.tick(1);
 }
 
-function lastStatus(pane: Pane): string | undefined {
+function lastStatus(pane: Runtime): string | undefined {
 	return pane.ctx.ui.statuses.at(-1)?.text;
 }
 
@@ -93,7 +126,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 
 		// The receiver shows the answer; it starts a turn, and the run that follows ends normally.
 		noteShownLetter({ id: "m-1a2b3c4d", replyTo: pane.id }, "parent");
-		pane.child.recorder.emit(agentStartEvent(), pane.ctx);
+		pane.recorder.emit(agentStartEvent(), pane.ctx);
 		assert.equal(lastStatus(pane), undefined, "the hold ended with the new run");
 		endTurn(t, pane, "Imported with schema v2.");
 
@@ -123,6 +156,72 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "ping");
 	});
 
+	// Review round 1, P1: Pi prepares the woken run (compaction, before_agent_start) before agent_start.
+	void it("the shown answer ends the hold: a run preparation that crosses the old deadline ends nothing", async (t) => {
+		const pane = await paneWithOpenQuestion(t);
+		endTurn(t, pane);
+		noteShownLetter({ id: "m-1a2b3c4d", replyTo: pane.id }, "parent");
+
+		assert.equal(lastStatus(pane), undefined, "the hold ended with the answer");
+		assert.equal(pane.input(), undefined, "the hold stopped reading the terminal");
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		t.mock.timers.tick(1);
+		assert.equal(pane.shutdowns(), 0, "the old deadline does not close the session");
+		assert.equal(sidecar(pane.child.sessionFile), undefined);
+
+		pane.recorder.emit(agentStartEvent(), pane.ctx);
+		endTurn(t, pane, "Imported with schema v2.");
+		assert.equal(pane.shutdowns(), 1);
+		assert.equal(sidecar(pane.child.sessionFile)?.type, "done");
+	});
+
+	// Review round 1, P2: Pi allows /reload while the session is idle.
+	void it("a reload keeps the hold: the answer still wakes the child, and its next end closes it", async (t) => {
+		const pane = await paneWithOpenQuestion(t);
+		endTurn(t, pane);
+		const next = reload(t, pane);
+
+		assert.ok(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), "the answer is still a wake");
+		assert.match(lastStatus(next) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
+		assert.ok(next.input(), "the new runtime reads the terminal");
+		assert.equal(sidecar(pane.child.sessionFile), undefined, "a reload is not an end of the run");
+
+		noteShownLetter({ id: "m-1a2b3c4d", replyTo: pane.id }, "parent");
+		next.recorder.emit(agentStartEvent(), next.ctx);
+		endTurn(t, next, "Imported with schema v2.");
+		assert.equal(next.shutdowns(), 1);
+		assert.equal(pane.shutdowns(), 0, "the old runtime's context is never used again");
+		assert.equal(sidecar(pane.child.sessionFile)?.type, "done");
+	});
+
+	void it("a reload keeps the original deadline: with no answer the run ends as needs input", async (t) => {
+		const pane = await paneWithOpenQuestion(t);
+		endTurn(t, pane);
+		t.mock.timers.tick((DEADLINE_SECONDS / 2) * 1000);
+		const next = reload(t, pane);
+		t.mock.timers.tick((DEADLINE_SECONDS / 2) * 1000);
+		t.mock.timers.tick(1);
+
+		assert.equal(next.shutdowns(), 1, "the deadline counts from the question, not from the reload");
+		assert.equal(pane.shutdowns(), 0);
+		const outcome = sidecar(pane.child.sessionFile);
+		assert.equal(outcome?.type, "ping");
+		assert.equal(outcome?.message, `${QUESTION}\n\nLast report before the run ended:\n${REPORT}`);
+	});
+
+	void it("a reload does not restore a hold that an operator takeover released", async (t) => {
+		const pane = await paneWithOpenQuestion(t);
+		endTurn(t, pane);
+		pane.input()?.("\x1b");
+		const next = reload(t, pane);
+
+		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false);
+		assert.equal(next.input(), undefined);
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		t.mock.timers.tick(1);
+		assert.equal(next.shutdowns(), 0, "no automatic outcome");
+	});
+
 	void it("Escape during the hold is a takeover: no outcome at the deadline until /auto-exit re-arms it", async (t) => {
 		const pane = await paneWithOpenQuestion(t);
 		endTurn(t, pane);
@@ -148,7 +247,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 	void it("operator input during the hold is a takeover too", async (t) => {
 		const pane = await paneWithOpenQuestion(t);
 		endTurn(t, pane);
-		pane.child.recorder.emit(inputEvent(undefined), pane.ctx);
+		pane.recorder.emit(inputEvent(undefined), pane.ctx);
 		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
 
 		assert.equal(pane.shutdowns(), 0);

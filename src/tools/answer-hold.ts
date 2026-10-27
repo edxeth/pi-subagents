@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { armDeadline, type DeadlineTimer } from "../runtime/deadline-timer.ts";
-import { openQuestion, setWaitingForAnswer } from "../runtime/open-question.ts";
+import { onQuestionSettled, openQuestion, setWaitingForAnswer } from "../runtime/open-question.ts";
 
 /**
  * An interactive auto-exit child whose question to its parent is open stays
@@ -19,8 +19,12 @@ import { openQuestion, setWaitingForAnswer } from "../runtime/open-question.ts";
  *   (`ctx.ui.onTerminalInput`) and leaves Pi's own handling of the key alone.
  *
  * The deadline timer is `unref()`'d (the TUI keeps the process alive) and,
- * with the input listener, cleared when the hold ends: at the next run start,
- * at a takeover, and at `session_shutdown`.
+ * with the input listener, cleared when the hold ends: when its question is
+ * answered or ended, at the next run start, at a takeover, and at
+ * `session_shutdown`. A `/reload` keeps an autonomous hold: the old runtime
+ * closes its handles, and the new one re-arms the hold at its `session_start`
+ * with its own context and the original absolute deadline. A hold an operator
+ * takeover released is not kept.
  *
  * Typebox-free and free of pi-tui: it runs in the child extension graph.
  */
@@ -70,17 +74,39 @@ function clockTime(epochMs: number): string {
 	return new Date(epochMs).toTimeString().slice(0, "HH:MM:SS".length);
 }
 
+/** The hold as a reload sees it: the question it waits for and its absolute deadline. */
+interface KeptHold {
+	questionId: string;
+	deadlineAt: number;
+}
+
+interface AnswerHoldSlot {
+	kept: KeptHold | undefined;
+}
+
+declare global {
+	/** Versioned like `piSubagentsOpenQuestionV1`: the runtimes before and after a `/reload` share it. */
+	var piSubagentsAnswerHoldV1: AnswerHoldSlot | undefined;
+}
+
+function holdSlot(): AnswerHoldSlot {
+	return (globalThis.piSubagentsAnswerHoldV1 ??= { kept: undefined });
+}
+
 export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions): AnswerHold {
 	let timer: DeadlineTimer | undefined;
 	let stopListening: (() => void) | undefined;
+	let stopSettled: (() => void) | undefined;
 	let held: ExtensionContext | undefined;
 
-	function release() {
+	/** Close this runtime's handles; the hold itself may live on in the next runtime (a reload). */
+	function closeHandles() {
 		timer?.clear();
 		timer = undefined;
 		stopListening?.();
 		stopListening = undefined;
-		setWaitingForAnswer(false);
+		stopSettled?.();
+		stopSettled = undefined;
 		const ctx = held;
 		held = undefined;
 
@@ -91,8 +117,71 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions):
 		}
 	}
 
+	function release() {
+		closeHandles();
+		setWaitingForAnswer(false);
+		holdSlot().kept = undefined;
+	}
+
+	function arm(ctx: ExtensionContext, questionId: string, deadlineAt: number) {
+		closeHandles();
+		held = ctx;
+		holdSlot().kept = { questionId, deadlineAt };
+		setWaitingForAnswer(true);
+		// The answer ends the hold when it is shown: Pi prepares the run it wakes (compaction, before_agent_start) before agent_start.
+		stopSettled = onQuestionSettled(() => release());
+		timer = armDeadline(
+			deadlineAt,
+			() => {
+				const current = openQuestion()?.id;
+				release();
+
+				// A stale deadline never closes an answered or replaced question.
+				if (current === questionId) options.endRun(ctx);
+			},
+			false,
+		);
+
+		if (ctx.mode === "tui") {
+			stopListening = ctx.ui.onTerminalInput((data) => {
+				if (held && isEscapeKey(data)) {
+					release();
+					options.onEscape(ctx);
+				}
+
+				// Observe only: Pi keeps its own Escape handling.
+				return undefined;
+			});
+		}
+
+		ctx.ui.setStatus(
+			STATUS_KEY,
+			`Waiting for your parent's answer to ${questionId} until ${clockTime(deadlineAt)}; Escape stops waiting`,
+		);
+	}
+
 	pi.on("agent_start", () => release());
-	pi.on("session_shutdown", () => release());
+
+	// A reload keeps an autonomous hold for the next runtime; any other end of the session drops it.
+	pi.on("session_shutdown", (event) => {
+		if (event.reason === "reload") closeHandles();
+		else release();
+	});
+
+	// The runtime after a reload re-arms the kept hold with its own context, against the original deadline.
+	pi.on("session_start", (event, ctx) => {
+		const kept = holdSlot().kept;
+
+		if (!kept) return;
+
+		if (event.reason !== "reload" || !options.isInteractive || openQuestion()?.id !== kept.questionId) {
+			release();
+
+			return;
+		}
+
+		arm(ctx, kept.questionId, kept.deadlineAt);
+	});
 
 	return {
 		holdsAtEnd(ctx) {
@@ -102,34 +191,7 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions):
 			const deadlineAt = open.askedAt + options.deadlineMs;
 
 			if (deadlineAt <= Date.now()) return false;
-			release();
-			held = ctx;
-			setWaitingForAnswer(true);
-			timer = armDeadline(
-				deadlineAt,
-				() => {
-					release();
-					options.endRun(ctx);
-				},
-				false,
-			);
-
-			if (ctx.mode === "tui") {
-				stopListening = ctx.ui.onTerminalInput((data) => {
-					if (held && isEscapeKey(data)) {
-						release();
-						options.onEscape(ctx);
-					}
-
-					// Observe only: Pi keeps its own Escape handling.
-					return undefined;
-				});
-			}
-
-			ctx.ui.setStatus(
-				STATUS_KEY,
-				`Waiting for your parent's answer to ${open.id} until ${clockTime(deadlineAt)}; Escape stops waiting`,
-			);
+			arm(ctx, open.id, deadlineAt);
 
 			return true;
 		},

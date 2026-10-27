@@ -76,6 +76,11 @@ function lastText(message: MessageEndEvent["message"]): string {
 		.trim();
 }
 
+declare global {
+	/** The last report of the run; versioned like `piSubagentsOpenQuestionV1`, so a `/reload` keeps it with the question. */
+	var piSubagentsLastReportV1: { text: string } | undefined;
+}
+
 export function installQuestionOutcome(
 	pi: ExtensionAPI,
 	deps: QuestionOutcomeDeps,
@@ -86,7 +91,7 @@ export function installQuestionOutcome(
 	let exitSuppressed = mode.isInteractive && !mode.autoExit;
 	let outcomeDurable = false;
 	let shutDown = false;
-	let lastReport = "";
+	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
 
 	function armForcedExit() {
@@ -114,7 +119,7 @@ export function installQuestionOutcome(
 
 	/** Record "needs input" with the open question and the last report; the question has ended then. */
 	function writeOpenQuestion(body: string) {
-		const report = lastReport ? `\n\nLast report before the run ended:\n${lastReport}` : "";
+		const report = lastReport.text ? `\n\nLast report before the run ended:\n${lastReport.text}` : "";
 		const written = writeNeedsInput(`${body}${report}`);
 		endOpenQuestion();
 
@@ -132,8 +137,10 @@ export function installQuestionOutcome(
 	pi.on("session_start", (event) => {
 		shutDown = false;
 
-		// A reload keeps the run and its question; any other start is another session.
-		if (event.reason !== "reload") forgetOpenQuestion();
+		// A reload keeps the run, its question and its last report; any other start is another session.
+		if (event.reason === "reload") return;
+		forgetOpenQuestion();
+		lastReport.text = "";
 	});
 
 	pi.on("message_end", (event: MessageEndEvent) => {
@@ -141,7 +148,7 @@ export function installQuestionOutcome(
 		lastStop = event.message.stopReason;
 		const text = lastText(event.message);
 
-		if (text) lastReport = text;
+		if (text) lastReport.text = text;
 	});
 
 	// A background child without auto-exit ends its run when Pi settles; with auto-exit, and in an interactive
@@ -154,8 +161,10 @@ export function installQuestionOutcome(
 	}
 
 	// Never clears the forced exit: a recorded outcome must still end the process.
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event) => {
 		shutDown = true;
+
+		if (event.reason !== "reload") lastReport.text = "";
 	});
 
 	return {
