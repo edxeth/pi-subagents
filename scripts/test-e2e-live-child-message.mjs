@@ -16,8 +16,10 @@
  * - harness-off: the same with `PI_SUBAGENT_DISABLE_MESSAGING=1`: the child has
  *   no `subagent_message` tool and no letter arrives.
  * - sync-on: a real `pi -p` parent under the extension launches a child
- *   (startup prompts launch synchronously) whose task is to message its parent
- *   mid-run and then finish. Checks from the parent's session JSONL: the
+ *   synchronously (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`: since ticket 15 a
+ *   print-mode parent otherwise launches async and holds its run in the
+ *   durable turn, which `test-e2e-live-background-parent.mjs` covers) whose
+ *   task is to message its parent mid-run and then finish. Checks from the parent's session JSONL: the
  *   envelope (relation child, the letter id from the child's tool result) is
  *   recorded after the `subagent` tool result, since the parent reads only
  *   after its sync wait (ADR 0006, delivery table). From the child's session
@@ -431,6 +433,8 @@ async function scenarioSync(ctx, files, checks, off, tools) {
 			cwd: files.workDir,
 			env: buildRootPiEnv(ctx.configDir, process.env, {
 				PI_SUBAGENT_DISABLE_MESSAGING: off ? "1" : "",
+				// The sync wait this scenario checks; the durable turn would launch the child async.
+				PI_SUBAGENT_DISABLE_DURABLE_TURN: "1",
 				PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
 			}),
 		},
