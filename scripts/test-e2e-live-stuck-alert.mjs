@@ -5,8 +5,8 @@
  * (src/tools/subagent-done.ts) with a fixture tool that always fails and a task
  * that tells the model to retry the same call. While the child runs, the
  * harness registers it as a running direct child and runs the parent-side alert
- * pass (`sendDueAttentionAlerts`, the code the parent's poll timer runs) against
- * the child's state file, collecting what it would send.
+ * pass (`takeDueAttentionAlerts`, the pass the parent's poll timer and its
+ * settle handlers run) against the child's state file, collecting what it takes.
  *
  * Models vary in how often they retry, so the checks are on what the state file
  * recorded, on the child's session JSONL, and on the alerts the pass produced:
@@ -21,7 +21,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { formatRosterLine } from "../src/runtime/child-observation.ts";
 import { startObservationTask } from "../src/runtime/observation-ledger.ts";
-import { ATTENTION_ALERT_MESSAGE_TYPE, sendDueAttentionAlerts } from "../src/runtime/attention-alerts.ts";
+import { ATTENTION_ALERT_MESSAGE_TYPE, takeDueAttentionAlerts } from "../src/runtime/attention-alerts.ts";
 import { runningSubagents } from "../src/runtime/state.ts";
 import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
 import { isPidAlive } from "../src/vf/supervisor/manifest.ts";
@@ -140,7 +140,6 @@ async function runCase(ctx, label, observationOff) {
 	startObservationTask(undefined);
 
 	const alerts = [];
-	const sink = { sendMessage: (message, options) => alerts.push({ message, options, at: Date.now() - startTime }) };
 	const probe = { isProcessAlive: isPidAlive };
 	const streaks = [];
 	let roster3 = undefined;
@@ -149,7 +148,7 @@ async function runCase(ctx, label, observationOff) {
 	try {
 		// oxlint-disable no-await-in-loop -- one pass at a time, like the parent's poll
 		while (ended.exit === undefined) {
-			sendDueAttentionAlerts(sink, { wake: true, probe });
+			for (const message of takeDueAttentionAlerts(probe)) alerts.push({ message, at: Date.now() - startTime });
 			const read = readChildStateSidecar(sessionFile);
 
 			if (read.kind === "ok" && read.state.callStreak) {
@@ -235,7 +234,6 @@ async function runCase(ctx, label, observationOff) {
 		rosterAtThree: roster3,
 		alerts: attention.map((sent) => ({
 			at: sent.at,
-			options: sent.options,
 			details: sent.message.details,
 			text: sent.message.content,
 		})),

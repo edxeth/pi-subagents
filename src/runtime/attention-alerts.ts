@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type {
+	AgentBeforeSettleEventResult,
+	CustomMessageEntryDraft,
+	ExtensionAPI,
+	ExtensionContext,
+	SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 import {
 	type ChildCallStreak,
 	type ChildStateSnapshot,
@@ -42,41 +48,27 @@ export interface AttentionAlertDetails {
 
 type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & { details: AttentionAlertDetails };
 
-/** An alert sent but not yet found in the parent's session. */
-interface UnrecordedAlert {
-	message: AttentionAlertMessage;
-	/**
-	 * Whether Escape cleared it from Pi's queue: `suspected` from an aborted
-	 * settle in interactive mode, `certain` one pass later, when a manual
-	 * compaction would have taken the suspicion back (see `markUnrecordedAlertsLost`).
-	 */
-	loss: "none" | "suspected" | "certain";
-}
-
 /** What one process keeps across `/reload`, which replaces the extension instance but keeps the session. */
 interface AttentionAlertSlot {
 	/**
 	 * Children, generations and reasons already alerted on in this process, so
-	 * a reload does not alert twice. A generation names its process, so the set
-	 * only grows by alerts actually sent.
+	 * a reload does not alert twice. A key is added only when its alert is
+	 * handed to Pi on a path nothing clears (see `installAttentionAlerts`).
 	 */
 	alerted: Set<string>;
-	/** By alert id. */
-	unrecorded: Map<string, UnrecordedAlert>;
 	/** The user stopped the last run with Escape: alerts start no turn until the next run or another session. */
 	stoppedByEscape: boolean;
 }
 
 declare global {
-	/** Versioned like `piSubagentsParentDeliveryV1`: the runtimes before and after a reload share it. */
-	var piSubagentsAttentionAlertsV2: AttentionAlertSlot | undefined;
+	/**
+	 * Versioned like `piSubagentsParentDeliveryV1`: the runtimes before and
+	 * after a reload share it. V3 drops V2's queue-loss bookkeeping.
+	 */
+	var piSubagentsAttentionAlertsV3: AttentionAlertSlot | undefined;
 }
 
-const slot = (globalThis.piSubagentsAttentionAlertsV2 ??= {
-	alerted: new Set(),
-	unrecorded: new Map(),
-	stoppedByEscape: false,
-});
+const slot = (globalThis.piSubagentsAttentionAlertsV3 ??= { alerted: new Set(), stoppedByEscape: false });
 
 function cap(text: string, chars: number): string {
 	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
@@ -110,24 +102,24 @@ function alertText(child: RunningSubagent, state: ChildStateSnapshot, details: A
 	].join("\n");
 }
 
-/** How a pass sends alerts: `wake` false records them without starting a turn. */
-export interface AttentionAlertPass {
-	wake: boolean;
-	probe: ProcessProbe;
-}
-
 /**
- * One pass over the running direct children: send the parent one alert per
- * child, generation and reason when a child needs attention, within the
- * task's alert budget. A child whose result a wait in this parent owns (a sync
- * launch or a wait call) is skipped until the wait ends: the parent cannot act
- * before the result arrives. An alert over the budget is not sent and not
- * recorded, so the next task can still send it.
+ * One pass over the running direct children: take at most `most` alerts due
+ * now, one per child, generation and reason when a child needs attention,
+ * within the task's alert budget. Taking an alert charges the budget and
+ * marks its key, so call this only when the alerts are handed to Pi at once.
+ * A child whose result a wait in this parent owns (a sync launch or a wait
+ * call) is skipped until the wait ends: the parent cannot act before the
+ * result arrives. An alert over the budget is not taken, so the next task can
+ * still take it.
  */
-export function sendDueAttentionAlerts(sink: ParentMessageSink, pass: AttentionAlertPass): void {
+export function takeDueAttentionAlerts(probe: ProcessProbe, most = Number.POSITIVE_INFINITY): AttentionAlertMessage[] {
+	const taken: AttentionAlertMessage[] = [];
+
 	for (const child of directChildren()) {
+		if (taken.length >= most) break;
+
 		if (child.allowSteerDelivery === false) continue;
-		const state = currentChildState(child, readChildStateSidecar(child.sessionFile), pass.probe);
+		const state = currentChildState(child, readChildStateSidecar(child.sessionFile), probe);
 		const streak = state ? attentionStreak(state) : undefined;
 
 		if (!state || !streak) continue;
@@ -153,22 +145,21 @@ export function sendDueAttentionAlerts(sink: ParentMessageSink, pass: AttentionA
 
 		if (child.agent) details.agent = child.agent;
 
-		const message: AttentionAlertMessage = {
+		taken.push({
 			customType: ATTENTION_ALERT_MESSAGE_TYPE,
 			content: alertText(child, state, details),
 			display: true,
 			details,
-		};
-
-		slot.unrecorded.set(details.alertId, { message, loss: "none" });
-		sink.sendMessage(message, pass.wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
+		});
 	}
+
+	return taken;
 }
 
 /**
  * The `details.alertId` values of the alert entries the session records: a
  * structured match on the entry type and custom type, never on text. The
- * values are compared with the ids this runtime sent, so any other value matches nothing.
+ * values are compared with the ids this runtime injected, so any other value matches nothing.
  */
 function recordedAlertIds(entries: readonly SessionEntry[]): Set<unknown> {
 	const ids = new Set<unknown>();
@@ -183,95 +174,64 @@ function recordedAlertIds(entries: readonly SessionEntry[]): Set<unknown> {
 	return ids;
 }
 
-/**
- * Which aborts lose a queued alert. Extensions cannot see Pi's queue, so the
- * decision rests on what each mode's abort does (Pi 1.4.0, files under
- * `@earendil-works/pi-coding-agent/dist/`):
- *
- * - Interactive mode (`ctx.mode === "tui"`) clears the queue before every
- *   abort of a run: Escape (`modes/interactive/interactive-mode.js:2377-2379`),
- *   an extension's `ctx.abort()` (`agent-session.js:2819-2823` calls the
- *   abort handler bound at `interactive-mode.js:1477-1481`, and the context
- *   at `interactive-mode.js:1732-1734`) all call
- *   `restoreQueuedMessagesToEditor({ abort: true })` (`:3852-3869`), which
- *   calls `clearAllQueues()` (`:3820-3821`) and so
- *   `AgentSession.clearQueue()` (`agent-session.js:1944-1952`) before
- *   `abort()`. A tree move clears first too (`interactive-mode.js:4647-4649`).
- *   An alert missing from the session after such an aborted settle was cleared.
- * - RPC mode aborts without a clear (`modes/rpc/rpc-mode.js:327-329`), and so
- *   does `ctx.abort()` in print and JSON mode, which bind no abort handler
- *   (`agent-session.js:2824`, `modes/print-mode.js:53-54`). The steer stays
- *   queued; the next run's first steering poll consumes it
- *   (`@earendil-works/pi-agent-core/dist/agent-loop.js:90`). Recording it
- *   again would show it twice, so these modes never do. RPC mode has a UI
- *   (`ctx.hasUI` is true, `modes/rpc/rpc-mode.js:230-232`), so the mode, not
- *   `hasUI`, decides.
- * - One interactive abort keeps the queue: a manual compaction (`/compact`
- *   typed while the model streams, which `interactive-mode.js:2611-2615`
- *   runs before the streaming check at `:2678`, or an extension's
- *   `ctx.compact()`) calls `abort()` (`agent-session.js:2230-2231`), which
- *   never clears (`:1971-1982`). The compaction starts only after every
- *   `agent_settled` handler has run, and announces itself to extensions with
- *   `session_before_compact` before any slow step (`:2232-2261`), then with
- *   `session_compact` or `session_compact_failed`, all with reason `manual`;
- *   these take the suspicion back. So an aborted settle only makes a loss
- *   suspected; the pass after the first pass that sees it makes it certain,
- *   and the pass after that records the alert again. A pass can run while
- *   other extensions' `agent_settled` handlers still wait, before the
- *   compaction can announce itself.
- *
- * Remaining edges, each in the rare overlap of an alert still queued and a
- * `/compact` typed while the model streams: Escape and then `/compact`
- * within two passes lose the alert (the compaction takes the loss back), and
- * `agent_settled` handlers of other extensions that wait longer than a whole
- * pass interval before such a compaction show it twice. A lost alert is the
- * side chosen in the first case: the child's stuck signs still show in its
- * roster line and status, while a duplicate breaks one alert per child,
- * generation and reason.
- */
-function markUnrecordedAlertsLost(): void {
-	for (const alert of slot.unrecorded.values()) alert.loss = "suspected";
+function asEntryDraft(alert: AttentionAlertMessage): CustomMessageEntryDraft {
+	return {
+		type: "custom_message",
+		customType: alert.customType,
+		content: alert.content,
+		display: alert.display,
+		details: alert.details,
+	};
 }
 
-/** A manual compaction aborted the run without clearing the queue: every unrecorded steer is still queued. */
-function keepQueuedAlertsOnManualCompaction(event: { reason: "manual" | "threshold" | "overflow" }): void {
-	if (event.reason !== "manual") return;
-
-	for (const alert of slot.unrecorded.values()) alert.loss = "none";
-}
-
-/**
- * Forget the alerts the parent's session now records, and record again,
- * without a turn and without charging the budget a second time, each alert
- * Escape certainly cleared. An alert counts as delivered only when the
- * session records it, not when it is queued. An idle session records a
- * message without a turn at once; a running one before that run settles,
- * even an aborted one (`agent-session.js` flushes it in `_startRun`'s `finally`).
- */
-function reshowLostAttentionAlerts(sink: ParentMessageSink, entries: readonly SessionEntry[]): void {
-	if (slot.unrecorded.size === 0) return;
-
-	const recorded = recordedAlertIds(entries);
-
-	// A Map allows deleting the current key while iterating.
-	for (const id of slot.unrecorded.keys()) if (recorded.has(id)) slot.unrecorded.delete(id);
-
-	for (const alert of slot.unrecorded.values()) {
-		if (alert.loss === "suspected") alert.loss = "certain";
-		else if (alert.loss === "certain") {
-			alert.loss = "none";
-			sink.sendMessage(alert.message, { triggerTurn: false });
-		}
-	}
-}
+const PROBE: ProcessProbe = { isProcessAlive: isPidAlive };
 
 /**
  * Watch the running direct children for needs-attention alerts while the
  * session runs. The parent's runtime, not the child, decides and sends them.
- * After the user stops a run with Escape, an alert is recorded without a turn,
- * so it does not restart the run the user just stopped; the next run, or
- * another session, ends that, and a `/reload` keeps it. An alert that Escape
- * cleared from the queue is recorded again by the second pass after the settle.
+ *
+ * No alert ever goes into Pi's steer queue: Escape in the interactive mode
+ * clears that queue before it aborts, other aborts keep it, and an extension
+ * cannot see which happened. Each alert is taken (charged and marked) only
+ * when it is handed to Pi on a path nothing clears. Pi 1.4.0 facts, files
+ * under `@earendil-works/pi-coding-agent/dist/core/`:
+ *
+ * - Idle parent, not stopped by Escape: the poll sends one alert with
+ *   `triggerTurn: true`, then checks `ctx.isIdle()` again before the next.
+ *   `isIdle` is false while a run or a compaction is active
+ *   (`agent-session.js:1072-1074`, `:1224-1228`), and `sendCustomMessage`
+ *   steers only while a run is active (`:1857-1864`). A send while idle
+ *   starts a run with the alert as its input (`:1870`); `_startRun` marks the
+ *   run active before its first `await` (`:1423-1424`), so the next check
+ *   sees it busy. Sent while `agent_settled` handlers run, the start waits for
+ *   them (`:1866-1868`, `:695-699`).
+ * - Busy parent (a run active, or a compaction): the alert is not taken; the
+ *   child's state file holds it. At `agent_before_settle` (`:1566-1589`) the
+ *   due alerts are taken and returned after the drafts of earlier handlers
+ *   (each handler's `entries` replace the list, and an invalid list drops
+ *   them all: `extensions/runner.js:759-806`), with `continue: true`, so the
+ *   run continues once with them. Pi commits
+ *   the drafts before it checks for an abort and before the settle
+ *   (`agent-session.js:1572-1577`, `:1464-1471`). After a run that ended in
+ *   an error the alerts are recorded without continuing it.
+ * - Aborted run: Pi skips `agent_before_settle` (`:1450-1461`) and emits
+ *   `agent_settled` with `aborted: true` (`:685-689`). The handler records the
+ *   due alerts with `triggerTurn: false`; the run is no longer active then,
+ *   so Pi appends them at once (`:1879-1881`). The Escape stop is set, so the
+ *   poll records with `triggerTurn: false` too until the next `agent_start` or
+ *   a session start other than a reload. A manual compaction aborts a
+ *   streaming run the same way (`:2230-2231`) and counts as a stop.
+ * - From `agent_start` until this extension's `agent_settled` handler runs,
+ *   the parent counts as busy even when `isIdle()` is already true
+ *   (`:685-689`): a wake sent while an earlier extension's settle handler waits
+ *   would start a run after an Escape the handler has not reported yet.
+ * - Confirmation: at the settle, an injected alert the session does not
+ *   record (a later `agent_before_settle` handler replaced the entries, or
+ *   the boundary was invalid) is recorded with `triggerTurn: false`.
+ * - A shutdown or a reload sends nothing: an alert not yet taken stays in the
+ *   child's state file, and the next session's poll, or the reloaded
+ *   instance's, takes it if the child still needs attention.
+ *
  * The poll timer is unref'd and stops at shutdown. A pass that throws (the
  * task budget file cannot be written) stops the alerts for this runtime and
  * says so in the session, instead of crashing the process from a timer.
@@ -280,17 +240,25 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	const sink = parentMessageSink(pi);
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let ctx: ExtensionContext | undefined;
+	/** Between `agent_start` and this extension's `agent_settled` handler. */
+	let runActive = false;
+	/** Alerts returned at `agent_before_settle`, until the settle confirms them. */
+	const injected: AttentionAlertMessage[] = [];
+	let stopped = false;
 
 	const stop = () => {
 		clearInterval(timer);
 		timer = undefined;
 	};
 
-	const poll = () => {
+	/** Run one step of alert work; a step that throws stops the alerts and says so once. */
+	const guarded = <T>(step: () => T): T | undefined => {
+		if (stopped) return undefined;
+
 		try {
-			if (ctx) reshowLostAttentionAlerts(sink, ctx.sessionManager.getEntries());
-			sendDueAttentionAlerts(sink, { wake: !slot.stoppedByEscape, probe: { isProcessAlive: isPidAlive } });
+			return step();
 		} catch (error) {
+			stopped = true;
 			stop();
 			sink.sendMessage(
 				{
@@ -300,19 +268,42 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 				},
 				{ triggerTurn: false },
 			);
+
+			return undefined;
 		}
 	};
+
+	const record = () => {
+		for (const alert of takeDueAttentionAlerts(PROBE)) sink.sendMessage(alert, { triggerTurn: false });
+	};
+
+	const poll = () =>
+		guarded(() => {
+			if (!ctx || runActive || !ctx.isIdle()) return;
+
+			if (slot.stoppedByEscape) {
+				record();
+
+				return;
+			}
+
+			while (ctx.isIdle()) {
+				const [alert] = takeDueAttentionAlerts(PROBE, 1);
+
+				if (!alert) return;
+				sink.sendMessage(alert, { triggerTurn: true });
+			}
+		});
 
 	pi.on("session_start", (event, startCtx) => {
 		stop();
 		ctx = startCtx;
+		runActive = false;
+		injected.length = 0;
+		stopped = false;
 
-		// A reload keeps the session, so the Escape stop and the alerts not yet
-		// recorded carry over; any other start shows another session.
-		if (event.reason !== "reload") {
-			slot.stoppedByEscape = false;
-			slot.unrecorded.clear();
-		}
+		// A reload keeps the session, so the Escape stop carries over; any other start shows another session.
+		if (event.reason !== "reload") slot.stoppedByEscape = false;
 
 		timer = setInterval(poll, pollMs);
 		timer.unref();
@@ -322,17 +313,34 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		ctx = undefined;
 	});
 	pi.on("agent_start", () => {
+		runActive = true;
 		slot.stoppedByEscape = false;
 	});
+	pi.on("agent_before_settle", (event): AgentBeforeSettleEventResult | undefined =>
+		guarded(() => {
+			const alerts = takeDueAttentionAlerts(PROBE);
+
+			if (alerts.length === 0) return undefined;
+			injected.push(...alerts);
+
+			// Pi replaces the boundary's entries with a handler's list, so keep what earlier handlers drafted.
+			return {
+				entries: [...event.entries, ...alerts.map(asEntryDraft)],
+				continue: event.outcome === "completed" || event.continue,
+			};
+		}),
+	);
 	pi.on("agent_settled", (event, settledCtx) => {
+		runActive = false;
 		slot.stoppedByEscape = event.aborted;
+		guarded(() => {
+			const recorded = recordedAlertIds(settledCtx.sessionManager.getEntries());
 
-		// A later pass, not this handler, records lost alerts: Pi defers an alert
-		// sent while other `agent_settled` handlers run until they end.
-		if (event.aborted && settledCtx.mode === "tui") markUnrecordedAlertsLost();
+			for (const alert of injected.splice(0)) {
+				if (!recorded.has(alert.details.alertId)) sink.sendMessage(alert, { triggerTurn: false });
+			}
+
+			if (event.aborted) record();
+		});
 	});
-
-	pi.on("session_before_compact", keepQueuedAlertsOnManualCompaction);
-	pi.on("session_compact", keepQueuedAlertsOnManualCompaction);
-	pi.on("session_compact_failed", keepQueuedAlertsOnManualCompaction);
 }

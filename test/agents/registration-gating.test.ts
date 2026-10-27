@@ -93,7 +93,6 @@ void describe("extension registration gating", () => {
 				"session_before_switch",
 				"session_before_tree",
 				"session_compact",
-				"session_compact_failed",
 				"session_shutdown",
 				"session_start",
 				"session_tree",

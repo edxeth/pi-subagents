@@ -28,14 +28,15 @@ void describe("cache warming across cached extension factories", () => {
 
 		try {
 			subagentsExtension(recorder);
+			// Only the cache lifecycle handles model_select; the needs-attention alerts handle agent_before_settle too.
 			assert.equal(
-				recorder.handlers.get("agent_before_settle")?.length,
+				recorder.handlers.get("model_select")?.length,
 				1,
 				"the fresh factory must retain its cache lifecycle handlers",
 			);
 		} finally {
 			// Cache handlers run before the main shutdown handler by contract.
-			if (recorder.handlers.get("agent_before_settle")?.length) {
+			if (recorder.handlers.get("model_select")?.length) {
 				recorder.emitFirst({ type: "session_shutdown", reason: "new" }, ctx, 2);
 			}
 		}

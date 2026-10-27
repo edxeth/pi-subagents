@@ -6,8 +6,10 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import {
 	type AgentToolResult,
 	createAgentSession,
+	type ExtensionAPI,
 	DefaultResourceLoader,
 	ModelRuntime,
+	type SessionEntry,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -29,12 +31,14 @@ import {
 import { childStateFixture } from "../support/observation-sessions.ts";
 
 /**
- * The alert path at Pi's real queue boundary: a real `AgentSession` whose
- * run is held open (by a tool call, or by the model's open response), so the
- * alert arrives as a queued steer. Escape in Pi's interactive mode clears
- * that queue (`clearQueue()`) and then aborts the run; the steer is never
- * recorded. An RPC or print-mode abort, and a manual compaction, abort
- * without clearing: the steer stays queued and the next run consumes it.
+ * The alert path at Pi's real boundaries: a real `AgentSession` whose run is
+ * held open (by a tool call, or by the model's open response) while a child
+ * gets stuck. Escape in Pi's interactive mode clears the steer queue
+ * (`clearQueue()`) and then aborts the run; an RPC or print-mode abort and a
+ * manual compaction abort without clearing it. An alert is never put in that
+ * queue: a busy parent gets it injected before its run settles, an aborted
+ * run records it at the settle, and an idle parent gets it as the input of a
+ * new run. So every abort leaves exactly one recorded alert.
  */
 
 const POLL_MS = 10;
@@ -72,9 +76,15 @@ interface ParentOptions {
 	 * until released or aborted; `stream`, the model's first response stays
 	 * open until the run is aborted.
 	 */
-	holdIn: "tool" | "stream";
+	holdIn: "tool" | "stream" | "nothing";
 	/** How long every response after the first takes; a compaction summary is one. */
 	laterResponseMs?: number;
+	/**
+	 * Another extension's `agent_settled` handler that waits this long, loaded
+	 * `before` or `after` the alerts: Pi awaits every settle handler in load
+	 * order before a manual compaction starts.
+	 */
+	slowSettle?: { ms: number; order: "before" | "after" };
 }
 
 /** A parent session whose first run stays open until released or aborted; later requests answer "Noted.". */
@@ -93,6 +103,8 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 
 	const manager = SessionManager.inMemory(dir);
 	const errors: string[] = [];
+	/** The model context of every request, in order. */
+	const contexts: string[] = [];
 	let requests = 0;
 	let release: (() => void) | undefined;
 	const holdingStarted = new AbortController();
@@ -109,6 +121,9 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		noContextFiles: true,
 		systemPrompt: "Offline attention-alert test.",
 		extensionFactories: [
+			(pi) => {
+				if (options.slowSettle?.order === "before") waitAtSettle(pi, options.slowSettle.ms);
+			},
 			(pi) => {
 				installAttentionAlerts(pi, POLL_MS);
 				pi.registerTool({
@@ -129,10 +144,11 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 					baseUrl: MODEL.baseUrl,
 					apiKey: "offline-key",
 					models: [MODEL],
-					streamSimple(model, _context, streamOptions) {
+					streamSimple(model, context, streamOptions) {
 						requests += 1;
+						contexts.push(JSON.stringify(context.messages));
 						const stream = new AssistantMessageEventStream();
-						const first = requests === 1;
+						const first = requests === 1 && options.holdIn !== "nothing";
 
 						if (first && options.holdIn === "stream") {
 							const aborted: AssistantMessage = {
@@ -184,6 +200,9 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 					},
 				});
 			},
+			(pi) => {
+				if (options.slowSettle?.order === "after") waitAtSettle(pi, options.slowSettle.ms);
+			},
 		],
 	});
 
@@ -227,6 +246,8 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		session,
 		holding,
 		requests: () => requests,
+		/** The model context of request `n` (1-based), as JSON. */
+		context: (n: number) => contexts[n - 1] ?? "",
 		release: () => release?.(),
 		hasUI: () => session.extensionRunner.createContext().hasUI,
 		/** An earlier finished exchange, so a manual compaction has something to summarize. */
@@ -250,13 +271,18 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 	};
 }
 
+/** An `agent_settled` handler of another extension that waits `ms` before it returns. */
+function waitAtSettle(pi: ExtensionAPI, ms: number): void {
+	pi.on("agent_settled", () => sleep(ms));
+}
+
 /** A running direct child whose state file shows the same call failing 4 times in a row. */
-function failingChild(): void {
-	const sessionFile = join(createTestDir(), "child.jsonl");
+function failingChild(id = "c1"): void {
+	const sessionFile = join(createTestDir(), `${id}.jsonl`);
 
 	setRunningSubagentForTest({
-		id: "c1",
-		name: "prober",
+		id,
+		name: `prober-${id}`,
 		task: "Probe the database",
 		agent: "worker",
 		mode: "background",
@@ -276,17 +302,77 @@ function failingChild(): void {
 	);
 }
 
-void describe("needs-attention alerts at Pi's queue boundary", () => {
+/** The child ids of the recorded alerts, in session order. */
+function alertedChildren(entries: SessionEntry[]): unknown[] {
+	return entries.map((entry) =>
+		entry.type === "custom_message" && entry.details instanceof Object && "id" in entry.details
+			? entry.details.id
+			: undefined,
+	);
+}
+
+void describe("needs-attention alerts at Pi's real boundaries", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	void it("records an alert that Escape cleared from the queue after the run settles, without a turn and charged once", async (t) => {
+	void it("injects an alert due while the run is busy once before the run settles, and the run continues to read it", async (t) => {
 		startObservationTask(undefined);
 		const parent = await parentSession(t);
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
 		failingChild();
 		await sleep(POLLS_MS);
-		assert.equal(parent.alertEntries().length, 0, "the alert waits in the queue as a steer");
+		assert.equal(parent.session.agent.hasQueuedMessages(), false, "nothing waits in Pi's clearable steer queue");
+		assert.equal(parent.alertEntries().length, 0, "the alert waits for the end of the run");
+
+		parent.release();
+		await run;
+		await sleep(POLLS_MS);
+
+		assert.equal(parent.alertEntries().length, 1);
+		assert.equal(parent.requests(), 3, "the run continued once after it would have settled");
+		assert.match(parent.context(3), /prober-c1 \[c1\]/, "the continued request carries the alert");
+		assert.doesNotMatch(parent.context(2), /prober-c1/, "the alert was not in the run before the settle");
+		assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
+	});
+
+	void it("injects the alerts of two children due while the run is busy once each, in order, with one continuation", async (t) => {
+		startObservationTask(undefined);
+		const parent = await parentSession(t);
+		const run = parent.session.prompt("Probe the children.");
+		await parent.holding;
+		failingChild("c1");
+		failingChild("c2");
+		await sleep(POLLS_MS);
+		assert.equal(parent.session.agent.hasQueuedMessages(), false);
+
+		parent.release();
+		await run;
+		await sleep(POLLS_MS);
+
+		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1", "c2"]);
+		assert.equal(parent.requests(), 3, "one continuation reads both");
+		assert.equal(remainingAttentionAlerts(), 6);
+	});
+
+	void it("wakes an idle parent: a run starts with the alert as its input", async (t) => {
+		startObservationTask(undefined);
+		const parent = await parentSession(t, { mode: "tui", holdIn: "nothing" });
+		failingChild();
+		await sleep(POLLS_MS);
+		await parent.session.waitForIdle();
+
+		assert.equal(parent.alertEntries().length, 1);
+		assert.equal(parent.requests(), 1, "the alert started one run");
+		assert.match(parent.context(1), /prober-c1 \[c1\]/);
+	});
+
+	void it("records an alert due when Escape stops a busy run at the settle, without a turn and charged once", async (t) => {
+		startObservationTask(undefined);
+		const parent = await parentSession(t);
+		const run = parent.session.prompt("Probe the children.");
+		await parent.holding;
+		failingChild();
+		await sleep(POLLS_MS);
 
 		// Escape in Pi's interactive mode: clear the queued messages, then abort the run.
 		parent.session.clearQueue();
@@ -294,29 +380,87 @@ void describe("needs-attention alerts at Pi's queue boundary", () => {
 		await run;
 		await sleep(POLLS_MS);
 
-		assert.equal(parent.alertEntries().length, 1, "the cleared alert is recorded once after the settle");
+		assert.equal(parent.alertEntries().length, 1, "recorded once at the settle");
 		assert.equal(parent.requests(), 1, "recording it started no turn");
 		assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
 	});
 
-	void it("records a consumed alert once and never shows it again after the run settles", async (t) => {
+	void it("records an alert due after Escape stopped the run without a turn, and wakes again from the next run on", async (t) => {
 		startObservationTask(undefined);
 		const parent = await parentSession(t);
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
+		parent.session.clearQueue();
+		await parent.session.abort();
+		await run;
+
+		failingChild("c1");
+		await sleep(POLLS_MS);
+		assert.equal(parent.alertEntries().length, 1, "recorded while the parent is idle");
+		assert.equal(parent.requests(), 1, "recording it started no turn");
+
+		await parent.session.prompt("Continue.");
+		failingChild("c2");
+		await sleep(POLLS_MS);
+		await parent.session.waitForIdle();
+		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1", "c2"]);
+		assert.equal(parent.requests(), 3, "after the next run, an alert wakes the parent again");
+	});
+
+	void it("records an alert once when Escape and then /compact stop a busy run, also after the next run", async (t) => {
+		startObservationTask(undefined);
+		const parent = await parentSession(t, { mode: "tui", holdIn: "tool", laterResponseMs: POLLS_MS });
+		parent.seedHistory();
+		const run = parent.session.prompt("Probe the children.");
+		await parent.holding;
 		failingChild();
 		await sleep(POLLS_MS);
-		parent.release();
-		await run;
-		await sleep(POLLS_MS);
 
-		assert.equal(parent.requests(), 2, "the steer reached the model in the same run");
-		assert.equal(parent.alertEntries().length, 1);
+		parent.session.clearQueue();
+		await parent.session.abort();
+		await run;
+		const compaction = await parent.session.compact();
+		assert.match(compaction.summary, /^Noted\./, "the compaction ran and asked the model for its summary");
+		assert.equal(parent.alertEntries().length, 1, "recorded once, before the compaction");
+
+		await parent.session.prompt("Continue.");
+		await sleep(POLLS_MS);
+		assert.equal(parent.alertEntries().length, 1, "no second copy after the next run");
 		assert.equal(remainingAttentionAlerts(), 7);
 	});
 
+	for (const order of ["before", "after"] as const) {
+		void it(`records an alert once when a manual compaction stops a busy run while another extension's settle handler waits (${order} the alerts)`, async (t) => {
+			startObservationTask(undefined);
+
+			const parent = await parentSession(t, {
+				mode: "tui",
+				holdIn: "stream",
+				laterResponseMs: POLLS_MS,
+				slowSettle: { ms: 4 * POLLS_MS, order },
+			});
+
+			parent.seedHistory();
+			const run = parent.session.prompt("Probe the children.");
+			await parent.holding;
+			failingChild();
+			await sleep(POLLS_MS);
+
+			// `/compact` typed while the model streams: Pi aborts the run without clearing the queue.
+			await parent.session.compact();
+			await run;
+			assert.equal(parent.alertEntries().length, 1, "recorded once by the time the compaction ends");
+			assert.equal(parent.requests(), 2, "the stopped run and the compaction summary; the alert started no turn");
+
+			await parent.session.prompt("Continue.");
+			await sleep(POLLS_MS);
+			assert.equal(parent.alertEntries().length, 1, "no second copy after the next run");
+			assert.equal(remainingAttentionAlerts(), 7);
+		});
+	}
+
 	for (const mode of ["rpc", "print"] as const) {
-		void it(`leaves an alert that a ${mode} abort kept in the queue to the next run: recorded once`, async (t) => {
+		void it(`records an alert due when a ${mode} abort stops a busy run once at the settle, and never again`, async (t) => {
 			startObservationTask(undefined);
 			const parent = await parentSession(t, { mode, holdIn: "stream" });
 			assert.equal(parent.hasUI(), mode === "rpc", "Pi's RPC mode has a UI; print mode has none");
@@ -329,16 +473,17 @@ void describe("needs-attention alerts at Pi's queue boundary", () => {
 			await parent.session.abort();
 			await run;
 			await sleep(POLLS_MS);
-			assert.equal(parent.alertEntries().length, 0, "the steer is still queued after the settle");
+			assert.equal(parent.alertEntries().length, 1, "recorded at the settle");
+			assert.equal(parent.requests(), 1, "recording it started no turn");
 
 			await parent.session.prompt("Continue.");
 			await sleep(POLLS_MS);
-			assert.equal(parent.alertEntries().length, 1, "the next run records the queued alert, and only it");
+			assert.equal(parent.alertEntries().length, 1, "the next run shows no second copy");
 			assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
 		});
 	}
 
-	void it("records an alert once when Escape clears it during the model's open response, also after the next run", async (t) => {
+	void it("records an alert once when Escape stops the model's open response, also after the next run", async (t) => {
 		startObservationTask(undefined);
 		const parent = await parentSession(t, { mode: "tui", holdIn: "stream" });
 		assert.equal(parent.hasUI(), true);
@@ -351,34 +496,12 @@ void describe("needs-attention alerts at Pi's queue boundary", () => {
 		await parent.session.abort();
 		await run;
 		await sleep(POLLS_MS);
-		assert.equal(parent.alertEntries().length, 1, "recorded again after the settle");
+		assert.equal(parent.alertEntries().length, 1, "recorded at the settle");
 		assert.equal(parent.requests(), 1, "recording it started no turn");
 
 		await parent.session.prompt("Continue.");
 		await sleep(POLLS_MS);
 		assert.equal(parent.alertEntries().length, 1, "no second copy after the next run");
 		assert.equal(remainingAttentionAlerts(), 7);
-	});
-
-	void it("leaves an alert that a manual compaction's abort kept in the queue to the next run: recorded once", async (t) => {
-		startObservationTask(undefined);
-		// The summary takes several polls, so passes run while the session compacts.
-		const parent = await parentSession(t, { mode: "tui", holdIn: "stream", laterResponseMs: POLLS_MS });
-		parent.seedHistory();
-		const run = parent.session.prompt("Probe the children.");
-		await parent.holding;
-		failingChild();
-		await sleep(POLLS_MS);
-
-		// `/compact` typed while the model streams: Pi aborts the run without clearing the queue.
-		const compaction = await parent.session.compact();
-		await run;
-		await sleep(POLLS_MS);
-		assert.equal(compaction.summary, "Noted.", "the compaction ran and asked the model for its summary");
-		assert.equal(parent.alertEntries().length, 0, "the steer is still queued after the compaction");
-
-		await parent.session.prompt("Continue.");
-		await sleep(POLLS_MS);
-		assert.equal(parent.alertEntries().length, 1, "the next run records the queued alert, and only it");
 	});
 });
