@@ -208,3 +208,125 @@ exit 1 (caught)
 ✖ failing tests:
 ✖ suggests no ended member of an ambiguous name, and lists who is reachable instead (6.405856ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+=== Round 3 (repairs): each mutation must fail a test; every file is restored after its run (runner: apply one exact replacement, node --test with PI_SUBAGENT_* unset and a 240 s timeout, restore) ===
+
+MUTATION (P1 a takeover that finds the dead owner's token file gone looks again (R2-1)) src/session/root-owner.ts: "		if (isMissingFile(error)) return false;
+
+		throw error;
+	}
+
+	unlinkSync(removed);" -> "		throw error;
+	}
+
+	unlinkSync(removed);"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ the claim on a top-level session's messages (1176.97351ms)
+ℹ pass 6
+ℹ fail 6
+✖ is taken over from a dead owner, whose grant then neither holds nor releases anything (2.471774ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-5kltnW/root-owner.lock/8cd6b0663f9d27d5ad3707b5385a889d' -> '/tmp/subagents-test-5kltnW/root-owner.staging/removed-8cd6b0663f9d27d5ad3707b5385a889d'
+✖ is released only by its holder, and a released claim is not taken back by its old grant (1.091769ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-wHaBkN/root-owner.lock/d8f76484401cbcc35d55da569be5b2a6' -> '/tmp/subagents-test-wHaBkN/root-owner.staging/removed-d8f76484401cbcc35d55da569be5b2a6'
+✖ never grants a claim from a superseded look at the lock (2.591832ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-ce3NGl/root-owner.lock/ce3e4bd7d503236afd9161d60d5933e8' -> '/tmp/subagents-test-ce3NGl/root-owner.staging/removed-ce3e4bd7d503236afd9161d60d5933e8'
+✖ lets exactly one of two claimants take over a dead owner (1.97017ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-3x9yvp/root-owner.lock/a24e6e9404fc03325c6d9542ac57363a' -> '/tmp/subagents-test-3x9yvp/root-owner.staging/removed-a24e6e9404fc03325c6d9542ac57363a'
+✖ lets exactly one of several real processes take over a dead owner (638.385843ms)
+
+MUTATION (P1 a takeover renames the dead owner's token file by its token, not the lock by its path (R2-1)) src/session/root-owner.ts: "		if (!owners.every((owner) => renameOut(directory, owner.token))) continue;" -> "		if (owners.length > 0) renameSync(lock, join(directory, STAGING_FOLDER, `removed-${randomBytes(TOKEN_BYTES).toString("hex")}`)); // MUTANT: the lock by its path"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ the claim on a top-level session's messages (1326.734857ms)
+ℹ pass 8
+ℹ fail 4
+✖ never grants a claim from a superseded look at the lock (5.385438ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+✖ lets exactly one of two claimants take over a dead owner (2.728094ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+✖ lets exactly one of several real processes take over a dead owner (767.332978ms)
+  AssertionError [ERR_ASSERTION]: {"owned":true} exited without a result {"owned":true} {"owned":true}
+✖ lets exactly one of several threads take over a dead owner, round after round (523.327428ms)
+  AssertionError [ERR_ASSERTION]: every racer thread finished
+
+MUTATION (P1 a claim lands only on an empty lock (R2-1)) src/session/root-owner.ts: "		renameSync(staged, join(directory, LOCK_FOLDER));" -> "		rmSync(join(directory, LOCK_FOLDER), { recursive: true, force: true }); renameSync(staged, join(directory, LOCK_FOLDER)); // MUTANT"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ the claim on a top-level session's messages (1243.456039ms)
+ℹ pass 10
+ℹ fail 2
+✖ lets exactly one of several real processes take over a dead owner (589.480338ms)
+  AssertionError [ERR_ASSERTION]: {"owned":true} {"owned":false} {"owned":true} {"owned":false}
+✖ lets exactly one of several threads take over a dead owner, round after round (626.563525ms)
+  AssertionError [ERR_ASSERTION]: round 1: 3 owners
+
+MUTATION (P1 a live owner refuses the claim (R2-1)) src/session/root-owner.ts: "		if (live?.pid !== undefined) return { owned: false, pid: live.pid };" -> "		void live; // MUTANT"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8430.645534ms)
+✖ the claim on a top-level session's messages (2288.202249ms)
+ℹ pass 4
+ℹ fail 8
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (2040.83475ms)
+  AssertionError [ERR_ASSERTION]: the owner's claimed letter is not shown twice
+✖ lets a process that has the session open take it over by a send once the owner has crashed (2023.698305ms)
+  AssertionError [ERR_ASSERTION]: a non-owner shows nothing
+✖ stops sending once another process holds the claim, and leaves that owner's record at its quit (4362.538738ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+✖ is refused while another live process owns it (5.335223ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+
+MUTATION (P1 still the owner only while the own token file is in the lock (R2-1)) src/session/root-owner.ts: "	return existsSync(join(directory, LOCK_FOLDER, grant.token));" -> "	return grant.token.length > 0; // MUTANT"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (11874.60259ms)
+✖ the claim on a top-level session's messages (1280.847928ms)
+ℹ pass 9
+ℹ fail 3
+✖ stops sending once another process holds the claim, and leaves that owner's record at its quit (4029.299725ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+✖ is taken over from a dead owner, whose grant then neither holds nor releases anything (3.51675ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ is released only by its holder, and a released claim is not taken back by its old grant (1.583036ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+MUTATION (P1 the cached grant is checked against the lock (R2-1)) src/runtime/tree-identity.ts: "	if (owner?.directory === directory && holdsRootOwnership(directory, owner.grant)) return true;" -> "	if (owner?.directory === directory) return true; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (10919.96117ms)
+ℹ pass 2
+ℹ fail 1
+✖ stops sending once another process holds the claim, and leaves that owner's record at its quit (3873.416433ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+
+MUTATION (P1 a fresh claim makes this process the session's member (R2-2)) src/runtime/tree-identity.ts: "	becomeMember(directory, own);
+
+	return true;" -> "	void becomeMember; // MUTANT
+
+	return true;"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8334.888336ms)
+ℹ pass 2
+ℹ fail 1
+✖ lets a process that has the session open take it over by a send once the owner has crashed (3980.013693ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+
+MUTATION (P1 a fresh claim starts the receiver (R2-2)) src/runtime/tree-identity.ts: "	if (hasMembers || inbox.receiverWanted) inbox.startReceiver?.();" -> "	void inbox; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8652.36856ms)
+ℹ pass 2
+ℹ fail 1
+✖ lets a process that has the session open take it over by a send once the owner has crashed (4408.424981ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+MUTATION (P1 a fresh claim writes the root record (R2-2)) src/runtime/tree-identity.ts: "	if (hasMembers) joinTree(directory, own);" -> "	void hasMembers; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8253.685328ms)
+ℹ pass 2
+ℹ fail 1
+✖ lets a process that has the session open take it over by a send once the owner has crashed (3995.015387ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
