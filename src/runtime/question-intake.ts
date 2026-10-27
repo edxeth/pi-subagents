@@ -6,7 +6,7 @@ import {
 	markClaimAccepted,
 	writeReceipt,
 } from "../session/inbox.ts";
-import type { MemberRelation } from "./message-rules.ts";
+import type { EnvelopeRelation } from "./tree-view.ts";
 
 /**
  * The receiver's half of a child's question (ADR 0006, "Questions", check 4):
@@ -29,14 +29,14 @@ import type { MemberRelation } from "./message-rules.ts";
 
 /** What intake knows of a letter's sender: its relation to this session, and whether this session waits for its result. */
 interface QuestionSender {
-	relation: MemberRelation;
+	relation: EnvelopeRelation;
 	awaited: boolean;
 }
 
 /** Why the receiver declines this letter, or undefined when it is not a question it must decline. */
 function questionDecline(
 	letter: Letter,
-	relation: MemberRelation,
+	relation: EnvelopeRelation,
 	awaited: boolean,
 	oneShot: boolean,
 ): string | undefined {

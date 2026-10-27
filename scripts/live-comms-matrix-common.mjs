@@ -133,6 +133,7 @@ export default function (pi) {
 				parentSession: process.env.PI_SUBAGENT_PARENT_SESSION ?? null,
 				messageTo: process.env.PI_SUBAGENT_MESSAGE_TO ?? null,
 				messageFrom: process.env.PI_SUBAGENT_MESSAGE_FROM ?? null,
+				treeDir: process.env.PI_SUBAGENT_TREE_DIR ?? null,
 				messagingOff: process.env.PI_SUBAGENT_DISABLE_MESSAGING === "1",
 			}, null, 2),
 		);

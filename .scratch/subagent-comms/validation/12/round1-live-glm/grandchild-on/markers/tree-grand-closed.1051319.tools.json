@@ -1,0 +1,27 @@
+{
+  "active": [
+    "read",
+    "bash",
+    "edit",
+    "write",
+    "subagent_message",
+    "caller_ping",
+    "hold_step",
+    "codemode"
+  ],
+  "all": [
+    "read",
+    "bash",
+    "powershell",
+    "edit",
+    "write",
+    "grep",
+    "find",
+    "ls",
+    "subagent_message",
+    "caller_ping",
+    "hold_step",
+    "codemode",
+    "tool_search"
+  ]
+}

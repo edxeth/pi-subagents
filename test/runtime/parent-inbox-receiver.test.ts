@@ -18,6 +18,8 @@ import {
 	takeReceipt,
 	writeLetter,
 } from "../../src/session/inbox.ts";
+import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
+import { memberIdForInbox, writeMemberRecord } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -403,6 +405,54 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.equal(p.recorder.sentMessages.length, 1);
 		} finally {
 			p.stop();
+		}
+	});
+
+	// Review round 1: a crash while a launch was pending leaves the child's tree record but no launch result.
+	void it("rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch", async () => {
+		const savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
+		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+		const dir = createTestDir();
+		const saved = SessionManager.create(dir, dir);
+		// The process crashed before the subagent tool returned, so the transcript has no launch result.
+		saved.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
+		const inbox = inboxPathForSession(saved.getSessionFile() ?? "");
+		// The harness's cwd names the artifact folder, as Pi's does.
+		const tree = join(getSessionArtifactDir("/repo", saved.getSessionId()), "tree");
+		const childInbox = inboxPathForSession(join(createTestDir(), "c1.jsonl"));
+		const scout = { inbox: childInbox, name: "scout", agent: "worker", cwd: "/repo" };
+
+		writeMemberRecord(tree, {
+			id: memberIdForInbox(childInbox),
+			name: "scout",
+			agent: "worker",
+			inbox: childInbox,
+			parentInbox: inbox,
+			sessionFile: undefined,
+			cwd: "/repo",
+			messageTo: "parent, children",
+			messageFrom: "parent, children",
+			state: "running",
+			pid: process.pid,
+			updatedAt: Date.now(),
+		});
+		const letter = queueLetter(inbox, scout, "src/db.ts changed");
+		// A new process: no running record, no launch yet, nothing kept in globalThis.
+		runningSubagents.clear();
+		globalThis.piSubagentsParentInboxV1 = undefined;
+		globalThis.piSubagentsTopLevelTreeV1 = undefined;
+		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
+		p.start("resume");
+
+		try {
+			assert.equal((await waitForReceipt(inbox, letter)).verdict, "accepted");
+			assert.equal(p.recorder.sentMessages.length, 1);
+			assert.deepEqual(listPendingLetters(inbox), []);
+		} finally {
+			p.stop();
+
+			if (savedArtifactRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
+			else process.env.PI_ARTIFACT_PROJECT_ROOT = savedArtifactRoot;
 		}
 	});
 

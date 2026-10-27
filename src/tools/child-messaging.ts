@@ -1,9 +1,15 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type MessageAddress, messageFamily } from "../runtime/message-family.ts";
+import { messageFamily } from "../runtime/message-family.ts";
 import { installMessageReceiver } from "../runtime/message-receiver.ts";
-import { childFacts, launchedParentFacts, type MemberFacts, readOwnMessageRules } from "../runtime/message-rules.ts";
-import { parentProcessGone } from "../runtime/parent-process.ts";
+import { launchedParentAgent, readOwnMessageRules } from "../runtime/message-rules.ts";
+import { createSendLedger } from "../runtime/message-send-ledger.ts";
+import { parentSessionGone } from "../runtime/parent-presence.ts";
+import { installChildTreeMembership } from "../runtime/tree-membership.ts";
+import { isProcessAlive, type TreeSources } from "../runtime/tree-members.ts";
+import { resolveTreeRecipient } from "../runtime/tree-send.ts";
+import type { TreeMember } from "../runtime/tree-view.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
+import { memberIdForInbox } from "../session/tree-directory.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { createAskParent } from "./child-question.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
@@ -12,20 +18,23 @@ import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "./timeout-reminders.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 
 /**
- * A subagent's half of tree messaging (ADR 0006; tickets 03, 04 and 07), in
- * the child extension graph: the receiver of its own inbox, and
- * `subagent_message` to its parent (`to: "parent"`, the inbox in
- * `PI_SUBAGENT_PARENT_INBOX`) and, when it can spawn, to its own running
- * children, which the main extension in the same process publishes
- * (`message-family.ts`). A question goes only to the parent
- * (`child-question.ts`); `outcome` records its "needs input" outcome.
+ * A subagent's half of tree messaging (ADR 0006; tickets 03, 04, 07 and 12),
+ * in the child extension graph: its own record in the tree directory
+ * (`tree-membership.ts`), the receiver of its own inbox, and
+ * `subagent_message` to any member of its tree that both sides' rules allow:
+ * its parent (the inbox in `PI_SUBAGENT_PARENT_INBOX`), its own children,
+ * which the main extension in the same process publishes
+ * (`message-family.ts`), and every other member the tree directory in
+ * `PI_SUBAGENT_TREE_DIR` records. A question goes only to the parent
+ * (`child-question.ts`; ticket 08); `outcome` records its "needs input"
+ * outcome.
  *
  * The rules are the ones the child launched with (`PI_SUBAGENT_MESSAGE_TO`,
- * `PI_SUBAGENT_MESSAGE_FROM`). The tool checks the child's own
- * `message-to` against its parent, whose identity the launch passes in
- * `PI_SUBAGENT_PARENT_AGENT`; the parent's `message-from` is not passed, so
- * the parent's intake checks it. For its own children the tool checks both
- * sides, like the top-level session's tool.
+ * `PI_SUBAGENT_MESSAGE_FROM`); every member's launch-time rules are in its
+ * record, so the tool checks both sides before it writes. A parent with no
+ * record yet is known only by the agent its launch passed in
+ * `PI_SUBAGENT_PARENT_AGENT`; its `message-from` is then checked by its intake
+ * alone.
  *
  * The tool is not registered with `PI_SUBAGENT_DISABLE_MESSAGING=1` (which
  * also removes the receiver), with `message-to: none`, when `deny-tools`
@@ -34,44 +43,14 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  * this graph never loads.
  */
 
-/** The address of the sender's parent; ADR 0006 names it `parent`. */
-const PARENT_ADDRESS = "parent";
-
-/** Where a child's tool can send, from its runtime's facts. */
-interface ChildReach {
-	parentInbox: string | undefined;
-	/** The parent as this child sees it. */
-	parent: MemberFacts;
-	/** This child as its parent sees it. */
-	self: MemberFacts;
-	spawns: boolean;
-}
-
-function resolveAddress(to: string, reach: ChildReach): MessageAddress {
-	const address = to.trim();
-
-	if (address.toLowerCase() === PARENT_ADDRESS && reach.parentInbox) {
-		return {
-			recipient: { label: PARENT_ADDRESS, inbox: reach.parentInbox },
-			relation: "parent",
-			rules: { messageFrom: undefined, receiver: reach.parent, sender: reach.self },
-		};
-	}
-
-	const family = reach.spawns ? messageFamily() : undefined;
-
-	if (family) return family.resolveChild(address);
-	const known = reach.parentInbox ? PARENT_ADDRESS : "nobody";
-
-	return { refusal: `Refused: "${address}" is not a member you can reach. You can reach: ${known}.` };
-}
-
 export function installChildMessaging(
 	pi: ExtensionAPI,
 	env: NodeJS.ProcessEnv,
 	deniedTools: readonly string[],
 	outcome: QuestionOutcome,
 ): void {
+	// Before the receiver: its intake reads the record this session start writes. The receiver reads the same directory.
+	const directory = installChildTreeMembership(pi, env);
 	installMessageReceiver(pi, env);
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
@@ -79,7 +58,7 @@ export function installChildMessaging(
 
 	// ADR 0006, item 7: the wrap-up run only reports.
 	if (env[PI_SUBAGENT_TIMEOUT_WRAP_UP] === "1" || deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME)) return;
-	const { messageTo } = readOwnMessageRules(env);
+	const { messageTo, messageFrom } = readOwnMessageRules(env);
 
 	if (messageTo === "none") return;
 	// The launch, resume and wrap-up set it; empty only when the launching parent named no inbox.
@@ -92,19 +71,42 @@ export function installChildMessaging(
 	const agent = env.PI_SUBAGENT_AGENT || "subagent";
 	const ownInbox = inboxPathForSession(sessionFile);
 
-	const reach: ChildReach = {
+	const self: TreeMember = {
+		id: memberIdForInbox(ownInbox),
+		aliases: [],
+		name,
+		agent: env.PI_SUBAGENT_AGENT || undefined,
+		inbox: ownInbox,
 		parentInbox,
-		parent: launchedParentFacts(env),
-		self: childFacts(env.PI_SUBAGENT_AGENT || undefined),
-		spawns,
+		root: false,
+		sessionFile,
+		running: true,
+		verifier: false,
+		messageTo,
+		messageFrom,
 	};
+
+	const parent = parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined;
+
+	const sources = (): TreeSources => ({
+		directory,
+		self,
+		parent,
+		children: spawns ? (messageFamily()?.children() ?? []) : [],
+		alive: isProcessAlive,
+	});
+
+	const ledger = createSendLedger(() => directory, self.id);
 
 	registerSubagentMessageTool(pi, {
 		self: `${name} (${agent})`,
 		sender: { name, agent },
 		ownInbox: () => ownInbox,
 		messageTo,
-		resolveAddress: (to) => resolveAddress(to, reach),
-		askParent: createAskParent(outcome, () => parentProcessGone(env)),
+		ledger,
+		resolveAddress: (to, _ctx, kind) =>
+			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
+		// The parent's member in the tree, not only the process that launched this child (`parent-presence.ts`).
+		askParent: createAskParent(outcome, () => parentSessionGone(directory, parentInbox, env)),
 	});
 }

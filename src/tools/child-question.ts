@@ -2,7 +2,7 @@ import type { AgentToolResult, ExtensionContext } from "@earendil-works/pi-codin
 import { createLetterId, type LetterSender } from "../session/inbox.ts";
 import type { MessageRecipient } from "../runtime/message-sender.ts";
 import { openQuestion, recordOpenQuestion, withdrawOpenQuestion } from "../runtime/open-question.ts";
-import { askParent, type QuestionPath } from "../runtime/question-sender.ts";
+import { askParent, type QuestionLog, type QuestionPath, questionLog } from "../runtime/question-sender.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
 
 /**
@@ -28,6 +28,8 @@ export interface ParentQuestion {
 	sender: LetterSender;
 	body: string;
 	replyTo: string | undefined;
+	/** Write the question's entry in the tree's metadata log (ADR 0006, "Metadata log"). */
+	log(entry: QuestionLog): void;
 }
 
 export type AskParent = (
@@ -40,12 +42,15 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
 	return { content: [{ type: "text", text }], details };
 }
 
-/** `parentGone`: positive evidence that the parent has no running process (`src/runtime/parent-process.ts`). */
+/** `parentGone`: positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`). */
 export function createAskParent(outcome: QuestionOutcome, parentGone: () => boolean): AskParent {
 	return async (question, signal, ctx) => {
 		const open = openQuestion();
 
 		if (open) {
+			// Refused by the sender's own check, before a letter exists.
+			question.log({ verdict: "refused", id: undefined });
+
 			throw new Error(
 				`Refused: your question ${open.id} to your parent is still open, and you can have one open question at a time. Wait for its answer, or put this question in your final report.`,
 			);
@@ -69,6 +74,8 @@ export function createAskParent(outcome: QuestionOutcome, parentGone: () => bool
 			withdrawOpenQuestion(id);
 			throw error;
 		}
+
+		question.log(questionLog(path));
 
 		// The letter is out and the parent may hold it: the question stays open; the call still fails with the error.
 		if (path.path === "unresolved") throw path.error;

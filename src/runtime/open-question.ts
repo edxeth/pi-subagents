@@ -1,4 +1,4 @@
-import type { MemberRelation } from "./message-rules.ts";
+import type { EnvelopeRelation } from "./tree-view.ts";
 
 /**
  * The open question of this member (ADR 0006, "Questions"; "Budgets": one
@@ -54,7 +54,7 @@ export function forgetOpenQuestion(): void {
 }
 
 /** The receiver showed a letter: a reply from the parent to the open question answers it. */
-export function noteShownLetter(letter: { replyTo: string | undefined }, relation: MemberRelation): void {
+export function noteShownLetter(letter: { replyTo: string | undefined }, relation: EnvelopeRelation): void {
 	const open = slot().open;
 
 	if (open && relation === "parent" && letter.replyTo === open.id) slot().open = undefined;

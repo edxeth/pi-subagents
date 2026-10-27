@@ -11,10 +11,11 @@ export interface AcceptedLetterMark {
 }
 
 /**
- * What a session has spent of its per-task message budgets as a receiver
- * (ADR 0006, "Budgets"), stored in the `messages` field of the task budget
- * file. The accepted list never grows past the receiver's letter budget, so
- * it also gives the letter count and the count per sender.
+ * What a session has spent of its per-task message budgets (ADR 0006,
+ * "Budgets"), stored in the `messages` field of the task budget file: as a
+ * receiver, and the sideways and long-hop letters it sent. The accepted list
+ * never grows past the receiver's letter budget, so it also gives the letter
+ * count and the count per sender.
  */
 export interface MessageBudgetSpend {
 	/** Rendered bytes of the accepted letters, header included. */
@@ -22,10 +23,12 @@ export interface MessageBudgetSpend {
 	/** Turns the accepted letters started in an idle receiver. */
 	wakes: number;
 	accepted: AcceptedLetterMark[];
+	/** Letters this session sent to members that are neither its parent nor its children. */
+	sideways: number;
 }
 
 export function emptyMessageSpend(): MessageBudgetSpend {
-	return { bytes: 0, wakes: 0, accepted: [] };
+	return { bytes: 0, wakes: 0, accepted: [], sideways: 0 };
 }
 
 function isCount(value: number | undefined): value is number {
@@ -56,6 +59,10 @@ export function readMessageSpend(value: JsonValue | undefined): MessageBudgetSpe
 	const wakes = readJsonNumber(value.wakes);
 
 	if (!isCount(bytes) || !isCount(wakes)) return { unreadable: "field messages has no byte or wake count" };
+	// A file written before the sideways budget existed sent none in its task.
+	const sideways = value.sideways === undefined ? 0 : readJsonNumber(value.sideways);
+
+	if (!isCount(sideways)) return { unreadable: "field messages has a sideways count that is not a count" };
 
 	if (!Array.isArray(value.accepted)) return { unreadable: "field messages has no accepted list" };
 	const accepted: AcceptedLetterMark[] = [];
@@ -67,5 +74,5 @@ export function readMessageSpend(value: JsonValue | undefined): MessageBudgetSpe
 		accepted.push(mark);
 	}
 
-	return { bytes, wakes, accepted };
+	return { bytes, wakes, accepted, sideways };
 }

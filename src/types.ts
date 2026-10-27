@@ -210,6 +210,8 @@ export interface RunningSubagent {
 	launchMetadata?: StoredSubagentLaunchMetadata;
 	/** The PI_SUBAGENT_PARENT_INBOX this run got at launch or resume; its timeout wrap-up restart gets the same. */
 	parentInbox?: string;
+	/** The PI_SUBAGENT_TREE_DIR this run got at launch or resume; its timeout wrap-up restart gets the same. */
+	treeDirectory?: string;
 	contextLabel?: string;
 	activity?: string;
 	taskPreview?: string;

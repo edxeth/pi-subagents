@@ -65,6 +65,7 @@
 		"test:e2e-live-child-message": "node scripts/test-e2e-live-child-message.mjs",
 		"test:e2e-live-question": "node scripts/test-e2e-live-question.mjs",
 		"test:e2e-live-comms-matrix": "node scripts/test-e2e-live-comms-matrix.mjs",
+		"test:e2e-live-tree-message": "node scripts/test-e2e-live-tree-message.mjs",
 		"test:frontmatter-auto-exit-no-session": "node scripts/test-frontmatter-auto-exit-no-session.mjs",
 		"test:frontmatter-cwd": "node scripts/test-frontmatter-cwd.mjs",
 		"test:frontmatter-enabled": "node scripts/test-frontmatter-enabled.mjs",

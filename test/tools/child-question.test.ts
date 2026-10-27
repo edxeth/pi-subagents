@@ -14,6 +14,7 @@ import {
 	takeReceipt,
 	writeReceipt,
 } from "../../src/session/inbox.ts";
+import { readMessageLog } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -322,7 +323,8 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 
 	void it("ask and end without a letter: a parent with no running process gets the question only in the outcome", async (t) => {
 		const exit = mockExit(t);
-		const child = loadChild(t, { env: { PI_SUBAGENT_PARENT_PID: exitedPid() } });
+		const tree = createTestDir();
+		const child = loadChild(t, { env: { PI_SUBAGENT_PARENT_PID: exitedPid(), PI_SUBAGENT_TREE_DIR: tree } });
 
 		const result = await drive(t, child.ask({}));
 
@@ -331,6 +333,10 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.deepEqual(listPendingLetters(child.parentInbox), [], "no letter is written");
 		assert.equal(existsSync(join(child.parentInbox, "receipts")), false);
 		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
+		// The metadata log holds every message (ADR 0006): no letter, so no id; declined, as a receiver that cannot answer live.
+		assert.partialDeepStrictEqual(readMessageLog(tree), [
+			{ kind: "question", verdict: "declined", detail: "no running parent process", id: undefined },
+		]);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(exit.mock.callCount(), 1);
 	});
@@ -537,7 +543,8 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 
 	void it("a question the parent drops opens nothing and records nothing", async (t) => {
 		mockExit(t);
-		const child = loadChild(t);
+		const tree = createTestDir();
+		const child = loadChild(t, { env: { PI_SUBAGENT_TREE_DIR: tree } });
 
 		const result = await drive(t, child.ask({}), () =>
 			answerLetters(child.parentInbox, "dropped", "the wake budget (4 per task) is spent"),
@@ -551,6 +558,14 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(sidecar(child.sessionFile), undefined);
 		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
 		assert.match(textOf(next), /^Accepted by parent/, "nothing was open");
+		// Both letters are in the metadata log with the verdicts of their receipts.
+		const log = readMessageLog(tree);
+		assert.partialDeepStrictEqual(log, [
+			{ kind: "question", verdict: "dropped" },
+			{ kind: "question", verdict: "accepted" },
+		]);
+		assert.equal(log.length, 2);
+		assert.ok(log.every((entry) => entry.id?.startsWith("m-") && entry.detail === undefined));
 	});
 
 	void it("a question to any member but the parent is refused before writing; nothing is recorded and no run ends", async (t) => {

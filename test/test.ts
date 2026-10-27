@@ -30,9 +30,19 @@ await import("./tools/question-outcome.test.ts");
 
 await import("./tools/child-question.test.ts");
 
+await import("./runtime/question-sender.test.ts");
+
+await import("./runtime/parent-presence.test.ts");
+
 await import("./tools/question-batch-session.test.ts");
 
 await import("./tools/subagent-message-tool.test.ts");
+
+await import("./tools/verifier-target-refusal.test.ts");
+
+await import("./session/root-owner.test.ts");
+
+await import("./runtime/root-messaging-ownership.test.ts");
 
 await import("./tools/subagent-done-messaging.test.ts");
 
@@ -58,7 +68,13 @@ await import("./runtime/unsettled-run.test.ts");
 
 await import("./runtime/message-sender.test.ts");
 
-await import("./runtime/message-targets.test.ts");
+await import("./runtime/tree-addressing.test.ts");
+
+await import("./session/tree-directory.test.ts");
+
+await import("./tools/tree-messaging.test.ts");
+
+await import("./launch/sibling-roster.test.ts");
 
 await import("./runtime/message-receiver-exit.test.ts");
 

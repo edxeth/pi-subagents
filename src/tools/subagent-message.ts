@@ -4,6 +4,7 @@ import type { MessageAddress } from "../runtime/message-family.ts";
 import { outgoingMessageRefusal, sendLetter } from "../runtime/message-sender.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { describeMessageReach, sendingRuleRefusal } from "../runtime/message-rules.ts";
+import type { SendLedger } from "../runtime/message-send-ledger.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import type { AskParent } from "./child-question.ts";
@@ -19,8 +20,8 @@ import type { AskParent } from "./child-question.ts";
  */
 
 export interface SubagentMessageToolOptions {
-	/** Resolve `to` among the members this session may address. */
-	resolveAddress(to: string): MessageAddress;
+	/** Resolve `to` among the members of this session's tree; the kind decides whether an exited parent is refused. */
+	resolveAddress(to: string, ctx: ExtensionContext, kind: MessageKind): MessageAddress;
 	/** This session's own inbox: the sender identity the receiver compares with its own facts. */
 	ownInbox(ctx: ExtensionContext): string;
 	/** Who this session is, for the description: written once per launch so the prompt cache holds. */
@@ -29,13 +30,15 @@ export interface SubagentMessageToolOptions {
 	sender: { name: string; agent: string };
 	/** This session's own `message-to` rule; the reach line of the description states it. */
 	messageTo: MessageRule;
+	/** The sideways budget, the metadata log and the names this sender messaged under. */
+	ledger: SendLedger;
 	/** A subagent's question to its own parent (`child-question.ts`); the top-level session has no parent. */
 	askParent?: AskParent;
 	renderers?: ToolRenderers;
 }
 
 const PARAMETER_DESCRIPTIONS = {
-	to: 'Whom to message, from the reach in this description: "parent", or a running child by its name when unique, or by its id.',
+	to: 'Whom to message, from the reach in this description: "parent", "root", a member id, a tree path such as "root/auth-scout", or a name when it is unique in the tree.',
 	message: "Plain text, at most 2 KiB. Send paths, commits, line ranges and the decision, not transcripts.",
 	kind: "note (default): read at the receiver's next step; does not wake an idle receiver. request: wakes an idle receiver to act. question: only from a child to its own parent, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer.",
 	reply_to: "The id of the message this one answers.",
@@ -128,17 +131,27 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			if (!isText(to) || !isText(message) || !kind || (replyTo !== undefined && !isText(replyTo))) throw invalidInput();
 			const input: MessageInput = { to, body: message, kind, replyTo: replyTo || undefined };
-			const address = options.resolveAddress(input.to);
+			const address = options.resolveAddress(input.to, ctx, input.kind);
 
 			if (address.refusal !== undefined) throw new Error(address.refusal);
 
 			// Both ends enforce: the sender's message-to and, as far as the sender knows it, the receiver's message-from.
-			const ruleRefusal = sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules);
+			// The sideways budget is charged last, so a message refused for another reason spends none of it.
+			const refusal =
+				sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules) ??
+				outgoingMessageRefusal(input, address.relation) ??
+				options.ledger.reserve(address);
 
-			if (ruleRefusal) throw new Error(ruleRefusal);
-			const refusal = outgoingMessageRefusal(input, address.relation);
+			if (refusal) {
+				options.ledger.record(address.member, {
+					kind: input.kind,
+					body: input.body,
+					id: undefined,
+					verdict: "refused",
+				});
 
-			if (refusal) throw new Error(refusal);
+				throw new Error(refusal);
+			}
 
 			// The runtime writes the sender identity into each letter; the model never chooses it.
 			const sender = {
@@ -153,7 +166,13 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 				if (!options.askParent) throw new Error("Refused: this session has no parent to ask.");
 
 				return options.askParent(
-					{ recipient: address.recipient, sender, body: input.body, replyTo: input.replyTo },
+					{
+						recipient: address.recipient,
+						sender,
+						body: input.body,
+						replyTo: input.replyTo,
+						log: (entry) => options.ledger.record(address.member, { kind: input.kind, body: input.body, ...entry }),
+					},
 					signal,
 					ctx,
 				);
@@ -165,6 +184,13 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 				{ kind: input.kind, body: input.body, replyTo: input.replyTo },
 				{ signal },
 			);
+
+			options.ledger.record(address.member, {
+				kind: input.kind,
+				body: input.body,
+				id: receipt.messageId,
+				verdict: receipt.verdict,
+			});
 
 			return {
 				content: [{ type: "text", text: receipt.text }],

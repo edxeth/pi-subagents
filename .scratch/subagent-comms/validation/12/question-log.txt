@@ -1,0 +1,50 @@
+=== Questions in the metadata log (orchestrator decision): RED, the new tests against the merge commit's src (src stashed) ===
+$ node --test --test-concurrency=1 test/tools/child-question.test.ts test/session/tree-directory.test.ts test/runtime/question-sender.test.ts
+SyntaxError: The requested module '../../src/runtime/question-sender.ts' does not provide an export named 'questionLog'
+✖ test/runtime/question-sender.test.ts (1828.665294ms)
+  ✖ logs a declined verdict with its detail (3.339503ms)
+✖ the tree directory (ADR 0006, Transport and Identity; ticket 12) (26.341188ms)
+  ✖ ask and end without a letter: a parent with no running process gets the question only in the outcome (55.298386ms)
+  ✖ a question the parent drops opens nothing and records nothing (5.227687ms)
+✖ a child's question to its own parent (ADR 0006, Questions) (230.90971ms)
+ℹ tests 28
+ℹ pass 24
+ℹ fail 4
+✖ failing tests:
+✖ test/runtime/question-sender.test.ts (1828.665294ms)
+✖ logs a declined verdict with its detail (3.339503ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+    actual: [ { time: 5, sender: '1a2b3c4d', receiver: 'root', id: undefined, kind: 'question', bytes: 11, verdict: 'declined' } ],
+    expected: [ { time: 5, sender: '1a2b3c4d', receiver: 'root', id: undefined, kind: 'question', bytes: 11, verdict: 'declined', detail: 'no running parent process' } ],
+✖ ask and end without a letter: a parent with no running process gets the question only in the outcome (55.298386ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+    actual: [],
+    expected: [ { kind: 'question', verdict: 'declined', detail: 'no running parent process', id: undefined } ],
+✖ a question the parent drops opens nothing and records nothing (5.227687ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+    actual: [],
+    expected: [ { kind: 'question', verdict: 'dropped' }, { kind: 'question', verdict: 'accepted' } ],
+
+=== MUTATION: the parent-gone path marks a letter as written (letter: false -> true in askParent) ===
+$ node --test test/tools/child-question.test.ts
+  ✖ ask and end without a letter: a parent with no running process gets the question only in the outcome (56.862142ms)
+✖ a child's question to its own parent (ADR 0006, Questions) (230.935353ms)
+ℹ pass 20
+ℹ fail 1
+✖ failing tests:
+✖ ask and end without a letter: a parent with no running process gets the question only in the outcome (56.862142ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+exit (caught when fail > 0)
+
+=== GREEN: the question logging suites and every suite of the touched modules, PI_SUBAGENT_* unset, one file at a time ===
+$ node --test --test-concurrency=1 test/runtime/question-sender.test.ts test/tools/child-question.test.ts test/session/tree-directory.test.ts test/tools/question-outcome.test.ts test/tools/question-batch-session.test.ts test/runtime/terminal-outcome-precedence.test.ts test/tools/tree-messaging.test.ts test/runtime/tree-addressing.test.ts test/tools/child-messaging.test.ts test/tools/subagent-message-tool.test.ts test/runtime/message-sender.test.ts test/launch/sibling-roster.test.ts test/runtime/root-messaging-ownership.test.ts test/session/root-owner.test.ts test/runtime/claimed-letter-recovery.test.ts test/runtime/message-receiver-delivery-state.test.ts test/runtime/message-receiver-exit.test.ts test/runtime/message-receiver-identity.test.ts test/runtime/message-receiver-no-session.test.ts test/runtime/message-receiver.test.ts 
+ℹ tests 193
+ℹ pass 193
+ℹ fail 0
+exit 0
+
+=== GREEN again after the lint fixes (the log entry is built without a conditional spread; the ledger passes detail, which JSON omits when undefined) ===
+ℹ tests 193
+ℹ pass 193
+ℹ fail 0
+exit 0

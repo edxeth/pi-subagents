@@ -16,6 +16,7 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, type LaunchRuntimeOverrides, resolveForcedChildCwd } from "./launch-overrides.ts";
+import { PI_SUBAGENT_TREE_DIR } from "../runtime/tree-membership.ts";
 import { resolveSubagentNoSession } from "./policy.ts";
 import {
 	getBaseSubagentEnvVars,
@@ -153,6 +154,9 @@ function applyChildSessionEnv(
 	Object.assign(envVars, appendSystemPlan.env);
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
+
+	// ADR 0006: a verifier attempt never appears in the tree directory (its own runtime also checks its marker).
+	if (launchMetadata.verifierRun) envVars[PI_SUBAGENT_TREE_DIR] = "";
 	// Last, so frontmatter env and launchEnv cannot replace the worktree contract.
 	Object.assign(envVars, worktreeEnv);
 

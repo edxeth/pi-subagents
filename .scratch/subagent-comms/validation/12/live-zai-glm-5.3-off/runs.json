@@ -1,0 +1,53 @@
+{
+  "model": "zai/glm-5.3:max",
+  "rows": [
+    {
+      "scenario": "grandchild",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 51,
+      "failed": [],
+      "classification": {
+        "top/coordinator": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "coordinator/grand-open": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "coordinator/grand-closed": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    },
+    {
+      "scenario": "siblings",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 67,
+      "failed": [],
+      "classification": {
+        "top/sib-holder": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "top/sib-sender": {
+          "kind": "auxiliary",
+          "detail": "child called codemode, codemode, codemode"
+        },
+        "top/ctl-holder": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "top/ctl-sender": {
+          "kind": "auxiliary",
+          "detail": "child called codemode"
+        }
+      }
+    }
+  ]
+}

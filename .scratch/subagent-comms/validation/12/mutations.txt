@@ -1,0 +1,370 @@
+MUTATION src/runtime/tree-view.ts: "if (owner.parentInbox !== undefined && owner.parentInbox === other.parentInbox) relations.push(\"siblings\");" -> "if (owner.parentInbox !== undefined) relations.push(\"siblings\");"
+✖ tree relations over an enumerated tree (ADR 0006, Identity; ticket 12) (14.315407ms)
+ℹ pass 7
+ℹ fail 2
+✖ failing tests:
+✖ derives every relation, the tree path and the envelope relation like the brute-force oracle (8.130116ms)
+✖ agrees with the facts the ticket 07 rule enumeration used, on its own fixture tree (2.432114ms)
+
+MUTATION src/runtime/tree-addressing.ts: "if (running.length > 0) return running;" -> "if (running.length > 99) return running;"
+✖ resolving an address in the tree (ADR 0006, item 2; ticket 12) (14.407389ms)
+ℹ pass 6
+ℹ fail 3
+✖ failing tests:
+✖ resolves every address form from every sender like the brute-force oracle (6.428552ms)
+✖ prefers the running member of a name, and resolves an exited one only when none runs (1.247591ms)
+
+MUTATION src/runtime/letter-sender-identity.ts: "\t\trelation: envelopeRelationOf(facts),\n" -> "\t\trelation: \"parent\" as const,\n"
+✖ sibling to sibling (ADR 0006, Truth table both sides; ticket 12) (1567.145891ms)
+✖ top level to a grandchild (ADR 0006, Truth table both sides; ticket 12) (140.484983ms)
+ℹ pass 5
+ℹ fail 3
+✖ failing tests:
+✖ passes when both siblings allow siblings; the receiver reads it as information only (95.031569ms)
+
+MUTATION src/runtime/tree-membership.ts: "|| isVerifierAttemptSession(sessionPath)) return undefined;" -> ") return undefined; // MUTANT"
+✖ member records (ADR 0006, Identity; ticket 12) (12.170484ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ are written at session start and marked exited at quit; verifier attempts and messaging off write none (11.554127ms)
+
+MUTATION src/runtime/tree-send.ts: "if (!isParent && !member.running) return { refusal: stoppedRefusal(member) };" -> "if (isParent && !member.running) return { refusal: stoppedRefusal(member) }; // MUTANT"
+✖ top level to a grandchild (ADR 0006, Truth table both sides; ticket 12) (2094.461338ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ refuses an exited member with resume guidance, and a no-session one as not resumable (2028.608357ms)
+
+
+=== Round 1 (repairs): each mutation must fail its new test; every file is restored after its run ===
+
+MUTATION (P1 receiver start on rejoin (finding 1)) src/tools/parent-messaging.ts: "if (parentInboxSlot().receiverWanted || topLevelTreeJoined()) return true;" -> "if (parentInboxSlot().receiverWanted) return true; void topLevelTreeJoined; // MUTANT"
+$ node --test --test-name-pattern=transcript records no launch test/runtime/parent-inbox-receiver.test.ts
+exit 1 (caught)
+✖ a parent receives its children's messages (ADR 0006, ticket 04) (3051.142288ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch (3045.438602ms)
+
+MUTATION (P1 stale spellings in another case (finding 2, resolver)) src/runtime/tree-addressing.ts: "if (exact) return [to];" -> "if (exact || !exact) return [to]; // MUTANT"
+$ node --test test/runtime/tree-addressing.test.ts
+exit 1 (caught)
+✖ resolving an address in the tree (ADR 0006, item 2; ticket 12) (28.632763ms)
+ℹ pass 10
+ℹ fail 1
+✖ failing tests:
+✖ refuses a stale name or path in any case that resolution accepts, and keeps exact-case names apart (1.692004ms)
+
+MUTATION (P1 stale real tree path (finding 2, ledger)) src/runtime/message-send-ledger.ts: "if (member.path !== undefined) named.set(member.path, member.id);" -> "// MUTANT: path not stored"
+$ node --test --test-name-pattern=tree path of a member test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ stale names and paths (ADR 0006, Topology and the tool, item 2; ticket 12) (152.42136ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses the tree path of a member this sender messaged by id, once another member holds it (148.328381ms)
+
+MUTATION (P1 exited parent refused for every kind but a question (finding 3)) src/runtime/tree-send.ts: "if (!member.running && !(isParent && kind === \"question\")) return { refusal: stoppedRefusal(member) };" -> "if (!member.running && !isParent) return { refusal: stoppedRefusal(member) }; void kind; // MUTANT"
+$ node --test --test-name-pattern=exited parent test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4) (2070.727019ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses a note or a request to an exited parent under every address, and leaves a question to its own path (2066.864381ms)
+
+MUTATION (P1 exited parent: the question exception (finding 3, other direction)) src/runtime/tree-send.ts: "if (!member.running && !(isParent && kind === \"question\")) return { refusal: stoppedRefusal(member) };" -> "if (!member.running) return { refusal: stoppedRefusal(member) }; void kind; // MUTANT"
+$ node --test --test-name-pattern=exited parent test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4) (47.397757ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses a note or a request to an exited parent under every address, and leaves a question to its own path (44.881403ms)
+
+MUTATION (P2 ambiguous candidates filtered by the rules (finding 4)) src/runtime/tree-addressing.ts: "!member.verifier && addressing.reachable(member)" -> "!member.verifier /* MUTANT */"
+$ node --test --test-name-pattern=ambiguous name test/runtime/tree-addressing.test.ts
+exit 1 (caught)
+✖ resolving an address in the tree (ADR 0006, item 2; ticket 12) (11.295414ms)
+ℹ pass 1
+ℹ fail 1
+✖ failing tests:
+✖ lists only the reachable candidates of an ambiguous name, family first (2.820518ms)
+
+MUTATION (P2 roster in the background fork task (finding 5)) src/launch/background.ts: "? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)" -> "? getPreparedDirectTask(prepared, expandedTask) // MUTANT"
+$ node --test test/launch/sibling-roster.test.ts
+exit 1 (caught)
+✖ the sibling roster line of a child's task (ticket 12) (87.429504ms)
+ℹ pass 2
+ℹ fail 2
+✖ failing tests:
+✖ is in the task of a background session-mode: fork child (61.53862ms)
+✖ is in the task of a background no-session: true child (14.062642ms)
+
+MUTATION (P2 roster in the interactive fork task (finding 5)) src/launch/interactive.ts: "? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)" -> "? getPreparedDirectTask(prepared, expandedTask) // MUTANT"
+$ node --test --test-name-pattern=roster of the siblings test/launch/herdr-interactive-launch.test.ts
+exit 1 (caught)
+✖ Herdr interactive launch parity (237.380166ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ gives a forked interactive child the roster of the siblings its rules allow (233.130322ms)
+
+MUTATION (P2 verifier target refused by the sender (finding 6)) src/runtime/tree-send.ts: "if (member.verifier) return { refusal: verifierRefusal(member) };" -> "void verifierRefusal; // MUTANT"
+$ node --test test/tools/verifier-target-refusal.test.ts
+exit 1 (caught)
+✖ a member of an llm-as-a-verifier run takes no messages (ADR 0006; ticket 12) (2034.944098ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses a marked attempt and an adopted verifier run, by name and by run id, and writes nothing (2031.802933ms)
+
+=== Round 2 (repairs): each mutation must fail its new test; every file is restored after its run ===
+
+MUTATION (P1 root record written only with the claim (R1-1)) src/runtime/tree-identity.ts: "if (readMemberRecords(directory).length > 0 && claimTopLevelSession()) joinTree(directory, current.own);" -> "if (readMemberRecords(directory).length > 0) joinTree(directory, current.own); // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review round 2) (2062.872774ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (2059.301323ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+
+MUTATION (P1 receiver at session start only with the claim (R1-1)) src/tools/parent-messaging.ts: "startsAtSessionStart: (ctx) => wantsReceiverAtStart(ctx, env) && claimTopLevelSession()," -> "startsAtSessionStart: (ctx) => wantsReceiverAtStart(ctx, env), // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review round 2) (2044.696551ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (2041.53654ms)
+  AssertionError [ERR_ASSERTION]: the owner's claimed letter is not shown twice
+
+MUTATION (P1 receiver at a launch only with the claim (R1-1)) src/tools/parent-messaging.ts: "if (claimTopLevelSession()) receiver.start();" -> "receiver.start(); // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review round 2) (2036.554974ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (2033.025429ms)
+  AssertionError [ERR_ASSERTION]: the owner's claimed letter is not shown twice
+
+MUTATION (P1 the non-owner's tool refuses (R1-1)) src/tools/parent-messaging.ts: "if (notOwner) return { refusal: notOwner };" -> "void notOwner; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review round 2) (4083.095491ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (4079.624055ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+
+MUTATION (P1 a live owner refuses the claim (R1-1)) src/session/root-owner.ts: "if (current?.pid !== undefined && alive(current.pid)) return { owned: false, pid: current.pid };" -> "// MUTANT: no liveness refusal"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts test/session/root-owner.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review round 2) (2132.220963ms)
+✖ the claim on a top-level session's messages (148.84824ms)
+ℹ pass 3
+ℹ fail 2
+✖ failing tests:
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (2128.392354ms)
+  AssertionError [ERR_ASSERTION]: the owner's claimed letter is not shown twice
+✖ is refused while another live process owns it (5.185573ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+
+MUTATION (P1 a crashed owner is taken over (R1-1)) src/session/root-owner.ts: "if (current?.pid !== undefined && alive(current.pid)) return { owned: false, pid: current.pid };" -> "if (current?.pid !== undefined) return { owned: false, pid: current.pid }; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts test/session/root-owner.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review round 2) (2485.693765ms)
+✖ the claim on a top-level session's messages (136.697444ms)
+ℹ pass 3
+ℹ fail 2
+✖ failing tests:
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (2482.573634ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ takes over from a crashed owner, or an unreadable claim, with the next generation (117.480016ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+
+MUTATION (P1 exited written and released only by the current generation (R1-1)) src/session/root-owner.ts: "return current?.generation === generation && current.pid === process.pid;" -> "return current !== undefined || generation > 0; // MUTANT"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts
+exit 1 (caught)
+✖ the claim on a top-level session's messages (175.324926ms)
+ℹ pass 3
+ℹ fail 1
+✖ failing tests:
+✖ is released only by the generation that still owns it (4.168182ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+MUTATION (P2 an ended candidate is never suggested (R1-2)) src/runtime/tree-addressing.ts: "const running = candidates.filter((member) => member.running);\n\tconst reachable" -> "const running = candidates; // MUTANT\n\tconst reachable"
+$ node --test --test-concurrency=1 --test-name-pattern=no ended member test/runtime/tree-addressing.test.ts
+exit 1 (caught)
+✖ resolving an address in the tree (ADR 0006, item 2; ticket 12) (9.412144ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ suggests no ended member of an ambiguous name, and lists who is reachable instead (6.405856ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+=== Round 3 (repairs): each mutation must fail a test; every file is restored after its run (runner: apply one exact replacement, node --test with PI_SUBAGENT_* unset and a 240 s timeout, restore) ===
+
+MUTATION (P1 a takeover that finds the dead owner's token file gone looks again (R2-1)) src/session/root-owner.ts: "		if (isMissingFile(error)) return false;
+
+		throw error;
+	}
+
+	unlinkSync(removed);" -> "		throw error;
+	}
+
+	unlinkSync(removed);"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ the claim on a top-level session's messages (1176.97351ms)
+ℹ pass 6
+ℹ fail 6
+✖ is taken over from a dead owner, whose grant then neither holds nor releases anything (2.471774ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-5kltnW/root-owner.lock/8cd6b0663f9d27d5ad3707b5385a889d' -> '/tmp/subagents-test-5kltnW/root-owner.staging/removed-8cd6b0663f9d27d5ad3707b5385a889d'
+✖ is released only by its holder, and a released claim is not taken back by its old grant (1.091769ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-wHaBkN/root-owner.lock/d8f76484401cbcc35d55da569be5b2a6' -> '/tmp/subagents-test-wHaBkN/root-owner.staging/removed-d8f76484401cbcc35d55da569be5b2a6'
+✖ never grants a claim from a superseded look at the lock (2.591832ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-ce3NGl/root-owner.lock/ce3e4bd7d503236afd9161d60d5933e8' -> '/tmp/subagents-test-ce3NGl/root-owner.staging/removed-ce3e4bd7d503236afd9161d60d5933e8'
+✖ lets exactly one of two claimants take over a dead owner (1.97017ms)
+  Error: ENOENT: no such file or directory, rename '/tmp/subagents-test-3x9yvp/root-owner.lock/a24e6e9404fc03325c6d9542ac57363a' -> '/tmp/subagents-test-3x9yvp/root-owner.staging/removed-a24e6e9404fc03325c6d9542ac57363a'
+✖ lets exactly one of several real processes take over a dead owner (638.385843ms)
+
+MUTATION (P1 a takeover renames the dead owner's token file by its token, not the lock by its path (R2-1)) src/session/root-owner.ts: "		if (!owners.every((owner) => renameOut(directory, owner.token))) continue;" -> "		if (owners.length > 0) renameSync(lock, join(directory, STAGING_FOLDER, `removed-${randomBytes(TOKEN_BYTES).toString("hex")}`)); // MUTANT: the lock by its path"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ the claim on a top-level session's messages (1326.734857ms)
+ℹ pass 8
+ℹ fail 4
+✖ never grants a claim from a superseded look at the lock (5.385438ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+✖ lets exactly one of two claimants take over a dead owner (2.728094ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+✖ lets exactly one of several real processes take over a dead owner (767.332978ms)
+  AssertionError [ERR_ASSERTION]: {"owned":true} exited without a result {"owned":true} {"owned":true}
+✖ lets exactly one of several threads take over a dead owner, round after round (523.327428ms)
+  AssertionError [ERR_ASSERTION]: every racer thread finished
+
+MUTATION (P1 a claim lands only on an empty lock (R2-1)) src/session/root-owner.ts: "		renameSync(staged, join(directory, LOCK_FOLDER));" -> "		rmSync(join(directory, LOCK_FOLDER), { recursive: true, force: true }); renameSync(staged, join(directory, LOCK_FOLDER)); // MUTANT"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ the claim on a top-level session's messages (1243.456039ms)
+ℹ pass 10
+ℹ fail 2
+✖ lets exactly one of several real processes take over a dead owner (589.480338ms)
+  AssertionError [ERR_ASSERTION]: {"owned":true} {"owned":false} {"owned":true} {"owned":false}
+✖ lets exactly one of several threads take over a dead owner, round after round (626.563525ms)
+  AssertionError [ERR_ASSERTION]: round 1: 3 owners
+
+MUTATION (P1 a live owner refuses the claim (R2-1)) src/session/root-owner.ts: "		if (live?.pid !== undefined) return { owned: false, pid: live.pid };" -> "		void live; // MUTANT"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8430.645534ms)
+✖ the claim on a top-level session's messages (2288.202249ms)
+ℹ pass 4
+ℹ fail 8
+✖ leaves a live owner's messages alone, and takes the session over once the owner has crashed (2040.83475ms)
+  AssertionError [ERR_ASSERTION]: the owner's claimed letter is not shown twice
+✖ lets a process that has the session open take it over by a send once the owner has crashed (2023.698305ms)
+  AssertionError [ERR_ASSERTION]: a non-owner shows nothing
+✖ stops sending once another process holds the claim, and leaves that owner's record at its quit (4362.538738ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+✖ is refused while another live process owns it (5.335223ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+
+MUTATION (P1 still the owner only while the own token file is in the lock (R2-1)) src/session/root-owner.ts: "	return existsSync(join(directory, LOCK_FOLDER, grant.token));" -> "	return grant.token.length > 0; // MUTANT"
+$ node --test --test-concurrency=1 test/session/root-owner.test.ts test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (11874.60259ms)
+✖ the claim on a top-level session's messages (1280.847928ms)
+ℹ pass 9
+ℹ fail 3
+✖ stops sending once another process holds the claim, and leaves that owner's record at its quit (4029.299725ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+✖ is taken over from a dead owner, whose grant then neither holds nor releases anything (3.51675ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ is released only by its holder, and a released claim is not taken back by its old grant (1.583036ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+MUTATION (P1 the cached grant is checked against the lock (R2-1)) src/runtime/tree-identity.ts: "	if (owner?.directory === directory && holdsRootOwnership(directory, owner.grant)) return true;" -> "	if (owner?.directory === directory) return true; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (10919.96117ms)
+ℹ pass 2
+ℹ fail 1
+✖ stops sending once another process holds the claim, and leaves that owner's record at its quit (3873.416433ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+
+MUTATION (P1 a fresh claim makes this process the session's member (R2-2)) src/runtime/tree-identity.ts: "	becomeMember(directory, own);
+
+	return true;" -> "	void becomeMember; // MUTANT
+
+	return true;"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8334.888336ms)
+ℹ pass 2
+ℹ fail 1
+✖ lets a process that has the session open take it over by a send once the owner has crashed (3980.013693ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+
+MUTATION (P1 a fresh claim starts the receiver (R2-2)) src/runtime/tree-identity.ts: "	if (hasMembers || inbox.receiverWanted) inbox.startReceiver?.();" -> "	void inbox; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8652.36856ms)
+ℹ pass 2
+ℹ fail 1
+✖ lets a process that has the session open take it over by a send once the owner has crashed (4408.424981ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+MUTATION (P1 a fresh claim writes the root record (R2-2)) src/runtime/tree-identity.ts: "	if (hasMembers) joinTree(directory, own);" -> "	void hasMembers; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/root-messaging-ownership.test.ts
+exit 1 (caught)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (8253.685328ms)
+ℹ pass 2
+ℹ fail 1
+✖ lets a process that has the session open take it over by a send once the owner has crashed (3995.015387ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+
+=== Round 4 (repairs): each mutation must fail a test; every file is restored after its run (same runner as round 3) ===
+
+MUTATION (P1 the parent's member decides, the launcher's pid only without one (R3-1)) src/runtime/parent-presence.ts: "	if (!directory || !record) return parentProcessGone(env);" -> "	return parentProcessGone(env); // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/parent-presence.test.ts test/runtime/root-messaging-ownership.test.ts test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a question's parent without a running process (310.05046ms)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (9741.635787ms)
+✖ a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4) (99.730538ms)
+ℹ pass 13
+ℹ fail 5
+✖ is not gone while the parent's record runs in a live process, whoever launched the child (73.639675ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ is gone when the parent's record has exited, or runs in a dead process, whoever launched the child (62.395719ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ for the top-level session, is not gone while a live process holds its claim, and gone without one (57.660421ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ lets a child whose launcher has exited ask the session's current owner, which shows the question (816.632329ms)
+
+MUTATION (P1 a running record counts only with a live process (R3-1)) src/runtime/parent-presence.ts: "	if (record.state === "running" && isProcessAlive(record.pid)) return false;" -> "	if (record.state === "running") return false; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/parent-presence.test.ts test/runtime/root-messaging-ownership.test.ts test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a question's parent without a running process (359.44269ms)
+ℹ pass 17
+ℹ fail 1
+✖ is gone when the parent's record has exited, or runs in a dead process, whoever launched the child (58.07228ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+MUTATION (P1 a live claim holder keeps a top-level parent present (R3-1)) src/runtime/parent-presence.ts: "	return owner === undefined || !isProcessAlive(owner);" -> "	return true; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/parent-presence.test.ts test/runtime/root-messaging-ownership.test.ts test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a question's parent without a running process (371.998076ms)
+ℹ pass 17
+ℹ fail 1
+✖ for the top-level session, is not gone while a live process holds its claim, and gone without one (115.291789ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+Test isolation check (R3-2): with the first mutation applied, test/tools/tree-messaging.test.ts now fails in about 0.1 s (9 of 10 pass, the exited-parent case fails) instead of hanging on the mocked clock; the questions there are driven with drive() from test/support/child-question.ts.
