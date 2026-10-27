@@ -55,7 +55,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { publishLetter } from "../src/runtime/message-sender.ts";
 import { getSubagentExitSidecarPath } from "../src/session/exit-sidecar.ts";
+import { createLetterId, inboxPathForSession, takeReceipt } from "../src/session/inbox.ts";
 import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
 import {
 	agentFrontmatter,
@@ -125,6 +127,9 @@ const TAKEOVER_STATUS = "Auto-exit disabled";
 /** The rule line above the Pi TUI footer. */
 const FOOTER_RULE = "────";
 
+/** How often the harness looks for the reload shutdown, to write an answer into the reload window. */
+const RELOAD_POLL_MS = 20;
+
 /** What the operator types into the child's pane after /auto-exit in the takeover scenario. */
 const OPERATOR_PROMPT = "Operator check: has your parent answered yet? Reply in one line.";
 
@@ -135,6 +140,20 @@ const SCENARIOS = {
 	answer: { agent: WAIT_AGENT, name: "wait-ans", code: "PLOVER-" + process.pid, messaging: true, answers: true },
 	takeover: { agent: WAIT_AGENT, name: "wait-esc", code: "DUNLIN-" + process.pid, messaging: true, answers: true },
 	deadline: { agent: DEADLINE_AGENT, name: "wait-ddl", code: "KNOT-" + process.pid, messaging: true, answers: false },
+	"reload-answer": {
+		agent: WAIT_AGENT,
+		name: "wait-rla",
+		code: "STILT-" + process.pid,
+		messaging: true,
+		answers: true,
+	},
+	"reload-window": {
+		agent: WAIT_AGENT,
+		name: "wait-rlw",
+		code: "AVOCET-" + process.pid,
+		messaging: true,
+		answers: false,
+	},
 	off: { agent: WAIT_AGENT, name: "wait-off", code: "GODWIT-" + process.pid, messaging: false, answers: true },
 };
 
@@ -431,7 +450,8 @@ function waitFacts(run, scenario, since) {
 		footerWaits: footer.includes(WAIT_STATUS),
 		footerTakeover: footer.includes(TAKEOVER_STATUS),
 		sidecar: child.file ? existsSync(getSubagentExitSidecarPath(child.file)) : undefined,
-		shutdown: events.some((event) => event.event === "shutdown"),
+		// A /reload shuts the old runtime down and goes on; only another shutdown is an end.
+		shutdown: events.some((event) => event.event === "shutdown" && event.reason !== "reload"),
 		runs: events.filter((event) => event.event === "agent_start").length,
 		subagentDone: toolCallNames(child.events).includes("subagent_done"),
 		outcome: outcomeRecorded(run) === true,
@@ -832,6 +852,218 @@ async function scenarioDeadline(_ctx, run, checks, scenario) {
 	};
 }
 
+/** Type /reload into the waiting child's pane; returns once the old runtime has shut down for the reload. */
+async function typeReload(run, scenario, pane) {
+	const since = Date.now();
+
+	const reloaded = () =>
+		readAgentEvents(run.markers, scenario.agent).find(
+			(event) => event.event === "shutdown" && event.reason === "reload" && event.at >= since,
+		);
+
+	runHerdr(["pane", "send-text", pane, "/reload"]);
+	await sleep(500);
+	const deadline = Date.now() + 30_000;
+
+	// Sequential on purpose: Enter again when the command menu took the first one; poll fast to catch the reload window.
+	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	while (Date.now() < deadline) {
+		runHerdr(["pane", "send-keys", pane, "Enter"]);
+		const settle = Date.now() + 4000;
+
+		while (Date.now() < settle) {
+			const event = reloaded();
+
+			if (event) return event;
+			await sleep(RELOAD_POLL_MS);
+		}
+	}
+	/* oxlint-enable no-await-in-loop */
+
+	throw new Error("The child never reloaded:\n" + getScreen(pane));
+}
+
+/** The reload facts: one reload shutdown and the new runtime's session start, in the same process. */
+function reloadFacts(run, scenario, since) {
+	const events = readAgentEvents(run.markers, scenario.agent).filter((event) => event.at >= since);
+	const marker = readSessionMarkers(run.markers, scenario.agent)[0];
+
+	return {
+		reloadShutdowns: events.filter((event) => event.event === "shutdown" && event.reason === "reload").length,
+		otherShutdowns: events.filter((event) => event.event === "shutdown" && event.reason !== "reload").length,
+		markerReason: marker?.reason ?? null,
+		processes: readSessionMarkers(run.markers, scenario.agent).length,
+	};
+}
+
+/** reload-answer: /reload in the waiting child's pane; the hold comes back; the parent's answer then wakes the child. */
+async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
+	const start = await askAndSettle(run, checks, scenario);
+	await waitFor(
+		"the parent to hold in parent_hold",
+		() => parentEvents(run).find((event) => event.event === "parent_hold_started"),
+		run,
+	);
+	await waitFor(
+		"the child's footer to show the wait",
+		() => (waitFacts(run, scenario, start.settled.at).footerWaits ? true : undefined),
+		run,
+		30_000,
+	);
+	const pane = childPane(scenario);
+
+	if (!pane) throw new Error("The child's pane is gone before the reload.");
+	const reloadedAt = Date.now();
+	await typeReload(run, scenario, pane);
+	await waitFor(
+		"the child's footer to show the wait after the reload",
+		() => (waitFacts(run, scenario, reloadedAt).footerWaits ? true : undefined),
+		run,
+		30_000,
+	);
+	const after = waitFacts(run, scenario, reloadedAt);
+	const misses = await watchWait(run, scenario, reloadedAt, WAIT_WATCH_MS);
+	const reload = reloadFacts(run, scenario, reloadedAt);
+
+	checks.check(
+		"the child reloaded in the same process (a reload shutdown, a reload session start, no other end)",
+		reload.reloadShutdowns === 1 &&
+			reload.otherShutdowns === 0 &&
+			reload.markerReason === "reload" &&
+			reload.processes === 1,
+		JSON.stringify(reload),
+	);
+	checks.check(
+		"after the reload the child waits again: footer, pane open, no sidecar, no run, no outcome",
+		waitingNow(after) && after.runs === 0 && misses.length === 0,
+		JSON.stringify({ after, misses: misses.slice(0, 2) }),
+	);
+	const releasedAt = Date.now();
+	releaseParent(run);
+	const answered = await checkAnswered(run, checks, scenario, start, releasedAt);
+
+	return {
+		parent: answered.parent,
+		child: answered.child,
+		summary: {
+			...start,
+			reload,
+			afterReload: after,
+			releasedAt,
+			...answered,
+			parent: undefined,
+			child: undefined,
+			...timelines(run, answered),
+		},
+	};
+}
+
+/** reload-window: the harness writes the parent's answer right after the old runtime shut down for /reload. */
+async function scenarioReloadWindow(_ctx, run, checks, scenario) {
+	const { agent, code } = scenario;
+	const start = await askAndSettle(run, checks, scenario);
+	await waitFor(
+		"the child's footer to show the wait",
+		() => (waitFacts(run, scenario, start.settled.at).footerWaits ? true : undefined),
+		run,
+		30_000,
+	);
+	await waitFor("the parent to settle after the question", () => (isIdle(parentEvents(run)) ? true : undefined), run);
+	const pane = childPane(scenario);
+
+	if (!pane) throw new Error("The child's pane is gone before the reload.");
+	const marker = childSession(run, agent).marker;
+	const childInbox = inboxPathForSession(marker.sessionEnv);
+	const answerId = createLetterId();
+	const reloadedAt = Date.now();
+	const shutdown = await typeReload(run, scenario, pane);
+	publishLetter(
+		{ label: scenario.name, inbox: childInbox },
+		{ inbox: marker.parentInbox, name: "root", agent: "", cwd: run.workDir },
+		{ kind: "note", body: "The code word is " + code + ".", replyTo: start.questionId },
+		answerId,
+	);
+	const publishedAt = Date.now();
+	const restartedBeforePublish = readSessionMarkers(run.markers, agent)[0]?.reason === "reload";
+
+	const receipt = await waitFor(
+		"the child's receipt for the answer",
+		() => takeReceipt(childInbox, answerId),
+		run,
+		60_000,
+	);
+
+	await waitFor("the parent to record the child's result", () => outcomeRecorded(run), run);
+
+	const paneClosed = await waitUntil(
+		() => (childTabIds(scenario).length === 0 ? true : undefined),
+		undefined,
+		PANE_CLOSE_TIMEOUT_MS,
+	);
+
+	await waitFor("the parent to settle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
+	const parent = findParent(run);
+	const child = childSession(run, agent);
+	const reload = reloadFacts(run, scenario, reloadedAt);
+	const replies = envelopeEntries(child.events).filter((entry) => entry.details?.replyTo === start.questionId);
+
+	const seen = readAgentEvents(run.markers, agent).some(
+		(event) => event.event === "context-envelope" && event.letterId === answerId,
+	);
+
+	const runsAfter = childEventsAfter(run, agent, "agent_start", publishedAt);
+	const results = customEntries(parent.events, "subagent_result");
+	const pings = customEntries(parent.events, "subagent_ping");
+	const report = lastAssistantText(child.events);
+
+	checks.check(
+		"the child reloaded in the same process (a reload shutdown, a reload session start, no other end before the answer)",
+		reload.reloadShutdowns === 1 && reload.markerReason === "reload" && reload.processes === 1,
+		JSON.stringify(reload),
+	);
+	checks.record("the answer was written after the reload shutdown; the new runtime had already started then", {
+		shutdownAt: shutdown.at,
+		publishedAt,
+		restartedBeforePublish,
+	});
+	checks.check(
+		"the answer's receipt says it starts a turn in the waiting child",
+		receipt.verdict === "accepted" && receipt.detail === "idle; this request starts a turn",
+		JSON.stringify(receipt),
+	);
+	checks.check(
+		"the child shows the answer once (relation parent) and its model saw it",
+		replies.length === 1 && replies[0].details?.letterId === answerId && seen,
+		replies.length + " envelopes",
+	);
+	checks.check(
+		"the answer started a run in the child",
+		runsAfter.length >= 1,
+		runsAfter.length + " child runs after the answer",
+	);
+	checks.check(
+		'the parent records one result for the child, completed, and no "needs input"',
+		results.length === 1 && results[0].details?.status === "completed" && pings.length === 0,
+		results.map((entry) => entry.details?.status).join(", ") + "; " + pings.length + " subagent_ping",
+	);
+	checks.check("the child's report quotes the code word", report.includes(code), report);
+	checks.check(
+		"the child's tab closed after its report",
+		run.childTabs.length > 0 && paneClosed === true,
+		"tabs " + run.childTabs.join(","),
+	);
+	checks.record(
+		"pair",
+		classifyPair(withoutParentHold(parent.events), childToolNames(run.markers, agent), CHILD_TOOLS),
+	);
+
+	return {
+		parent,
+		child,
+		summary: { ...start, reload, answerId, receipt, report, ...timelines(run, { parent, child }) },
+	};
+}
+
 /** off: messaging off, so the child has no tool, cannot ask, and ends with its report. */
 async function scenarioOff(_ctx, run, checks, scenario) {
 	const { agent } = scenario;
@@ -958,7 +1190,14 @@ async function watchChildTabs(run, scenario, stop) {
 	/* oxlint-enable no-await-in-loop */
 }
 
-const RUNNERS = { answer: scenarioAnswer, takeover: scenarioTakeover, deadline: scenarioDeadline, off: scenarioOff };
+const RUNNERS = {
+	answer: scenarioAnswer,
+	takeover: scenarioTakeover,
+	deadline: scenarioDeadline,
+	"reload-answer": scenarioReloadAnswer,
+	"reload-window": scenarioReloadWindow,
+	off: scenarioOff,
+};
 
 async function runScenario(ctx, name) {
 	const scenario = SCENARIOS[name];
