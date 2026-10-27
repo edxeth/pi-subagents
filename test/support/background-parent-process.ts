@@ -31,6 +31,9 @@ const PI_CLI = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agen
 
 const PARENT_EXTENSION = join(repoRoot, "src", "index.ts");
 
+/** A launch loads the child extension first (`getExtensionLaunchArgs`); a watched parent is such a child. */
+const CHILD_EXTENSION = join(repoRoot, "src", "tools", "subagent-done.ts");
+
 const EVENT_STREAM = join(repoRoot, "node_modules", "@earendil-works", "pi-ai", "dist", "utils", "event-stream.js");
 
 export const CHILD_REPORT = "Scout mapped the import tables.";
@@ -164,6 +167,11 @@ export interface ParentRunOptions {
 	durableTurn: boolean;
 	/** The child's `timeout:` in whole seconds; unset for none. */
 	childTimeoutSeconds?: number;
+	/**
+	 * Run the parent as a watched background child of the test: its session file is `PI_SUBAGENT_SESSION`, as
+	 * a launch sets it, so the test can watch it with the caller's watcher (`ParentRun.sessionFile`).
+	 */
+	watched?: boolean;
 }
 
 /** The fields of one session entry that the tests read, decoded from Pi's JSONL line. */
@@ -209,6 +217,10 @@ export interface ParentRun {
 	childRequests(): string[];
 	/** The child's process id once its provider loaded. */
 	childPid(): number | undefined;
+	/** The parent's session file when it runs `watched`. */
+	sessionFile: string | undefined;
+	/** The child's session file once the parent launched it, when the parent runs `watched`. */
+	childSessionFile(): string | undefined;
 	/** The parent's session entries. */
 	parentEntries(): SessionEntry[];
 	stdout(): string;
@@ -261,9 +273,17 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 	// Nothing of an enclosing subagent may leak into the fixture parent.
 	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
 
-	Object.assign(env, { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" });
+	Object.assign(env, {
+		PI_CODING_AGENT_DIR: agentDir,
+		PI_OFFLINE: "1",
+		PI_ARTIFACT_PROJECT_ROOT: join(dir, "artifacts"),
+	});
 
 	if (!options.durableTurn) env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
+
+	const sessionFile = options.watched ? join(sessionDir, "watched-parent.jsonl") : undefined;
+
+	if (sessionFile) env.PI_SUBAGENT_SESSION = sessionFile;
 
 	const parent = spawn(
 		process.execPath,
@@ -273,6 +293,7 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 			"--no-extensions",
 			"--no-skills",
 			"--no-context-files",
+			...(sessionFile ? ["-e", CHILD_EXTENSION] : []),
 			"-e",
 			PARENT_EXTENSION,
 			"-e",
@@ -281,6 +302,7 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 			"offline/offline",
 			"--session-dir",
 			sessionDir,
+			...(sessionFile ? ["--session", sessionFile] : []),
 			"Delegate the import mapping to scout.",
 		],
 		{ cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] },
@@ -298,6 +320,7 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 	return {
 		process: parent,
 		exited,
+		sessionFile,
 		parentRequests: () => readLines(parentLog),
 		childRequests: () => readLines(childLog),
 		childPid() {
@@ -305,12 +328,20 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 
 			return text ? Number(text) : undefined;
 		},
+		childSessionFile() {
+			return sessionFile
+				? sessionFiles(sessionDir)
+						.map((name) => join(sessionDir, name))
+						.find((file) => file !== sessionFile)
+				: undefined;
+		},
 		parentEntries() {
-			const [file] = sessionFiles(sessionDir);
+			// The parent's timestamped session file sorts before its child's, which it creates later.
+			const file = sessionFile ?? sessionFiles(sessionDir).map((name) => join(sessionDir, name))[0];
 
 			if (!file) return [];
 
-			return readLines(join(sessionDir, file)).map((line) => readEntry(parseJson(line)));
+			return readLines(file).map((line) => readEntry(parseJson(line)));
 		},
 		stdout: () => stdout,
 		stderr: () => stderr,

@@ -1,14 +1,20 @@
+import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durable-turn.ts";
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
 import { parentMessageSink } from "../../src/runtime/parent-delivery.ts";
 import { wireSubagentSteerBackWithDeps } from "../../src/runtime/running-registry.ts";
+import { startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
+import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
+import { hasDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
 import { listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { assert, createDeferred, type Deferred, describe, it, sleep } from "../support/index.ts";
 import { letter, textOf, waitFor } from "../support/message-receiver-harness.ts";
+import { childStateFixture } from "../support/observation-sessions.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../support/receiver-sdk-session.ts";
 
 /**
@@ -34,7 +40,7 @@ interface FakeChild {
 let nextChild = 0;
 
 /** A running child of this session whose report the durable turn waits for. */
-function startChild(t: TestContext, pi: () => ExtensionAPI): FakeChild {
+function startChild(t: TestContext, pi: () => ExtensionAPI, sessionFile?: string): FakeChild {
 	nextChild += 1;
 	const id = `durable-${nextChild}`;
 	const done: Deferred<SubagentResult> = createDeferred<SubagentResult>();
@@ -48,7 +54,7 @@ function startChild(t: TestContext, pi: () => ExtensionAPI): FakeChild {
 		deliveryState: "detached",
 		parentClosePolicy: "terminate",
 		startTime: Date.now(),
-		sessionFile: `/sessions/${id}.jsonl`,
+		sessionFile: sessionFile ?? `/sessions/${id}.jsonl`,
 	};
 
 	runningSubagents.set(id, running);
@@ -68,23 +74,36 @@ function startChild(t: TestContext, pi: () => ExtensionAPI): FakeChild {
 	};
 }
 
-/** A print-mode session with this checkout's receiver and the durable turn, loaded after the receiver unless `order` says before. */
+/**
+ * A print-mode session with this checkout's receiver and the durable turn, loaded after the receiver unless `order`
+ * says before; `with` are installed in the same extension, after the durable turn unless `withFirst`.
+ */
 async function printSession(
 	t: TestContext,
 	mode: "print" | "tui" = "print",
 	order: "before" | "after" = "after",
+	options: { with?: ExtensionFactory[]; withFirst?: boolean; persisted?: boolean } = {},
 ): Promise<{
 	h: ReceiverSdkSession;
 	pi: () => ExtensionAPI;
 }> {
 	let api: ExtensionAPI | undefined;
 
-	const durableTurn = (pi: ExtensionAPI) => {
+	const durableTurn = async (pi: ExtensionAPI) => {
 		api = pi;
+
+		const others = options.with ?? [];
+
+		// Load order is the point: Pi runs one event's handlers in the order they were registered.
+		// oxlint-disable-next-line eslint/no-await-in-loop
+		if (options.withFirst) for (const install of others) await install(pi);
 		installDurableTurn(pi);
+
+		// oxlint-disable-next-line eslint/no-await-in-loop
+		if (!options.withFirst) for (const install of others) await install(pi);
 	};
 
-	const h = await receiverSdkSession(t, { mode, [order]: [durableTurn] });
+	const h = await receiverSdkSession(t, { mode, persisted: options.persisted, [order]: [durableTurn] });
 
 	return {
 		h,
@@ -111,6 +130,27 @@ function settled(prompt: Promise<void>): () => boolean {
 
 	return () => done;
 }
+
+/** A child whose state sidecar shows a stuck streak, so a needs-attention alert is due for it. */
+function failingChild(t: TestContext, h: ReceiverSdkSession, pi: () => ExtensionAPI): FakeChild {
+	const child = startChild(t, pi, join(h.dir, "failing.jsonl"));
+	startObservationTask(undefined);
+	writeChildStateSidecar(
+		child.running.sessionFile,
+		childStateFixture({
+			updatedAt: Date.now(),
+			generation: "durable-turn-alert",
+			callStreak: { kind: "same-failure", name: "flaky_probe", args: "{}", count: 4 },
+		}),
+	);
+
+	return child;
+}
+
+const alertsIn = (h: ReceiverSdkSession): number =>
+	h.session.sessionManager
+		.getEntries()
+		.filter((entry) => entry.type === "custom_message" && entry.customType === ATTENTION_ALERT_MESSAGE_TYPE).length;
 
 void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 	void it("holds the run while children run, and continues it with each report as it arrives", async (t) => {
@@ -228,6 +268,124 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			writeLetter(h.inbox, late);
 			await sleep(STILL_HELD_MS);
 			assert.equal(listPendingLetters(h.inbox).length, 1, "the late letter stays in the inbox");
+		});
+	}
+
+	// Ticket 15 review round 1: a watched background child that is itself a print-mode parent.
+	void it("marks its session as a durable wait while it holds, so its caller's watcher does not reap it, and clears the mark when the run settles", async (t) => {
+		const { h, pi } = await printSession(t, "print", "after", { persisted: true });
+		const previous = process.env.PI_SUBAGENT_SESSION;
+		process.env.PI_SUBAGENT_SESSION = h.sessionFile;
+		t.after(() => {
+			if (previous === undefined) delete process.env.PI_SUBAGENT_SESSION;
+			else process.env.PI_SUBAGENT_SESSION = previous;
+		});
+		const child = startChild(t, pi);
+		const prompt = h.session.prompt("Launch a scout.");
+
+		await waitFor(() => durableTurnHolding(), "the hold");
+		assert.equal(hasDurableWaitMarker(h.sessionFile), true, "the held run is marked");
+
+		h.holdReplies();
+		child.report("Scout done.");
+		await waitFor(() => h.replies === 2, "the request with the report");
+		assert.equal(hasDurableWaitMarker(h.sessionFile), true, "the continued run stays marked until it settles");
+		h.releaseReplies();
+		await prompt;
+
+		assert.equal(hasDurableWaitMarker(h.sessionFile), false, "a settled run is no longer marked");
+	});
+
+	for (const order of ["before", "after"] as const) {
+		void it(`keeps receiving letters for a child launched after the last report, in the same run (durable turn loaded ${order} the receiver)`, async (t) => {
+			const { h, pi } = await printSession(t, "print", order);
+			const first = startChild(t, pi);
+			const prompt = h.session.prompt("Launch a scout, then a follow-up.");
+			await waitFor(() => durableTurnHolding(), "the first hold");
+
+			h.holdReplies();
+			first.report("First scout done: launch a follow-up.");
+			await waitFor(() => h.replies === 2, "the request with the first report");
+			// The continuation launches a follow-up child before its turn ends.
+			const second = startChild(t, pi);
+			h.releaseReplies();
+			await waitFor(() => durableTurnHolding(), "the hold for the follow-up child");
+
+			const note = letter({ body: "The follow-up child needs guidance." });
+			writeLetter(h.inbox, note);
+			await waitFor(() => h.replies === 3, "a model request with the follow-up's letter");
+			assert.deepEqual(h.letterIdsInSession(), [note.id]);
+
+			second.report("Follow-up done.");
+			await prompt;
+			assert.equal(h.replies, 4);
+		});
+	}
+
+	void it("lets an earlier handler's continue: true go on without waiting for the children", async (t) => {
+		let asked = false;
+
+		const continueOnce: ExtensionFactory = (pi) => {
+			pi.on("agent_before_settle", (event) => {
+				if (asked) return undefined;
+				asked = true;
+
+				return {
+					entries: [
+						...event.entries,
+						{ type: "custom_message", customType: "probe", content: "Act now.", display: true },
+					],
+					continue: true,
+				};
+			});
+		};
+
+		const { h, pi } = await printSession(t, "print", "after", { with: [continueOnce], withFirst: true });
+		const child = startChild(t, pi);
+		const prompt = h.session.prompt("Launch a scout.");
+
+		await waitFor(() => h.replies === 2, "the continued request");
+		child.report("Scout done.");
+		await prompt;
+		assert.equal(h.replies, 3);
+	});
+
+	const ALERT_POLL_MS = 20;
+
+	const alerts: ExtensionFactory = (pi) => installAttentionAlerts(pi, ALERT_POLL_MS);
+
+	for (const withFirst of [false, true]) {
+		const order = withFirst ? "before" : "after";
+
+		void it(`delivers a needs-attention alert that is due before the hold (alerts loaded ${order} the durable turn)`, async (t) => {
+			const { h, pi } = await printSession(t, "print", "after", { with: [alerts], withFirst });
+			const child = failingChild(t, h, pi);
+			const prompt = h.session.prompt("Launch a scout.");
+
+			await waitFor(() => alertsIn(h) === 1 && h.replies === 2, "the alert and a request with it");
+			child.report("Scout done.");
+			await prompt;
+		});
+
+		void it(`delivers a needs-attention alert that becomes due during the hold (alerts loaded ${order} the durable turn)`, async (t) => {
+			const { h, pi } = await printSession(t, "print", "after", { with: [alerts], withFirst });
+			const child = startChild(t, pi, join(h.dir, "late.jsonl"));
+			const prompt = h.session.prompt("Launch a scout.");
+			await waitFor(() => durableTurnHolding(), "the hold");
+
+			startObservationTask(undefined);
+			writeChildStateSidecar(
+				child.running.sessionFile,
+				childStateFixture({
+					updatedAt: Date.now(),
+					generation: "durable-turn-late-alert",
+					callStreak: { kind: "same-failure", name: "flaky_probe", args: "{}", count: 4 },
+				}),
+			);
+			await waitFor(() => alertsIn(h) === 1 && h.replies === 2, "the alert and a request with it");
+
+			child.report("Scout done.");
+			await prompt;
 		});
 	}
 });

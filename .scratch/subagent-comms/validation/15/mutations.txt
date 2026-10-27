@@ -21,3 +21,22 @@ Ticket 15 part 2: red proofs of test/runtime/durable-turn-process.test.ts (real 
 Not covered by the process tests: the hold's end when the last child leaves the registry without a report (pinned by
 test/runtime/durable-turn.test.ts "settles once no child that reports to it is left"), and parent-close-policy: continue (the policy
 code is unchanged by ticket 15; only the default terminate is exercised here).
+
+Round 1 (review comms-15-review-20261027-191354.md)
+
+R1. The new tests against tree 3f4acadef (only the marker leaf module the tests import was present; nothing in src used it):
+    round1-red.txt. 8 red, each for the intended reason:
+    - durable-turn.test.ts "marks its session as a durable wait": "the held run is marked" (no marker; finding 1);
+    - "keeps receiving letters for a child launched after the last report" with the durable turn loaded before the receiver:
+      the follow-up's letter gets no model request (the cutoff closed the inbox; finding 2). The "after" order passes, as the review said;
+    - "lets an earlier handler's continue: true go on": no continued request while a child runs (finding 3);
+    - the four needs-attention cases (alert due before / during the hold, alerts loaded before / after the durable turn): no alert
+      while held (finding 3);
+    - background-watch-settlement "does not reap a child that holds its run ... (durable-wait marker)": SIGTERM while marked (finding 1);
+    - launch-results "labels each agent by its own timing for a print-mode session with the durable turn": the verifier is labeled
+      later_message (finding 4).
+R2. Mutation M3: the marker check in createTerminalSummaryReaper (src/runtime/background-watch.ts) removed, everything else fixed:
+    durable-turn-process.test.ts "is not reaped by its caller's watcher while it holds for its own child" fails with
+    "the watcher did not stop the holding parent" (a real pi -p parent, run as a watched child, with a stalled real child; the
+    real watcher on it). Output: round1-red-process-reaper.txt. Restored.
+Green: round1-green.txt (process suite 9/9 alone; 25 focused suites 361/361 with --test-concurrency=1).

@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { clearDurableWaitMarker, writeDurableWaitMarker } from "../session/durable-wait-marker.ts";
 import { outstandingWork } from "./outstanding-work.ts";
 
 /**
@@ -32,6 +33,16 @@ import { outstandingWork } from "./outstanding-work.ts";
  * no Escape and no operator input; its only stops are signals, which end the
  * hold through (3). Interactive and RPC sessions never hold: an idle
  * interactive parent is woken by a later report instead.
+ *
+ * The hold does not start when an earlier handler of the same boundary already
+ * asked Pi to continue the run (`event.continue`): that request goes on at
+ * once, and the next boundary holds. A needs-attention alert that becomes due
+ * during the hold is queued as a steer and wakes it (`attention-alerts.ts`).
+ *
+ * A watched background child (`PI_SUBAGENT_SESSION`) marks its session as a
+ * durable wait from its first hold until the run settles
+ * (`durable-wait-marker.ts`): its last text while it waits is no finished
+ * answer, and its caller's watcher must not reap it as one.
  *
  * The hold opens no handle: it waits on the running registry's change
  * notification and on the wake. Each running child's watcher keeps the
@@ -114,14 +125,39 @@ function holdWhileChildrenReport(): Promise<void> {
 	});
 }
 
+/** The session file the caller's watcher reads (`PI_SUBAGENT_SESSION`); a top-level session has no watcher. */
+function watchedSession(): string | undefined {
+	return process.env.PI_SUBAGENT_SESSION || undefined;
+}
+
+function clearMarker(): void {
+	const sessionFile = watchedSession();
+
+	if (sessionFile) clearDurableWaitMarker(sessionFile);
+}
+
 export function installDurableTurn(pi: ExtensionAPI): void {
-	pi.on("agent_before_settle", async (_event, ctx) => {
-		if (!durableTurnEnabled(ctx.mode)) return undefined;
+	pi.on("session_start", () => clearMarker());
+
+	pi.on("agent_before_settle", async (event, ctx) => {
+		if (!durableTurnEnabled(ctx.mode) || reportingChildren() === 0) return undefined;
+
+		const sessionFile = watchedSession();
+
+		if (sessionFile) writeDurableWaitMarker(sessionFile);
+
+		// An earlier handler continues the run already; the boundary after that turn holds.
+		if (event.continue) return undefined;
 		await holdWhileChildrenReport();
 
 		// Pi continues the run when a steer is queued; leaving `continue` unset keeps what earlier handlers decided.
 		return undefined;
 	});
 
-	pi.on("session_shutdown", () => wakeDurableTurn());
+	pi.on("agent_settled", () => clearMarker());
+
+	pi.on("session_shutdown", () => {
+		clearMarker();
+		wakeDurableTurn();
+	});
 }

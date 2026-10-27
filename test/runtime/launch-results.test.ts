@@ -562,6 +562,10 @@ void describe("subagent launch result delivery", () => {
 			join(agentsDir, "checker.md"),
 			`---\nname: checker\ndescription: Check one claim\nmode: background\nasync: false\n---\n\nChecker body.`,
 		);
+		writeFileSync(
+			join(agentsDir, "verifier.md"),
+			`---\nname: verifier\ndescription: Verify one fix\nmode: background\nllm-as-a-verifier: true\n---\n\nVerifier body.`,
+		);
 
 		const recorder = new ExtensionRecorder();
 		subagentsExtension(recorder);
@@ -572,6 +576,8 @@ void describe("subagent launch result delivery", () => {
 
 		assert.match(content, /`reviewer`: Review changes for regressions\n {2}tool_return: later_message/);
 		assert.match(content, /`checker`: Check one claim\n {2}tool_return: wait_here/);
+		// An `llm-as-a-verifier` launch still waits in the tool call under the durable turn (`subagent-batch-launch.ts`).
+		assert.match(content, /`verifier`: Verify one fix\n {2}tool_return: wait_here/);
 		assert.match(content, /tool_return=later_message: the call returns before the work is done/);
 		assert.doesNotMatch(content, /In this session every launch waits/);
 	});

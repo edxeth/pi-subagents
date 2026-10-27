@@ -14,6 +14,7 @@ import {
 import type { RunningSubagent } from "../types.ts";
 import { isPidAlive } from "../vf/supervisor/manifest.ts";
 import { attentionStreak } from "./child-attention.ts";
+import { durableTurnHolding } from "./durable-turn.ts";
 import { currentChildState, type ProcessProbe } from "./child-observation.ts";
 import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
@@ -292,10 +293,20 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 
 	const poll = () =>
 		guarded(() => {
-			if (!ctx || run.unsettled() || !ctx.isIdle()) return;
+			// A print-mode run held for its children (the durable turn) is unsettled but waits for exactly this.
+			const holding = durableTurnHolding();
+
+			if (!ctx || (!holding && (run.unsettled() || !ctx.isIdle()))) return;
 
 			if (slot.stoppedByEscape) {
 				record();
+
+				return;
+			}
+
+			if (holding) {
+				// Queued as steers; the parent sink wakes the hold, and Pi continues the run with them.
+				for (const alert of takeDueAttentionAlerts(PROBE)) sink.sendMessage(alert, { triggerTurn: true });
 
 				return;
 			}

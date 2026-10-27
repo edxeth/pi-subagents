@@ -32,7 +32,7 @@ export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
-import { installDurableTurn } from "./runtime/durable-turn.ts";
+import { durableTurnEnabled, installDurableTurn } from "./runtime/durable-turn.ts";
 import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
@@ -423,10 +423,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		const entries = getAgentListEntries(ctx.cwd);
 		const signature = getAgentListSignature(entries);
 
-		// A headless parent awaits every launch, so the roster must not promise
-		// a later report the model would otherwise plan around.
+		// A headless parent awaits every launch, and a durable-turn parent awaits
+		// `llm-as-a-verifier` launches (`subagent-batch-launch.ts`), so the roster
+		// must not promise a later report the model would otherwise plan around.
 		const rosterOptions = {
 			awaitAllLaunches: isHeadlessLaunchSession(ctx),
+			awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
 			isKnownModel: registeredModelCheck(ctx.modelRegistry),
 		};
 

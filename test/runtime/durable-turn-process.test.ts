@@ -10,6 +10,10 @@ import {
 	startBackgroundParent,
 } from "../support/background-parent-process.ts";
 import { assert } from "../support/index.ts";
+import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
+import { hasDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
+import { createLetterId, inboxPathForSession, writeLetter } from "../../src/session/inbox.ts";
+import type { RunningSubagent } from "../../src/types.ts";
 
 /**
  * The durable turn in a real `pi -p` parent process (ticket 15; ADR 0006,
@@ -47,6 +51,9 @@ const CHILD_STOP_MS = 5_000;
 /** The child's `timeout:`: whole seconds, short, and after the child's startup. */
 const CHILD_TIMEOUT_SECONDS = 3;
 
+/** How long a watched parent holds before the test stops it: several watcher polls past the 1 s terminal-summary grace. */
+const WATCHED_HOLD_MS = 4_000;
+
 const MODES = [
 	{ label: "durable turn", durableTurn: true },
 	{ label: "PI_SUBAGENT_DISABLE_DURABLE_TURN=1", durableTurn: false },
@@ -73,8 +80,14 @@ function isAlive(pid: number): boolean {
 	}
 }
 
-function start(t: TestContext, child: ChildScript, durableTurn: boolean, childTimeoutSeconds?: number): ParentRun {
-	const run = startBackgroundParent({ child, durableTurn, childTimeoutSeconds });
+function start(
+	t: TestContext,
+	child: ChildScript,
+	durableTurn: boolean,
+	childTimeoutSeconds?: number,
+	watched = false,
+): ParentRun {
+	const run = startBackgroundParent({ child, durableTurn, childTimeoutSeconds, watched });
 	t.after(() => {
 		run.process.kill("SIGKILL");
 		const pid = run.childPid();
@@ -245,5 +258,73 @@ void describe("a real pi -p parent with background children (ticket 15)", () => 
 		);
 		assert.equal(run.childRequests().length, 1, "the child's run ended with its question");
 		assertExitAfter(run, entries, outcome, exit);
+	});
+
+	void it("is not reaped by its caller's watcher while it holds for its own child (a nested background parent)", async (t) => {
+		const run = start(t, "stall", true, undefined, true);
+		const sessionFile = run.sessionFile;
+		assert.ok(sessionFile, "the watched parent has a session file");
+		await waitUntil(() => run.childRequests().length > 0, RUN_MS, "the child's model request");
+		await waitUntil(() => run.childSessionFile() !== undefined, RUN_MS, "the child's session file");
+		const childSession = run.childSessionFile();
+		assert.ok(childSession);
+
+		// A note from the child: the parent's model answers it with text and the run holds again. That text is the
+		// last assistant text of a session the watcher reads, which a finished child also leaves.
+		writeLetter(inboxPathForSession(sessionFile), {
+			id: createLetterId(),
+			kind: "note",
+			body: "Still mapping; wait for my report.",
+			replyTo: undefined,
+			sentAt: Date.now(),
+			from: { inbox: inboxPathForSession(childSession), name: "import-scout", agent: "scout", cwd: process.cwd() },
+		});
+		await waitUntil(
+			() => run.parentEntries().some((entry) => entry.role === "assistant" && entry.text.includes(PARENT_TURN_END)),
+			RUN_MS,
+			"the parent's answer to the note",
+		);
+
+		const signals: NodeJS.Signals[] = [];
+
+		const watched: RunningSubagent = {
+			id: "watched-parent",
+			name: "watched-parent",
+			task: "Delegate the import mapping to scout.",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: Date.now(),
+			sessionFile,
+			childProcess: run.process,
+			// Every background launch sets it: the watcher reaps a stable final text of an auto-exit child.
+			autoExit: true,
+		};
+
+		const watching = watchBackgroundSubagentWithRuntime(
+			watched,
+			{
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess(_running, signal) {
+					signals.push(signal);
+					run.process.kill(signal);
+				},
+			},
+			new AbortController().signal,
+			// The fixture parent is not a group leader: probe its own pid where the watcher probes the group.
+			{ processProbe: { platform: process.platform, kill: (pid, signal) => process.kill(Math.abs(pid), signal) } },
+		);
+
+		await new Promise((resolve) => setTimeout(resolve, WATCHED_HOLD_MS));
+		assert.deepEqual(signals, [], "the watcher did not stop the holding parent");
+		assert.equal(hasDurableWaitMarker(sessionFile), true, "the held run is marked as a durable wait");
+		const childPid = run.childPid();
+		assert.ok(childPid !== undefined && isAlive(childPid), "the parent's child still runs");
+
+		run.process.kill("SIGTERM");
+		await watching;
+		assert.equal((await exitOf(run)).code, SIGTERM_EXIT_CODE, run.stderr());
+		assert.equal(hasDurableWaitMarker(sessionFile), false, "the shutdown cleared the marker");
 	});
 });
