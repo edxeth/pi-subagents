@@ -19,3 +19,46 @@
   + actual - expected
   + 'Refused: "scout" names 2 members; use an id: scout (scout, id c, root/lead/scout), scout (scout, id f, root/Review/scout).'
   - 'Refused: "scout" names 2 members; use an id: scout (scout, id f, root/Review/scout), scout (scout, id c, root/lead/scout).'
+
+=== Round 1 continuation: stale tree path after a send by id (finding 2, ledger part), before the fix ===
+$ node --test --test-name-pattern='tree path of a member' test/tools/tree-messaging.test.ts
+  ✖ refuses the tree path of a member this sender messaged by id, once another member holds it (169.142545ms)
+✖ stale names and paths (ADR 0006, Topology and the tool, item 2; ticket 12) (173.689269ms)
+✖ failing tests:
+✖ refuses the tree path of a member this sender messaged by id, once another member holds it (169.142545ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+    expected: /^Error: Refused: "root\/scout" now names scout \(worker, id ce5221de, root\/scout\), not scout \(worker, id 5a13cb51, root\/scout\), which you last messaged under that name; use an id\.$/,
+
+=== Round 1 continuation: note/request to an exited parent (finding 3), before the fix ===
+$ node --test --test-name-pattern='exited parent' test/tools/tree-messaging.test.ts
+  ✖ refuses a note or a request to an exited parent under every address, and leaves a question to its own path (2053.928283ms)
+✖ a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4) (2057.503504ms)
+✖ failing tests:
+✖ refuses a note or a request to an exited parent under every address, and leaves a question to its own path (2053.928283ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection: note to parent
+    actual: undefined,
+    expected: /^Error: Refused: lead \(c5829888\) has ended, so no message reaches it\. Use subagent_resume with sessionFile /,
+
+=== Round 1 continuation: receiver start when a resumed root rejoins a tree with no launch in its transcript (finding 1), before the fix ===
+$ node --test --test-name-pattern='transcript records no launch' test/runtime/parent-inbox-receiver.test.ts
+  ✖ rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch (3040.04462ms)
+✖ a parent receives its children's messages (ADR 0006, ticket 04) (3044.621097ms)
+✖ failing tests:
+✖ rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch (3040.04462ms)
+  Error: Timed out waiting for the receipt of m-a1ad94db
+
+=== Round 1 continuation: sibling roster in fork task forms (finding 5), before the fix ===
+$ node --test test/launch/sibling-roster.test.ts
+  ✔ lists the running siblings both sides' rules allow, with name, agent and member id (5.503003ms)
+  ✔ has no line under default rules, without a tree, under message-to: none, or with the tool denied (1.378195ms)
+  ✖ is in the task of a background session-mode: fork child (46.559014ms)
+  ✖ is in the task of a background no-session: true child (12.675442ms)
+✖ the sibling roster line of a child's task (ticket 12) (68.934693ms)
+✖ failing tests:
+✖ is in the task of a background session-mode: fork child (46.559014ms)
+    actual: 'Worker body.\n\nDo the work',
+$ node --test --test-name-pattern='roster of the siblings' test/launch/herdr-interactive-launch.test.ts
+  ✖ gives a forked interactive child the roster of the siblings its rules allow (205.717964ms)
+✖ Herdr interactive launch parity (209.678992ms)
+✖ failing tests:
+✖ gives a forked interactive child the roster of the siblings its rules allow (205.717964ms)

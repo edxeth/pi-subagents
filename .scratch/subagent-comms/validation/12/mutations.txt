@@ -36,3 +36,87 @@ MUTATION src/runtime/tree-send.ts: "if (!isParent && !member.running) return { r
 ✖ failing tests:
 ✖ refuses an exited member with resume guidance, and a no-session one as not resumable (2028.608357ms)
 
+
+=== Round 1 (repairs): each mutation must fail its new test; every file is restored after its run ===
+
+MUTATION (P1 receiver start on rejoin (finding 1)) src/tools/parent-messaging.ts: "if (parentInboxSlot().receiverWanted || topLevelTreeJoined()) return true;" -> "if (parentInboxSlot().receiverWanted) return true; void topLevelTreeJoined; // MUTANT"
+$ node --test --test-name-pattern=transcript records no launch test/runtime/parent-inbox-receiver.test.ts
+exit 1 (caught)
+✖ a parent receives its children's messages (ADR 0006, ticket 04) (3051.142288ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch (3045.438602ms)
+
+MUTATION (P1 stale spellings in another case (finding 2, resolver)) src/runtime/tree-addressing.ts: "if (exact) return [to];" -> "if (exact || !exact) return [to]; // MUTANT"
+$ node --test test/runtime/tree-addressing.test.ts
+exit 1 (caught)
+✖ resolving an address in the tree (ADR 0006, item 2; ticket 12) (28.632763ms)
+ℹ pass 10
+ℹ fail 1
+✖ failing tests:
+✖ refuses a stale name or path in any case that resolution accepts, and keeps exact-case names apart (1.692004ms)
+
+MUTATION (P1 stale real tree path (finding 2, ledger)) src/runtime/message-send-ledger.ts: "if (member.path !== undefined) named.set(member.path, member.id);" -> "// MUTANT: path not stored"
+$ node --test --test-name-pattern=tree path of a member test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ stale names and paths (ADR 0006, Topology and the tool, item 2; ticket 12) (152.42136ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses the tree path of a member this sender messaged by id, once another member holds it (148.328381ms)
+
+MUTATION (P1 exited parent refused for every kind but a question (finding 3)) src/runtime/tree-send.ts: "if (!member.running && !(isParent && kind === \"question\")) return { refusal: stoppedRefusal(member) };" -> "if (!member.running && !isParent) return { refusal: stoppedRefusal(member) }; void kind; // MUTANT"
+$ node --test --test-name-pattern=exited parent test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4) (2070.727019ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses a note or a request to an exited parent under every address, and leaves a question to its own path (2066.864381ms)
+
+MUTATION (P1 exited parent: the question exception (finding 3, other direction)) src/runtime/tree-send.ts: "if (!member.running && !(isParent && kind === \"question\")) return { refusal: stoppedRefusal(member) };" -> "if (!member.running) return { refusal: stoppedRefusal(member) }; void kind; // MUTANT"
+$ node --test --test-name-pattern=exited parent test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4) (47.397757ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses a note or a request to an exited parent under every address, and leaves a question to its own path (44.881403ms)
+
+MUTATION (P2 ambiguous candidates filtered by the rules (finding 4)) src/runtime/tree-addressing.ts: "!member.verifier && addressing.reachable(member)" -> "!member.verifier /* MUTANT */"
+$ node --test --test-name-pattern=ambiguous name test/runtime/tree-addressing.test.ts
+exit 1 (caught)
+✖ resolving an address in the tree (ADR 0006, item 2; ticket 12) (11.295414ms)
+ℹ pass 1
+ℹ fail 1
+✖ failing tests:
+✖ lists only the reachable candidates of an ambiguous name, family first (2.820518ms)
+
+MUTATION (P2 roster in the background fork task (finding 5)) src/launch/background.ts: "? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)" -> "? getPreparedDirectTask(prepared, expandedTask) // MUTANT"
+$ node --test test/launch/sibling-roster.test.ts
+exit 1 (caught)
+✖ the sibling roster line of a child's task (ticket 12) (87.429504ms)
+ℹ pass 2
+ℹ fail 2
+✖ failing tests:
+✖ is in the task of a background session-mode: fork child (61.53862ms)
+✖ is in the task of a background no-session: true child (14.062642ms)
+
+MUTATION (P2 roster in the interactive fork task (finding 5)) src/launch/interactive.ts: "? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)" -> "? getPreparedDirectTask(prepared, expandedTask) // MUTANT"
+$ node --test --test-name-pattern=roster of the siblings test/launch/herdr-interactive-launch.test.ts
+exit 1 (caught)
+✖ Herdr interactive launch parity (237.380166ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ gives a forked interactive child the roster of the siblings its rules allow (233.130322ms)
+
+MUTATION (P2 verifier target refused by the sender (finding 6)) src/runtime/tree-send.ts: "if (member.verifier) return { refusal: verifierRefusal(member) };" -> "void verifierRefusal; // MUTANT"
+$ node --test test/tools/verifier-target-refusal.test.ts
+exit 1 (caught)
+✖ a member of an llm-as-a-verifier run takes no messages (ADR 0006; ticket 12) (2034.944098ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ refuses a marked attempt and an adopted verifier run, by name and by run id, and writes nothing (2031.802933ms)
