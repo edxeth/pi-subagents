@@ -1,0 +1,25 @@
+# npm run format:check
+
+All matched files use the correct format.
+Finished in 785ms on 515 files using 16 threads.
+exit=0
+# npm run lint
+
+> pi-subagents@2.9.2 lint
+> oxlint
+exit=0
+# npm run typecheck
+
+> pi-subagents@2.9.2 typecheck
+> tsc --noEmit
+exit=0
+# npm run check:dead-code
+  54 entry points detected (49 package.json, 2 dynamically loaded, 2 plugin, 1 manual entry)
+
+✓ No issues found (0.38s)
+exit=0
+# npm run size
+> node scripts/check-file-sizes.mjs
+
+src <= 600 LOC; test <= 1000 LOC
+exit=0

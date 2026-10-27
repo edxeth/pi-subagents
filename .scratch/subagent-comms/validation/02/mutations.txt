@@ -1,0 +1,400 @@
+# One deliberate mutation of src/runtime/steer-survives-escape.ts per block (sed), then
+# node --test test/runtime/steer-survives-escape.test.ts; the file is restored after each block.
+== M1 re-record keeps the caller's triggerTurn
+✖ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (138.887092ms)
+✖ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (81.525537ms)
+✖ failing tests:
+ℹ fail 2
+
+== M2 no TUI gate
+✖ failing tests:
+ℹ fail 1
+✖ outside the TUI an abort keeps queued steers, so the report is not recorded twice (43.579885ms)
+
+== M3 no message_start confirm
+✖ a report the parent already read is not recorded again when Escape stops a later step of the same run (37.315605ms)
+✖ failing tests:
+ℹ fail 1
+
+== M4 no aborted-signal branch
+✖ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (43.376784ms)
+✖ failing tests:
+ℹ fail 1
+
+== M5 idle sends are kept too
+✖ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (44.280402ms)
+✖ failing tests:
+ℹ fail 1
+
+== M6 reconcile on every settle
+ℹ fail 0
+# M6 survives as an equivalent mutant under Pi 1.4.0: a run that is not aborted settles only when
+# agent.hasQueuedMessages() is false (agent-session.js _handlePostAgentRun and _runBeforeSettleBoundary),
+# and an idle send is never kept, so `kept` is empty at every non-aborted agent_settled. The guard
+# states the contract: outside an abort, a kept steer is still in Pi's queue and recording it would duplicate it.
+
+
+# Repair round 1: mutations of the between-loop hold (same procedure).
+== R1-M1 no hold between loops (the mutant then reads .aborted of the undefined signal; the red file round1-red-settle-boundary.txt shows the round-0 behavior itself)
+✖ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (40.980088ms)
+✖ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (59.301638ms)
+✖ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (32.140517ms)
+✖ failing tests:
+ℹ fail 3
+
+== R1-M2 held steers not recorded at aborted settle
+✖ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (40.36876ms)
+✖ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (81.37881ms)
+✖ failing tests:
+ℹ fail 2
+
+== R1-M3 held steers dropped at normal settle
+✖ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (41.845711ms)
+✖ failing tests:
+ℹ fail 1
+
+# Round 2 mutations of src/runtime/steer-survives-escape.ts, each run against test/runtime/steer-survives-escape.test.ts (PI_SUBAGENT_* unset), then reverted
+
+## R2-M1 run-start gap passes through (round-1 behavior)
+- replaced: "pi.sendMessage(message, compacting || navigatingTree ? options : { ...options, triggerTurn: false });"
+- with: "pi.sendMessage(message, options);"
+
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (46.936079ms)
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once (31.754192ms)
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (37.228218ms)
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once (38.342969ms)
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (38.263628ms)
+✖ failing tests:
+ℹ fail 5
+ℹ pass 16
+
+## R2-M2 phases without a run ignored (always triggerTurn: false)
+- replaced: "pi.sendMessage(message, compacting || navigatingTree ? options : { ...options, triggerTurn: false });"
+- with: "pi.sendMessage(message, { ...options, triggerTurn: false });"
+
+✖ a report that arrives during a manual compaction still wakes the parent (32.53838ms)
+✖ a report that arrives during a tree navigation still wakes the parent (31.124704ms)
+✖ failing tests:
+ℹ fail 2
+ℹ pass 19
+
+## R2-M3 manual compaction not marked
+- replaced: "if (event.reason === \"manual\") compacting = true;"
+- with: ""
+
+✖ a report that arrives during a manual compaction still wakes the parent (39.621221ms)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 20
+
+## R2-M4 tree navigation not marked
+- replaced: "\t\tnavigatingTree = true;\n"
+- with: ""
+
+✖ a report that arrives during a tree navigation still wakes the parent (42.477978ms)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 20
+
+## R2-M5 session_compact does not end the compaction
+- replaced: "\tpi.on(\"session_compact\", (event) => {\n\t\tif (event.reason === \"manual\") compacting = false;"
+- with: "\tpi.on(\"session_compact\", (event) => {\n\t\tif (event.reason === \"manual\") void 0;"
+
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once (32.635391ms)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 20
+
+## R2-M6 session_compact_failed does not end the compaction
+- replaced: "\tpi.on(\"session_compact_failed\", (event) => {\n\t\tif (event.reason === \"manual\") compacting = false;"
+- with: "\tpi.on(\"session_compact_failed\", (event) => {\n\t\tif (event.reason === \"manual\") void 0;"
+
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (45.9388ms)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 20
+
+## R2-M7 session_tree does not end the navigation
+- replaced: "\tpi.on(\"session_tree\", () => {\n\t\tnavigatingTree = false;"
+- with: "\tpi.on(\"session_tree\", () => {\n\t\tvoid 0;"
+
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once (31.873901ms)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 20
+
+## R2-M8 agent_settled does not end a navigation
+- replaced: "\t\tinRun = false;\n\t\tnavigatingTree = false;"
+- with: "\t\tinRun = false;"
+
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (39.391439ms)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 20
+
+# Round 3 mutations of src/runtime/steer-survives-escape.ts, each run against the final round-3 test/runtime/steer-survives-escape.test.ts (PI_SUBAGENT_* unset, Pi 1.2.0 from node_modules), then reverted
+
+R3-M4 survived a first run of this list: no start-window test kept a report held across a poll tick. escapeWhileRunStarts now waits 100 ms (longer than IDLE_POLL_MS) between the delivery and Escape in the "before" order, and the run below is against that test file.
+R3-M8 survives and is equivalent: the shutdown handler empties heldOutsideRun in the same synchronous step, so the next poll tick (at most IDLE_POLL_MS later) finds no hold and stops the poll; the tick sends nothing, and the poll is unref'd, so it cannot keep the process alive in that interval. The stopIdlePoll() call only skips that one empty tick.
+idlePoll.unref() is not mutated here: it changes only whether the timer keeps a process alive, which an in-process suite cannot observe.
+
+## R3-M1 a hold outside a run goes to Pi as given (round-1 passthrough)
+- replaced: "\t\t\theldOutsideRun.push({ message, options });\n\t\t\tpollForIdle();"
+- with: "\t\t\tpi.sendMessage(message, options);"
+
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once
+✖ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt
+✖ failing tests:
+ℹ fail 7
+ℹ pass 18
+
+## R3-M2 a hold outside a run is recorded quietly (round-2 default)
+- replaced: "\t\t\theldOutsideRun.push({ message, options });\n\t\t\tpollForIdle();"
+- with: "\t\t\tpi.sendMessage(message, { ...options, triggerTurn: false });"
+
+✖ a report that arrives during a manual compaction whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch
+✖ a report that arrives during a manual compaction whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch
+✖ a report that arrives during a tree navigation whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch
+✖ a report that arrives during a tree navigation whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch
+✖ failing tests:
+ℹ fail 4
+ℹ pass 21
+
+## R3-M3 the idle poll never releases
+- replaced: "\t\t\tfor (const { message, options } of heldOutsideRun.splice(0)) pi.sendMessage(message, options);\n\t\t}, IDLE_POLL_MS);"
+- with: "\t\t}, IDLE_POLL_MS);"
+
+✖ a report that arrives during a manual compaction whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch
+✖ a report that arrives during a manual compaction whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch
+✖ a report that arrives during a tree navigation whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch
+✖ a report that arrives during a tree navigation whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch
+✖ failing tests:
+ℹ fail 4
+ℹ pass 21
+
+## R3-M4 the idle poll releases while the session is busy
+- replaced: "\t\t\tif (!ctx?.isIdle()) return;\n"
+- with: ""
+
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt
+✖ failing tests:
+ℹ fail 6
+ℹ pass 19
+
+## R3-M5 agent_start does not send holds from outside the run
+- replaced: "\t\tfor (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) send(message, options);"
+- with: "\t\tfor (const { message, options } of held.splice(0)) send(message, options);"
+
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once
+✖ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt
+✖ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape
+✖ failing tests:
+ℹ fail 8
+ℹ pass 17
+
+## R3-M6 session_shutdown does not record holds from outside a run
+- replaced: "\tpi.on(\"session_shutdown\", () => {\n\t\tstopIdlePoll();\n\n\t\tfor (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) {"
+- with: "\tpi.on(\"session_shutdown\", () => {\n\t\tstopIdlePoll();\n\n\t\tfor (const { message, options } of [...held.splice(0)]) {"
+
+✖ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down
+✖ failing tests:
+ℹ fail 1
+ℹ pass 24
+
+## R3-M7 session_shutdown sends holds as given
+- replaced: "\t\tfor (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) {\n\t\t\tpi.sendMessage(message, { ...options, triggerTurn: false });\n\t\t}\n\t});"
+- with: "\t\tfor (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) {\n\t\t\tpi.sendMessage(message, options);\n\t\t}\n\t});"
+
+✖ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down
+✖ failing tests:
+ℹ fail 1
+ℹ pass 24
+
+## R3-M8 session_shutdown does not stop the idle poll
+- replaced: "\tpi.on(\"session_shutdown\", () => {\n\t\tstopIdlePoll();\n"
+- with: "\tpi.on(\"session_shutdown\", () => {\n"
+
+ℹ fail 0
+ℹ pass 25
+
+
+# Round 4 (2026-10-27T09:18:06+01:00): release held steers one at a time through send
+Run on Pi 1.2.0 (node_modules), PI_SUBAGENT_* unset: node --test test/runtime/steer-survives-escape.test.ts
+
+## R4-M1 the idle poll releases its holds as one raw batch (reverts the round-4 fix)
+- replaced: "for (const { message, options } of heldOutsideRun.splice(0)) send(message, options);"
+- with: "for (const { message, options } of heldOutsideRun.splice(0)) pi.sendMessage(message, options);"
+
+✖ failing tests:
+ℹ fail 1
+ℹ pass 28
+✖ two reports held during a manual compaction survive Escape during the wake they start: each recorded once, also after the next prompt (168.345907ms)
+
+## R4-M2 a normal settle releases its holds as one raw batch
+- replaced: "for (const { message, options } of held.splice(0)) send(message, options);"
+- with: "for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);"
+
+ℹ fail 0
+ℹ pass 29
+
+R4-M1 is caught: it is the round-3 code path, and the new two-report Escape case fails with "report held-b is in the transcript once after the wake: 0 !== 1".
+
+R4-M2 survived the round-4 suite, but it is not an equivalent mutant (correction from round 5; the round-4 text claimed
+equivalence for every normal settle). Measured in round 5: when an earlier asynchronous agent_settled handler starts a manual
+compaction and leaves it pending, the adapter holds both reports until the compaction ends, while R4-M2 starts report runs during
+the compaction. The round-5 case "two reports held between agent loops wait for a manual compaction an earlier agent_settled
+handler starts, then wake the parent once" fails on R4-M2 with "no report started a run while the compaction waits: 5 !== 3" on
+Pi 1.2.0 and 1.4.0 (round5-red.txt), and R4-M2 is listed again as R5-M4 below, now caught.
+The round-4 settle pairs also missed a real defect: each held report became its own deferred wake, so a second wake ran after
+Escape stopped the first. Round 5 fixes that (see below).
+
+
+# Round 5 (2026-10-27T09:48:51+01:00): at most one wake for steers released together; a deferred wake counts as pending
+Run on Pi 1.2.0 (node_modules), PI_SUBAGENT_* unset, final round-5 test files: node --test test/runtime/steer-survives-escape.test.ts
+baseline:
+ℹ fail 0
+ℹ pass 30
+
+## R5-M1 send ignores a pending wake
+- replaced: "if (ctx.isIdle() && !wakePending) {"
+- with: "if (ctx.isIdle()) {"
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: the reports started one wake and no other run
+✖ failing tests:
+ℹ fail 2
+ℹ pass 28
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (234.605678ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (250.449153ms)
+
+## R5-M2 a deferred wake is never counted as pending
+- replaced: "			wakePending = ctx.isIdle();
+"
+- with: ""
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: the reports started one wake and no other run
+✖ failing tests:
+ℹ fail 2
+ℹ pass 28
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (240.198705ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (234.183343ms)
+
+## R5-M3 before_agent_start does not end a pending wake
+- replaced: "		inRun = true;
+		wakePending = false;"
+- with: "		inRun = true;"
+
+  AssertionError [ERR_ASSERTION]: a later report to the idle parent still wakes it
+✖ failing tests:
+ℹ fail 2
+ℹ pass 28
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (2231.302549ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (2238.773699ms)
+
+## R5-M4 R4-M2 again: the normal settle releases its holds as one raw batch
+- replaced: "for (const { message, options } of held.splice(0)) send(message, options);"
+- with: "for (const { message, options } of held.splice(0)) pi.sendMessage(message, options);"
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: no report started a run while the compaction waits
+  AssertionError [ERR_ASSERTION]: the reports started one wake and no other run
+✖ failing tests:
+ℹ fail 3
+ℹ pass 27
+✖ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (239.881691ms)
+✖ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (303.397998ms)
+✖ two reports held between agent loops wait for a manual compaction an earlier agent_settled handler starts, then wake the parent once (140.825105ms)
+
+All four mutants are caught. R5-M3 fails through the "a later report to the idle parent still wakes it" check: without the
+clear at before_agent_start the pending flag outlives the wake, and every later idle report is held instead of waking the parent.
+Not mutated: the idle poll needs no pending check of its own, because it releases through send(), which holds again while a
+wake is pending.
+
+# Round 6 (2026-10-27T10:10:35+01:00): the pending wake and the group held outside a run survive /reload as one unit
+Run on Pi 1.2.0 (node_modules), PI_SUBAGENT_* unset, final round-6 files: node --test test/runtime/steer-survives-escape.test.ts
+baseline:
+ℹ fail 0
+ℹ pass 34
+
+## R6-M1 the reload shutdown records the group held outside a run (the round-5 shutdown)
+- replaced: "? [...kept.splice(0), ...held.splice(0)]"
+- with: "? [...session.heldOutsideRun.splice(0), ...kept.splice(0), ...held.splice(0)]"
+
+✖ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (2046.990589ms)
+  AssertionError [ERR_ASSERTION]: report held-a comes before report held-b on the active branch
+  AssertionError [ERR_ASSERTION]: the report started a run after the reload
+✖ failing tests:
+ℹ fail 3
+ℹ pass 31
+✖ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (244.527153ms)
+✖ two reports held for a wake that is still pending at a reload are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (247.785853ms)
+
+## R6-M2 a reload start drops the pending wake and the handed-over group
+- replaced: "if (event.reason !== "reload") {"
+- with: "if (true) {"
+
+✖ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (2060.567273ms)
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: report held-b is in the transcript once after the wake
+  AssertionError [ERR_ASSERTION]: the report started a run after the reload
+✖ failing tests:
+ℹ fail 3
+ℹ pass 31
+✖ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (247.209023ms)
+✖ two reports held for a wake that is still pending at a reload are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (250.693384ms)
+
+## R6-M3 the reload shutdown does not record kept steers
+- replaced: "? [...kept.splice(0), ...held.splice(0)]"
+- with: "? [...held.splice(0)]"
+
+✖ a report Escape cleared is recorded once, without a turn, when a reload replaces pi-subagents before the stopped run's settle reaches it (166.353462ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+✖ failing tests:
+ℹ fail 1
+ℹ pass 33
+
+## R6-M4 a reload start does not poll for the handed-over group
+- replaced: "		} else if (session.heldOutsideRun.length > 0) pollForIdle();"
+- with: "		}"
+
+✖ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (2044.587181ms)
+  AssertionError [ERR_ASSERTION]: the report started a run after the reload
+✖ failing tests:
+ℹ fail 1
+ℹ pass 33
+
+## R6-M5 the pending wake is per runtime again (a reload start clears it)
+- replaced: "		ctx = startContext;
+"
+- with: "		ctx = startContext;
+		session.wakePending = false;
+"
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+✖ failing tests:
+ℹ fail 1
+ℹ pass 33
+✖ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (247.297715ms)
+
+All five mutants are caught. R6-M1 is the round-5 reload shutdown (it reverses the pair and drops the wake for a hold the
+new runtime should release); R6-M2 and R6-M5 lose the pending wake at the reload, so a report through the new runtime
+requests a second deferred wake that runs after Escape; R6-M3 loses a report that Escape cleared when the stopped run's
+settle reaches pi-subagents only after the reload; R6-M4 leaves a hold made during a compaction without a wake when the
+reload comes before the idle poll's next tick.
+

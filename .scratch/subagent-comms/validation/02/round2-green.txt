@@ -1,0 +1,102 @@
+# Round 2 green. The repaired adapter, with PI_SUBAGENT_* unset.
+
+## A. Pi from node_modules (1.2.0): node --test test/runtime/steer-survives-escape.test.ts
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (148.032116ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (70.359888ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (42.102844ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (38.051716ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (32.910281ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (48.07163ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (31.60947ms)
+✔ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (37.721013ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (41.569529ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (48.752312ms)
+✔ a report that arrives during a manual compaction still wakes the parent (39.979152ms)
+✔ a report that arrives during a tree navigation still wakes the parent (32.625675ms)
+✔ after a manual compaction, a report that arrives while a run starts still survives Escape once (36.138668ms)
+✔ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (46.58853ms)
+✔ after a tree navigation, a report that arrives while a run starts still survives Escape once (31.940941ms)
+✔ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (33.641599ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (30.83024ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (43.502761ms)
+✔ a report that arrives while the parent is idle still wakes it (29.978305ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (31.632378ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (28.938355ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2917.948617
+exit: 0
+
+## B. Installed Pi 1.4.0 through ./.scratch/subagent-comms/validation/02/pi-1.4.0-hooks/register.mjs (see round2-red.txt)
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (121.969096ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (69.698831ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (43.509536ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (40.960295ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (44.076236ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (56.071916ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (34.210673ms)
+✔ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (42.416784ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (40.260057ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (50.80239ms)
+✔ a report that arrives during a manual compaction still wakes the parent (36.363001ms)
+✔ a report that arrives during a tree navigation still wakes the parent (32.292666ms)
+✔ after a manual compaction, a report that arrives while a run starts still survives Escape once (30.445131ms)
+✔ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (43.013237ms)
+✔ after a tree navigation, a report that arrives while a run starts still survives Escape once (33.697333ms)
+✔ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (32.775556ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (29.966222ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (44.22507ms)
+✔ a report that arrives while the parent is idle still wakes it (29.764797ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (29.106185ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (31.463709ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3510.076232
+exit: 0
+
+## node --test test/subagents-escape-wiring.test.ts
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+exit: 0
+
+## node --test test/subagents-wiring.test.ts
+ℹ tests 31
+ℹ pass 31
+ℹ fail 0
+exit: 0
+
+## node --test test/runtime/parent-delivery.test.ts
+ℹ tests 5
+ℹ pass 5
+ℹ fail 0
+exit: 0
+
+## node --test test/runtime/result-router.test.ts
+ℹ tests 23
+ℹ pass 23
+ℹ fail 0
+exit: 0
+
+## node --test test/vf/delivery-protocol.test.ts
+ℹ tests 21
+ℹ pass 21
+ℹ fail 0
+exit: 0
+
+## Fast checks
+npm run format:check: exit 0
+npm run lint: exit 0
+npm run typecheck: exit 0
+npm run check:dead-code: exit 0
+npm run size: exit 0

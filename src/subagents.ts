@@ -31,7 +31,8 @@ export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 
 import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
-import { resumeParentDelivery } from "./runtime/parent-delivery.ts";
+import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
+import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
@@ -181,7 +182,8 @@ function applySubagentLineage(ctx: ExtensionContext) {
 /** Verified fan-outs outlive their parent session: deliver finished results exactly once and re-watch live runs. */
 function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext): void {
 	const sessionFile = ctx.sessionManager.getSessionFile?.() ?? "";
-	adoptVerifiedRuns(pi, ctx.cwd, {
+	// Through the parent sink, like every other child result: a watched run's result survives Escape.
+	adoptVerifiedRuns(parentMessageSink(pi), ctx.cwd, {
 		sessionId: ctx.sessionManager.getSessionId?.() ?? "",
 		// In print mode a startup steer must not trigger a model turn: the
 		// `-p` process has its own single prompt to run, and triggering a
@@ -376,6 +378,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	if (getEffectiveAgentDefinitions().length === 0) return;
 
 	publishRunningSubagentCount(() => runningSubagents.size);
+	// Before any session_start handler: reports held across a /reload are sent from one.
+	watchEscapeForSteers(pi);
 	const workReporting = registerOutstandingWorkReporting(pi);
 	// Pi can reuse this factory after /new or /resume without reloading the
 	// module. The old module controller can already be aborted at that point.

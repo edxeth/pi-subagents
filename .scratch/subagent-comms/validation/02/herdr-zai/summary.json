@@ -1,0 +1,35 @@
+{
+  "model": "zai/glm-5.3:max",
+  "outcome": "clean_yield",
+  "reportEntriesAfterEscape": 1,
+  "reportEntriesAfterFollowUp": 1,
+  "modelQuotedReport": true,
+  "parentEvents": [
+    {
+      "at": 1793089285554,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793089310307,
+      "event": "hold_started"
+    },
+    {
+      "at": 1793089349742,
+      "event": "hold_aborted"
+    },
+    {
+      "at": 1793089349818,
+      "event": "agent_settled",
+      "aborted": true
+    },
+    {
+      "at": 1793089365766,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793089373606,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ]
+}
