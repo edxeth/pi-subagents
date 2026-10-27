@@ -75,7 +75,8 @@
 		"test:frontmatter-parent-close-policy": "node scripts/test-frontmatter-parent-close-policy.mjs",
 		"test:frontmatter-session-mode": "node scripts/test-frontmatter-session-mode.mjs",
 		"test:frontmatter-spawning-false": "node scripts/test-frontmatter-spawning-false.mjs",
-		"test:frontmatter-spawning-true": "node scripts/test-frontmatter-spawning-true.mjs"
+		"test:frontmatter-spawning-true": "node scripts/test-frontmatter-spawning-true.mjs",
+		"test:e2e-live-wait-answer": "node scripts/test-e2e-live-wait-answer.mjs"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": ">=0.79.0",
