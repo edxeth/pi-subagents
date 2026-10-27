@@ -1,0 +1,5 @@
+{"event":"tool-start","tool":"codemode","toolCallId":"call_yPRIq81SvxIRCQszmQNFkfxT|ctc_018f46b434c21e07016ae0024bb06087d28ef770831f90f0e8","parentToolCallId":null,"at":1793065548133}
+{"event":"tool-start","tool":"hold_step","toolCallId":"call_yPRIq81SvxIRCQszmQNFkfxT|ctc_018f46b434c21e07016ae0024bb06087d28ef770831f90f0e8/1","parentToolCallId":"call_yPRIq81SvxIRCQszmQNFkfxT|ctc_018f46b434c21e07016ae0024bb06087d28ef770831f90f0e8","at":1793065548337}
+{"event":"hold-start","toolCallId":"call_yPRIq81SvxIRCQszmQNFkfxT|ctc_018f46b434c21e07016ae0024bb06087d28ef770831f90f0e8/1","at":1793065548339}
+{"event":"hold-end","toolCallId":"call_yPRIq81SvxIRCQszmQNFkfxT|ctc_018f46b434c21e07016ae0024bb06087d28ef770831f90f0e8/1","reason":"released","at":1793065552956}
+{"event":"shutdown","reason":"quit","at":1793065553038}

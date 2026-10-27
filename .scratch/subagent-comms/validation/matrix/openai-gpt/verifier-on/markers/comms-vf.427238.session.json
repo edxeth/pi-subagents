@@ -1,0 +1,13 @@
+{
+  "agent": "comms-vf",
+  "name": "vf-probe",
+  "pid": 427238,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/verifier-on/2026-10-27T01-45-40-925Z_6b862fa3-fcad826b-1fc7d8dd-2838.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/verifier-on/2026-10-27T01-45-40-925Z_6b862fa3-fcad826b-1fc7d8dd-2838.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/verifier-on/vf-parent.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/verifier-on/vf-parent.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}
