@@ -55,8 +55,8 @@ The append-only session file and companion records used to seed, resume, and exp
 _Avoid_: Session helper when referring to persisted child session facts.
 
 **Child outcome**:
-The completed, failed, cancelled, or ping result produced by a child session and routed back to the parent session. It is distinct from live child process state.
-_Avoid_: Watch result when referring to parent-visible completion or ping facts.
+The completed, failed, cancelled, or needs-input result produced by a child session and routed back to the parent session. It is distinct from live child process state.
+_Avoid_: Watch result when referring to parent-visible completion or needs-input facts.
 
 **Parent checkout**:
 The Git working tree that the parent session works in. It may itself be a linked worktree created by another tool.
@@ -120,6 +120,26 @@ _Avoid_: Job, turn.
 **Run**:
 One stretch of a child session's work, from its launch, resume, or restart until it ends with one child outcome. One task can span several runs, for example a run stopped by a time limit and its wrap-up run.
 _Avoid_: Turn, generation.
+
+**Question**:
+A tree message of kind `question` that a child sends to its own parent when it cannot finish without the parent's answer. It replaces the removed `caller_ping` tool. Its run takes the ask-and-end path or the live path.
+_Avoid_: Ping, help request.
+
+**Open question**:
+A question on the live path that has no answer yet. A member has at most one. A reply with its `reply_to` answers it when the child's runtime shows the reply; an open question at a normal end of the run makes the outcome "needs input".
+_Avoid_: Pending question, unanswered message.
+
+**Needs input**:
+The child outcome of a run that ended with a question: the parent can resume the child with the answer in the task. The code and the parent's result still call it a ping ("needs help", "requested help").
+_Avoid_: Blocked, waiting.
+
+**Ask and end**:
+The path of a question whose parent cannot answer while the child runs (a print-mode parent, a parent in a sync wait for this child, or a parent with no running process). The run ends at once as "needs input", and the question is not sent as a message.
+_Avoid_: Ping and exit.
+
+**Live path**:
+The path of a question whose parent can answer while the child runs. The question goes to the parent's inbox, the child keeps working, and the answer arrives as a reply message.
+_Avoid_: Async question.
 
 **Wake**:
 A model turn that a tree message starts in an idle tree member. Only messages that ask the receiver to act can wake it, and wakes have a budget per task.

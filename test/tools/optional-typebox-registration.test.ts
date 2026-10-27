@@ -8,13 +8,6 @@ const run = promisify(execFile);
 
 const REPO_ROOT = new URL("../..", import.meta.url);
 
-const CALLER_PING_PLAIN_PARAMS = {
-	type: "object",
-	properties: { message: { type: "string", description: "What you need help with" } },
-	required: ["message"],
-	additionalProperties: false,
-};
-
 const SUBAGENT_DONE_PLAIN_PARAMS = {
 	type: "object",
 	properties: {},
@@ -136,14 +129,7 @@ if (mode === "host-typebox") {
 	provideHostTypebox({ Type: hostRequire("typebox").Type, Value: hostRequire("typebox/value") });
 }
 
-if (mode === "caller-ping" || mode === "host-typebox") {
-	const { createCallerPingState, registerCallerPingTool } = await import(new URL("caller-ping.ts", srcUrl));
-	registerCallerPingTool(pi, createCallerPingState(), {
-		writeExitSignal: () => "accepted",
-		requestShutdown: () => {},
-		getOutputTokens: () => 0,
-	});
-} else if (mode === "exit-sidecar-supersede") {
+if (mode === "exit-sidecar-supersede") {
 	const { mkdtempSync, readFileSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
 	const { join } = await import("node:path");
@@ -192,7 +178,7 @@ if (mode === "caller-ping" || mode === "host-typebox") {
 	registerSubagentDone(pi);
 }
 
-if (mode === "caller-ping" || mode === "subagent-done" || mode === "host-typebox") {
+if (mode === "subagent-done" || mode === "host-typebox") {
 	process.stdout.write(JSON.stringify(registered.map((definition) => ({ name: definition.name, parameters: definition.parameters }))));
 }
 `;
@@ -200,7 +186,6 @@ if (mode === "caller-ping" || mode === "subagent-done" || mode === "host-typebox
 interface ProbeOptions {
 	preload: string;
 	mode:
-		| "caller-ping"
 		| "host-typebox"
 		| "subagent-done"
 		| "exit-sidecar-supersede"
@@ -237,27 +222,23 @@ function registeredTools(stdout: string): Array<{ name: string; parameters: unkn
 }
 
 void describe("absent-typebox tool registration", () => {
-	void it("registers caller_ping with the plain JSON schema when typebox cannot be resolved", async () => {
-		const { stdout } = await runRegistrationProbe({ preload: BLOCK_TYPEBOX_PRELOAD, mode: "caller-ping" });
-		assert.deepEqual(registeredTools(stdout), [{ name: "caller_ping", parameters: CALLER_PING_PLAIN_PARAMS }]);
-	});
-
 	void it("registers the child tools with plain JSON schemas when typebox cannot be resolved", async () => {
 		const { stdout } = await runRegistrationProbe({ preload: BLOCK_TYPEBOX_PRELOAD, mode: "subagent-done" });
 		const tools = registeredTools(stdout);
 		const done = tools.find((tool) => tool.name === "subagent_done");
-		const ping = tools.find((tool) => tool.name === "caller_ping");
 		assert.ok(done, "subagent_done must register without typebox");
-		assert.ok(ping, "caller_ping must register without typebox");
 		assert.deepEqual(done.parameters, SUBAGENT_DONE_PLAIN_PARAMS);
-		assert.deepEqual(ping.parameters, CALLER_PING_PLAIN_PARAMS);
+		// Version 3.0.0 removed caller_ping with no alias (ADR 0006, Release).
+		assert.equal(
+			tools.find((tool) => tool.name === "caller_ping"),
+			undefined,
+		);
 	});
 
 	void it("registers the child tools when Bun throws a non-Error missing-package failure", async () => {
 		const { stdout } = await runRegistrationProbe({ preload: BUN_BLOCK_TYPEBOX_PRELOAD, mode: "subagent-done" });
 		const tools = registeredTools(stdout);
 		assert.deepEqual(tools.find((tool) => tool.name === "subagent_done")?.parameters, SUBAGENT_DONE_PLAIN_PARAMS);
-		assert.deepEqual(tools.find((tool) => tool.name === "caller_ping")?.parameters, CALLER_PING_PLAIN_PARAMS);
 	});
 
 	void it("preserves primitive and malformed failures from loading a broken package", async () => {
@@ -280,20 +261,14 @@ void describe("absent-typebox tool registration", () => {
 		const { stdout } = await runRegistrationProbe({ preload: BLOCK_TYPEBOX_PRELOAD, mode: "host-typebox" });
 
 		// A typebox object schema, unlike the plain fallback, omits additionalProperties.
-		assert.deepEqual(registeredTools(stdout), [
-			{
-				name: "caller_ping",
-				parameters: {
-					type: "object",
-					properties: { message: { type: "string", description: "What you need help with" } },
-					required: ["message"],
-				},
-			},
-		]);
+		assert.deepEqual(
+			registeredTools(stdout).find((tool) => tool.name === "subagent_done"),
+			{ name: "subagent_done", parameters: { type: "object", properties: {} } },
+		);
 	});
 
 	void it("fails registration loudly when typebox resolves but is broken", async () => {
-		const failure = await runRegistrationProbe({ preload: CORRUPT_TYPEBOX_PRELOAD, mode: "caller-ping" }).then(
+		const failure = await runRegistrationProbe({ preload: CORRUPT_TYPEBOX_PRELOAD, mode: "subagent-done" }).then(
 			() => null,
 			(error: { stderr?: string }) => error,
 		);

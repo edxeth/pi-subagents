@@ -31,7 +31,7 @@ export interface SentMessage {
 	body: string;
 	/** The letter id, or undefined when the tool refused before writing. */
 	id: string | undefined;
-	verdict: "accepted" | "queued" | "dropped" | "refused";
+	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
 }
 
 export interface SendLedger {

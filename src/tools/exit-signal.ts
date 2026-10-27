@@ -78,8 +78,8 @@ export function createExitSignalWriter(deps: ExitSignalWriterDeps) {
 		const accepted = writeSubagentExitSidecar(sessionFile, sidecar, { supersede: opts?.supersede });
 
 		// Record only the outcome the parent will actually read. A refused write
-		// means a ping or an earlier completion already owns this child, and
-		// caller_ping in particular promises the parent can resume it.
+		// means a "needs input" ping or an earlier completion already owns this
+		// child, and a question's "needs input" promises the parent can resume it.
 		if (!accepted) return "owned" as const;
 
 		if (!isNormalCompletion) return "accepted" as const;

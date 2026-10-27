@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CALLER_PING_TOOL_NAME, SUBAGENT_DONE_TOOL_NAME } from "../tools/tool-names.ts";
+import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import type {
 	SessionContentBlock,
 	SessionEntryLike,
@@ -249,7 +249,8 @@ export function findLastSubagentOutputWithSource(entries: readonly JsonValue[]):
 
 		if (message.toolName === SUBAGENT_DONE_TOOL_NAME) continue;
 
-		if (message.toolName === CALLER_PING_TOOL_NAME) continue;
+		// A message receipt (or the ask-and-end result of a question) is not the child's output.
+		if (message.toolName === SUBAGENT_MESSAGE_TOOL_NAME) continue;
 		const text = getTextContent(message);
 
 		if (text) return { summary: text, summarySource: "subagent" };

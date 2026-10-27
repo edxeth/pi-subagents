@@ -81,7 +81,7 @@ export interface MessageLogEntry {
 	kind: string;
 	/** UTF-8 bytes of the body. */
 	bytes: number;
-	verdict: "accepted" | "queued" | "dropped" | "refused";
+	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
 }
 
 /**
@@ -258,7 +258,13 @@ export function appendMessageLog(directory: string, entry: MessageLogEntry): voi
 }
 
 function readVerdict(value: string | undefined): MessageLogEntry["verdict"] | undefined {
-	return value === "accepted" || value === "queued" || value === "dropped" || value === "refused" ? value : undefined;
+	return value === "accepted" ||
+		value === "queued" ||
+		value === "dropped" ||
+		value === "declined" ||
+		value === "refused"
+		? value
+		: undefined;
 }
 
 function readLogLine(line: string): MessageLogEntry | undefined {

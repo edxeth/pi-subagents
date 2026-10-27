@@ -196,12 +196,13 @@ export function buildBackgroundCancellationResult(running: RunningSubagent): Sub
 }
 
 /**
- * Result for an aborted generation whose process group could not be confirmed
- * stopped. The child may have exited 0 on our SIGTERM, but with processes that
- * may still run that is a failed cancellation, never a completion. The captured
- * exit metadata (tokens, context usage, ping) is kept.
+ * Result for a generation the parent or the user stopped (ADR 0006, "Terminal
+ * outcome precedence", row 1): cancelled, whatever the child recorded on its
+ * way out. Its shutdown writes an ordinary `done`, and a "needs input" it
+ * recorded before the stop does not change the verdict either, so the result
+ * carries no ping. The captured exit metadata (tokens, context usage) is kept.
  */
-export function buildBackgroundUnconfirmedAbortResult(
+export function buildBackgroundAbortResult(
 	running: RunningSubagent,
 	code: number | null,
 	exitSignal: BackgroundExitSignal,
@@ -211,9 +212,29 @@ export function buildBackgroundUnconfirmedAbortResult(
 	return {
 		...exited,
 		exitCode: exited.exitCode || 1,
-		summary: "Subagent cancelled, but its process group could not be confirmed stopped.",
+		summary: "Subagent cancelled.",
 		summarySource: "runtime",
 		error: "cancelled",
+		ping: undefined,
+		// The stop wins over a time limit that expired first (ADR 0006 precedence, row 1): the parent reads a cancel.
+		timedOut: undefined,
+		timedOutAfter: undefined,
+	};
+}
+
+/**
+ * Result for an aborted generation whose process group could not be confirmed
+ * stopped. The child may have exited 0 on our SIGTERM, but with processes that
+ * may still run that is a failed cancellation, never a completion.
+ */
+export function buildBackgroundUnconfirmedAbortResult(
+	running: RunningSubagent,
+	code: number | null,
+	exitSignal: BackgroundExitSignal,
+): SubagentResult {
+	return {
+		...buildBackgroundAbortResult(running, code, exitSignal),
+		summary: "Subagent cancelled, but its process group could not be confirmed stopped.",
 		timeoutKillFailed: true,
 	};
 }

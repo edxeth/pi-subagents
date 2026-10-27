@@ -26,7 +26,11 @@ await import("./tools/startup-invocation.test.ts");
 
 await import("./tools/subagent-tool-renderers.test.ts");
 
-await import("./tools/caller-ping.test.ts");
+await import("./tools/question-outcome.test.ts");
+
+await import("./tools/child-question.test.ts");
+
+await import("./tools/question-batch-session.test.ts");
 
 await import("./tools/subagent-message-tool.test.ts");
 
@@ -427,6 +431,8 @@ await import("./runtime/final-context-usage.test.ts");
 await import("./runtime/interactive-watch-usage-source.test.ts");
 
 await import("./runtime/interactive-watch-timeout.test.ts");
+
+await import("./runtime/terminal-outcome-precedence.test.ts");
 
 await import("./runtime/interactive-watch-sentinel-cleanup.test.ts");
 

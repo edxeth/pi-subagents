@@ -30,7 +30,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
-import { CALLER_PING_TOOL_NAME } from "../../src/tools/tool-names.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME } from "../../src/tools/tool-names.ts";
 
 /** The `id` of a raw JSONL record, or undefined when the line is not an object. */
 function idOf(entry: JsonValue | undefined): JsonValue | undefined {
@@ -493,7 +493,7 @@ void describe("session.ts", () => {
 	});
 
 	void describe("findLastSubagentOutputWithSource tool-result skips", () => {
-		void it("skips caller_ping results and reports the earlier real tool result", () => {
+		void it("skips subagent_message results (receipts) and reports the earlier real tool result", () => {
 			const entries = [
 				{
 					type: "message",
@@ -507,8 +507,8 @@ void describe("session.ts", () => {
 					type: "message",
 					message: {
 						role: "toolResult",
-						toolName: CALLER_PING_TOOL_NAME,
-						content: [{ type: "text", text: "Child asks for help." }],
+						toolName: SUBAGENT_MESSAGE_TOOL_NAME,
+						content: [{ type: "text", text: "Accepted by parent (working). Message id: m-1a2b3c4d." }],
 					},
 				},
 			];

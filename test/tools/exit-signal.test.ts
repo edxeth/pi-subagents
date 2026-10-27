@@ -92,9 +92,9 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			// caller_ping writes its outcome and then requests shutdown, which
-			// emits a `done` the sidecar refuses. That refused write must not
-			// block the resume caller_ping promises the parent.
+			// An ask-and-end question writes its "needs input" outcome and then
+			// requests shutdown, which emits a `done` the sidecar refuses. That
+			// refused write must not block the resume the outcome promises the parent.
 			writeExitSignal({ type: "ping", name: "child", message: "need help" });
 			writeExitSignal({ type: "done", outputTokens: 0 });
 

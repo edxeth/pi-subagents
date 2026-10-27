@@ -57,6 +57,7 @@ const ENV_KEYS = [
 	"PI_SUBAGENT_MESSAGE_FROM",
 	"PI_SUBAGENT_TREE_DIR",
 	"PI_ARTIFACT_PROJECT_ROOT",
+	"PI_SUBAGENT_PARENT_PID",
 ] as const;
 
 type MemberEnv = Partial<Record<(typeof ENV_KEYS)[number], string>>;
@@ -446,6 +447,7 @@ void describe("top level to a grandchild (ADR 0006, Truth table both sides; tick
 
 void describe("a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4)", () => {
 	// Review round 1: only a child's question to its own parent takes the exception; a note or a request is refused.
+	// Ticket 08: that question takes the question path, which knows the parent's process from PI_SUBAGENT_PARENT_PID.
 	void it("refuses a note or a request to an exited parent under every address, and leaves a question to its own path", async () => {
 		const root = startRoot();
 		const lead = startChild("lead", root.inbox, root.directory, { PI_DENY_TOOLS: "" });
@@ -458,16 +460,33 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 			["parent", lead.id, "root/lead"].flatMap((to) => [
 				assert.rejects(fixer.send(to, "x", "note"), new RegExp(ended), `note to ${to}`),
 				assert.rejects(fixer.send(to, "x", "request"), new RegExp(ended), `request to ${to}`),
-				// Not refused as an exited address: on this branch the question meets the unsupported-question refusal.
-				assert.rejects(
-					fixer.send(to, "x", "question"),
-					/^Error: Refused: questions to your parent are not supported yet\./,
-					`question to ${to}`,
-				),
 			]),
 		);
 
+		// A question resolves to the parent under every address and is not refused as an exited address: with no running
+		// parent process the child asks and ends. One asker per address, one after the other: the open question is per process.
+		await ["parent", lead.id, "root/lead"].reduce(async (previous, to) => {
+			await previous;
+
+			const asker = startChild(`asker-${to.replaceAll("/", "-")}`, lead.inbox, root.directory, {
+				PI_SUBAGENT_PARENT_AGENT: "worker",
+			});
+
+			assert.match(
+				await withEnv({ PI_SUBAGENT_PARENT_PID: String(deadPid()) }, async () => asker.send(to, "x", "question")),
+				/^Your parent cannot answer while you run \(your parent has no running process\)\./,
+				`question to ${to}`,
+			);
+		}, Promise.resolve());
+
 		assert.deepEqual(listPendingLetters(lead.inbox), [], "nothing was written to the exited parent");
+
+		// Any other target gets the question refusal, after the sender's rules (ADR 0006, Questions: check order).
+		const wide = startChild("wide", lead.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "all" });
+		await assert.rejects(
+			wide.send("root", "x", "question"),
+			/^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
+		);
 
 		// The top-level session as the exited parent of its direct child, addressed as root.
 		const scout = startChild("scout", root.inbox, root.directory);
@@ -481,6 +500,12 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 					to,
 				),
 			),
+		);
+
+		// The top-level session as the parent, addressed as root: a question takes the question path too.
+		assert.match(
+			await withEnv({ PI_SUBAGENT_PARENT_PID: String(deadPid()) }, async () => scout.send("root", "x", "question")),
+			/^Your parent cannot answer while you run \(your parent has no running process\)\./,
 		);
 	});
 });

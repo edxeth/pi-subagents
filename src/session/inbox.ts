@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isJsonObject, type JsonObject, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
 
@@ -78,9 +78,15 @@ export interface ClaimedLetter {
 	path: string;
 }
 
-export type ReceiptVerdict = "accepted" | "dropped";
+/**
+ * `declined`: the receiver cannot answer a child's question while the child
+ * runs (it waits for the child's result, or runs in print mode), so it took
+ * the letter out of its inbox unshown and the question travels in the child's
+ * "needs input" outcome instead (ADR 0006, "Questions").
+ */
+export type ReceiptVerdict = "accepted" | "dropped" | "declined";
 
-/** The receiver's answer to one letter: what it did, and its state or the reason it dropped the letter. */
+/** The receiver's answer to one letter: what it did, and its state or the reason it dropped or declined the letter. */
 export interface Receipt {
 	id: string;
 	verdict: ReceiptVerdict;
@@ -263,6 +269,50 @@ export function removeInbox(inbox: string): void {
 
 export function deleteClaimedLetter(path: string): void {
 	rmSync(path, { force: true });
+	rmSync(acceptedMarkerPath(path), { force: true });
+}
+
+/** Beside the claimed file; its name does not match `LETTER_FILE_NAME`, so no listing takes it for a letter. */
+function acceptedMarkerPath(claimedPath: string): string {
+	return `${claimedPath}.accepted`;
+}
+
+/**
+ * Record that intake accepted a claimed letter, before it is shown: a receiver
+ * that takes the claim over after a crash then shows it again instead of
+ * deciding its intake a second time (`src/runtime/question-intake.ts`).
+ * `deleteClaimedLetter` removes the mark with the letter.
+ */
+export function markClaimAccepted(claimed: ClaimedLetter): void {
+	writeFileSync(acceptedMarkerPath(claimed.path), "", { mode: LETTER_FILE_MODE });
+}
+
+export function isClaimAccepted(claimed: ClaimedLetter): boolean {
+	return existsSync(acceptedMarkerPath(claimed.path));
+}
+
+/**
+ * Take back a letter that no receiver has claimed yet, by the same atomic
+ * rename a claim uses, to a name no reader lists. True when the sender took it
+ * back; false when a receiver claimed it first (or it is gone).
+ */
+export function withdrawLetter(inbox: string, id: string): boolean {
+	const name = letterNames(inbox).find((candidate) => LETTER_FILE_NAME.exec(candidate)?.[2] === id);
+
+	if (!name) return false;
+	const withdrawn = join(inbox, `.${name}.${process.pid}.withdrawn`);
+
+	try {
+		renameSync(join(inbox, name), withdrawn);
+	} catch (error) {
+		if (isMissingFile(error)) return false;
+
+		throw error;
+	}
+
+	rmSync(withdrawn, { force: true });
+
+	return true;
 }
 
 export function writeReceipt(inbox: string, receipt: Receipt): void {
@@ -270,7 +320,7 @@ export function writeReceipt(inbox: string, receipt: Receipt): void {
 }
 
 function readVerdict(value: string | undefined): ReceiptVerdict | undefined {
-	return value === "accepted" || value === "dropped" ? value : undefined;
+	return value === "accepted" || value === "dropped" || value === "declined" ? value : undefined;
 }
 
 /** The receipt for one letter, removed as it is read; undefined while the receiver has not written it. */

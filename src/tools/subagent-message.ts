@@ -7,6 +7,7 @@ import { describeMessageReach, sendingRuleRefusal } from "../runtime/message-rul
 import type { SendLedger } from "../runtime/message-send-ledger.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
+import type { AskParent } from "./child-question.ts";
 
 /**
  * The `subagent_message` tool (ADR 0006, "Topology and the tool"). A
@@ -31,13 +32,15 @@ export interface SubagentMessageToolOptions {
 	messageTo: MessageRule;
 	/** The sideways budget, the metadata log and the names this sender messaged under. */
 	ledger: SendLedger;
+	/** A subagent's question to its own parent (`child-question.ts`); the top-level session has no parent. */
+	askParent?: AskParent;
 	renderers?: ToolRenderers;
 }
 
 const PARAMETER_DESCRIPTIONS = {
 	to: 'Whom to message, from the reach in this description: "parent", "root", a member id, a tree path such as "root/auth-scout", or a name when it is unique in the tree.',
 	message: "Plain text, at most 2 KiB. Send paths, commits, line ranges and the decision, not transcripts.",
-	kind: "note (default): read at the receiver's next step; does not wake an idle receiver. request: wakes an idle receiver to act. question: only from a child to its own parent.",
+	kind: "note (default): read at the receiver's next step; does not wake an idle receiver. request: wakes an idle receiver to act. question: only from a child to its own parent, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer.",
 	reply_to: "The id of the message this one answers.",
 };
 
@@ -157,6 +160,17 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 				agent: options.sender.agent,
 				cwd: ctx.cwd,
 			};
+
+			// Checks 3 and 4 of ADR 0006, "Questions"; the target check above passed only for this session's parent.
+			if (input.kind === "question") {
+				if (!options.askParent) throw new Error("Refused: this session has no parent to ask.");
+
+				return options.askParent(
+					{ recipient: address.recipient, sender, body: input.body, replyTo: input.replyTo },
+					signal,
+					ctx,
+				);
+			}
 
 			const receipt = await sendLetter(
 				address.recipient,

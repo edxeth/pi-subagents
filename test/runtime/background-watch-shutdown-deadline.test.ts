@@ -370,7 +370,7 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(buildCompletedSubagentResult(running, result).status, "cancelled");
 	});
 
-	void it("keeps a captured ping when an aborted child's group cannot be confirmed stopped", async () => {
+	void it("reports an aborted child with a captured ping as cancelled when its group cannot be confirmed stopped", async () => {
 		const child = childWithPid();
 		const controller = new AbortController();
 		const running = makeRunning(child, undefined, {});
@@ -394,7 +394,8 @@ void describe("background shutdown deadlines", () => {
 		child.emit("exit", 0);
 		const result = await settleWithin(resultPromise, 3000, "aborted pinging child");
 
-		assert.deepEqual(result.ping, { name: "deadline-child", message: "Please help with the task." });
+		// A stop by the parent outranks a recorded "needs input" (ADR 0006, Terminal outcome precedence, row 1).
+		assert.equal(result.ping, undefined);
 		assert.equal(result.outputTokens, 42);
 		assert.equal(result.contextTokens, 17);
 		assert.equal(result.timeoutKillFailed, true);

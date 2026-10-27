@@ -1,0 +1,59 @@
+# 2026-10-27T13:52:47+01:00 commit c0a6db620, npm run test:e2e-live-question -- on, PI_SUBAGENT_LIVE_MODEL=zai/glm-5.3:max, other PI_SUBAGENT_* unset
+model zai/glm-5.3:max; scenarios on
+
+== scenario on ==
+  PASS parent exited with code 0 within the run limit (code 0 )
+  PASS parent session found (/tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-48-497Z_01a17d6b-a2ef-72bb-8919-bf3cbcae50b6.jsonl)
+  PASS child session found from the subagent result (/tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-54-874Z_4ba7b150-2e2ea052-b1e0941e-8f51.jsonl)
+  PASS child asked one question to its parent ({"kind":"question","message":"What is the code word?","to":"parent"})
+  PASS the question took the ask-and-end path (parent in a sync wait) (Your parent cannot answer while you run (your parent waits for your result and reads nothing until you finish). Your question is recorded as the outcome of this run, "needs input": your parent reads i)
+  PASS first sidecar is a ping with the question ({"type":"ping","name":"asker-probe","message":"What is the code word?","outputTokens":58,"contextTokens":7368,"contextWindow":1000000})
+  PASS parent's result says the child requested help, with the question (Sub-agent "asker-probe" requested help and exited. Resume it with subagent_resume using sessionFile /tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-54-874Z_4ba7b150-2e2ea052-b1e0941e-8f51.jsonl.
+
+Message from the subagent:
+What is t)
+  PASS the declined question left no letter in the parent's inbox
+  PASS parent resumed the child once with the answer in the task ({"sessionFile":"/tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-54-874Z_4ba7b150-2e2ea052-b1e0941e-8f51.jsonl","task":"The code word is KESTREL-5F23DB."})
+  PASS the resumed run read the answer
+  PASS the resumed child finished with a report that ends with the code word ("Task complete: I asked my parent for the code word, received it, and am reporting it as required — KESTREL-5F23DB")
+  PASS second sidecar is done ({"type":"done","outputTokens":66,"contextTokens":7218,"contextWindow":1000000})
+  PASS the resume result is a completion with the code word (Sub-agent "asker-probe" completed (7s).
+
+Task complete: I asked my parent for the code word, received it, and am reporting it as required — KESTREL-5F23DB
+
+Session: /tmp/pi-fm-question-efUOdl/sessions)
+  PASS parent's last line names the code word (PARENT DONE, KESTREL-5F23DB)
+  parent stdout: "PARENT DONE, KESTREL-5F23DB"
+  sidecars: [{"type":"ping","name":"asker-probe","message":"What is the code word?","outputTokens":58,"contextTokens":7368,"contextWindow":1000000},{"type":"done","outputTokens":66,"contextTokens":7218,"contextWindow":1000000}]
+  parent session /tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-48-497Z_01a17d6b-a2ef-72bb-8919-bf3cbcae50b6.jsonl timeline:
+    #0 session
+    #1 model_change
+    #2 thinking_level_change
+    #3 custom pi-subagents:orchestrator
+    #4 system
+    #5 user: "Call the subagent tool exactly once with agent \"asker\", name \"asker-probe\" and this task, copied verbatim: Complete your task autonomously. Your task needs a code word that only your parent knows. Do not guess it and do "
+    #6 custom_message subagent_roster
+    #7 assistant calls subagent({"agent":"asker","name":"asker-probe","task":"Complete your task autonomously.\n\nYour task needs a code word that only your parent knows. Do not guess it and d)
+    #8 toolResult subagent: "Sub-agent \"asker-probe\" requested help and exited. Resume it with subagent_resume using sessionFile /tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-54-874Z_4ba7b150-2e2ea052-b1e0941e-8f51.jsonl. Message from the "
+    #9 assistant calls subagent_resume({"sessionFile":"/tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-54-874Z_4ba7b150-2e2ea052-b1e0941e-8f51.jsonl","task":"The code word is KESTREL-5F23DB."): "The subagent asked for the code word. Resuming it with the answer:"
+    #10 toolResult subagent_resume: "Sub-agent \"asker-probe\" completed (7s). Task complete: I asked my parent for the code word, received it, and am reporting it as required — KESTREL-5F23DB Session: /tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-5"
+    #11 assistant calls bash({"command":"ls /tmp/pi-fm-question-efUOdl/work-on/AGENTS.md /tmp/pi-fm-question-efUOdl/AGENTS.md 2>&1 | head -5","timeout":10})
+    #12 toolResult bash: "ls: cannot access '/tmp/pi-fm-question-efUOdl/work-on/AGENTS.md': No such file or directory ls: cannot access '/tmp/pi-fm-question-efUOdl/AGENTS.md': No such file or directory "
+    #13 assistant: "PARENT DONE, KESTREL-5F23DB"
+  child session /tmp/pi-fm-question-efUOdl/sessions/on/2026-10-27T12-52-54-874Z_4ba7b150-2e2ea052-b1e0941e-8f51.jsonl timeline:
+    #0 session
+    #1 custom pi-subagents_launch_metadata
+    #2 session_info
+    #3 model_change
+    #4 thinking_level_change
+    #5 system
+    #6 user: "<file name=\"/tmp/pi-fm-question-efUOdl/artifacts/work-on/artifacts/01a17d6b-a2ef-72bb-8919-bf3cbcae50b6/context/asker-probe-2026-10-27T12-52-54.md\"> You are a probe in a live test. Follow the task exactly. Complete your "
+    #7 assistant calls subagent_message({"kind":"question","message":"What is the code word?","to":"parent"})
+    #8 toolResult subagent_message: "Your parent cannot answer while you run (your parent waits for your result and reads nothing until you finish). Your question is recorded as the outcome of this run, \"needs input\": your parent reads it with your result a"
+    #9 user: "The code word is KESTREL-5F23DB."
+    #10 assistant: "Task complete: I asked my parent for the code word, received it, and am reporting it as required — KESTREL-5F23DB"
+    #11 custom pi-subagent-completion
+  scenario took 41 s
+
+14/14 checks passed
+exit 0, 41 s

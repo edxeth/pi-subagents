@@ -3,6 +3,7 @@ import { messageFamily } from "../runtime/message-family.ts";
 import { installMessageReceiver } from "../runtime/message-receiver.ts";
 import { launchedParentAgent, readOwnMessageRules } from "../runtime/message-rules.ts";
 import { createSendLedger } from "../runtime/message-send-ledger.ts";
+import { parentProcessGone } from "../runtime/parent-process.ts";
 import { installChildTreeMembership } from "../runtime/tree-membership.ts";
 import { isProcessAlive, type TreeSources } from "../runtime/tree-members.ts";
 import { resolveTreeRecipient } from "../runtime/tree-send.ts";
@@ -10,6 +11,8 @@ import type { TreeMember } from "../runtime/tree-view.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { memberIdForInbox } from "../session/tree-directory.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
+import { createAskParent } from "./child-question.ts";
+import type { QuestionOutcome } from "./question-outcome.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "./timeout-reminders.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
@@ -22,7 +25,9 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  * its parent (the inbox in `PI_SUBAGENT_PARENT_INBOX`), its own children,
  * which the main extension in the same process publishes
  * (`message-family.ts`), and every other member the tree directory in
- * `PI_SUBAGENT_TREE_DIR` records.
+ * `PI_SUBAGENT_TREE_DIR` records. A question goes only to the parent
+ * (`child-question.ts`; ticket 08); `outcome` records its "needs input"
+ * outcome.
  *
  * The rules are the ones the child launched with (`PI_SUBAGENT_MESSAGE_TO`,
  * `PI_SUBAGENT_MESSAGE_FROM`); every member's launch-time rules are in its
@@ -38,7 +43,12 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  * this graph never loads.
  */
 
-export function installChildMessaging(pi: ExtensionAPI, env: NodeJS.ProcessEnv, deniedTools: readonly string[]): void {
+export function installChildMessaging(
+	pi: ExtensionAPI,
+	env: NodeJS.ProcessEnv,
+	deniedTools: readonly string[],
+	outcome: QuestionOutcome,
+): void {
 	// Before the receiver: its intake reads the record this session start writes. The receiver reads the same directory.
 	const directory = installChildTreeMembership(pi, env);
 	installMessageReceiver(pi, env);
@@ -96,5 +106,6 @@ export function installChildMessaging(pi: ExtensionAPI, env: NodeJS.ProcessEnv, 
 		ledger,
 		resolveAddress: (to, _ctx, kind) =>
 			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
+		askParent: createAskParent(outcome, () => parentProcessGone(env)),
 	});
 }

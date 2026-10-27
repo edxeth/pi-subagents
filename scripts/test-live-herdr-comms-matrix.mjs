@@ -312,7 +312,6 @@ const STOPPED_QUIET_WINDOW_MS = 20_000;
 /**
  * Every agent the scenarios launch, written before any parent starts: Pi reads
  * the agent catalog at session start, so a file written later is "not found".
- * Background children deny `caller_ping` (it would end them early).
  */
 function writeScenarioAgents(ctx) {
 	const probeBody =
@@ -323,7 +322,6 @@ function writeScenarioAgents(ctx) {
 		RELOAD_AGENT,
 		agentFrontmatter(ctx, RELOAD_AGENT, "Live probe that holds, then asks its parent.", {
 			async: "true",
-			"deny-tools": "caller_ping",
 		}),
 		`${probeBody}\n\n1. Call the hold_step tool exactly once.\n2. Call subagent_message once with to "parent", kind "request" and message "Reply with one line that says ${RELOAD_CODE}.".\n3. Reply with one line: FINISHED.`,
 	);
@@ -332,7 +330,6 @@ function writeScenarioAgents(ctx) {
 		ESCAPE_AGENT,
 		agentFrontmatter(ctx, ESCAPE_AGENT, "Live probe that asks its parent three times between holds.", {
 			async: "true",
-			"deny-tools": "caller_ping",
 		}),
 		[
 			probeBody,
@@ -351,7 +348,6 @@ function writeScenarioAgents(ctx) {
 		CRASH_AGENT,
 		agentFrontmatter(ctx, CRASH_AGENT, "Live probe that holds, then finishes.", {
 			async: "true",
-			"deny-tools": "caller_ping",
 		}),
 		`${probeBody}\n\n1. Call the hold_step tool exactly once.\n2. Reply with one line: FINISHED.`,
 	);

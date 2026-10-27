@@ -3,7 +3,6 @@ import { isSetTabTitleToolEnabled } from "../agents/titles.ts";
 import { markSubagentBatchBlocking } from "../runtime/state.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
-	CALLER_PING_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
@@ -20,7 +19,6 @@ const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write
  */
 const KNOWN_TOOL_NAMES = new Set<string>([
 	...BUILTIN_TOOL_NAMES,
-	CALLER_PING_TOOL_NAME,
 	SUBAGENT_DONE_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
@@ -259,10 +257,6 @@ export function normalizeToolMode(tools?: string): "default" | "all" | "none" | 
 
 function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: boolean): string[] {
 	const protocolTools = [];
-
-	if (!deniedTools.has(CALLER_PING_TOOL_NAME)) {
-		protocolTools.push(CALLER_PING_TOOL_NAME);
-	}
 
 	if (!deniedTools.has(SUBAGENT_DONE_TOOL_NAME)) {
 		protocolTools.push(SUBAGENT_DONE_TOOL_NAME);

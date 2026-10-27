@@ -195,7 +195,8 @@ void describe("background watch when the operating system denies the kill signal
 		watch.controller.abort();
 		const result = await watch.result();
 
-		assert.equal(result.error, undefined, "a denied signal is not a failed start");
+		// Not a failed start: the parent's stop decides the verdict (ADR 0006, Terminal outcome precedence, row 1).
+		assert.equal(result.error, "cancelled", "a denied signal is not a failed start");
 		assert.equal(result.timeoutKillFailed, undefined);
 
 		// Past the escalation grace and the confirmation window of the timers armed after the settlement.

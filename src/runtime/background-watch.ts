@@ -4,6 +4,7 @@ import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { getEntries, readSessionEntryLike } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import {
+	buildBackgroundAbortResult,
 	buildBackgroundCancellationResult,
 	buildBackgroundExitResult,
 	buildBackgroundRestartTimeoutResult,
@@ -397,6 +398,13 @@ function watchBackgroundGeneration(
 				return;
 			}
 
+			// A stop by the parent or the user is cancelled, also during a time-limit kill (ADR 0006 precedence, row 1).
+			if (signal.aborted) {
+				finish({ kind: "result", result: buildBackgroundAbortResult(running, code, exitSignal) });
+
+				return;
+			}
+
 			finish({ kind: "result", result: buildBackgroundExitResult(running, code, exitSignal) });
 		};
 
@@ -414,7 +422,7 @@ function watchBackgroundGeneration(
 		) => {
 			running.timeoutKillFailed = true;
 
-			if (signal.aborted && !running.timeoutExpiry) {
+			if (signal.aborted) {
 				finish({ kind: "result", result: buildBackgroundUnconfirmedAbortResult(running, code, exitSignal) });
 
 				return;

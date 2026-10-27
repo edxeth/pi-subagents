@@ -200,7 +200,7 @@ export default function (pi: ExtensionAPI) {
  * Variables that mark a pi process as a subagent child or carry spawn grants.
  * A live script spawns ROOT sessions, so when the script itself runs inside a
  * subagent these inherited values would make the spawned parent act as a
- * child: lineage header, spawn denials, caller-ping wiring, and surface
+ * child: lineage header, spawn denials, the parent inbox and pid, and surface
  * grouping into the outer session's workspace. They must be absent from the
  * spawned environment, not blank — an empty PI_SUBAGENT_SPAWNABLE is a
  * deny-all grant, not the root default.

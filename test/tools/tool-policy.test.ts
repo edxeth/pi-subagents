@@ -61,12 +61,7 @@ void describe("tool policy", () => {
 
 		void it("keeps required subagent protocol tools available when built-in tools are narrowed", () => {
 			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), [
-					"bash",
-					"caller_ping",
-					"subagent_done",
-					"subagent_message",
-				]);
+				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), ["bash", "subagent_done", "subagent_message"]);
 			});
 		});
 
@@ -74,7 +69,6 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv("1", () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), [
 					"bash",
-					"caller_ping",
 					"subagent_done",
 					"subagent_message",
 					"set_tab_title",
@@ -86,8 +80,9 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("set_tab_title", []), [
 					"--tools",
-					"caller_ping,subagent_done,subagent_message",
+					"subagent_done,subagent_message",
 				]);
+				// A removed tool name in deny-tools (caller_ping, removed in 3.0.0) only passes through; it has no effect.
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("set_tab_title", ["caller_ping", "subagent_done"]), [
 					"--tools",
 					"subagent_message",
@@ -99,10 +94,9 @@ void describe("tool policy", () => {
 
 		void it("removes denied subagent protocol tools from the launch allowlist", () => {
 			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("bash,read", ["caller_ping"]), [
+				assert.deepEqual(getSubagentToolAllowlistForTest("bash,read", ["subagent_done"]), [
 					"bash",
 					"read",
-					"subagent_done",
 					"subagent_message",
 				]);
 			});
@@ -112,7 +106,6 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", [], true), [
 					"exec_command",
-					"caller_ping",
 					"subagent_done",
 					"subagent_message",
 					"subagent",
@@ -136,7 +129,6 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent", "subagent_resume"], false), [
 					"exec_command",
-					"caller_ping",
 					"subagent_done",
 					"subagent_message",
 				]);
@@ -147,7 +139,6 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent_resume"], true), [
 					"exec_command",
-					"caller_ping",
 					"subagent_done",
 					"subagent_message",
 					"subagent",
@@ -161,7 +152,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
 					"--tools",
-					"exec_command,caller_ping,subagent_done,subagent_message,subagent,subagent_resume,subagent_kill,subagent_status",
+					"exec_command,subagent_done,subagent_message,subagent,subagent_resume,subagent_kill,subagent_status",
 				]);
 			});
 		});
@@ -196,10 +187,7 @@ void describe("tool policy", () => {
 
 		void it("treats a tools value without any tool name as an empty allowlist, not as modifiers", () => {
 			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest(" , ", []), [
-					"--tools",
-					"caller_ping,subagent_done,subagent_message",
-				]);
+				assert.deepEqual(getSubagentToolLaunchArgsForTest(" , ", []), ["--tools", "subagent_done,subagent_message"]);
 			});
 		});
 
@@ -234,7 +222,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", []), [
 					"--tools",
-					"bash,caller_ping,subagent_done,subagent_message",
+					"bash,subagent_done,subagent_message",
 				]);
 			});
 		});
@@ -243,7 +231,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", []), [
 					"--tools",
-					"bash,mcp,caller_ping,subagent_done,subagent_message",
+					"bash,mcp,subagent_done,subagent_message",
 				]);
 			});
 		});
@@ -252,7 +240,7 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", ["mcp"]), [
 					"--tools",
-					"bash,mcp,caller_ping,subagent_done,subagent_message",
+					"bash,mcp,subagent_done,subagent_message",
 					"--exclude-tools",
 					"mcp",
 				]);
@@ -261,7 +249,7 @@ void describe("tool policy", () => {
 
 		void it("passes +name/-name lists to Pi as written, without appending protocol tools", () => {
 			// Pi applies these entries to the child's default selection and keeps
-			// extension tools such as caller_ping registered and active, while it
+			// extension tools such as subagent_message registered and active, while it
 			// rejects a list that mixes them with plain names (docs/cli.md#tools).
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode, -write"), ["--tools", "+codemode,-write"]);
@@ -280,22 +268,22 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode", []), [
 					"--tools",
-					"read,codemode,caller_ping,subagent_done,subagent_message",
+					"read,codemode,subagent_done,subagent_message",
 				]);
 
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode,mcp__*", []), [
 					"--tools",
-					"read,codemode,mcp__*,caller_ping,subagent_done,subagent_message",
+					"read,codemode,mcp__*,subagent_done,subagent_message",
 				]);
 
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,bridge", []), [
 					"--tools",
-					"read,bridge,caller_ping,subagent_done,subagent_message",
+					"read,bridge,subagent_done,subagent_message",
 				]);
 
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("read", []), [
 					"--tools",
-					"read,caller_ping,subagent_done,subagent_message",
+					"read,subagent_done,subagent_message",
 				]);
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("all", []), []);
 				assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined, []), []);
@@ -332,7 +320,7 @@ void describe("tool policy", () => {
 		void it("does not flag legitimate custom/extension tool names as built-in typos", () => {
 			assert.equal(getSubagentToolsWarningForTest("read,mcp"), null);
 			assert.equal(getSubagentToolsWarningForTest("reader"), null);
-			assert.equal(getSubagentToolsWarningForTest("caller_ping"), null);
+			assert.equal(getSubagentToolsWarningForTest("subagent_message"), null);
 			assert.equal(getSubagentToolsWarningForTest("all"), null);
 			assert.equal(getSubagentToolsWarningForTest("none"), null);
 			assert.equal(getSubagentToolsWarningForTest(undefined), null);
@@ -383,8 +371,8 @@ void describe("tool policy", () => {
 		});
 
 		void it("preserves CLI-disabled built-ins while applying denied tool filters", () => {
-			const allTools = [toolInfo("read"), toolInfo("bash"), toolInfo("caller_ping")];
-			let activeTools = ["caller_ping"];
+			const allTools = [toolInfo("read"), toolInfo("bash"), toolInfo("subagent_message")];
+			let activeTools = ["subagent_message"];
 
 			const pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools" | "registerTool"> = {
 				getAllTools: () => allTools,
@@ -399,8 +387,8 @@ void describe("tool policy", () => {
 			};
 
 			const { applyDeniedTools } = installDeniedToolGuards(pi, false);
-			assert.deepEqual(applyDeniedTools(), ["caller_ping"]);
-			assert.deepEqual(activeTools, ["caller_ping"]);
+			assert.deepEqual(applyDeniedTools(), ["subagent_message"]);
+			assert.deepEqual(activeTools, ["subagent_message"]);
 		});
 
 		void it("keeps denied tools out of the active set after registration and later setActiveTools calls", () => {
