@@ -1,0 +1,37 @@
+
+== reload-window (zai/glm-5.3:max) ==
+  PASS [reload-window] the child's question was accepted by the idle parent (live path) (Accepted by parent (idle; this request starts a turn). Message id: m-ba32585d. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-ba32585d. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as "needs input" with this question.)
+  PASS [reload-window] the tool told the interactive child to end its turn and wait
+  PASS [reload-window] the child reloaded in the same process (a reload shutdown, a reload session start, no other end before the answer) ({"reloadShutdowns":1,"otherShutdowns":1,"markerReason":"reload","processes":1})
+  FAIL [reload-window] the answer landed inside the reload window: written after the reload shutdown while the new runtime's start was held, and still unclaimed with no receipt when the start went on ({"shutdownAt":1793119140627,"heldAt":1793119140916,"publishedAt":1793119141043,"releasedAt":1793119143544,"pendingInWindow":false,"receiptInWindow":true,"holdEnd":"released"})
+  NOTE [reload-window] Enter presses /reload took: 1
+  PASS [reload-window] the answer's receipt says it starts a turn in the waiting child ({"id":"m-b3661143","verdict":"accepted","detail":"idle; this request starts a turn"})
+  PASS [reload-window] the child shows the answer once (relation parent) and its model saw it (1 envelopes)
+  PASS [reload-window] the answer started a run in the child (1 child runs after the answer)
+  PASS [reload-window] the parent records one result for the child, completed, and no "needs input" (completed; 0 subagent_ping)
+  PASS [reload-window] the child's report quotes the code word (CODE WORD: AVOCET-3149979)
+  PASS [reload-window] the child's tab closed after its report (tabs wCE:t1Z)
+  NOTE [reload-window] pair: {"kind":"clean_yield","detail":""}
+
+== reload-answer (zai/glm-5.3:max) ==
+  PASS [reload-answer] the child's question was accepted by the idle parent (live path) (Accepted by parent (idle; this request starts a turn). Message id: m-764eb104. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-764eb104. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as "needs input" with this question.)
+  PASS [reload-answer] the tool told the interactive child to end its turn and wait
+  PASS [reload-answer] the child reloaded in the same process (a reload shutdown, a reload session start, no other end) ({"reloadShutdowns":1,"otherShutdowns":0,"markerReason":"reload","processes":1})
+  NOTE [reload-answer] Enter presses /reload took: 1
+  PASS [reload-answer] after the reload the child waits again: footer, pane open, no sidecar, no run, no outcome ({"after":{"tabOpen":true,"pane":"wCE:p2E","footer":"/tmp/pi-fm-herdr-wait-answer-4OjLsv/work/reload-answer • [wait-pane-child] wait-rla\n↑715 ↓126 R23k CH97.5% $0.007 0.8%/1.0M (auto)                                                                                           (zai) glm-5.3 • max\nWaiting for your parent's answer to m-764eb104 until 17:49:31; Escape stops waiting\n","footerWaits":true,"footerTakeover":false,"sidecar":false,"shutdown":false,"runs":0,"subagentDone":false,"outcome":false},"misses":[]})
+  PASS [reload-answer] the parent records the question once (relation child, kind question) (1 envelopes for m-764eb104)
+  PASS [reload-answer] the question woke the idle parent once (1 parent runs between the question and the release)
+  PASS [reload-answer] the parent's reply names the question in reply_to (reply_to m-764eb104)
+  PASS [reload-answer] the reply's receipt says it starts a turn in the waiting child (Accepted by wait-rla (idle; this request starts a turn). Message id: m-4ce064b6.)
+  PASS [reload-answer] the child shows one reply to its question (relation parent) (1 envelopes with reply_to m-764eb104)
+  PASS [reload-answer] the child's model saw the reply
+  PASS [reload-answer] the reply started a run in the child (1 child runs after the release)
+  PASS [reload-answer] the child asked one question only (1 question calls)
+  PASS [reload-answer] the parent records one result for the child, completed, and no "needs input" (completed; 0 subagent_ping)
+  PASS [reload-answer] the child's report quotes the code word (CODE WORD: STILT-3149979)
+  PASS [reload-answer] the child's tab closed after its report (tabs wCE:t21)
+  PASS [reload-answer] no letter stays in the parent's inbox ({"pending":[],"claimed":[]})
+  NOTE [reload-answer] the parent's reply: {"args":{"message":"The code word is STILT-3149979.","reply_to":"m-764eb104","to":"wait-rla"},"result":"Accepted by wait-rla (idle; this request starts a turn). Message id: m-4ce064b6."}
+  NOTE [reload-answer] pair: {"kind":"clean_yield","detail":""}
+reload-window | fail | 33 s | the answer landed inside the reload window: written after the reload shutdown while the new runtime's start was held, and still unclaimed with no receipt when the start went on
+reload-answer | pass | 52 s

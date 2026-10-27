@@ -1,0 +1,14 @@
+{
+  "agent": "wait-pane-child",
+  "name": "wait-off",
+  "pid": 3243747,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/off/2026-10-27T16-51-15-981Z_b924ac6a-77351bfc-9689a5b1-f809.jsonl",
+  "sessionFile": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/off/2026-10-27T16-51-15-981Z_b924ac6a-77351bfc-9689a5b1-f809.jsonl",
+  "parentInbox": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/off/2026-10-27T16-51-09-535Z_01a17e45-da5c-7110-ae09-b3aebee097d8.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/off/2026-10-27T16-51-09-535Z_01a17e45-da5c-7110-ae09-b3aebee097d8.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "",
+  "messagingOff": true
+}

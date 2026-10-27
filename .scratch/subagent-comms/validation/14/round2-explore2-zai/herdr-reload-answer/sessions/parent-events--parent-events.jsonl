@@ -1,0 +1,9 @@
+{"at":1793119151045,"event":"session_start","reason":"startup"}
+{"at":1793119151589,"event":"agent_start"}
+{"at":1793119159931,"event":"agent_settled","aborted":false}
+{"at":1793119171020,"event":"agent_start"}
+{"at":1793119173111,"event":"parent_hold_started"}
+{"at":1793119184535,"event":"parent_hold_ended","aborted":false}
+{"at":1793119192825,"event":"agent_settled","aborted":false}
+{"at":1793119193391,"event":"agent_start"}
+{"at":1793119200064,"event":"agent_settled","aborted":false}

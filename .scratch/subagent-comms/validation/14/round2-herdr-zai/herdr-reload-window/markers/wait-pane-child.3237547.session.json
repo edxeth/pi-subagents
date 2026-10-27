@@ -1,0 +1,14 @@
+{
+  "agent": "wait-pane-child",
+  "name": "wait-rlw",
+  "pid": 3237547,
+  "reason": "reload",
+  "sessionEnv": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/reload-window/2026-10-27T16-50-28-119Z_7c14922f-5c693f62-b801d45f-d94e.jsonl",
+  "sessionFile": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/reload-window/2026-10-27T16-50-28-119Z_7c14922f-5c693f62-b801d45f-d94e.jsonl",
+  "parentInbox": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/reload-window/2026-10-27T16-50-23-336Z_01a17e45-25e5-728d-b6ba-470a3e410688.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-herdr-wait-answer-IrToU8/sessions/reload-window/2026-10-27T16-50-23-336Z_01a17e45-25e5-728d-b6ba-470a3e410688.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/tmp/pi-fm-herdr-wait-answer-IrToU8/artifacts/reload-window/artifacts/01a17e45-25e5-728d-b6ba-470a3e410688/tree",
+  "messagingOff": false
+}
