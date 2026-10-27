@@ -268,6 +268,11 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 		protocolTools.push(SUBAGENT_DONE_TOOL_NAME);
 	}
 
+	// Every child can message its parent, with or without `spawning` (ticket 04). The child extension decides
+	// whether it registers the tool (`message-to: none`, the off switch, a verifier attempt, the wrap-up run); Pi
+	// ignores an allowlist name nothing registers, so only `deny-tools` needs handling here.
+	if (!deniedTools.has(SUBAGENT_MESSAGE_TOOL_NAME)) protocolTools.push(SUBAGENT_MESSAGE_TOOL_NAME);
+
 	if (isSetTabTitleToolEnabled() && !deniedTools.has(SET_TAB_TITLE_TOOL_NAME)) {
 		protocolTools.push(SET_TAB_TITLE_TOOL_NAME);
 	}
@@ -280,9 +285,6 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 		for (const spawningTool of SPAWNING_TOOL_NAMES) {
 			if (!deniedTools.has(spawningTool)) protocolTools.push(spawningTool);
 		}
-
-		// A child that can launch subagents can message them (ticket 03).
-		if (!deniedTools.has(SUBAGENT_MESSAGE_TOOL_NAME)) protocolTools.push(SUBAGENT_MESSAGE_TOOL_NAME);
 
 		// Observation of the child's own children registers with the spawning tools.
 		if (!deniedTools.has(SUBAGENT_STATUS_TOOL_NAME)) protocolTools.push(SUBAGENT_STATUS_TOOL_NAME);

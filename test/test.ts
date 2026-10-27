@@ -226,6 +226,8 @@ await import("./launch/child-launch-plan.test.ts");
 
 await import("./launch/builtin-extension-launch.test.ts");
 
+await import("./launch/child-message-tool-launch.test.ts");
+
 await import("./launch/child-env.test.ts");
 
 await import("./launch/child-context-boundary.test.ts");

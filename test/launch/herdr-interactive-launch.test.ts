@@ -392,6 +392,8 @@ void describe("Herdr interactive launch parity", () => {
 
 		assert.equal(toolFlags.length, 2);
 		assert.match(toolFlags[0], /^read,codemode,mcp__\*,caller_ping,subagent_done/);
+		// Ticket 04: a non-spawning child keeps the tool that messages its parent in its narrowed allowlist.
+		assert.equal(toolFlags[0].split(",").includes("subagent_message"), true);
 		assert.equal(toolFlags[1], "read,codemode");
 		assert.equal(args.includes("--no-mcp"), false);
 
@@ -703,7 +705,7 @@ void describe("Herdr interactive launch parity", () => {
 		assert.ok(capsule.args[noExtIndex + 2].endsWith("/tools/subagent-done.ts"));
 		const toolsIndex = capsule.args.indexOf("--tools");
 		assert.notEqual(toolsIndex, -1);
-		assert.equal(capsule.args[toolsIndex + 1], "read,grep,caller_ping,subagent_done");
+		assert.equal(capsule.args[toolsIndex + 1], "read,grep,caller_ping,subagent_done,subagent_message");
 		const excludeIndex = capsule.args.indexOf("--exclude-tools");
 		assert.notEqual(excludeIndex, -1);
 		assert.equal(capsule.args[excludeIndex + 1], "subagent,subagent_resume,subagent_kill,grep,set_tab_title");
