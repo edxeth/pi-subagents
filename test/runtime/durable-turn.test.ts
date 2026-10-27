@@ -6,7 +6,7 @@ import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durabl
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
 import { parentMessageSink } from "../../src/runtime/parent-delivery.ts";
 import { wireSubagentSteerBackWithDeps } from "../../src/runtime/running-registry.ts";
-import { startObservationTask } from "../../src/runtime/observation-ledger.ts";
+import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { hasDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
@@ -385,6 +385,55 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			await waitFor(() => alertsIn(h) === 1 && h.replies === 2, "the alert and a request with it");
 
 			child.report("Scout done.");
+			await prompt;
+		});
+	}
+
+	// README "Stuck signs and needs-attention alerts": the run continues once, with every alert due by then. Under Pi's
+	// default steering mode (one-at-a-time) one steer per alert would cost one continuation each.
+	for (const [when, withFirst] of [
+		["before", true],
+		["before", false],
+		["during", false],
+		["during", true],
+	] as const) {
+		void it(`continues the run once for two alerts that are due ${when} the hold (alerts loaded ${withFirst ? "before" : "after"} the durable turn)`, async (t) => {
+			const { h, pi } = await printSession(t, "print", "after", { with: [alerts], withFirst });
+
+			const children = [
+				startChild(t, pi, join(h.dir, "stuck-1.jsonl")),
+				startChild(t, pi, join(h.dir, "stuck-2.jsonl")),
+			];
+
+			const markStuck = () => {
+				startObservationTask(undefined);
+
+				for (const [index, child] of children.entries()) {
+					writeChildStateSidecar(
+						child.running.sessionFile,
+						childStateFixture({
+							updatedAt: Date.now(),
+							generation: `durable-turn-two-alerts-${index}`,
+							callStreak: { kind: "same-failure", name: "flaky_probe", args: "{}", count: 4 },
+						}),
+					);
+				}
+			};
+
+			if (when === "before") markStuck();
+			const prompt = h.session.prompt("Launch two scouts.");
+
+			if (when === "during") {
+				await waitFor(() => durableTurnHolding(), "the hold");
+				markStuck();
+			}
+
+			await waitFor(() => alertsIn(h) === 2 && durableTurnHolding(), "both alerts and the next hold");
+			await sleep(STILL_HELD_MS);
+			assert.equal(h.replies, 2, "the first request and one continuation for both alerts");
+			assert.equal(remainingAttentionAlerts(), 6, "both alerts charge the per-task budget once");
+
+			for (const child of children) child.report("Scout done.");
 			await prompt;
 		});
 	}

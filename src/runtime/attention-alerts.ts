@@ -14,7 +14,7 @@ import {
 import type { RunningSubagent } from "../types.ts";
 import { isPidAlive } from "../vf/supervisor/manifest.ts";
 import { attentionStreak } from "./child-attention.ts";
-import { durableTurnHolding } from "./durable-turn.ts";
+import { continueHeldRun, durableTurnHolding } from "./durable-turn.ts";
 import { currentChildState, type ProcessProbe } from "./child-observation.ts";
 import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
@@ -305,8 +305,13 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 			}
 
 			if (holding) {
-				// Queued as steers; the parent sink wakes the hold, and Pi continues the run with them.
-				for (const alert of takeDueAttentionAlerts(PROBE)) sink.sendMessage(alert, { triggerTurn: true });
+				// Every alert due now ends the hold as boundary entries: one continuation for all of them, recorded
+				// at the boundary like the injection below, and confirmed at the settle the same way.
+				const alerts = takeDueAttentionAlerts(PROBE);
+
+				if (alerts.length === 0) return;
+				injected.push(...alerts);
+				continueHeldRun(alerts.map(asEntryDraft));
 
 				return;
 			}

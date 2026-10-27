@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { CustomMessageEntryDraft, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { clearDurableWaitMarker, writeDurableWaitMarker } from "../session/durable-wait-marker.ts";
 import { outstandingWork } from "./outstanding-work.ts";
 
@@ -36,8 +36,11 @@ import { outstandingWork } from "./outstanding-work.ts";
  *
  * The hold does not start when an earlier handler of the same boundary already
  * asked Pi to continue the run (`event.continue`): that request goes on at
- * once, and the next boundary holds. A needs-attention alert that becomes due
- * during the hold is queued as a steer and wakes it (`attention-alerts.ts`).
+ * once, and the next boundary holds. Needs-attention alerts that become due
+ * during the hold end it as boundary entries (`continueHeldRun`, called by
+ * `attention-alerts.ts`): the boundary continues once with all of them, as
+ * the alerts' own boundary injection does. One steer per alert would cost one
+ * continuation each under Pi's default steering mode (`one-at-a-time`).
  *
  * A watched background child (`PI_SUBAGENT_SESSION`) marks its session as a
  * durable wait from its first hold until the run settles
@@ -61,6 +64,8 @@ const DISABLE_ENV = "PI_SUBAGENT_DISABLE_DURABLE_TURN";
 /** The wakes of the holds in progress, shared by every evaluation of this module (a reload, the two extension graphs). */
 interface DurableTurnSlot {
 	wakes: Set<() => void>;
+	/** Entries for the boundary of the held run (`continueHeldRun`), taken when the hold ends. */
+	entries?: CustomMessageEntryDraft[];
 }
 
 declare global {
@@ -102,6 +107,17 @@ export function durableTurnHolding(): boolean {
 export function wakeDurableTurn(): void {
 	// Each wake removes itself; a Set iteration tolerates deleting the current entry.
 	for (const wake of slot.wakes) wake();
+}
+
+/**
+ * End the hold with entries the boundary records before Pi continues the run,
+ * which it then does once with all of them. Only while a run is held
+ * (`durableTurnHolding`); entries of one call and of calls before the hold
+ * ends share that continuation.
+ */
+export function continueHeldRun(entries: CustomMessageEntryDraft[]): void {
+	(slot.entries ??= []).push(...entries);
+	wakeDurableTurn();
 }
 
 /** Hold until a wake, the session's shutdown, or no reporting child left. */
@@ -149,6 +165,10 @@ export function installDurableTurn(pi: ExtensionAPI): void {
 		// An earlier handler continues the run already; the boundary after that turn holds.
 		if (event.continue) return undefined;
 		await holdWhileChildrenReport();
+		const entries = slot.entries?.splice(0) ?? [];
+
+		// Pi replaces the boundary's entries with a handler's list, so keep what earlier handlers drafted.
+		if (entries.length > 0) return { entries: [...event.entries, ...entries], continue: true };
 
 		// Pi continues the run when a steer is queued; leaving `continue` unset keeps what earlier handlers decided.
 		return undefined;

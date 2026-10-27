@@ -40,3 +40,14 @@ R2. Mutation M3: the marker check in createTerminalSummaryReaper (src/runtime/ba
     "the watcher did not stop the holding parent" (a real pi -p parent, run as a watched child, with a stalled real child; the
     real watcher on it). Output: round1-red-process-reaper.txt. Restored.
 Green: round1-green.txt (process suite 9/9 alone; 25 focused suites 361/361 with --test-concurrency=1).
+
+Round 2 (review comms-15-review-round1-20261027-195241.md: held alerts sent as one steer each)
+
+R3. The two-alert pair against fb0a05073 (tree 8faf3c67), round2-red.txt part 1. "due before the hold" (alerts loaded first: the
+    boundary injection, the control) passes. "due during the hold" fails with 3 !== 2: two steers under Pi's default
+    one-at-a-time steering cost two continuations.
+R4. Mutation M4 on the fixed tree: the held branch of the attention poll sends one steer per alert again (the round-1 code).
+    Of the four two-alert cases, the three that reach the poll path fail with 3 !== 2: due before the hold with the alerts
+    loaded after the durable turn, and due during the hold in both orders. The boundary-injection control passes.
+    round2-red.txt part 2. Restored.
+Green: round2-green.txt (process suite alone 9/9; durable-turn, attention-alerts*, message-receiver* 90/90).
