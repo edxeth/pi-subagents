@@ -1,0 +1,54 @@
+
+== live-background (anthropic/claude-opus-5-5:high) ==
+  PASS [live-background] the child's question was accepted (live path, not declined) (Accepted by parent (idle; this request starts a turn). Message id: m-f29b78ad. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-f29b78ad. If your run ends before it arrives, the run ends as "needs input" with this question.)
+  PASS [live-background] the receipt says the idle parent takes a turn for it (Accepted by parent (idle; this request starts a turn). Message id: m-f29b78ad. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-f29b78ad. If your run ends before it arrives, the run ends as "needs input" with this question.)
+  PASS [live-background] the tool told the child its question is open
+  PASS [live-background] the parent records the question once (relation child, kind question) (1 envelopes for m-f29b78ad)
+  PASS [live-background] the question woke the idle parent once (1 parent runs between the question and the release)
+  PASS [live-background] the parent's reply names the question in reply_to (reply_to m-f29b78ad, question m-f29b78ad)
+  PASS [live-background] the child shows one reply to its question (relation parent) (1 envelopes with reply_to m-f29b78ad)
+  PASS [live-background] the child's model saw the reply
+  PASS [live-background] the child asked one question only (1 question results, 1 question calls)
+  PASS [live-background] the parent records one result for the child, completed (completed)
+  PASS [live-background] no "needs input" outcome reached the parent (0 subagent_ping messages)
+  PASS [live-background] the child's report quotes the code word (CODE WORD: PLOVER-1014681
+
+I asked my parent for the code word, ran the hold step once while I waited, and got the answer back from my parent.)
+  PASS [live-background] no letter stays in the parent's inbox ({"pending":[],"claimed":[]})
+  NOTE [live-background] the parent's reply: {"args":{"to":"ask-bg","reply_to":"m-f29b78ad","message":"The code word is PLOVER-1014681."},"result":"Accepted by ask-bg (running codemode for 0s). Message id: m-6b719cc6."}
+  NOTE [live-background] pair: {"kind":"clean_yield","detail":""}
+
+== live-interactive (anthropic/claude-opus-5-5:high) ==
+  PASS [live-interactive] the child's question was accepted (live path, not declined) (Accepted by parent (idle; this request starts a turn). Message id: m-cdc21aa6. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-cdc21aa6. If your run ends before it arrives, the run ends as "needs input" with this question.)
+  PASS [live-interactive] the receipt says the idle parent takes a turn for it (Accepted by parent (idle; this request starts a turn). Message id: m-cdc21aa6. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-cdc21aa6. If your run ends before it arrives, the run ends as "needs input" with this question.)
+  PASS [live-interactive] the tool told the child its question is open
+  PASS [live-interactive] the parent records the question once (relation child, kind question) (1 envelopes for m-cdc21aa6)
+  PASS [live-interactive] the question woke the idle parent once (1 parent runs between the question and the release)
+  PASS [live-interactive] the parent's reply names the question in reply_to (reply_to m-cdc21aa6, question m-cdc21aa6)
+  PASS [live-interactive] the child shows one reply to its question (relation parent) (1 envelopes with reply_to m-cdc21aa6)
+  PASS [live-interactive] the child's model saw the reply
+  PASS [live-interactive] the child asked one question only (1 question results, 1 question calls)
+  PASS [live-interactive] the parent records one result for the child, completed (completed)
+  PASS [live-interactive] no "needs input" outcome reached the parent (0 subagent_ping messages)
+  PASS [live-interactive] the child's report quotes the code word (CODE WORD: DUNLIN-1014681
+
+I asked my parent for the code word, ran the hold step once, and the code word arrived in my parent's reply.)
+  PASS [live-interactive] no letter stays in the parent's inbox ({"pending":[],"claimed":[]})
+  PASS [live-interactive] the child's tab opened and closed after its report (tabs w18:t7J; open now: none)
+  NOTE [live-interactive] the parent's reply: {"args":{"to":"ask-pane","reply_to":"m-cdc21aa6","message":"The code word is DUNLIN-1014681."},"result":"Accepted by ask-pane (working). Message id: m-3dcc8d70."}
+  NOTE [live-interactive] pair: {"kind":"clean_yield","detail":""}
+
+== off-background (anthropic/claude-opus-5-5:high) ==
+  PASS [off-background] the child ran with messaging off
+  PASS [off-background] the child has no subagent_message tool (["read","bash","edit","write","hold_step","codemode"])
+  PASS [off-background] the child never called subagent_message
+  PASS [off-background] the parent records one result for the child, completed (completed)
+  PASS [off-background] no "needs input" outcome reached the parent (0 subagent_ping messages)
+  PASS [off-background] the child ended with a report (CODE WORD: UNKNOWN
+
+I didn't have a `subagent_message` tool, so I skipped step 1 and never asked the parent. I then ran `hold_step` once and it finished. No reply from the parent reached me, so the code word is unknown.)
+  NOTE [off-background] pair: {"kind":"auxiliary","detail":"child called codemode"}
+live-background | pass
+live-interactive | pass
+off-background | pass
+exit 0, 68 s

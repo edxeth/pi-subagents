@@ -1,0 +1,176 @@
+{
+  "scenario": "live-background",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "questionId": "m-f29b78ad",
+  "question": {
+    "event": "message-result",
+    "isError": false,
+    "details": {
+      "verdict": "accepted",
+      "messageId": "m-f29b78ad",
+      "to": "parent",
+      "kind": "question"
+    },
+    "text": "Accepted by parent (idle; this request starts a turn). Message id: m-f29b78ad. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-f29b78ad. If your run ends before it arrives, the run ends as \"needs input\" with this question.",
+    "at": 1793103396171,
+    "pid": 1016086
+  },
+  "replyId": "m-6b719cc6",
+  "wakes": 1,
+  "report": "CODE WORD: PLOVER-1014681\n\nI asked my parent for the code word, ran the hold step once while I waited, and got the answer back from my parent.",
+  "childTabs": [],
+  "parentEvents": [
+    {
+      "at": 1793103388470,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793103389021,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793103393945,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793103396123,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793103399569,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793103402734,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793103405169,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_QUESTION_live-background_1793103385556: call subagent once with name \\\"ask-bg\\\", agent \\\"question-bg-child\\\", title \\\"ask-bg\\\", and task \\\"Follow your built-in instructions.\\\". Then end your turn. When t\"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"question-bg-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that asks its parent a question.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"question-pane-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live interactive probe that asks its parent a question.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"question-bg-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that asks its parent a question.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"question-pane-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live interactive probe that asks its parent a question.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"ask-bg\\\" launched async with id 142618cf. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant: \"I started the subagent `ask-bg` (id 142618cf). It runs in the background, so I'll wait for its question.\"",
+    "#10 custom_message subagent_message details={\"letterId\":\"m-f29b78ad\",\"kind\":\"question\",\"relation\":\"child\",\"from\":{\"name\":\"ask-bg\",\"agent\":\"question-bg-child\"}}",
+    "#11 message assistant calls subagent_message",
+    "#12 message toolResult subagent_message: \"Accepted by ask-bg (running codemode for 0s). Message id: m-6b719cc6.\"",
+    "#13 message assistant: \"I sent the code word to `ask-bg`, and it accepted the message. I'm waiting for it to finish.\"",
+    "#14 custom_message subagent_result details={\"id\":\"142618cf\",\"name\":\"ask-bg\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"question-bg-child\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":10,\"outputTokens\":235,\"contextTokens\":12294,\"contextWindow\":1000000,\"sessionFile\":\"/tmp/pi-fm-herdr-question-hFDNB6/sessions/live-background/2026-10-27T12-16-32-163Z_de4865dc-98f3799e-0db39999-4779.jsonl\"}",
+    "#15 message assistant: \"`ask-bg` has finished. It asked for the code word, I answered once with PLOVER-1014681, and it reported back `CODE WORD: PLOVER-1014681`, which matches. I didn't resume or relaunch it.\""
+  ],
+  "childTimeline": [
+    "#0 session",
+    "#1 custom",
+    "#2 session_info",
+    "#3 model_change",
+    "#4 thinking_level_change",
+    "#5 message system",
+    "#6 message user: \"<file name=\\\"/tmp/pi-fm-herdr-question-hFDNB6/artifacts/live-background/artifacts/01a17d4a-5bbe-7283-8f58-b4f62d977c74/context/ask-bg-2026-10-27T12-16-32.md\\\">\\n\\n\\nYou are a probe in a live test. You need\"",
+    "#7 message assistant calls subagent_message",
+    "#8 message toolResult subagent_message: \"Accepted by parent (idle; this request starts a turn). Message id: m-f29b78ad. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-f29b78ad. I\"",
+    "#9 message assistant calls codemode",
+    "#10 message toolResult codemode: \"Script completed\\nWall time 0.6 seconds\\nOutput:\\n Hold step done.\"",
+    "#11 custom_message subagent_message details={\"letterId\":\"m-6b719cc6\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"},\"replyTo\":\"m-f29b78ad\"}",
+    "#12 message assistant: \"CODE WORD: PLOVER-1014681\\n\\nI asked my parent for the code word, ran the hold step once while I waited, and got the answer back from my parent.\"",
+    "#13 custom"
+  ],
+  "checks": [
+    {
+      "name": "the child's question was accepted (live path, not declined)",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-f29b78ad. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-f29b78ad. If your run ends before it arrives, the run ends as \"needs input\" with this question."
+    },
+    {
+      "name": "the receipt says the idle parent takes a turn for it",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-f29b78ad. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-f29b78ad. If your run ends before it arrives, the run ends as \"needs input\" with this question."
+    },
+    {
+      "name": "the tool told the child its question is open",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the parent records the question once (relation child, kind question)",
+      "ok": true,
+      "detail": "1 envelopes for m-f29b78ad"
+    },
+    {
+      "name": "the question woke the idle parent once",
+      "ok": true,
+      "detail": "1 parent runs between the question and the release"
+    },
+    {
+      "name": "the parent's reply names the question in reply_to",
+      "ok": true,
+      "detail": "reply_to m-f29b78ad, question m-f29b78ad"
+    },
+    {
+      "name": "the child shows one reply to its question (relation parent)",
+      "ok": true,
+      "detail": "1 envelopes with reply_to m-f29b78ad"
+    },
+    {
+      "name": "the child's model saw the reply",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child asked one question only",
+      "ok": true,
+      "detail": "1 question results, 1 question calls"
+    },
+    {
+      "name": "the parent records one result for the child, completed",
+      "ok": true,
+      "detail": "completed"
+    },
+    {
+      "name": "no \"needs input\" outcome reached the parent",
+      "ok": true,
+      "detail": "0 subagent_ping messages"
+    },
+    {
+      "name": "the child's report quotes the code word",
+      "ok": true,
+      "detail": "CODE WORD: PLOVER-1014681\n\nI asked my parent for the code word, ran the hold step once while I waited, and got the answer back from my parent."
+    },
+    {
+      "name": "no letter stays in the parent's inbox",
+      "ok": true,
+      "detail": "{\"pending\":[],\"claimed\":[]}"
+    },
+    {
+      "name": "the parent's reply",
+      "recorded": {
+        "args": {
+          "to": "ask-bg",
+          "reply_to": "m-f29b78ad",
+          "message": "The code word is PLOVER-1014681."
+        },
+        "result": "Accepted by ask-bg (running codemode for 0s). Message id: m-6b719cc6."
+      }
+    },
+    {
+      "name": "pair",
+      "recorded": {
+        "kind": "clean_yield",
+        "detail": ""
+      }
+    }
+  ]
+}

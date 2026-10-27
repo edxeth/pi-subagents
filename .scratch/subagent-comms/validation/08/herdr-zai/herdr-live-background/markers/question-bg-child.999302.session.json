@@ -1,0 +1,13 @@
+{
+  "agent": "question-bg-child",
+  "name": "ask-bg",
+  "pid": 999302,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-herdr-question-VpqtyS/sessions/live-background/2026-10-27T12-14-38-688Z_8fd9b499-12302cee-847d5033-d2ad.jsonl",
+  "sessionFile": "/tmp/pi-fm-herdr-question-VpqtyS/sessions/live-background/2026-10-27T12-14-38-688Z_8fd9b499-12302cee-847d5033-d2ad.jsonl",
+  "parentInbox": "/tmp/pi-fm-herdr-question-VpqtyS/sessions/live-background/2026-10-27T12-14-31-264Z_01a17d48-955d-7530-9b30-1b781c7d1e31.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-herdr-question-VpqtyS/sessions/live-background/2026-10-27T12-14-31-264Z_01a17d48-955d-7530-9b30-1b781c7d1e31.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}
