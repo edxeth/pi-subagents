@@ -203,6 +203,23 @@ export function claimLetter(inbox: string, fileName: string): ClaimedLetter | un
 	return { id, path };
 }
 
+/**
+ * The letters in an inbox's `claimed/` folder, oldest first: taken by a
+ * receiver whose transcript has not been seen to record them yet (ADR 0006,
+ * "Recover"). A receiver that starts takes them over from a crashed process.
+ */
+export function listClaimedLetters(inbox: string): ClaimedLetter[] {
+	const folder = join(inbox, CLAIMED_FOLDER);
+
+	return letterNames(folder)
+		.toSorted()
+		.flatMap((name) => {
+			const id = LETTER_FILE_NAME.exec(name)?.[2];
+
+			return id ? [{ id, path: join(folder, name) }] : [];
+		});
+}
+
 function readKind(value: string | undefined): MessageKind | undefined {
 	return value === "note" || value === "request" || value === "question" ? value : undefined;
 }

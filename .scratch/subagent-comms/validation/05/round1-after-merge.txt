@@ -1,0 +1,75 @@
+# Round 1, after merging feat/comms 80e483b36 (HEAD 0896ded86), every PI_SUBAGENT_* unset, 2026-10-27T11:21:05+01:00
+## claimed-letter-recovery, Pi 1.2.0
+ℹ tests 22
+ℹ suites 5
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9313.593261
+## claimed-letter-recovery, Pi 1.4.0
+ℹ tests 22
+ℹ suites 5
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10574.451668
+## Receiver suites and the named suites, Pi 1.2.0:
+test/agents/registration-gating.test.ts
+test/runtime/attempt-intake-refusal.test.ts
+test/runtime/attention-alerts-escape.test.ts
+test/runtime/attention-alerts.test.ts
+test/runtime/claimed-letter-recovery.test.ts
+test/runtime/message-budgets.test.ts
+test/runtime/message-receiver-delivery-state.test.ts
+test/runtime/message-receiver-exit.test.ts
+test/runtime/message-receiver-identity.test.ts
+test/runtime/message-receiver-no-session.test.ts
+test/runtime/message-receiver.test.ts
+test/runtime/message-sender.test.ts
+test/runtime/parent-inbox-receiver.test.ts
+test/runtime/recovered-family.test.ts
+test/runtime/steer-survives-escape.test.ts
+test/runtime/task-scope.test.ts
+test/runtime/unsettled-run.test.ts
+test/subagents-escape-wiring.test.ts
+test/tools/child-messaging.test.ts
+test/tools/subagent-message-tool.test.ts
+exit 1
+✖ a print-mode verifier attempt with the refusing receiver still exits (regression) (9292.651476ms)
+✖ a print-mode child with the message receiver still exits (regression) (11874.202616ms)
+ℹ tests 192
+ℹ suites 30
+ℹ pass 190
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 41702.315308
+✖ failing tests:
+✖ exits even when shutdown never runs, because every handle is unref'd (5139.762279ms)
+✖ exits even when shutdown never runs, because every handle is unref'd (6366.245548ms)
+## Fast checks
+npm run typecheck: exit 0
+npm run lint: exit 0
+npm run format:check: exit 0
+npm run check:dead-code: exit 0
+npm run size: exit 0
+
+## The two failures above are the process-exit timing tests (a child node process killed at its time limit, empty output) while the machine load average was 27 (other processes shared the CPU; the repo AGENTS.md names live-process suites as load-sensitive). Rerun alone: 2026-10-27T11:23:32+01:00, load: load average: 25.06, 18.65, 14.56
+ℹ tests 8
+ℹ pass 8
+ℹ fail 0
+## The same 20 files again, --test-concurrency=1, 2026-10-27T11:23:39+01:00
+exit 0
+ℹ tests 192
+ℹ suites 30
+ℹ pass 192
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 100780.71734

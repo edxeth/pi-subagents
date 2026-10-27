@@ -214,10 +214,15 @@ void describe("the stopped state across a reload, and what clears it", () => {
 	});
 });
 
-// The bound of the transcript check (src/runtime/message-receiver.ts): a run that started after the letter was shown and settled.
-void describe("when the receiver stops checking a claimed letter", () => {
-	void it("checks a steered letter through the next run, then stops; the letter stays claimed", async () => {
-		const h = receiverHarness();
+// When the receiver stops checking a claimed letter (`src/runtime/claimed-letter-recovery.ts`).
+/** What Pi does with a custom message it appends: the session holds it in memory. */
+function recordInSession(h: ReturnType<typeof receiverHarness>, letterId: string): void {
+	h.sessionManager.appendCustomMessageEntry("subagent_message", "envelope", true, { letterId });
+}
+
+void describe("when the receiver stops checking a claimed letter (ADR 0006, Recover)", () => {
+	void it("shows a letter again after an aborted run lost it, and checks it until the session file records it", async () => {
+		const h = receiverHarness({ persisted: true });
 		h.start();
 
 		try {
@@ -228,22 +233,59 @@ void describe("when the receiver stops checking a claimed letter", () => {
 			await receiptOf(h.inbox, steered.id);
 			const claimed = join(h.inbox, "claimed", readdirSync(join(h.inbox, "claimed"))[0]);
 
-			// Escape cleared the steer: the run settles without recording it; the letter is still checked.
+			// Escape cleared the steer: the stopped run settles without it, and the letter is recorded without a turn.
 			h.setIdle(true);
 			h.recorder.emit({ type: "agent_settled", aborted: true }, h.ctx);
-			h.recorder.emit({ type: "agent_start" }, h.ctx);
-			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
+			assert.deepEqual(
+				h.recorder.sentMessages.map((sent) => sent.options),
+				[{ deliverAs: "steer", triggerTurn: true }, { triggerTurn: false }],
+			);
+			assert.deepEqual(h.recorder.sentMessages[1]?.message, h.recorder.sentMessages[0]?.message, "the same message");
+			recordInSession(h, steered.id);
+
+			// Later runs settle while Pi has not written the file yet: the letter is held, so nothing is shown again.
+			for (const _ of [1, 2]) {
+				h.recorder.emit({ type: "agent_start" }, h.ctx);
+				h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
+			}
+
+			assert.equal(h.recorder.sentMessages.length, 2);
+			assert.ok(existsSync(claimed), "kept until the file records it");
 
 			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(steered.id))}\n`);
 			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
-			assert.ok(existsSync(claimed), "no longer checked after a later run settled");
+			assert.equal(existsSync(claimed), false);
 		} finally {
 			h.stop();
 		}
 	});
 
-	void it("deletes a letter the transcript records before the bound", async () => {
+	void it("in a session without a file, stops checking a letter once the session holds it; it stays claimed", async () => {
 		const h = receiverHarness();
+		h.start();
+
+		try {
+			const note = letter();
+			writeLetter(h.inbox, note);
+			await receiptOf(h.inbox, note.id);
+			const claimed = join(h.inbox, "claimed", readdirSync(join(h.inbox, "claimed"))[0]);
+			recordInSession(h, note.id);
+			h.recorder.emit({ type: "agent_start" }, h.ctx);
+			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
+
+			// Not checked any more: a record at the launch path does not delete it, and it is never shown again.
+			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(note.id))}\n`);
+			h.recorder.emit({ type: "agent_start" }, h.ctx);
+			h.recorder.emit({ type: "agent_settled", aborted: true }, h.ctx);
+			assert.ok(existsSync(claimed), "it dies with the process");
+			assert.equal(h.recorder.sentMessages.length, 1);
+		} finally {
+			h.stop();
+		}
+	});
+
+	void it("deletes a letter the transcript records", async () => {
+		const h = receiverHarness({ persisted: true });
 		h.start();
 
 		try {

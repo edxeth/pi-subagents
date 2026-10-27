@@ -1,0 +1,14 @@
+
+== escape (anthropic/claude-opus-5-5:high) ==
+  PASS [escape] the first request is steered into the running parent (Accepted by parent (running parent_hold for 5s). Message id: m-e1908f2c.)
+  PASS [escape] the parent session does not hold the first request before Escape (0 envelopes for m-e1908f2c; parent hold events parent_hold_started)
+  PASS [escape] after the stopped run the parent session records the first request exactly once (1 envelopes for m-e1908f2c)
+  PASS [escape] the second request is recorded without a turn because the parent was stopped (Accepted by parent (recorded without a turn because the session was stopped). Message id: m-cc7827e5.)
+  PASS [escape] the parent session records the second request once (1 envelopes for m-cc7827e5)
+  PASS [escape] mail starts no parent run after Escape (0 runs in 23982 ms after the aborted settle)
+  PASS [escape] the human's next prompt starts a run
+  PASS [escape] the cleared first request precedes the human's next prompt (first request entry #12, prompt entry #14)
+  PASS [escape] after the prompt, a request wakes the parent again (Accepted by parent (idle; this request starts a turn). Message id: m-82363b3d.)
+  PASS [escape] at the end the parent session holds each request exactly once (envelopes per request: 1, 1, 1)
+  PASS [escape] no letter stays in the parent's inbox ({"pending":[],"claimed":[]})
+escape | pass

@@ -1,0 +1,71 @@
+
+== escape (anthropic/claude-opus-5-5:high) ==
+  FAIL [escape] scenario ran to the end (Timed out waiting for the parent to open parent_hold.
+cd '/tmp/pi-fm-herdr-comms-matrix-lhExLq/work/escape' && env -u PI_SUBAGENT_SPAWNABLE -u PI_SUBAGENT_SPAWN_BUDGET -u PI_SUBAGENT_SPAWN_DEPTH -u PI_SUBAGENT_
+SPAWN_WIDTH -u PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE -u PI_SUBAGENT_PARENT_SESSION -u PI_SUBAGENT_SESSION PI_PACKAGE_DIR= PI_SUBAGENT_AGENT= PI_SUBAGENT_NAME= P
+I_SUBAGENT_AUTO_EXIT= PI_SUBAGENT_EXTENSIONS= PI_DENY_TOOLS= PI_ARTIFACT_PROJECT_ROOT= PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1 PI_SUBAGENT_MUX=herdr PI_SUBA
+GENT_HERDR_PLACEMENT=tab PI_SUBAGENT_DISABLE_MESSAGING= PI_CODING_AGENT_DIR='/tmp/pi-fm-herdr-comms-matrix-lhExLq/agent' PI_ARTIFACT_PROJECT_ROOT='/tmp/pi-f
+m-herdr-comms-matrix-lhExLq/artifacts' PI_SUBAGENT_LIVE_MARKERS='/tmp/pi-fm-herdr-comms-matrix-lhExLq/markers/escape' pi --model 'anthropic/claude-opus-5-5:
+high' --no-approve --no-extensions -e '/home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/src/index.ts' -e '/tmp/pi-fm-herdr-comms-matrix-
+lhExLq/parent-fixture-escape.ts' --session-dir '/tmp/pi-fm-herdr-comms-matrix-lhExLq/sessions/escape' --no-context-files
+
+pi-fm-herdr-comms-matrix-lhExLq/work/escape
+❯ cd '/tmp/pi-fm-herdr-comms-matrix-lhExLq/work/escape' && env -u PI_SUBAGENT_SPAWNABLE -u PI_SUBAGENT_SPAWN_BUDGET -u PI_SUBAGENT_SPAWN_DEPTH -u PI_SUBAGEN
+T_SPAWN_WIDTH -u PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE -u PI_SUBAGENT_PARENT_SESSION -u PI_SUBAGENT_SESSION PI_PACKAGE_DIR= PI_SUBAGENT_AGENT= PI_SUBAGENT_NAME=
+ PI_SUBAGENT_AUTO_EXIT= PI_SUBAGENT_EXTENSIONS= PI_DENY_TOOLS= PI_ARTIFACT_PROJECT_ROOT= PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1 PI_SUBAGENT_MUX=herdr PI_SU
+BAGENT_HERDR_PLACEMENT=tab PI_SUBAGENT_DISABLE_MESSAGING= PI_CODING_AGENT_DIR='/tmp/pi-fm-herdr-comms-matrix-lhExLq/agent' PI_ARTIFACT_PROJECT_ROOT='/tmp/pi
+-fm-herdr-comms-matrix-lhExLq/artifacts' PI_SUBAGENT_LIVE_MARKERS='/tmp/pi-fm-herdr-comms-matrix-lhExLq/markers/escape' pi --model 'anthropic/claude-opus-5-
+5:high' --no-approve --no-extensions -e '/home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/src/index.ts' -e '/tmp/pi-fm-herdr-comms-matri
+x-lhExLq/parent-fixture-escape.ts' --session-dir '/tmp/pi-fm-herdr-comms-matrix-lhExLq/sessions/escape' --no-context-files
+Model scope: cbcn/deepseek-v4.1-flash, cbcn/hy4-preview, cbcn/kimi-k3.1-pro, cbcn/minimax-m3, claude-fable-5-1, claude-haiku-5-5, claude-sonnet-5-5, claude-
+opus-4-8, claude-opus-5-5, qwable-9b, gpt-6-luna, gpt-6.1-sol, gpt-6-astra, grok-4.7, glm-4.6v, glm-5.3, glm-5.3-flash (Ctrl+P to cycle)
+
+ ▀▀█  v1.4.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Skills]
+  agent-browser, agentsmd, animate, ask-matt, better-accessibility, better-colors, better-interface, better-layout, better-typography, better-ui,
+better-writing, break, cl, codebase-design, coding-standards, commit, design-craft, design-md, design-taste-frontend, diagnosing-bugs, discernment-nudge,
+domain-modeling, exa, explain-interface, failure-mapping, grill-design, grill-with-docs, grilling, handoff, herdr, imagegen, implement, implement-spec,
+improve-animations, improve-codebase-architecture, install-anti-slop, interface-review, pen-design, pi-extension-upgrade, pi-session-reader,
+pick-ui-library, pr, property-based-testing, property-based-testing-review, prototype, quickshell, research, research-product, resolve-agent-reviews,
+resolve-human-reviews, resolve-reviews, retro, review-animations, safari-agent, scrapling, security-audit, setup-matt-pocock-skills, show-me,
+simple-english, skill-creator, subagent-builder, tdd, teach, thermo-nuclear-code-quality-review, thermo-nuclear-review, to-questionnaire, to-spec,
+to-tickets, torpathy, triage, unslop, variant, verify-this, visual-pr, wayfinder, wizard, wr, writing-for-agents
+
+[Extensions]
+  parent-fixture-escape.ts, src
+
+
+ LIVE_COMMS_MATRIX_escape_1793092204954: call subagent once with name "escape-3423014", agent "comms-escape-child", title "escape-3423014", and task
+ "Follow your built-in instructions.". After the subagent call returns, call the parent_hold tool once, then end your turn.
+
+
+
+ ▸ Spawn escape-3423014 (comms-escape-child)
+
+ If this looks like a pi bug, /bug sends a report to the developers.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/tmp/pi-fm-herdr-comms-matrix-lhExLq/work/escape
+↑2 ↓76 W14k CH0.0% $0.072 0.9%/1.0M (auto)                                                                                (anthropic) claude-opus-5-5 • high
+)
+
+== crash (anthropic/claude-opus-5-5:high) ==
+  PASS [crash] the note is accepted by the running child (Accepted by crash-3423014 (running codemode for 3s). Message id: m-1cbc2486.)
+  PASS [crash] before the kill the note is claimed and not recorded ({"exists":true,"pending":[],"claimed":["001793092469032-000000000001-m-1cbc2486.json"]})
+  PASS [crash] after the kill the note is still claimed and not recorded ({"exists":true,"pending":[],"claimed":["001793092469032-000000000001-m-1cbc2486.json"]})
+  NOTE [crash] the killed child's result: {"details":{"id":"f8514084","name":"crash-3423014","task":"Follow your built-in instructions.","agent":"comms-crash-child","mode":"background","status":"failed","deliveryState":"detached","parentClosePolicy":"terminate","async":true,"exitCode":1,"elapsed":9,"contextTokens":11829,"contextWindow":1000000,"sessionFile":"/tmp/pi-fm-herdr-comms-matrix-lhExLq/sessions/crash/2026-10-27T09-14-19-489Z_06ea19e3-3261e35c-05b67b33-c523.jsonl"},"content":"Sub-agent \"crash-3423014\" failed (exit 1).\n\nBackground agent exited with code 1\n\nSession: /tmp/pi-fm-herdr-comms-matrix-lhExLq/sessions/crash/2026-10-27T09-14-19-489Z_06ea19e3-3261e35c-05b67b33-c523.jsonl\nResume: pi --session /tmp/pi-fm-herdr-comms-matrix-lhExLq/sessions/crash/2026-10-27T09-14-19-489Z_06ea19e3-3261e35c-05b67b33-c523.jsonl\n\nSub-agent context: 12K/1M tokens (1%) used at finish."}
+  PASS [crash] the resumed child uses the killed child's session file (/tmp/pi-fm-herdr-comms-matrix-lhExLq/sessions/crash/2026-10-27T09-14-19-489Z_06ea19e3-3261e35c-05b67b33-c523.jsonl (pid 3468759, start reason startup))
+  PASS [crash] the resumed child records the note exactly once (1 envelopes for m-1cbc2486)
+  PASS [crash] the resumed child's model saw the note
+  PASS [crash] the parent holds one accepted receipt for the note and no second one (1 subagent_message results for m-1cbc2486)
+  PASS [crash] the child's inbox ends clean ({"exists":true,"pending":[],"claimed":[],"receipt":false})
+  NOTE [crash] the resumed child's hold_step calls: 0
+escape | fail | scenario ran to the end
+crash | pass

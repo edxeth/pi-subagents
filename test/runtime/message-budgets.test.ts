@@ -112,6 +112,9 @@ function startedReceiver(options: { mode?: ExtensionContext["mode"]; sessionFile
 		{ pollIntervalMs: FAST_POLL_MS },
 	);
 	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", isIdle: () => idle });
+	// Pi's agent loop has a live abort signal while the session is busy with a run (`ctx.signal` is a getter in Pi).
+	const loop = new AbortController();
+	Object.defineProperty(ctx, "signal", { get: () => (idle ? undefined : loop.signal) });
 	recorder.emit(sessionStartEvent(), ctx);
 	recorder.emit(inputEvent(undefined, "interactive"), ctx);
 	const inbox = inboxPathForSession(sessionFile);
@@ -458,7 +461,8 @@ const env = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: parent
 if (wrapUp === "wrap-up") env.PI_SUBAGENT_TIMEOUT_WRAP_UP = "1";
 const recorder = new ExtensionRecorder();
 installMessageReceiver(recorder.api, env, { pollIntervalMs: 20 });
-const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
+// The run is inside Pi's agent loop, which has a live abort signal.
+const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false, signal: new AbortController().signal });
 const inbox = inboxPathForSession(sessionFile);
 recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 // The child's print-mode run: busy, and positively running.

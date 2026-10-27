@@ -1,0 +1,172 @@
+{
+  "scenario": "escape",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "receipts": [
+    {
+      "event": "message-result",
+      "isError": false,
+      "details": {
+        "verdict": "accepted",
+        "messageId": "m-0124c30a",
+        "text": "Accepted by parent (running parent_hold for 11s). Message id: m-0124c30a.",
+        "to": "parent",
+        "kind": "request"
+      },
+      "text": "Accepted by parent (running parent_hold for 11s). Message id: m-0124c30a.",
+      "at": 1793092054002,
+      "pid": 3394386
+    },
+    {
+      "event": "message-result",
+      "isError": false,
+      "details": {
+        "verdict": "accepted",
+        "messageId": "m-b17c91ef",
+        "text": "Accepted by parent (recorded without a turn because the session was stopped). Message id: m-b17c91ef.",
+        "to": "parent",
+        "kind": "request"
+      },
+      "text": "Accepted by parent (recorded without a turn because the session was stopped). Message id: m-b17c91ef.",
+      "at": 1793092064252,
+      "pid": 3394386
+    },
+    {
+      "event": "message-result",
+      "isError": false,
+      "details": {
+        "verdict": "accepted",
+        "messageId": "m-5870f051",
+        "text": "Accepted by parent (idle; this request starts a turn). Message id: m-5870f051.",
+        "to": "parent",
+        "kind": "request"
+      },
+      "text": "Accepted by parent (idle; this request starts a turn). Message id: m-5870f051.",
+      "at": 1793092097518,
+      "pid": 3394386
+    }
+  ],
+  "parentEvents": [
+    {
+      "at": 1793092028106,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793092028493,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793092043384,
+      "event": "parent_hold_started"
+    },
+    {
+      "at": 1793092054073,
+      "event": "parent_hold_ended",
+      "aborted": true
+    },
+    {
+      "at": 1793092054117,
+      "event": "agent_settled",
+      "aborted": true
+    },
+    {
+      "at": 1793092084830,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793092092311,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793092097471,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793092116749,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_COMMS_MATRIX_escape_1793092024366: call subagent once with name \\\"escape-3391823\\\", agent \\\"comms-escape-child\\\", title \\\"escape-3391823\\\", and task \\\"Follow your built-in instructions.\\\". After the suba\"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-crash-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then finishes.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-escape-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that asks its parent three times between holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-idle-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":false,\"description\":\"Live interactive probe that idles.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-reload-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then asks its parent.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-crash-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then finishes.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-escape-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that asks its parent three times between holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-idle-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":false,\\\"description\\\":\\\"Live interactive probe that idles.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-reload-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then asks its parent.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"escape-3391823\\\" launched async with id 68ca87be. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant calls parent_hold",
+    "#10 message toolResult parent_hold: \"Parent hold done.\"",
+    "#11 message assistant",
+    "#12 custom_message subagent_message details={\"letterId\":\"m-0124c30a\",\"kind\":\"request\",\"relation\":\"child\",\"from\":{\"name\":\"escape-3391823\",\"agent\":\"comms-escape-child\"}}",
+    "#13 custom_message subagent_message details={\"letterId\":\"m-b17c91ef\",\"kind\":\"request\",\"relation\":\"child\",\"from\":{\"name\":\"escape-3391823\",\"agent\":\"comms-escape-child\"}}",
+    "#14 message user: \"Reply with one line: PROMPT SEEN. Call no tool.\"",
+    "#15 message assistant: \"PROMPT SEEN\"",
+    "#16 custom_message subagent_message details={\"letterId\":\"m-5870f051\",\"kind\":\"request\",\"relation\":\"child\",\"from\":{\"name\":\"escape-3391823\",\"agent\":\"comms-escape-child\"}}",
+    "#17 message assistant calls subagent_message",
+    "#18 message toolResult subagent_message: \"Refused: escape-3391823 (68ca87be) has ended, so no message reaches it. Use subagent_resume with sessionFile /tmp/pi-fm-herdr-comms-matrix-S6I6NZ/sessions/escape/2026-10-27T09-07-17-614Z_708bdfeb-5fba\"",
+    "#19 custom_message subagent_result details={\"id\":\"68ca87be\",\"name\":\"escape-3391823\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"comms-escape-child\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":65,\"outputTokens\":371,\"contextTokens\":7980,\"contextWindow\":1000000,\"sessionFile\":\"/tmp/pi-fm-herdr-comms-matrix-S6I6NZ/sessions/escape/2026-10-27T09-07-17-614Z_708bdfeb-5fba538f-85885b5d-99e9.jsonl\"}",
+    "#20 message assistant: \"Done. Summary of the run:\\n\\n- **Launch**: `escape-3391823` (agent `comms-escape-child`) launched with task \\\"Follow your built-in instructions.\\\" — returned async as id `68ca87be`.\\n- **parent_hold**: cal\""
+  ],
+  "checks": [
+    {
+      "name": "the first request is steered into the running parent",
+      "ok": true,
+      "detail": "Accepted by parent (running parent_hold for 11s). Message id: m-0124c30a."
+    },
+    {
+      "name": "the parent session does not hold the first request before Escape",
+      "ok": true,
+      "detail": "0 envelopes for m-0124c30a; parent hold events parent_hold_started"
+    },
+    {
+      "name": "after the stopped run the parent session records the first request exactly once",
+      "ok": true,
+      "detail": "1 envelopes for m-0124c30a"
+    },
+    {
+      "name": "the second request is recorded without a turn because the parent was stopped",
+      "ok": true,
+      "detail": "Accepted by parent (recorded without a turn because the session was stopped). Message id: m-b17c91ef."
+    },
+    {
+      "name": "the parent session records the second request once",
+      "ok": true,
+      "detail": "1 envelopes for m-b17c91ef"
+    },
+    {
+      "name": "mail starts no parent run after Escape",
+      "ok": true,
+      "detail": "0 runs in 30190 ms after the aborted settle"
+    },
+    {
+      "name": "the human's next prompt starts a run",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the cleared first request precedes the human's next prompt",
+      "ok": true,
+      "detail": "first request entry #12, prompt entry #14"
+    },
+    {
+      "name": "after the prompt, a request wakes the parent again",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-5870f051."
+    },
+    {
+      "name": "at the end the parent session holds each request exactly once",
+      "ok": true,
+      "detail": "envelopes per request: 1, 1, 1"
+    },
+    {
+      "name": "no letter stays in the parent's inbox",
+      "ok": true,
+      "detail": "{\"pending\":[],\"claimed\":[]}"
+    }
+  ]
+}

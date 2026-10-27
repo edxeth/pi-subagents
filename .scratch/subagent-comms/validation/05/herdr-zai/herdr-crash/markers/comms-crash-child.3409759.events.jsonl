@@ -1,0 +1,4 @@
+{"event":"agent_start","at":1793092129572}
+{"event":"tool-start","tool":"codemode","toolCallId":"call_c810c3b327424b62a294fed5","parentToolCallId":null,"at":1793092135040}
+{"event":"tool-start","tool":"hold_step","toolCallId":"call_c810c3b327424b62a294fed5/1","parentToolCallId":"call_c810c3b327424b62a294fed5","at":1793092135309}
+{"event":"hold-start","toolCallId":"call_c810c3b327424b62a294fed5/1","index":1,"at":1793092135311}

@@ -1,0 +1,107 @@
+# Herdr TUI runs of scripts/test-live-herdr-comms-matrix.mjs (escape, crash), 2026-10-27, branch comms/05-mail-survives-crash-escape-reload (tip cb416d153 plus the scenario changes of this commit), Pi 1.4.0
+$ env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=zai/glm-5.3:max PI_SUBAGENT_LIVE_EVIDENCE_DIR=.scratch/subagent-comms/validation/05/herdr-zai node scripts/test-live-herdr-comms-matrix.mjs escape crash
+escape | pass (11/11 checks)
+crash | pass (8/8 checks)
+Console output: herdr-zai/run.txt. Evidence per scenario: herdr-zai/herdr-escape/ and herdr-zai/herdr-crash/ (summary.json, sessions/, markers/).
+
+Session facts I read (from the parent and child session JSONL and the fixture logs; extracted with a throwaway script, output below):
+
+Escape:
+- The first request (m-0124c30a) got "Accepted by parent (running parent_hold for 11s)": the receiver steered it into the running parent. At that moment the parent session held no envelope for it (check 2).
+- Escape: parent_hold_ended aborted=true 09:07:34.073, agent_settled aborted=true 09:07:34.117. The envelope for m-0124c30a is entry #12, timestamp 09:07:34.116, after the aborted assistant message #11 (stopReason error, 09:07:34.096). So it was appended at the aborted settle, without a turn (inference: the receiver's agent_settled handler, loaded before the fixture, showed the cleared letter again). It is the only envelope for that id.
+- No agent_start between the aborted settle (09:07:34.117) and the human prompt (09:08:04.830): about 30 s quiet, which includes the second request.
+- The second request (m-b17c91ef) got "recorded without a turn because the session was stopped"; entry #13, once.
+- The human prompt is entry #14, after both envelopes. The third request (m-5870f051) got "idle; this request starts a turn"; entry #16, and a run started (agent_start 09:08:17.471).
+- At the end every request has exactly one envelope; the parent's inbox has no pending and no claimed letter.
+- Recorded, not asserted: the parent answered the third request with subagent_message after the child had ended; the tool refused it with the subagent_resume guidance (#18).
+
+Crash:
+- The note m-afdceab7 got "Accepted by crash-3391823 (running codemode for 9s)" (the child called hold_step through codemode). Before the kill: claimed/ held 001793092143624-000000000001-m-afdceab7.json, the child session no envelope.
+- SIGKILL to pid 3409759 (from the child's session marker). After the kill the claimed file was still there and the session file still had no envelope. The parent got a failed result ("Background agent exited with code 1", #14) and, as told, did not resume by itself.
+- The parent called subagent_resume with the child's session file (#17). The resumed process (pid 3418154, same session file) recorded the note as entry #8, right after the killed run's open codemode call (#7, which has no tool result), and before the resume task (#9). Exactly one envelope; the fixture's context log shows the resumed model saw it.
+- The parent holds one subagent_message result for m-afdceab7 (accepted) and no second one. At the end the child's inbox has no pending letter, no claimed letter and no receipts/m-afdceab7.json.
+
+Pair classification (scripts/AGENTS.md): clean_yield for both pairs. The parents only launched, messaged, held (parent_hold, a fixture tool) and resumed; each child ran its own steps.
+
+Extracted facts:
+== herdr-escape (zai/glm-5.3:max): pass, 11/11 checks
+parent session: parent--2026-10-27T09-07-06-961Z_01a17c9d-024e-70ae-b8c3-f4ee3cd6764e.jsonl; child session: child--2026-10-27T09-07-17-614Z_708bdfeb-5fba538f-85885b5d-99e9.jsonl
+parent fixture events: session_start(startup), agent_start, parent_hold_started, parent_hold_ended(aborted=true), agent_settled(aborted=true), agent_start, agent_settled(aborted=false), agent_start, agent_settled(aborted=false)
+parent envelopes for m-0124c30a: 1 at entry 12
+parent envelopes for m-b17c91ef: 1 at entry 13
+parent envelopes for m-5870f051: 1 at entry 16
+child envelopes for m-0124c30a: 0 at entry 
+child envelopes for m-b17c91ef: 0 at entry 
+child envelopes for m-5870f051: 0 at entry 
+receipt: Accepted by parent (running parent_hold for 11s). Message id: m-0124c30a.
+receipt: Accepted by parent (recorded without a turn because the session was stopped). Message id: m-b17c91ef.
+receipt: Accepted by parent (idle; this request starts a turn). Message id: m-5870f051.
+parent timeline:
+  #0 session
+  #1 model_change
+  #2 thinking_level_change
+  #3 custom
+  #4 message system
+  #5 message user: "LIVE_COMMS_MATRIX_escape_1793092024366: call subagent once with name \"escape-3391823\", agent \"comms-escape-child\", title \"escape-3391823\", and task \"Follow your built-in instructions.\". After the suba"
+  #6 custom_message subagent_roster details={"entries":[{"name":"comms-crash-child","source":"global","mode":"background","sessionMode":"lineage-only","async":true,"autoExit":true,"description":"Live probe that holds, then finishes....
+  #7 message assistant calls subagent
+  #8 message toolResult subagent: "Sub-agent \"escape-3391823\" launched async with id 68ca87be. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child...
+  #9 message assistant calls parent_hold
+  #10 message toolResult parent_hold: "Parent hold done."
+  #11 message assistant
+  #12 custom_message subagent_message details={"letterId":"m-0124c30a","kind":"request","relation":"child","from":{"name":"escape-3391823","agent":"comms-escape-child"}}
+  #13 custom_message subagent_message details={"letterId":"m-b17c91ef","kind":"request","relation":"child","from":{"name":"escape-3391823","agent":"comms-escape-child"}}
+  #14 message user: "Reply with one line: PROMPT SEEN. Call no tool."
+  #15 message assistant: "PROMPT SEEN"
+  #16 custom_message subagent_message details={"letterId":"m-5870f051","kind":"request","relation":"child","from":{"name":"escape-3391823","agent":"comms-escape-child"}}
+  #17 message assistant calls subagent_message
+  #18 message toolResult subagent_message: "Refused: escape-3391823 (68ca87be) has ended, so no message reaches it. Use subagent_resume with sessionFile /tmp/pi-fm-herdr-comms-matrix-S6I6NZ/sessions/escape/2026-10-27T09-07-17-614Z_7...
+  #19 custom_message subagent_result details={"id":"68ca87be","name":"escape-3391823","task":"Follow your built-in instructions.","agent":"comms-escape-child","mode":"background","status":"completed","deliveryState":"detached","pare...
+  #20 message assistant: "Done. Summary of the run:\n\n- **Launch**: `escape-3391823` (agent `comms-escape-child`) launched with task \"Follow your built-in instructions.\" — returned async as id `68ca87be`.\n- **parent_hold**: cal"
+
+== herdr-crash (zai/glm-5.3:max): pass, 8/8 checks
+parent session: parent--2026-10-27T09-08-39-202Z_01a17c9e-6aa0-7175-b7d5-53f188ca77a2.jsonl; child session: child--2026-10-27T09-08-48-194Z_595cd70b-927cae6d-2a1db1dd-ec55.jsonl
+parent fixture events: session_start(startup), agent_start, agent_settled(aborted=false), agent_start, agent_settled(aborted=false), agent_start, agent_settled(aborted=false), agent_start, agent_settled(aborted=false)
+parent envelopes for m-afdceab7: 0 at entry 
+child envelopes for m-afdceab7: 1 at entry 8
+receipt: Accepted by crash-3391823 (running codemode for 9s). Message id: m-afdceab7.; killed pid 3409759, resumed pid 3418154
+child inbox: before kill {"exists":true,"pending":[],"claimed":["001793092143624-000000000001-m-afdceab7.json"]}; after kill {"exists":true,"pending":[],"claimed":["001793092143624-000000000001-m-afdceab7.json"]}; end {"exists":true,"pending":[],"claimed":[]}
+parent subagent_message results: m-afdceab7=accepted
+child timeline:
+  #0 session
+  #1 custom
+  #2 session_info
+  #3 model_change
+  #4 thinking_level_change
+  #5 message system
+  #6 message user: "<file name=\"/tmp/pi-fm-herdr-comms-matrix-S6I6NZ/artifacts/crash/artifacts/01a17c9e-6aa0-7175-b7d5-53f188ca77a2/context/crash-3391823-2026-10-27T09-08-48.md\">\n\n\nYou are a probe in a live test. Follow "
+  #7 message assistant calls codemode
+  #8 custom_message subagent_message details={"letterId":"m-afdceab7","kind":"note","relation":"parent","from":{"name":"root","agent":""}}
+  #9 message user: "Do not call hold_step. Reply with one line: RESUMED."
+  #10 message assistant: "RESUMED"
+  #11 custom
+parent timeline:
+  #0 session
+  #1 model_change
+  #2 thinking_level_change
+  #3 custom
+  #4 message system
+  #5 message user: "LIVE_COMMS_MATRIX_crash_1793092117003: call subagent once with name \"crash-3391823\", agent \"comms-crash-child\", title \"crash-3391823\", and task \"Follow your built-in instructions.\". Then end your turn"
+  #6 custom_message subagent_roster details={"entries":[{"name":"comms-crash-child","source":"global","mode":"background","sessionMode":"lineage-only","async":true,"autoExit":true,"description":"Live probe that holds, then finishes....
+  #7 message assistant calls subagent
+  #8 message toolResult subagent: "Sub-agent \"crash-3391823\" launched async with id 5e052be3. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child....
+  #9 message assistant: "Subagent \"crash-3391823\" (agent `comms-crash-child`) launched with id 5e052be3. Ending my turn now; if it fails later, I will not retry, resume, or relaunch it unless you ask."
+  #10 message user: "Call subagent_message once with to \"crash-3391823\", kind \"note\", and message \"Crash probe note: remember the code TURNSTONE-3391823.\" Then end your turn."
+  #11 message assistant calls subagent_message
+  #12 message toolResult subagent_message: "Accepted by crash-3391823 (running codemode for 9s). Message id: m-afdceab7."
+  #13 message assistant: "Note sent to crash-3391823 (message id: m-afdceab7). Ending my turn."
+  #14 custom_message subagent_result details={"id":"5e052be3","name":"crash-3391823","task":"Follow your built-in instructions.","agent":"comms-crash-child","mode":"background","status":"failed","deliveryState":"detached","parentClo...
+  #15 message assistant: "Subagent crash-3391823 failed (exit 1). Per your instruction, I will not retry, resume, or relaunch it. Ending my turn."
+  #16 message user: "Call subagent_resume once with sessionFile \"/tmp/pi-fm-herdr-comms-matrix-S6I6NZ/sessions/crash/2026-10-27T09-08-48-194Z_595cd70b-927cae6d-2a1db1dd-ec55.jsonl\" and task \"Do not call hold_step. Reply w"
+  #17 message assistant calls subagent_resume
+  #18 message toolResult subagent_resume: "Session \"crash-3391823\" resumed."
+  #19 message assistant: "Session crash-3391823 resumed with the given task. Ending my turn; its report will arrive as a steer message."
+  #20 custom_message subagent_result details={"id":"c578eb38","name":"crash-3391823","task":"Do not call hold_step. Reply with one line: RESUMED.","agent":"comms-crash-child","mode":"background","status":"completed","deliveryState":...
+  #21 message assistant: "Resumed subagent crash-3391823 completed and replied: RESUMED. Nothing further pending — ending my turn."
+
+
