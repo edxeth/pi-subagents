@@ -23,3 +23,5 @@ Rules that follow (`src/runtime/claimed-letter-recovery.ts`, `src/runtime/receiv
 5. New stop rule: the receiver stops checking a letter when the session file records it (the letter is deleted), or, in a session without a file, once the session holds it.
 
 Reload gap of ticket 10: `receiver-delivery-state.ts` keeps `running` per runtime. Pi refuses `/reload` while a run is active, so a reload during an aborted run's settle cannot happen from the TUI. The tests here do not depend on ticket 10.
+
+Correction (review round 1, 2026-10-27): the sentence above is wrong. Pi marks the run inactive before it awaits the `agent_settled` handlers, and the TUI refuses `/reload` only while Pi streams or compacts, so a reload can land while an earlier extension's settle handler waits. Ticket 10's unsettled-run gate covers the delivery state across such a reload. The recovery covers it at the reload shutdown (`claimed-letter-recovery.ts`, `reloading`), and the receiver's settle handler does nothing once its runtime has shut down. Regressions: `test/runtime/claimed-letter-recovery.test.ts`, the "Escape, then a /reload" cases and the deferred-wake case.
