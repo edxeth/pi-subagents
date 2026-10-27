@@ -93,8 +93,20 @@ export interface Receipt {
 	detail: string;
 }
 
+/** An inbox is the session path plus this suffix. */
+const INBOX_SUFFIX = ".inbox";
+
 export function inboxPathForSession(sessionFile: string): string {
-	return `${sessionFile}.inbox`;
+	return `${sessionFile}${INBOX_SUFFIX}`;
+}
+
+/**
+ * The session path an inbox sits beside: the one its member's launch named,
+ * where its state file is, also for a `no-session` member. Undefined for an
+ * inbox that is not beside a session path (a top-level session without a file).
+ */
+export function sessionPathForInbox(inbox: string): string | undefined {
+	return inbox.endsWith(INBOX_SUFFIX) ? inbox.slice(0, -INBOX_SUFFIX.length) : undefined;
 }
 
 /**

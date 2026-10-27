@@ -58,6 +58,15 @@ function ancestorsOf(members: readonly TreeMember[], member: TreeMember): TreeMe
 }
 
 /**
+ * Whether `member` sits below `ancestor`: a child, a child's child, or deeper.
+ * Only links the view holds count, so a member below a missing record is not
+ * found (ADR 0006, "Observation": a member observes only its descendants).
+ */
+export function isDescendantOf(members: readonly TreeMember[], ancestor: TreeMember, member: TreeMember): boolean {
+	return ancestorsOf(members, member).some((up) => up.inbox === ancestor.inbox);
+}
+
+/**
  * The tree path, such as `root/auth-scout/fixer`: the names from the top-level
  * session down. Undefined when the chain does not reach the top-level session
  * in this view (a parent nobody recorded).

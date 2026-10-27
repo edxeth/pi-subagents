@@ -1,13 +1,21 @@
+import { observableMembers, resolveObservedMember } from "../../src/runtime/observed-members.ts";
 import { resolveTreeAddress, type TreeAddressing } from "../../src/runtime/tree-addressing.ts";
-import { envelopeRelationOf, memberFactsIn, treePath, type TreeMember } from "../../src/runtime/tree-view.ts";
+import {
+	envelopeRelationOf,
+	isDescendantOf,
+	memberFactsIn,
+	treePath,
+	type TreeMember,
+} from "../../src/runtime/tree-view.ts";
 import { assert, describe, it } from "../support/index.ts";
 import { ENUMERATION_TREE, memberFacts } from "../support/message-tree.ts";
 
 /**
  * Addressing and relation derivation over an enumerated fixture tree (ADR
- * 0006, "Topology and the tool" item 2 and "Identity"; ticket 12). The
- * repository has no property-testing library, so, like the rules enumeration
- * of ticket 07, every address form for every sender is checked against a
+ * 0006, "Topology and the tool" item 2 and "Identity"; ticket 12), and who a
+ * member may observe (ADR 0006, "Observation"; ticket 13). The repository has
+ * no property-testing library, so, like the rules enumeration of ticket 07,
+ * every address form for every sender or observer is checked against a
  * brute-force oracle that works on the fixture's parent table directly.
  *
  *     root
@@ -269,6 +277,31 @@ void describe("tree relations over an enumerated tree (ADR 0006, Identity; ticke
 		assert.deepEqual(memberFactsIn(withoutA, b, c).relations, ["siblings"]);
 		assert.equal(treePath(withoutA, b), undefined, "no path without the chain to the top-level session");
 	});
+
+	void it("tells for every pair whether one member is a descendant of the other, like the oracle (ticket 13)", () => {
+		let checked = 0;
+
+		for (const ancestor of IDS) {
+			for (const other of IDS) {
+				assert.equal(
+					isDescendantOf(MEMBERS, member(ancestor), member(other)),
+					ANCESTORS.has(`${ancestor}>${other}`),
+					`${other} below ${ancestor}`,
+				);
+				checked += 1;
+			}
+		}
+
+		assert.equal(checked, IDS.length * IDS.length);
+	});
+
+	void it("finds no descendant across a link the view lacks", () => {
+		const withoutC = MEMBERS.filter((m) => m.id !== "c");
+
+		assert.equal(isDescendantOf(withoutC, member("a"), member("e")), false, "e's parent c has no record");
+		assert.equal(isDescendantOf(withoutC, member("root"), member("e")), false);
+		assert.equal(isDescendantOf(withoutC, member("a"), member("b")), true, "a direct link still holds");
+	});
 });
 
 void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", () => {
@@ -442,5 +475,139 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 			'Refused: "a" is you; send to another member of your tree.',
 		);
 		assert.match(resolveTreeAddress(addressing("root"), "parent").refusal ?? "", /^Refused: "parent" is not a member/);
+	});
+});
+
+// ---- Observation (ADR 0006, "Observation"; ticket 13): the same resolver, then the descendant rule. ----
+
+type Observed = { id: string } | { refusal: "unknown" | "ambiguous" | "self" | "not-below" };
+
+function oracleObserve(self: string, to: string): Observed {
+	const found = oracleResolve(self, to);
+
+	if (!("id" in found)) return found;
+
+	return ANCESTORS.has(`${self}>${found.id}`) ? found : { refusal: "not-below" };
+}
+
+function observerView(self: string, lastNamed: ReadonlyMap<string, string> = new Map()) {
+	return { members: MEMBERS, self: member(self), lastNamed };
+}
+
+function actualObserve(self: string, to: string): Observed {
+	const resolved = resolveObservedMember(observerView(self), to);
+
+	if (resolved.member) return { id: resolved.member.id };
+
+	if (/ is you; /.test(resolved.refusal)) return { refusal: "self" };
+
+	if (/ names \d+ members[;,] /.test(resolved.refusal)) return { refusal: "ambiguous" };
+
+	if (/ is not below you in the tree: /.test(resolved.refusal)) return { refusal: "not-below" };
+
+	assert.match(resolved.refusal, /is not a member you can observe\. You can observe: /);
+
+	return { refusal: "unknown" };
+}
+
+/** Code point order of the tree paths. */
+function byOraclePath(a: string, b: string): number {
+	return oraclePath(a) < oraclePath(b) ? -1 : oraclePath(a) > oraclePath(b) ? 1 : 0;
+}
+
+/** Running descendants of `self`: its children first, then the rest by tree path. */
+function oracleObservable(self: string): string[] {
+	const below = IDS.filter((id) => ANCESTORS.has(`${self}>${id}`) && fixture(id).running);
+	const rank = (id: string) => (fixture(id).parent === self ? 0 : 1);
+
+	return below.toSorted((a, b) => rank(a) - rank(b) || byOraclePath(a, b));
+}
+
+void describe("observing in the tree (ADR 0006, Observation; ticket 13)", () => {
+	void it("resolves every address form from every observer like the oracle, and refuses every non-descendant", () => {
+		let checked = 0;
+		let notBelow = 0;
+
+		for (const self of IDS) {
+			for (const to of addresses()) {
+				const expected = oracleObserve(self, to);
+				assert.deepEqual(actualObserve(self, to), expected, `${self} observes ${JSON.stringify(to)}`);
+				checked += 1;
+
+				if ("refusal" in expected && expected.refusal === "not-below") notBelow += 1;
+			}
+		}
+
+		assert.equal(checked, IDS.length * addresses().length);
+		assert.ok(notBelow > 0, "the enumeration reaches non-descendants");
+	});
+
+	void it("lists the running descendants of every observer, children first, then by tree path", () => {
+		for (const self of IDS) {
+			assert.deepEqual(
+				observableMembers(observerView(self)).map((m) => m.id),
+				oracleObservable(self),
+				self,
+			);
+		}
+
+		// Code point order puts "root/Review" before "root/lead".
+		assert.deepEqual(
+			oracleObservable("root"),
+			["d", "a", "f", "b", "c", "e"],
+			"the oracle itself: children, then paths",
+		);
+	});
+
+	void it("refuses a non-descendant naming the rule, with the members the observer can observe", () => {
+		assert.equal(
+			resolveObservedMember(observerView("c"), "parent").refusal,
+			"Refused: lead (worker, id a, root/lead) is not below you in the tree: a member observes only its own descendants (its children, their children and deeper). You can observe: fixer (worker, id e, root/lead/scout/fixer).",
+		);
+		assert.match(
+			resolveObservedMember(observerView("a"), "root").refusal ?? "",
+			/^Refused: root \(top-level session, id root, root\) is not below you in the tree: /,
+		);
+		assert.match(
+			resolveObservedMember(observerView("b"), "c").refusal ?? "",
+			/^Refused: scout \(scout, id c, root\/lead\/scout\) is not below you in the tree: .* You can observe: nobody\.$/,
+			"a sibling",
+		);
+		assert.equal(
+			resolveObservedMember(observerView("c"), "c").refusal,
+			'Refused: "c" is you; you observe only the members below you.',
+		);
+		assert.equal(
+			resolveObservedMember(observerView("a"), "nobody").refusal,
+			'Refused: "nobody" is not a member you can observe. You can observe: fixer (worker, id b, root/lead/fixer), scout (scout, id c, root/lead/scout), fixer (worker, id e, root/lead/scout/fixer).',
+		);
+	});
+
+	void it("lists only the observable candidates of an ambiguous name, and refuses a stale name", () => {
+		assert.equal(
+			resolveObservedMember(observerView("a"), "fixer").refusal,
+			'Refused: "fixer" names 2 members; use an id: fixer (worker, id b, root/lead/fixer), fixer (worker, id e, root/lead/scout/fixer).',
+		);
+		assert.equal(
+			resolveObservedMember(observerView("d"), "fixer").refusal,
+			'Refused: "fixer" names 2 members, and none of them is below you. You can observe: scout (scout, id f, root/Review/scout).',
+		);
+		assert.equal(
+			resolveObservedMember(observerView("root"), "scout").refusal,
+			'Refused: "scout" names 2 members; use an id: scout (scout, id f, root/Review/scout), scout (scout, id c, root/lead/scout).',
+		);
+		assert.equal(
+			resolveObservedMember(observerView("root", new Map([["Review", "h"]])), "Review").refusal,
+			'Refused: "Review" now names Review (reviewer, id d, root/Review), not gone (worker, id h, root/gone), which you last observed under that name; use an id.',
+		);
+	});
+
+	void it("observes an exited descendant by id, and leaves verifier runs out", () => {
+		assert.equal(resolveObservedMember(observerView("d"), "g").member?.id, "g");
+		const verifier: TreeMember = { ...member("b"), id: "v", name: "best-fix", inbox: "/t/v.inbox", verifier: true };
+		const view = { members: [...MEMBERS, verifier], self: member("a"), lastNamed: new Map<string, string>() };
+
+		assert.match(resolveObservedMember(view, "v").refusal ?? "", /^Refused: "v" is not a member you can observe\./);
+		assert.ok(!observableMembers(view).some((m) => m.id === "v"));
 	});
 });

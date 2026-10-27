@@ -1,0 +1,57 @@
+model zai/glm-5.3:max; modes off
+
+== grandchild-off ==
+  PASS [grandchild-off] the coordinator started
+  PASS [grandchild-off] the grandchild opened hold_step
+  PASS [grandchild-off] top level exited with code 0 within the run limit (code 0 )
+  PASS [grandchild-off] coordinator and grandchild sessions found
+  PASS [grandchild-off] the grandchild's parent inbox is the coordinator's (/tmp/pi-fm-observe-descendant-aA2iQo/sessions/grandchild-off/2026-10-27T15-32-36-022Z_67954d93-4372ed89-e3c5ec10-737a.jsonl.inbox)
+  PASS [grandchild-off] the top level registers no subagent_status tool
+  PASS [grandchild-off] no member got a subagent_status tool
+  PASS [grandchild-off] the coordinator made no subagent_status call
+  PASS [grandchild-off] the grandchild wrote no state file (/tmp/pi-fm-observe-descendant-aA2iQo/sessions/grandchild-off/2026-10-27T15-33-02-132Z_e2afdf7f-5b3a655e-c04a066f-9bae.jsonl.state)
+  top-level stdout: TOP DONE
+  top session /tmp/pi-fm-observe-descendant-aA2iQo/sessions/grandchild-off/2026-10-27T15-32-06-646Z_01a17dfd-7b73-7253-afbb-13d5c1e64cf6.jsonl timeline:
+    #0 session
+    #1 model_change
+    #2 thinking_level_change
+    #3 custom
+    #4 message system
+    #5 message user: "OBSERVE-8049EC\nCall the subagent tool exactly once to launch agent \"observe-coordinator\" with name \"observe-hub\", title \"Observe hub\" and this task, copied verbatim:\n\nComplete your task autonomously.\n"
+    #6 custom_message subagent_roster details={"entries":[{"name":"observe-coordinator","source":"global","mode":"background","sessionMode":"lineage-only","autoExit":true,"description":"Live probe that coordinates one subagent.","model":"zai/glm-5.3","thinking":"max","spawning":["observe-grandchild"],"ownWorktree":false,"visibleTo":["all"]},{"name":"observe-grandchild","source":"global","mode":"background","sessionMode":"lineage-only","autoExit":true,"description":"Live probe that holds.","model":"zai/glm-5.3","thinking":"max","spawning":false,"ownWorktree":false,"visibleTo":["all"]}],"signature":"[{\"name\":\"observe-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates one subagent.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":[\"observe-grandchild\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"observe-grandchild\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}]"}
+    #7 message assistant calls subagent
+    #8 message toolResult subagent: "Sub-agent \"observe-hub\" completed (46s).\n\nCOORDINATOR DONE\n\nSummary of what I accomplished:\n1. Checked for a `subagent_status` tool (including unlisted tools) — none exists in my toolset, so that step"
+    #9 message assistant: "TOP DONE"
+  coordinator session /tmp/pi-fm-observe-descendant-aA2iQo/sessions/grandchild-off/2026-10-27T15-32-36-022Z_67954d93-4372ed89-e3c5ec10-737a.jsonl timeline:
+    #0 session
+    #1 custom
+    #2 session_info
+    #3 model_change
+    #4 thinking_level_change
+    #5 message system
+    #6 message user: "<file name=\"/tmp/pi-fm-observe-descendant-aA2iQo/artifacts/grandchild-off/artifacts/01a17dfd-7b73-7253-afbb-13d5c1e64cf6/context/observe-hub-2026-10-27T15-32-36.md\">\n\n\nYou are a probe in a live test. "
+    #7 custom_message subagent_roster details={"entries":[{"name":"observe-grandchild","source":"global","mode":"background","sessionMode":"lineage-only","autoExit":true,"description":"Live probe that holds.","model":"zai/glm-5.3","thinking":"max","spawning":false,"ownWorktree":false,"visibleTo":["all"]}],"signature":"[{\"name\":\"observe-grandchild\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}]"}
+    #8 message assistant calls codemode
+    #9 message toolResult codemode: "Script completed\nWall time 0.3 seconds\nOutput:\n NO_SUBAGENT_STATUS_TOOL\n<console_output>\n[\n  {\n    \"name\": \"mcp__radius__artifacts_scratch_read\",\n    \"description\": \"Read artifact scratch status.\\nLis"
+    #10 message assistant calls subagent: "No `subagent_status` tool exists in my toolset, so per the instructions I skip step 1. Proceeding to step 2: launching the grandchild agent."
+    #11 message toolResult subagent: "Sub-agent \"held-grand\" completed (12s).\n\nFINISHED\n\nSession: /tmp/pi-fm-observe-descendant-aA2iQo/sessions/grandchild-off/2026-10-27T15-33-02-132Z_e2afdf7f-5b3a655e-c04a066f-9bae.jsonl\nResume: pi --ses"
+    #12 message assistant: "COORDINATOR DONE\n\nSummary of what I accomplished:\n1. Checked for a `subagent_status` tool (including unlisted tools) — none exists in my toolset, so that step was skipped per the instructions, with no"
+    #13 custom
+  grandchild session /tmp/pi-fm-observe-descendant-aA2iQo/sessions/grandchild-off/2026-10-27T15-33-02-132Z_e2afdf7f-5b3a655e-c04a066f-9bae.jsonl timeline:
+    #0 session
+    #1 custom
+    #2 session_info
+    #3 model_change
+    #4 thinking_level_change
+    #5 message system
+    #6 message user: "<file name=\"/tmp/pi-fm-observe-descendant-aA2iQo/artifacts/grandchild-off/artifacts/6156dd8f-318c-4496-b666-13713dfa9c46/context/held-grand-2026-10-27T15-33-02.md\">\n\n\nYou are a probe in a live test. F"
+    #7 message assistant calls codemode
+    #8 message toolResult codemode: "Script completed\nWall time 0.4 seconds\nOutput:\n"
+    #9 message assistant: "FINISHED"
+    #10 custom
+  observations: {"tool":false,"handlers":["session_start","input","session_shutdown","agent_start","agent_settled","session_before_compact","session_compact","session_compact_failed","tool_execution_start","tool_execution_end","turn_end","agent_end","agent_before_settle"]}
+  classification: {"top/coordinator":{"kind":"auxiliary","detail":"child called codemode"},"coordinator/grandchild":{"kind":"duplicate","detail":"parent called codemode"}}
+  PASS grandchild-off in 86 s; evidence /home/devkit/pi-subagents-comms/13-observe-anyone-below/.scratch/subagent-comms/validation/13/live-glm/grandchild-off
+
+scenario | mode | outcome | seconds
+grandchild | off | pass | 86

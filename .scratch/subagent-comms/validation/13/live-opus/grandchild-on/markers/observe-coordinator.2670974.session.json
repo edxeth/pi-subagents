@@ -1,0 +1,14 @@
+{
+  "agent": "observe-coordinator",
+  "name": "observe-hub",
+  "pid": 2670974,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-observe-descendant-tFdGH5/sessions/grandchild-on/2026-10-27T15-33-41-760Z_62c4d0ea-0c3fc034-5f479b5b-f87d.jsonl",
+  "sessionFile": "/tmp/pi-fm-observe-descendant-tFdGH5/sessions/grandchild-on/2026-10-27T15-33-41-760Z_62c4d0ea-0c3fc034-5f479b5b-f87d.jsonl",
+  "parentInbox": "/tmp/pi-fm-observe-descendant-tFdGH5/sessions/grandchild-on/2026-10-27T15-33-35-123Z_01a17dfe-d511-7521-b278-2e712eb61e95.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-observe-descendant-tFdGH5/sessions/grandchild-on/2026-10-27T15-33-35-123Z_01a17dfe-d511-7521-b278-2e712eb61e95.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/tmp/pi-fm-observe-descendant-tFdGH5/artifacts/grandchild-on/artifacts/01a17dfe-d511-7521-b278-2e712eb61e95/tree",
+  "messagingOff": false
+}
