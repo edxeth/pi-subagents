@@ -57,6 +57,7 @@
 		"test:live-herdr-child-message": "node scripts/test-live-herdr-child-message.mjs",
 		"test:live-herdr-comms-matrix": "node scripts/test-live-herdr-comms-matrix.mjs",
 		"test:live-herdr-question": "node scripts/test-live-herdr-question.mjs",
+		"test:live-herdr-wait-answer": "node scripts/test-live-herdr-wait-answer.mjs",
 		"test:roster-limits-benchmark": "node scripts/roster-limits-benchmark.mjs",
 		"test:e2e-live-fork-compact": "node scripts/test-e2e-live-fork-compact.mjs",
 		"test:e2e-live-roster-limits": "node scripts/test-e2e-live-roster-limits.mjs",

@@ -1,0 +1,7 @@
+{"at":1793113649887,"event":"session_start","reason":"startup"}
+{"at":1793113650369,"event":"agent_start"}
+{"at":1793113662568,"event":"agent_settled","aborted":false}
+{"at":1793113675075,"event":"agent_start"}
+{"at":1793113680857,"event":"parent_hold_started"}
+{"at":1793113714511,"event":"parent_hold_ended","aborted":false}
+{"at":1793113732257,"event":"agent_settled","aborted":false}
