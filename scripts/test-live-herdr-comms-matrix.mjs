@@ -12,19 +12,33 @@
  *   turn, the parent starts a run for it, and no letter stays in the parent's
  *   inbox.
  * - escape (i): the parent launches an async background child, then calls
- *   `parent_hold` (a fixture tool that holds the parent's run); the harness
- *   presses Escape, which aborts the run. ADR 0006 ("Interactive, run just
+ *   `parent_hold` (a fixture tool that holds the parent's run). The child's
+ *   first request is steered into the running parent (receipt "running
+ *   parent_hold for ..."); it waits behind the tool call, so the parent
+ *   session does not hold it yet. The harness presses Escape, which aborts the
+ *   run and clears Pi's queues. ADR 0006 ("Recover"): the cleared letter is
+ *   shown again without a turn, so the parent session records it exactly once
+ *   and before the human's next prompt. ADR 0006 ("Interactive, run just
  *   stopped by Escape"): mail does not restart a run the human stopped. The
- *   child's first request is recorded without a turn (receipt "recorded without
- *   a turn because the session was stopped", the envelope in the parent
- *   session, no parent run in a quiet window); the human's next prompt runs
- *   normally and clears the stop, so the child's second request wakes the
- *   parent again ("idle; this request starts a turn").
+ *   child's second request is recorded without a turn (receipt "recorded
+ *   without a turn because the session was stopped"), and no parent run starts
+ *   in a quiet window; the human's next prompt runs normally and clears the
+ *   stop, so the child's third request wakes the parent again ("idle; this
+ *   request starts a turn").
  * - observe-wake (j): the parent launches an interactive child that replies
  *   and idles (`auto-exit: false`, a manual lifecycle: the child has no
  *   `subagent_done`, and the harness closes its tab). The parent calls
  *   `subagent_status` on it (it must show the child idle), then sends a
  *   `request`; the receipt says the request starts a turn and the child answers it.
+ * - crash (k): the parent launches an async background child that holds in
+ *   `hold_step`, then sends it a note. The child claims the note and steers it
+ *   behind the open tool call (claimed, not recorded). The harness kills the
+ *   child with SIGKILL (the pid is in its session marker), so the parent gets
+ *   a failed result; then the parent resumes it with `subagent_resume` on the
+ *   child's session file. ADR 0006 ("Recover"): the resumed child takes over
+ *   the claimed letter, records it exactly once and deletes it; the parent
+ *   holds one accepted receipt for it (the resume writes none), and the
+ *   child's inbox ends with no pending, claimed or receipt file for it.
  *
  * Every agent file is written before the parent starts: the parent reads its
  * agent catalog at session start. The config root drops the copied
@@ -37,7 +51,7 @@
  * sessions and the logs per scenario.
  *
  * Needs Herdr and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-comms-matrix.mjs [reload] [escape] [observe-wake]
+ * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-comms-matrix.mjs [reload] [escape] [observe-wake] [crash]
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -50,9 +64,12 @@ import {
 	envelopeEntries,
 	envelopeIndex,
 	extensionSource,
+	inboxState,
+	namesHoldingTool,
 	prepareMatrixRoot,
 	readAgentEvents,
 	readSessionMarkers,
+	releaseAgent,
 	releaseAll,
 	releaseHold,
 	resultText,
@@ -75,7 +92,7 @@ import { sleep } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-comms-matrix";
 
-const SCENARIOS = ["reload", "escape", "observe-wake"];
+const SCENARIOS = ["reload", "escape", "observe-wake", "crash"];
 
 const STEP_TIMEOUT_MS = 240_000;
 
@@ -281,7 +298,11 @@ const ESCAPE_AGENT = "comms-escape-child";
 
 const IDLE_AGENT = "comms-idle-child";
 
+const CRASH_AGENT = "comms-crash-child";
+
 const RELOAD_CODE = `REDSHANK-${process.pid}`;
+
+const ESCAPE_CODE = `SANDPIPER-${process.pid}`;
 
 const IDLE_READY = `IDLE_READY_${process.pid}`;
 
@@ -309,7 +330,7 @@ function writeScenarioAgents(ctx) {
 	writeAgent(
 		ctx.agentsDir,
 		ESCAPE_AGENT,
-		agentFrontmatter(ctx, ESCAPE_AGENT, "Live probe that asks its parent twice between holds.", {
+		agentFrontmatter(ctx, ESCAPE_AGENT, "Live probe that asks its parent three times between holds.", {
 			async: "true",
 			"deny-tools": "caller_ping",
 		}),
@@ -317,11 +338,22 @@ function writeScenarioAgents(ctx) {
 			probeBody,
 			"",
 			"1. Call the hold_step tool exactly once.",
-			'2. Call subagent_message once with to "parent", kind "request" and message "First escape probe request: reply with one line FIRST SEEN.".',
+			`2. Call subagent_message once with to "parent", kind "request" and message "First escape probe request: reply with one line ${ESCAPE_CODE}.".`,
 			"3. Call the hold_step tool exactly once more.",
 			'4. Call subagent_message once with to "parent", kind "request" and message "Second escape probe request: reply with one line SECOND SEEN.".',
-			"5. Reply with one line: FINISHED.",
+			"5. Call the hold_step tool exactly once more.",
+			'6. Call subagent_message once with to "parent", kind "request" and message "Third escape probe request: reply with one line THIRD SEEN.".',
+			"7. Reply with one line: FINISHED.",
 		].join("\n"),
+	);
+	writeAgent(
+		ctx.agentsDir,
+		CRASH_AGENT,
+		agentFrontmatter(ctx, CRASH_AGENT, "Live probe that holds, then finishes.", {
+			async: "true",
+			"deny-tools": "caller_ping",
+		}),
+		`${probeBody}\n\n1. Call the hold_step tool exactly once.\n2. Reply with one line: FINISHED.`,
 	);
 	// A manual-lifecycle interactive child (auto-exit: false) has no subagent_done (src/tools/denied-tools.ts).
 	writeAgent(
@@ -412,9 +444,25 @@ function waitForHoldNow(run, agent) {
 	return readAgentEvents(run.markers, agent).find((event) => event.event === "hold-start") ? true : undefined;
 }
 
-/** (i) Escape stops the parent: a request is recorded without a run; the human's next prompt runs and clears the stop. */
+/** The index of the user entry whose text holds `text`, or -1. */
+function userEntryIndex(entries, text) {
+	return entries.findIndex((entry) => entry.message?.role === "user" && resultText(entry.message).includes(text));
+}
+
+/** A session's envelopes for one letter id. */
+function recordedCopies(entries, letterId) {
+	return envelopeEntries(entries).filter((entry) => entry.details?.letterId === letterId);
+}
+
+/**
+ * (i) A request steered into the running parent survives Escape: the parent
+ * records it once after the stopped run, with no new run. A request during the
+ * stop is recorded without a turn; after the human's next prompt, a request
+ * wakes the parent again.
+ */
 async function scenarioEscape(_ctx, run, checks) {
 	const name = `escape-${process.pid}`;
+	const promptText = "Reply with one line: PROMPT SEEN. Call no tool.";
 
 	await prompt(
 		run,
@@ -431,15 +479,6 @@ async function scenarioEscape(_ctx, run, checks) {
 		run,
 	);
 	await waitFor("the child to hold", () => waitForHoldNow(run, ESCAPE_AGENT), run);
-	runHerdr(["pane", "send-keys", run.parentPane, "Escape"]);
-
-	const aborted = await waitFor(
-		"the parent's aborted settle after Escape",
-		() => parentEvents(run).find((event) => event.event === "agent_settled" && event.aborted),
-		run,
-		60_000,
-	);
-
 	releaseHold(run.markers, ESCAPE_AGENT, 1);
 
 	const first = await waitFor(
@@ -449,32 +488,70 @@ async function scenarioEscape(_ctx, run, checks) {
 	);
 
 	const firstId = first.details?.messageId;
-
-	await sleep(STOPPED_QUIET_WINDOW_MS);
-	const stopped = findParent(run);
-	const recordedFirst = envelopeEntries(stopped.events).filter((entry) => entry.details?.letterId === firstId);
-	const runsWhileStopped = parentEvents(run).filter((event) => event.event === "agent_start" && event.at > aborted.at);
+	const beforeEscape = recordedCopies(findParent(run).events, firstId).length;
+	const holding = parentEvents(run).filter((event) => event.event.startsWith("parent_hold_"));
 
 	checks.check(
-		"the first request is recorded without a turn because the parent was stopped",
+		"the first request is steered into the running parent",
 		first.details?.verdict === "accepted" &&
-			first.text?.startsWith("Accepted by parent (recorded without a turn because the session was stopped)") === true,
+			first.text?.startsWith("Accepted by parent (running parent_hold for ") === true,
 		first.text,
 	);
 	checks.check(
-		"the parent session records the first request once",
-		recordedFirst.length === 1,
-		`${recordedFirst.length} envelopes for ${firstId}`,
+		"the parent session does not hold the first request before Escape",
+		beforeEscape === 0 && holding.length === 1 && holding[0].event === "parent_hold_started",
+		`${beforeEscape} envelopes for ${firstId}; parent hold events ${holding.map((event) => event.event).join(",")}`,
+	);
+	const escapeAt = Date.now();
+
+	runHerdr(["pane", "send-keys", run.parentPane, "Escape"]);
+
+	const aborted = await waitFor(
+		"the parent's aborted settle after Escape",
+		() => parentEvents(run).find((event) => event.event === "agent_settled" && event.aborted && event.at >= escapeAt),
+		run,
+		60_000,
+	);
+
+	releaseHold(run.markers, ESCAPE_AGENT, 2);
+
+	const second = await waitFor(
+		"the child's second request receipt",
+		() => childMessageResults(run, ESCAPE_AGENT)[1],
+		run,
+	);
+
+	const secondId = second.details?.messageId;
+
+	await sleep(STOPPED_QUIET_WINDOW_MS);
+	const stopped = findParent(run);
+	const runsWhileStopped = parentEvents(run).filter((event) => event.event === "agent_start" && event.at > aborted.at);
+
+	checks.check(
+		"after the stopped run the parent session records the first request exactly once",
+		recordedCopies(stopped.events, firstId).length === 1,
+		`${recordedCopies(stopped.events, firstId).length} envelopes for ${firstId}`,
+	);
+	checks.check(
+		"the second request is recorded without a turn because the parent was stopped",
+		second.details?.verdict === "accepted" &&
+			second.text?.startsWith("Accepted by parent (recorded without a turn because the session was stopped)") === true,
+		second.text,
+	);
+	checks.check(
+		"the parent session records the second request once",
+		recordedCopies(stopped.events, secondId).length === 1,
+		`${recordedCopies(stopped.events, secondId).length} envelopes for ${secondId}`,
 	);
 	checks.check(
 		"mail starts no parent run after Escape",
 		runsWhileStopped.length === 0,
-		`${runsWhileStopped.length} runs in ${STOPPED_QUIET_WINDOW_MS} ms`,
+		`${runsWhileStopped.length} runs in ${Date.now() - aborted.at} ms after the aborted settle`,
 	);
 
 	const promptAt = Date.now();
 
-	await prompt(run, "Reply with one line: PROMPT SEEN. Call no tool.");
+	await prompt(run, promptText);
 
 	const promptRun = await waitFor(
 		"the parent's run for the human prompt to settle",
@@ -488,45 +565,66 @@ async function scenarioEscape(_ctx, run, checks) {
 	);
 
 	checks.check("the human's next prompt starts a run", promptRun !== undefined);
+	const prompted = findParent(run);
+	const promptIndex = userEntryIndex(prompted.events, promptText);
+	const firstIndex = envelopeIndex(prompted.events, firstId);
+
+	checks.check(
+		"the cleared first request precedes the human's next prompt",
+		firstIndex >= 0 && promptIndex > firstIndex,
+		`first request entry #${firstIndex}, prompt entry #${promptIndex}`,
+	);
 	const releasedAt = Date.now();
 
-	releaseHold(run.markers, ESCAPE_AGENT, 2);
+	releaseHold(run.markers, ESCAPE_AGENT, 3);
 
-	const second = await waitFor(
-		"the child's second request receipt",
-		() => childMessageResults(run, ESCAPE_AGENT)[1],
+	const third = await waitFor(
+		"the child's third request receipt",
+		() => childMessageResults(run, ESCAPE_AGENT)[2],
 		run,
 	);
 
 	const wake = await waitFor(
-		"the parent's run for the second request",
+		"the parent's run for the third request",
 		() => parentEvents(run).find((event) => event.event === "agent_start" && event.at >= releasedAt),
 		run,
 	);
 
 	checks.check(
 		"after the prompt, a request wakes the parent again",
-		second.text?.startsWith("Accepted by parent (idle; this request starts a turn)") === true && wake !== undefined,
-		second.text,
+		third.text?.startsWith("Accepted by parent (idle; this request starts a turn)") === true && wake !== undefined,
+		third.text,
 	);
 	await waitFor(
 		"the child's final result",
 		() => (resultEntries(findParent(run).events).length > 0 ? true : undefined),
 		run,
 	);
+	await waitFor("the parent to settle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	const parent = findParent(run);
 
+	const copies = [firstId, secondId, third.details?.messageId].map(
+		(letterId) => recordedCopies(parent.events, letterId).length,
+	);
+
 	checks.check(
-		"the parent session records the second request once",
-		envelopeEntries(parent.events).filter((entry) => entry.details?.letterId === second.details?.messageId).length ===
-			1,
+		"at the end the parent session holds each request exactly once",
+		copies.every((count) => count === 1),
+		`envelopes per request: ${copies.join(", ")}`,
+	);
+	const left = parent.file ? parentInboxLetters(parent.file) : undefined;
+
+	checks.check(
+		"no letter stays in the parent's inbox",
+		left !== undefined && left.pending.length === 0 && left.claimed.length === 0,
+		JSON.stringify(left),
 	);
 
 	return {
 		parent,
 		child: childSession(run, ESCAPE_AGENT),
 		summary: {
-			receipts: [first, second],
+			receipts: [first, second, third],
 			parentEvents: parentEvents(run),
 			parentTimeline: timeline(parent.events),
 		},
@@ -613,7 +711,180 @@ async function scenarioObserveWake(_ctx, run, checks) {
 	};
 }
 
-const RUNNERS = { reload: scenarioReload, escape: scenarioEscape, "observe-wake": scenarioObserveWake };
+/** Whether a process with this pid exists (EPERM: it exists, owned by someone else). */
+function isAlive(pid) {
+	try {
+		process.kill(pid, 0);
+
+		return true;
+	} catch (error) {
+		return error?.code === "EPERM";
+	}
+}
+
+/** The child's first `hold_step` and the session marker of the process that holds it, or undefined. */
+function holdingProcess(run, agent) {
+	const hold = readAgentEvents(run.markers, agent).find((event) => event.event === "hold-start");
+	const marker = hold && readSessionMarkers(run.markers, agent).find((candidate) => candidate.pid === hold.pid);
+
+	return marker ? { hold, marker } : undefined;
+}
+
+/** Whether `claimed/` holds exactly one file, and it is this letter's (`<order time>-<sequence>-<letter id>.json`). */
+function claimedOnce(state, letterId) {
+	return state.claimed.length === 1 && state.claimed[0].endsWith(`-${letterId}.json`);
+}
+
+/** A letter's receipt file in an inbox; the sender deletes it when it reads it. */
+function receiptExists(inbox, letterId) {
+	return existsSync(join(inbox, "receipts", `${letterId}.json`));
+}
+
+/**
+ * (k) A child killed with SIGKILL after it claimed a note and before its
+ * session recorded it: the resumed child records the note exactly once.
+ */
+async function scenarioCrash(_ctx, run, checks) {
+	const name = `crash-${process.pid}`;
+	const code = `TURNSTONE-${process.pid}`;
+
+	await prompt(
+		run,
+		launchPrompt(
+			run,
+			CRASH_AGENT,
+			name,
+			"Then end your turn. If that subagent fails later, do not retry, resume or relaunch it unless I ask; end your turn.",
+		),
+	);
+	const { hold, marker } = await waitFor("the child to hold", () => holdingProcess(run, CRASH_AGENT), run);
+	const inbox = `${marker.sessionEnv}.inbox`;
+
+	await prompt(
+		run,
+		`Call subagent_message once with to "${name}", kind "note", and message "Crash probe note: remember the code ${code}." Then end your turn.`,
+	);
+
+	const receipt = await waitFor(
+		"the note's receipt",
+		() => toolResults(findParent(run).events, "subagent_message")[0]?.entry.message,
+		run,
+	);
+
+	const letterId = receipt.details?.messageId;
+	const receiptLine = resultText(receipt);
+	const beforeKill = inboxState(inbox);
+
+	checks.check(
+		"the note is accepted by the running child",
+		receipt.details?.verdict === "accepted" && namesHoldingTool(receiptLine, name, hold),
+		receiptLine,
+	);
+	checks.check(
+		"before the kill the note is claimed and not recorded",
+		claimedOnce(beforeKill, letterId) && envelopeIndex(parseJsonl(marker.sessionEnv), letterId) === -1,
+		JSON.stringify(beforeKill),
+	);
+
+	process.kill(marker.pid, "SIGKILL");
+	await waitFor("the killed child to exit", () => (isAlive(marker.pid) ? undefined : true), run, 30_000);
+	// The resumed child must not hold again; nothing waits for the killed process any more.
+	releaseAgent(run.markers, CRASH_AGENT);
+	const afterKill = inboxState(inbox);
+
+	checks.check(
+		"after the kill the note is still claimed and not recorded",
+		claimedOnce(afterKill, letterId) && envelopeIndex(parseJsonl(marker.sessionEnv), letterId) === -1,
+		JSON.stringify(afterKill),
+	);
+
+	const failed = await waitFor(
+		"the parent to record the killed child's result",
+		() => resultEntries(findParent(run).events)[0],
+		run,
+	);
+
+	checks.record("the killed child's result", { details: failed.details ?? null, content: failed.content ?? null });
+	await prompt(
+		run,
+		`Call subagent_resume once with sessionFile "${marker.sessionEnv}" and task "Do not call hold_step. Reply with one line: RESUMED.". Then end your turn.`,
+	);
+
+	const resumed = await waitFor(
+		"the resumed child to start",
+		() => readSessionMarkers(run.markers, CRASH_AGENT).find((candidate) => candidate.pid !== marker.pid),
+		run,
+	);
+
+	await waitFor(
+		"the resumed child's result in the parent",
+		() => (resultEntries(findParent(run).events).length >= 2 ? true : undefined),
+		run,
+	);
+	await waitFor("the resumed child to exit", () => (isAlive(resumed.pid) ? undefined : true), run, 60_000);
+	await waitFor("the parent to settle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
+	const child = { marker: resumed, file: marker.sessionEnv, events: parseJsonl(marker.sessionEnv) };
+	const copies = envelopeEntries(child.events).filter((entry) => entry.details?.letterId === letterId);
+	const parent = findParent(run);
+
+	const parentReceipts = toolResults(parent.events, "subagent_message").filter(
+		({ entry }) => entry.message.details?.messageId === letterId,
+	);
+
+	const end = inboxState(inbox);
+	const resumedEvents = readAgentEvents(run.markers, CRASH_AGENT).filter((event) => event.pid === resumed.pid);
+
+	checks.check(
+		"the resumed child uses the killed child's session file",
+		resumed.sessionEnv === marker.sessionEnv,
+		`${resumed.sessionEnv} (pid ${resumed.pid}, start reason ${resumed.reason})`,
+	);
+	checks.check(
+		"the resumed child records the note exactly once",
+		copies.length === 1 && copies[0]?.details?.relation === "parent" && copies[0]?.details?.kind === "note",
+		`${copies.length} envelopes for ${letterId}`,
+	);
+	checks.check(
+		"the resumed child's model saw the note",
+		resumedEvents.some((event) => event.event === "context-envelope" && event.letterId === letterId),
+	);
+	checks.check(
+		"the parent holds one accepted receipt for the note and no second one",
+		parentReceipts.length === 1 && parentReceipts[0].entry.message.details?.verdict === "accepted",
+		`${parentReceipts.length} subagent_message results for ${letterId}`,
+	);
+	checks.check(
+		"the child's inbox ends clean",
+		end.pending.length === 0 && end.claimed.length === 0 && !receiptExists(inbox, letterId),
+		JSON.stringify({ ...end, receipt: receiptExists(inbox, letterId) }),
+	);
+	checks.record(
+		"the resumed child's hold_step calls",
+		resumedEvents.filter((event) => event.event === "tool-start" && event.tool === "hold_step").length,
+	);
+
+	return {
+		parent,
+		child,
+		summary: {
+			letterId,
+			receipt: receiptLine,
+			killedPid: marker.pid,
+			resumedPid: resumed.pid,
+			inbox: { beforeKill, afterKill, end },
+			childTimeline: timeline(child.events),
+			parentEvents: parentEvents(run),
+			parentTimeline: timeline(parent.events),
+		},
+	};
+}
+
+const RUNNERS = {
+	reload: scenarioReload,
+	escape: scenarioEscape,
+	"observe-wake": scenarioObserveWake,
+	crash: scenarioCrash,
+};
 
 async function runScenario(ctx, name) {
 	const run = {

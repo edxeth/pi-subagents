@@ -1,0 +1,21 @@
+{"event":"agent_start","at":1793092512064}
+{"event":"tool-start","tool":"codemode","toolCallId":"toolu_01YLpLAukFQ8u3Kxd6f9Ej6w","parentToolCallId":null,"at":1793092514876}
+{"event":"tool-start","tool":"hold_step","toolCallId":"toolu_01YLpLAukFQ8u3Kxd6f9Ej6w/1","parentToolCallId":"toolu_01YLpLAukFQ8u3Kxd6f9Ej6w","at":1793092515067}
+{"event":"hold-start","toolCallId":"toolu_01YLpLAukFQ8u3Kxd6f9Ej6w/1","index":1,"at":1793092515069}
+{"event":"hold-end","toolCallId":"toolu_01YLpLAukFQ8u3Kxd6f9Ej6w/1","index":1,"reason":"released","at":1793092515270}
+{"event":"tool-start","tool":"subagent_message","toolCallId":"toolu_01BMhaakdLEEfBSGPg6YF9WB","parentToolCallId":null,"at":1793092517523}
+{"event":"message-result","isError":false,"details":{"verdict":"accepted","messageId":"m-e1908f2c","text":"Accepted by parent (running parent_hold for 5s). Message id: m-e1908f2c.","to":"parent","kind":"request"},"text":"Accepted by parent (running parent_hold for 5s). Message id: m-e1908f2c.","at":1793092517582}
+{"event":"tool-start","tool":"codemode","toolCallId":"toolu_01SHxYSZ3KmWTxRKAyW4qf5b","parentToolCallId":null,"at":1793092519412}
+{"event":"tool-start","tool":"hold_step","toolCallId":"toolu_01SHxYSZ3KmWTxRKAyW4qf5b/1","parentToolCallId":"toolu_01SHxYSZ3KmWTxRKAyW4qf5b","at":1793092519532}
+{"event":"hold-start","toolCallId":"toolu_01SHxYSZ3KmWTxRKAyW4qf5b/1","index":2,"at":1793092519533}
+{"event":"hold-end","toolCallId":"toolu_01SHxYSZ3KmWTxRKAyW4qf5b/1","index":2,"reason":"released","at":1793092519533}
+{"event":"tool-start","tool":"subagent_message","toolCallId":"toolu_01TtjMPrAx6peWNt7NKhraZb","parentToolCallId":null,"at":1793092521542}
+{"event":"message-result","isError":false,"details":{"verdict":"accepted","messageId":"m-cc7827e5","text":"Accepted by parent (recorded without a turn because the session was stopped). Message id: m-cc7827e5.","to":"parent","kind":"request"},"text":"Accepted by parent (recorded without a turn because the session was stopped). Message id: m-cc7827e5.","at":1793092521595}
+{"event":"tool-start","tool":"codemode","toolCallId":"toolu_011rM2Bp9Y44jSj3b54u1Nyz","parentToolCallId":null,"at":1793092523380}
+{"event":"tool-start","tool":"hold_step","toolCallId":"toolu_011rM2Bp9Y44jSj3b54u1Nyz/1","parentToolCallId":"toolu_011rM2Bp9Y44jSj3b54u1Nyz","at":1793092523525}
+{"event":"hold-start","toolCallId":"toolu_011rM2Bp9Y44jSj3b54u1Nyz/1","index":3,"at":1793092523526}
+{"event":"hold-end","toolCallId":"toolu_011rM2Bp9Y44jSj3b54u1Nyz/1","index":3,"reason":"released","at":1793092548600}
+{"event":"tool-start","tool":"subagent_message","toolCallId":"toolu_01JJnJ1hDZtYuhHM2ZzTmVMa","parentToolCallId":null,"at":1793092550707}
+{"event":"message-result","isError":false,"details":{"verdict":"accepted","messageId":"m-82363b3d","text":"Accepted by parent (idle; this request starts a turn). Message id: m-82363b3d.","to":"parent","kind":"request"},"text":"Accepted by parent (idle; this request starts a turn). Message id: m-82363b3d.","at":1793092550760}
+{"event":"agent_settled","aborted":false,"at":1793092553537}
+{"event":"shutdown","reason":"quit","at":1793092553541}

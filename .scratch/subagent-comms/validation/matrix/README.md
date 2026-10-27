@@ -3,7 +3,7 @@
 Branch `comms/validation-matrix`, based on feat/comms 881b23340. Scripts:
 
 - `scripts/test-e2e-live-comms-matrix.mjs` (`npm run test:e2e-live-comms-matrix -- [scenario[:on|off]...]`), `pi -p` based.
-- `scripts/test-live-herdr-comms-matrix.mjs` (`npm run test:live-herdr-comms-matrix -- [reload] [escape] [observe-wake]`), Herdr based, needs `PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1`. Run in Herdr panes on branch `comms/final-fixes`; results in "Herdr scenarios" below.
+- `scripts/test-live-herdr-comms-matrix.mjs` (`npm run test:live-herdr-comms-matrix -- [reload] [escape] [observe-wake] [crash]`), Herdr based, needs `PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1`. Run in Herdr panes on branch `comms/final-fixes`; results in "Herdr scenarios" below.
 - `scripts/live-comms-matrix-common.mjs`: the fixture extension (`hold_step`, launch facts, active tools, context envelopes by letter id, `subagent_message` results, tool calls including nested codemode calls, run events) and the session/evidence helpers.
 
 Each scenario writes `<family>/<scenario>-<mode>/summary.json` (checks, receipts, classification, timelines), `sessions/` (parent and child session JSONL) and `markers/` (fixture logs). `<family>/run.log` is the console output, `<family>/matrix.json` the rows.
@@ -64,12 +64,19 @@ The first orchestrator run (validation-matrix worktree, `herdr-zai.txt`) failed 
 - (i) `escape`: the parent holds in `parent_hold`; Escape aborts the run (`agent_settled` aborted). The child's first request then gets "recorded without a turn because the session was stopped", the parent session records it once, and no parent run starts in a 20 s window. The human's next prompt starts a run; the child's second request then gets "idle; this request starts a turn" and wakes the parent.
 - (j) `observe-wake`: `subagent_status` shows the interactive child `state: idle`; the parent's `request` gets "Accepted by <child> (idle; this request starts a turn)"; the child records it (relation parent) and a new run starts in the child.
 
+Ticket 05 (branch `comms/05-mail-survives-crash-escape-reload`) changed (i) and added (k):
+
+- (i) `escape`, ticket 05 form: the child sends three requests. The first arrives while the parent holds in `parent_hold`: receipt "Accepted by parent (running parent_hold for ...)", and the parent session does not hold it yet (the steer waits behind the tool call). Escape aborts the run and clears Pi's queues. Asserted: after the stopped run the parent session records the first request exactly once; no parent run starts until the human prompt; the second request gets "recorded without a turn because the session was stopped" and is recorded once; the first request's entry precedes the human's next prompt; the third request gets "idle; this request starts a turn" and wakes the parent; at the end each request has one envelope and the parent's inbox is empty. 11 checks.
+- (k) `crash`: the parent launches an async background child that holds in `hold_step`, then sends it a note: receipt "Accepted by <child> (running ...)", the note is in the child's `claimed/` and not in its session file. The harness kills the child with SIGKILL (pid from its session marker); the note stays claimed and unrecorded, and the parent gets a failed result. The parent then calls `subagent_resume` on the child's session file. Asserted: the resumed process uses the same session file and records the note exactly once (relation parent, kind note), its model sees it, the parent holds one accepted `subagent_message` result for the note and no second one, and the child's inbox ends with no pending, claimed or receipt file. 8 checks.
+
 | Scenario | zai/glm-5.3:max | anthropic/claude-opus-5-5:high |
 | --- | --- | --- |
 | (h) reload | pass (7/7 checks) | pass (7/7 checks) |
 | (i) escape | pass (6/6 checks) | pass (6/6 checks) |
 | (j) observe-wake | pass (4/4 checks) | pass (4/4 checks) |
+| (i) escape, ticket 05 form | pass (11/11 checks) | pass (11/11 checks); the first attempt was refused by the provider before the child started (no check ran), rerun passed |
+| (k) crash | pass (8/8 checks) | pass (8/8 checks) |
 
-Evidence: `herdr-zai-glm/` and `herdr-anthropic-claude/` (`run.txt`, and per scenario `summary.json`, the parent and child sessions, the parent's event log and the fixture markers). Parent runs recorded after the reload: 1 for both models (the child's result landed in the wake's run).
+Evidence for the ticket 05 rows: `../05/herdr-zai/` and `../05/herdr-anthropic/`, with the session facts in `../05/herdr-zai.txt` and `../05/herdr-anthropic.txt`. Evidence for the other rows: `herdr-zai-glm/` and `herdr-anthropic-claude/` (`run.txt`, and per scenario `summary.json`, the parent and child sessions, the parent's event log and the fixture markers). Parent runs recorded after the reload: 1 for both models (the child's result landed in the wake's run).
 
 Recorded, not asserted: both models answered the child's request with `subagent_message`. In (h), both answers came after the child had finished, and the tool refused them with the `subagent_resume` guidance. In (i), anthropic/claude-opus-5-5:high answered the second request after the child had ended (refused the same way), and zai/glm-5.3:max answered while the child still ran ("Accepted by escape-… (working)"). In an earlier debug run of (h), not kept, zai/glm-5.3:max then resumed the child with the answer as its task. Pair classification (scripts/AGENTS.md): `clean_yield` for every pair. Each child did its own steps, and the parents only launched, observed and messaged. The fixture's per-hold release (`<agent>.release-<n>`) is additive; `budgets:on` of the `pi -p` matrix still passes after it (`fixture-hold-index-check-budgets-on-anthropic.txt`).
