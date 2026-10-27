@@ -26,3 +26,11 @@ R5-M2:
   ✖ opens each consumer's gate only at that consumer's settle, with its latch already set
     true !== false
 ```
+
+## Round 6
+
+| Id | Mutation | Failing tests |
+| --- | --- | --- |
+| R6-M1 | `src/runtime/unsettled-run.ts`: one gate per process again: the session key is a constant instead of `ctx.sessionManager.getSessionId()` | recorder: "keeps one session's gate when another session starts or settles in the same process" ("another session's start does not open the parent's gate"); `test/tools/child-messaging.test.ts`: 'sends to "parent"; a parent in a sync wait for this child reads it after the child finishes' ("Queued for parent: no receipt yet") |
+
+Suites run: `test/runtime/unsettled-run.test.ts test/tools/child-messaging.test.ts test/runtime/attention-alerts-escape.test.ts test/runtime/message-receiver-delivery-state.test.ts`: pass 30, fail 2, as listed. The file was restored afterwards.

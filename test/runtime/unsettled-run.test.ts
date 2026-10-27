@@ -1,4 +1,4 @@
-import type { AgentSettledEvent } from "@earendil-works/pi-coding-agent";
+import { type AgentSettledEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { trackUnsettledRun, type UnsettledRunSlot } from "../../src/runtime/unsettled-run.ts";
 import { assert, describe, ExtensionRecorder, extensionContext, it } from "../support/index.ts";
 
@@ -61,6 +61,34 @@ void describe("an unsettled run across /reload", () => {
 	});
 });
 
+void describe("an unsettled run with two sessions in one process", () => {
+	// The SDK, and the single-process tests, can host two sessions (a parent and its child) in one process; each
+	// keeps its own gate in the consumer's slot.
+	void it("keeps one session's gate when another session starts or settles in the same process", () => {
+		const slot: ConsumerSlot = {};
+		const parentCtx = extensionContext({ sessionManager: SessionManager.inMemory() });
+		const childCtx = extensionContext({ sessionManager: SessionManager.inMemory() });
+		const parent = new ExtensionRecorder();
+		const child = new ExtensionRecorder();
+		const parentRun = trackUnsettledRun(parent, slot, latch(slot));
+		const childRun = trackUnsettledRun(child, slot, latch(slot));
+
+		parent.emit({ type: "session_start", reason: "startup" }, parentCtx);
+		parent.emit({ type: "agent_start" }, parentCtx);
+		child.emit({ type: "session_start", reason: "startup" }, childCtx);
+
+		assert.equal(parentRun.unsettled(), true, "another session's start does not open the parent's gate");
+		assert.equal(childRun.unsettled(), false);
+
+		child.emit({ type: "agent_start" }, childCtx);
+		child.emit({ type: "agent_settled", aborted: false }, childCtx);
+		assert.equal(parentRun.unsettled(), true, "nor does another session's settle");
+
+		parent.emit({ type: "agent_settled", aborted: false }, parentCtx);
+		assert.equal(parentRun.unsettled(), false);
+	});
+});
+
 void describe("an unsettled run with two consumers", () => {
 	void it("opens each consumer's gate only at that consumer's settle, with its latch already set", () => {
 		const ctx = extensionContext();
@@ -75,7 +103,7 @@ void describe("an unsettled run with two consumers", () => {
 
 		const alertRun = trackUnsettledRun(alertSide, alertSlot, (event) => {
 			// The callback runs before the gate opens.
-			if (!alertSlot.unsettled) alertGateSeenOpenWithoutLatch = true;
+			if (!alertRun.unsettled()) alertGateSeenOpenWithoutLatch = true;
 			alertSlot.stopped = event.aborted;
 		});
 
