@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
+import { resumeParentDelivery, suspendParentDelivery } from "../../src/runtime/parent-delivery.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import {
@@ -28,6 +29,7 @@ import {
 	setRunningSubagentForTest,
 	sleep,
 } from "../support/index.ts";
+import { createDeferred, type Deferred } from "../support/fixtures.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 
 /**
@@ -109,6 +111,7 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 	let release: (() => void) | undefined;
 	const holdingStarted = new AbortController();
 	const holding = new Promise<void>((resolve) => holdingStarted.signal.addEventListener("abort", () => resolve()));
+	let settleGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
 
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
@@ -123,8 +126,24 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		extensionFactories: [
 			(pi) => {
 				if (options.slowSettle?.order === "before") waitAtSettle(pi, options.slowSettle.ms);
+				// Another extension's settle handler that waits for the test once `holdSettle` arms it.
+				pi.on("agent_settled", async () => {
+					const gate = settleGate;
+					settleGate = undefined;
+
+					if (gate) {
+						gate.entered.resolve();
+						await gate.release.promise;
+					}
+				});
 			},
 			(pi) => {
+				// The main extension's reload wiring (`src/subagents.ts` session_start, `keepSubagentsAcrossReload`):
+				// what the replaced runtime sends goes to its successor.
+				pi.on("session_start", () => resumeParentDelivery(pi));
+				pi.on("session_shutdown", (event) => {
+					if (event.reason === "reload") suspendParentDelivery(pi);
+				});
 				installAttentionAlerts(pi, POLL_MS);
 				pi.registerTool({
 					name: "hold",
@@ -249,6 +268,13 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		/** The model context of request `n` (1-based), as JSON. */
 		context: (n: number) => contexts[n - 1] ?? "",
 		release: () => release?.(),
+		/** Hold the next `agent_settled` in an extension loaded before the alerts until the returned release is called. */
+		holdSettle() {
+			const gate = { entered: createDeferred<void>(), release: createDeferred<void>() };
+			settleGate = gate;
+
+			return { entered: gate.entered.promise, release: () => gate.release.resolve() };
+		},
 		hasUI: () => session.extensionRunner.createContext().hasUI,
 		/** An earlier finished exchange, so a manual compaction has something to summarize. */
 		seedHistory() {
@@ -405,6 +431,34 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		await parent.session.waitForIdle();
 		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1", "c2"]);
 		assert.equal(parent.requests(), 3, "after the next run, an alert wakes the parent again");
+	});
+
+	// Pi reports idle before it awaits the settle handlers, so a reload is allowed while an earlier extension's
+	// handler of the Escaped run waits; the reloaded runtime must not take that interval for an idle parent.
+	void it("starts no run when /reload comes while an earlier settle handler of an Escaped run waits", async (t) => {
+		startObservationTask(undefined);
+		const parent = await parentSession(t, { mode: "tui", holdIn: "stream" });
+		const run = parent.session.prompt("Probe the children.");
+		await parent.holding;
+		failingChild();
+		await sleep(POLLS_MS);
+
+		const settle = parent.holdSettle();
+		parent.session.clearQueue();
+		const aborted = parent.session.abort();
+		await settle.entered;
+		// The TUI refuses `/reload` only while Pi streams or compacts (interactive-mode.js, the reload command).
+		assert.equal(parent.session.isStreaming || parent.session.isCompacting, false, "the TUI would allow the reload");
+		await parent.session.reload();
+		await sleep(POLLS_MS);
+		settle.release();
+		await aborted;
+		await run;
+		await sleep(POLLS_MS);
+
+		assert.equal(parent.requests(), 1, "no model request after the Escape");
+		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1"], "recorded once, without a turn");
+		assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
 	});
 
 	void it("records an alert once when Escape and then /compact stop a busy run, also after the next run", async (t) => {

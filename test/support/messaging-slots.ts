@@ -15,4 +15,6 @@ afterEach(() => {
 	globalThis.piSubagentsMessageFamilyV1 = undefined;
 	// The stopped state and the run count live here; a receiver installed by the next test starts with a fresh slot.
 	globalThis.piSubagentsMessageReceiverV1 = undefined;
+	// A recorder test can start a run it never settles; the next test's session starts settled.
+	globalThis.piSubagentsUnsettledRunV1 = undefined;
 });

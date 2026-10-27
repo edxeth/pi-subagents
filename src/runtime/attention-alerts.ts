@@ -18,6 +18,7 @@ import { currentChildState, type ProcessProbe } from "./child-observation.ts";
 import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
+import { trackUnsettledRun } from "./unsettled-run.ts";
 
 /** Custom message type of a needs-attention alert; the main extension renders it. */
 export const ATTENTION_ALERT_MESSAGE_TYPE = "subagent_attention";
@@ -221,27 +222,34 @@ const PROBE: ProcessProbe = { isProcessAlive: isPidAlive };
  *   poll records with `triggerTurn: false` too until the next `agent_start` or
  *   a session start other than a reload. A manual compaction aborts a
  *   streaming run the same way (`:2230-2231`) and counts as a stop.
- * - From `agent_start` until this extension's `agent_settled` handler runs,
- *   the parent counts as busy even when `isIdle()` is already true
- *   (`:685-689`): a wake sent while an earlier extension's settle handler waits
- *   would start a run after an Escape the handler has not reported yet.
+ * - From `agent_start` until `agent_settled` reaches this package, the
+ *   parent counts as busy even when `isIdle()` is already true (`:685-689`):
+ *   a wake sent while an earlier extension's settle handler waits would start
+ *   a run after an Escape the handler has not reported yet. That state
+ *   survives `/reload`, which the TUI allows in this interval
+ *   (`unsettled-run.ts`).
  * - Confirmation: at the settle, an injected alert the session does not
  *   record (a later `agent_before_settle` handler replaced the entries, or
  *   the boundary was invalid) is recorded with `triggerTurn: false`.
  * - A shutdown or a reload sends nothing: an alert not yet taken stays in the
  *   child's state file, and the next session's poll, or the reloaded
- *   instance's, takes it if the child still needs attention.
+ *   instance's, takes it if the child still needs attention. A settle that
+ *   was in flight during a reload still runs this runtime's handlers (Pi
+ *   snapshots them per emit); after its shutdown they only update the Escape
+ *   stop, and the new runtime's poll records or wakes once the settle ends.
+ *   Limit: the confirmation of alerts this runtime injected just before such a
+ *   reload is skipped, so an alert a later handler dropped there is lost;
+ *   the child's stuck signs still show in its roster line.
  *
  * The poll timer is unref'd and stops at shutdown. A pass that throws (the
  * task budget file cannot be written) stops the alerts for this runtime and
  * says so in the session, instead of crashing the process from a timer.
  */
 export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL_MS): void {
+	const run = trackUnsettledRun(pi);
 	const sink = parentMessageSink(pi);
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let ctx: ExtensionContext | undefined;
-	/** Between `agent_start` and this extension's `agent_settled` handler. */
-	let runActive = false;
 	/** Alerts returned at `agent_before_settle`, until the settle confirms them. */
 	const injected: AttentionAlertMessage[] = [];
 	let stopped = false;
@@ -279,7 +287,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 
 	const poll = () =>
 		guarded(() => {
-			if (!ctx || runActive || !ctx.isIdle()) return;
+			if (!ctx || run.unsettled() || !ctx.isIdle()) return;
 
 			if (slot.stoppedByEscape) {
 				record();
@@ -298,7 +306,6 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	pi.on("session_start", (event, startCtx) => {
 		stop();
 		ctx = startCtx;
-		runActive = false;
 		injected.length = 0;
 		stopped = false;
 
@@ -313,11 +320,13 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		ctx = undefined;
 	});
 	pi.on("agent_start", () => {
-		runActive = true;
 		slot.stoppedByEscape = false;
 	});
 	pi.on("agent_before_settle", (event): AgentBeforeSettleEventResult | undefined =>
 		guarded(() => {
+			// A runtime a reload replaced takes nothing: the new runtime's poll does, after the settle.
+			if (!run.current()) return undefined;
+
 			const alerts = takeDueAttentionAlerts(PROBE);
 
 			if (alerts.length === 0) return undefined;
@@ -331,8 +340,10 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		}),
 	);
 	pi.on("agent_settled", (event, settledCtx) => {
-		runActive = false;
 		slot.stoppedByEscape = event.aborted;
+
+		// A runtime a reload replaced keeps the stop and does nothing else: its context is no longer valid.
+		if (!run.current()) return;
 		guarded(() => {
 			const recorded = recordedAlertIds(settledCtx.sessionManager.getEntries());
 
