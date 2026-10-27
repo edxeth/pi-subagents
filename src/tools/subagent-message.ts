@@ -166,7 +166,13 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 				if (!options.askParent) throw new Error("Refused: this session has no parent to ask.");
 
 				return options.askParent(
-					{ recipient: address.recipient, sender, body: input.body, replyTo: input.replyTo },
+					{
+						recipient: address.recipient,
+						sender,
+						body: input.body,
+						replyTo: input.replyTo,
+						log: (entry) => options.ledger.record(address.member, { kind: input.kind, body: input.body, ...entry }),
+					},
 					signal,
 					ctx,
 				);

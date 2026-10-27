@@ -40,6 +40,27 @@ bun.lock and package.json changed, so `bun install` ran; the node_modules Pi is 
   - The resume with the answer finishes with the code word.
   - The child's tool resolved `parent` through the tree directory.
 
-## Open points
+## Questions in the metadata log (orchestrator decision, after the merge)
 
-- The question path (`askParent`) does not write the metadata log (`log.jsonl`). 12 logs every other send, and every refusal before `askParent`. A logged question would need a log verdict for "ask and end" (no letter is written when the parent's process is gone; a declined letter is deleted), which neither the ADR nor ticket 12 defines. I left it unlogged rather than invent a mapping. It is a follow-up for the orchestrator.
+The open point of the merge was that `askParent` did not write the metadata log. The orchestrator decided: the ADR's metadata log holds every message, questions included. The rule for a question's verdict:
+
+- When a letter was written, the log has the verdict its receipt gave: `accepted` (live), `queued` (no receipt within the wait, or a receipt that could not be read while the letter is out), `declined` (the parent's receiver declined it), `dropped` (intake dropped it).
+- A question the sender's checks refused is `refused`. That covers the rules and the target, which were already logged before `askParent`, and now also the one-open-question check. A call stopped before the parent took the letter, so that the letter was taken back, is also `refused` with no id.
+- Ask and end without a letter (the parent process is gone, also when the letter was taken back after the parent exited during the wait) is `declined` with no id and the detail `no running parent process`. This is the same verdict a receiver gives when it cannot answer live, and the ADR defines no other.
+
+Implementation:
+- `questionLog(path)` in `src/runtime/question-sender.ts` gives the entry for each path. The paths now carry what it needs: `letter` on ask-and-end, `verdict` and `id` on refused, `messageId` on unresolved.
+- `createAskParent` writes the entry through a `log` callback that `subagent-message.ts` binds to the sender's ledger.
+- The log entry and the ledger have an optional `detail`; `log.jsonl` lines without one carry no key.
+- README: the tree directory paragraph says this.
+
+A question whose letter could not be written at all (an I/O error, so nothing was sent) is not logged: the tool call fails with that error.
+
+Evidence: `question-log.txt`.
+- Red: the new tests against the merge commit's src.
+- One mutation, caught: the parent-gone path marking a letter as written.
+- Green: 193/193 in 20 files, run twice (before and after two lint-only rewrites).
+- Tests:
+  - `test/runtime/question-sender.test.ts`: a unit case per path.
+  - `test/session/tree-directory.test.ts`: `declined` with its detail round-trips.
+  - `test/tools/child-question.test.ts`, through the real tool: the no-letter case logs `declined` / `no running parent process` / no id, and a dropped then an accepted question log `dropped` and `accepted` with their letter ids.

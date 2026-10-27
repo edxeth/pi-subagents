@@ -32,6 +32,8 @@ export interface SentMessage {
 	/** The letter id, or undefined when the tool refused before writing. */
 	id: string | undefined;
 	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
+	/** Why, where the verdict alone does not say (`MessageLogEntry`). */
+	detail?: string;
 }
 
 export interface SendLedger {
@@ -72,6 +74,8 @@ export function createSendLedger(treeDirectory: () => string | undefined, sender
 				kind: message.kind,
 				bytes: Buffer.byteLength(message.body, "utf8"),
 				verdict: message.verdict,
+				// JSON leaves out an undefined detail, so only an entry that has one carries the key.
+				detail: message.detail,
 			});
 
 			if (message.id === undefined) return;

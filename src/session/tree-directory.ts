@@ -82,6 +82,8 @@ export interface MessageLogEntry {
 	/** UTF-8 bytes of the body. */
 	bytes: number;
 	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
+	/** Why, where the verdict alone does not say: a question declined without a letter because the parent process is gone. */
+	detail?: string;
 }
 
 /**
@@ -289,7 +291,12 @@ function readLogLine(line: string): MessageLogEntry | undefined {
 
 	if (time === undefined || !sender || !receiver || !kind || bytes === undefined || !verdict) return undefined;
 
-	return { time, sender, receiver, id: readJsonString(value.id), kind, bytes, verdict };
+	const entry: MessageLogEntry = { time, sender, receiver, id: readJsonString(value.id), kind, bytes, verdict };
+	const detail = readJsonString(value.detail);
+
+	if (detail !== undefined) entry.detail = detail;
+
+	return entry;
 }
 
 /** The metadata log, oldest first, for replay; a line this version cannot read is skipped. */

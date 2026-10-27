@@ -131,4 +131,24 @@ void describe("the tree directory (ADR 0006, Transport and Identity; ticket 12)"
 		]);
 		assert.equal(statSync(join(directory, "log.jsonl")).mode & PERMISSION_BITS, PRIVATE_FILE);
 	});
+
+	// A question declined without a letter (no running parent process) says why; other entries carry no detail.
+	void it("logs a declined verdict with its detail", () => {
+		const directory = join(createTestDir(), "tree");
+
+		const entry = {
+			time: 5,
+			sender: "1a2b3c4d",
+			receiver: "root",
+			id: undefined,
+			kind: "question",
+			bytes: 11,
+			verdict: "declined",
+			detail: "no running parent process",
+		} as const;
+
+		appendMessageLog(directory, entry);
+
+		assert.deepEqual(readMessageLog(directory), [entry]);
+	});
 });
