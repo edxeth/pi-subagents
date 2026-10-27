@@ -78,3 +78,41 @@ npm run lint: exit 0
 npm run format:check: exit 0
 npm run check:dead-code: exit 0
 npm run size: exit 0
+
+# Round 6 green after merging feat/comms cc43f586e (merge fa8eb3177), 2026-10-27T10:12:44+01:00, PI_SUBAGENT_* unset
+
+$ node --test test/runtime/steer-survives-escape.test.ts   # Pi 1.2.0
+ℹ tests 34
+ℹ pass 34
+ℹ fail 0
+
+$ node --test test/subagents-escape-wiring.test.ts   # Pi 1.2.0
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+
+$ node --test test/subagents-wiring.test.ts   # Pi 1.2.0
+ℹ tests 31
+ℹ pass 31
+ℹ fail 0
+
+$ node --test test/runtime/message-receiver.test.ts   # Pi 1.2.0
+ℹ tests 18
+ℹ pass 18
+ℹ fail 0
+
+$ node --test test/runtime/message-receiver-delivery-state.test.ts   # Pi 1.2.0
+ℹ tests 9
+ℹ pass 9
+ℹ fail 0
+
+$ node --import ./.scratch/subagent-comms/validation/02/pi-1.4.0-hooks/register.mjs --test test/runtime/steer-survives-escape.test.ts   # Pi 1.4.0
+ℹ tests 34
+ℹ pass 34
+ℹ fail 0
+
+npm run typecheck: exit 0
+npm run lint: exit 0
+npm run format:check: exit 0
+npm run check:dead-code: exit 0
+npm run size: exit 0
