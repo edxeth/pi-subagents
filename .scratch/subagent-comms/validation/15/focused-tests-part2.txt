@@ -1,0 +1,44 @@
+▶ a real pi -p parent with background children (ticket 15)
+  ✔ exits once its last child reported, with the report in its session (durable turn) (5809.472112ms)
+  ✔ exits promptly on SIGTERM while it waits, and its close policy stops the child (durable turn) (4672.272429ms)
+  ✔ gets the time-limit result of a child that ran out of time, then exits (durable turn) (5173.247527ms)
+  ✔ exits once its last child reported, with the report in its session (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (5671.941584ms)
+  ✔ exits promptly on SIGTERM while it waits, and its close policy stops the child (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (4761.165231ms)
+  ✔ gets the time-limit result of a child that ran out of time, then exits (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (5203.335345ms)
+  ✔ answers a child's question live during the durable turn; the child goes on and reports (5879.586829ms)
+  ✔ declines a child's question without the durable turn: the child asks and ends, and the launch returns needs input (5153.268649ms)
+✔ a real pi -p parent with background children (ticket 15) (42328.084504ms)
+▶ the durable turn of a print-mode parent (ticket 15)
+  ✔ holds the run while children run, and continues it with each report as it arrives (578.011722ms)
+  ✔ settles once no child that reports to it is left, also without a report (52.167894ms)
+  ✔ does not wait for a child whose report goes to a waiting tool call (45.066004ms)
+  ✔ ends the hold at session shutdown (Pi's print mode disposes the session on SIGTERM) (52.442024ms)
+  ✔ is off with PI_SUBAGENT_DISABLE_DURABLE_TURN=1: the run settles while the child runs (35.008259ms)
+  ✔ never holds an interactive session, which a later report wakes instead (33.319898ms)
+  ✔ shows a letter that arrives during the hold and continues the run with it (durable turn loaded after the receiver) (260.62219ms)
+  ✔ shows a letter that arrives during the hold and continues the run with it (durable turn loaded before the receiver) (269.414257ms)
+✔ the durable turn of a print-mode parent (ticket 15) (1330.365833ms)
+▶ question intake: which parent declines a child's question (ticket 15)
+  ✔ interactive parent, running child: passes it on (9.259869ms)
+  ✔ interactive parent, child it does not run: passes it on (2.432459ms)
+  ✔ interactive parent in a sync wait for the child: declines (10.118647ms)
+  ✔ durable print-mode parent, running child: passes it on (2.350325ms)
+  ✔ durable print-mode parent in a sync wait for the child: declines (2.50712ms)
+  ✔ durable print-mode parent, child it does not run: declines (2.058385ms)
+  ✔ print mode without the durable turn: declines (2.063763ms)
+  ✔ a request, never declined: passes it on (1.64918ms)
+  ✔ a question from the parent side, never declined here: passes it on (1.969126ms)
+✔ question intake: which parent declines a child's question (ticket 15) (38.910615ms)
+▶ subagent_wait_answer in a real pi -p child (ticket 14)
+  ✔ the answer ends the wait, and the child goes on and finishes (2638.556115ms)
+  ✔ the reply deadline ends the run as needs input with the question, never as a timeout (4766.117381ms)
+  ✔ SIGTERM during the wait exits promptly (2636.578537ms)
+✔ subagent_wait_answer in a real pi -p child (ticket 14) (10044.433408ms)
+ℹ tests 28
+ℹ suites 4
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44844.570467
