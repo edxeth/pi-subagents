@@ -1,0 +1,275 @@
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it, type TestContext } from "node:test";
+import type { Api, AssistantMessage, Model, ToolCall, TranscriptContext } from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import {
+	createAgentSession,
+	DefaultResourceLoader,
+	ModelRuntime,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { inboxPathForSession } from "../../src/session/inbox.ts";
+import { answerLetters, exitedPid, QUESTION, sidecar } from "../support/child-question.ts";
+import { assert, subagentDoneExtension } from "../support/index.ts";
+
+/**
+ * A question batched with another tool call in one model response, in a real
+ * Pi session (the SDK's `createAgentSession`) that loads the child extension
+ * as a background `pi -p` child does; an offline provider scripts the model
+ * (ADR 0006, "Questions"). Pi ends the loop on `terminate` only when every
+ * tool in the batch agrees, so the ask-and-end path relies on the 750 ms
+ * forced exit; the live path must not stop the batch's other tool.
+ */
+
+const MODEL: Model<Api> = {
+	id: "offline",
+	name: "Offline fixture",
+	provider: "offline",
+	api: "anthropic-messages",
+	baseUrl: "https://invalid.example",
+	reasoning: false,
+	input: ["text"],
+	contextWindow: 1_000_000,
+	maxTokens: 1000,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+};
+
+/** Each scripted reply waits this long, so a model that keeps calling tools makes a bounded number of requests. */
+const REPLY_DELAY_MS = 40;
+
+/** A model that keeps calling tools gives up after this many requests (about 2.4 s), well after the 750 ms forced exit. */
+const MAX_REQUESTS = 60;
+
+function reply(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"]) {
+	const message: AssistantMessage = {
+		role: "assistant",
+		api: MODEL.api,
+		provider: MODEL.provider,
+		model: MODEL.id,
+		timestamp: Date.now(),
+		stopReason,
+		content,
+		usage: {
+			input: 0,
+			output: 1,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 1,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+	};
+
+	const stream = new AssistantMessageEventStream();
+
+	setTimeout(() => {
+		stream.push({ type: "done", reason: stopReason === "toolUse" ? "toolUse" : "stop", message });
+		stream.end(message);
+	}, REPLY_DELAY_MS);
+
+	return stream;
+}
+
+function call(id: string, name: string, args: ToolCall["arguments"]): ToolCall {
+	return { type: "toolCall", id, name, arguments: args };
+}
+
+interface BatchRun {
+	requests: TranscriptContext[];
+	sessionFile: string;
+	parentInbox: string;
+	/** The probe file each `write` call of the script writes. */
+	probe: string;
+	exitCodes: Array<number | string | null | undefined>;
+}
+
+/**
+ * Run one prompt of a background child whose model first sends `[question,
+ * write probe]` in one response, then answers each later request with
+ * `next(requests)`. `parentPid` is the child's PI_SUBAGENT_PARENT_PID.
+ */
+async function runBatch(
+	t: TestContext,
+	parentPid: string,
+	next: (requests: number, exited: boolean) => ReturnType<typeof reply>,
+	onStart: (run: BatchRun) => void = () => {},
+): Promise<BatchRun> {
+	const dir = await mkdtemp(join(tmpdir(), "pi-question-batch-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const sessionFile = join(dir, "scout.jsonl");
+	const parentInbox = inboxPathForSession(join(dir, "parent.jsonl"));
+	const probe = join(dir, "probe.txt");
+	const run: BatchRun = { requests: [], sessionFile, parentInbox, probe, exitCodes: [] };
+
+	const env = {
+		PI_SUBAGENT_SESSION: sessionFile,
+		PI_SUBAGENT_PARENT_INBOX: parentInbox,
+		PI_SUBAGENT_PARENT_PID: parentPid,
+		PI_SUBAGENT_PARENT_AGENT: "",
+		PI_SUBAGENT_NAME: "scout",
+		PI_SUBAGENT_AGENT: "worker",
+		PI_DENY_TOOLS: "subagent,subagent_resume,subagent_wait,subagent_kill,subagent_status",
+	};
+
+	const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
+	Object.assign(process.env, env);
+	t.after(() => {
+		for (const [key, value] of saved) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	t.mock.method(globalThis, "fetch", () => {
+		throw new Error("Network forbidden in question batch tests");
+	});
+	t.mock.method(process, "exit", (code?: number | string | null) => {
+		run.exitCodes.push(code);
+	});
+
+	const settings = SettingsManager.inMemory({
+		cacheWarming: "off",
+		compaction: { enabled: false },
+		retry: { enabled: false },
+	});
+
+	const loader = new DefaultResourceLoader({
+		cwd: dir,
+		agentDir: dir,
+		settingsManager: settings,
+		noExtensions: true,
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+		extensionFactories: [
+			subagentDoneExtension,
+			(pi) => {
+				pi.registerProvider("offline", {
+					api: MODEL.api,
+					baseUrl: MODEL.baseUrl,
+					apiKey: "offline-key",
+					models: [MODEL],
+					streamSimple(_model, context) {
+						run.requests.push(context);
+
+						if (run.requests.length === 1) {
+							return reply(
+								[
+									call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
+									call("probe-1", "write", { path: probe, content: "written in the batch\n" }),
+								],
+								"toolUse",
+							);
+						}
+
+						return next(run.requests.length, run.exitCodes.length > 0);
+					},
+				});
+			},
+		],
+	});
+
+	await loader.reload();
+
+	const runtime = await ModelRuntime.create({
+		authPath: join(dir, "auth.json"),
+		modelsPath: null,
+		modelsStorePath: join(dir, "models-store.json"),
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+
+	const { session } = await createAgentSession({
+		cwd: dir,
+		agentDir: dir,
+		modelRuntime: runtime,
+		model: MODEL,
+		thinkingLevel: "off",
+		resourceLoader: loader,
+		sessionManager: SessionManager.inMemory(dir),
+		settingsManager: settings,
+	});
+
+	t.after(async () => {
+		await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
+		session.dispose();
+	});
+	await session.bindExtensions({ mode: "print" });
+	onStart(run);
+	await session.prompt("Import the tables.");
+
+	return run;
+}
+
+function resultText(request: TranscriptContext | undefined, toolCallId: string): string {
+	const message = request?.messages.find((entry) => entry.role === "toolResult" && entry.toolCallId === toolCallId);
+
+	return message?.role === "toolResult"
+		? message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+		: "";
+}
+
+/** Wait on real timers until `done` holds, or fail after `ms`. */
+async function waitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
+	const deadline = Date.now() + ms;
+
+	while (!done()) {
+		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+		// Polling is sequential by nature.
+		// oxlint-disable-next-line no-await-in-loop
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+}
+
+void describe("a question batched with another tool in a real Pi session (ADR 0006, Questions)", () => {
+	void it("ask and end: the batch's other tool keeps the loop going, and the forced exit ends the run", async (t) => {
+		// A model that keeps calling tools until the process exits.
+		const run = await runBatch(t, exitedPid(), (requests, exited) =>
+			exited || requests > MAX_REQUESTS
+				? reply([{ type: "text", text: "Stopped." }], "stop")
+				: reply([call(`probe-${requests}`, "write", { path: join(tmpdir(), "unused"), content: "" })], "toolUse"),
+		);
+
+		assert.match(
+			resultText(run.requests[1], "ask"),
+			/^Your parent cannot answer while you run \(your parent has no running process\)\./,
+		);
+		assert.equal(readFileSync(run.probe, "utf8"), "written in the batch\n", "the batch's other tool ran");
+		assert.ok(run.requests.length > 2, "terminate alone did not end the loop: the model was asked again");
+		assert.deepEqual(run.exitCodes, [0], "the forced exit ended the run");
+		assert.equal(sidecar(run.sessionFile)?.type, "ping");
+		assert.equal(sidecar(run.sessionFile)?.message, QUESTION);
+	});
+
+	void it("live: the batch's other tool runs, the run goes on, and the question still open at the end decides the outcome", async (t) => {
+		let parent: ReturnType<typeof setInterval> | undefined;
+		t.after(() => clearInterval(parent));
+
+		const run = await runBatch(
+			t,
+			String(process.pid),
+			() => reply([{ type: "text", text: "Imported 40 tables; the schema table waits for the answer." }], "stop"),
+			(started) => {
+				// The parent's receiver, faked: it accepts every letter.
+				parent = setInterval(() => answerLetters(started.parentInbox, "accepted", "idle"), 5);
+			},
+		);
+
+		assert.match(resultText(run.requests[1], "ask"), /^Accepted by parent \(idle\)\. .*Your question is open/);
+		assert.equal(readFileSync(run.probe, "utf8"), "written in the batch\n");
+		assert.equal(run.requests.length, 2, "the model got both results and ended its turn");
+		await waitUntil(() => existsSync(`${run.sessionFile}.exit`), 2000, "the outcome at settle");
+		const outcome = sidecar(run.sessionFile);
+		assert.equal(outcome?.type, "ping");
+		assert.equal(
+			outcome?.message,
+			`${QUESTION}\n\nLast report before the run ended:\nImported 40 tables; the schema table waits for the answer.`,
+		);
+		// No forced exit on the live path.
+		await new Promise((resolve) => setTimeout(resolve, 800));
+		assert.deepEqual(run.exitCodes, []);
+	});
+});

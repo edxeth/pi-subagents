@@ -1,0 +1,629 @@
+8cb7c8377 docs(issues): close tickets 02, 05 and 10
+Red run: the new and changed test files copied onto feat/comms 8cb7c8377 (the tree before the question feature), node_modules of the branch (Pi 1.4.0, as c19effd1e).
+▶ the parent's inbox in a child's environment (ADR 0006, Parent inbox)
+  ✔ names the launching parent's inbox in every session mode, standalone included (10.454884ms)
+  ✔ names the resuming session's inbox on resume (3.294385ms)
+  ✔ names a subagent parent's own inbox, the one its receiver reads, also when Pi gives it no session file (2.203869ms)
+  ✔ names one private temporary inbox for every child of a top-level session without a session file (2.51369ms)
+  ✔ records on the running child the inbox its launch passed, for the wrap-up restart (60.922627ms)
+  ✔ passes the inbox the child was launched with to its timeout wrap-up restart (110.216115ms)
+  ✖ names the child's launch rules, its parent's agent and process at every launch, resume and wrap-up, standalone included (3.570891ms)
+✖ the parent's inbox in a child's environment (ADR 0006, Parent inbox) (197.499901ms)
+▶ sending a letter to a child (ADR 0006, Receipts)
+  ✖ refuses before writing: a question to a child, and a body over 2 KiB (8.08479ms)
+  ✖ lets a question to the parent pass, refuses one to any other member, and checks the size first (1.55769ms)
+  ✔ refuses before writing a reply_to that is not a message id (1.787471ms)
+  ✔ reports accepted with the state the child's receiver names (65.657648ms)
+  ✔ reports dropped with the receiver's reason (27.008876ms)
+  ✔ reports queued when no receiver claims the letter in time, and leaves the letter waiting (152.324868ms)
+  ✔ stops waiting when the tool call is aborted (1.896285ms)
+✖ sending a letter to a child (ADR 0006, Receipts) (262.611943ms)
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✔ starts reading its inbox at its first launch, not before (100.352794ms)
+  ✔ shows a child under the name and agent its launch record holds, not the ones its letter claims (55.264225ms)
+  ✔ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (263.385235ms)
+  ✔ drops a letter from anyone who is not its child (53.262338ms)
+  ✔ keeps one consumer across /reload and never calls the runtime it replaced (115.172674ms)
+  ✔ gives a session without a session file a private temporary inbox, removed when the process quits (53.488976ms)
+  ✔ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (8.305841ms)
+  ✔ resumed after a crash, shows its child's claimed letter once, deletes a recorded one, drops a stranger's (5.648066ms)
+  ✔ after /new and /resume of the original session, still knows the children it launched there (4.646251ms)
+  ✔ charges its children's letters to its own task: the ninth from one child drops, the human's next prompt resets (511.539638ms)
+  ✔ starts no second consumer in a subagent, whose own receiver reads its inbox (2012.620266ms)
+✔ a parent receives its children's messages (ADR 0006, ticket 04) (3188.923068ms)
+▶ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files)
+  ✔ accepts its child under message-from: children, and drops a sibling and its own parent by the rule before any budget (2856.20955ms)
+  ✔ matches a child by the agent its launch record names, never by the agent a letter claims (156.282054ms)
+✔ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files) (3013.083028ms)
+▶ a parent receives its child's question (ADR 0006, Questions)
+  ✖ accepts a question it can answer while the child runs, wakes an idle session, and asks for a reply (53.794186ms)
+  ✖ declines unshown the question of a child it waits for, spending no budget (25.845933ms)
+  ✖ declines a question in print mode, where it never takes a turn from idle (23.115873ms)
+✖ a parent receives its child's question (ADR 0006, Questions) (103.861315ms)
+▶ a child's question to its own parent (ADR 0006, Questions)
+  ✖ live: a parent that can answer while the child runs holds the question open, and the run goes on (36.285872ms)
+  ✖ ask and end: a parent in a sync wait for this child declines it unshown, and the run ends at once as needs input (15.695212ms)
+  ✖ ask and end: a print-mode parent declines it, also when it does not wait for this child (11.056225ms)
+  ✖ ask and end without a letter: a parent with no running process gets the question only in the outcome (88.824296ms)
+  ✖ live: a running parent that takes no letter within the wait keeps the question; the letter waits in its inbox (6.534573ms)
+  ✖ a call stopped before the parent took the question takes it back: nothing is open and nothing is recorded (3.574383ms)
+  ✖ a call stopped after the parent claimed the question keeps it open when the parent's late receipt accepts it (4.371212ms)
+  ✖ one open question at a time: a second question is refused before writing, naming the open one (4.222169ms)
+  ✖ a question the parent drops opens nothing and records nothing (4.538834ms)
+  ✖ a question to any member but the parent is refused before writing; nothing is recorded and no run ends (9.380153ms)
+  ✖ the top-level session has no parent: its question to a child is refused before writing (3.19954ms)
+✖ a child's question to its own parent (ADR 0006, Questions) (193.759016ms)
+
+<--- Last few GCs --->
+
+[478166:0x99bb000]   234556 ms: Scavenge (during sweeping) 4089.9 (4093.7) -> 4089.5 (4094.4) MB, pooled: 0.0 MB, 19.37 / 0.00 ms (average mu = 0.355, current mu = 0.358) allocation failure; 
+[478166:0x99bb000]   236137 ms: Incremental Mark-Compact (reduce) 4093.5 (4097.3) -> 4084.4 (4090.0) MB, pooled: 0.0 MB, 841.32 / 0.11 ms (+ 331.3 ms in 95 steps since start of marking, biggest step 6.8 ms, walltime since start of marking 1215 ms) (averag
+FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory
+----- Native stack trace -----
+
+ 1: 0x841e50  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 2: 0x8420bd node::OOMErrorHandler(char const*, v8::OOMDetails const&) [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 3: 0xcd4e4b  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 4: 0xf44785  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 5: 0xf4298c  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 6: 0xf35a24  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 7: 0xf3584c  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 8: 0xf351df  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+ 9: 0xf1136d  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+10: 0x13ce531  [/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node]
+11: 0x7f07abe3ea76 
+✖ test/tools/question-batch-session.test.ts (270238.415182ms)
+▶ ask and end: the forced-exit backstop (ADR 0006, Questions; ported from caller_ping)
+  ✖ replaces an earlier error outcome with needs input (48.266318ms)
+  ✖ arms one forced exit; a second question is refused and never stacks a timer (8.587234ms)
+  ✖ arms the exit for an outcome already recorded, and never claims its question was recorded (6.439169ms)
+  ✖ cancels the forced exit when the operator takes over after it was armed (25.185506ms)
+  ✖ keeps the exit cancelled on a second takeover input; /auto-exit re-arms it only for a recorded outcome (5.726709ms)
+  ✔ notifies and arms nothing when /auto-exit runs while auto-exit is on (5.976674ms)
+  ✖ with the operator holding the pane, records the outcome but neither shuts down nor exits; /auto-exit re-arms (7.990643ms)
+  ✖ in an attended interactive child (no auto-exit), records the outcome and leaves the pane open (6.104485ms)
+✖ ask and end: the forced-exit backstop (ADR 0006, Questions; ported from caller_ping) (121.618268ms)
+▶ the open-question check at the end of a run (ADR 0006, Terminal outcome precedence)
+  ✖ a normal end of an auto-exit run with a live question open records needs input with the last report (8.45649ms)
+  ✔ a normal end with no open question records done (7.784538ms)
+  ✖ subagent_done with a live question open ends the run as needs input and says so (5.498185ms)
+  ✖ a background child's settled run records needs input (4.170136ms)
+  ✖ a background child's run stopped by an abort is no normal end: it records nothing (4.332729ms)
+  ✖ never runs after a shutdown: the kill's done stays, and a late end records nothing (4.175374ms)
+  ✖ never runs after a shutdown of a background child, also when Pi settles afterwards (4.816106ms)
+  ✖ does not run while the operator holds the pane; /auto-exit brings it back (3.759674ms)
+  ✖ a parent's reply with reply_to closes the question when the child shows it (6.719446ms)
+  ✖ a reply the child's receiver drops leaves the question open (3.492668ms)
+  ✖ a reload keeps the run and its open question (7.439728ms)
+  ✖ a resumed session starts with no open question: the answer is in its task (3.504959ms)
+✖ the open-question check at the end of a run (ADR 0006, Terminal outcome precedence) (67.583894ms)
+ℹ tests 62
+ℹ suites 8
+ℹ pass 26
+ℹ fail 36
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 270294.87699
+
+✖ failing tests:
+
+test at test/launch/parent-inbox-env.test.ts:229:7
+✖ names the child's launch rules, its parent's agent and process at every launch, resume and wrap-up, standalone included (3.570891ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - '478146'
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/launch/parent-inbox-env.test.ts:241:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: '478146',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-sender.test.ts:20:7
+✖ refuses before writing: a question to a child, and a body over 2 KiB (8.08479ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.'
+  - 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.'
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/runtime/message-sender.test.ts:21:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.',
+    expected: 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-sender.test.ts:36:7
+✖ lets a question to the parent pass, refuses one to any other member, and checks the size first (1.55769ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.'
+  - undefined
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/runtime/message-sender.test.ts:37:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.',
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:619:7
+✖ accepts a question it can answer while the child runs, wakes an idle session, and asks for a reply (53.794186ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^Accepted by parent \(idle; this request starts a turn\)\./. Input:
+  
+  'Dropped by parent: this parent takes no questions yet; send a request.'
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/runtime/parent-inbox-receiver.test.ts:628:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Dropped by parent: this parent takes no questions yet; send a request.',
+    expected: /^Accepted by parent \(idle; this request starts a turn\)\./,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:643:7
+✖ declines unshown the question of a child it waits for, spending no budget (25.845933ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   detail: 'this parent takes no questions yet; send a request',
+  -   detail: 'your parent waits for your result and reads nothing until you finish',
+      id: 'm-bd348005',
+  +   verdict: 'dropped'
+  -   verdict: 'declined'
+    }
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/runtime/parent-inbox-receiver.test.ts:662:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { id: 'm-bd348005', verdict: 'dropped', detail: 'this parent takes no questions yet; send a request' },
+    expected: { id: 'm-bd348005', verdict: 'declined', detail: 'your parent waits for your result and reads nothing until you finish' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-inbox-receiver.test.ts:683:7
+✖ declines a question in print mode, where it never takes a turn from idle (23.115873ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   detail: 'this parent takes no questions yet; send a request',
+  -   detail: 'your parent runs in print mode and reads nothing until you finish',
+      id: 'm-d2ec8893',
+  +   verdict: 'dropped'
+  -   verdict: 'declined'
+    }
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/runtime/parent-inbox-receiver.test.ts:693:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { id: 'm-d2ec8893', verdict: 'dropped', detail: 'this parent takes no questions yet; send a request' },
+    expected: { id: 'm-d2ec8893', verdict: 'declined', detail: 'your parent runs in print mode and reads nothing until you finish' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/child-question.test.ts:92:7
+✖ live: a parent that can answer while the child runs holds the question open, and the run goes on (36.285872ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:96:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+
+test at test/tools/child-question.test.ts:110:7
+✖ ask and end: a parent in a sync wait for this child declines it unshown, and the run ends at once as needs input (15.695212ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:116:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:136:7
+✖ ask and end: a print-mode parent declines it, also when it does not wait for this child (11.056225ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:142:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:150:7
+✖ ask and end without a letter: a parent with no running process gets the question only in the outcome (88.824296ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:154:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:166:7
+✖ live: a running parent that takes no letter within the wait keeps the question; the letter waits in its inbox (6.534573ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:170:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:182:7
+✖ a call stopped before the parent took the question takes it back: nothing is open and nothing is recorded (3.574383ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:188:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:206:7
+✖ a call stopped after the parent claimed the question keeps it open when the parent's late receipt accepts it (4.371212ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:212:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:237:7
+✖ one open question at a time: a second question is refused before writing, naming the open one (4.222169ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:241:24)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:254:7
+✖ a question the parent drops opens nothing and records nothing (4.538834ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:258:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/child-question.test.ts:272:7
+✖ a question to any member but the parent is refused before writing; nothing is recorded and no run ends (9.380153ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/. Input:
+  
+  'Error: Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.'
+  
+      at async TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:292:3)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.
+        at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+        at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+        at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:293:19)
+        at Test.runInAsyncScope (node:async_hooks:226:14)
+        at Test.run (node:internal/test_runner/test:1402:25)
+        at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7),
+    expected: /^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at test/tools/child-question.test.ts:307:7
+✖ the top-level session has no parent: its question to a child is refused before writing (3.19954ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/. Input:
+  
+  'Error: Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.'
+  
+      at async TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:325:3)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.
+        at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+        at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/child-question.test.ts:326:9)
+        at Test.runInAsyncScope (node:async_hooks:226:14)
+        at Test.run (node:internal/test_runner/test:1402:25)
+        at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7),
+    expected: /^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at test/tools/question-batch-session.test.ts:1:1
+✖ test/tools/question-batch-session.test.ts (270238.415182ms)
+  'test failed'
+
+test at test/tools/question-outcome.test.ts:120:7
+✖ replaces an earlier error outcome with needs input (48.266318ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:125:24)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+
+test at test/tools/question-outcome.test.ts:130:7
+✖ arms one forced exit; a second question is refused and never stacks a timer (8.587234ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:134:24)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:144:7
+✖ arms the exit for an outcome already recorded, and never claims its question was recorded (6.439169ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:149:44)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:161:7
+✖ cancels the forced exit when the operator takes over after it was armed (25.185506ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:165:24)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:173:7
+✖ keeps the exit cancelled on a second takeover input; /auto-exit re-arms it only for a recorded outcome (5.726709ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:177:24)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:217:7
+✖ with the operator holding the pane, records the outcome but neither shuts down nor exits; /auto-exit re-arms (7.990643ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:222:39)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:235:7
+✖ in an attended interactive child (no auto-exit), records the outcome and leaves the pane open (6.104485ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:239:24)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:249:7
+✖ a normal end of an auto-exit run with a live question open records needs input with the last report (8.45649ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:252:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:274:7
+✖ subagent_done with a live question open ends the run as needs input and says so (5.498185ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:277:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:294:7
+✖ a background child's settled run records needs input (4.170136ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:297:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:305:7
+✖ a background child's run stopped by an abort is no normal end: it records nothing (4.332729ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:308:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:316:7
+✖ never runs after a shutdown: the kill's done stays, and a late end records nothing (4.175374ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:319:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:327:7
+✖ never runs after a shutdown of a background child, also when Pi settles afterwards (4.816106ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:330:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:338:7
+✖ does not run while the operator holds the pane; /auto-exit brings it back (3.759674ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:341:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:353:7
+✖ a parent's reply with reply_to closes the question when the child shows it (6.719446ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLiveOnRealTimers (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:84:15)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:359:20)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:367:7
+✖ a reply the child's receiver drops leaves the question open (3.492668ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLiveOnRealTimers (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:84:15)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:371:20)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:380:7
+✖ a reload keeps the run and its open question (7.439728ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:383:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/tools/question-outcome.test.ts:391:7
+✖ a resumed session starts with no open question: the answer is in its task (3.504959ms)
+  Error: Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.
+      at Object.execute (file:///tmp/comms-08-base/src/tools/subagent-message.ts:138:23)
+      at Object.ask (file:///tmp/comms-08-base/test/support/child-question.ts:127:42)
+      at askLive (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:72:23)
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-outcome.test.ts:394:9)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+=== test/tools/question-batch-session.test.ts rerun after bounding the scripted model (MAX_REQUESTS); the first run above hung for 270 s because the refused question never ends the loop ===
+▶ a question batched with another tool in a real Pi session (ADR 0006, Questions)
+  ✖ ask and end: the batch's other tool keeps the loop going, and the forced exit ends the run (2977.214602ms)
+  ✖ live: the batch's other tool runs, the run goes on, and the question still open at the end decides the outcome (136.433782ms)
+✖ a question batched with another tool in a real Pi session (ADR 0006, Questions) (3116.886197ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6158.754663
+
+✖ failing tests:
+
+test at test/tools/question-batch-session.test.ts:228:7
+✖ ask and end: the batch's other tool keeps the loop going, and the forced exit ends the run (2977.214602ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^Your parent cannot answer while you run \(your parent has no running process\)\./. Input:
+  
+  'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.'
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-batch-session.test.ts:236:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.',
+    expected: /^Your parent cannot answer while you run \(your parent has no running process\)\./,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at test/tools/question-batch-session.test.ts:247:7
+✖ live: the batch's other tool runs, the run goes on, and the question still open at the end decides the outcome (136.433782ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^Accepted by parent \(idle\)\. .*Your question is open/. Input:
+  
+  'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.'
+  
+      at TestContext.<anonymous> (file:///tmp/comms-08-base/test/tools/question-batch-session.test.ts:261:10)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.',
+    expected: /^Accepted by parent \(idle\)\. .*Your question is open/,
+    operator: 'match',
+    diff: 'simple'
+  }

@@ -36,7 +36,8 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
 	return { content: [{ type: "text", text }], details };
 }
 
-export function createAskParent(outcome: QuestionOutcome): AskParent {
+/** `parentGone`: positive evidence that the parent has no running process (`src/runtime/parent-process.ts`). */
+export function createAskParent(outcome: QuestionOutcome, parentGone: () => boolean): AskParent {
 	return async (question, signal, ctx) => {
 		const open = openQuestion();
 
@@ -50,6 +51,7 @@ export function createAskParent(outcome: QuestionOutcome): AskParent {
 			question.recipient,
 			question.sender,
 			{ body: question.body, replyTo: question.replyTo },
+			parentGone,
 			{ signal },
 		);
 

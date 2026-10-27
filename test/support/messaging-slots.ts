@@ -15,4 +15,6 @@ afterEach(() => {
 	globalThis.piSubagentsMessageFamilyV1 = undefined;
 	// The stopped state and the run count live here; a receiver installed by the next test starts with a fresh slot.
 	globalThis.piSubagentsMessageReceiverV1 = undefined;
+	// A child's open question (`src/runtime/open-question.ts`); a new child process starts with none.
+	globalThis.piSubagentsOpenQuestionV1 = undefined;
 });

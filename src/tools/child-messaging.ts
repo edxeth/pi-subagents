@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type MessageAddress, messageFamily } from "../runtime/message-family.ts";
 import { installMessageReceiver } from "../runtime/message-receiver.ts";
 import { childFacts, launchedParentFacts, type MemberFacts, readOwnMessageRules } from "../runtime/message-rules.ts";
+import { parentProcessGone } from "../runtime/parent-process.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { createAskParent } from "./child-question.ts";
@@ -104,6 +105,6 @@ export function installChildMessaging(
 		ownInbox: () => ownInbox,
 		messageTo,
 		resolveAddress: (to) => resolveAddress(to, reach),
-		askParent: createAskParent(outcome),
+		askParent: createAskParent(outcome, () => parentProcessGone(env)),
 	});
 }

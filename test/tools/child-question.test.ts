@@ -1,0 +1,331 @@
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { TestContext } from "node:test";
+import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
+import { runningSubagents } from "../../src/runtime/state.ts";
+import { claimLetter, inboxPathForSession, listPendingLetters, writeReceipt } from "../../src/session/inbox.ts";
+import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
+import type { RunningSubagent } from "../../src/types.ts";
+import {
+	answerLetters,
+	childSessionFile,
+	drive,
+	exitedPid,
+	loadChild,
+	mockExit,
+	PAST_FORCED_EXIT_MS,
+	QUESTION,
+	sidecar,
+	textOf,
+} from "../support/child-question.ts";
+import {
+	afterEach,
+	assert,
+	createTestDir,
+	describe,
+	extensionContext,
+	ExtensionRecorder,
+	it,
+	toolContext,
+} from "../support/index.ts";
+import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
+
+/**
+ * A child's `subagent_message` with `kind: "question"` to its own parent,
+ * through the real child extension (ADR 0006, "Questions"): the checks in
+ * their order, the two paths, and what each path leaves behind (the
+ * "needs input" outcome in the `.exit` sidecar, the forced exit, an open
+ * question). The parent is either a faithful fake that claims letters and
+ * writes receipts as a receiver does, or the real top-level receiver.
+ */
+
+/** A real top-level parent that launched the child at `childSession`; `awaited` puts it in a sync wait for it. */
+function realParent(t: TestContext, childSession: string, mode: "tui" | "print", awaited: boolean) {
+	const parent = new ExtensionRecorder();
+	registerParentMessaging(parent.api, () => true, {}, { pollIntervalMs: 20 });
+	const dir = createTestDir();
+	const sessionManager = SessionManager.create(dir, dir);
+	// Pi's agent loop has a live abort signal while the parent runs.
+	const loop = new AbortController();
+
+	const ctx = extensionContext({
+		mode,
+		hasUI: mode === "tui",
+		cwd: "/repo",
+		sessionManager,
+		isIdle: () => false,
+		signal: loop.signal,
+	});
+
+	parent.emit(sessionStartEvent(), ctx);
+	parent.emit({ type: "agent_start" }, ctx);
+
+	const launch: RunningSubagent = {
+		id: "c1",
+		name: "scout",
+		agent: "worker",
+		task: "t",
+		mode: "background",
+		executionState: "running",
+		deliveryState: awaited ? "awaited" : "detached",
+		parentClosePolicy: "terminate",
+		startTime: 0,
+		sessionFile: childSession,
+	};
+
+	// A sync launch or subagent_wait owns the result.
+	if (awaited) launch.resultOwner = { kind: "wait", ownerId: "wait:1" };
+
+	runningSubagents.set("c1", launch);
+	const inbox = openParentInbox(sessionManager.getSessionFile(), {});
+	t.after(() => parent.emit(sessionShutdownEvent(), ctx));
+
+	return { parent, inbox };
+}
+
+afterEach(() => {
+	runningSubagents.clear();
+});
+
+void describe("a child's question to its own parent (ADR 0006, Questions)", () => {
+	void it("live: a parent that can answer while the child runs holds the question open, and the run goes on", async (t) => {
+		const exit = mockExit(t);
+		const child = loadChild(t);
+
+		const result = await drive(t, child.ask({}), () =>
+			answerLetters(child.parentInbox, "accepted", "idle; this request starts a turn"),
+		);
+
+		const text = textOf(result);
+		assert.match(text, /^Accepted by parent \(idle; this request starts a turn\)\. Message id: (m-[0-9a-f]{8})\. /);
+		assert.match(text, /Your question is open: keep working on what does not need the answer/);
+		assert.equal(result.terminate, undefined, "a live question does not end the turn");
+		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(child.shutdowns(), 0);
+		assert.equal(exit.mock.callCount(), 0);
+	});
+
+	void it("ask and end: a parent in a sync wait for this child declines it unshown, and the run ends at once as needs input", async (t) => {
+		const exit = mockExit(t);
+		const sessionFile = childSessionFile();
+		const { parent, inbox } = realParent(t, sessionFile, "tui", true);
+		const child = loadChild(t, { sessionFile, parentInbox: inbox });
+
+		const result = await drive(t, child.ask({}));
+
+		assert.match(
+			textOf(result),
+			/^Your parent cannot answer while you run \(your parent waits for your result and reads nothing until you finish\)\. Your question is recorded as the outcome of this run, "needs input"/,
+		);
+		assert.equal(result.terminate, true);
+		assert.deepEqual(parent.sentMessages, [], "the parent never shows the declined question");
+		assert.deepEqual(listPendingLetters(child.parentInbox), []);
+		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
+		t.mock.timers.tick(0);
+		assert.equal(child.shutdowns(), 1, "the session is asked to shut down");
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.deepEqual(
+			exit.mock.calls.map((call) => call.arguments),
+			[[0]],
+			"the forced exit ends a model that keeps calling tools",
+		);
+	});
+
+	void it("ask and end: a print-mode parent declines it, also when it does not wait for this child", async (t) => {
+		mockExit(t);
+		const sessionFile = childSessionFile();
+		const { parent, inbox } = realParent(t, sessionFile, "print", false);
+		const child = loadChild(t, { sessionFile, parentInbox: inbox });
+
+		const result = await drive(t, child.ask({}));
+
+		assert.match(textOf(result), /\(your parent runs in print mode and reads nothing until you finish\)/);
+		assert.equal(result.terminate, true);
+		assert.deepEqual(parent.sentMessages, []);
+		assert.equal(sidecar(child.sessionFile)?.type, "ping");
+	});
+
+	void it("ask and end without a letter: a parent with no running process gets the question only in the outcome", async (t) => {
+		const exit = mockExit(t);
+		const child = loadChild(t, { env: { PI_SUBAGENT_PARENT_PID: exitedPid() } });
+
+		const result = await drive(t, child.ask({}));
+
+		assert.match(textOf(result), /^Your parent cannot answer while you run \(your parent has no running process\)\./);
+		assert.equal(result.terminate, true);
+		assert.deepEqual(listPendingLetters(child.parentInbox), [], "no letter is written");
+		assert.equal(existsSync(join(child.parentInbox, "receipts")), false);
+		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(exit.mock.callCount(), 1);
+	});
+
+	// The brief's contract: a live parent that is busy (a compaction, or held letters) for longer than the receipt wait must not end its child.
+	void it("live: a running parent that takes no letter within the wait keeps the question; the letter waits in its inbox", async (t) => {
+		const exit = mockExit(t, ["setTimeout", "Date"]);
+		const child = loadChild(t);
+
+		const result = await drive(t, child.ask({}), undefined, 100);
+
+		const text = textOf(result);
+		assert.match(text, /^Queued for parent: no receipt yet\. Message id: m-[0-9a-f]{8}\. Your question is open/);
+		assert.equal(result.terminate, undefined);
+		assert.equal(listPendingLetters(child.parentInbox).length, 1, "the question waits for the parent");
+		assert.equal(sidecar(child.sessionFile), undefined);
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(child.shutdowns(), 0);
+		assert.equal(exit.mock.callCount(), 0);
+	});
+
+	void it("a call stopped before the parent took the question takes it back: nothing is open and nothing is recorded", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+		const stop = new AbortController();
+		let steps = 0;
+
+		const result = await drive(t, child.ask({}, stop.signal), () => {
+			steps += 1;
+
+			if (steps === 3) stop.abort();
+		});
+
+		assert.equal(
+			textOf(result),
+			"Not sent: the call was stopped before your parent took the question, and it was taken back.",
+		);
+		assert.deepEqual(listPendingLetters(child.parentInbox), []);
+		assert.equal(sidecar(child.sessionFile), undefined);
+
+		// Nothing is open: the next question goes out.
+		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
+		assert.match(textOf(next), /^Accepted by parent \(idle\)\./);
+	});
+
+	void it("a call stopped after the parent claimed the question keeps it open when the parent's late receipt accepts it", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+		const stop = new AbortController();
+		let claimed: string | undefined;
+
+		const result = await drive(t, child.ask({}, stop.signal), () => {
+			const [name] = listPendingLetters(child.parentInbox);
+
+			if (!claimed && name) {
+				// The parent's receiver claims the letter; its receipt follows after the stop.
+				claimed = claimLetter(child.parentInbox, name)?.id;
+				stop.abort();
+
+				return;
+			}
+
+			if (claimed && stop.signal.aborted)
+				writeReceipt(child.parentInbox, { id: claimed, verdict: "accepted", detail: "idle" });
+		});
+
+		assert.match(
+			textOf(result),
+			new RegExp(`^Accepted by parent \\(idle\\)\\. Message id: ${claimed}\\. Your question is open`),
+		);
+		await assert.rejects(
+			drive(t, child.ask({ message: "And the table name?" })),
+			new RegExp(`^Error: Refused: your question ${claimed} to your parent is still open`),
+		);
+	});
+
+	void it("one open question at a time: a second question is refused before writing, naming the open one", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+		const ids: string[] = [];
+		await drive(t, child.ask({}), () => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")));
+		const [id] = ids;
+
+		await assert.rejects(
+			drive(t, child.ask({ message: "Also: which table?" })),
+			new RegExp(
+				`^Error: Refused: your question ${id} to your parent is still open, and you can have one open question at a time\\.`,
+			),
+		);
+		assert.deepEqual(listPendingLetters(child.parentInbox), [], "the second question is never written");
+		assert.equal(sidecar(child.sessionFile), undefined);
+	});
+
+	void it("a question the parent drops opens nothing and records nothing", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+
+		const result = await drive(t, child.ask({}), () =>
+			answerLetters(child.parentInbox, "dropped", "the wake budget (4 per task) is spent"),
+		);
+
+		assert.equal(
+			textOf(result).replace(/m-[0-9a-f]{8}/, "m-id"),
+			"Dropped by parent: the wake budget (4 per task) is spent.",
+		);
+		assert.equal(result.terminate, undefined);
+		assert.equal(sidecar(child.sessionFile), undefined);
+		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
+		assert.match(textOf(next), /^Accepted by parent/, "nothing was open");
+	});
+
+	void it("a question to any member but the parent is refused before writing; nothing is recorded and no run ends", async (t) => {
+		const exit = mockExit(t);
+		// The main extension in the same process publishes the children this child launched.
+		const main = new ExtensionRecorder();
+		const sessionFile = childSessionFile();
+		registerParentMessaging(main.api, () => true, { PI_SUBAGENT_SESSION: sessionFile });
+		const grandchildSession = join(createTestDir(), "fixer.jsonl");
+		runningSubagents.set("g1", {
+			id: "g1",
+			name: "fixer",
+			task: "t",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: 0,
+			sessionFile: grandchildSession,
+		});
+		const child = loadChild(t, { sessionFile, env: { PI_DENY_TOOLS: "" } });
+
+		await assert.rejects(
+			drive(t, child.ask({ to: "fixer" })),
+			/^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
+		);
+		assert.deepEqual(listPendingLetters(inboxPathForSession(grandchildSession)), []);
+		assert.equal(sidecar(child.sessionFile), undefined);
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(child.shutdowns(), 0);
+		assert.equal(exit.mock.callCount(), 0);
+
+		// Nothing is open after the refusal: a question to the parent still goes out.
+		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
+		assert.match(textOf(next), /^Accepted by parent/);
+	});
+
+	void it("the top-level session has no parent: its question to a child is refused before writing", async () => {
+		const top = new ExtensionRecorder();
+		registerParentMessaging(top.api, () => true, {});
+		const childSession = join(createTestDir(), "fixer.jsonl");
+		runningSubagents.set("c9", {
+			id: "c9",
+			name: "fixer",
+			task: "t",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: 0,
+			sessionFile: childSession,
+		});
+		const tool = top.tools.get("subagent_message");
+		assert.ok(tool);
+
+		await assert.rejects(
+			tool.execute("call", { to: "fixer", message: QUESTION, kind: "question" }, undefined, undefined, toolContext()),
+			/^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
+		);
+		assert.deepEqual(listPendingLetters(inboxPathForSession(childSession)), []);
+	});
+});
