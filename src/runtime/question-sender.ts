@@ -106,8 +106,18 @@ export async function askParent(
 		// Every receipt wait after publication, the late one after a stop included, is inside this handler.
 		return await pathOfPublished(recipient, question.id, parentGone, wait);
 	} catch (error) {
-		// A failed receipt read is no proof that nothing was sent: take the letter back unless a receiver took it.
-		if (withdrawLetter(recipient.inbox, question.id)) throw error;
+		// A failed receipt read is no proof that nothing was sent. `error` is thrown only when the letter is known
+		// to be taken back; a letter a receiver took, or one that could not be taken back, leaves the question open.
+		let withdrawn = false;
+
+		try {
+			withdrawn = withdrawLetter(recipient.inbox, question.id);
+		} catch (withdrawError) {
+			// The original error surfaces; the failed withdrawal travels with it.
+			if (error instanceof Error) error.cause ??= withdrawError;
+		}
+
+		if (withdrawn) throw error;
 
 		return { path: "unresolved", error };
 	}

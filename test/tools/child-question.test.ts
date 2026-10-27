@@ -1,7 +1,7 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { TestContext } from "node:test";
 import { join } from "node:path";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import {
@@ -502,6 +502,37 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			new RegExp(`^Error: Refused: your question ${claimed} to your parent is still open`),
 		);
 		assert.deepEqual(listPendingLetters(child.parentInbox), [], "no second question was written");
+	});
+
+	void it("a receipt that cannot be read and a letter that cannot be taken back: the question stays open, the receipt error surfaces with the withdrawal error", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+		let id: string | undefined;
+		t.after(() => chmodSync(child.parentInbox, 0o700));
+
+		const call = drive(t, child.ask({}), () => {
+			const [name] = listPendingLetters(child.parentInbox);
+
+			if (id || !name) return;
+			id = letterIdOf(name);
+			writeUnreadableReceipt(child.parentInbox, id);
+			// The inbox folder turns read-only: the rename that takes the letter back fails.
+			chmodSync(child.parentInbox, 0o500);
+		});
+
+		const failure = await call.then(
+			() => undefined,
+			(error: Error) => error,
+		);
+
+		assert.ok(failure instanceof SyntaxError, "the receipt error surfaces");
+		assert.ok(failure.cause instanceof Error, "the withdrawal error is attached as its cause");
+		assert.match(failure.cause.message, /^EACCES: permission denied, rename /);
+		assert.deepEqual(listPendingLetters(child.parentInbox).map(letterIdOf), [id], "the question is still deliverable");
+		await assert.rejects(
+			drive(t, child.ask({ message: "And the table name?" })),
+			new RegExp(`^Error: Refused: your question ${id} to your parent is still open`),
+		);
 	});
 
 	void it("a question the parent drops opens nothing and records nothing", async (t) => {

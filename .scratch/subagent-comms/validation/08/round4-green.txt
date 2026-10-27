@@ -1,0 +1,10 @@
+# Round 4 green: 2026-10-27T14:37:18+01:00, final round-4 tree before commit, PI_SUBAGENT_* unset
+# node --test test/tools/child-question.test.ts test/tools/question-outcome.test.ts test/tools/question-batch-session.test.ts test/runtime/message-sender.test.ts test/tools/subagent-message-tool.test.ts test/tools/child-messaging.test.ts
+ℹ tests 67
+ℹ suites 7
+ℹ pass 67
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5320.542327

@@ -297,3 +297,33 @@ Run: node --test --test-name-pattern 'receipt that cannot be read' test/tools/ch
 ✖ a receipt that cannot be read after the parent took the question: the question stays open and no second one goes out (128.666735ms)
 ✖ a late receipt that cannot be read after a stop: the parent holds the question, so it stays open and no second one goes out (87.76338ms)
 restored byte for byte
+
+# Repair round 4 (2026-10-27)
+
+## R4-M1: a failed withdrawal is not caught (it replaces the receipt error and the reservation is cleared)
+@@ -110,12 +110,7 @@ export async function askParent(
+ 		// to be taken back; a letter a receiver took, or one that could not be taken back, leaves the question open.
+ 		let withdrawn = false;
+ 
+-		try {
+-			withdrawn = withdrawLetter(recipient.inbox, question.id);
+-		} catch (withdrawError) {
+-			// The original error surfaces; the failed withdrawal travels with it.
+-			if (error instanceof Error) error.cause ??= withdrawError;
+-		}
++		withdrawn = withdrawLetter(recipient.inbox, question.id);
+ 
+ 		if (withdrawn) throw error;
+ 
+Run: node --test test/tools/child-question.test.ts
+ℹ pass 20
+ℹ fail 1
+✖ failing tests:
+✖ a receipt that cannot be read and a letter that cannot be taken back: the question stays open, the receipt error surfaces with the withdrawal error (5.467191ms)
+restored byte for byte
+R4-M1 rerun with the final test:
+ℹ pass 20
+ℹ fail 1
+✖ failing tests:
+✖ a receipt that cannot be read and a letter that cannot be taken back: the question stays open, the receipt error surfaces with the withdrawal error (5.269675ms)
+restored byte for byte
