@@ -36,6 +36,7 @@ import {
 	type SubagentLaunchContext,
 } from "./prep.ts";
 import { writeSystemPromptArtifact, writeTaskArtifact } from "./prompt-artifacts.ts";
+import { siblingRosterLine } from "./sibling-roster.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
 import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "./trace.ts";
@@ -105,8 +106,10 @@ async function interactiveTask(
 	prepared: PreparedSubagentLaunch,
 	ctx: SubagentLaunchContext,
 	directTask: boolean,
+	envVars: Record<string, string>,
 ): Promise<string> {
 	const { modeHint, summaryInstruction } = interactiveLifecycleInstructions(prepared);
+	const roster = siblingRosterLine(prepared.agentDefs, params.agent, envVars, prepared.denySet);
 
 	const roleBlock = getPreparedRoleBlock(prepared);
 
@@ -117,7 +120,7 @@ async function interactiveTask(
 
 	let fullTask = directTask
 		? getPreparedDirectTask(prepared, expandedTask)
-		: `${roleBlock}\n\n${modeHint}\n\n${tabTitleInstruction(params, prepared)}\n\n${expandedTask}\n\n${summaryInstruction}`;
+		: `${roleBlock}\n\n${modeHint}\n\n${tabTitleInstruction(params, prepared)}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
 
 	const skillInjection = getPreparedSkillInjection(prepared);
 
@@ -412,7 +415,7 @@ async function startInteractiveChild(
 	const surfaceName = prepared.sessionTitle ?? params.name;
 	const { herdrContext, zellijContext } = interactivePlacement(launch);
 	const doneSentinelFile = getDoneSentinelFile(prepared.subagentSessionFile, id);
-	const fullTask = await interactiveTask(params, prepared, ctx, directTask);
+	const fullTask = await interactiveTask(params, prepared, ctx, directTask, launch.envVars);
 	const piArgs = interactivePiArgs(prepared, params, ctx, launch);
 	const startTime = Date.now();
 
@@ -492,6 +495,7 @@ async function startInteractiveChild(
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
 		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
+		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
 		doneSentinelFile,
 		zellijTarget,
 		worktree: runningChildWorktree(launch.worktree),

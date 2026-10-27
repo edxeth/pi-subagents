@@ -1,20 +1,19 @@
-import type { ExtensionAPI, SessionManager } from "@earendil-works/pi-coding-agent";
-import { type FamilyChild, type MessageAddress, publishMessageFamily } from "../runtime/message-family.ts";
+import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { type FamilyChild, publishMessageFamily } from "../runtime/message-family.ts";
 import { installInboxReceiver, type MessageReceiverOptions } from "../runtime/message-receiver.ts";
-import {
-	childFacts,
-	launchedRule,
-	type MemberFacts,
-	ownLetterAgent,
-	parentFactsFromAgent,
-	readOwnMessageRules,
-} from "../runtime/message-rules.ts";
-import { resolveChildTarget } from "../runtime/message-targets.ts";
+import { readOwnMessageRules } from "../runtime/message-rules.ts";
+import { createSendLedger } from "../runtime/message-send-ledger.ts";
 import { ownInboxPath, parentInboxSlot, prepareParentInbox, removeTemporaryInbox } from "../runtime/parent-inbox.ts";
 import { completedSubagentResults, runningSubagents } from "../runtime/state.ts";
 import { installTaskScope } from "../runtime/task-scope.ts";
+import { bindTopLevelTree, leaveTopLevelTree, topLevelTreeDirectory } from "../runtime/tree-identity.ts";
+import { type FamilyMember, isProcessAlive } from "../runtime/tree-members.ts";
+import { resolveTreeRecipient } from "../runtime/tree-send.ts";
+import type { TreeMember } from "../runtime/tree-view.ts";
+import { isVerifierRun } from "../runtime/verifier-children.ts";
 import { recordedChildren } from "../session/child-launch-records.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
+import { ROOT_MEMBER_ID } from "../session/tree-directory.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { subagentMessageRenderers } from "./subagent-message-render.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
@@ -73,21 +72,51 @@ function childByInbox(
 	return recorded && { id: recorded.id, name: recorded.name, agent: recorded.agent, awaited: false };
 }
 
-/** Resolve `to` among the running children of the session that `asParent` describes as its children see it. */
-function resolveChild(to: string, asParent: MemberFacts): MessageAddress {
-	const target = resolveChildTarget(to, runningSubagents.values(), completedSubagentResults.values());
+/** The children this process launched, for the tree view of its sessions (`tree-members.ts`). */
+function familyChildren(): FamilyMember[] {
+	const running = [...runningSubagents.values()].map((child) => ({
+		runId: child.id,
+		name: child.name,
+		agent: child.agent,
+		inbox: inboxPathForSession(child.sessionFile),
+		sessionFile: child.noSession ? undefined : child.sessionFile,
+		running: true,
+		verifier: isVerifierRun(child),
+		messageFrom: child.launchMetadata?.messageFrom,
+	}));
 
-	if (!target.child) return { refusal: target.refusal };
+	const ended = [...completedSubagentResults.values()].map((child) => ({
+		runId: child.id,
+		name: child.name,
+		agent: child.agent,
+		// A no-session result keeps no session path; the key only places it in the view, and nothing is written there.
+		inbox: child.sessionFile ? inboxPathForSession(child.sessionFile) : `no-session:${child.id}`,
+		sessionFile: child.noSession ? undefined : child.sessionFile,
+		running: false,
+		verifier: false,
+		messageFrom: undefined,
+	}));
+
+	return [...running, ...ended];
+}
+
+/** The top-level session in its own tree view. */
+function topLevelSelf(ctx: ExtensionContext, env: NodeJS.ProcessEnv): TreeMember {
+	const rules = readOwnMessageRules(env);
 
 	return {
-		recipient: { label: target.child.name, inbox: inboxPathForSession(target.child.sessionFile) },
-		relation: "child",
-		rules: {
-			// The rule the child launched with, from its launch record; never the agent file's current text.
-			messageFrom: launchedRule(target.child.launchMetadata?.messageFrom),
-			receiver: childFacts(target.child.agent),
-			sender: asParent,
-		},
+		id: ROOT_MEMBER_ID,
+		aliases: [],
+		name: "root",
+		agent: undefined,
+		inbox: ownInboxPath(ctx.sessionManager.getSessionFile(), env),
+		parentInbox: undefined,
+		root: true,
+		sessionFile: ctx.sessionManager.getSessionFile() ?? undefined,
+		running: true,
+		verifier: false,
+		messageTo: rules.messageTo,
+		messageFrom: rules.messageFrom,
 	};
 }
 
@@ -101,6 +130,8 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 	// before the receiver, so its session_start restores the task the drain at session start charges; with
 	// `subagent_status` also loaded, one installer acts per session start (`task-scope.ts`).
 	installTaskScope(pi, env);
+	// Before the receiver, whose place names the tree this start binds.
+	pi.on("session_start", (_event, ctx) => bindTopLevelTree(ctx, env));
 
 	const receiver = installInboxReceiver(pi, {
 		...options,
@@ -109,7 +140,12 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 		place: (ctx) => {
 			const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
 
-			return { inbox: ownInboxPath(sessionFile, env), transcript: sessionFile, parent: undefined };
+			return {
+				inbox: ownInboxPath(sessionFile, env),
+				transcript: sessionFile,
+				parent: undefined,
+				tree: topLevelTreeDirectory(),
+			};
 		},
 		// A resumed session rejoins its tree: children it launched before may have written while it was away.
 		startsAtSessionStart: (ctx) => {
@@ -132,6 +168,7 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 		const slot = parentInboxSlot();
 
 		if (slot.startReceiver === receiver.start) slot.startReceiver = undefined;
+		leaveTopLevelTree(event.reason);
 
 		// A reload, /new or /resume keeps the process, and children launched before still write to its inbox.
 		if (event.reason === "quit") removeTemporaryInbox();
@@ -145,21 +182,38 @@ export function registerParentMessaging(
 	receiverOptions: MessageReceiverOptions = {},
 ): void {
 	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1") return;
-	// How each child sees this session: its parent, named by the agent its letters carry ("" for the top-level session).
-	const asParent = parentFactsFromAgent(ownLetterAgent(env));
-	publishMessageFamily({ childByInbox, resolveChild: (to) => resolveChild(to, asParent) });
+	publishMessageFamily({ childByInbox, children: familyChildren });
 
 	if (env.PI_SUBAGENT_SESSION) return;
 	installTopLevelReceiver(pi, env, receiverOptions);
 
 	if (!shouldRegister(SUBAGENT_MESSAGE_TOOL_NAME) || !shouldRegister(SUBAGENT_TOOL_NAME)) return;
 
+	const { messageTo } = readOwnMessageRules(env);
+	// The tree of the session that runs now: a /new or /resume binds another one.
+	const ledger = createSendLedger(topLevelTreeDirectory, ROOT_MEMBER_ID);
+
 	registerSubagentMessageTool(pi, {
 		self: "root, the top-level session",
 		sender: { name: "root", agent: "" },
 		ownInbox: (ctx) => ownInboxPath(ctx.sessionManager.getSessionFile(), env),
-		messageTo: readOwnMessageRules(env).messageTo,
-		resolveAddress: (to) => resolveChild(to, asParent),
+		messageTo,
+		ledger,
+		resolveAddress: (to, ctx) =>
+			resolveTreeRecipient(
+				{
+					sources: {
+						directory: topLevelTreeDirectory(),
+						self: topLevelSelf(ctx, env),
+						parent: undefined,
+						children: familyChildren(),
+						alive: isProcessAlive,
+					},
+					messageTo,
+					lastNamed: ledger.lastNamed(),
+				},
+				to,
+			),
 		renderers: subagentMessageRenderers,
 	});
 }

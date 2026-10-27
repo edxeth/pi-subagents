@@ -29,19 +29,11 @@ import {
 	trackClaimedLetters,
 } from "./claimed-letter-recovery.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
-import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import { messageFamily } from "./message-family.ts";
+import { type KnownSender, knownSenderOf, unknownSenderRefusal } from "./letter-sender-identity.ts";
+import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
-import {
-	AGENTLESS_SUBAGENT,
-	childFacts,
-	launchedParentAgent,
-	type MemberFacts,
-	parentFactsFromAgent,
-	readOwnMessageRules,
-	ruleMatches,
-} from "./message-rules.ts";
+import { launchedParentAgent, readOwnMessageRules, ruleMatches } from "./message-rules.ts";
 import {
 	type DeliveryState,
 	type DeliveryStateSlot,
@@ -49,6 +41,7 @@ import {
 	trackDeliveryState,
 } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
+import { launchedTreeDirectory } from "./tree-membership.ts";
 
 /**
  * The receiving side of tree messaging (ADR 0006): it claims letters from the
@@ -60,10 +53,10 @@ import { installTaskScope } from "./task-scope.ts";
  * (`installMessageReceiver`, from the child extension graph); a top-level
  * session's receiver starts at its first launch (`installInboxReceiver`,
  * wired in `src/tools/parent-messaging.ts`). Letters come from the parent
- * (`PI_SUBAGENT_PARENT_INBOX`) or from a child this session launched
- * (`message-family.ts`: running, ended, or recorded in its transcript); any
- * other sender is dropped. The relation comes from these facts, never from a
- * letter field.
+ * (`PI_SUBAGENT_PARENT_INBOX`), from a child this session launched, or from
+ * another member the tree directory records (`letter-sender-identity.ts`);
+ * any other sender is dropped. The relation comes from these facts, never
+ * from a letter field.
  *
  * At intake the receiver checks its own `message-from` rule first (the
  * rules a subagent launched with, `all` for the top-level session), then the
@@ -118,6 +111,8 @@ export interface ReceiverPlace {
 	transcript: string | undefined;
 	/** Undefined for a top-level session, or a subagent whose launch named no parent inbox. */
 	parent: LaunchedParent | undefined;
+	/** The tree directory that places every other member; undefined when this session has none. */
+	tree: string | undefined;
 }
 
 export interface InboxReceiverOptions extends MessageReceiverOptions {
@@ -160,25 +155,6 @@ const AWAITED_STATE = "waiting for your result; your parent reads this after you
 /** The receipt state while the operator's stop holds (ADR 0006, "Interactive, run just stopped by Escape"). */
 const STOPPED_STATE = "recorded without a turn because the session was stopped";
 
-/** The name the top-level session writes into its letters (`src/tools/parent-messaging.ts`). */
-const TOP_LEVEL_NAME = "root";
-
-/**
- * Who sent a letter, from this receiver's own facts: `facts` is what its
- * `message-from` rule matches; `shownAs` the name and agent the envelope
- * shows; `awaited` when this session waits for that child's result.
- */
-type KnownSender = EnvelopeSender & { facts: MemberFacts; shownAs: Letter["from"]; awaited: boolean };
-
-/**
- * The drop reason for a sender that is neither this session's parent nor a
- * child it launched: such a member matches no selector until the tree
- * directory exists (ticket 12).
- */
-function unknownSenderRefusal(messageFrom: MessageRule): string {
-	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(messageFrom)}) does not allow it`;
-}
-
 /** Drop a claimed letter at intake: delete it and answer its sender with a "dropped" receipt. */
 function dropLetter(inbox: string, claimed: ClaimedLetter, reason: string): void {
 	deleteClaimedLetter(claimed.path);
@@ -210,7 +186,9 @@ function intakeRefusal(
 	messageFrom: MessageRule,
 ): string | undefined {
 	if (!ruleMatches(messageFrom, sender.facts)) {
-		return `its message-from rule (${formatMessageRule(messageFrom)}) does not allow its ${sender.relation}`;
+		const who = sender.relation === "other" ? "this member of its tree" : `its ${sender.relation}`;
+
+		return `its message-from rule (${formatMessageRule(messageFrom)}) does not allow ${who}`;
 	}
 
 	// The sender's tool refuses this too; a letter written by any other means is dropped here.
@@ -262,41 +240,6 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	}
 
 	const consumer = { close: stopWatching };
-
-	/**
-	 * The sender as this receiver knows it: its parent or a child this process
-	 * launched; undefined for anyone else. The rule facts and the shown identity
-	 * come from the launch (the parent's agent) or the launch record (the
-	 * child's name and agent), never from the letter; only a parent's name,
-	 * which no launch passes, is the letter's own.
-	 */
-	function senderOf(letter: Letter, here: ReceiverPlace, current: ExtensionContext): KnownSender | undefined {
-		const { parent } = here;
-
-		if (parent !== undefined && letter.from.inbox === parent.inbox) {
-			const facts = parentFactsFromAgent(parent.agent);
-			const name = facts.root ? TOP_LEVEL_NAME : letter.from.name;
-
-			return {
-				relation: "parent",
-				facts,
-				shownAs: { ...letter.from, name, agent: parent.agent ?? letter.from.agent },
-				awaited: false,
-			};
-		}
-
-		const child = messageFamily()?.childByInbox(letter.from.inbox, current.sessionManager, here.inbox);
-
-		return (
-			child && {
-				relation: "child",
-				id: child.id,
-				facts: childFacts(child.agent),
-				shownAs: { ...letter.from, name: child.name, agent: child.agent ?? AGENTLESS_SUBAGENT },
-				awaited: child.awaited,
-			}
-		);
-	}
 
 	function busyState(): string {
 		let oldest: { name: string; startedAt: number } | undefined;
@@ -388,7 +331,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const letter = readClaimedLetter(claimed);
 
 		if (!letter) return { refusal: "the letter could not be read" };
-		const sender = senderOf(letter, here, current);
+		const sender = knownSenderOf(letter, here, current.sessionManager);
 
 		if (!sender) return { refusal: unknownSenderRefusal(options.messageFrom) };
 		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
@@ -565,6 +508,7 @@ export function installMessageReceiver(
 		inbox: inboxPathForSession(sessionFile),
 		transcript: sessionFile,
 		parent: parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined,
+		tree: launchedTreeDirectory(env),
 	};
 
 	// Before the receiver: its session_start restores the task the drain at session start charges.

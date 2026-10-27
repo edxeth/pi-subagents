@@ -54,7 +54,13 @@ await import("./runtime/unsettled-run.test.ts");
 
 await import("./runtime/message-sender.test.ts");
 
-await import("./runtime/message-targets.test.ts");
+await import("./runtime/tree-addressing.test.ts");
+
+await import("./session/tree-directory.test.ts");
+
+await import("./tools/tree-messaging.test.ts");
+
+await import("./launch/sibling-roster.test.ts");
 
 await import("./runtime/message-receiver-exit.test.ts");
 

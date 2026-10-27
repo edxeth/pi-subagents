@@ -202,9 +202,10 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 				ctx = parentContext(),
 			) => tool.execute("call", params, undefined, undefined, ctx);
 
+			// Ticket 12: an unknown address lists every reachable member of the tree with its agent, id and tree path.
 			await assert.rejects(
 				call({ to: "nobody", message: "x" }),
-				/^Error: Refused: "nobody" is not one of your running children\. You can reach: scout \(c2\)\.$/,
+				/^Error: Refused: "nobody" is not a member you can reach\. You can reach: scout \(subagent, id c2, root\/scout\)\.$/,
 			);
 			await assert.rejects(
 				call({ to: "scout", message: "x", kind: "question" }),

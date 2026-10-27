@@ -97,6 +97,18 @@ _Avoid_: Mail, chat, ping, steer.
 The place where tree messages for one tree member wait until that member's runtime takes them. Messages for a member that is not running wait there instead of being lost.
 _Avoid_: Mailbox, queue.
 
+**Tree directory**:
+The folder, under the top-level session's artifact folder, that lists the members of one subagent tree and keeps the metadata of every tree message (never the body). It holds no messages: each member's inbox sits beside its session file.
+_Avoid_: Registry, tree inbox.
+
+**Member record**:
+What one tree member's runtime writes about itself in the tree directory when its state changes: its id, name, agent, inbox, parent, session file, launch-time message rules, and whether it runs. There is no heartbeat; a record whose process is gone counts as exited.
+_Avoid_: Heartbeat, presence entry.
+
+**Tree path**:
+A member's address made of the names from the top-level session down, such as `root/auth-scout/fixer`. Names are not unique, so a tree path can name more than one member.
+_Avoid_: Member path, route.
+
 **Receipt**:
 What the sender learns about one tree message: accepted, queued, dropped, or refused. A receipt never states that the receiver read the message or acted on it.
 _Avoid_: Delivery confirmation, read receipt, ack.

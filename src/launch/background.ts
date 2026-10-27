@@ -34,6 +34,7 @@ import {
 	type SubagentLaunchContext,
 } from "./prep.ts";
 import { writeTaskArtifact } from "./prompt-artifacts.ts";
+import { siblingRosterLine } from "./sibling-roster.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
 import { type ProvisionedChildWorktree, runDiscardingOnFailure, runningChildWorktree } from "./worktree-launch.ts";
 
@@ -111,9 +112,11 @@ async function planCoordinatedBackgroundLaunch(
 			cwd: prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
 		});
 
+		const roster = siblingRosterLine(prepared.agentDefs, params.agent, launch.envVars, prepared.denySet);
+
 		fullTask = directTask
 			? getPreparedDirectTask(prepared, expandedTask)
-			: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}\n\n${summaryInstruction}`;
+			: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
 		const skillInjection = getPreparedSkillInjection(prepared);
 
 		if (skillInjection) fullTask = `${skillInjection}\n\n${fullTask}`;
@@ -217,6 +220,7 @@ function buildBackgroundRunningRecord(
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
 		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
+		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
 		worktree: runningChildWorktree(launch.worktree),
 		worktreeFallback: launch.worktreeFallback,
 	};

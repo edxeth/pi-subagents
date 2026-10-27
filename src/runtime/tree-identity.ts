@@ -1,0 +1,150 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getSessionArtifactDir } from "../artifact-storage.ts";
+import { readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
+import { ownInboxPath } from "./parent-inbox.ts";
+import { launchedTreeDirectory, type OwnMember, writeOwnRecord } from "./tree-membership.ts";
+
+/**
+ * Which tree directory a session belongs to (ADR 0006, "Identity"; ticket 12),
+ * and the value of `PI_SUBAGENT_TREE_DIR` it passes to the children it
+ * launches or resumes.
+ *
+ * - The tree of a top-level session with a session file is
+ *   `<artifact folder of the session>/tree`: the folder `src/artifact-storage.ts`
+ *   names after the session id, which the session file's header keeps. So a
+ *   resumed top-level session rejoins its tree and its earlier children stay
+ *   addressable, and a `/new` or a `/resume` of another session starts or
+ *   rejoins that session's tree.
+ * - A top-level session without a session file gets a private temporary
+ *   folder, one per process, removed when the process quits: it cannot rejoin.
+ * - A subagent belongs to the tree its launch named and passes it on.
+ *
+ * The top-level session writes its own record (member id `root`) when it opens
+ * the tree for its first launch, or at session start when its tree already has
+ * members, and marks it exited when the session ends (quit, `/new`, `/resume`;
+ * not a reload).
+ */
+
+const TREE_FOLDER = "tree";
+
+const TEMPORARY_TREE_PREFIX = "pi-subagents-tree-";
+
+const TEMPORARY_TREE_RANDOM_BYTES = 8;
+
+const PRIVATE_FOLDER_MODE = 0o700;
+
+/** Per process, kept across `/reload`. */
+interface TopLevelTreeSlot {
+	/** The tree of the current top-level session; undefined before its session start or with messaging off. */
+	directory: string | undefined;
+	own: OwnMember | undefined;
+	/** True while the record in `directory` says this session runs. */
+	joined: boolean;
+	/** The per-process tree of a session without a file, once created. */
+	temporary: string | undefined;
+}
+
+declare global {
+	/** Versioned like `piSubagentsParentInboxV1`: the runtimes before and after a reload share it. */
+	var piSubagentsTopLevelTreeV1: TopLevelTreeSlot | undefined;
+}
+
+function slot(): TopLevelTreeSlot {
+	return (globalThis.piSubagentsTopLevelTreeV1 ??= {
+		directory: undefined,
+		own: undefined,
+		joined: false,
+		temporary: undefined,
+	});
+}
+
+function temporaryTree(): string {
+	const current = slot();
+
+	if (current.temporary === undefined) {
+		const path = join(
+			tmpdir(),
+			`${TEMPORARY_TREE_PREFIX}${process.pid}-${randomBytes(TEMPORARY_TREE_RANDOM_BYTES).toString("hex")}`,
+		);
+
+		// Not recursive: a folder someone else created first is refused rather than shared.
+		mkdirSync(path, { mode: PRIVATE_FOLDER_MODE });
+		current.temporary = path;
+	}
+
+	return current.temporary;
+}
+
+function joinTree(directory: string, own: OwnMember): void {
+	writeOwnRecord(directory, own, "running");
+	slot().joined = true;
+}
+
+/** At the top-level session's start: name its tree, and rejoin it when it already has members. */
+export function bindTopLevelTree(ctx: ExtensionContext, env: NodeJS.ProcessEnv): void {
+	const current = slot();
+	const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
+
+	const directory = sessionFile
+		? join(getSessionArtifactDir(ctx.cwd, ctx.sessionManager.getSessionId()), TREE_FOLDER)
+		: temporaryTree();
+
+	current.directory = directory;
+	current.own = {
+		id: ROOT_MEMBER_ID,
+		name: "root",
+		agent: undefined,
+		inbox: ownInboxPath(sessionFile, env),
+		parentInbox: undefined,
+		sessionFile,
+		cwd: ctx.cwd,
+		messageTo: "all",
+		messageFrom: "all",
+	};
+	current.joined = false;
+
+	if (readMemberRecords(directory).length > 0) joinTree(directory, current.own);
+}
+
+/** The tree directory of the current top-level session, for its receiver and its tool. */
+export function topLevelTreeDirectory(): string | undefined {
+	return slot().directory;
+}
+
+/**
+ * The `PI_SUBAGENT_TREE_DIR` for a child this session launches or resumes: a
+ * subagent passes on the tree its launch named; the top-level session opens
+ * its own and writes its record the first time. Empty with messaging off.
+ */
+export function openTreeDirectory(env: NodeJS.ProcessEnv = process.env): string {
+	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1") return "";
+
+	if (env.PI_SUBAGENT_SESSION) return launchedTreeDirectory(env) ?? "";
+	const current = slot();
+
+	if (!current.directory || !current.own) return "";
+
+	if (!current.joined) joinTree(current.directory, current.own);
+
+	return current.directory;
+}
+
+/** The top-level session ends: its record says exited unless a reload keeps it; a quit removes a temporary tree. */
+export function leaveTopLevelTree(reason: "quit" | "reload" | "new" | "resume" | "fork"): void {
+	const current = slot();
+
+	if (reason === "reload") return;
+
+	if (current.joined && current.directory && current.own) writeOwnRecord(current.directory, current.own, "exited");
+	current.joined = false;
+	current.directory = undefined;
+
+	if (reason === "quit" && current.temporary) {
+		rmSync(current.temporary, { recursive: true, force: true });
+		current.temporary = undefined;
+	}
+}

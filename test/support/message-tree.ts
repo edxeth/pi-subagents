@@ -9,13 +9,13 @@ import type { MemberFacts } from "../../src/runtime/message-rules.ts";
  * and whether the other member is the top-level session or the member itself.
  */
 
-export interface TreeMember {
+export interface FixtureMember {
 	id: string;
 	parent: string | undefined;
 	agent: string | undefined;
 }
 
-function member(tree: readonly TreeMember[], id: string): TreeMember {
+function member(tree: readonly FixtureMember[], id: string): FixtureMember {
 	const found = tree.find((candidate) => candidate.id === id);
 
 	if (!found) throw new Error(`No member ${id} in the fixture tree.`);
@@ -24,7 +24,7 @@ function member(tree: readonly TreeMember[], id: string): TreeMember {
 }
 
 /** The ids from the member's parent up to the top-level session. */
-function ancestorChain(tree: readonly TreeMember[], id: string): string[] {
+function ancestorChain(tree: readonly FixtureMember[], id: string): string[] {
 	const chain: string[] = [];
 
 	for (let current = member(tree, id).parent; current !== undefined; current = member(tree, current).parent) {
@@ -34,7 +34,7 @@ function ancestorChain(tree: readonly TreeMember[], id: string): string[] {
 	return chain;
 }
 
-export function memberFacts(tree: readonly TreeMember[], ownerId: string, otherId: string): MemberFacts {
+export function memberFacts(tree: readonly FixtureMember[], ownerId: string, otherId: string): MemberFacts {
 	const owner = member(tree, ownerId);
 	const other = member(tree, otherId);
 	const relations: RelationKeyword[] = [];
@@ -59,7 +59,7 @@ export function memberFacts(tree: readonly TreeMember[], ownerId: string, otherI
  * The ADR's illustration: the top-level session `root`; its children `w1`
  * (worker) and `r1` (reviewer); `w1`'s child `w2` (worker); `r1`'s child `s1` (scout).
  */
-export const ADR_TREE: readonly TreeMember[] = [
+export const ADR_TREE: readonly FixtureMember[] = [
 	{ id: "root", parent: undefined, agent: undefined },
 	{ id: "w1", parent: "root", agent: "worker" },
 	{ id: "r1", parent: "root", agent: "reviewer" },
@@ -80,7 +80,7 @@ export const ADR_TREE: readonly TreeMember[] = [
  *     └── d (reviewer)
  *         └── f (scout)
  */
-export const ENUMERATION_TREE: readonly TreeMember[] = [
+export const ENUMERATION_TREE: readonly FixtureMember[] = [
 	{ id: "root", parent: undefined, agent: undefined },
 	{ id: "a", parent: "root", agent: "worker" },
 	{ id: "b", parent: "a", agent: "worker" },

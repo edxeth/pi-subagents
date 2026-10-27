@@ -6,7 +6,7 @@ import {
 	TOP_LEVEL_MESSAGE_RULE,
 } from "../../src/runtime/message-rules.ts";
 import { assert, describe, it } from "../support/index.ts";
-import { ENUMERATION_TREE, memberFacts, type TreeMember } from "../support/message-tree.ts";
+import { ENUMERATION_TREE, memberFacts, type FixtureMember } from "../support/message-tree.ts";
 
 /**
  * Exhaustive checks of the shared evaluator (ADR 0006, "Rules in agent
@@ -45,7 +45,7 @@ const SINGLE_RULES: Array<string | undefined> = ["none", undefined, ...ENTRIES];
 
 const PAIR_RULES = ENTRIES.flatMap((first) => ENTRIES.map((second) => `${first}, ${second}`));
 
-function byId(id: string): TreeMember {
+function byId(id: string): FixtureMember {
 	const member = TREE.find((candidate) => candidate.id === id);
 
 	if (!member) throw new Error(`No member ${id}.`);

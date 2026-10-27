@@ -1,0 +1,38 @@
+MUTATION src/runtime/tree-view.ts: "if (owner.parentInbox !== undefined && owner.parentInbox === other.parentInbox) relations.push(\"siblings\");" -> "if (owner.parentInbox !== undefined) relations.push(\"siblings\");"
+✖ tree relations over an enumerated tree (ADR 0006, Identity; ticket 12) (14.315407ms)
+ℹ pass 7
+ℹ fail 2
+✖ failing tests:
+✖ derives every relation, the tree path and the envelope relation like the brute-force oracle (8.130116ms)
+✖ agrees with the facts the ticket 07 rule enumeration used, on its own fixture tree (2.432114ms)
+
+MUTATION src/runtime/tree-addressing.ts: "if (running.length > 0) return running;" -> "if (running.length > 99) return running;"
+✖ resolving an address in the tree (ADR 0006, item 2; ticket 12) (14.407389ms)
+ℹ pass 6
+ℹ fail 3
+✖ failing tests:
+✖ resolves every address form from every sender like the brute-force oracle (6.428552ms)
+✖ prefers the running member of a name, and resolves an exited one only when none runs (1.247591ms)
+
+MUTATION src/runtime/letter-sender-identity.ts: "\t\trelation: envelopeRelationOf(facts),\n" -> "\t\trelation: \"parent\" as const,\n"
+✖ sibling to sibling (ADR 0006, Truth table both sides; ticket 12) (1567.145891ms)
+✖ top level to a grandchild (ADR 0006, Truth table both sides; ticket 12) (140.484983ms)
+ℹ pass 5
+ℹ fail 3
+✖ failing tests:
+✖ passes when both siblings allow siblings; the receiver reads it as information only (95.031569ms)
+
+MUTATION src/runtime/tree-membership.ts: "|| isVerifierAttemptSession(sessionPath)) return undefined;" -> ") return undefined; // MUTANT"
+✖ member records (ADR 0006, Identity; ticket 12) (12.170484ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ are written at session start and marked exited at quit; verifier attempts and messaging off write none (11.554127ms)
+
+MUTATION src/runtime/tree-send.ts: "if (!isParent && !member.running) return { refusal: stoppedRefusal(member) };" -> "if (isParent && !member.running) return { refusal: stoppedRefusal(member) }; // MUTANT"
+✖ top level to a grandchild (ADR 0006, Truth table both sides; ticket 12) (2094.461338ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ refuses an exited member with resume guidance, and a no-session one as not resumable (2028.608357ms)
+
