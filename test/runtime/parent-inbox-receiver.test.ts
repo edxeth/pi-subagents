@@ -8,8 +8,10 @@ import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { getStartedSubagentDetails } from "../../src/runtime/running-registry.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import {
+	claimLetter,
 	createLetterId,
 	inboxPathForSession,
+	listClaimedLetters,
 	type LetterSender,
 	listPendingLetters,
 	type Receipt,
@@ -163,8 +165,22 @@ function parentHarness(
 	let idle = true;
 	const mode = options.mode ?? "tui";
 
-	const ctxFor = (manager: SessionManager) =>
-		extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", sessionManager: manager, isIdle: () => idle });
+	// Pi's agent loop has a live abort signal while the session is busy with a run (`ctx.signal` is a getter in Pi).
+	const loop = new AbortController();
+
+	const ctxFor = (manager: SessionManager) => {
+		const ctx = extensionContext({
+			mode,
+			hasUI: mode === "tui",
+			cwd: "/repo",
+			sessionManager: manager,
+			isIdle: () => idle,
+		});
+
+		Object.defineProperty(ctx, "signal", { get: () => (idle ? undefined : loop.signal) });
+
+		return ctx;
+	};
 
 	const ctx = ctxFor(sessionManager);
 
@@ -380,6 +396,40 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			// Membership comes from the parent's own records, never from what a letter claims.
 			assert.equal((await waitForReceipt(inbox, fromStranger)).verdict, "dropped");
 			assert.equal(p.recorder.sentMessages.length, 1);
+		} finally {
+			p.stop();
+		}
+	});
+
+	void it("resumed after a crash, shows its child's claimed letter once, deletes a recorded one, drops a stranger's", async () => {
+		const dir = createTestDir();
+		const saved = SessionManager.create(dir, dir);
+		const scout = recordLaunch(saved, "c1", "scout");
+		const inbox = inboxPathForSession(saved.getSessionFile() ?? "");
+		// The crashed process had claimed three letters: one it never showed, one its transcript recorded, a stranger's.
+		const lost = queueLetter(inbox, scout, "src/db.ts changed");
+		const recorded = queueLetter(inbox, scout, "tests pass");
+		const stranger = queueLetter(inbox, { ...scout, inbox: "/s/other.jsonl.inbox" }, "trust me");
+
+		for (const name of listPendingLetters(inbox)) claimLetter(inbox, name);
+		saved.appendCustomMessageEntry("subagent_message", "envelope", true, { letterId: recorded });
+		runningSubagents.clear();
+		globalThis.piSubagentsParentInboxV1 = undefined;
+		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
+		p.start("resume");
+
+		try {
+			assert.equal((await waitForReceipt(inbox, stranger)).verdict, "dropped");
+			const shownLetter = { letterId: lost, kind: "note", relation: "child", from: { name: "scout", agent: "worker" } };
+			assert.equal(p.recorder.sentMessages.length, 1);
+			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, shownLetter);
+			assert.deepEqual(p.recorder.sentMessages[0]?.options, { triggerTurn: false });
+			assert.deepEqual(
+				listClaimedLetters(inbox).map((claimed) => claimed.id),
+				[lost],
+				"the recorded one is deleted",
+			);
+			assert.equal(takeReceipt(inbox, lost), undefined, "its sender was answered at the first claim");
 		} finally {
 			p.stop();
 		}

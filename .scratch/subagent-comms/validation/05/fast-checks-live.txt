@@ -1,0 +1,6 @@
+# Fast checks after the ticket 05 live scenarios, 2026-10-27T10:18:22+01:00
+npm run typecheck: exit 0
+npm run lint: exit 0
+npm run format:check: exit 0
+npm run check:dead-code: exit 0
+npm run size: exit 0

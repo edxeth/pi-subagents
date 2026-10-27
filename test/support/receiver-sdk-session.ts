@@ -1,3 +1,4 @@
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,13 +8,14 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import {
 	createAgentSession,
 	DefaultResourceLoader,
+	type ExtensionFactory,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
-import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
+import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../../src/session/session-json.ts";
 import { createDeferred, type Deferred } from "./fixtures.ts";
 import { PARENT_INBOX } from "./message-receiver-harness.ts";
 
@@ -30,6 +32,12 @@ import { PARENT_INBOX } from "./message-receiver-harness.ts";
  * A test can also hold an earlier extension's `agent_settled` handler
  * (`holdSettle`): Pi reports idle before it awaits the settle handlers, so
  * the receiver must not take that interval for an idle session.
+ *
+ * Options make it a child process with a session file (`persisted`), which
+ * can crash (`crash`: the receiver stops and the disk keeps what it held at
+ * that moment) and be resumed from the same file and inbox (`dir` of the
+ * crashed one); load other extensions before or after the receiver; and run
+ * in another mode than the TUI.
  *
  * The session is the Pi devDependency in `node_modules` (1.2.0). The installed
  * Pi the user runs (1.4.0) was checked for the same code: `sendCustomMessage`,
@@ -62,8 +70,26 @@ const NO_USAGE: Usage = {
 /** The receiver's poll in these tests; the watcher usually claims first. */
 const POLL_MS = 20;
 
+export interface ReceiverSdkOptions {
+	/** The folder of an earlier session to resume: its session file and inbox. Default: a new folder. */
+	dir?: string;
+	/** Open the child's session file (`--session <file>`) instead of an in-memory session. */
+	persisted?: boolean;
+	/** The receiver's poll; long enough, only turn and settle events check the transcript. */
+	pollIntervalMs?: number;
+	mode?: "tui" | "rpc" | "print";
+	/** Extensions Pi loads before the receiver's, so their handlers for one event run first. */
+	before?: ExtensionFactory[];
+	/** Extensions Pi loads after the receiver's. */
+	after?: ExtensionFactory[];
+}
+
 export interface ReceiverSdkSession {
 	session: Awaited<ReturnType<typeof createAgentSession>>["session"];
+	/** The folder that holds the session file and the inbox; pass it as `dir` to resume after a crash. */
+	dir: string;
+	/** The child's session file (`PI_SUBAGENT_SESSION`). */
+	sessionFile: string;
 	/** The child's inbox, which `PARENT_INBOX` letters go to. */
 	inbox: string;
 	/** `agent_start` events: one per run, including a run a custom message starts. */
@@ -79,14 +105,35 @@ export interface ReceiverSdkSession {
 	holdSettle(): { entered: Promise<void>; release(): void };
 	/** Custom messages of type `subagent_message` in the session, in order. */
 	letterIdsInSession(): string[];
+	/** The letter ids the session file records, in order, read as the transcript check reads them. */
+	letterIdsInFile(): string[];
+	/** What Pi's TUI does on Escape while the agent streams: clear every queue, then abort the run. */
+	pressEscape(): void;
+	/**
+	 * The process dies: the receiver stops claiming, and the session file and inbox keep what they held now,
+	 * whatever the abandoned session does afterwards. The receiver's per-process slot goes with the process.
+	 */
+	crash(): Promise<void>;
 }
 
-export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSession> {
+/** The letter id in the `details` of a `subagent_message` entry, read from its JSON. */
+function letterIdOf(value: JsonValue): string[] {
+	if (!isJsonObject(value) || value.type !== "custom_message" || value.customType !== "subagent_message") return [];
+	const letterId = isJsonObject(value.details) ? readJsonString(value.details.letterId) : undefined;
+
+	return letterId === undefined ? [] : [letterId];
+}
+
+export async function receiverSdkSession(
+	t: TestContext,
+	options: ReceiverSdkOptions = {},
+): Promise<ReceiverSdkSession> {
 	t.mock.method(globalThis, "fetch", () => {
 		throw new Error("Network forbidden in receiver session tests");
 	});
-	const dir = await mkdtemp(join(tmpdir(), "pi-receiver-session-"));
-	t.after(() => rm(dir, { recursive: true, force: true }));
+	const dir = options.dir ?? (await mkdtemp(join(tmpdir(), "pi-receiver-session-")));
+
+	if (!options.dir) t.after(() => rm(dir, { recursive: true, force: true }));
 
 	// A subagent launched by the top-level session, as a launch sets it up.
 	const childSession = join(dir, "child.jsonl");
@@ -101,6 +148,7 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 	let replies = 0;
 	let replyGate: Deferred<void> | undefined;
 	let compactionGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
+	let crashed = false;
 	let settleGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
 
 	const settings = SettingsManager.inMemory({
@@ -122,6 +170,7 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 		noContextFiles: true,
 		systemPrompt: "Offline receiver test.",
 		extensionFactories: [
+			...(options.before ?? []),
 			(pi) => {
 				pi.on("agent_settled", async () => {
 					const gate = settleGate;
@@ -134,7 +183,7 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 				});
 			},
 			(pi) => {
-				installMessageReceiver(pi, env, { pollIntervalMs: POLL_MS });
+				installMessageReceiver(pi, env, { pollIntervalMs: options.pollIntervalMs ?? POLL_MS });
 				pi.on("agent_start", () => {
 					runs += 1;
 				});
@@ -205,6 +254,7 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 					},
 				});
 			},
+			...(options.after ?? []),
 		],
 	});
 
@@ -218,7 +268,7 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 		refreshOnCreate: false,
 	});
 
-	const sessionManager = SessionManager.inMemory(dir);
+	const sessionManager = options.persisted ? SessionManager.open(childSession, dir, dir) : SessionManager.inMemory(dir);
 
 	const { session } = await createAgentSession({
 		cwd: dir,
@@ -235,6 +285,7 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 	const errors: string[] = [];
 
 	t.after(async () => {
+		if (crashed) return;
 		replyGate?.resolve();
 		await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
@@ -242,12 +293,15 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 		if (errors.length > 0) throw new Error(`Extension errors: ${errors.join("; ")}`);
 	});
 
-	// TUI mode: an interactive receiver, which a request can wake.
-	await session.bindExtensions({ mode: "tui", onError: (error) => errors.push(error.error) });
+	// TUI mode by default: an interactive receiver, which a request can wake.
+	await session.bindExtensions({ mode: options.mode ?? "tui", onError: (error) => errors.push(error.error) });
+	const inbox = inboxPathForSession(childSession);
 
 	return {
 		session,
-		inbox: inboxPathForSession(childSession),
+		dir,
+		sessionFile: childSession,
+		inbox,
 		get runs() {
 			return runs;
 		},
@@ -274,14 +328,37 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 			return { entered: gate.entered.promise, release: () => gate.release.resolve() };
 		},
 		letterIdsInSession() {
-			return sessionManager.getEntries().flatMap((entry) => {
-				if (entry.type !== "custom_message" || entry.customType !== "subagent_message") return [];
-				// Read the details as the JSON Pi persists, the way the transcript check reads them.
-				const details = parseJson(JSON.stringify(entry.details ?? null));
-				const letterId = isJsonObject(details) ? readJsonString(details.letterId) : undefined;
+			// Read the details as the JSON Pi persists, the way the transcript check reads them.
+			return sessionManager.getEntries().flatMap((entry) => letterIdOf(parseJson(JSON.stringify(entry))));
+		},
+		letterIdsInFile() {
+			if (!existsSync(childSession)) return [];
 
-				return letterId === undefined ? [] : [letterId];
-			});
+			return readFileSync(childSession, "utf8")
+				.split("\n")
+				.filter((line) => line.trim() !== "")
+				.flatMap((line) => letterIdOf(parseJson(line)));
+		},
+		pressEscape() {
+			session.clearQueue();
+			void session.abort();
+		},
+		async crash() {
+			crashed = true;
+			const transcript = existsSync(childSession) ? readFileSync(childSession) : undefined;
+			const inboxCopy = join(dir, "inbox-at-crash");
+			cpSync(inbox, inboxCopy, { recursive: true });
+			globalThis.piSubagentsMessageReceiverV1?.active?.close();
+			globalThis.piSubagentsMessageReceiverV1 = undefined;
+			// The abandoned session finishes its run and may write; the disk keeps what it held at the crash.
+			session.dispose();
+			await new Promise<void>((done) => setTimeout(done, POLL_MS * 5));
+			rmSync(childSession, { force: true });
+
+			if (transcript) writeFileSync(childSession, transcript);
+			rmSync(inbox, { recursive: true, force: true });
+			cpSync(inboxCopy, inbox, { recursive: true });
+			rmSync(inboxCopy, { recursive: true, force: true });
 		},
 	};
 }

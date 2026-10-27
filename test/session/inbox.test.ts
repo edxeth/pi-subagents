@@ -6,6 +6,7 @@ import {
 	deleteClaimedLetter,
 	inboxPathForSession,
 	type Letter,
+	listClaimedLetters,
 	listPendingLetters,
 	pruneStaleReceipts,
 	readClaimedLetter,
@@ -164,6 +165,24 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 
 		deleteClaimedLetter(claimed.path);
 		assert.equal(existsSync(claimed.path), false);
+	});
+
+	void it("lists the claimed letters oldest first, none when nothing was claimed", () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
+		assert.deepEqual(listClaimedLetters(inbox), []);
+		const earlier = letter({ sentAt: 1_700_000_000_100 });
+		const later = letter({ sentAt: 1_700_000_000_500 });
+		writeLetter(inbox, later);
+		writeLetter(inbox, earlier);
+		const claimed = listPendingLetters(inbox).map((name) => claimLetter(inbox, name));
+		writeFileSync(join(inbox, "claimed", "notes.txt"), "not a letter");
+
+		assert.deepEqual(listClaimedLetters(inbox), claimed);
+		assert.deepEqual(
+			listClaimedLetters(inbox).map((each) => each.id),
+			[later.id, earlier.id],
+			"arrival order: the later send was written first",
+		);
 	});
 
 	void it("reads a corrupt letter as undefined but keeps its id from the file name", () => {

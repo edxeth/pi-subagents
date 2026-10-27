@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { isJsonObject, parseJson, readJsonString } from "./session-json.ts";
 
 /** How much of the transcript one read takes; a long tail is read in pieces of this size. */
@@ -23,6 +24,28 @@ export interface RecordedLetterScanner {
 	scan(sessionFile: string, letterIds: ReadonlySet<string>): Set<string>;
 	/** Bytes read from session files so far. */
 	readonly bytesRead: number;
+}
+
+/**
+ * The letter ids that a session holds in memory: its `custom_message`
+ * entries of this custom type, read by `details.letterId` as the file scan
+ * below reads them. The memory can be ahead of the file: Pi writes a session
+ * file only once the session has a user or assistant message, so a letter
+ * recorded before that is held but not yet on disk.
+ */
+export function letterIdsInSession(entries: readonly SessionEntry[], customType: string): Set<string> {
+	const held = new Set<string>();
+
+	for (const entry of entries) {
+		if (entry.type !== "custom_message" || entry.customType !== customType) continue;
+		// The details as the JSON Pi persists, read like the file scan reads them.
+		const details = parseJson(JSON.stringify(entry.details ?? null));
+		const letterId = isJsonObject(details) ? readJsonString(details.letterId) : undefined;
+
+		if (letterId !== undefined) held.add(letterId);
+	}
+
+	return held;
 }
 
 /** The session file's size, or undefined before Pi creates it. */

@@ -60,7 +60,16 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 			{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: SENDER.inbox },
 			{ pollIntervalMs: 20 },
 		);
-		const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
+
+		// The run is inside Pi's agent loop, which has a live abort signal.
+		const ctx = extensionContext({
+			mode: "print",
+			hasUI: false,
+			cwd: "/repo",
+			isIdle: () => false,
+			signal: new AbortController().signal,
+		});
+
 		recorder.emit(sessionStartEvent(), ctx);
 		// The child's print-mode run: busy, and positively running.
 		recorder.emit({ type: "agent_start" }, ctx);

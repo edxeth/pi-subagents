@@ -8,6 +8,7 @@ import type {
 	ToolExecutionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import {
+	type ClaimedLetter,
 	claimLetter,
 	deleteClaimedLetter,
 	ensureInbox,
@@ -19,9 +20,14 @@ import {
 	removeInbox,
 	writeReceipt,
 } from "../session/inbox.ts";
-import { createRecordedLetterScanner } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
+import {
+	type IncomingMessage,
+	type RebuiltLetter,
+	type RecoverySlot,
+	trackClaimedLetters,
+} from "./claimed-letter-recovery.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
 import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
@@ -32,12 +38,16 @@ import {
 	childFacts,
 	launchedParentAgent,
 	type MemberFacts,
-	type MemberRelation,
 	parentFactsFromAgent,
 	readOwnMessageRules,
 	ruleMatches,
 } from "./message-rules.ts";
-import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "./receiver-delivery-state.ts";
+import {
+	type DeliveryState,
+	type DeliveryStateSlot,
+	type ReceiverActivity,
+	trackDeliveryState,
+} from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
 
 /**
@@ -67,29 +77,21 @@ import { installTaskScope } from "./task-scope.ts";
  * live handle would keep a `pi -p` child, and the parent waiting for its exit,
  * alive forever.
  *
- * The transcript check reads only what Pi appended since the last check
- * (`inbox-transcript.ts`). It stops for a letter once a run that started after
- * the letter was shown has settled: every way of showing a letter (a steer, a
- * wake, a quiet append, the closing cutoff) has recorded it by then, unless
- * Escape cleared the queued steer. Such a letter stays in `claimed/`.
- *
- * Out of scope here: showing claimed letters again after a crash, an Escape or
- * a reload (ticket 05).
+ * A claimed letter is deleted once the transcript file records it, and shown
+ * again when the session should hold it and does not: after a crash, an
+ * Escape that cleared a queued steer, or a reload (`claimed-letter-recovery.ts`).
  */
 
 /** The backstop poll beside the folder watcher, which can miss events (network folders, a recreated inbox). */
 const INBOX_POLL_INTERVAL_MS = 1000;
 
 /**
- * What one process keeps across `/reload`: one consumer, the claimed letters
- * not yet found in the transcript, and the delivery state (`receiver-delivery-state.ts`).
+ * What one process keeps across `/reload`: one consumer, the shown letters
+ * not yet found in the transcript (`claimed-letter-recovery.ts`), and the
+ * delivery state (`receiver-delivery-state.ts`).
  */
-interface ReceiverSlot extends DeliveryStateSlot {
+interface ReceiverSlot extends DeliveryStateSlot, RecoverySlot {
 	active: { close(): void } | undefined;
-	/** Letter id to claimed path. */
-	unacknowledged: Map<string, string>;
-	/** Letter id to the run count (`DeliveryState.runs`) when it was shown; optional for a slot an older runtime made. */
-	shownAtRun?: Map<string, number>;
 }
 
 declare global {
@@ -134,17 +136,6 @@ export interface InboxReceiver {
 	start: () => void;
 }
 
-/** The details of a delivered letter; `letterId` is what the transcript check matches. */
-interface IncomingMessageDetails {
-	letterId: string;
-	kind: Letter["kind"];
-	relation: MemberRelation;
-	from: { name: string; agent: string };
-	replyTo: string | undefined;
-}
-
-type IncomingMessage = Omit<CustomMessageEntryDraft, "type"> & { details: IncomingMessageDetails };
-
 /** When a letter is shown: at session start, while the run goes on, or in the print-mode closing cutoff. */
 type DrainPhase = "start" | "live" | "cutoff";
 
@@ -188,6 +179,12 @@ function unknownSenderRefusal(messageFrom: MessageRule): string {
 	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(messageFrom)}) does not allow it`;
 }
 
+/** Drop a claimed letter at intake: delete it and answer its sender with a "dropped" receipt. */
+function dropLetter(inbox: string, claimed: ClaimedLetter, reason: string): void {
+	deleteClaimedLetter(claimed.path);
+	writeReceipt(inbox, { id: claimed.id, verdict: "dropped", detail: reason });
+}
+
 /** How the receiver finds its session when it claims a letter: the closing cutoff, or what `DeliveryState` says. */
 type ClaimState = "cutoff" | "running" | "idle";
 
@@ -195,8 +192,14 @@ type ClaimState = "cutoff" | "running" | "idle";
  * Whether showing a letter starts a turn: a request that arrives while an
  * interactive receiver is idle and the operator has not just stopped it.
  */
-function wouldWake(letter: Letter, phase: DrainPhase, state: ClaimState, current: ExtensionContext, stopped: boolean) {
-	return phase === "live" && letter.kind === "request" && state === "idle" && !stopped && !isOneShot(current);
+function wouldWake(
+	kind: Letter["kind"],
+	phase: DrainPhase,
+	state: ClaimState | ReceiverActivity,
+	current: ExtensionContext,
+	stopped: boolean,
+) {
+	return phase === "live" && kind === "request" && state === "idle" && !stopped && !isOneShot(current);
 }
 
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
@@ -233,13 +236,16 @@ function intakeRefusal(
 export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOptions): InboxReceiver {
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
 
-	const slot: ReceiverSlot = (globalThis.piSubagentsMessageReceiverV1 ??= {
-		active: undefined,
-		unacknowledged: new Map(),
-	});
+	const slot: ReceiverSlot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined });
 
 	const delivery: DeliveryState = trackDeliveryState(pi, slot);
-	const scanner = createRecordedLetterScanner(SUBAGENT_MESSAGE_CUSTOM_TYPE);
+
+	const recovery = trackClaimedLetters(slot, {
+		pi,
+		runs: () => delivery.runs(),
+		wakes: (message, current) =>
+			wouldWake(message.details.kind, "live", delivery.activity(current), current, delivery.stopped()),
+	});
 
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
@@ -346,53 +352,67 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const claimed = claimLetter(here.inbox, name);
 
 		if (!claimed) return true;
-		const letter = readClaimedLetter(claimed);
-		const sender = letter && senderOf(letter, here, current);
+		const rebuilt = rebuild(claimed, here, current);
 
-		const drop = (reason: string) => {
-			deleteClaimedLetter(claimed.path);
-			writeReceipt(here.inbox, { id: claimed.id, verdict: "dropped", detail: reason });
-		};
-
-		if (!letter || !sender) {
-			drop(letter ? unknownSenderRefusal(options.messageFrom) : "the letter could not be read");
+		if ("refusal" in rebuilt) {
+			dropLetter(here.inbox, claimed, rebuilt.refusal);
 
 			return true;
 		}
 
-		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
-		const wakes = wouldWake(letter, phase, activity, current, delivery.stopped());
-
+		const { message, content, letter, sender } = rebuilt;
+		const wakes = wouldWake(letter.kind, phase, activity, current, delivery.stopped());
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
-		const refusal =
-			intakeRefusal(letter, sender, content, options.messageFrom) ?? admitLetterToTask(letter, content, wakes);
+		const refusal = admitLetterToTask(letter, content, wakes);
 
 		if (refusal) {
-			drop(refusal);
+			dropLetter(here.inbox, claimed, refusal);
 
 			return true;
 		}
 
-		const message: IncomingMessage = {
-			customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
-			content,
-			display: true,
-			details: {
-				letterId: letter.id,
-				kind: letter.kind,
-				relation: sender.relation,
-				from: { name: sender.shownAs.name, agent: sender.shownAs.agent },
-				replyTo: letter.replyTo,
-			},
-		};
-
 		const state = show(message, activity, drafts, wakes);
-		slot.unacknowledged.set(letter.id, claimed.path);
-		(slot.shownAtRun ??= new Map()).set(letter.id, delivery.runs());
+		recovery.track(here.inbox, claimed, message, wakes);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
 
 		return true;
+	}
+
+	/** The message that shows a claimed letter, or why intake drops it; the budgets are charged separately, once. */
+	function rebuild(
+		claimed: ClaimedLetter,
+		here: ReceiverPlace,
+		current: ExtensionContext,
+	): (RebuiltLetter & { content: string; letter: Letter; sender: KnownSender }) | { refusal: string } {
+		const letter = readClaimedLetter(claimed);
+
+		if (!letter) return { refusal: "the letter could not be read" };
+		const sender = senderOf(letter, here, current);
+
+		if (!sender) return { refusal: unknownSenderRefusal(options.messageFrom) };
+		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
+		const refusal = intakeRefusal(letter, sender, content, options.messageFrom);
+
+		if (refusal) return { refusal };
+
+		return {
+			message: {
+				customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
+				content,
+				display: true,
+				details: {
+					letterId: letter.id,
+					kind: letter.kind,
+					relation: sender.relation,
+					from: { name: sender.shownAs.name, agent: sender.shownAs.agent },
+					replyTo: letter.replyTo,
+				},
+			},
+			content,
+			letter,
+			sender,
+		};
 	}
 
 	function drain(phase: DrainPhase): CustomMessageEntryDraft[] {
@@ -410,34 +430,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	}
 
 	/** Delete the claimed letters the transcript now records. */
-	function acknowledgeRecorded(): void {
-		const transcript = place?.transcript;
-
-		if (slot.unacknowledged.size === 0 || !transcript) return;
-		const pending = new Set(slot.unacknowledged.keys());
-
-		for (const id of scanner.scan(transcript, pending)) {
-			deleteClaimedLetter(slot.unacknowledged.get(id) ?? "");
-			slot.unacknowledged.delete(id);
-			slot.shownAtRun?.delete(id);
-		}
-	}
-
-	/** Stop checking the letters a settled run that started after them did not record; they stay claimed. */
-	function forgetUnrecorded(): void {
-		const shownAtRun = (slot.shownAtRun ??= new Map());
-
-		for (const id of slot.unacknowledged.keys()) {
-			const shown = shownAtRun.get(id);
-
-			// A letter an older runtime showed: from now on, like a letter shown now.
-			if (shown === undefined) shownAtRun.set(id, delivery.runs());
-			else if (shown < delivery.runs()) {
-				slot.unacknowledged.delete(id);
-				shownAtRun.delete(id);
-			}
-		}
-	}
+	const acknowledgeRecorded = () => recovery.acknowledge(place?.transcript);
 
 	/** Timer and watcher callbacks have no caller to throw to; an uncaught error would end the session. */
 	function runInBackground(operation: () => void): void {
@@ -450,12 +443,20 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	function start(): void {
 		const here = place;
+		const current = ctx;
 
-		if (!ctx || !here || poll || cutOff) return;
+		if (!current || !here || poll || cutOff) return;
 		// One consumer per process: a runtime that missed its shutdown stops claiming now.
 		slot.active?.close();
 		slot.active = consumer;
 		(options.prepareInbox ?? ensureInbox)(here.inbox);
+		// Claimed letters first: they arrived before every letter still waiting.
+		recovery.recover(
+			current,
+			here,
+			(claimed) => rebuild(claimed, here, current),
+			(claimed, reason) => dropLetter(here.inbox, claimed, reason),
+		);
 		drain("start");
 
 		watcher = watch(here.inbox, () => runInBackground(() => drain("live")));
@@ -482,6 +483,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		ctx = startCtx;
 		place = options.place(startCtx);
 		cutOff = false;
+		recovery.keepOnly(place.inbox);
 
 		if (options.startsAtSessionStart(startCtx)) start();
 	});
@@ -497,9 +499,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	pi.on("turn_end", () => acknowledgeRecorded());
 
-	pi.on("agent_settled", () => {
+	pi.on("agent_settled", (event, settledCtx) => {
+		// A settle that was in flight during a reload reaches the replaced runtime (no `ctx`) with an invalid context.
+		if (!ctx || !place) return;
 		acknowledgeRecorded();
-		forgetUnrecorded();
+		recovery.settled(settledCtx, place, event.aborted);
 	});
 
 	pi.on("agent_end", () => openTools.clear());
@@ -518,12 +522,15 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		return entries.length > 0 ? { entries: [...event.entries, ...entries], continue: true } : undefined;
 	});
 
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event, shutdownCtx) => {
 		stopWatching();
 
 		if (slot.active === consumer) slot.active = undefined;
 		ctx = undefined;
 		acknowledgeRecorded();
+
+		// The check of a settle this runtime will see only after the reload made its context invalid.
+		if (event.reason === "reload" && place) recovery.reloading(shutdownCtx, place);
 	});
 
 	return { start };

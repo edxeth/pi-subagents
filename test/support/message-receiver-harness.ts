@@ -1,5 +1,10 @@
 import { join } from "node:path";
-import type { AgentBeforeSettleEvent, ExtensionContext, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
+import {
+	type AgentBeforeSettleEvent,
+	type ExtensionContext,
+	type SessionBoundaryDraft,
+	SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { createLetterId, inboxPathForSession, type Letter } from "../../src/session/inbox.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
@@ -54,6 +59,8 @@ export function letter(overrides: Partial<Letter> = {}): Letter {
 export interface ReceiverHarness {
 	recorder: ExtensionRecorder;
 	ctx: ExtensionContext;
+	/** The session the context reads; a test appends to it what Pi would record. */
+	sessionManager: SessionManager;
 	sessionFile: string;
 	inbox: string;
 	setIdle(idle: boolean): void;
@@ -73,6 +80,8 @@ export function receiverHarness(
 		 * session, null a launch from before the variable existed.
 		 */
 		parentAgent?: string | null;
+		/** Pi reports the session file it was launched with; otherwise the session has no file, as a `no-session` child. */
+		persisted?: boolean;
 	} = {},
 ): ReceiverHarness {
 	const sessionFile = join(createTestDir(), "child.jsonl");
@@ -89,11 +98,18 @@ export function receiverHarness(
 		pollIntervalMs: options.pollIntervalMs ?? FAST_POLL_MS,
 	});
 
-	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", isIdle: () => idle });
+	const sessionManager = SessionManager.inMemory("/repo");
+
+	if (options.persisted) sessionManager.getSessionFile = () => sessionFile;
+	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", isIdle: () => idle, sessionManager });
+	// Pi's agent loop has a live abort signal while the session is busy with a run (`ctx.signal` is a getter in Pi).
+	const loop = new AbortController();
+	Object.defineProperty(ctx, "signal", { get: () => (idle ? undefined : loop.signal) });
 
 	return {
 		recorder,
 		ctx,
+		sessionManager,
 		sessionFile,
 		inbox: inboxPathForSession(sessionFile),
 		setIdle: (value) => {
