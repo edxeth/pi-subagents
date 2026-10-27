@@ -30,6 +30,9 @@ import {
 
 const dirs: string[] = [];
 
+/** A pid above the Linux and macOS pid limits. */
+const UNREACHABLE_PID = 42_424_242;
+
 const NEEDS_INPUT = { type: "ping", name: "child", message: "Which branch should I use?" } as const;
 
 function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -125,6 +128,71 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			assert.equal(result.ping, undefined, "a cancel result carries no question");
 			assert.notEqual(result.exitCode, 0);
 			assert.equal(buildCompletedSubagentResult(running, result).status, "cancelled");
+			assert.equal(routedKind(running, result), "cancelled");
+		});
+	}
+
+	// Row 1 comes before row 3: a stop by the parent while the time-limit kill is under way is still a stop.
+	for (const sidecar of [{ type: "done" }, NEEDS_INPUT] satisfies JsonObject[]) {
+		void it(`row 1 over row 3: a background child stopped during its time-limit kill is cancelled, also when its sidecar says ${sidecar.type}`, async () => {
+			const sessionFile = makeSession();
+			const child = new ChildProcess();
+			const controller = new AbortController();
+
+			const running = makeRunning(sessionFile, {
+				childProcess: child,
+				timeoutExpiry: { kind: "timeout", seconds: 1 },
+			});
+
+			const watching = watchBackgroundSubagentWithRuntime(
+				running,
+				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				controller.signal,
+			);
+
+			writeSubagentExitSidecar(sessionFile, sidecar);
+			controller.abort();
+			child.emit("exit", 0);
+			const result = await settleWithin(watching, 3000, "background child stopped during its time-limit kill");
+
+			assert.equal(result.error, "cancelled");
+			assert.equal(result.ping, undefined);
+			assert.equal(routedKind(running, result), "cancelled");
+		});
+
+		void it(`row 1 over row 3: the same stop is cancelled when the group cannot be confirmed stopped (sidecar ${sidecar.type})`, async () => {
+			const sessionFile = makeSession();
+			const child = new ChildProcess();
+			// A pid no process can have: the abort's real group signal reaches nothing; the probes below decide.
+			Object.defineProperty(child, "pid", { value: UNREACHABLE_PID });
+			const controller = new AbortController();
+
+			const running = makeRunning(sessionFile, {
+				childProcess: child,
+				timeoutExpiry: { kind: "timeout", seconds: 1 },
+			});
+
+			const watching = watchBackgroundSubagentWithRuntime(
+				running,
+				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				controller.signal,
+				{
+					timeoutKillEscalationMs: 100,
+					processProbe: { platform: "linux", kill: () => true },
+					readProcessTable: () => Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
+				},
+			);
+
+			writeSubagentExitSidecar(sessionFile, sidecar);
+			controller.abort();
+			child.emit("exit", 0);
+			const result = await settleWithin(watching, 3000, "unconfirmed group stopped during its time-limit kill");
+
+			assert.equal(result.timeoutKillFailed, true);
+			assert.equal(result.error, "cancelled");
+			// The unconfirmed-group result says that processes may still run (buildBackgroundUnconfirmedAbortResult).
+			assert.equal(result.summary, "Subagent cancelled, but its process group could not be confirmed stopped.");
+			assert.equal(result.ping, undefined);
 			assert.equal(routedKind(running, result), "cancelled");
 		});
 	}

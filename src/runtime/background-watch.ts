@@ -398,8 +398,8 @@ function watchBackgroundGeneration(
 				return;
 			}
 
-			// A stop by the parent or the user is cancelled, as for an unconfirmed group below.
-			if (signal.aborted && !running.timeoutExpiry) {
+			// A stop by the parent or the user is cancelled, also during a time-limit kill (ADR 0006 precedence, row 1).
+			if (signal.aborted) {
 				finish({ kind: "result", result: buildBackgroundAbortResult(running, code, exitSignal) });
 
 				return;
@@ -422,7 +422,7 @@ function watchBackgroundGeneration(
 		) => {
 			running.timeoutKillFailed = true;
 
-			if (signal.aborted && !running.timeoutExpiry) {
+			if (signal.aborted) {
 				finish({ kind: "result", result: buildBackgroundUnconfirmedAbortResult(running, code, exitSignal) });
 
 				return;
