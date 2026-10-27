@@ -65,9 +65,13 @@ export function createAskParent(outcome: QuestionOutcome, parentGone: () => bool
 				{ signal },
 			);
 		} catch (error) {
+			// `askParent` throws only when nothing was sent.
 			withdrawOpenQuestion(id);
 			throw error;
 		}
+
+		// The letter is out and the parent may hold it: the question stays open; the call still fails with the error.
+		if (path.path === "unresolved") throw path.error;
 
 		const to = question.recipient.label;
 

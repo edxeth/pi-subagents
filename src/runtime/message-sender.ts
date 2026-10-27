@@ -29,8 +29,6 @@ const RECEIPT_POLL_MS = 50;
 const STALE_RECEIPT_AGE_MS = 10 * 60_000;
 
 export interface OutgoingMessage {
-	/** The letter id when the caller reserved it before sending (a question); otherwise a new one. */
-	id?: string;
 	kind: MessageKind;
 	body: string;
 	replyTo: string | undefined;
@@ -101,8 +99,20 @@ export async function sendLetter(
 	message: OutgoingMessage,
 	wait: ReceiptWait = {},
 ): Promise<SendReceipt> {
+	const id = createLetterId();
+	publishLetter(recipient, sender, message, id);
+
+	return awaitReceipt(recipient, id, wait);
+}
+
+/** Write the letter under `id` into the recipient's inbox; once this returns, a receiver may take it. */
+export function publishLetter(
+	recipient: MessageRecipient,
+	sender: LetterSender,
+	message: OutgoingMessage,
+	id: string,
+): void {
 	const { inbox } = recipient;
-	const id = message.id ?? createLetterId();
 
 	pruneStaleReceipts(inbox, STALE_RECEIPT_AGE_MS);
 	writeLetter(inbox, {
@@ -113,8 +123,6 @@ export async function sendLetter(
 		sentAt: Date.now(),
 		from: sender,
 	});
-
-	return awaitReceipt(recipient, id, wait);
 }
 
 /** Wait for the receipt of a letter already written, until the time limit or an abort; "queued" when none came. */

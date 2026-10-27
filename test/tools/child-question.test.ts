@@ -1,7 +1,7 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { TestContext } from "node:test";
 import { join } from "node:path";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import {
@@ -49,6 +49,20 @@ import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
  * writes receipts as a receiver does, or the real top-level receiver.
  */
 
+/** A parent session that has recorded nothing yet; a restarted parent process reuses it. */
+function newParentSession(): SessionManager {
+	const dir = createTestDir();
+
+	return SessionManager.create(dir, dir);
+}
+
+/** A parent process that crashed: its receiver stops, and the next process starts with fresh messaging state. */
+function crashParentProcess(): void {
+	globalThis.piSubagentsMessageReceiverV1?.active?.close();
+	globalThis.piSubagentsMessageReceiverV1 = undefined;
+	globalThis.piSubagentsParentInboxV1 = undefined;
+}
+
 /**
  * A real top-level parent that launched the child at `childSession`; `awaited` puts it in a sync wait for it.
  * Its receiver starts with the launch, or, with `deferReceiver`, when the test calls `startReceiver`.
@@ -59,11 +73,10 @@ function realParent(
 	mode: "tui" | "print",
 	awaited: boolean,
 	deferReceiver = false,
+	sessionManager = newParentSession(),
 ) {
 	const parent = new ExtensionRecorder();
 	registerParentMessaging(parent.api, () => true, {}, { pollIntervalMs: 20 });
-	const dir = createTestDir();
-	const sessionManager = SessionManager.create(dir, dir);
 	// Pi's agent loop has a live abort signal while the parent runs.
 	const loop = new AbortController();
 
@@ -103,6 +116,17 @@ function realParent(
 	t.after(() => parent.emit(sessionShutdownEvent(), ctx));
 
 	return { parent, inbox, startReceiver };
+}
+
+/** The letter id in a letter file name (`<order time>-<sequence>-<letter id>.json`). */
+function letterIdOf(fileName: string): string {
+	return fileName.replace(/^.*-(m-[0-9a-f]{8})\.json$/, "$1");
+}
+
+/** A receipt file that is not JSON: the sender's receipt reader throws on it. */
+function writeUnreadableReceipt(inbox: string, id: string): void {
+	mkdirSync(join(inbox, "receipts"), { recursive: true });
+	writeFileSync(join(inbox, "receipts", `${id}.json`), "{ not json");
 }
 
 /** The details of every message a parent showed its model. */
@@ -244,6 +268,44 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(takeReceipt(inbox, id ?? ""), undefined, "and gets no second receipt");
 	});
 
+	void it("a question recovery shows to a live parent is marked accepted: after a second crash, a print-mode parent shows it again instead of declining it", async (t) => {
+		mockExit(t, ["setTimeout", "Date"]);
+		const sessionFile = childSessionFile();
+		const session = newParentSession();
+		const first = realParent(t, sessionFile, "tui", false, true, session);
+		const child = loadChild(t, { sessionFile, parentInbox: first.inbox });
+		let crashed = false;
+
+		const result = await drive(t, child.ask({}), () => {
+			const [name] = listPendingLetters(first.inbox);
+
+			if (crashed || !name) return;
+			// The parent's earlier process claimed the question and crashed before its intake.
+			assert.ok(claimLetter(first.inbox, name));
+			crashed = true;
+			first.startReceiver();
+		});
+
+		// Recovery writes no receipt, so the child's wait ends without one: the live path.
+		assert.match(textOf(result), /^Queued for parent: no receipt yet\..*Your question is open/);
+		assert.equal(shownDetails(first.parent).length, 1, "the live parent shows the recovered question");
+		const [claimed] = listClaimedLetters(first.inbox);
+		assert.ok(claimed);
+		assert.equal(isClaimAccepted(claimed), true, "the live decision is recorded on the claim");
+
+		// The parent crashes again before its transcript records the letter, and comes back in print mode.
+		crashParentProcess();
+		const second = realParent(t, sessionFile, "print", false, true, session);
+		second.startReceiver();
+
+		assert.equal(shownDetails(second.parent).length, 1, "shown again, not declined");
+		assert.equal(takeReceipt(first.inbox, claimed.id), undefined, "no declined receipt");
+		assert.deepEqual(
+			listClaimedLetters(first.inbox).map((letter) => letter.id),
+			[claimed.id],
+		);
+	});
+
 	void it("a parent that accepts a question marks its claim accepted until its transcript records the letter", async (t) => {
 		mockExit(t, ["setTimeout", "Date"]);
 		const sessionFile = childSessionFile();
@@ -373,6 +435,44 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		// The failed call withdrew its reservation: the next question fails the same way, not as a second open question.
 		await assert.rejects(drive(t, child.ask({})), { code: "ENOTDIR" });
 		assert.equal(sidecar(child.sessionFile), undefined);
+	});
+
+	// A failed receipt read after the letter went out: whether the question is still the child's decides what happens.
+	void it("a receipt that cannot be read while the question is still pending: the letter is taken back and nothing stays open", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+
+		const call = drive(t, child.ask({}), () => {
+			const [name] = listPendingLetters(child.parentInbox);
+
+			if (name) writeUnreadableReceipt(child.parentInbox, letterIdOf(name));
+		});
+
+		await assert.rejects(call, SyntaxError, "the original error surfaces");
+		assert.deepEqual(listPendingLetters(child.parentInbox), [], "the unsent question was taken back");
+		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
+		assert.match(textOf(next), /^Accepted by parent/, "nothing was left open");
+	});
+
+	void it("a receipt that cannot be read after the parent took the question: the question stays open and no second one goes out", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+		let claimed: string | undefined;
+
+		const call = drive(t, child.ask({}), () => {
+			const [name] = listPendingLetters(child.parentInbox);
+
+			if (!name) return;
+			claimed = claimLetter(child.parentInbox, name)?.id;
+			writeUnreadableReceipt(child.parentInbox, claimed ?? "");
+		});
+
+		await assert.rejects(call, SyntaxError, "the original error surfaces");
+		await assert.rejects(
+			drive(t, child.ask({ message: "And the table name?" })),
+			new RegExp(`^Error: Refused: your question ${claimed} to your parent is still open`),
+		);
+		assert.deepEqual(listPendingLetters(child.parentInbox), [], "no second question was written");
 	});
 
 	void it("a question the parent drops opens nothing and records nothing", async (t) => {

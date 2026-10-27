@@ -75,8 +75,10 @@ export function noteAcceptedQuestion(claimed: ClaimedLetter, letter: Letter): vo
 
 /**
  * At recovery: a claimed question that intake never accepted is declined as
- * `declineQuestion` does at intake (`{ declined: true }`); every other
- * rebuilt letter, an accepted question included, passes through unchanged.
+ * `declineQuestion` does at intake (`{ declined: true }`), or, when this
+ * session can answer it live, marked accepted before it is shown, so a later
+ * recovery shows it again instead of deciding it again. Every other rebuilt
+ * letter, an accepted question included, passes through unchanged.
  */
 export function recoveredLetter<Rebuilt extends { letter: Letter; sender: QuestionSender }>(
 	rebuilt: Rebuilt | { refusal: string },
@@ -86,5 +88,8 @@ export function recoveredLetter<Rebuilt extends { letter: Letter; sender: Questi
 ): Rebuilt | { refusal: string } | { declined: true } {
 	if ("refusal" in rebuilt || isClaimAccepted(claimed)) return rebuilt;
 
-	return declineQuestion(inbox, claimed, rebuilt.letter, rebuilt.sender, oneShot) ? { declined: true } : rebuilt;
+	if (declineQuestion(inbox, claimed, rebuilt.letter, rebuilt.sender, oneShot)) return { declined: true };
+	noteAcceptedQuestion(claimed, rebuilt.letter);
+
+	return rebuilt;
 }

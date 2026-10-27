@@ -2,8 +2,8 @@ import { type LetterSender, withdrawLetter } from "../session/inbox.ts";
 import {
 	awaitReceipt,
 	type MessageRecipient,
+	publishLetter,
 	type ReceiptWait,
-	sendLetter,
 	type SendReceipt,
 } from "./message-sender.ts";
 
@@ -33,7 +33,13 @@ export type QuestionPath =
 	/** The parent cannot answer live; `reason` says why. The parent never shows a letter for it. */
 	| { path: "ask-and-end"; messageId: string; reason: string }
 	/** Nothing is open and nothing is recorded: the parent dropped the question, or the call was stopped first. */
-	| { path: "refused"; text: string };
+	| { path: "refused"; text: string }
+	/**
+	 * The letter is out and a receiver took it, but its receipt could not be
+	 * read: the parent may hold the question, so it stays open. `error` is the
+	 * failure of the receipt wait.
+	 */
+	| { path: "unresolved"; error: unknown };
 
 /** The reason a parent whose process has exited cannot answer live. */
 const NO_PARENT_PROCESS = "your parent has no running process";
@@ -79,7 +85,12 @@ async function afterStop(recipient: MessageRecipient, receipt: SendReceipt): Pro
 	return fromReceipt(late) ?? { path: "live", receipt: late };
 }
 
-/** Send `body` as a question to the parent at `recipient` under the reserved letter id `id`, and find its path. */
+/**
+ * Send `body` as a question to the parent at `recipient` under the reserved
+ * letter id `id`, and find its path. It throws only when nothing was sent:
+ * the letter could not be written, or it was taken back after a failed
+ * receipt read.
+ */
 export async function askParent(
 	recipient: MessageRecipient,
 	sender: LetterSender,
@@ -88,7 +99,19 @@ export async function askParent(
 	wait: ReceiptWait = {},
 ): Promise<QuestionPath> {
 	if (parentGone()) return { path: "ask-and-end", messageId: question.id, reason: NO_PARENT_PROCESS };
-	const receipt = await sendLetter(recipient, sender, { kind: "question", ...question }, wait);
+	// A failure here throws before anything is sent.
+	publishLetter(recipient, sender, { kind: "question", body: question.body, replyTo: question.replyTo }, question.id);
+	let receipt: SendReceipt;
+
+	try {
+		receipt = await awaitReceipt(recipient, question.id, wait);
+	} catch (error) {
+		// A failed receipt read is no proof that nothing was sent: take the letter back unless a receiver took it.
+		if (withdrawLetter(recipient.inbox, question.id)) throw error;
+
+		return { path: "unresolved", error };
+	}
+
 	const decided = fromReceipt(receipt);
 
 	if (decided) return decided;
