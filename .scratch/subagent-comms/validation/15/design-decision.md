@@ -33,3 +33,10 @@ Toggle: a new `PI_SUBAGENT_DISABLE_DURABLE_TURN=1` (not the coordinator-only-tur
 Scope: RPC mode and no-UI hosts that are not print modes keep the sync wait. Interactive parents are unchanged (the hold never runs in the TUI), so no Herdr scenario is needed.
 
 The repository has no property-testing library; the decline rule is covered by a table test over every case (`test/runtime/question-intake.test.ts`).
+
+## Round 1 repairs (review 2026-10-27)
+
+- Watched parents. A background child that holds for its own children writes `<session>.durable-wait` (`src/session/durable-wait-marker.ts`). It writes the marker at its first hold and keeps it until `agent_settled` or `session_shutdown`. It also removes a stale marker at `session_start`. The caller's terminal-summary reaper (`background-watch.ts`) skips a child while the marker exists, and it starts its stability clock again after the marker is gone. The grace period is unchanged.
+- Late launches. The closing cutoff can run at the boundary of the last report, before Pi continues the run with that report. When the continuation launches or resumes a child, the receiver's subscription to the running registry undoes the cutoff (`reopenAfterCutoff`). It watches the inbox again and shows the letters that arrived in the meantime. This works in both handler orders.
+- Earlier continuations and alerts. The hold does not start when an earlier handler already set `event.continue`; the next boundary holds instead. While the run is held, the attention poll queues due alerts as steers, and the parent sink wakes the hold. An alert that was due before the hold is delivered in one of two ways. If the alert handler is loaded first, its boundary handler continues the run. If it is loaded second, the poll delivers the alert within one poll interval (2 s).
+- Roster. In a durable-turn session, `awaitVerifierLaunches` labels `llm-as-a-verifier` agents `tool_return: wait_here`.
