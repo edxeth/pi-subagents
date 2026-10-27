@@ -1,0 +1,14 @@
+{
+  "agent": "bp-asker",
+  "name": "code-asker",
+  "pid": 3728942,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-background-parent-w8VnIJ/sessions/off/2026-10-27T18-00-06-445Z_e6f9c42f-452c6620-aba02286-7f15.jsonl",
+  "sessionFile": "/tmp/pi-fm-background-parent-w8VnIJ/sessions/off/2026-10-27T18-00-06-445Z_e6f9c42f-452c6620-aba02286-7f15.jsonl",
+  "parentInbox": "/tmp/pi-fm-background-parent-w8VnIJ/sessions/off/2026-10-27T18-00-01-481Z_01a17e84-e6c6-732c-b8f3-d70848283f2e.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-background-parent-w8VnIJ/sessions/off/2026-10-27T18-00-01-481Z_01a17e84-e6c6-732c-b8f3-d70848283f2e.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/tmp/pi-fm-background-parent-w8VnIJ/artifacts/off/artifacts/01a17e84-e6c6-732c-b8f3-d70848283f2e/tree",
+  "messagingOff": false
+}
