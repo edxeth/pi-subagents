@@ -1,0 +1,18 @@
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✔ starts reading its inbox at its first launch, not before (68.996735ms)
+  ✔ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (258.893611ms)
+  ✔ drops a letter from anyone who is not its child (52.758068ms)
+  ✔ keeps one consumer across /reload and never calls the runtime it replaced (113.970505ms)
+  ✔ gives a session without a session file a private temporary inbox, removed when the process quits (53.768829ms)
+  ✔ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (7.685541ms)
+  ✔ after /new and /resume of the original session, still knows the children it launched there (4.345672ms)
+  ✔ starts no second consumer in a subagent, whose own receiver reads its inbox (2011.165867ms)
+✔ a parent receives its children's messages (ADR 0006, ticket 04) (2575.206024ms)
+ℹ tests 8
+ℹ suites 1
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4886.07301

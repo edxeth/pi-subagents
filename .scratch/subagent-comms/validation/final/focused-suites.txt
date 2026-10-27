@@ -1,0 +1,158 @@
+== test/agents/message-rule-fields.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 16
+ℹ tests 16
+== test/agents/registration-gating.test.ts (before the expected-handler update; rerun below)
+exit 1
+✖ extension registration gating (30.580077ms)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 2
+ℹ tests 3
+✖ registers the full subagent surface when an agent definition exists (17.841102ms)
+== test/launch/builtin-extension-launch.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 24
+ℹ tests 24
+== test/launch/child-message-tool-launch.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 3
+ℹ tests 3
+== test/launch/config.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 48
+ℹ tests 48
+== test/launch/herdr-interactive-launch.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 8
+ℹ tests 8
+== test/launch/message-rules-launch.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 5
+ℹ tests 5
+== test/runtime/child-observation.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 13
+ℹ tests 13
+== test/runtime/child-progress-observer.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 11
+ℹ tests 11
+== test/runtime/message-budgets.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 10
+ℹ tests 10
+== test/runtime/message-envelope.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 7
+ℹ tests 7
+== test/runtime/message-receiver-delivery-state.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 7
+ℹ tests 7
+== test/runtime/message-receiver-exit.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 2
+ℹ tests 2
+== test/runtime/message-receiver-identity.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 8
+ℹ tests 8
+== test/runtime/message-receiver.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 18
+ℹ tests 18
+== test/runtime/message-rules-enumeration.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 6
+ℹ tests 6
+== test/runtime/message-rules.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 4
+ℹ tests 4
+== test/runtime/message-sender.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 7
+ℹ tests 7
+== test/runtime/message-targets.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 5
+ℹ tests 5
+== test/runtime/parent-inbox-receiver.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 12
+ℹ tests 12
+== test/runtime/resume-grant.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 149
+ℹ tests 149
+== test/runtime/task-scope.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 5
+ℹ tests 5
+== test/session/inbox.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 14
+ℹ tests 14
+== test/session/inbox-transcript.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 6
+ℹ tests 6
+== test/session/task-budget-sidecar.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 4
+ℹ tests 4
+== test/tools/child-messaging.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 6
+ℹ tests 6
+== test/tools/subagent-message-tool.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 8
+ℹ tests 8
+== test/tools/subagent-status-tool.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 14
+ℹ tests 14
+== test/tools/tool-policy.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 36
+ℹ tests 36
+== test/tools/worktree-child.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 18
+ℹ tests 18
+== test/agents/registration-gating.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 3
+ℹ tests 3

@@ -1,0 +1,47 @@
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✔ starts reading its inbox at its first launch, not before (69.152322ms)
+  ✔ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (259.341041ms)
+  ✔ drops a letter from anyone who is not its child (52.123637ms)
+  ✔ keeps one consumer across /reload and never calls the runtime it replaced (113.385485ms)
+  ✔ gives a session without a session file a private temporary inbox, removed when the process quits (53.583138ms)
+  ✖ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (3013.694059ms)
+  ✖ after /new and /resume of the original session, still knows the children it launched there (7.795347ms)
+  ✔ starts no second consumer in a subagent, whose own receiver reads its inbox (2015.578693ms)
+✖ a parent receives its children's messages (ADR 0006, ticket 04) (5588.41866ms)
+ℹ tests 8
+ℹ suites 1
+ℹ pass 6
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7832.945397
+
+✖ failing tests:
+
+test at test/runtime/parent-inbox-receiver.test.ts:304:7
+✖ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (3013.694059ms)
+  Error: Timed out waiting for the receipt of m-83fb620f
+      at waitForReceipt (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:101:36)
+      at async TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:319:20)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/runtime/parent-inbox-receiver.test.ts:332:7
+✖ after /new and /resume of the original session, still knows the children it launched there (7.795347ms)
+  AssertionError [ERR_ASSERTION]: the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it
+  + actual - expected
+  
+  + 'dropped'
+  - 'accepted'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:354:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'dropped',
+    expected: 'accepted',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

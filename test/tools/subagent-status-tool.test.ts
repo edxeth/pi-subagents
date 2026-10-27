@@ -403,9 +403,11 @@ void describe("subagent_status", () => {
 		);
 		const taskId = taskIdOf(sessionFile);
 
-		// A task that observes nothing still replaces the spent one.
+		assert.ok(taskId, "the spent task is recorded");
+
+		// A task that observes nothing still replaces the spent one; it spent nothing, so it writes no file.
 		assert.deepEqual(await observerProcess(sessionFile, ["new task"]), []);
-		assert.notEqual(taskIdOf(sessionFile), taskId, "new task input starts a new task");
+		assert.equal(readTaskBudgetSidecar(sessionFile).kind, "missing", "new task input removes the spent task");
 		assert.deepEqual(
 			await observerProcess(sessionFile, ["observe"]),
 			["budget left"],

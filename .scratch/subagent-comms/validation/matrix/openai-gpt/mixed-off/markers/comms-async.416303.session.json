@@ -1,0 +1,13 @@
+{
+  "agent": "comms-async",
+  "name": "async-probe",
+  "pid": 416303,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/mixed-off/2026-10-27T01-44-21-920Z_c03a9c81-59835e3b-7eb764b3-adb6.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/mixed-off/2026-10-27T01-44-21-920Z_c03a9c81-59835e3b-7eb764b3-adb6.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/mixed-off/2026-10-27T01-44-14-712Z_01a17b07-8c75-7751-9493-c52cb1d6970d.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/mixed-off/2026-10-27T01-44-14-712Z_01a17b07-8c75-7751-9493-c52cb1d6970d.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": true
+}

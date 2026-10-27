@@ -1,0 +1,13 @@
+{
+  "agent": "comms-observed",
+  "name": "observed-probe",
+  "pid": 485777,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/observe-off/observed-child.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/observe-off/observed-child.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/observe-off/harness-parent.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/observe-off/harness-parent.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}

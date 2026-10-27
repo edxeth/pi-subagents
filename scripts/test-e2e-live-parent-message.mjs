@@ -261,7 +261,7 @@ function sender(files) {
 }
 
 function recipient(files) {
-	return { label: "probe", sessionFile: files.childSession };
+	return { label: "probe", inbox: inboxPathForSession(files.childSession) };
 }
 
 function note(body) {

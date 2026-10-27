@@ -1,0 +1,38 @@
+# mutation in src/subagents.ts (reverted afterwards; sha256 restored: true)
+# - registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, () => stopAfterCurrentSubagentBatch);
+# + if (!moduleAbortController.signal.aborted) registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, () => stopAfterCurrentSubagentBatch);
+# command: env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test test/runtime/cache-warming-replacement.test.ts
+▶ cache warming across cached extension factories
+  ✖ a previous parent's module shutdown does not disable the replacement parent's warmer (28.707094ms)
+✖ cache warming across cached extension factories (30.730702ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2282.191742
+
+✖ failing tests:
+
+test at test/runtime/cache-warming-replacement.test.ts:23:7
+✖ a previous parent's module shutdown does not disable the replacement parent's warmer (28.707094ms)
+  AssertionError [ERR_ASSERTION]: the fresh factory must retain its cache lifecycle handlers
+  
+  1 !== 2
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/cache-warming-replacement.test.ts:43:11)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1

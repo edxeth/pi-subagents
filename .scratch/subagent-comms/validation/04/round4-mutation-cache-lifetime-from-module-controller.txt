@@ -1,0 +1,17 @@
+# NOT caught, by this test or by the test it replaces: ExtensionRecorder.on returns a no-op unsubscribe, so a lifecycle disposed by an aborted lifetime keeps its handlers in the recorder.
+# mutation in src/subagents.ts (reverted afterwards; sha256 restored: true)
+# - registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, () => stopAfterCurrentSubagentBatch);
+# + registerDelegatedCacheWarming(pi, moduleAbortController.signal, () => stopAfterCurrentSubagentBatch);
+# command: env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test test/runtime/cache-warming-replacement.test.ts
+▶ cache warming across cached extension factories
+  ✔ a previous parent's module shutdown does not disable the replacement parent's warmer (25.835821ms)
+✔ cache warming across cached extension factories (27.85503ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2265.54629
+exit 0

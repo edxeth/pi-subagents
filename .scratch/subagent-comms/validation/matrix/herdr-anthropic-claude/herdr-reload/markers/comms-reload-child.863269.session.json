@@ -1,0 +1,13 @@
+{
+  "agent": "comms-reload-child",
+  "name": "reload-862214",
+  "pid": 863269,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-herdr-comms-matrix-MN4o2I/sessions/reload/2026-10-27T02-50-33-525Z_15be7b8c-c869be51-67870669-5e35.jsonl",
+  "sessionFile": "/tmp/pi-fm-herdr-comms-matrix-MN4o2I/sessions/reload/2026-10-27T02-50-33-525Z_15be7b8c-c869be51-67870669-5e35.jsonl",
+  "parentInbox": "/tmp/pi-fm-herdr-comms-matrix-MN4o2I/sessions/reload/2026-10-27T02-50-28-843Z_01a17b44-3068-740a-bb53-fdb371c6f689.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-herdr-comms-matrix-MN4o2I/sessions/reload/2026-10-27T02-50-28-843Z_01a17b44-3068-740a-bb53-fdb371c6f689.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}

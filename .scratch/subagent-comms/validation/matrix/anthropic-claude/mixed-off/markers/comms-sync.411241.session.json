@@ -1,0 +1,13 @@
+{
+  "agent": "comms-sync",
+  "name": "sync-probe",
+  "pid": 411241,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/mixed-off/2026-10-27T01-43-41-883Z_7b49413d-33a66d12-cdccf3f4-24d5.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/mixed-off/2026-10-27T01-43-41-883Z_7b49413d-33a66d12-cdccf3f4-24d5.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/mixed-off/2026-10-27T01-43-37-858Z_01a17b06-fc80-72c3-a991-236091744776.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/mixed-off/2026-10-27T01-43-37-858Z_01a17b06-fc80-72c3-a991-236091744776.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": true
+}

@@ -1,0 +1,13 @@
+{
+  "agent": "comms-nosession",
+  "name": "nosession-probe",
+  "pid": 450420,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-subagents/sessions/2026-10-27T01-49-00-342Z_40063e85-406577fa-e7b8c92f-3190.jsonl",
+  "sessionFile": null,
+  "parentInbox": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/standalone-on/2026-10-27T01-46-19-627Z_01a17b09-7467-775c-8366-3c93a438f6ce.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/standalone-on/2026-10-27T01-46-19-627Z_01a17b09-7467-775c-8366-3c93a438f6ce.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}

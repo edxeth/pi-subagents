@@ -1,0 +1,25 @@
+== test/runtime/task-scope.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 5
+ℹ tests 5
+== test/session/task-budget-sidecar.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 4
+ℹ tests 4
+== test/tools/subagent-status-tool.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 14
+ℹ tests 14
+== test/runtime/message-budgets.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 10
+ℹ tests 10
+== test/runtime/child-observation.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 13
+ℹ tests 13

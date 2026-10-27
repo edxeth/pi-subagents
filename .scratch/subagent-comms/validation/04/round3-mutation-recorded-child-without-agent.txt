@@ -1,0 +1,49 @@
+# mutation in src/tools/parent-messaging.ts (reverted afterwards; sha256 restored: true)
+# - agent: recorded.agent, awaited: false
+# + agent: undefined, awaited: false
+# command: env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test test/runtime/parent-inbox-receiver.test.ts
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✔ starts reading its inbox at its first launch, not before (69.133437ms)
+  ✔ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (258.406103ms)
+  ✔ drops a letter from anyone who is not its child (52.973941ms)
+  ✔ keeps one consumer across /reload and never calls the runtime it replaced (113.997389ms)
+  ✔ gives a session without a session file a private temporary inbox, removed when the process quits (53.941812ms)
+  ✔ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (7.631222ms)
+  ✔ after /new and /resume of the original session, still knows the children it launched there (4.331324ms)
+  ✔ charges its children's letters to its own task: the ninth from one child drops, the human's next prompt resets (509.924244ms)
+  ✔ starts no second consumer in a subagent, whose own receiver reads its inbox (2015.118789ms)
+✔ a parent receives its children's messages (ADR 0006, ticket 04) (3089.405038ms)
+▶ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files)
+  ✔ accepts its child under message-from: children, and drops a sibling and its own parent by the rule before any budget (2847.338696ms)
+  ✖ matches a child by the agent its launch record names, never by the agent a letter claims (157.184712ms)
+✖ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files) (3006.245295ms)
+ℹ tests 11
+ℹ suites 2
+ℹ pass 10
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8511.529323
+
+✖ failing tests:
+
+test at test/runtime/parent-inbox-receiver.test.ts:513:7
+✖ matches a child by the agent its launch record names, never by the agent a letter claims (157.184712ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'dropped'
+  - 'accepted'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:526:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'dropped',
+    expected: 'accepted',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1

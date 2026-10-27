@@ -1,0 +1,5 @@
+{"event":"tool-start","tool":"bash","toolCallId":"call_2a070a41ac9040cfaba147b6","parentToolCallId":null,"at":1793066031330}
+{"event":"tool-start","tool":"hold_step","toolCallId":"call_31121be0bc3040b5a0fb28e3","parentToolCallId":null,"at":1793066036819}
+{"event":"hold-start","toolCallId":"call_31121be0bc3040b5a0fb28e3","at":1793066036819}
+{"event":"hold-end","toolCallId":"call_31121be0bc3040b5a0fb28e3","reason":"released","at":1793066038221}
+{"event":"shutdown","reason":"quit","at":1793066061271}

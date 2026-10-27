@@ -31,8 +31,9 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
-import { parentInboxEnvValue } from "../session/inbox.ts";
-import { launchMessageRules, messageRuleEnv } from "../runtime/message-rules.ts";
+import { openParentInbox } from "../runtime/parent-inbox.ts";
+import { inboxPathForSession, removeInbox } from "../session/inbox.ts";
+import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../runtime/message-rules.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
 import {
@@ -374,11 +375,21 @@ async function getPersistedSkillLaunchArgs(
 	});
 }
 
+/**
+ * Remove a `no-session` child's temporary session path and its inbox once the
+ * child ended. Nobody can resume it, so letters in the inbox would only keep
+ * message text on disk (ADR 0006, "Session without a file"). The child removes
+ * its own inbox when it quits; this also covers a kill, a crash, messaging off
+ * and a letter written after the child quit.
+ */
 export function cleanupNoSessionSessionFile(running: Pick<RunningSubagent, "noSession" | "sessionFile">): void {
-	if (!running.noSession || !existsSync(running.sessionFile)) return;
+	if (!running.noSession) return;
 
+	// Best effort, as before: the callers run in the watcher's `finally`, where a throw would replace the child's result.
 	try {
-		rmSync(running.sessionFile, { force: true });
+		removeInbox(inboxPathForSession(running.sessionFile));
+
+		if (existsSync(running.sessionFile)) rmSync(running.sessionFile, { force: true });
 	} catch {}
 }
 
@@ -512,8 +523,8 @@ export function getBaseSubagentEnvVars(
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 
 	if (sessionMode !== "standalone" && prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
-	envVars.PI_SUBAGENT_PARENT_INBOX = parentInboxEnvValue(prepared.sessionFile);
-	Object.assign(envVars, messageRuleEnv(launchMessageRules(prepared.agentDefs)));
+	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(prepared.sessionFile);
+	Object.assign(envVars, messageRuleEnv(launchMessageRules(prepared.agentDefs)), parentIdentityEnv());
 	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 
 	return envVars;

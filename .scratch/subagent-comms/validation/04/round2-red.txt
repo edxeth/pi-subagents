@@ -1,0 +1,43 @@
+▶ a session recovers its children from its own launch records (ADR 0006, ticket 04)
+  ✖ a fork child drops a letter from a sibling its transcript inherited, and accepts its own child's (27.860412ms)
+  ✖ a saved parent that resumes accepts a letter from its surviving no-session child (3020.352267ms)
+✖ a session recovers its children from its own launch records (ADR 0006, ticket 04) (3051.019778ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5412.628084
+
+✖ failing tests:
+
+test at test/runtime/recovered-family.test.ts:122:7
+✖ a fork child drops a letter from a sibling its transcript inherited, and accepts its own child's (27.860412ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'accepted'
+  - 'dropped'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/recovered-family.test.ts:146:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'accepted',
+    expected: 'dropped',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/recovered-family.test.ts:159:7
+✖ a saved parent that resumes accepts a letter from its surviving no-session child (3020.352267ms)
+  Error: Timed out waiting for the receipt of m-e4a16866
+      at waitForReceipt (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/recovered-family.test.ts:106:36)
+      at async TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/recovered-family.test.ts:173:20)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)

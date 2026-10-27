@@ -3,6 +3,9 @@ import "./pi-child-recursion-guard.ts";
 
 export * from "./env.ts";
 
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: resets the messaging slots after every test
+import "./messaging-slots.ts";
+
 export * from "./capsule-root.ts";
 
 export * from "./fixtures.ts";

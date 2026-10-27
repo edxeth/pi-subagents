@@ -19,26 +19,37 @@ const SHORT_WAIT = { timeoutMs: 150, pollMs: 10 };
 void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 	void it("refuses before writing: a question to a child, and a body over 2 KiB", () => {
 		assert.equal(
-			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }),
+			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "child"),
 			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.',
 		);
 		assert.equal(
-			outgoingMessageRefusal({ kind: "note", body: "é".repeat(1025), replyTo: undefined }),
+			outgoingMessageRefusal({ kind: "note", body: "é".repeat(1025), replyTo: undefined }, "child"),
 			"Refused: the message is 2050 bytes; the limit is 2048 bytes (2 KiB). Put longer content in a file and send its path.",
 		);
-		assert.equal(outgoingMessageRefusal({ kind: "request", body: "x".repeat(2048), replyTo: undefined }), undefined);
+		assert.equal(
+			outgoingMessageRefusal({ kind: "request", body: "x".repeat(2048), replyTo: undefined }, "child"),
+			undefined,
+		);
+	});
+
+	void it("refuses a question to the parent until questions exist (ticket 08), pointing to a request", () => {
+		assert.equal(
+			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "parent"),
+			'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.',
+		);
+		assert.equal(outgoingMessageRefusal({ kind: "request", body: "?", replyTo: undefined }, "parent"), undefined);
 	});
 
 	void it("refuses before writing a reply_to that is not a message id", () => {
 		assert.equal(
-			outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "x".repeat(10_000) }),
+			outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "x".repeat(10_000) }, "child"),
 			"Refused: reply_to must be the id of a message, such as m-1a2b3c4d.",
 		);
 		assert.equal(
-			outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "m-1A2B3C4D" }),
+			outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "m-1A2B3C4D" }, "child"),
 			"Refused: reply_to must be the id of a message, such as m-1a2b3c4d.",
 		);
-		assert.equal(outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "m-1a2b3c4d" }), undefined);
+		assert.equal(outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "m-1a2b3c4d" }, "child"), undefined);
 	});
 
 	void it("reports accepted with the state the child's receiver names", async () => {
@@ -51,10 +62,12 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		);
 		const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
 		recorder.emit(sessionStartEvent(), ctx);
+		// The child's print-mode run: busy, and positively running.
+		recorder.emit({ type: "agent_start" }, ctx);
 
 		try {
 			const receipt = await sendLetter(
-				{ label: "scout", sessionFile },
+				{ label: "scout", inbox: inboxPathForSession(sessionFile) },
 				SENDER,
 				{ kind: "note", body: "Use v2.", replyTo: undefined },
 				{ timeoutMs: 2000, pollMs: 10 },
@@ -75,7 +88,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		const inbox = inboxPathForSession(sessionFile);
 
 		const sending = sendLetter(
-			{ label: "scout", sessionFile },
+			{ label: "scout", inbox: inboxPathForSession(sessionFile) },
 			SENDER,
 			{ kind: "note", body: "x", replyTo: undefined },
 			{
@@ -104,7 +117,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 
 		const receipt = await sendLetter(
-			{ label: "scout", sessionFile },
+			{ label: "scout", inbox: inboxPathForSession(sessionFile) },
 			SENDER,
 			{ kind: "request", body: "x", replyTo: "m-00000001" },
 			SHORT_WAIT,
@@ -120,7 +133,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		const controller = new AbortController();
 
 		const sending = sendLetter(
-			{ label: "scout", sessionFile },
+			{ label: "scout", inbox: inboxPathForSession(sessionFile) },
 			SENDER,
 			{ kind: "note", body: "x", replyTo: undefined },
 			{

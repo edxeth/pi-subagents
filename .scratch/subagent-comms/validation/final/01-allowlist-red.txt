@@ -1,0 +1,97 @@
+▶ subagent_message in a narrowed non-spawning child's tools allowlist (ticket 04)
+  ✖ a background launch keeps subagent_message and leaves the spawning tools out (42.843127ms)
+  ✔ a background launch drops subagent_message when deny-tools names it (9.87605ms)
+  ✖ a resume from persisted metadata keeps subagent_message, and deny-tools still removes it (2.231445ms)
+✖ subagent_message in a narrowed non-spawning child's tools allowlist (ticket 04) (57.432312ms)
+ℹ tests 3
+ℹ suites 1
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2376.300092
+
+✖ failing tests:
+
+test at test/launch/child-message-tool-launch.test.ts:74:7
+✖ a background launch keeps subagent_message and leaves the spawning tools out (42.843127ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'read',
+      'bash',
+      'caller_ping',
+      'subagent_done',
+  -   'subagent_message'
+    ]
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/launch/child-message-tool-launch.test.ts:77:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'read', 'bash', 'caller_ping', 'subagent_done' ],
+    expected: [ 'read', 'bash', 'caller_ping', 'subagent_done', 'subagent_message' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/launch/child-message-tool-launch.test.ts:86:7
+✖ a resume from persisted metadata keeps subagent_message, and deny-tools still removes it (2.231445ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'read',
+      'bash',
+      'caller_ping',
+      'subagent_done',
+  -   'subagent_message'
+    ]
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/launch/child-message-tool-launch.test.ts:94:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'read', 'bash', 'caller_ping', 'subagent_done' ],
+    expected: [ 'read', 'bash', 'caller_ping', 'subagent_done', 'subagent_message' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+▶ Herdr interactive launch parity
+  ✖ AC2/AC6: launches an interactive child with the implied built-ins before flags: --tools (197.525895ms)
+✖ Herdr interactive launch parity (201.465461ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2416.693425
+
+✖ failing tests:
+
+test at test/launch/herdr-interactive-launch.test.ts:344:7
+✖ AC2/AC6: launches an interactive child with the implied built-ins before flags: --tools (197.525895ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/launch/herdr-interactive-launch.test.ts:396:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 2)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

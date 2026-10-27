@@ -30,6 +30,11 @@ const PI_SUBAGENT_MESSAGE_TO = "PI_SUBAGENT_MESSAGE_TO";
 
 const PI_SUBAGENT_MESSAGE_FROM = "PI_SUBAGENT_MESSAGE_FROM";
 
+const PI_SUBAGENT_PARENT_AGENT = "PI_SUBAGENT_PARENT_AGENT";
+
+/** The agent a subagent launched without an agent file writes into its letters. */
+export const AGENTLESS_SUBAGENT = "subagent";
+
 /** How another member relates to the member that evaluates a rule, as the envelope names it. */
 export type MemberRelation = "parent" | "child" | "other";
 
@@ -101,8 +106,43 @@ export function refusingRule(
 }
 
 /** The parent as its child sees it. */
-export function parentFacts(parent: { root: boolean; agent: string | undefined }): MemberFacts {
+function parentFacts(parent: { root: boolean; agent: string | undefined }): MemberFacts {
 	return { self: false, root: parent.root, agent: parent.agent, relations: ["parent", "ancestors"] };
+}
+
+/**
+ * The parent as its child sees it, from the agent the launch passes in
+ * `PI_SUBAGENT_PARENT_AGENT` (the one the parent's runtime also writes into
+ * its letters): "" is the top-level session. Undefined (a launch from before this variable) is a parent of
+ * unknown agent that is not the root.
+ */
+export function parentFactsFromAgent(agent: string | undefined): MemberFacts {
+	return parentFacts({ root: agent === "", agent: agent || undefined });
+}
+
+/** The agent this session writes into its letters: "" for the top-level session. */
+export function ownLetterAgent(env: NodeJS.ProcessEnv): string {
+	return env.PI_SUBAGENT_SESSION ? env.PI_SUBAGENT_AGENT || AGENTLESS_SUBAGENT : "";
+}
+
+/**
+ * The child's environment naming the session that launches or resumes it, so
+ * the child's tool can check its `message-to` against its parent before it
+ * writes (`root` and agent selectors need the parent's identity). Set from
+ * the launching process on every launch, resume and timeout wrap-up.
+ */
+export function parentIdentityEnv(env: NodeJS.ProcessEnv = process.env) {
+	return { [PI_SUBAGENT_PARENT_AGENT]: ownLetterAgent(env) };
+}
+
+/** The agent of the session that launched or resumed this child: "" for the top-level session; undefined before the variable existed. */
+export function launchedParentAgent(env: NodeJS.ProcessEnv): string | undefined {
+	return env[PI_SUBAGENT_PARENT_AGENT];
+}
+
+/** This child's parent as its own runtime knows it. */
+export function launchedParentFacts(env: NodeJS.ProcessEnv): MemberFacts {
+	return parentFactsFromAgent(launchedParentAgent(env));
 }
 
 /** A direct child as its parent sees it. */
@@ -112,7 +152,11 @@ export function childFacts(agent: string | undefined): MemberFacts {
 
 /** One receiver as a sender's tool checks it: the receiver's `message-from` and both members' facts. */
 export interface ReceiverRuleFacts {
-	messageFrom: MessageRule;
+	/**
+	 * Undefined when the sender's runtime does not know it: a child is not told
+	 * its parent's rule, so only the parent's intake checks it.
+	 */
+	messageFrom: MessageRule | undefined;
 	/** The receiver as the sender sees it. */
 	receiver: MemberFacts;
 	/** The sender as the receiver sees it. */
@@ -125,14 +169,16 @@ export function sendingRuleRefusal(
 	label: string,
 	target: ReceiverRuleFacts,
 ): string | undefined {
-	const refusedBy = refusingRule(messageTo, target.messageFrom, target.receiver, target.sender);
+	const { messageFrom } = target;
+	const ownRefusal = `Refused: your message-to rule (${formatMessageRule(messageTo)}) does not allow ${label}.`;
 
-	if (refusedBy === "message-to") {
-		return `Refused: your message-to rule (${formatMessageRule(messageTo)}) does not allow ${label}.`;
-	}
+	if (messageFrom === undefined) return ruleMatches(messageTo, target.receiver) ? undefined : ownRefusal;
+	const refusedBy = refusingRule(messageTo, messageFrom, target.receiver, target.sender);
+
+	if (refusedBy === "message-to") return ownRefusal;
 
 	if (refusedBy === "message-from") {
-		return `Refused: the message-from rule of ${label} (${formatMessageRule(target.messageFrom)}) does not allow you.`;
+		return `Refused: the message-from rule of ${label} (${formatMessageRule(messageFrom)}) does not allow you.`;
 	}
 
 	return undefined;

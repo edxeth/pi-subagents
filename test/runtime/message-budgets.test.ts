@@ -27,6 +27,9 @@ const REPO_ROOT = new URL("../..", import.meta.url);
 
 const PARENT: LetterSender = { inbox: "/sessions/parent.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
 
+/** The envelope a child renders for its parent's letters; ticket 04 made the sender relation an argument. */
+const AS_PARENT = { relation: "parent" } as const;
+
 const FAST_POLL_MS = 20;
 
 const WAIT_LIMIT_MS = 3000;
@@ -146,7 +149,7 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 			}
 
 			const receipt = await sendLetter(
-				{ label: "worker", sessionFile: h.sessionFile },
+				{ label: "worker", inbox: inboxPathForSession(h.sessionFile) },
 				PARENT,
 				{ kind: "note", body: "Step 8: use schema v8.", replyTo: undefined },
 				{ timeoutMs: WAIT_LIMIT_MS, pollMs: 5 },
@@ -184,7 +187,9 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 				detail: "idle; it reads this at its next turn",
 			});
 
+			// Pi starts a run: busy, and positively running.
 			h.setIdle(false);
+			h.recorder.emit({ type: "agent_start" }, h.ctx);
 			const steer = letter({ kind: "request", body: "A request to a working receiver steers it." });
 			assert.deepEqual(await h.deliver(steer), { id: steer.id, verdict: "accepted", detail: "working" });
 			assert.deepEqual(
@@ -206,7 +211,7 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 		const stranger = otherSender("w1");
 
 		const ruleDrop =
-			"the sender is not this agent's parent, and its message-from rule (parent, children) does not allow it";
+			"the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it";
 
 		try {
 			// 24 wake requests: enough to spend the receiver's letter budget, the wake budget and the pair budget if they counted.
@@ -307,7 +312,7 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 
 		for (let index = 0; !drop; index += 1) {
 			const sent = letter({ from: senders[index % senders.length], body: `${body} ${index}` });
-			const rendered = renderMessageEnvelope(sent, "/repo");
+			const rendered = renderMessageEnvelope(sent, "/repo", AS_PARENT);
 			const refusal = admitLetterToTask(sent, rendered, false);
 
 			if (refusal === undefined) accepted.push(rendered);
@@ -343,7 +348,7 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 		}
 
 		const multibyte = letter({ from: senders[3], body: "€".repeat(680) });
-		const rendered = renderMessageEnvelope(multibyte, "/repo");
+		const rendered = renderMessageEnvelope(multibyte, "/repo", AS_PARENT);
 		assert.ok(Buffer.byteLength(multibyte.body) <= 2048 && Buffer.byteLength(rendered) > 2048);
 		assert.equal(admitLetterToTask(multibyte, rendered, false), receiverBytesDrop(2048, Buffer.byteLength(rendered)));
 		assert.equal(admitLetterToTask(letter({ from: senders[3], body: "fits" }), "y".repeat(2048), false), undefined);
@@ -456,6 +461,8 @@ installMessageReceiver(recorder.api, env, { pollIntervalMs: 20 });
 const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
 const inbox = inboxPathForSession(sessionFile);
 recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+// The child's print-mode run: busy, and positively running.
+recorder.emit({ type: "agent_start" }, ctx);
 for (const step of steps) {
 	if (step === "new task") recorder.emit({ type: "input", text: "the task", source: "interactive" }, ctx);
 	if (step === "send") {
