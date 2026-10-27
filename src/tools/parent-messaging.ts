@@ -66,20 +66,21 @@ function childByInbox(
 			name: running.name,
 			agent: running.agent,
 			awaited: running.resultOwner?.kind === "wait",
+			running: true,
 		};
 	}
 
 	// A letter can be claimed after its sender finished.
 	for (const ended of completedSubagentResults.values()) {
 		if (ended.sessionFile && inboxPathForSession(ended.sessionFile) === inbox) {
-			return { id: ended.id, name: ended.name, agent: ended.agent, awaited: false };
+			return { id: ended.id, name: ended.name, agent: ended.agent, awaited: false, running: false };
 		}
 	}
 
 	// A resumed session has no running record of the children it launched before; its transcript has.
 	const recorded = recordedChildren(session.getEntries(), ownInbox).find((child) => child.inbox === inbox);
 
-	return recorded && { id: recorded.id, name: recorded.name, agent: recorded.agent, awaited: false };
+	return recorded && { id: recorded.id, name: recorded.name, agent: recorded.agent, awaited: false, running: false };
 }
 
 /** The children this process launched, for the tree view of its sessions (`tree-members.ts`). */

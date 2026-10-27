@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { wakeDurableTurn } from "./durable-turn.ts";
 import { sendSteerSurvivingEscape } from "./steer-survives-escape.ts";
 
 /** What a watcher needs of the parent runtime to report a child's outcome. */
@@ -41,7 +42,16 @@ function newestRuntimeOf(pi: ParentMessageSink): ParentMessageSink {
 	return current;
 }
 
-/** A sink that reports through `pi`, or through the runtime that replaced it on a reload. */
+/** Whether Pi queues this message for the running agent: a steer or follow-up that triggers a turn. */
+function queuesForRun(options: ParentMessage[1]): boolean {
+	return options?.triggerTurn !== false && options?.deliverAs !== "nextTurn";
+}
+
+/**
+ * A sink that reports through `pi`, or through the runtime that replaced it on
+ * a reload. A report queued for the run ends a print-mode parent's durable
+ * turn hold, so Pi continues the run with it (`durable-turn.ts`).
+ */
 export function parentMessageSink(pi: ParentMessageSink): ParentMessageSink {
 	return {
 		sendMessage: (...message) => {
@@ -54,6 +64,8 @@ export function parentMessageSink(pi: ParentMessageSink): ParentMessageSink {
 			}
 
 			sendSteerSurvivingEscape(current, ...message);
+
+			if (queuesForRun(message[1])) wakeDurableTurn();
 		},
 	};
 }

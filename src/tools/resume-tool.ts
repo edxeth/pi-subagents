@@ -13,7 +13,7 @@ import { getSubagentBatchStopMetadata, markSubagentBatchBlocking, requestSubagen
 import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { formatTaskPreview, getToolResultKind, renderSubagentCompletionText } from "./message-renderers.ts";
-import { shouldForceSynchronousLaunch } from "./startup-invocation.ts";
+import { type LaunchSession, shouldForceSynchronousLaunch } from "./startup-invocation.ts";
 import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
 export interface ResumeToolRuntime extends ResumeServiceRuntime {
@@ -46,11 +46,11 @@ function assertResumeAllowed(sessionFile: string): void {
 	);
 }
 
-function forceSynchronousResumeIfNeeded(running: RunningSubagent, hasUI: boolean): void {
-	// Same rule as a fresh launch: a print/prompt-style parent has no durable
-	// turn for a later steer, so a detached resume would end the turn and
-	// leave the resumed child reporting to a parent that has already exited.
-	if (!shouldForceSynchronousLaunch(hasUI)) return;
+function forceSynchronousResumeIfNeeded(running: RunningSubagent, session: LaunchSession): void {
+	// Same rule as a fresh launch: a parent without a durable turn for a later
+	// steer would end the turn and leave the resumed child reporting to a
+	// parent that has already exited.
+	if (!shouldForceSynchronousLaunch(session)) return;
 	running.async = false;
 	running.blocking = true;
 	markSubagentBatchBlocking();
@@ -217,7 +217,7 @@ export function registerSubagentResumeTool(
 			if (!running.completionPromise) throw new Error("Resumed session has no completion promise to wire.");
 			runtime.wireSubagentSteerBack(pi, running, running.completionPromise);
 
-			forceSynchronousResumeIfNeeded(running, ctx.hasUI);
+			forceSynchronousResumeIfNeeded(running, ctx);
 
 			const shouldAwait = shouldAwaitSubagentLaunch(running);
 

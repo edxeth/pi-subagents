@@ -1,5 +1,6 @@
 import { assert, describe, it } from "../support/index.ts";
 import {
+	hasDurableTurnInvocation,
 	isHeadlessLaunchSession,
 	isInitialPromptInvocation,
 	isOneShotPromptInvocation,
@@ -8,6 +9,18 @@ import {
 } from "../../src/tools/startup-invocation.ts";
 
 const BARE = ["node", "pi"];
+
+/** Sessions as Pi's modes bind them: the TUI and RPC have a UI; print and JSON mode do not. */
+const TUI = { hasUI: true, mode: "tui" };
+
+const RPC = { hasUI: true, mode: "rpc" };
+
+const PRINT = { hasUI: false, mode: "print" };
+
+const JSON_MODE = { hasUI: false, mode: "json" };
+
+/** A host without a UI that is not one of Pi's print modes (an SDK session bound as the TUI). */
+const NO_UI = { hasUI: false, mode: "tui" };
 
 void describe("one-shot startup detection", () => {
 	void it("detects print and json/rpc mode argv anywhere and never inside option values", () => {
@@ -56,22 +69,46 @@ void describe("one-shot startup detection", () => {
 	});
 
 	void it("classifies headless sessions and forced-synchronous launches", () => {
-		assert.equal(isHeadlessLaunchSession(false, BARE), true);
-		assert.equal(isHeadlessLaunchSession(true, [...BARE, "-p"]), true);
-		assert.equal(isHeadlessLaunchSession(true, BARE), false);
+		assert.equal(isHeadlessLaunchSession(NO_UI, BARE), true);
+		assert.equal(isHeadlessLaunchSession(RPC, [...BARE, "--mode", "rpc"]), true);
+		assert.equal(isHeadlessLaunchSession(TUI, BARE), false);
 
 		// headless sessions force every launch synchronous
-		assert.equal(shouldForceSynchronousLaunch(false, BARE), true);
+		assert.equal(shouldForceSynchronousLaunch(NO_UI, BARE), true);
+		assert.equal(shouldForceSynchronousLaunch(RPC, [...BARE, "--mode", "rpc"]), true);
 		// an interactive session with an initial-prompt argv forces the startup launches
-		assert.equal(shouldForceSynchronousLaunch(true, [...BARE, "later task"]), true);
-		assert.equal(shouldForceSynchronousLaunch(true, BARE), false);
+		assert.equal(shouldForceSynchronousLaunch(TUI, [...BARE, "later task"]), true);
+		assert.equal(shouldForceSynchronousLaunch(TUI, BARE), false);
+	});
+
+	// Ticket 15: a print-mode session keeps its turn open for its children (src/runtime/durable-turn.ts), so it
+	// launches them without waiting and its roster promises later reports.
+	void it("does not force launches of a print or JSON mode session with the durable turn", () => {
+		assert.equal(isHeadlessLaunchSession(PRINT, [...BARE, "-p", "task"]), false);
+		assert.equal(isHeadlessLaunchSession(JSON_MODE, [...BARE, "--mode", "json", "task"]), false);
+		assert.equal(shouldForceSynchronousLaunch(PRINT, [...BARE, "-p", "task"]), false);
+		assert.equal(shouldForceSynchronousLaunch(JSON_MODE, [...BARE, "--mode", "json", "task"]), false);
+		assert.equal(hasDurableTurnInvocation([...BARE, "-p", "task"]), true);
+		assert.equal(hasDurableTurnInvocation([...BARE, "--mode", "json", "task"]), true);
+		assert.equal(hasDurableTurnInvocation([...BARE, "--mode", "rpc"]), false);
+		assert.equal(hasDurableTurnInvocation([...BARE, "task"]), false);
+		assert.equal(hasDurableTurnInvocation(BARE), false);
+	});
+
+	void it("forces every launch of a print or JSON mode session with PI_SUBAGENT_DISABLE_DURABLE_TURN=1", () => {
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
+
+		assert.equal(isHeadlessLaunchSession(PRINT, [...BARE, "-p", "task"]), true);
+		assert.equal(isHeadlessLaunchSession(JSON_MODE, [...BARE, "--mode", "json", "task"]), true);
+		assert.equal(shouldForceSynchronousLaunch(PRINT, [...BARE, "-p", "task"]), true);
+		assert.equal(hasDurableTurnInvocation([...BARE, "-p", "task"]), false);
 	});
 
 	void it("keeps explicit-argv behavior after the startup marker is cleared", () => {
 		markInitialPromptLaunchComplete();
 
-		assert.equal(shouldForceSynchronousLaunch(true, [...BARE, "later task"]), true);
-		assert.equal(shouldForceSynchronousLaunch(true, BARE), false);
-		assert.equal(isHeadlessLaunchSession(true, BARE), false);
+		assert.equal(shouldForceSynchronousLaunch(TUI, [...BARE, "later task"]), true);
+		assert.equal(shouldForceSynchronousLaunch(TUI, BARE), false);
+		assert.equal(isHeadlessLaunchSession(TUI, BARE), false);
 	});
 });

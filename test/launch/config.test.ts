@@ -195,7 +195,7 @@ void describe("agent launch configuration", () => {
 		assert.equal(entries.at(-1)?.parentId, entries.at(-2)?.id);
 	});
 
-	void it("forces synchronous child launches for one-shot and startup-prompt parent invocations", () => {
+	void it("forces synchronous child launches for headless and startup-prompt parents, not for a print-mode parent with the durable turn", () => {
 		const printArgv = ["node", "pi", "-p", "task"];
 		const startupPromptArgv = ["node", "pi", "--model", "deepseek", "task"];
 		assert.equal(isOneShotPromptInvocationForTest(printArgv), true);
@@ -204,12 +204,18 @@ void describe("agent launch configuration", () => {
 		assert.equal(isOneShotPromptInvocationForTest(startupPromptArgv), false);
 		assert.equal(isInitialPromptInvocationForTest(startupPromptArgv), true);
 		assert.equal(isInitialPromptInvocationForTest(["node", "pi"]), false);
-		assert.equal(isHeadlessLaunchSession(true, printArgv), true);
-		assert.equal(isHeadlessLaunchSession(true, startupPromptArgv), false);
-		assert.equal(isHeadlessLaunchSession(false, startupPromptArgv), true);
-		assert.equal(shouldForceSynchronousLaunchForTest(true, printArgv), true);
-		assert.equal(shouldForceSynchronousLaunchForTest(true, startupPromptArgv), true);
-		assert.equal(shouldForceSynchronousLaunchForTest(false, ["node", "pi", "task"]), true);
+		const tui = { hasUI: true, mode: "tui" };
+		const print = { hasUI: false, mode: "print" };
+		// A print-mode parent keeps its turn open for its children (ticket 15), unless the durable turn is off.
+		assert.equal(isHeadlessLaunchSession(print, printArgv), false);
+		assert.equal(isHeadlessLaunchSession(tui, startupPromptArgv), false);
+		assert.equal(isHeadlessLaunchSession({ hasUI: false, mode: "tui" }, startupPromptArgv), true);
+		assert.equal(shouldForceSynchronousLaunchForTest(print, printArgv), false);
+		assert.equal(shouldForceSynchronousLaunchForTest(tui, startupPromptArgv), true);
+		assert.equal(shouldForceSynchronousLaunchForTest({ hasUI: false, mode: "tui" }, ["node", "pi", "task"]), true);
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
+		assert.equal(isHeadlessLaunchSession(print, printArgv), true);
+		assert.equal(shouldForceSynchronousLaunchForTest(print, printArgv), true);
 	});
 
 	void it("does not mistake Pi CLI option values for startup prompts", () => {

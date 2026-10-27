@@ -38,7 +38,7 @@ import {
 	resolveDenyTools,
 	type SubagentToolsWarning,
 } from "./policy.ts";
-import { isOneShotPromptInvocation } from "./startup-invocation.ts";
+import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "./startup-invocation.ts";
 import { registerSetTabTitleTool } from "./set-tab-title.ts";
 import {
 	SET_TAB_TITLE_TOOL_NAME,
@@ -307,11 +307,17 @@ export function getLaunchError(
 
 const ASK_USER_RULE = "- Ask the user only when a next step is plausible but its owner is unclear.\n";
 
+const DURABLE_TURN_RULE =
+	"- This one-shot run stays open until every subagent you launched has reported; ending your response waits for the next report.\n";
+
 function getAfterLaunchPrompt(): string {
 	// The tool is registered before any extension context exists, so only the
 	// argv-based one-shot check is available here. Background children are
-	// `pi -p` processes, which is the case that matters.
-	if (isOneShotPromptInvocation()) {
+	// `pi -p` processes, which is the case that matters; with the durable turn
+	// (`src/runtime/durable-turn.ts`) their run stays open for later reports.
+	const durableTurn = hasDurableTurnInvocation();
+
+	if (isOneShotPromptInvocation() && !durableTurn) {
 		return (
 			"After launch:\n" +
 			"- In this session every launch waits for the subagent and returns its report as the tool result. Read the report and continue; do not redo delegated work.\n" +
@@ -323,6 +329,7 @@ function getAfterLaunchPrompt(): string {
 		"After launch:\n" +
 		"- If a subagent reports later, do only clearly independent work until then; if none is clearly safe, end your response. Do not redo delegated work. Do not claim its findings before the report appears.\n" +
 		"- The report arrives by itself as a steer message that starts a new turn. Do not poll, sleep, or read session files for it.\n" +
+		(durableTurn ? DURABLE_TURN_RULE : "") +
 		ASK_USER_RULE +
 		getCoordinatorOnlyTurnPrompt()
 	);

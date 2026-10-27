@@ -323,10 +323,35 @@ void describe("subagent tool input boundary", () => {
 		assert.doesNotMatch(text, /MCP/);
 	});
 
-	void it("describes synchronous report waiting in the prompt when registered for a one-shot run", () => {
+	void it("describes later reports and the open run when registered for a print-mode run with the durable turn", () => {
 		const savedArgv = process.argv;
 
 		process.argv = [savedArgv[0], savedArgv[1], "-p", "do the task"];
+
+		try {
+			const recorder = new ExtensionRecorder();
+
+			registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
+			const tool = recorder.tools.get("subagent");
+
+			if (!tool) throw new Error("subagent tool was not registered");
+
+			assert.match(tool.promptSnippet ?? "", /arrives by itself as a steer message/);
+			assert.match(
+				tool.promptSnippet ?? "",
+				/This one-shot run stays open until every subagent you launched has reported/,
+			);
+			assert.doesNotMatch(tool.promptSnippet ?? "", /every launch waits for the subagent/);
+		} finally {
+			process.argv = savedArgv;
+		}
+	});
+
+	void it("describes synchronous report waiting in the prompt when registered for a one-shot run without the durable turn", () => {
+		const savedArgv = process.argv;
+
+		process.argv = [savedArgv[0], savedArgv[1], "-p", "do the task"];
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 
 		try {
 			const recorder = new ExtensionRecorder();

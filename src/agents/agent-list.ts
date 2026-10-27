@@ -117,12 +117,19 @@ export interface AgentListRenderOptions {
 	 * later regardless of its own `async` setting.
 	 */
 	awaitAllLaunches?: boolean;
+	/** The session awaits `llm-as-a-verifier` launches (the durable turn does not hold for them). */
+	awaitVerifierLaunches?: boolean;
 	/** The parent's model registry, so a registered ID that ends with a thinking word keeps its separate thinking level. */
 	isKnownModel?: IsKnownModel;
 }
 
-function getToolReturn(entry: AgentListEntry, awaitAllLaunches: boolean): "wait_here" | "later_message" {
-	return awaitAllLaunches || entry.async === false ? "wait_here" : "later_message";
+function getToolReturn(entry: AgentListEntry, options: AgentListRenderOptions): "wait_here" | "later_message" {
+	const awaited =
+		options.awaitAllLaunches === true ||
+		entry.async === false ||
+		(options.awaitVerifierLaunches === true && entry.llmAsVerifier === true);
+
+	return awaited ? "wait_here" : "later_message";
 }
 
 function getRunsAs(entry: AgentListEntry): "visible_terminal" | "hidden_process" {
@@ -269,7 +276,7 @@ function getAgentListReminderFlags(
 function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOptions): string {
 	return [
 		`- \`${entry.name}\`: ${entry.description}`,
-		`  tool_return: ${getToolReturn(entry, options.awaitAllLaunches === true)}`,
+		`  tool_return: ${getToolReturn(entry, options)}`,
 		`  runs_as: ${getRunsAs(entry)}`,
 		`  context: ${getContext(entry)}`,
 		`  completion: ${getCompletion(entry)}`,

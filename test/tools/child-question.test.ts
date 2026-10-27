@@ -184,8 +184,30 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		);
 	});
 
-	void it("ask and end: a print-mode parent declines it, also when it does not wait for this child", async (t) => {
+	// Ticket 15: a print-mode parent keeps its run open for the children it runs (the durable turn), so it takes the
+	// question live; the shown question is a steer its held run continues with (`test/runtime/durable-turn.test.ts`).
+	void it("live: a print-mode parent with the durable turn holds the question of a child it runs, and the run goes on", async (t) => {
+		const exit = mockExit(t);
+		const sessionFile = childSessionFile();
+		const { parent, inbox } = realParent(t, sessionFile, "print", false);
+		const child = loadChild(t, { sessionFile, parentInbox: inbox });
+
+		const result = await drive(t, child.ask({}));
+
+		assert.match(textOf(result), /^Accepted by parent \(.*\)\. Message id: m-[0-9a-f]{8}\. .*Your question is open/s);
+		assert.equal(result.terminate, undefined, "a live question does not end the turn");
+		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
+		const shown = shownDetails(parent);
+		assert.equal(shown.length, 1);
+		assert.match(JSON.stringify(shown[0]), /"kind":"question"/, "the parent shows the question");
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(child.shutdowns(), 0);
+		assert.equal(exit.mock.callCount(), 0);
+	});
+
+	void it("ask and end: a print-mode parent without the durable turn (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) declines it, also when it does not wait for this child", async (t) => {
 		mockExit(t);
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const sessionFile = childSessionFile();
 		const { parent, inbox } = realParent(t, sessionFile, "print", false);
 		const child = loadChild(t, { sessionFile, parentInbox: inbox });
@@ -206,10 +228,17 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			true,
 			"your parent waits for your result and reads nothing until you finish",
 		],
-		["in print mode", "print", false, "your parent runs in print mode and reads nothing until you finish"],
+		[
+			"in print mode without the durable turn",
+			"print",
+			false,
+			"your parent runs in print mode and reads nothing until you finish",
+		],
 	] as const) {
 		void it(`ask and end after a crash: a parent ${label} that takes over the unprocessed claim declines it, and never shows it`, async (t) => {
 			mockExit(t, ["setTimeout", "Date"]);
+
+			if (mode === "print") process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 			const sessionFile = childSessionFile();
 			const { parent, inbox, startReceiver } = realParent(t, sessionFile, mode, awaited, true);
 			const child = loadChild(t, { sessionFile, parentInbox: inbox });

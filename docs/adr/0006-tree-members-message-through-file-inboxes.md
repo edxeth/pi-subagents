@@ -61,10 +61,14 @@ Replaced: a shared `tree/inbox/<member id>/` folder under the top-level session'
 | Idle, interactive, letter is `request` or `question` | Recorded and starts a turn (a wake), within the wake budget. Pi already serializes idle wakes; a wake waits while a manual compaction runs. |
 | Interactive, run just stopped by Escape | Recorded without a turn, so mail does not restart a run the human just stopped. |
 | Idle, interactive, staying open for the answer to its open question (ticket 14) | The answer (a reply from the parent whose `reply_to` names the question) starts a turn whatever its kind, within the wake budget. |
-| Print mode (`pi -p`), run about to settle | The inbox is drained once before the run settles (the closing cutoff). Letters that arrive later stay queued. A print-mode session never starts a turn from idle. |
+| Print mode (`pi -p`), children still running (the durable turn, ticket 15) | After a turn that completed normally, the run does not settle while a child that reports to this session runs: its `agent_before_settle` boundary holds the run (`src/runtime/durable-turn.ts`). A turn that ended in an unrecovered error, or an abort, is not held: the run ends with that outcome, the process exits, and the children's `parent-close-policy` applies. A letter that arrives meanwhile is shown as a steer, which ends the hold, and Pi continues the run with every queued steer in one request; a child's report does the same. The closing cutoff is deferred to the boundary after the last such child has reported (or, when the last child leaves without a report, the inbox closes at that settle). |
+| Print mode (`pi -p`), run about to settle, no child left | The inbox is drained once before the run settles (the closing cutoff). Letters that arrive later stay queued. A print-mode session never starts a turn from idle: after its run settled, nothing wakes it; within the durable turn the run is not idle but held. |
 | Print-mode start (a resume) | Queued letters are recorded without a turn; the model sees them in the first request. |
+| Print mode with `PI_SUBAGENT_DISABLE_DURABLE_TURN=1` | As before ticket 15: every launch is a sync wait, so the session only ever reaches the closing cutoff. |
 | Exited | Letters already queued stay until a resume. A new send to an exited member is refused with guidance to use `subagent_resume`. One exception: a child's question to its own parent when the parent has no running process takes the ask-and-end path instead (see "Questions"). |
 | `llm-as-a-verifier` attempt | Has no inbox and refuses letters at intake; never appears in the tree directory, because attempts must stay independent. |
+
+Replaced (ticket 15): "a print-mode session never starts a turn from idle" as the only print-mode rule; a print-mode parent whose children still run holds its run open (the durable turn) and shows letters as steers during the hold.
 
 ## Identity
 
@@ -188,7 +192,7 @@ The sender's tool checks a question in this order, and stops at the first check 
 
 The two paths:
 
-- Ask and end: the parent cannot answer live (a print-mode parent, a parent in a sync wait for this child, or a parent with no running process). The question travels in the "needs input" outcome, not as a letter, so the parent sees it once, when it reads the child's result or resumes the child. The run ends at once as "needs input", exactly as `caller_ping` did: the outcome is recorded before the run stops, the tool result sets `terminate: true`, and the 750 ms forced-exit backstop applies, because `terminate` alone ends the loop only when every tool in the batch agrees and time limits are unset by default. An operator takeover suppresses the forced exit; `/auto-exit` re-arms it.
+- Ask and end: the parent cannot answer live (a print-mode parent without the durable turn, or one that does not run this child in its process; a parent in a sync wait for this child; or a parent with no running process). A print-mode parent with the durable turn takes the question of a child it runs live (ticket 15). The question travels in the "needs input" outcome, not as a letter, so the parent sees it once, when it reads the child's result or resumes the child. The run ends at once as "needs input", exactly as `caller_ping` did: the outcome is recorded before the run stops, the tool result sets `terminate: true`, and the 750 ms forced-exit backstop applies, because `terminate` alone ends the loop only when every tool in the batch agrees and time limits are unset by default. An operator takeover suppresses the forced exit; `/auto-exit` re-arms it.
 - Live: the parent can answer while the child runs. The question stays open, the child keeps working, and the reply arrives as a steer. A reply marks its question answered when the receiver shows the reply letter. A question still open when the run ends decides the outcome then (see the precedence table).
 
 Waiting for an answer instead of ending (ticket 14):
@@ -197,7 +201,9 @@ Waiting for an answer instead of ending (ticket 14):
 - An interactive auto-exit child stays open at a normal end while its question is open, where it already stays open while its own children run. The answer wakes it whatever its kind. Escape (read from the raw terminal input: Pi sends an extension no event for Escape while idle) and operator input are a takeover: the wait ends with no automatic outcome, and `/auto-exit` re-arms the normal-end rules.
 - Both are bounded by the reply deadline, an absolute instant counted from when the child asked: `reply-deadline` seconds in the agent file, 600 by default, passed at launch and resume (`PI_SUBAGENT_REPLY_DEADLINE`) and kept in the launch metadata. It is separate from `timeout` and `idle-timeout`. Reaching it ends the run as "needs input" with the question, never as a timeout; a time limit that fires first still wins.
 - A reply to a question whose run ended without the answer is a late reply: it arrives as an ordinary message whose envelope says so, also in a resumed run (the session records the question's tool result). A different second reply to an answered question is marked as such and is no second answer.
-- No wait cycle: a parent in a sync wait for the child declines the question (ask and end), so nothing is open to wait for; `subagent_wait` refuses a running child whose question the parent was shown and has not answered in that child's run. A background parent that keeps talking with its running children needs a durable turn and changes the documented sync wait of `pi -p` parents; that is ticket 15.
+- No wait cycle: a parent in a sync wait for the child declines the question (ask and end), so nothing is open to wait for; `subagent_wait` refuses a running child whose question the parent was shown and has not answered in that child's run. A background parent keeps talking with its running children through its durable turn (ticket 15): its question intake declines only for an explicit sync wait on that child (a sync launch, a mixed batch barrier or `subagent_wait`), so the no-cycle rule holds.
+
+Replaced (ticket 15): "a print-mode parent" as an ask-and-end case by itself.
 
 Replaced: keeping `caller_ping` beside `subagent_message` (decision D5 of the draft), the settle hold of the draft, and "the outcome is written at settle, never at send time" for the ask-and-end path (that path records it before the forced exit can fire).
 
@@ -302,7 +308,7 @@ Replaced: per-run counting (now per task), the 8-per-30-s rate window, the 250 m
 - Observation frontmatter (`observe`, `observable-by`, `@level`): cut by the user for now. The direct parent already receives the child's session path and can read it, so the fields would guard nothing that can be enforced.
 - A hidden `caller_ping` alias for one release: rejected by the user. `caller_ping` is removed in version 3.0.0 with no alias.
 - Deleting a letter when it is read from the inbox (unlink before handling): a crash between unlink and injection loses mail while the sender was told it arrived.
-- A long hold in `agent_before_settle` to wait for replies: the handler gets no abort signal, so the hold swallows Escape. Waiting belongs where interactive auto-exit children already stay alive while their own children run (ticket 14).
+- A long hold in `agent_before_settle` to wait for replies: the handler gets no abort signal, so the hold swallows Escape. Waiting belongs where interactive auto-exit children already stay alive while their own children run (ticket 14). Ticket 15 uses such a hold only for a print-mode parent's durable turn: print mode has no Escape and no operator input, its signals (SIGTERM, SIGHUP) dispose the session, whose `session_shutdown` ends the hold at once, and the hold ends when no reporting child is left, so it can neither swallow a stop nor outlive its children.
 - A "one wake per idle session" reservation: Pi already serializes idle wakes.
 
 ## Consequences

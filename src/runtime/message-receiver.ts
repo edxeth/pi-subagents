@@ -1,4 +1,3 @@
-import { type FSWatcher, watch } from "node:fs";
 import type {
 	AgentBeforeSettleEventResult,
 	CustomMessageEntryDraft,
@@ -41,7 +40,10 @@ import { launchedTreeDirectory } from "./tree-membership.ts";
 import { answersAwaitedQuestion, answersOpenQuestion, noteShownLetter } from "./open-question.ts";
 import { replyStanding } from "./reply-standing.ts";
 import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
-import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
+import { declineQuestion, noteAcceptedQuestion, type ReceiverTurns, recoveredLetter } from "./question-intake.ts";
+import { durableTurnEnabled, reportingChildren, wakeDurableTurn } from "./durable-turn.ts";
+import { type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
+import { outstandingWork } from "./outstanding-work.ts";
 
 /**
  * The receiving side of tree messaging (ADR 0006): it claims letters from the
@@ -153,6 +155,13 @@ function isOneShot(ctx: ExtensionContext): boolean {
 	return ctx.mode === "print" || ctx.mode === "json";
 }
 
+/** How this session takes turns, for a child's question (`question-intake.ts`). */
+function receiverTurns(ctx: ExtensionContext): ReceiverTurns {
+	if (!isOneShot(ctx)) return "interactive";
+
+	return durableTurnEnabled(ctx.mode) ? "durable-turn" : "one-shot";
+}
+
 /** The receipt state for a child whose parent waits for its result (ADR 0006, "Receipts"). */
 const AWAITED_STATE = "waiting for your result; your parent reads this after you finish";
 
@@ -229,15 +238,16 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
 	let place: ReceiverPlace | undefined;
-	let watcher: FSWatcher | undefined;
-	let poll: ReturnType<typeof setInterval> | undefined;
+	let watching: InboxWatch | undefined;
 	let cutOff = false;
+	/** A settle boundary skipped the closing cutoff because the durable turn held the run for its children. */
+	let cutoffDeferred = false;
+	/** Ends the subscription to launches and exits of children, which can undo a cutoff (`reopenAfterCutoff`). */
+	let unsubscribeRunning: (() => void) | undefined;
 
 	function stopWatching(): void {
-		watcher?.close();
-		watcher = undefined;
-		clearInterval(poll);
-		poll = undefined;
+		watching?.close();
+		watching = undefined;
 	}
 
 	const consumer = { close: stopWatching };
@@ -261,6 +271,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (state === "running") {
 			// Seen at the next tool boundary; a steer waits behind a running tool call.
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
+			// A print-mode run held for its children continues with it (`durable-turn.ts`).
+			wakeDurableTurn();
 
 			return busyState();
 		}
@@ -316,7 +328,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		}
 
 		// A child's question this session cannot answer while the child runs leaves unshown (`question-intake.ts`).
-		if (declineQuestion(here.inbox, claimed, letter, sender, isOneShot(current))) return true;
+		if (declineQuestion(here.inbox, claimed, letter, sender, receiverTurns(current))) return true;
 
 		// The answer an idle child stays open for wakes it whatever its kind (ticket 14).
 		const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
@@ -396,6 +408,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	/** Delete the claimed letters the transcript now records. */
 	const acknowledgeRecorded = () => recovery.acknowledge(place?.transcript);
 
+	const drainLive = () => runInBackground(() => drain("live"));
+
+	const backstop = () =>
+		runInBackground(() => {
+			drain("live");
+			acknowledgeRecorded();
+		});
+
 	/** Timer and watcher callbacks have no caller to throw to; an uncaught error would end the session. */
 	function runInBackground(operation: () => void): void {
 		try {
@@ -409,7 +429,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const here = place;
 		const current = ctx;
 
-		if (!current || !here || poll || cutOff) return;
+		if (!current || !here || watching || cutOff) return;
 		// One consumer per process: a runtime that missed its shutdown stops claiming now.
 		slot.active?.close();
 		slot.active = consumer;
@@ -418,27 +438,31 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		recovery.recover(
 			current,
 			here,
-			(claimed) => recoveredLetter(rebuild(claimed, here, current), here.inbox, claimed, isOneShot(current)),
+			(claimed) => recoveredLetter(rebuild(claimed, here, current), here.inbox, claimed, receiverTurns(current)),
 			(claimed, reason) => dropLetter(here.inbox, claimed, reason),
 		);
 		drain("start");
+		watching = watchInboxFolder(here.inbox, drainLive, backstop, pollIntervalMs);
+	}
 
-		watcher = watch(here.inbox, () => runInBackground(() => drain("live")));
-		watcher.on("error", () => {
-			// The inbox was removed or cannot be watched; the poll below still runs.
-			watcher?.close();
-			watcher = undefined;
-		});
-		watcher.unref();
-		poll = setInterval(
-			() =>
-				runInBackground(() => {
-					drain("live");
-					acknowledgeRecorded();
-				}),
-			pollIntervalMs,
-		);
-		poll.unref();
+	/**
+	 * Undo a closing cutoff of a durable-turn run whose continuation launched or
+	 * resumed a child: that boundary was not the run's last after all. The
+	 * cutoff can come at the boundary of the last report, before Pi continues
+	 * the run with it (the durable turn ends its hold first when it is loaded
+	 * first). Letters that arrived meanwhile wait in the inbox and are shown now.
+	 */
+	function reopenAfterCutoff(): void {
+		const here = place;
+
+		if (!cutOff || !ctx || !here || watching || !isOneShot(ctx) || !durableTurnEnabled(ctx.mode)) return;
+
+		if (reportingChildren() === 0) return;
+		cutOff = false;
+		slot.active?.close();
+		slot.active = consumer;
+		watching = watchInboxFolder(here.inbox, drainLive, backstop, pollIntervalMs);
+		drain("live");
 	}
 
 	pi.on("session_start", (_event, startCtx) => {
@@ -448,6 +472,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		place = options.place(startCtx);
 		cutOff = false;
 		recovery.keepOnly(place.inbox);
+		unsubscribeRunning?.();
+		unsubscribeRunning = outstandingWork.subscribeRunning(() => runInBackground(reopenAfterCutoff));
 
 		if (options.startsAtSessionStart(startCtx)) start();
 	});
@@ -468,15 +494,33 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (!ctx || !place) return;
 		acknowledgeRecorded();
 		recovery.settled(settledCtx, place, event.aborted);
+
+		// The durable turn ended without a boundary that cut off (its last child left without a report): stop now.
+		if (cutoffDeferred && isOneShot(settledCtx) && !cutOff) {
+			cutOff = true;
+			stopWatching();
+		}
 	});
 
 	pi.on("agent_end", () => openTools.clear());
 
 	// The closing cutoff (ADR 0006): a print-mode run drains its inbox once just
 	// before it settles and takes one more request to read what it drained.
-	// Letters that arrive later stay queued for a resume.
+	// Letters that arrive later stay queued for a resume. While children still
+	// report to this session, the durable turn holds the run instead
+	// (`durable-turn.ts`) and this receiver keeps showing letters as steers; the
+	// cutoff comes at the boundary after the last child has reported. When the
+	// run goes on after that boundary and launches or resumes a child, the
+	// cutoff is undone (`reopenAfterCutoff`).
 	pi.on("agent_before_settle", (event, settleCtx): AgentBeforeSettleEventResult | undefined => {
-		if (!isOneShot(settleCtx) || cutOff || !poll) return undefined;
+		if (!isOneShot(settleCtx) || cutOff || !watching) return undefined;
+
+		if (durableTurnEnabled(settleCtx.mode) && reportingChildren() > 0) {
+			cutoffDeferred = true;
+
+			return undefined;
+		}
+
 		ctx = settleCtx;
 		cutOff = true;
 		stopWatching();
@@ -488,6 +532,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	pi.on("session_shutdown", (event, shutdownCtx) => {
 		stopWatching();
+		unsubscribeRunning?.();
+		unsubscribeRunning = undefined;
 
 		if (slot.active === consumer) slot.active = undefined;
 		ctx = undefined;

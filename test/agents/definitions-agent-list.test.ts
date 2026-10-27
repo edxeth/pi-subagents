@@ -582,9 +582,10 @@ void describe("agent definitions and catalog", () => {
 		await host.shutdownSession(extensionContext());
 	});
 
-	void it("tells a one-shot pi -p parent that every launch waits and returns the report inline", async () => {
+	void it("tells a one-shot pi -p parent without the durable turn that every launch waits and returns the report inline", async () => {
 		const originalArgv = process.argv;
 		process.argv = ["node", "pi", "-p", "@task.md"];
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const host = new SubagentsExtensionHost();
 
 		try {

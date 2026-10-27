@@ -153,6 +153,10 @@ _Avoid_: Stale answer, expired reply.
 A model turn that a tree message starts in an idle tree member. Only messages that ask the receiver to act can wake it, and wakes have a budget per task.
 _Avoid_: Trigger, interrupt.
 
+**Durable turn**:
+The open run of a print-mode (`pi -p` or `--mode json`) parent while children it launched still run: when its model ends a turn, the run waits for the next child report or tree message instead of ending, and ends once no child that reports to it is left. It lets a background parent talk with its running children.
+_Avoid_: Settle hold, keep-alive.
+
 **Observation**:
 A view of a descendant's state and recent steps that the runtime computes without a model call and that an ancestor reads without asking the descendant. A tree member observes only its own descendants, at any depth: members below its children are found through the tree directory. Only the direct parent receives a descendant's needs-attention alerts.
 _Avoid_: Monitoring, inspection, summary.

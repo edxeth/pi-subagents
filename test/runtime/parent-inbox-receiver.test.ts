@@ -730,7 +730,10 @@ void describe("a parent receives its child's question (ADR 0006, Questions)", ()
 		}
 	});
 
-	void it("declines a question in print mode, where it never takes a turn from idle", async () => {
+	// Ticket 15: with the durable turn (the default), a print-mode parent keeps its run open for this child and takes
+	// the question live (`test/tools/child-question.test.ts`); without it, it declines.
+	void it("declines a question in print mode without the durable turn, where it never takes a turn from idle", async () => {
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const p = parentHarness({ mode: "print" });
 		p.start();
 
