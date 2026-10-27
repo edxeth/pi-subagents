@@ -317,6 +317,70 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 		);
 	});
 
+	// Review round 1: every spelling resolution accepts is checked, so another case cannot slip past the memory.
+	void it("refuses a stale name or path in any case that resolution accepts, and keeps exact-case names apart", () => {
+		const memory = new Map([
+			["lead", "g"],
+			["root/lead/scout", "zz"],
+		]);
+
+		for (const to of ["lead", "LEAD", "Lead"]) {
+			assert.match(
+				resolveTreeAddress(addressing("b", memory), to).refusal ?? "",
+				/now names lead \(worker, id a, root\/lead\), not lead \(worker, id g/,
+				to,
+			);
+		}
+
+		for (const to of ["root/lead/scout", "ROOT/LEAD/SCOUT", "Root/Lead/Scout"]) {
+			assert.match(
+				resolveTreeAddress(addressing("b", memory), to).refusal ?? "",
+				/not a member no longer in the tree \(id zz\)/,
+				to,
+			);
+		}
+
+		// Two members whose names differ only in case: an exact name never borrows the other spelling's memory.
+		const pair: TreeMember[] = [
+			...MEMBERS,
+			{ ...member("b"), id: "u", name: "Scout", inbox: "/t/u.inbox", parentInbox: inboxOf("h") },
+		];
+
+		const exact: TreeAddressing = {
+			members: pair,
+			self: member("d"),
+			lastNamed: new Map([["Scout", "u"]]),
+			reachable: () => true,
+		};
+
+		assert.match(resolveTreeAddress(exact, "Scout").member?.id ?? "", /^u$/);
+		assert.match(resolveTreeAddress(exact, "scout").refusal ?? "", /names 2 members/);
+	});
+
+	// Review round 1: the candidates are the reachable ones, family first.
+	void it("lists only the reachable candidates of an ambiguous name, family first", () => {
+		const fromD: TreeAddressing = { members: MEMBERS, self: member("d"), lastNamed: new Map(), reachable: () => true };
+
+		assert.equal(
+			resolveTreeAddress(fromD, "scout").refusal,
+			'Refused: "scout" names 2 members; use an id: scout (scout, id f, root/Review/scout), scout (scout, id c, root/lead/scout).',
+		);
+
+		const denied: TreeAddressing = { ...fromD, reachable: (candidate) => candidate.id !== "f" };
+
+		assert.equal(
+			resolveTreeAddress(denied, "scout").refusal,
+			'Refused: "scout" names 2 members; you can reach: scout (scout, id c, root/lead/scout).',
+		);
+
+		const none: TreeAddressing = { ...fromD, reachable: (candidate) => candidate.id === "a" };
+
+		assert.equal(
+			resolveTreeAddress(none, "scout").refusal,
+			'Refused: "scout" names 2 members, and your rules reach none of them. You can reach: lead (worker, id a, root/lead).',
+		);
+	});
+
 	void it("lists only reachable running members, family first, at most 20", () => {
 		const many: TreeMember[] = Array.from({ length: 25 }, (_, index) => ({
 			...member("c"),
