@@ -4,17 +4,16 @@
 
 **Blocked by:** 09 (Observe direct children)
 
-**Status:** blocked
+**Status:** done
 
 - [x] Counters count only the child's own actions; a nudge message does not reset them.
 - [x] Codemode scripts and sync waits on its own children never raise an alert.
 - [x] Done and failed are not alerts (results already arrive).
 - [x] Deduplication and the 8-alert budget are tested; a final result is never suppressed.
 - [x] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. Scenario: a child repeating a failing command raises exactly one alert.
-- [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
+- [x] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
 
-Blocker (2026-10-27, orchestrator): the feature lives on branch `comms/10-stuck-signs-and-alerts` (tip 40efbd18e, tree 6647339614214b68e00d355bbe8f73ddef6d16eb; modules `src/session/child-call-streak.ts`, `src/runtime/child-attention.ts`, `src/runtime/attention-alerts.ts`, `src/runtime/observable-children.ts`; the branch has tickets 06 and 07 merged). The stuck signs and the pi -p live test are done (one alert on, none off, with zai and opus). The pre-merge review went through the three repair rounds the loop allows (reports: `~/.pi/artifacts/reviewer/comms-10-review-20261026-231321.md`, rounds 0 to 3; writers' report `~/.pi/artifacts/worker/comms-10-20261026-230500.md`). Round 3 replaced the steer-queue delivery with a queue-free design (idle send, injection at `agent_before_settle`, no-turn record after an aborted settle), which closed every earlier finding; its closure found one new P1 that stays open, so the loop rule marks the ticket blocked and the tree is not merged:
-
-- P1 `src/runtime/attention-alerts.ts:298-306`: a `/reload` resets the per-instance busy gate (`runActive`) while an aborted run's settle handlers may still be running (Pi reports idle before it finishes awaiting them), so a fresh poller installed by the reload takes a due alert and schedules an idle wake that Pi executes after the old aborted settle: the parent runs again after Escape without a new prompt (reproduced: two model requests instead of one; the alert charged once). Recommended fix (reviewer): keep the in-flight run/settle state across reload in the versioned slot and fence the old runtime's handlers during the handoff; a real-session regression for Escape, then a slow earlier settle handler, then reload, then no new model request. Do not reconstruct the gate from `ctx.isIdle()` alone.
 
 Nothing else is blocked by this ticket (13 depends on 09 and 12). The user decides whether to allow a fourth repair round.
+
+Resolution: done (2026-10-27, after the user lifted the three-round limit). Merge commits cc43f586e (feature, rounds 0 to 5) and 58cde25d1 (round 6) on feat/comms; modules src/session/child-call-streak.ts, src/runtime/child-attention.ts, attention-alerts.ts, observable-children.ts, and the shared reload-safe run gate src/runtime/unsettled-run.ts (per consumer, keyed by the session a runtime serves; also used by the letter receiver in receiver-delivery-state.ts, which had the same wake-after-Escape defect). Reviews: ~/.pi/artifacts/reviewer/comms-10-review-20261026-231321.md (rounds 0 to 5; round 4 closed the reload gate, round 5 the first-consumer release) and comms-10-round6-review-20261027-095021.md (APPROVE bound to tree 66bca131 with the serialized verify: 3129 pass, 5 skipped, 0 fail; validation/10/verify-66bca131.log). The first verify on cc43f586e failed one test (two receivers of different sessions in one process shared the gate), fixed in round 6. Evidence: .scratch/subagent-comms/validation/10/ (round4 to round6 red/green and mutations, round4-live-*.txt and round5-live-glm.txt for the pi -p stuck-alert scenario on and off, herdr-zai.txt, herdr-anthropic.txt and the session files: one subagent_attention alert with reason same-failure and count 4, the child's subagent_result still arriving, no second alert, with glm twice and opus).
