@@ -21,6 +21,7 @@ import {
 } from "../session/inbox.ts";
 import { createRecordedLetterScanner } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
+import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
 import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
@@ -530,8 +531,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 /**
  * Install the receiver for this child session. Nothing is installed when
- * messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`), outside a subagent, or
- * in an `llm-as-a-verifier` attempt, which has no inbox (attempts stay independent).
+ * messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`) or outside a subagent.
+ * An `llm-as-a-verifier` attempt gets a receiver that only refuses
+ * (`attempt-intake-refusal.ts`): attempts stay independent.
  */
 export function installMessageReceiver(
 	pi: ExtensionAPI,
@@ -540,7 +542,13 @@ export function installMessageReceiver(
 ): void {
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
+	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile) return;
+
+	if (isVerifierAttemptSession(sessionFile)) {
+		installAttemptIntakeRefusal(pi, inboxPathForSession(sessionFile), options);
+
+		return;
+	}
 
 	// The parent passes its inbox and agent at launch, resume and wrap-up; an empty inbox means the child cannot
 	// recognize its parent.

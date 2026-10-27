@@ -21,7 +21,7 @@ Models: zai/glm-5.3:max, anthropic/claude-opus-5-5:high, openai/gpt-6.1-sol:high
 | (b) mixed sync + async batch | off | pass (45 s) | pass (17 s) | pass (24 s) |
 | (c) standalone + no-session children | on | pass (203 s) | pass (26 s) | pass (30 s) |
 | (c) standalone + no-session children | off | pass (89 s) | pass (23 s) | pass (32 s) |
-| (d) verifier exclusion | on | pass (29 s); recorded: letter "queued" (D2) | pass (17 s); recorded: "queued" | pass (13 s); recorded: "queued" |
+| (d) verifier exclusion | on | pass (29 s); recorded: letter "queued" (D2). After the D2 fix: pass (36 s), letter "dropped" (`d2-rerun/zai-glm/`) | pass (17 s); recorded: "queued". After the D2 fix: pass (9 s), "dropped" (`d2-rerun/anthropic-claude/`) | pass (13 s); recorded: "queued". Not rerun after the D2 fix |
 | (e) message rules | on | pass (35 s) | pass (27 s) | pass (30 s) |
 | (f) pair budget, 9 notes | on | pass (22 s) | pass (7 s) | pass (8 s) |
 | (f) pair budget, 9 notes | off | pass (65 s) | pass (26 s) | pass (26 s) |

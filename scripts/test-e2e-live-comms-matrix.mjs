@@ -25,8 +25,9 @@
  *   and its inbox is the one beside `PI_SUBAGENT_SESSION`. on, off.
  * - verifier: an `llm-as-a-verifier` run (2 real attempts, mock verifier,
  *   cancelled after the checks) launched in-process as the vf live test does.
- *   The attempts have no `subagent_message` tool and no receiver; a letter
- *   written straight into an attempt's inbox gets no "accepted" receipt; the
+ *   The attempts have no `subagent_message` tool and no inbox; a letter
+ *   written straight into an attempt's inbox is dropped at intake with the
+ *   receipt "verifier attempts receive no messages" and deleted; the
  *   parent's `subagent_message` refuses the run and `subagent_status` does
  *   not list it (both tools driven in-process, harness-as-parent). on only:
  *   with messaging off nothing about the run changes.
@@ -950,10 +951,13 @@ async function scenarioVerifier(ctx, files, checks) {
 					note("Matrix probe: an attempt must not take this letter."),
 				);
 
+				const after = inboxState(inbox);
+
 				attempts.push({
 					pid: marker.pid,
 					sessionFile: marker.sessionEnv,
 					inboxBefore: before,
+					inboxAfter: after,
 					receipt,
 					tools: tools?.active ?? null,
 				});
@@ -967,12 +971,18 @@ async function scenarioVerifier(ctx, files, checks) {
 					JSON.stringify(tools?.active),
 				);
 				checks.check(`attempt ${marker.pid} has no inbox before a letter arrives`, !before.exists);
+				// ADR 0006, "Delivery by receiver state": an attempt refuses letters at intake.
 				checks.check(
-					`attempt ${marker.pid} gives a letter no "accepted" receipt`,
-					receipt.verdict !== "accepted",
+					`attempt ${marker.pid} drops the letter at intake, naming the rule`,
+					receipt.verdict === "dropped" &&
+						receipt.text === `Dropped by ${marker.name || "attempt"}: verifier attempts receive no messages.`,
 					receipt.text,
 				);
-				checks.record(`attempt ${marker.pid} receipt verdict (ADR 0006: refused at intake)`, receipt.verdict);
+				checks.check(
+					`attempt ${marker.pid} keeps no copy of the dropped letter`,
+					after.pending.length === 0 && after.claimed.length === 0,
+					JSON.stringify(after),
+				);
 			}
 
 			checks.check("both attempts were checked", attempts.length === 2, `${attempts.length} attempts`);

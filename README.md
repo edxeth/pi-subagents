@@ -686,7 +686,7 @@ Limit of this release: a claimed message is not shown again after an Escape, a c
 
 Who may message whom follows each agent's `message-to` and `message-from` fields; see [Message rules](#message-rules).
 
-Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message` or `message-to: none`. `llm-as-a-verifier` attempts have neither the tool nor an inbox, and the timeout wrap-up run has no tool. Orchestrator mode keeps the tool.
+Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message` or `message-to: none`. `llm-as-a-verifier` attempts have neither the tool nor an inbox: a message written into an attempt's inbox path by other means is deleted unread and answered `Dropped by <attempt>: verifier attempts receive no messages`. The timeout wrap-up run has no tool. Orchestrator mode keeps the tool.
 
 ### Messaging your parent
 

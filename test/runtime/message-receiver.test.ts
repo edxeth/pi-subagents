@@ -406,19 +406,27 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("installs nothing when messaging is off, outside a subagent, or in a verifier attempt", () => {
+	// A verifier attempt gets only the intake refusal (test/runtime/attempt-intake-refusal.test.ts), and no inbox.
+	void it("installs nothing when messaging is off or outside a subagent, and only the refusal in a verifier attempt", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		writeFileSync(`${sessionFile}.vf-attempt`, "{}");
 
 		for (const env of [
 			{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_DISABLE_MESSAGING: "1" },
 			{ PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX },
-			{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX },
 		]) {
 			const recorder = new ExtensionRecorder();
 			installMessageReceiver(recorder.api, env, { pollIntervalMs: FAST_POLL_MS });
 			assert.deepEqual([...recorder.handlers.keys()], [], JSON.stringify(env));
 		}
+
+		const attempt = new ExtensionRecorder();
+		installMessageReceiver(
+			attempt.api,
+			{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX },
+			{ pollIntervalMs: FAST_POLL_MS },
+		);
+		assert.deepEqual([...attempt.handlers.keys()].toSorted(), ["session_shutdown", "session_start"]);
 
 		assert.equal(existsSync(inboxPathForSession(sessionFile)), false, "a verifier attempt has no inbox");
 	});

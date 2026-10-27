@@ -56,6 +56,8 @@ await import("./runtime/message-receiver-exit.test.ts");
 
 await import("./runtime/message-receiver-no-session.test.ts");
 
+await import("./runtime/attempt-intake-refusal.test.ts");
+
 await import("./runtime/message-budgets.test.ts");
 
 await import("./runtime/task-scope.test.ts");
