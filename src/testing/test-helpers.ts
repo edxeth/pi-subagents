@@ -134,8 +134,8 @@ export function isInitialPromptInvocationForTest(argv: string[]) {
 	return isInitialPromptInvocation(argv);
 }
 
-export function shouldForceSynchronousLaunchForTest(hasUI: boolean, argv: string[]) {
-	return shouldForceSynchronousLaunch(hasUI, argv);
+export function shouldForceSynchronousLaunchForTest(session: { hasUI: boolean; mode: string }, argv: string[]) {
+	return shouldForceSynchronousLaunch(session, argv);
 }
 
 export function getTerminalAssistantSummaryForTest(entries: SessionEntryLike[]) {

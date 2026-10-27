@@ -26,9 +26,15 @@ const TOP_LEVEL_NAME = "root";
 /**
  * Who sent a letter, from this receiver's own facts: `facts` is what its
  * `message-from` rule matches; `shownAs` the name and agent the envelope
- * shows; `awaited` when this session waits for that child's result.
+ * shows; `awaited` when this session waits for that child's result;
+ * `running` when the sender is a child this process runs now.
  */
-export type KnownSender = EnvelopeSender & { facts: MemberFacts; shownAs: Letter["from"]; awaited: boolean };
+export type KnownSender = EnvelopeSender & {
+	facts: MemberFacts;
+	shownAs: Letter["from"];
+	awaited: boolean;
+	running: boolean;
+};
 
 /** The drop reason for a sender that is neither family nor a member the tree directory records. */
 export function unknownSenderRefusal(messageFrom: MessageRule): string {
@@ -65,6 +71,7 @@ function treeSender(letter: Letter, view: NonNullable<ReturnType<typeof director
 		facts,
 		shownAs: { ...letter.from, name: sender.name, agent },
 		awaited: false,
+		running: false,
 	};
 }
 
@@ -94,6 +101,7 @@ export function knownSenderOf(
 			facts,
 			shownAs: { ...letter.from, name, agent: parent.agent ?? letter.from.agent },
 			awaited: false,
+			running: false,
 		};
 	}
 
@@ -107,6 +115,7 @@ export function knownSenderOf(
 			facts: childFacts(child.agent),
 			shownAs: { ...letter.from, name: child.name, agent: child.agent ?? AGENTLESS_SUBAGENT },
 			awaited: child.awaited,
+			running: child.running,
 		};
 	}
 

@@ -19,6 +19,7 @@ import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import { launchVerifiedFanOut } from "../vf/run/launch.ts";
 import { applySynchronousLaunchPolicy, type SubagentToolsWarning } from "./policy.ts";
+import { durableTurnEnabled } from "../runtime/durable-turn.ts";
 import { shouldForceSynchronousLaunch } from "./startup-invocation.ts";
 import { buildBatchChildDetails } from "./subagent-call-input.ts";
 import type { SubagentToolRuntime } from "./subagent-tools.ts";
@@ -79,12 +80,17 @@ async function launchOneSubagent(
 	pi: ExtensionAPI,
 ): Promise<RunningSubagent> {
 	const effectiveParams = enforceAgentFrontmatter(params, agentDefs);
-	// In print/prompt-style runs there is no durable parent turn for async steer
-	// delivery. Force blocking and record the batch as blocking too, so a stop
+	// A session without a durable turn for async steer delivery (no UI, RPC, a
+	// startup prompt, print mode with the durable turn off) waits for every
+	// launch. Force blocking and record the batch as blocking too, so a stop
 	// requested from frontmatter cannot attach `terminate` to the completed
-	// result before the model reads the report it just waited for.
+	// result before the model reads the report it just waited for. A verified
+	// fan-out also waits in a session with the durable turn, which does not hold
+	// for it (`reportingChildren` in `src/runtime/durable-turn.ts`).
 	const usesBackgroundLaunch = shouldUseBackgroundLaunch(effectiveParams, agentDefs, ctx.hasUI);
-	const forceSynchronousLaunch = shouldForceSynchronousLaunch(ctx.hasUI);
+
+	const forceSynchronousLaunch =
+		shouldForceSynchronousLaunch(ctx) || (agentDefs?.llmAsVerifier === true && durableTurnEnabled(ctx.mode));
 
 	const headlessAutoExit = applySynchronousLaunchPolicy(
 		effectiveParams,

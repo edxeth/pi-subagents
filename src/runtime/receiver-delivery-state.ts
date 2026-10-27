@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { durableTurnEnabled, durableTurnHolding } from "./durable-turn.ts";
 import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
 
 /**
@@ -28,7 +29,11 @@ import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
  * Pi's queues would stay queued for the next run while the receiver shows the
  * letter again after the aborted run (`claimed-letter-recovery.ts`): it would
  * be recorded twice. So the letter waits in the inbox until the loop runs or
- * the run settles.
+ * the run settles. One exception: a print-mode session's durable turn holds
+ * its run at the settle boundary while its children run (`durable-turn.ts`).
+ * Print mode has no Escape that could clear Pi's queue, and the hold ends
+ * when a steer is queued, so Pi continues the run with it: a letter is shown
+ * as a steer then.
  *
  * The stopped state: a run that ends with `aborted: true` (the operator's
  * Escape) leaves the session stopped until the operator's next input (an
@@ -107,7 +112,9 @@ export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot): D
 			if (ctx.isIdle()) return "held";
 			const signal = ctx.signal;
 
-			return signal !== undefined && !signal.aborted ? "running" : "held";
+			if (signal !== undefined) return signal.aborted ? "held" : "running";
+
+			return durableTurnEnabled(ctx.mode) && durableTurnHolding() ? "running" : "held";
 		},
 		stopped: () => slot.stopped === true,
 		runs: () => slot.runs ?? 0,

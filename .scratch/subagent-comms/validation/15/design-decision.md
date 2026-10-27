@@ -1,0 +1,35 @@
+# Ticket 15 design decision: the durable turn
+
+## Evidence (Pi 1.4.0, `dist/` of the installed package)
+
+- `modes/print-mode.js`: `runPrintMode` awaits `session.prompt()` for each message, then disposes the runtime and returns. SIGTERM/SIGHUP run `killTrackedDetachedChildren()`, `disposeRuntime()` (which emits `session_shutdown` reason `quit`, `core/agent-session-runtime.js` `dispose`), then `process.exit(143|129)`.
+- `core/agent-session.js` `_startRun`: after the agent loop ends it calls `_runBeforeSettleBoundary()`; when that returns true it calls `agent.continue()` and loops. The boundary returns `result.continue || this.agent.hasQueuedMessages()`.
+- `isStreaming` is `_isAgentRunActive`, true through the boundary, so `sendCustomMessage` with `triggerTurn: true` during the boundary is `agent.steer(...)`; `pi-agent-core` `Agent.continue()` drains queued steers when the last message is the assistant's.
+- `emitBoundary` (`core/extensions/runner.js`) awaits handlers in load order; a handler's `continue` overrides earlier ones only when set.
+- `agent_settled` alternative: `triggerTurn` sends during it are deferred to `_deferredSettledActions` and each starts a new nested run; rejected (nesting per wake, and other extensions' settle handlers would wait behind the hold).
+- `ctx.hasPendingMessages()` counts only user-text steers, not custom messages, so the hold cannot poll Pi's queue; it uses explicit wakes instead.
+
+## Mechanism
+
+`src/runtime/durable-turn.ts`, registered by the main extension (`src/subagents.ts`): an `agent_before_settle` handler that, in print or JSON mode and unless `PI_SUBAGENT_DISABLE_DURABLE_TURN=1`, awaits while `reportingChildren() > 0` (running children of this process whose report is steered: not owned by a waiting tool call, not a verified fan-out). It returns `undefined`, so Pi continues the run exactly when a steer was queued.
+
+Exit conditions of the hold:
+1. a steer was queued: `wakeDurableTurn()` from the parent sink (`parent-delivery.ts`, every child report, help request, watcher error, attention alert with `triggerTurn` not false) or from the receiver showing a letter as a steer (`message-receiver.ts`); Pi continues the run;
+2. no reporting child left (registry change notification): the run settles, print mode disposes, the process exits;
+3. `session_shutdown` (SIGTERM/SIGHUP dispose, any shutdown).
+
+The hold opens no timer, watcher or socket. The router deletes a child from the registry and queues its report in one synchronous step, so the report is queued when the boundary resumes.
+
+Why the ADR's rejection of a long `agent_before_settle` hold does not apply: it was rejected because the handler has no abort signal and would swallow Escape. Print mode has no Escape and no operator input; its stops are signals, which dispose the session and end the hold through (3).
+
+Receiver: during the hold its delivery state is `running` (`receiver-delivery-state.ts`), so letters are shown as steers; the closing cutoff is skipped while reporting children remain and runs at the boundary after the last report; when the last child leaves without a report, the inbox closes at `agent_settled`.
+
+Questions: `question-intake.ts` declines a child's question when the parent waits for that child (sync launch, mixed-batch barrier, `subagent_wait`), when print mode has no durable turn, or when the durable-turn parent does not run that child in its process. Otherwise the question takes the live path.
+
+Launch: `startup-invocation.ts` (`isHeadlessLaunchSession`, `shouldForceSynchronousLaunch`) now take the session (`hasUI`, `mode`) and do not force sync for a print/JSON session with the durable turn; the roster labels follow (`awaitAllLaunches` false); `subagent_resume` follows the same rule; `llm-as-a-verifier` launches stay sync under the durable turn (the hold does not count them). The tool prompt for a `-p` invocation with the durable turn uses the async text plus one line about the open run.
+
+Toggle: a new `PI_SUBAGENT_DISABLE_DURABLE_TURN=1` (not the coordinator-only-turn flag, which is about stopping after launch-only batches; the two are independent). Inherited by children, so it applies to the whole tree.
+
+Scope: RPC mode and no-UI hosts that are not print modes keep the sync wait. Interactive parents are unchanged (the hold never runs in the TUI), so no Herdr scenario is needed.
+
+The repository has no property-testing library; the decline rule is covered by a table test over every case (`test/runtime/question-intake.test.ts`).

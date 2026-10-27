@@ -1,0 +1,127 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { outstandingWork } from "./outstanding-work.ts";
+
+/**
+ * The durable turn of a print-mode parent (ticket 15; ADR 0006, "Delivery by
+ * receiver state"). A `pi -p` (or `--mode json`) session runs one prompt: Pi
+ * settles the run once the model ends a turn with nothing queued, and print
+ * mode then disposes the session and returns (`modes/print-mode.js`). So a
+ * print-mode parent that launched children without waiting would exit before
+ * their reports arrive. The durable turn keeps the run open instead: when the
+ * model ends a turn while children that report to this session still run,
+ * this `agent_before_settle` handler holds the run until something is queued
+ * for it, and Pi continues the run with every queued steer in one request
+ * (`_runBeforeSettleBoundary`: it continues when the agent has queued
+ * messages). Each continued run reaches the boundary again, so the turn lasts
+ * until the last child has reported.
+ *
+ * The hold ends when, whichever comes first:
+ *
+ * 1. a child's report, help request or error (through the parent sink,
+ *    `parent-delivery.ts`) or a tree letter (`message-receiver.ts`) was queued
+ *    as a steer for this run: `wakeDurableTurn`; Pi continues the run;
+ * 2. no child that reports to this session is left (`reportingChildren`):
+ *    the run settles, print mode disposes the session, and the process exits;
+ * 3. the session shuts down (`session_shutdown`): Pi's print mode handles
+ *    SIGTERM and SIGHUP by disposing the session, which emits it, and then
+ *    exits; the parent's close policy stops or keeps the children as at any
+ *    other parent exit.
+ *
+ * ADR 0006 rejected a long `agent_before_settle` hold because the handler
+ * gets no abort signal, so it would swallow Escape. A print-mode session has
+ * no Escape and no operator input; its only stops are signals, which end the
+ * hold through (3). Interactive and RPC sessions never hold: an idle
+ * interactive parent is woken by a later report instead.
+ *
+ * The hold opens no handle: it waits on the running registry's change
+ * notification and on the wake. Each running child's watcher keeps the
+ * process alive (its poll and output pipes, `background-watch.ts`), and once
+ * no child is left (2) nothing of the hold remains.
+ *
+ * `PI_SUBAGENT_DISABLE_DURABLE_TURN=1` turns it off: a print-mode parent then
+ * waits for every launch in its tool call, as before ticket 15
+ * (`src/tools/startup-invocation.ts`).
+ *
+ * Typebox-free: the receiver in the child extension graph reads the hold.
+ */
+
+const DISABLE_ENV = "PI_SUBAGENT_DISABLE_DURABLE_TURN";
+
+/** The wakes of the holds in progress, shared by every evaluation of this module (a reload, the two extension graphs). */
+interface DurableTurnSlot {
+	wakes: Set<() => void>;
+}
+
+declare global {
+	/** Versioned like `piSubagentsOutstandingWorkV1`. */
+	var piSubagentsDurableTurnV1: DurableTurnSlot | undefined;
+}
+
+const slot = (globalThis.piSubagentsDurableTurnV1 ??= { wakes: new Set() });
+
+/** Whether a session in this Pi mode keeps its turn open for its children: print and JSON mode, unless turned off. */
+export function durableTurnEnabled(mode: string, env: NodeJS.ProcessEnv = process.env): boolean {
+	return (mode === "print" || mode === "json") && env[DISABLE_ENV] !== "1";
+}
+
+/**
+ * Children of this process whose report comes to this session as a steer: not
+ * owned by a waiting tool call (`allowSteerDelivery === false`), and not a
+ * verified fan-out, whose detached supervisor delivers through adoption, which
+ * starts no turn in print mode.
+ */
+export function reportingChildren(): number {
+	let count = 0;
+
+	for (const running of outstandingWork.running.values()) {
+		if (running.verifiedRunCancelDenied || running.verifiedRunDir) continue;
+
+		if (running.allowSteerDelivery !== false) count++;
+	}
+
+	return count;
+}
+
+/** A run is held right now: a steer sent now joins it when the hold ends. */
+export function durableTurnHolding(): boolean {
+	return slot.wakes.size > 0;
+}
+
+/** A report or a letter was queued for the run as a steer: end the hold, so Pi continues the run with it. */
+export function wakeDurableTurn(): void {
+	// Each wake removes itself; a Set iteration tolerates deleting the current entry.
+	for (const wake of slot.wakes) wake();
+}
+
+/** Hold until a wake, the session's shutdown, or no reporting child left. */
+function holdWhileChildrenReport(): Promise<void> {
+	if (reportingChildren() === 0) return Promise.resolve();
+
+	return new Promise((resolve) => {
+		const end = () => {
+			unsubscribe();
+			slot.wakes.delete(end);
+			resolve();
+		};
+
+		// The router removes a child from the registry just before it queues the child's report, in the same
+		// synchronous step, so the report is queued by the time the boundary resumes.
+		const unsubscribe = outstandingWork.subscribeRunning(() => {
+			if (reportingChildren() === 0) end();
+		});
+
+		slot.wakes.add(end);
+	});
+}
+
+export function installDurableTurn(pi: ExtensionAPI): void {
+	pi.on("agent_before_settle", async (_event, ctx) => {
+		if (!durableTurnEnabled(ctx.mode)) return undefined;
+		await holdWhileChildrenReport();
+
+		// Pi continues the run when a steer is queued; leaving `continue` unset keeps what earlier handlers decided.
+		return undefined;
+	});
+
+	pi.on("session_shutdown", () => wakeDurableTurn());
+}

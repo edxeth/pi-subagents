@@ -32,6 +32,7 @@ export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
+import { installDurableTurn } from "./runtime/durable-turn.ts";
 import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
@@ -380,6 +381,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	publishRunningSubagentCount(() => runningSubagents.size);
 	// Before any session_start handler: reports held across a /reload are sent from one.
 	watchEscapeForSteers(pi);
+	installDurableTurn(pi);
 	const workReporting = registerOutstandingWorkReporting(pi);
 	// Pi can reuse this factory after /new or /resume without reloading the
 	// module. The old module controller can already be aborted at that point.
@@ -424,7 +426,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		// A headless parent awaits every launch, so the roster must not promise
 		// a later report the model would otherwise plan around.
 		const rosterOptions = {
-			awaitAllLaunches: isHeadlessLaunchSession(ctx.hasUI),
+			awaitAllLaunches: isHeadlessLaunchSession(ctx),
 			isKnownModel: registeredModelCheck(ctx.modelRegistry),
 		};
 

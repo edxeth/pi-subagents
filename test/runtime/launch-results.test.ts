@@ -492,6 +492,8 @@ void describe("subagent launch result delivery", () => {
 	});
 
 	void it("injects one hidden startup catalog for top-level actionable sessions", async () => {
+		// A print-mode session without the durable turn awaits every launch (ticket 15 keeps that behind the toggle).
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -518,8 +520,8 @@ void describe("subagent launch result delivery", () => {
 		assert.equal(message.details.entries[0]?.name, "reviewer");
 		assert.equal(message.details.signature, getAgentListSignatureForTest(entries));
 		assert.match(content, /^<system-reminder>\nYou can launch these agents as subagents/);
-		// No UI means every launch is awaited, so the roster says so instead of
-		// promising a later report the model would plan around.
+		// Every launch is awaited, so the roster says so instead of promising a
+		// later report the model would plan around.
 		assert.match(content, /`reviewer`: Review changes for regressions[\s\S]*?tool_return: wait_here/m);
 		assert.match(content, /\n<\/subagent-roster>\n<subagent-rules>\n/);
 		assert.match(
@@ -544,7 +546,38 @@ void describe("subagent launch result delivery", () => {
 		);
 	});
 
+	// Ticket 15: the durable turn keeps a print-mode parent's run open for later reports, so its roster labels each
+	// agent by its own launch timing.
+	void it("labels each agent by its own timing for a print-mode session with the durable turn", async () => {
+		const dir = createTestDir();
+		const configDir = join(dir, "agent-root");
+		const agentsDir = join(configDir, "agents");
+		mkdirSync(agentsDir, { recursive: true });
+		process.env.PI_CODING_AGENT_DIR = configDir;
+		writeFileSync(
+			join(agentsDir, "reviewer.md"),
+			`---\nname: reviewer\ndescription: Review changes for regressions\nmode: background\n---\n\nReviewer body.`,
+		);
+		writeFileSync(
+			join(agentsDir, "checker.md"),
+			`---\nname: checker\ndescription: Check one claim\nmode: background\nasync: false\n---\n\nChecker body.`,
+		);
+
+		const recorder = new ExtensionRecorder();
+		subagentsExtension(recorder);
+		const ctx = extensionContext({ cwd: dir, mode: "print", hasUI: false });
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		const content = rosterContentOf(rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("hi"), ctx)));
+
+		assert.match(content, /`reviewer`: Review changes for regressions\n {2}tool_return: later_message/);
+		assert.match(content, /`checker`: Check one claim\n {2}tool_return: wait_here/);
+		assert.match(content, /tool_return=later_message: the call returns before the work is done/);
+		assert.doesNotMatch(content, /In this session every launch waits/);
+	});
+
 	void it("queues reload catalog changes for the next turn instead of interrupting immediately", async () => {
+		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
