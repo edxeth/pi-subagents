@@ -27,3 +27,9 @@
 ℹ pass 4
 ℹ fail 2
 
+
+## Finding 2 mutation M4-exhausted-roster-ignores-stop: in src/tools/subagent-status-tool.ts budgetSpentResult, note the roster but ignore the stop result
+  ✖ ends the turn on the third unchanged roster, descendants included, once the budget is spent (45.723721ms)
+  ✖ ends the turn on the third unchanged roster once the budget is spent (21.951803ms)
+ℹ pass 0
+ℹ fail 2

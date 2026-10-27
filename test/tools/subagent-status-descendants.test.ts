@@ -479,6 +479,28 @@ void describe("descendants under the observation limits (ADR 0006, Budgets; tick
 		assert.match(text, new RegExp(`^- fixer \\[${fixer.id}\\] \\(worker\\) · root/lead/fixer · state unknown$`, "m"));
 	});
 
+	void it("ends the turn on the third unchanged roster, descendants included, once the budget is spent", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: NOW });
+		const { root, fixer } = rootLeadFixer();
+		chargeObservationBytes(OBSERVATION_TASK_BYTES);
+		root.recorder.emit({ type: "agent_start" }, extensionContext());
+
+		// Every call returns the same roster once the budget is spent, whatever it names.
+		const first = await root.observe({ who: "root/lead/fixer", detail: "steps" });
+
+		assert.match(first.text, new RegExp(`^- fixer \\[${fixer.id}\\] \\(worker\\) · root/lead/fixer`, "m"));
+		assert.equal((await root.observe({})).terminate, false);
+		assert.equal((await root.observe({ who: "fixer" })).terminate, false);
+		const third = await root.observe({});
+
+		assert.equal(third.isError, true);
+		assert.equal(third.terminate, true);
+		assert.match(
+			third.text,
+			/^running descendants unchanged since 12:01:05 UTC on 3 calls in this turn\. Stop polling/,
+		);
+	});
+
 	void it("sends needs-attention alerts only about direct children, never about a grandchild", (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: NOW });
 		const { lead, fixer } = rootLeadFixer();

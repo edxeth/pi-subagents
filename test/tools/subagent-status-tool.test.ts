@@ -392,6 +392,29 @@ void describe("subagent_status", () => {
 		);
 	});
 
+	// fable final review 2: the roster a spent budget returns is free, so only this stop ends a polling loop on it.
+	void it("ends the turn on the third unchanged roster once the budget is spent", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: NOW });
+		const recorder = registered();
+		const scout = runningChild("a1b2", "auth-scout");
+		writeChildStateSidecar(scout.sessionFile, childStateFixture());
+		chargeObservationBytes(OBSERVATION_TASK_BYTES);
+		startRun(recorder);
+
+		const first = await call(recorder, {});
+
+		assert.equal(budgetSpent(first), true);
+		assert.match(first.text, /^- auth-scout \[a1b2\]/m);
+		t.mock.timers.tick(10_000);
+		assert.equal((await call(recorder, {})).result.terminate, undefined);
+		assert.equal((await call(recorder, {})).result.terminate, undefined);
+		const third = await call(recorder, {});
+
+		assert.equal(third.result.isError, true);
+		assert.equal(third.result.terminate, true);
+		assert.match(third.text, /^running children unchanged since 12:01:05 UTC on 3 calls in this turn\. Stop polling/);
+	});
+
 	void it("continues a task's spent budget in a new process until new task input arrives", async () => {
 		const sessionFile = join(createTestDir(), "observer.jsonl");
 
