@@ -19,6 +19,8 @@ export interface TaskBudget {
 	observationBytes: number;
 	/** The message budgets this session has spent as a receiver in the task. */
 	messages: MessageBudgetSpend;
+	/** Needs-attention alerts this session has received about its children in the task. */
+	attentionAlerts: number;
 }
 
 export type TaskBudgetRead =
@@ -84,5 +86,12 @@ export function readTaskBudgetSidecar(sessionFile: string): TaskBudgetRead {
 
 	if ("unreadable" in messages) return { kind: "unreadable", reason: messages.unreadable };
 
-	return { kind: "ok", budget: { taskId, observationBytes, messages } };
+	// A file written before alerts existed has no count: none were sent in its task.
+	const attentionAlerts = parsed.attentionAlerts === undefined ? 0 : readJsonNumber(parsed.attentionAlerts);
+
+	if (attentionAlerts === undefined || attentionAlerts < 0) {
+		return { kind: "unreadable", reason: "field attentionAlerts is not an alert count" };
+	}
+
+	return { kind: "ok", budget: { taskId, observationBytes, messages, attentionAlerts } };
 }

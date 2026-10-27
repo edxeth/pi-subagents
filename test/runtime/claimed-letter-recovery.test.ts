@@ -286,7 +286,10 @@ void describe("/reload and the claimed letters (one consumer, no duplicate)", ()
  * an event's handlers in extension load order and awaits each, so timers (the
  * receiver's poll) run in between. A letter shown while `agent_settled` runs
  * starts its run only after every handler (Pi defers the wake), so a check that
- * ran first would see it missing.
+ * ran first would see it missing. While an extension loaded before the
+ * receiver holds the settle, the run has not settled for the receiver
+ * (`unsettled-run.ts`), so the letter waits in the inbox and wakes the session
+ * only after the receiver's own settle handler.
  */
 for (const order of ["before", "after"] as const) {
 	void describe(`another extension loaded ${order} the receiver`, () => {
@@ -311,9 +314,16 @@ for (const order of ["before", "after"] as const) {
 			await second;
 			holdSettle = false;
 
-			// Pi runs a wake deferred during agent_settled before the prompt that settled returns.
-			assert.equal(h.runs, runsBeforeSecond + 2, "the second run, then the wake, before the settle ended");
+			if (order === "after") {
+				// Pi runs a wake deferred during agent_settled before the prompt that settled returns.
+				assert.equal(h.runs, runsBeforeSecond + 2, "the second run, then the wake, before the settle ended");
+			} else {
+				// The receiver's run is unsettled while the earlier handler waits: no wake before its own settle.
+				assert.equal(h.runs, runsBeforeSecond + 1, "only the second run while the receiver's run is unsettled");
+			}
+
 			assert.equal((await receiptOf(h.inbox, sent.id)).detail, "idle; this request starts a turn");
+			await waitFor(() => h.runs === runsBeforeSecond + 2, "the wake");
 			await h.session.waitForIdle();
 			await sleep(POLL_ROUNDS_MS);
 

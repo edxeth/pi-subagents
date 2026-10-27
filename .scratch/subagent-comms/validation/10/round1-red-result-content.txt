@@ -1,0 +1,37 @@
+▶ repeated-call counters in the child state file
+  ✔ counts the same call with the same arguments and result, and starts over on a different result (29.956945ms)
+  ✔ counts the same call failing, whatever the error text, and a success ends the failure streak (7.47848ms)
+  ✖ compares the complete result content, images included, not only its text (6.205958ms)
+  ✔ compares the full arguments, not the capped preview (3.138493ms)
+  ✔ is not reset by a nudge message, a run the nudge starts, or the model's text (6.769304ms)
+  ✔ never counts a codemode script, its nested calls, or a call to the subagent tools (12.255121ms)
+  ✔ starts over in a new generation (3.515362ms)
+✖ repeated-call counters in the child state file (73.418067ms)
+ℹ tests 7
+ℹ suites 1
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3538.530025
+
+✖ failing tests:
+
+test at test/session/child-call-streak.test.ts:161:7
+✖ compares the complete result content, images included, not only its text (6.205958ms)
+  AssertionError [ERR_ASSERTION]: the same caption with a changed image is a different result
+  
+  5 !== 1
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/session/child-call-streak.test.ts:172:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 5,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

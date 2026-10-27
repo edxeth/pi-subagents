@@ -325,3 +325,76 @@ All four mutants are caught. R5-M3 fails through the "a later report to the idle
 clear at before_agent_start the pending flag outlives the wake, and every later idle report is held instead of waking the parent.
 Not mutated: the idle poll needs no pending check of its own, because it releases through send(), which holds again while a
 wake is pending.
+
+# Round 6 (2026-10-27T10:10:35+01:00): the pending wake and the group held outside a run survive /reload as one unit
+Run on Pi 1.2.0 (node_modules), PI_SUBAGENT_* unset, final round-6 files: node --test test/runtime/steer-survives-escape.test.ts
+baseline:
+ℹ fail 0
+ℹ pass 34
+
+## R6-M1 the reload shutdown records the group held outside a run (the round-5 shutdown)
+- replaced: "? [...kept.splice(0), ...held.splice(0)]"
+- with: "? [...session.heldOutsideRun.splice(0), ...kept.splice(0), ...held.splice(0)]"
+
+✖ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (2046.990589ms)
+  AssertionError [ERR_ASSERTION]: report held-a comes before report held-b on the active branch
+  AssertionError [ERR_ASSERTION]: the report started a run after the reload
+✖ failing tests:
+ℹ fail 3
+ℹ pass 31
+✖ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (244.527153ms)
+✖ two reports held for a wake that is still pending at a reload are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (247.785853ms)
+
+## R6-M2 a reload start drops the pending wake and the handed-over group
+- replaced: "if (event.reason !== "reload") {"
+- with: "if (true) {"
+
+✖ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (2060.567273ms)
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+  AssertionError [ERR_ASSERTION]: report held-b is in the transcript once after the wake
+  AssertionError [ERR_ASSERTION]: the report started a run after the reload
+✖ failing tests:
+ℹ fail 3
+ℹ pass 31
+✖ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (247.209023ms)
+✖ two reports held for a wake that is still pending at a reload are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (250.693384ms)
+
+## R6-M3 the reload shutdown does not record kept steers
+- replaced: "? [...kept.splice(0), ...held.splice(0)]"
+- with: "? [...held.splice(0)]"
+
+✖ a report Escape cleared is recorded once, without a turn, when a reload replaces pi-subagents before the stopped run's settle reaches it (166.353462ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+✖ failing tests:
+ℹ fail 1
+ℹ pass 33
+
+## R6-M4 a reload start does not poll for the handed-over group
+- replaced: "		} else if (session.heldOutsideRun.length > 0) pollForIdle();"
+- with: "		}"
+
+✖ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (2044.587181ms)
+  AssertionError [ERR_ASSERTION]: the report started a run after the reload
+✖ failing tests:
+ℹ fail 1
+ℹ pass 33
+
+## R6-M5 the pending wake is per runtime again (a reload start clears it)
+- replaced: "		ctx = startContext;
+"
+- with: "		ctx = startContext;
+		session.wakePending = false;
+"
+
+  AssertionError [ERR_ASSERTION]: no model request answered after the abort
+✖ failing tests:
+ℹ fail 1
+ℹ pass 33
+✖ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (247.297715ms)
+
+All five mutants are caught. R6-M1 is the round-5 reload shutdown (it reverses the pair and drops the wake for a hold the
+new runtime should release); R6-M2 and R6-M5 lose the pending wake at the reload, so a report through the new runtime
+requests a second deferred wake that runs after Escape; R6-M3 loses a report that Escape cleared when the stopped run's
+settle reaches pi-subagents only after the reload; R6-M4 leaves a hold made during a compaction without a wake when the
+reload comes before the idle poll's next tick.
+

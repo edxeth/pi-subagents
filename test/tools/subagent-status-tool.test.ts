@@ -199,7 +199,11 @@ void describe("subagent_status", () => {
 		const recorder = registered();
 		const scout = runningChild("a1b2", "auth-scout");
 		runningChild("c3d4", "db-scout", { mode: "interactive" });
-		writeChildStateSidecar(scout.sessionFile, childStateFixture({ context: { tokens: 1, window: 4, percent: 25 } }));
+		// Active 5 s ago: no stuck sign joins the flags.
+		writeChildStateSidecar(
+			scout.sessionFile,
+			childStateFixture({ lastActivityAt: NOW - 5000, context: { tokens: 1, window: 4, percent: 25 } }),
+		);
 		const { text } = await call(recorder, {});
 
 		assert.equal(

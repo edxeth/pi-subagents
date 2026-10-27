@@ -52,8 +52,20 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * given, so the first wakes the session as for an idle one and the rest join
  * that run. If an earlier `agent_settled` handler made the session busy again
  * (a manual compaction), they wait outside a run as above. When the session
- * shuts down (quit, reload, new, resume, fork) with steers still held, they are
- * recorded with `triggerTurn: false`, so none is lost.
+ * shuts down (quit, new, resume, fork) with steers still held, they are recorded
+ * with `triggerTurn: false`, so none is lost.
+ *
+ * `/reload` replaces this runtime but not the session, and Pi keeps a wake it
+ * deferred during `agent_settled` across it. The TUI allows the reload while a
+ * later extension's `agent_settled` handler waits, because the session then
+ * reports idle. So the pending wake and the steers held outside a run belong to
+ * the session, not to one runtime: they live in a versioned `globalThis` slot
+ * that the runtimes before and after a reload share. The new runtime adds its
+ * steers to that group and releases them at the woken run's `agent_start`, in
+ * order. The replaced runtime records the steers only it holds (`held`, and
+ * `kept` steers that Escape cleared in a settle that has not reached it yet)
+ * without a turn at its reload shutdown, so its handlers for that settle, which
+ * Pi still runs, find nothing to send through its replaced API.
  *
  * Print and RPC aborts do not clear Pi's queues, so a queued steer still
  * reaches the next run there; the module acts only in the TUI. (An RPC client
@@ -77,6 +89,28 @@ declare global {
 }
 
 const watches = (globalThis.piSubagentsSteerEscapeWatchesV1 ??= new WeakMap());
+
+/** What the runtimes of one session share across `/reload`. */
+interface SessionHolds {
+	/**
+	 * A wake was sent while the session stayed idle (Pi defers wakes sent while it emits `agent_settled`) and no run
+	 * has started since. If that wake's run never reaches `before_agent_start` (its preparation fails), later steers
+	 * stay held until the next run starts or the session shuts down.
+	 */
+	wakePending: boolean;
+	/** Steers that arrived while busy, or while a wake was pending, before a run started; Pi has no copy of them. */
+	heldOutsideRun: Steer[];
+}
+
+declare global {
+	/** Shared by the runtimes before and after a /reload, like `piSubagentsParentDeliveryV1`. */
+	var piSubagentsSteerEscapeHoldsV1: SessionHolds | undefined;
+}
+
+const session = (globalThis.piSubagentsSteerEscapeHoldsV1 ??= {
+	wakePending: false,
+	heldOutsideRun: [],
+});
 
 /** Pi puts these in the queues that Escape clears: every custom message except `nextTurn` and `triggerTurn: false`. */
 function entersClearableQueue(options: SteerOptions): boolean {
@@ -109,15 +143,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	const kept: Steer[] = [];
 	/** Steers that arrived between the agent loops of a run this module saw start; Pi has no copy of them. */
 	const held: Steer[] = [];
-	/** Steers that arrived while busy before this module saw a run start; Pi has no copy of them. */
-	const heldOutsideRun: Steer[] = [];
-	/**
-	 * A wake was sent while the session stayed idle (Pi defers wakes sent while it emits `agent_settled`) and no run
-	 * has started since. If that wake's run never reaches `before_agent_start` (its preparation fails), later steers
-	 * stay held until the next run starts or the session shuts down.
-	 */
-	let wakePending = false;
-	/** Checks for an idle session while `heldOutsideRun` has steers. */
+	/** Checks for an idle session while `session.heldOutsideRun` has steers. */
 	let idlePoll: ReturnType<typeof setInterval> | undefined;
 
 	const stopIdlePoll = () => {
@@ -132,7 +158,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	 */
 	const pollForIdle = () => {
 		idlePoll ??= setInterval(() => {
-			if (heldOutsideRun.length === 0) {
+			if (session.heldOutsideRun.length === 0) {
 				stopIdlePoll();
 
 				return;
@@ -142,7 +168,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 			stopIdlePoll();
 
-			for (const { message, options } of heldOutsideRun.splice(0)) send(message, options);
+			for (const { message, options } of session.heldOutsideRun.splice(0)) send(message, options);
 		}, IDLE_POLL_MS);
 		// The poll must not keep the process alive.
 		idlePoll.unref();
@@ -157,15 +183,15 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 		// An idle session starts a run with the message (or, while it emits
 		// `agent_settled`, defers that start), so the message is never queued.
-		if (ctx.isIdle() && !wakePending) {
+		if (ctx.isIdle() && !session.wakePending) {
 			pi.sendMessage(message, options);
-			wakePending = ctx.isIdle();
+			session.wakePending = ctx.isIdle();
 
 			return;
 		}
 
 		if (!inRun) {
-			heldOutsideRun.push({ message, options });
+			session.heldOutsideRun.push({ message, options });
 			pollForIdle();
 
 			return;
@@ -190,19 +216,25 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 		pi.sendMessage(message, options);
 	};
 
-	pi.on("session_start", (_event, startContext) => {
+	pi.on("session_start", (event, startContext) => {
 		ctx = startContext;
+
+		if (event.reason !== "reload") {
+			// Another session, or a fresh process: no wake or hold of a replaced runtime belongs to it.
+			session.wakePending = false;
+			session.heldOutsideRun.length = 0;
+		} else if (session.heldOutsideRun.length > 0) pollForIdle();
 	});
 
 	pi.on("before_agent_start", () => {
 		inRun = true;
-		wakePending = false;
+		session.wakePending = false;
 	});
 
 	pi.on("agent_start", () => {
 		inRun = true;
 
-		for (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) send(message, options);
+		for (const { message, options } of [...session.heldOutsideRun.splice(0), ...held.splice(0)]) send(message, options);
 	});
 
 	pi.on("message_start", (event) => {
@@ -234,12 +266,17 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 		for (const { message, options } of held.splice(0)) send(message, options);
 	});
 
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event) => {
 		stopIdlePoll();
 
-		for (const { message, options } of [...heldOutsideRun.splice(0), ...held.splice(0)]) {
-			pi.sendMessage(message, { ...options, triggerTurn: false });
-		}
+		// A reload keeps the session and its pending wake: the next runtime takes the group held outside a run. The TUI
+		// allows a reload only while no run streams, so `kept` then holds only steers that Escape cleared.
+		const recorded =
+			event.reason === "reload"
+				? [...kept.splice(0), ...held.splice(0)]
+				: [...session.heldOutsideRun.splice(0), ...held.splice(0)];
+
+		for (const { message, options } of recorded) pi.sendMessage(message, { ...options, triggerTurn: false });
 	});
 
 	watches.set(pi, { send });

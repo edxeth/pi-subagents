@@ -1,0 +1,93 @@
+# Real-session receiver suites on installed Pi 1.4.0 (hooks), 2026-10-27T10:58:48+01:00
+(node:3869491) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ needs-attention alerts at Pi's real boundaries
+  ✔ injects an alert due while the run is busy once before the run settles, and the run continues to read it (1075.37152ms)
+  ✔ injects the alerts of two children due while the run is busy once each, in order, with one continuation (209.34478ms)
+  ✔ wakes an idle parent: a run starts with the alert as its input (113.220958ms)
+  ✔ records an alert due when Escape stops a busy run at the settle, without a turn and charged once (217.089082ms)
+  ✔ records an alert due after Escape stopped the run without a turn, and wakes again from the next run on (198.218933ms)
+  ✔ starts no run when /reload comes while an earlier settle handler of an Escaped run waits (296.82627ms)
+  ✔ starts no run after Escape when an earlier consumer's settle ran and an awaited settle handler sits before the alerts (288.511429ms)
+  ✔ records an alert once when Escape and then /compact stop a busy run, also after the next run (365.592663ms)
+  ✔ records an alert once when a manual compaction stops a busy run while another extension's settle handler waits (before the alerts) (998.702361ms)
+  ✔ records an alert once when a manual compaction stops a busy run while another extension's settle handler waits (after the alerts) (999.26969ms)
+  ✔ records an alert due when a rpc abort stops a busy run once at the settle, and never again (283.798625ms)
+  ✔ records an alert due when a print abort stops a busy run once at the settle, and never again (277.12214ms)
+  ✔ records an alert once when Escape stops the model's open response, also after the next run (272.66796ms)
+✔ needs-attention alerts at Pi's real boundaries (5601.35591ms)
+(node:3869492) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ delivery while Pi is busy without a run, and after Escape (ADR 0006)
+  ✔ holds a note during a manual compaction and records it after, without a run (1220.222708ms)
+  ✔ holds a request during a manual compaction, then wakes the session and spends a wake (353.043433ms)
+  ✔ records a request after Escape without a run; the operator's next prompt makes requests wake again (364.231999ms)
+  ✔ records a request that arrives while an earlier settle handler of an Escaped run waits, without a model request (654.360622ms)
+  ✔ records a request that arrives while an earlier settle handler of an Escaped run waits, across a /reload, without a model request (684.089122ms)
+✔ delivery while Pi is busy without a run, and after Escape (ADR 0006) (3279.617319ms)
+▶ the stopped state across a reload, and what clears it
+  ✔ keeps a session stopped across /reload; extension input keeps it, operator input clears it (21.111521ms)
+  ✔ a run that ends normally leaves the session awake for requests (7.380704ms)
+✔ the stopped state across a reload, and what clears it (29.176397ms)
+▶ when the receiver stops checking a claimed letter (ADR 0006, Recover)
+  ✔ shows a letter again after an aborted run lost it, and checks it until the session file records it (8.785787ms)
+  ✔ in a session without a file, stops checking a letter once the session holds it; it stays claimed (8.329299ms)
+  ✔ deletes a letter the transcript records (7.60357ms)
+✔ when the receiver stops checking a claimed letter (ADR 0006, Recover) (25.391026ms)
+(node:3869498) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (172.575707ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (78.12244ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (52.506243ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (47.896385ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (50.612754ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (64.155346ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (36.563946ms)
+✔ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (133.627353ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (61.019157ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (61.209058ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (61.571677ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (63.371718ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (61.128948ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (70.697037ms)
+✔ two reports held during a manual compaction survive Escape during the wake they start: each recorded once, also after the next prompt (163.938196ms)
+✔ two reports held during a manual compaction reach the model in order, each once, when nobody presses Escape (168.858013ms)
+✔ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (242.225603ms)
+✔ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (237.651294ms)
+✔ two reports held between agent loops wait for a manual compaction an earlier agent_settled handler starts, then wake the parent once (144.337848ms)
+✔ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (247.686835ms)
+✔ two reports held for a wake that is still pending at a reload are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (248.109032ms)
+✔ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (70.905515ms)
+✔ a report Escape cleared is recorded once, without a turn, when a reload replaces pi-subagents before the stopped run's settle reaches it (158.63746ms)
+✔ after a manual compaction, a report that arrives while a run starts still survives Escape once (146.585228ms)
+✔ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (132.441224ms)
+✔ after a tree navigation, a report that arrives while a run starts still survives Escape once (135.76529ms)
+✔ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once (134.622324ms)
+✔ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (144.895119ms)
+✔ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down (128.975031ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (30.771941ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (26.84458ms)
+✔ a report that arrives while the parent is idle still wakes it (39.618002ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (29.223471ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (24.799254ms)
+(node:3869504) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ an unsettled run across /reload
+  ✔ stays unsettled across a reload until the replaced runtime's settle handler runs (8.353325ms)
+  ✔ starts settled in a session that is not a reload (1.368766ms)
+✔ an unsettled run across /reload (12.299124ms)
+▶ an unsettled run with two sessions in one process
+  ✔ keeps one session's gate when another session starts or settles in the same process (1.8842ms)
+✔ an unsettled run with two sessions in one process (2.226985ms)
+▶ an unsettled run with two consumers
+  ✔ opens each consumer's gate only at that consumer's settle, with its latch already set (1.77392ms)
+✔ an unsettled run with two consumers (2.217976ms)
+ℹ tests 61
+ℹ suites 7
+ℹ pass 61
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9367.678351
+exit 0

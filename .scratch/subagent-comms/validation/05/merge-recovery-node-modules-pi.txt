@@ -1,0 +1,37 @@
+# claimed-letter-recovery on node_modules Pi 1.2.0, 2026-10-27T10:58:04+01:00
+▶ a receiver that stops between claim and deletion (crash)
+  ✔ stopped before injection: a resumed receiver shows the claimed letter once (260.608645ms)
+  ✔ stopped after injection, before recording (a queued steer): shown once after the resume (182.466867ms)
+  ✔ stopped after injection, before Pi wrote the session file: shown once after the resume (198.3176ms)
+  ✔ stopped after recording, before deletion: a resumed receiver deletes it and shows nothing (203.298039ms)
+✔ a receiver that stops between claim and deletion (crash) (847.802057ms)
+▶ Escape while a letter waits in Pi's queue
+  ✔ records the cleared letter once after the stopped run, without a turn (237.143308ms)
+  ✔ holds a letter that arrives after Escape until the run settles, then records it once (246.953259ms)
+  ✔ holds a letter that arrives between agent loops after Escape, then records it once (255.698187ms)
+  ✔ outside the TUI, an abort keeps the queued steer: the next run records it, once (287.50281ms)
+✔ Escape while a letter waits in Pi's queue (1028.48069ms)
+▶ /reload and the claimed letters (one consumer, no duplicate)
+  ✔ a letter written just before a reload is claimed once, by the reloaded receiver (251.336619ms)
+  ✔ a letter claimed and shown before a reload is not shown again after it (68.382743ms)
+  ✔ a letter cleared by Escape and claimed before a reload is recorded once (76.121525ms)
+✔ /reload and the claimed letters (one consumer, no duplicate) (396.825591ms)
+▶ another extension loaded before the receiver
+  ✔ a request claimed while agent_settled handlers run wakes once and is recorded once (444.140955ms)
+  ✔ a letter cleared by Escape is recorded once while that extension's settle handler waits (452.829173ms)
+  ✔ Escape while that extension holds the start of a wake run: the wake letter and a held one, once each (259.74051ms)
+✔ another extension loaded before the receiver (1157.647499ms)
+▶ another extension loaded after the receiver
+  ✔ a request claimed while agent_settled handlers run wakes once and is recorded once (641.838779ms)
+  ✔ a letter cleared by Escape is recorded once while that extension's settle handler waits (436.573147ms)
+  ✔ Escape while that extension holds the start of a wake run: the wake letter and a held one, once each (241.702393ms)
+✔ another extension loaded after the receiver (1320.748415ms)
+ℹ tests 17
+ℹ suites 5
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7133.345962
+exit 0

@@ -1,0 +1,79 @@
+# Round 6 red: test/tools/child-messaging.test.ts on cc43f586e (feat/comms tip = the round-5 tree a50fbdae), unchanged.
+# Command: bash .scratch/subagent-comms/validation/10/run-focused.sh test/tools/child-messaging.test.ts
+▶ a child messages its parent (ADR 0006, ticket 04)
+  ✔ states its reach in the description from the message-to rule it launched with (25.477262ms)
+  ✔ is absent with messaging off, when denied, under message-to: none, in the wrap-up run, in a verifier attempt, and with nobody to reach (9.928214ms)
+  ✖ sends to "parent"; a parent in a sync wait for this child reads it after the child finishes (2049.013582ms)
+  ✔ refuses before writing: an unknown address, a question to the parent, an oversized body (8.142837ms)
+  ✔ refuses its parent under its own message-to before writing, naming its rule (113.675437ms)
+  ✔ addresses its own running children when it can spawn (56.134791ms)
+✖ a child messages its parent (ADR 0006, ticket 04) (2267.514886ms)
+ℹ tests 6
+ℹ suites 1
+ℹ pass 5
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5452.681084
+
+✖ failing tests:
+
+test at test/tools/child-messaging.test.ts:133:7
+✖ sends to "parent"; a parent in a sync wait for this child reads it after the child finishes (2049.013582ms)
+  AssertionError [ERR_ASSERTION]: Queued for parent: no receipt yet. Message id: m-143f0370.
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/tools/child-messaging.test.ts:191:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+exit 1
+
+# The new unit case on the same source (round-5 unsettled-run.ts), test added uncommitted:
+# Command: bash .scratch/subagent-comms/validation/10/run-focused.sh test/runtime/unsettled-run.test.ts
+▶ an unsettled run across /reload
+  ✔ stays unsettled across a reload until the replaced runtime's settle handler runs (8.634317ms)
+  ✔ starts settled in a session that is not a reload (1.584301ms)
+✔ an unsettled run across /reload (12.623775ms)
+▶ an unsettled run with two sessions in one process
+  ✖ keeps one session's gate when another session starts or settles in the same process (3.817157ms)
+✖ an unsettled run with two sessions in one process (4.317507ms)
+▶ an unsettled run with two consumers
+  ✔ opens each consumer's gate only at that consumer's settle, with its latch already set (1.745008ms)
+✔ an unsettled run with two consumers (2.14737ms)
+ℹ tests 4
+ℹ suites 3
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2890.701291
+
+✖ failing tests:
+
+test at test/runtime/unsettled-run.test.ts:67:7
+✖ keeps one session's gate when another session starts or settles in the same process (3.817157ms)
+  AssertionError [ERR_ASSERTION]: another session's start does not open the parent's gate
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/runtime/unsettled-run.test.ts:80:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1

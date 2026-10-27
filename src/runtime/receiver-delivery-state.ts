@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
 
 /**
  * What a message receiver needs to know about its session before it shows a
@@ -9,11 +10,16 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * compaction or a branch summary runs (`core/agent-session.js`, `isIdle`), but
  * only an active run takes a steer: `sendCustomMessage` with `triggerTurn:
  * true` outside a run starts one (`_startRun`). So the receiver delivers only
- * with positive evidence of a run (`agent_start` until `agent_settled`), holds
- * letters in the inbox while a compaction runs (`session_before_compact` until
- * `session_compact` or `session_compact_failed`) and in any other busy state
- * without a run, and decides again, budgets included, once the session is
- * idle or running. A held letter is not claimed, so its sender sees "queued".
+ * with positive evidence of a run (`agent_start` until `agent_settled`
+ * reaches this receiver: the unsettled-run gate of `unsettled-run.ts`, kept
+ * across `/reload`), holds letters in the inbox while a compaction runs
+ * (`session_before_compact` until `session_compact` or
+ * `session_compact_failed`) and in any other busy state without a run, and
+ * decides again, budgets included, once the session is idle or running. A
+ * held letter is not claimed, so its sender sees "queued". Pi reports idle
+ * before its `agent_settled` handlers have run, so an idle session whose run
+ * has not settled for the receiver holds letters too: the settle may yet
+ * report an Escape, and a wake sent then would start a run after it.
  *
  * Within a run, a steer goes only into a live agent loop: the run's abort
  * signal (`ctx.signal`) exists and is not aborted. Between the loops of a run
@@ -28,9 +34,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * Escape) leaves the session stopped until the operator's next input (an
  * `input` event that does not come from an extension). While it holds, a
  * letter is recorded without a turn, so mail does not restart a run the
- * operator just stopped. It lives in the receiver's versioned slot, so it
- * survives `/reload`; another session start (a new session, a resume)
- * clears it. The result-delivery side of Escape (ticket 02) is separate.
+ * operator just stopped. The latch is set in the same step that opens the
+ * unsettled-run gate, so no poll sees the gate open before the latch. It
+ * lives in the receiver's versioned slot, so it survives `/reload`; another
+ * session start (a new session, a resume) clears it. The result-delivery side of Escape (ticket 02) is separate.
  *
  * Typebox-free: it runs in the child extension graph.
  */
@@ -39,7 +46,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 export type ReceiverActivity = "running" | "held" | "idle";
 
 /** The part of the receiver's reload slot this module owns. */
-export interface DeliveryStateSlot {
+export interface DeliveryStateSlot extends UnsettledRunSlot {
 	/** The operator stopped the last run and gave no input since. */
 	stopped?: boolean;
 	/** `agent_start` events this process has seen, across reloads. */
@@ -54,11 +61,14 @@ export interface DeliveryState {
 }
 
 export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot): DeliveryState {
-	let running = false;
+	// The stopped state is set in the same step that opens the gate, so no poll sees the gap.
+	const run = trackUnsettledRun(pi, slot, (event) => {
+		if (event.aborted) slot.stopped = true;
+	});
+
 	let compacting = false;
 
 	pi.on("session_start", (event) => {
-		running = false;
 		compacting = false;
 
 		// A reload keeps the session and its stopped state; any other start is another session or a fresh process.
@@ -66,14 +76,7 @@ export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot): D
 	});
 
 	pi.on("agent_start", () => {
-		running = true;
 		slot.runs = (slot.runs ?? 0) + 1;
-	});
-
-	pi.on("agent_settled", (event) => {
-		running = false;
-
-		if (event.aborted) slot.stopped = true;
 	});
 
 	pi.on("input", (event) => {
@@ -98,10 +101,13 @@ export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot): D
 		activity(ctx) {
 			if (compacting) return "held";
 
-			if (ctx.isIdle()) return "idle";
+			if (!run.unsettled()) return ctx.isIdle() ? "idle" : "held";
+
+			// Idle while the run is unsettled: a wake now would start a run after the settle, even after an Escape.
+			if (ctx.isIdle()) return "held";
 			const signal = ctx.signal;
 
-			return running && signal !== undefined && !signal.aborted ? "running" : "held";
+			return signal !== undefined && !signal.aborted ? "running" : "held";
 		},
 		stopped: () => slot.stopped === true,
 		runs: () => slot.runs ?? 0,
