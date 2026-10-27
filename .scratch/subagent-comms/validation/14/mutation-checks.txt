@@ -1,0 +1,34 @@
+Mutation checks: test/tools/answer-wait-process.test.ts against deliberate mutations of src/tools/answer-wait-tool.ts (each reverted).
+
+== M1 deadline does not record needs input
+ℹ fail 0
+ℹ pass 3
+
+== M2 deadline timer unref'd during the wait
+✖ failing tests:
+ℹ fail 3
+ℹ pass 0
+✖ SIGTERM during the wait exits promptly (2569.978475ms)
+✖ subagent_wait_answer in a real pi -p child (ticket 14) (7463.481175ms)
+✖ the answer ends the wait, and the child goes on and finishes (2651.736625ms)
+✖ the reply deadline ends the run as needs input with the question, never as a timeout (2238.680865ms)
+
+restored
+
+M1 survived for a stated reason: in this fixture the deadline call is the only tool in its batch and the child has no auto-exit, so after terminate the settle-time open-question check (src/tools/question-outcome.ts) records the same "needs input" with the question; the deadline path's own recording matters when the batch's other tools keep the loop going (the forced exit ends it). M3 and M4 below cover the deadline result itself.
+== M3 the deadline result does not end the run (no terminate, no outcome)
+✖ failing tests:
+ℹ fail 1
+ℹ pass 2
+✖ subagent_wait_answer in a real pi -p child (ticket 14) (9468.357723ms)
+✖ the reply deadline ends the run as needs input with the question, never as a timeout (4014.278836ms)
+
+== M4 the deadline is recorded as a failure (as a time limit would be), not needs input
+✖ failing tests:
+ℹ fail 1
+ℹ pass 2
+✖ subagent_wait_answer in a real pi -p child (ticket 14) (10114.027304ms)
+✖ the reply deadline ends the run as needs input with the question, never as a timeout (4750.243424ms)
+
+restored
+
