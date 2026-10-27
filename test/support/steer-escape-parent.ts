@@ -103,12 +103,16 @@ export interface ParentHarness {
 	/** The messages of the last model request, as JSON. */
 	lastRequest: string;
 	slowTool: SlowTool;
-	/** Deliver a child's report the way a detached child's watcher does. */
+	/** Deliver a child's report the way a detached child's watcher does, through the current runtime's API. */
 	deliver(id: string): void;
+	/** Reload the parent's extensions as `/reload` does: a new pi-subagents runtime takes over the same session. */
+	reload(): Promise<void>;
 	/** Run `handler` from the parent's `agent_end`, after the run's last look at its steer queue. */
 	onAgentEnd(handler: () => void): void;
 	/** Run `handler` from the parent's next `agent_settled`, before pi-subagents' own handler, which waits for it. */
 	onSettled(handler: () => void | Promise<void>): void;
+	/** Run `handler` from the parent's next `agent_settled`, after pi-subagents' own handler; Pi waits for it. */
+	onLaterSettled(handler: () => void | Promise<void>): void;
 	/** Resolves when the held first reply started streaming (`holdsFirstReply`). */
 	replyStarted: Promise<void>;
 	/** The first `agent_before_settle` boundary (`holdsSettleBoundary`): started, and its release. */
@@ -186,6 +190,7 @@ export async function parentSession(
 	let requests = 0;
 	let atAgentEnd: (() => void) | undefined;
 	let atSettled: (() => void | Promise<void>) | undefined;
+	let atLaterSettled: (() => void | Promise<void>) | undefined;
 	const replyStarted = deferred();
 	const boundaryStarted = deferred();
 	const boundaryReleased = deferred();
@@ -269,6 +274,12 @@ export async function parentSession(
 				watchEscapeForSteers(pi);
 
 				if (!options.phaseHandlersFirst) registerPhaseHandlers();
+				// Another extension's `agent_settled` handler, which Pi runs after pi-subagents' own.
+				pi.on("agent_settled", async () => {
+					const handler = atLaterSettled;
+					atLaterSettled = undefined;
+					await handler?.();
+				});
 				pi.on("agent_start", () => {
 					harness.agentStarts++;
 				});
@@ -374,26 +385,36 @@ export async function parentSession(
 		settingsManager: settings,
 	});
 
-	t.after(() => {
+	t.after(async () => {
+		// As Pi does on quit: pi-subagents stops its idle poll before the session goes stale.
+		await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
 		resetRuntimeStateForTest(() => {});
 		resetParentDeliveryForTest();
 	});
 	await session.bindExtensions({ mode: options.mode });
 	await session.extensionRunner?.emit({ type: "session_start", reason: "startup" });
-	const pi = api;
-	assert.ok(pi);
+	assert.ok(api);
 
 	return Object.assign(harness, {
 		session,
 		deliver: (id: string) => {
-			deliverCompletedSubagentResult(parentMessageSink(pi), completed(id), String);
+			assert.ok(api);
+			deliverCompletedSubagentResult(parentMessageSink(api), completed(id), String);
+		},
+		reload: async () => {
+			await session.reload();
+			// The TUI binds a UI context, so Pi emits this itself on `/reload`; this harness binds only the mode.
+			await session.extensionRunner?.emit({ type: "session_start", reason: "reload" });
 		},
 		onAgentEnd: (handler: () => void) => {
 			atAgentEnd = handler;
 		},
 		onSettled: (handler: () => void | Promise<void>) => {
 			atSettled = handler;
+		},
+		onLaterSettled: (handler: () => void | Promise<void>) => {
+			atLaterSettled = handler;
 		},
 	});
 }
