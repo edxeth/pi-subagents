@@ -1,0 +1,4 @@
+{"event":"tool-start","tool":"subagent","toolCallId":"call_17501805a2014d78890ed744","parentToolCallId":null,"at":1793065365269}
+{"event":"context-envelope","letterId":"m-0525fd58","relation":"child","kind":"note","at":1793065398062}
+{"event":"context-envelope","letterId":"m-a377c102","relation":"parent","kind":"note","at":1793065398063}
+{"event":"shutdown","reason":"quit","at":1793065421529}

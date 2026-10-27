@@ -1,0 +1,60 @@
+▶ finding recorded letters in the receiver's transcript (ADR 0006, Delete)
+  ✔ finds a letter only through the letter id in a custom message's details (8.445367ms)
+  ✔ skips a torn last line that a writer has not finished (1.78818ms)
+  ✔ finds nothing while the session file does not exist yet (1.086053ms)
+✔ finding recorded letters in the receiver's transcript (ADR 0006, Delete) (13.635579ms)
+▶ scanning a growing transcript incrementally
+  ✖ reads a large transcript once, then only the bytes appended since the last scan (211.500074ms)
+  ✖ keeps a partial last line until its writer finishes it, across scans (1.997289ms)
+  ✔ starts over when the session file is replaced by a shorter one (101.208556ms)
+✖ scanning a growing transcript incrementally (315.397709ms)
+ℹ tests 6
+ℹ suites 2
+ℹ pass 4
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2677.736805
+
+✖ failing tests:
+
+test at test/session/inbox-transcript.test.ts:67:7
+✖ reads a large transcript once, then only the bytes appended since the last scan (211.500074ms)
+  AssertionError [ERR_ASSERTION]: an unchanged file costs no read
+  + actual - expected
+  
+  + 17874944
+  - 8937472
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/session/inbox-transcript.test.ts:77:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 17874944,
+    expected: 8937472,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/session/inbox-transcript.test.ts:85:7
+✖ keeps a partial last line until its writer finishes it, across scans (1.997289ms)
+  AssertionError [ERR_ASSERTION]: each byte is read once
+  
+  343 !== 192
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/session/inbox-transcript.test.ts:100:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 343,
+    expected: 192,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -7,6 +7,7 @@ import {
 	SET_TAB_TITLE_TOOL_NAME,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
+	SUBAGENT_MESSAGE_TOOL_NAME,
 	SUBAGENT_STATUS_TOOL_NAME,
 } from "./tool-names.ts";
 
@@ -22,6 +23,7 @@ const KNOWN_TOOL_NAMES = new Set<string>([
 	CALLER_PING_TOOL_NAME,
 	SUBAGENT_DONE_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
+	SUBAGENT_MESSAGE_TOOL_NAME,
 ]);
 
 /**
@@ -265,6 +267,11 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 	if (!deniedTools.has(SUBAGENT_DONE_TOOL_NAME)) {
 		protocolTools.push(SUBAGENT_DONE_TOOL_NAME);
 	}
+
+	// Every child can message its parent, with or without `spawning` (ticket 04). The child extension decides
+	// whether it registers the tool (`message-to: none`, the off switch, a verifier attempt, the wrap-up run); Pi
+	// ignores an allowlist name nothing registers, so only `deny-tools` needs handling here.
+	if (!deniedTools.has(SUBAGENT_MESSAGE_TOOL_NAME)) protocolTools.push(SUBAGENT_MESSAGE_TOOL_NAME);
 
 	if (isSetTabTitleToolEnabled() && !deniedTools.has(SET_TAB_TITLE_TOOL_NAME)) {
 		protocolTools.push(SET_TAB_TITLE_TOOL_NAME);

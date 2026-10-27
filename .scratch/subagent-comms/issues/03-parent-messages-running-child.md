@@ -4,14 +4,18 @@
 
 **Blocked by:** 01 (Record the tree-messaging design)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A background child receives a parent note mid-run and acts on it; the parent's receipt says accepted and names the child's state.
-- [ ] An idle interactive child is woken by a `request`; a `note` does not wake it.
-- [ ] A `pi -p` child with the receiver installed still exits at the end of its run (regression test).
-- [ ] Sending to an exited or unknown child is refused with guidance (`subagent_resume` for an exited child).
-- [ ] Verifier attempts have no tool and refuse letters at intake; the off switch removes the tool and the receiver.
-- [ ] `/cmd` and `/skill:x` text inside a message stays plain text.
-- [ ] Startup cost is measured with the AGENTS.md hyperfine command; no new module-level typebox, pi-ai or pi-tui import enters the child extension graph; `npm run size` passes (new code in new files).
-- [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff.
-- [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
+- [x] A background child receives a parent note mid-run and acts on it; the parent's receipt says accepted and names the child's state. (Live, `pi -p` child, the harness sends as the parent through `src/runtime/message-sender.ts`: `.scratch/subagent-comms/validation/03/live-zai.txt`, `live-anthropic.txt`. The TUI-parent form, where the parent's model calls `subagent_message`, is scenario `background-note` of `npm run test:live-herdr-parent-message`.)
+- [x] An idle interactive child is woken by a `request`; a `note` does not wake it.
+- [x] A `pi -p` child with the receiver installed still exits at the end of its run (regression test). (test/runtime/message-receiver-exit.test.ts, and live: `npm run test:e2e-live-parent-message` asserts the exit within 10 s of `session_shutdown` in every scenario, the closing cutoff included; `validation/03/live-exit-mutation.txt` shows the check failing against a leaked poll timer.)
+- [x] Sending to an exited or unknown child is refused with guidance (`subagent_resume` for an exited child).
+- [x] Verifier attempts have no tool and refuse letters at intake; the off switch removes the tool and the receiver.
+- [x] `/cmd` and `/skill:x` text inside a message stays plain text.
+- [x] Startup cost is measured with the AGENTS.md hyperfine command; no new module-level typebox, pi-ai or pi-tui import enters the child extension graph; `npm run size` passes (new code in new files).
+- [x] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. (`test:e2e-live-parent-message`, runs with `zai/glm-5.3:max` and `anthropic/claude-opus-5-5:high`: `validation/03/live-zai.txt`, `live-anthropic.txt`, `live-off.txt`. In these runs the harness is the parent, so only the child JSONL exists; the parent JSONL is read by `test:live-herdr-parent-message`.)
+- [x] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
+
+Remaining for the orchestrator: run `PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=<ref> PI_SUBAGENT_LIVE_EVIDENCE_DIR=<dir> npm run test:live-herdr-parent-message` in Herdr after the merge, with two user-named models from different families. Scenario `interactive-wake` proves the idle-interactive box (a `request` wakes the child, a `note` does not); scenario `background-note` proves the first box with a TUI parent whose model calls `subagent_message`. The script lints but has not run.
+
+Resolution: done. Merge commits a408d9037 (feature) and 8d4d348cc (Herdr scenario fixes and evidence) on feat/comms; the final-phase merge 1e8e91aa7 added subagent_message to every child's tool allowlist, delivery only during an active model run, a stopped-session state after Escape, an incremental acknowledgement scan and the verifier-attempt intake refusal. Reviews: ~/.pi/artifacts/reviewer/comms-03-review-20261026-221150.md, -222435.md, -223955.md, -232606.md (APPROVE, tree 8b60dbed then 7c0cb1e1). Evidence: .scratch/subagent-comms/validation/03/ (hyperfine JSON and startup-summary.txt, live-zai.txt, live-anthropic.txt, live-off.txt, live-exit-mutation.txt, herdr-zai*.txt, herdr-anthropic.txt with the parent and child session JSONL under herdr-zai/ and herdr-anthropic/, verify-a408d9037.log: 2934 pass, 0 fail). Startup: median instructions delta reported in startup-summary.txt. Final adversarial reviews: comms-final-astra-20261027-021409.md and comms-final-fable-20261027-022424.md (both APPROVE, tree 1c7ffc665cc39b7b6c5a56840ad6eae858c9f606); the Escape-cleared-steer loss until ticket 05 is recorded in README and ADR 0006 'First slice limits'.

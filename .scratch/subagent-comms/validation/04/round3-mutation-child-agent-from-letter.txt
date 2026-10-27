@@ -1,0 +1,49 @@
+# mutation in src/runtime/message-receiver.ts (reverted afterwards; sha256 restored: true)
+# - facts: childFacts(child.agent),
+# + facts: childFacts(letter.from.agent),
+# command: env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test test/runtime/parent-inbox-receiver.test.ts
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✔ starts reading its inbox at its first launch, not before (68.598726ms)
+  ✔ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (257.784228ms)
+  ✔ drops a letter from anyone who is not its child (53.618374ms)
+  ✔ keeps one consumer across /reload and never calls the runtime it replaced (114.030354ms)
+  ✔ gives a session without a session file a private temporary inbox, removed when the process quits (53.256941ms)
+  ✔ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (7.319936ms)
+  ✔ after /new and /resume of the original session, still knows the children it launched there (4.513683ms)
+  ✔ charges its children's letters to its own task: the ninth from one child drops, the human's next prompt resets (512.366129ms)
+  ✔ starts no second consumer in a subagent, whose own receiver reads its inbox (2016.180937ms)
+✔ a parent receives its children's messages (ADR 0006, ticket 04) (3091.465502ms)
+▶ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files)
+  ✔ accepts its child under message-from: children, and drops a sibling and its own parent by the rule before any budget (2852.691796ms)
+  ✖ matches a child by the agent its launch record names, never by the agent a letter claims (106.628563ms)
+✖ the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files) (2960.933571ms)
+ℹ tests 11
+ℹ suites 2
+ℹ pass 10
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8370.212962
+
+✖ failing tests:
+
+test at test/runtime/parent-inbox-receiver.test.ts:513:7
+✖ matches a child by the agent its launch record names, never by the agent a letter claims (106.628563ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'Accepted by planner (idle; it reads this at its next turn). Message id: m-d00d0b63.'
+  - 'Dropped by planner: its message-from rule (children:worker) does not allow its child.'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/runtime/parent-inbox-receiver.test.ts:525:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Accepted by planner (idle; it reads this at its next turn). Message id: m-d00d0b63.',
+    expected: 'Dropped by planner: its message-from rule (children:worker) does not allow its child.',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1

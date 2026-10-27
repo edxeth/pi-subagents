@@ -1,0 +1,13 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "rows": [
+    {
+      "scenario": "verifier",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 9,
+      "failed": []
+    }
+  ]
+}

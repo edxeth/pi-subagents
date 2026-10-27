@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { parseMessageRule } from "../agents/message-rule-syntax.ts";
 import type { HerdrPlacementPolicy } from "../mux/herdr-surfaces.ts";
 import type { ZellijPlacementPolicy } from "../mux/zellij-placement.ts";
 import { getEntries } from "./session.ts";
@@ -83,6 +84,8 @@ const POLICY_BOOLEAN_FIELDS = [
 const POLICY_NUMBER_FIELDS = ["timeout", "idleTimeout"] as const satisfies readonly StoredPolicyField[];
 
 const POLICY_STRING_LIST_FIELDS = ["denyTools", "extensions"] as const satisfies readonly StoredPolicyField[];
+
+const POLICY_MESSAGE_RULE_FIELDS = ["messageTo", "messageFrom"] as const satisfies readonly StoredPolicyField[];
 
 const SESSION_MODE_SCHEMA = Type.Union([
 	Type.Literal("standalone"),
@@ -179,6 +182,19 @@ const acceptsTaskExpansion = (value: JsonValue | undefined): value is "shell" =>
 const acceptsOnTimeout = (value: JsonValue | undefined): value is "report" | "block-resume" =>
 	Value.Check(ON_TIMEOUT_SCHEMA, value);
 
+/** A message rule must parse whole: a rule the child could not read would leave its reach unknown. */
+const acceptsMessageRule = (value: JsonValue | undefined): value is string => {
+	if (!isPresentString(value)) return false;
+
+	try {
+		parseMessageRule(value);
+
+		return true;
+	} catch {
+		return false;
+	}
+};
+
 const acceptsHerdrPlacement = (value: JsonValue | undefined): value is HerdrPlacementPolicy =>
 	Value.Check(HERDR_PLACEMENT_SCHEMA, value);
 
@@ -224,6 +240,7 @@ function decodeScalarFields(
 	decodeFields(POLICY_NUMBER_FIELDS, data, metadata, isPresentNumber, invalid.push.bind(invalid));
 	// A list is trusted only whole: a name that is not a string could have been a tool or extension.
 	decodeFields(POLICY_STRING_LIST_FIELDS, data, metadata, isStringList, invalid.push.bind(invalid));
+	decodeFields(POLICY_MESSAGE_RULE_FIELDS, data, metadata, acceptsMessageRule, invalid.push.bind(invalid));
 }
 
 /** Decode one enum-shaped field. */

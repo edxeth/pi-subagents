@@ -1,0 +1,26 @@
+▶ cleanup of a no-session child's files
+  ✔ removes the temporary session path and the inbox with its letters (5.092966ms)
+  ✔ removes the inbox also when the session path is already gone (2.241098ms)
+  ✔ leaves a persisted child's session file and inbox for a resume (1.910255ms)
+✔ cleanup of a no-session child's files (11.790908ms)
+▶ a no-session child's inbox at the end of its process (ADR 0006, Session without a file)
+  ✔ removes the inbox with its claimed and unclaimed letters when the process quits (34.824532ms)
+  ✔ keeps the inbox across /reload, where the process and its receiver go on (24.366634ms)
+  ✔ keeps a persisted child's inbox at quit: its claimed letter waits for the transcript or a resume (9.612737ms)
+✔ a no-session child's inbox at the end of its process (ADR 0006, Session without a file) (71.988431ms)
+▶ resolving the child a parent messages
+  ✔ finds a running child by id, by unique name, and by name in another case (4.342721ms)
+  ✔ refuses an ambiguous name and lists the candidates with their ids (2.106791ms)
+  ✔ refuses an exited child with guidance to resume it (1.185782ms)
+  ✔ refuses an exited no-session child and says it cannot be resumed (0.806957ms)
+  ✔ refuses an unknown address with a bounded list of running children (2.04533ms)
+  ✔ refuses an llm-as-a-verifier run or attempt (0.926877ms)
+✔ resolving the child a parent messages (14.210034ms)
+ℹ tests 12
+ℹ suites 3
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2489.113907

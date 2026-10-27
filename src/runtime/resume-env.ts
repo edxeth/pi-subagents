@@ -6,6 +6,8 @@ import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/
 import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
+import { openParentInbox } from "./parent-inbox.ts";
+import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
 import type { SubagentTimeoutVerdict } from "../session/timeout-sidecar.ts";
 import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
 import {
@@ -25,6 +27,8 @@ export interface ResumeEnvInput {
 	previousTimeout: SubagentTimeoutVerdict | null;
 	resumedAgent: string | undefined;
 	resumedAutoExit: boolean;
+	/** The session file of the session that resumes the child, which becomes its parent. */
+	parentSessionFile: string | undefined;
 }
 
 export interface ResumeEnvPlan {
@@ -76,6 +80,11 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 		invocationMetadata: input.invocationMetadata,
 		resumedAutoExit: input.resumedAutoExit,
 	});
+	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(input.parentSessionFile);
+	// The first launch record owns the rules, like the grants: a record the child appended cannot widen them.
+	Object.assign(envVars, messageRuleEnv(input.launchMetadata));
+	// The parent is the session that resumes the child, as its inbox above is.
+	Object.assign(envVars, parentIdentityEnv());
 
 	// Last, as at launch: neither frontmatter env nor anything above can replace the worktree a child runs in.
 	if (input.invocationMetadata?.worktree) {

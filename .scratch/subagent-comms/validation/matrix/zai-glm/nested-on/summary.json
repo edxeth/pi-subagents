@@ -1,0 +1,168 @@
+{
+  "scenario": "nested",
+  "mode": "on",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 86,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends the top level's note with the top level's identity, because a pi -p parent sits in its sync wait",
+  "receipts": {
+    "alpha": {
+      "verdict": "accepted",
+      "messageId": "m-0525fd58",
+      "text": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-0525fd58.",
+      "to": "parent",
+      "kind": "note"
+    },
+    "topLevel": {
+      "verdict": "accepted",
+      "messageId": "m-a377c102",
+      "text": "Accepted by coord-hub (running subagent for 26s). Message id: m-a377c102."
+    }
+  },
+  "classification": {
+    "top/coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/alpha": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/beta": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"NESTED-E31C29\\nCall the subagent tool exactly once, with a children list of 1 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-coordinator\\\", name \\\"coord-hub\\\", title \\\"Nested coo\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"coord-hub\\\" completed (1m 7s).\\n\\nalpha-probe (comms-alpha): FINISHED, NO MESSAGE\\nbeta-probe (comms-beta): BETA FINISHED\\nm-0525fd58 (child alpha-probe, note): Checkpoint ALPHA-223DBF: alpha re\"",
+      "#9 message assistant: \"TOP DONE\""
+    ],
+    "coordinator": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/tmp/pi-fm-comms-matrix-r9cfy7/artifacts/nested-on/artifacts/01a17b05-ca84-73d0-a2ec-5960c54aad8a/context/coord-hub-2026-10-27T01-42-34.md\\\">\\n\\n\\nYou are a probe in a live test. Follow the ta\"",
+      "#7 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#8 message assistant calls subagent",
+      "#9 message toolResult subagent: \"Sub-agent \\\"alpha-probe\\\" completed (32s).\\n\\nFINISHED, NO MESSAGE\\n\\nSummary: Sent checkpoint note \\\"Checkpoint ALPHA-223DBF: alpha reached its midpoint.\\\" to parent (accepted, id m-0525fd58), called hold_st\"",
+      "#10 custom_message subagent_message details={\"letterId\":\"m-0525fd58\",\"kind\":\"note\",\"relation\":\"child\",\"from\":{\"name\":\"alpha-probe\",\"agent\":\"comms-alpha\"}}",
+      "#11 custom_message subagent_message details={\"letterId\":\"m-a377c102\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+      "#12 message assistant: \"alpha-probe (comms-alpha): FINISHED, NO MESSAGE\\nbeta-probe (comms-beta): BETA FINISHED\\nm-0525fd58 (child alpha-probe, note): Checkpoint ALPHA-223DBF: alpha reached its midpoint.\\nm-a377c102 (parent roo\"",
+      "#13 custom"
+    ],
+    "alpha": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/tmp/pi-fm-comms-matrix-r9cfy7/artifacts/nested-on/artifacts/681ba175-cf83-4864-b415-c654b25c2da9/context/alpha-probe-2026-10-27T01-42-45.md\\\">\\n\\n\\nYou are a probe in a live test. Follow the \"",
+      "#7 message assistant calls subagent_message",
+      "#8 message toolResult subagent_message: \"Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-0525fd58.\"",
+      "#9 message assistant calls codemode",
+      "#10 message toolResult codemode: \"Script completed\\nWall time 2.6 seconds\\nOutput:\\n Hold step done.\"",
+      "#11 message assistant: \"FINISHED, NO MESSAGE\\n\\nSummary: Sent checkpoint note \\\"Checkpoint ALPHA-223DBF: alpha reached its midpoint.\\\" to parent (accepted, id m-0525fd58), called hold_step exactly once (completed in 2.6s). No co\"",
+      "#12 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "alpha opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/nested-on/2026-10-27T01-42-19-528Z_01a17b05-ca84-73d0-a2ec-5960c54aad8a.jsonl"
+    },
+    {
+      "name": "coordinator, alpha and beta sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator's parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/nested-on/2026-10-27T01-42-19-528Z_01a17b05-ca84-73d0-a2ec-5960c54aad8a.jsonl.inbox"
+    },
+    {
+      "name": "alpha's parent inbox is the coordinator's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/nested-on/2026-10-27T01-42-34-149Z_489048e2-c043f9f6-5002bc4e-57dd.jsonl.inbox"
+    },
+    {
+      "name": "the coordinator received alpha's result as a tool result",
+      "ok": true,
+      "detail": "#9"
+    },
+    {
+      "name": "alpha's note was accepted",
+      "ok": true,
+      "detail": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-0525fd58."
+    },
+    {
+      "name": "alpha's receipt says the coordinator waits for its result",
+      "ok": true,
+      "detail": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-0525fd58."
+    },
+    {
+      "name": "the top level's note was accepted by the coordinator",
+      "ok": true,
+      "detail": "Accepted by coord-hub (running subagent for 26s). Message id: m-a377c102."
+    },
+    {
+      "name": "the top level's receipt names the coordinator's open subagent call",
+      "ok": true,
+      "detail": "Accepted by coord-hub (running subagent for 26s). Message id: m-a377c102."
+    },
+    {
+      "name": "the coordinator records alpha's envelope (relation child)",
+      "ok": true,
+      "detail": "m-0525fd58"
+    },
+    {
+      "name": "the coordinator records the top level's envelope (relation parent)",
+      "ok": true,
+      "detail": "m-a377c102"
+    },
+    {
+      "name": "both envelopes land after the coordinator's sync wait",
+      "ok": true,
+      "detail": "launch result #9, alpha #10, top #11"
+    },
+    {
+      "name": "the coordinator's inbox is empty after the run",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[],\"claimed\":[]}"
+    },
+    {
+      "name": "coordinator final line names the top level's code word",
+      "recorded": true
+    }
+  ]
+}

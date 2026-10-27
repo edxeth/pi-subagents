@@ -12,3 +12,5 @@
 - [ ] The transcript check matches the structured letter id, never a substring.
 - [ ] `no-session` children (in-memory sessions) are documented: a claimed letter dies with the process, and the sender was told only accepted.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
+
+Not started (2026-10-27, orchestrator): blocked by ticket 02 (marked blocked after its third review round; see its Blocker line), directly or through tickets 05 and 08. The merged first slice (tickets 01, 03, 04, 06, 07, 09, 11) is at feat/comms 1e8e91aa7.

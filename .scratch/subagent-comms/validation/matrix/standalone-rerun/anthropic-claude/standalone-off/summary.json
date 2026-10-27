@@ -1,0 +1,148 @@
+{
+  "scenario": "standalone",
+  "mode": "off",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 19,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends each parent note with the top level's identity",
+  "receipts": {
+    "standalone-probe": {
+      "fromParent": {
+        "verdict": "queued",
+        "messageId": "m-957ab350",
+        "text": "Queued for standalone-probe: no receipt yet. Message id: m-957ab350."
+      },
+      "toParent": null
+    },
+    "nosession-probe": {
+      "fromParent": {
+        "verdict": "queued",
+        "messageId": "m-94f8f89f",
+        "text": "Queued for nosession-probe: no receipt yet. Message id: m-94f8f89f."
+      },
+      "toParent": null
+    }
+  },
+  "classification": {
+    "top/standalone-probe": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/nosession-probe": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"SOLO-A79322\\nCall the subagent tool exactly once, with a children list of 2 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-standalone\\\", name \\\"standalone-probe\\\", title \\\"standa\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-nosession\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"fork\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-standalone\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"standalone\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-nosession\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"fork\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-standalone\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"standalone\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"standalone-probe\\\" completed (9s).\\n\\nFINISHED NO MESSAGE\\n\\nI skipped step 1 because I don't have a `subagent_message` tool, so no checkpoint was sent. I called `hold_step` once and it finished\"",
+      "#9 message assistant: \"TOP DONE.\""
+    ]
+  },
+  "checks": [
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-FNznLx/sessions/standalone-off/2026-10-27T03-11-51-351Z_01a17b57-c235-7272-865e-48448bb5f31e.jsonl"
+    },
+    {
+      "name": "standalone-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-FNznLx/sessions/standalone-off/2026-10-27T03-11-51-351Z_01a17b57-c235-7272-865e-48448bb5f31e.jsonl.inbox"
+    },
+    {
+      "name": "standalone child has no parent session link",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "standalone-probe has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: the parent note is queued",
+      "ok": true,
+      "detail": "Queued for standalone-probe: no receipt yet. Message id: m-957ab350."
+    },
+    {
+      "name": "standalone-probe: no envelope reached the model",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: the note stays pending and unclaimed while the child runs",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793070722923-000000000003-m-957ab350.json\"],\"claimed\":[]}"
+    },
+    {
+      "name": "standalone-probe: the note stays pending after the child exits",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793070722923-000000000003-m-957ab350.json\"],\"claimed\":[]}"
+    },
+    {
+      "name": "nosession-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-FNznLx/sessions/standalone-off/2026-10-27T03-11-51-351Z_01a17b57-c235-7272-865e-48448bb5f31e.jsonl.inbox"
+    },
+    {
+      "name": "no-session child runs without a session file",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "no-session child's temporary session path is gone after the run",
+      "ok": true,
+      "detail": "/tmp/pi-subagents/sessions/2026-10-27T03-11-56-952Z_b8f7134d-b0a1d172-b90e1983-c3f8.jsonl"
+    },
+    {
+      "name": "no-session child's inbox is gone after the run, with every letter in it",
+      "ok": true,
+      "detail": "{\"exists\":false,\"pending\":[],\"claimed\":[]}"
+    },
+    {
+      "name": "nosession-probe has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: the parent note is queued",
+      "ok": true,
+      "detail": "Queued for nosession-probe: no receipt yet. Message id: m-94f8f89f."
+    },
+    {
+      "name": "nosession-probe: no envelope reached the model",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: the note stays pending and unclaimed while the child runs",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793070724326-000000000004-m-94f8f89f.json\"],\"claimed\":[]}"
+    }
+  ]
+}

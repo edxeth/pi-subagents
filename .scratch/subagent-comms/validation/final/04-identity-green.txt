@@ -1,0 +1,20 @@
+== test/runtime/message-receiver-identity.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 8
+ℹ tests 8
+== test/runtime/parent-inbox-receiver.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 12
+ℹ tests 12
+== test/runtime/message-receiver.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 18
+ℹ tests 18
+== test/tools/child-messaging.test.ts
+exit 0
+ℹ fail 0
+ℹ pass 6
+ℹ tests 6

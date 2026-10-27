@@ -1,0 +1,78 @@
+{
+  "model": "zai/glm-5.3:max",
+  "scenario": "interactive-wake",
+  "checks": [
+    {
+      "name": "note receipt is accepted and says the child is idle",
+      "ok": true,
+      "detail": "Accepted by msg-wake-2910743 (idle; it reads this at its next turn). Message id: m-9f4cd2a8."
+    },
+    {
+      "name": "child session records the note envelope",
+      "ok": true,
+      "detail": "m-9f4cd2a8"
+    },
+    {
+      "name": "the note starts no run in the quiet window",
+      "ok": true,
+      "detail": "0 agent_start events"
+    },
+    {
+      "name": "no assistant message follows the note",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "request receipt is accepted and says it starts a turn",
+      "ok": true,
+      "detail": "Accepted by msg-wake-2910743 (idle; this request starts a turn). Message id: m-381f7718."
+    },
+    {
+      "name": "child session records the request envelope",
+      "ok": true,
+      "detail": "m-381f7718"
+    },
+    {
+      "name": "the request starts a run",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child answers the request",
+      "ok": true,
+      "detail": "PLOVER-2910743"
+    },
+    {
+      "name": "the child read the earlier note at its next turn",
+      "ok": true,
+      "detail": "OSPREY-2910743"
+    }
+  ],
+  "noteReceipt": "Accepted by msg-wake-2910743 (idle; it reads this at its next turn). Message id: m-9f4cd2a8.",
+  "requestReceipt": "Accepted by msg-wake-2910743 (idle; this request starts a turn). Message id: m-381f7718.",
+  "noteLetterId": "m-9f4cd2a8",
+  "requestLetterId": "m-381f7718",
+  "childAnswer": [
+    "PLOVER-2910743\nOSPREY-2910743"
+  ],
+  "childEvents": [
+    {
+      "at": 1793053155565,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793053157180,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793053191752,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793053197896,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ]
+}

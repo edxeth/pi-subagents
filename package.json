@@ -38,6 +38,7 @@
 		"test:e2e-live-worktrees": "node scripts/test-e2e-live-worktrees.mjs",
 		"test:e2e-live-worktree-fallback": "node scripts/test-e2e-live-worktree-fallback.mjs",
 		"test:e2e-live-observe-child": "node scripts/test-e2e-live-observe-child.mjs",
+		"test:e2e-live-transcript-export": "node scripts/test-e2e-live-transcript-export.mjs",
 		"test:frontmatter-timeout": "node scripts/test-frontmatter-timeout.mjs",
 		"test:frontmatter-idle-timeout": "node scripts/test-frontmatter-idle-timeout.mjs",
 		"test:frontmatter-timeout-warn": "node scripts/test-frontmatter-timeout-warn.mjs",
@@ -45,14 +46,21 @@
 		"test:live-herdr-mux": "node scripts/test-live-herdr-mux.mjs",
 		"test:live-herdr-pi": "node scripts/test-live-herdr-pi.mjs",
 		"test:live-herdr-observe-child": "node scripts/test-live-herdr-observe-child.mjs",
+		"test:live-herdr-transcript-export": "node scripts/test-live-herdr-transcript-export.mjs",
 		"test:live-herdr-worktree": "node scripts/test-live-herdr-worktree.mjs",
 		"test:live-test-teardown": "node scripts/test-live-test-teardown.mjs",
 		"test:live-herdr-timeout-wrap-up": "node scripts/test-live-herdr-timeout-wrap-up.mjs",
 		"test:live-herdr-escape-result": "node scripts/test-live-herdr-escape-result.mjs",
+		"test:live-herdr-parent-message": "node scripts/test-live-herdr-parent-message.mjs",
+		"test:live-herdr-child-message": "node scripts/test-live-herdr-child-message.mjs",
+		"test:live-herdr-comms-matrix": "node scripts/test-live-herdr-comms-matrix.mjs",
 		"test:roster-limits-benchmark": "node scripts/roster-limits-benchmark.mjs",
 		"test:e2e-live-fork-compact": "node scripts/test-e2e-live-fork-compact.mjs",
 		"test:e2e-live-roster-limits": "node scripts/test-e2e-live-roster-limits.mjs",
 		"test:e2e-live-terminal-stop": "node scripts/test-e2e-live-terminal-stop.mjs",
+		"test:e2e-live-parent-message": "node scripts/test-e2e-live-parent-message.mjs",
+		"test:e2e-live-child-message": "node scripts/test-e2e-live-child-message.mjs",
+		"test:e2e-live-comms-matrix": "node scripts/test-e2e-live-comms-matrix.mjs",
 		"test:frontmatter-auto-exit-no-session": "node scripts/test-frontmatter-auto-exit-no-session.mjs",
 		"test:frontmatter-cwd": "node scripts/test-frontmatter-cwd.mjs",
 		"test:frontmatter-enabled": "node scripts/test-frontmatter-enabled.mjs",
@@ -87,6 +95,9 @@
 	"pi": {
 		"extensions": [
 			"./src/index.ts"
+		],
+		"skills": [
+			"./skills"
 		]
 	},
 	"trustedDependencies": [

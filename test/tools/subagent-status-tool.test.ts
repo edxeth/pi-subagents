@@ -55,6 +55,8 @@ function runningChild(id: string, name: string, overrides: Partial<RunningSubage
 function registered(env: NodeJS.ProcessEnv = {}, shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentStatusTool(recorder.api, shouldRegister, env);
+	// As in Pi, the session starts before any input; the start elects this registration as the task scope's owner.
+	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
 	// Each test is a new task for the observer, whose ledger lives for the process.
 	humanPrompt(recorder);
 
@@ -286,7 +288,7 @@ void describe("subagent_status", () => {
 		assert.match(byName.text, /^auth-scout \[a1b2\]/m, "a verified run's name does not make a child ambiguous");
 	});
 
-	void it("returns recent steps, and refuses the transcript level for now", async () => {
+	void it("returns recent steps", async () => {
 		const recorder = registered();
 		const scout = runningChild("a1b2", "auth-scout");
 		const session = new ObservationSession();
@@ -296,10 +298,6 @@ void describe("subagent_status", () => {
 
 		const steps = await call(recorder, { who: "auth-scout", detail: "steps", limit: 5 });
 		assert.match(steps.text, /^12:00:00 assistant: "first" \(5 chars\)$/m);
-
-		const transcript = await call(recorder, { who: "auth-scout", detail: "transcript" });
-		assert.equal(transcript.result.isError, true);
-		assert.equal(transcript.text, 'detail "transcript" is not available yet; use "status" or "steps".');
 	});
 
 	void it("ends the turn on the third unchanged status of one target in one turn", async (t) => {
@@ -401,9 +399,11 @@ void describe("subagent_status", () => {
 		);
 		const taskId = taskIdOf(sessionFile);
 
-		// A task that observes nothing still replaces the spent one.
+		assert.ok(taskId, "the spent task is recorded");
+
+		// A task that observes nothing still replaces the spent one; it spent nothing, so it writes no file.
 		assert.deepEqual(await observerProcess(sessionFile, ["new task"]), []);
-		assert.notEqual(taskIdOf(sessionFile), taskId, "new task input starts a new task");
+		assert.equal(readTaskBudgetSidecar(sessionFile).kind, "missing", "new task input removes the spent task");
 		assert.deepEqual(
 			await observerProcess(sessionFile, ["observe"]),
 			["budget left"],

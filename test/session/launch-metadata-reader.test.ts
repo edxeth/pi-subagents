@@ -95,6 +95,8 @@ function fullMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 		denyEnv: "SECRET_*",
 		worktree: sampleWorktree(),
 		verifierRun: { runId: "vf-20261024-000000-0123abcd", index: 2 },
+		messageTo: "parent, siblings:worker, -root",
+		messageFrom: "none",
 	};
 }
 
@@ -139,6 +141,25 @@ void describe("launch metadata reader", () => {
 			assert.equal(metadata?.worktree, undefined);
 			assert.equal(metadata?.invalidPolicyFields, undefined);
 			assert.doesNotThrow(() => assertStoredPolicyValid(metadata));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	// ADR 0006: the rules a child launched with persist for resume; a rule the child could not read would leave its reach unknown.
+	void it("refuses a message rule that does not parse instead of resuming with the default", () => {
+		const dir = createTestDir();
+
+		try {
+			const file = writeSessionLines(dir, [
+				launchEntry("a", baseData({ messageTo: "parent,,children", messageFrom: 7 })),
+			]);
+
+			const metadata = readSubagentLaunchMetadata(file);
+
+			assert.equal(metadata?.messageTo, undefined);
+			assert.deepEqual(metadata?.invalidPolicyFields, ["messageTo", "messageFrom"]);
+			assert.throws(() => assertStoredPolicyValid(metadata), /invalid messageTo, messageFrom policy field/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

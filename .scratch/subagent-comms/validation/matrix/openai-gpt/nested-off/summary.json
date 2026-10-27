@@ -1,0 +1,141 @@
+{
+  "scenario": "nested",
+  "mode": "off",
+  "model": "openai/gpt-6.1-sol:high",
+  "outcome": "pass",
+  "seconds": 45,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends the top level's note with the top level's identity, because a pi -p parent sits in its sync wait",
+  "receipts": {
+    "alpha": null,
+    "topLevel": {
+      "verdict": "queued",
+      "messageId": "m-3a60b6f4",
+      "text": "Queued for coord-hub: no receipt yet. Message id: m-3a60b6f4."
+    }
+  },
+  "classification": {
+    "top/coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/alpha": {
+      "kind": "auxiliary",
+      "detail": "child called codemode"
+    },
+    "coordinator/beta": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"NESTED-391A80\\nCall the subagent tool exactly once, with a children list of 1 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-coordinator\\\", name \\\"coord-hub\\\", title \\\"Nested coo\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"coord-hub\\\" completed (30s).\\n\\nalpha-probe: FINISHED, NO MESSAGE\\nbeta-probe: BETA FINISHED.\\n\\nSession: /tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-off/2026-10-27T01-43-21-007Z_afa81a3c-a5de\"",
+      "#9 message assistant: \"TOP DONE.\""
+    ],
+    "coordinator": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/tmp/pi-fm-comms-matrix-iTsTZU/artifacts/nested-off/artifacts/01a17b06-8c72-70ba-86d7-8466acdc1848/context/coord-hub-2026-10-27T01-43-21.md\\\">\\n\\n\\nYou are a probe in a live test. Follow the t\"",
+      "#7 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#8 message assistant calls subagent",
+      "#9 message toolResult subagent: \"Sub-agent \\\"alpha-probe\\\" completed (15s).\\n\\nFINISHED, NO MESSAGE\\n\\nSession: /tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-off/2026-10-27T01-43-31-345Z_0f597006-3c20af7c-a4d2770f-cbda.jsonl\\nResume: pi --\"",
+      "#10 message assistant: \"alpha-probe: FINISHED, NO MESSAGE\\nbeta-probe: BETA FINISHED.\"",
+      "#11 custom"
+    ],
+    "alpha": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/tmp/pi-fm-comms-matrix-iTsTZU/artifacts/nested-off/artifacts/c09f7d67-d26f-4e0a-b501-fc06cd36bc06/context/alpha-probe-2026-10-27T01-43-31.md\\\">\\n\\n\\nYou are a probe in a live test. Follow the\"",
+      "#7 message assistant calls codemode",
+      "#8 message toolResult codemode: \"Script completed\\nWall time 0.2 seconds\\nOutput:\\n []\"",
+      "#9 message assistant calls codemode",
+      "#10 message toolResult codemode: \"Script completed\\nWall time 4.3 seconds\\nOutput:\\n Hold step done.\"",
+      "#11 message assistant: \"FINISHED, NO MESSAGE\"",
+      "#12 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "alpha opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-off/2026-10-27T01-43-09-173Z_01a17b06-8c72-70ba-86d7-8466acdc1848.jsonl"
+    },
+    {
+      "name": "coordinator, alpha and beta sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator's parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-off/2026-10-27T01-43-09-173Z_01a17b06-8c72-70ba-86d7-8466acdc1848.jsonl.inbox"
+    },
+    {
+      "name": "alpha's parent inbox is the coordinator's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-off/2026-10-27T01-43-21-007Z_afa81a3c-a5de9f39-318ab671-ba51.jsonl.inbox"
+    },
+    {
+      "name": "the coordinator received alpha's result as a tool result",
+      "ok": true,
+      "detail": "#9"
+    },
+    {
+      "name": "alpha has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "alpha never called subagent_message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the top level's note is queued: no receiver claims it",
+      "ok": true,
+      "detail": "Queued for coord-hub: no receipt yet. Message id: m-3a60b6f4."
+    },
+    {
+      "name": "the coordinator records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the note stays pending in the coordinator's inbox",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793065421999-000000000002-m-3a60b6f4.json\"],\"claimed\":[]}"
+    }
+  ]
+}

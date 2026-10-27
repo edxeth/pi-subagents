@@ -62,6 +62,7 @@ void describe("extension registration gating", () => {
 			assert.deepEqual([...host.tools.keys()].toSorted(), [
 				"subagent",
 				"subagent_kill",
+				"subagent_message",
 				"subagent_resume",
 				"subagent_status",
 			]);
@@ -72,7 +73,11 @@ void describe("extension registration gating", () => {
 
 			assert.deepEqual([...host.commands.keys()], ["subagents"]);
 			assert.deepEqual([...host.shortcuts.keys()], ["alt+s"]);
-			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), ["subagent_ping", "subagent_result"]);
+			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), [
+				"subagent_message",
+				"subagent_ping",
+				"subagent_result",
+			]);
 			assert.deepEqual([...host.handlers.keys()].toSorted(), [
 				"agent_before_settle",
 				"agent_end",
@@ -87,12 +92,17 @@ void describe("extension registration gating", () => {
 				"session_before_switch",
 				"session_before_tree",
 				"session_compact",
+				"session_compact_failed",
 				"session_shutdown",
 				"session_start",
 				"session_tree",
 				"thinking_level_select",
 				"tool_call",
+				// The top-level session's message receiver names its open tool in receipts (ticket 04).
+				"tool_execution_end",
+				"tool_execution_start",
 				"tool_result",
+				"turn_end",
 				"turn_start",
 			]);
 

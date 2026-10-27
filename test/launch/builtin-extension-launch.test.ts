@@ -400,6 +400,12 @@ void describe("persisted launch arguments", () => {
 			flags: "--tools read,codemode",
 		});
 
-		assert.deepEqual(args, ["--tools", "read,caller_ping,subagent_done", "--no-approve", "--tools", "read,codemode"]);
+		assert.deepEqual(args, [
+			"--tools",
+			"read,caller_ping,subagent_done,subagent_message",
+			"--no-approve",
+			"--tools",
+			"read,codemode",
+		]);
 	});
 });

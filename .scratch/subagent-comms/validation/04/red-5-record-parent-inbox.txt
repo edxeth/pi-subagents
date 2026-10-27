@@ -1,0 +1,36 @@
+▶ the parent's inbox in a child's environment (ADR 0006, Parent inbox)
+  ✖ records on the running child the inbox its launch passed, for the wrap-up restart (42.750827ms)
+✖ the parent's inbox in a child's environment (ADR 0006, Parent inbox) (46.979542ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2516.244206
+
+✖ failing tests:
+
+test at test/launch/parent-inbox-env.test.ts:158:7
+✖ records on the running child the inbox its launch passed, for the wrap-up restart (42.750827ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - '/tmp/subagents-test-F0oIQv/parent.jsonl.inbox'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/04-child-messages-parent/test/launch/parent-inbox-env.test.ts:185:11)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 4)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: '/tmp/subagents-test-F0oIQv/parent.jsonl.inbox',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit=1

@@ -1,0 +1,12 @@
+{"event":"tool-start","tool":"hold_step","toolCallId":"call_yZSwq3GQoivavQRtzK1Z32wi|fc_0d68dba3d9c40203016ae00274785487d286cc0db50918e8b4","parentToolCallId":null,"at":1793065588596}
+{"event":"hold-start","toolCallId":"call_yZSwq3GQoivavQRtzK1Z32wi|fc_0d68dba3d9c40203016ae00274785487d286cc0db50918e8b4","at":1793065588599}
+{"event":"hold-end","toolCallId":"call_yZSwq3GQoivavQRtzK1Z32wi|fc_0d68dba3d9c40203016ae00274785487d286cc0db50918e8b4","reason":"released","at":1793065589400}
+{"event":"context-envelope","letterId":"m-420faa8e","relation":"parent","kind":"note","at":1793065589408}
+{"event":"context-envelope","letterId":"m-865f8dd6","relation":"parent","kind":"note","at":1793065589408}
+{"event":"context-envelope","letterId":"m-f6ca91e9","relation":"parent","kind":"note","at":1793065589408}
+{"event":"context-envelope","letterId":"m-d1372868","relation":"parent","kind":"note","at":1793065589408}
+{"event":"context-envelope","letterId":"m-13fe0f3d","relation":"parent","kind":"note","at":1793065589408}
+{"event":"context-envelope","letterId":"m-8382d725","relation":"parent","kind":"note","at":1793065589408}
+{"event":"context-envelope","letterId":"m-9d099c1e","relation":"parent","kind":"note","at":1793065589409}
+{"event":"context-envelope","letterId":"m-b5db75c6","relation":"parent","kind":"note","at":1793065589409}
+{"event":"shutdown","reason":"quit","at":1793065592480}

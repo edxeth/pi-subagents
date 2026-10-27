@@ -45,7 +45,7 @@ Replaced: the `expect_reply` boolean (now `kind`), the 32 KB body (now 2 KiB), a
 | Recover | Claimed letters not yet found in the transcript are shown again at session start and after each settle (`agent_settled`), because Escape while streaming clears queued custom messages. So a crash, an Escape or a reload loses no letter and shows none twice. |
 | Corrupt letter | Discarded, with a "dropped" receipt when its id can be read. |
 | Parent inbox | Each child gets its parent's inbox path explicitly (`PI_SUBAGENT_PARENT_INBOX`) at launch, resume and the timeout wrap-up restart. `standalone` children included, because they get no `PI_SUBAGENT_PARENT_SESSION`. |
-| Session without a file | A top-level session with no session file gets a private temporary inbox; it cannot receive after its process exits. A `no-session` child keeps an inbox beside its temporary session path, but writes no transcript: a claimed letter dies with its process, while the sender was told only "accepted". |
+| Session without a file | A top-level session with no session file gets a private temporary inbox; it cannot receive after its process exits. A `no-session` child keeps an inbox beside its temporary session path, but writes no transcript: a claimed letter dies with its process, while the sender was told only "accepted". The child removes the inbox when its process quits (not on a reload), and the parent removes what is left with the temporary session path; a send to an exited `no-session` child is refused, saying it cannot be resumed. |
 | Watching | `fs.watch` plus a poll as a backstop. Every infrastructure handle in the child extension graph (watchers, poll timers, throttle timers, sockets) is `unref()`'d and closed at `session_shutdown`; otherwise a `pi -p` child never exits and its parent never gets the result. One exemption: the 750 ms forced-exit timer of an ask-and-end question (see "Questions") stays referenced on purpose, because it must end a child whose model keeps calling tools. An operator takeover clears it, `/auto-exit` re-arms it while the outcome is recorded, and generic shutdown cleanup never clears it (as `src/tools/caller-ping.ts` does today). |
 | Reload | `/reload` keeps one consumer: the receiver lives in a versioned `globalThis` slot. A `session_shutdown` with reason `reload` does not mark the member exited. |
 | Metadata log | The tree directory (ticket 12) keeps a log of every message's metadata (sender, receiver, id, kind, bytes, verdict, time) for replay. Never the body. |
@@ -271,6 +271,10 @@ Replaced: per-run counting (now per task), the 8-per-30-s rate window, the 250 m
 - The first release is tickets 02 to 08: the parent and child slice with durability, budgets and rules.
 - Ticket 08 removes `caller_ping` with no alias and sets version 3.0.0 locally (nothing is pushed). The README gets a migration note; `deny-tools: caller_ping` is documented as having no effect. Ticket 08 also updates the user's `worker.md` and `browser-checker.md` agent files, approved by the user.
 - New code lives in new typebox-free files; `src/tools/subagent-done.ts` is near the 600-line size limit, and the child extension graph must not load typebox, pi-ai or pi-tui at module level.
+
+## First slice limits
+
+Until ticket 05 lands, the "Recover" row of "Transport" is not implemented: claimed letters are not shown again after a crash, an Escape or a reload. A letter shown as a steer to a session whose operator presses Escape before the next tool boundary is dropped by Pi's queue clear and stays in `claimed/` while its sender holds "accepted". The receiver stops checking the transcript for such a letter once a run that started after it was shown has settled. The stopped-session row of "Delivery by receiver state" is implemented: mail does not wake a session the operator stopped.
 
 ## Out of scope
 

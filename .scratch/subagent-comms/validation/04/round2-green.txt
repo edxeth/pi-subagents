@@ -1,0 +1,27 @@
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✔ starts reading its inbox at its first launch, not before (68.633178ms)
+  ✔ tells the child its parent's state: idle, inside a named tool, or waiting for this child's result (258.866477ms)
+  ✔ drops a letter from anyone who is not its child (53.463239ms)
+  ✔ keeps one consumer across /reload and never calls the runtime it replaced (114.618971ms)
+  ✔ gives a session without a session file a private temporary inbox, removed when the process quits (53.45004ms)
+  ✔ rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile (7.162948ms)
+  ✔ after /new and /resume of the original session, still knows the children it launched there (4.168951ms)
+  ✔ charges its children's letters to its own task: the ninth from one child drops, the human's next prompt resets (509.096195ms)
+  ✔ starts no second consumer in a subagent, whose own receiver reads its inbox (2013.584015ms)
+✔ a parent receives its children's messages (ADR 0006, ticket 04) (3086.717993ms)
+▶ a session recovers its children from its own launch records (ADR 0006, ticket 04)
+  ✔ a fork child drops a letter from a sibling its transcript inherited, and accepts its own child's (25.728127ms)
+  ✔ a saved parent that resumes accepts a letter from its surviving no-session child (5.983592ms)
+✔ a session recovers its children from its own launch records (ADR 0006, ticket 04) (34.208997ms)
+▶ children a session's transcript records (ADR 0006, Trust boundary)
+  ✔ reads single launches, batches, resumes and no-session children that this session started (12.559237ms)
+  ✔ skips launches another session made, records without a parent inbox, and other tools (1.592262ms)
+✔ children a session's transcript records (ADR 0006, Trust boundary) (16.458947ms)
+ℹ tests 13
+ℹ suites 3
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9965.458674

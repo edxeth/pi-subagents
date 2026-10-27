@@ -1,0 +1,101 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "rows": [
+    {
+      "scenario": "nested",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 30,
+      "failed": []
+    },
+    {
+      "scenario": "nested",
+      "mode": "off",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 31,
+      "failed": []
+    },
+    {
+      "scenario": "mixed",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 17,
+      "failed": []
+    },
+    {
+      "scenario": "mixed",
+      "mode": "off",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 17,
+      "failed": []
+    },
+    {
+      "scenario": "standalone",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 26,
+      "failed": []
+    },
+    {
+      "scenario": "standalone",
+      "mode": "off",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 23,
+      "failed": []
+    },
+    {
+      "scenario": "verifier",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 17,
+      "failed": []
+    },
+    {
+      "scenario": "rules",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 27,
+      "failed": []
+    },
+    {
+      "scenario": "budgets",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 7,
+      "failed": []
+    },
+    {
+      "scenario": "budgets",
+      "mode": "off",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 26,
+      "failed": []
+    },
+    {
+      "scenario": "observe",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 7,
+      "failed": []
+    },
+    {
+      "scenario": "observe",
+      "mode": "off",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 8,
+      "failed": []
+    }
+  ]
+}
