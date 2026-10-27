@@ -1,0 +1,14 @@
+{
+  "agent": "bp-noter",
+  "name": "note-holder",
+  "pid": 632316,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/off/2026-10-27T20-25-28-554Z_11ac311b-ddb8cdfd-317c24ae-5268.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/off/2026-10-27T20-25-28-554Z_11ac311b-ddb8cdfd-317c24ae-5268.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/off/2026-10-27T20-25-19-120Z_01a17f09-ec0a-7009-b53d-9a5dca4201e0.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/off/2026-10-27T20-25-19-120Z_01a17f09-ec0a-7009-b53d-9a5dca4201e0.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/artifacts/off/artifacts/01a17f09-ec0a-7009-b53d-9a5dca4201e0/tree",
+  "messagingOff": false
+}

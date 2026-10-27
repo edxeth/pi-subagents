@@ -1,0 +1,105 @@
+{
+  "scenario": "mixed",
+  "mode": "off",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 18,
+  "failed": [],
+  "parentPattern": "harness-as-parent: the pi -p parent waits for the whole batch (sync barrier), so the harness sends the parent's note with the parent's identity",
+  "receipt": {
+    "verdict": "queued",
+    "messageId": "m-362fad3b",
+    "text": "Queued for async-probe: no receipt yet. Message id: m-362fad3b."
+  },
+  "launched": [
+    {
+      "agent": "comms-sync",
+      "status": "completed",
+      "async": false
+    },
+    {
+      "agent": "comms-async",
+      "status": "completed",
+      "async": true
+    }
+  ],
+  "classification": {
+    "top/sync": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/async": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"MIXED-968B45\\nCall the subagent tool exactly once, with a children list of 2 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-sync\\\", name \\\"sync-probe\\\", title \\\"Sync probe\\\", task\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-async\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe launched async that holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-sync\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":false,\"autoExit\":true,\"description\":\"Live probe launched sync.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-async\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched async that holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-sync\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":false,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched sync.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"sync-probe\\\" completed (4s).\\n\\nSYNC FINISHED\\n\\nSession: /home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/mixed-off/2026-10-27T20-01-08-101Z_94afd9a3-f5f46aca-406c\"",
+      "#9 message assistant: \"TOP DONE\""
+    ],
+    "async": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/artifacts/mixed-off/artifacts/01a17ef3-b725-759c-bdfa-2174bf84a364/context/async-probe-2026-10-27T20-01-08.md\\\">\\n\\n\\nYou \"",
+      "#7 message assistant calls codemode",
+      "#8 message toolResult codemode: \"Script completed\\nWall time 4.4 seconds\\nOutput:\\n Hold step done.\"",
+      "#9 message assistant: \"FINISHED NO MESSAGE\\n\\nI called `hold_step` once and it completed. My parent sent me no message, so there is no code word to report.\"",
+      "#10 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "the async child opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/mixed-off/2026-10-27T20-01-03-784Z_01a17ef3-b725-759c-bdfa-2174bf84a364.jsonl"
+    },
+    {
+      "name": "both children were launched in one batch",
+      "ok": true,
+      "detail": "2 children"
+    },
+    {
+      "name": "the top level received both results as completed tool results",
+      "ok": true,
+      "detail": "[{\"agent\":\"comms-sync\",\"status\":\"completed\"},{\"agent\":\"comms-async\",\"status\":\"completed\"}]"
+    },
+    {
+      "name": "the note is queued: no receiver claims it",
+      "ok": true,
+      "detail": "Queued for async-probe: no receipt yet. Message id: m-362fad3b."
+    },
+    {
+      "name": "the async child records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the note stays pending in the async child's inbox",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793131275536-000000000004-m-362fad3b.json\"],\"claimed\":[]}"
+    }
+  ]
+}

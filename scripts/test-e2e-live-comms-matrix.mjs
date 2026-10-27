@@ -6,14 +6,23 @@
  * types, receipt verdicts and tool names; model-written text is kept as
  * evidence only) and from the fixture logs of `live-comms-matrix-common.mjs`.
  *
- * Scenarios (argument `<scenario>` runs its modes, `<scenario>:<on|off>` one):
+ * Scenarios (argument `<scenario>` runs its modes, `<scenario>:<on|off|sync>` one):
+ *
+ * Modes: on is messaging on with the durable turn (ticket 15, the default for
+ * a `pi -p` parent): the parent launches async, holds its run while its
+ * children run, and shows their letters as steers, so a child's receipt names
+ * the parent's busy state (`working`, or its open tool and age) and the
+ * envelope lands before that child's result. sync is messaging on with
+ * `PI_SUBAGENT_DISABLE_DURABLE_TURN=1`: every launch is a sync wait, so a
+ * child's receipt says the parent waits for its result and the envelope lands
+ * after the launch result. off is `PI_SUBAGENT_DISABLE_MESSAGING=1`.
  *
  * - nested: a `pi -p` top level launches a background coordinator with
  *   `spawning`, which launches two children in one batch. One child sends a
- *   note to the coordinator (its receipt: the coordinator waits for its
- *   result) and holds; the harness, as the top level, sends a note to the
- *   coordinator through the sender module. Both envelopes land in the
- *   coordinator's session after its sync wait. on, off.
+ *   note to the coordinator and holds; the harness, as the top level, sends a
+ *   note to the coordinator through the sender module. Both envelopes land in
+ *   the coordinator's session (on: as steers before alpha's result; sync:
+ *   after its sync wait). on, off, sync.
  * - mixed: a top level launches one sync and one async child in one batch and
  *   the async child gets a parent note mid-run. A `pi -p` parent sits in the
  *   batch wait and cannot call `subagent_message` then, so the harness sends
@@ -25,7 +34,7 @@
  *   and its inbox is the one beside `PI_SUBAGENT_SESSION`. After the run the
  *   no-session child's session path and inbox are gone. With messaging off the
  *   note waits unclaimed while each child runs, and the standalone child's
- *   note still waits after it exits. on, off.
+ *   note still waits after it exits. on, off, sync.
  * - verifier: an `llm-as-a-verifier` run (2 real attempts, mock verifier,
  *   cancelled after the checks) launched in-process as the vf live test does.
  *   The attempts have no `subagent_message` tool and no inbox; a letter
@@ -120,9 +129,9 @@ const PAIR_BUDGET = 8;
 const RECEIPT_RESETS = "it resets when the receiver gets a new task";
 
 const SCENARIO_MODES = {
-	nested: ["on", "off"],
+	nested: ["on", "off", "sync"],
 	mixed: ["on", "off"],
-	standalone: ["on", "off"],
+	standalone: ["on", "off", "sync"],
 	verifier: ["on"],
 	rules: ["on"],
 	budgets: ["on", "off"],
@@ -157,16 +166,17 @@ function token(prefix) {
 	return `${prefix}-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
-function scenarioEnv(ctx, files, off) {
+function scenarioEnv(ctx, files, off, sync = false) {
 	return {
 		PI_SUBAGENT_LIVE_MARKERS: files.markers,
 		PI_SUBAGENT_DISABLE_MESSAGING: off ? "1" : "",
+		PI_SUBAGENT_DISABLE_DURABLE_TURN: sync ? "1" : "",
 		PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
 	};
 }
 
 /** A `pi -p` top-level session with this checkout's extension, in the scenario's work folder. */
-function startTopLevel(ctx, files, prompt, off) {
+function startTopLevel(ctx, files, prompt, off, sync = false) {
 	const args = [
 		"-p",
 		"--model",
@@ -181,7 +191,7 @@ function startTopLevel(ctx, files, prompt, off) {
 
 	return startProcess(registry, "pi", args, {
 		cwd: files.workDir,
-		env: buildRootPiEnv(ctx.configDir, process.env, scenarioEnv(ctx, files, off)),
+		env: buildRootPiEnv(ctx.configDir, process.env, scenarioEnv(ctx, files, off, sync)),
 	});
 }
 
@@ -323,6 +333,28 @@ function launchResultIndex(entries, agent) {
 	);
 }
 
+/** The index of the `subagent_result` message that delivered an async child's result, or -1. */
+function asyncResultIndex(entries, name) {
+	return entries.findIndex(
+		(entry) =>
+			entry.type === "custom_message" && entry.customType === "subagent_result" && entry.details?.name === name,
+	);
+}
+
+/**
+ * Whether a receipt names a busy receiver that does not wait for the sender's
+ * result: `working` or its open tool and age (README, "What the tool returns").
+ * A durable-turn parent held for its children is busy this way.
+ */
+function namesBusyReceiver(receiptText, label) {
+	const prefix = `Accepted by ${label} (`;
+
+	return (
+		receiptText?.startsWith(prefix) === true &&
+		/^(working|running \S+ for (\d+m )?\d+s)\)/.test(receiptText.slice(prefix.length))
+	);
+}
+
 /** Send a parent note to a held child and return the receipt; the harness writes with the child's recorded parent inbox. */
 async function noteToHeldChild(files, held, label, body) {
 	await sleep(TOOL_AGE_MS);
@@ -351,7 +383,7 @@ function pendingIds(inbox) {
 }
 
 /** (a) A nested background coordinator receives a child's note and the top level's note. */
-async function scenarioNested(ctx, files, checks, off) {
+async function scenarioNested(ctx, files, checks, off, sync) {
 	const marker = token("NESTED");
 	const alphaCode = token("ALPHA");
 	const topCode = token("CRANE");
@@ -378,7 +410,7 @@ async function scenarioNested(ctx, files, checks, off) {
 		{ agent: COORD, name: "coord-hub", title: "Nested coordinator", task: coordinatorTask },
 	]);
 
-	const run = startTopLevel(ctx, files, prompt, off);
+	const run = startTopLevel(ctx, files, prompt, off, sync);
 	const held = await waitForHold(files.markers, ALPHA, run, HOLD_WAIT_MS);
 	const coordinator = readSessionMarkers(files.markers, COORD)[0];
 
@@ -421,8 +453,17 @@ async function scenarioNested(ctx, files, checks, off) {
 		alpha.marker?.parentInbox,
 	);
 	const coordLaunchAt = launchResultIndex(coord.entries, ALPHA);
+	const alphaResultAt = sync ? coordLaunchAt : asyncResultIndex(coord.entries, "alpha-probe");
 
-	checks.check("the coordinator received alpha's result as a tool result", coordLaunchAt >= 0, `#${coordLaunchAt}`);
+	if (sync) {
+		checks.check("the coordinator received alpha's result as a tool result", coordLaunchAt >= 0, `#${coordLaunchAt}`);
+	} else {
+		checks.check(
+			"the coordinator launched alpha async and received its result as a subagent_result message",
+			coordLaunchAt >= 0 && alphaResultAt > coordLaunchAt,
+			`launch #${coordLaunchAt}, result #${alphaResultAt}`,
+		);
+	}
 
 	if (off) {
 		checks.check(
@@ -443,21 +484,41 @@ async function scenarioNested(ctx, files, checks, off) {
 		const topAt = envelopeIndex(coord.entries, receipt?.messageId);
 
 		checks.check("alpha's note was accepted", alphaResult?.details?.verdict === "accepted", alphaResult?.text);
-		checks.check(
-			"alpha's receipt says the coordinator waits for its result",
-			alphaResult?.details?.text?.startsWith(AWAITED_RECEIPT_PREFIX) === true,
-			alphaResult?.details?.text,
-		);
+
+		if (sync) {
+			checks.check(
+				"alpha's receipt says the coordinator waits for its result",
+				alphaResult?.details?.text?.startsWith(AWAITED_RECEIPT_PREFIX) === true,
+				alphaResult?.details?.text,
+			);
+		} else {
+			checks.check(
+				"alpha's receipt names the coordinator's held run as busy, not waiting for alpha",
+				namesBusyReceiver(alphaResult?.details?.text, "parent"),
+				alphaResult?.details?.text,
+			);
+		}
+
 		checks.check(
 			"the top level's note was accepted by the coordinator",
 			receipt?.verdict === "accepted",
 			receipt?.text,
 		);
-		checks.check(
-			"the top level's receipt names the coordinator's open subagent call",
-			/^Accepted by coord-hub \(running subagent for \d+s\)/.test(receipt?.text ?? ""),
-			receipt?.text,
-		);
+
+		if (sync) {
+			checks.check(
+				"the top level's receipt names the coordinator's open subagent call",
+				/^Accepted by coord-hub \(running subagent for \d+s\)/.test(receipt?.text ?? ""),
+				receipt?.text,
+			);
+		} else {
+			checks.check(
+				"the top level's receipt names the coordinator's held run as busy",
+				namesBusyReceiver(receipt?.text, "coord-hub"),
+				receipt?.text,
+			);
+		}
+
 		checks.check(
 			"the coordinator records alpha's envelope (relation child)",
 			alphaAt >= 0 && coord.entries[alphaAt].details.relation === "child",
@@ -468,11 +529,26 @@ async function scenarioNested(ctx, files, checks, off) {
 			topAt >= 0 && coord.entries[topAt].details.relation === "parent",
 			receipt?.messageId,
 		);
-		checks.check(
-			"both envelopes land after the coordinator's sync wait",
-			coordLaunchAt >= 0 && alphaAt > coordLaunchAt && topAt > coordLaunchAt,
-			`launch result #${coordLaunchAt}, alpha #${alphaAt}, top #${topAt}`,
-		);
+
+		if (sync) {
+			checks.check(
+				"both envelopes land after the coordinator's sync wait",
+				coordLaunchAt >= 0 && alphaAt > coordLaunchAt && topAt > coordLaunchAt,
+				`launch result #${coordLaunchAt}, alpha #${alphaAt}, top #${topAt}`,
+			);
+		} else {
+			// Durable turn: a letter that arrives while the run is held is shown as a steer at once.
+			checks.check(
+				"both envelopes land as steers after the launch and before alpha's result",
+				coordLaunchAt >= 0 &&
+					alphaAt > coordLaunchAt &&
+					topAt > coordLaunchAt &&
+					alphaAt < alphaResultAt &&
+					topAt < alphaResultAt,
+				`launch #${coordLaunchAt}, alpha #${alphaAt}, top #${topAt}, alpha's result #${alphaResultAt}`,
+			);
+		}
+
 		checks.check(
 			"the coordinator's inbox is empty after the run",
 			inboxState(coordInbox).pending.length === 0 && inboxState(coordInbox).claimed.length === 0,
@@ -487,7 +563,7 @@ async function scenarioNested(ctx, files, checks, off) {
 	return {
 		summary: {
 			parentPattern:
-				"pi -p top level; the harness sends the top level's note with the top level's identity, because a pi -p parent sits in its sync wait",
+				"pi -p top level; the harness sends the top level's note with the top level's identity, so the note's timing is fixed (the top level's model is not asked to send it)",
 			receipts: { alpha: alphaResult?.details ?? null, topLevel: receipt ?? null },
 			classification: {
 				"top/coordinator": classifyPair(top.entries, childToolNames(files.markers, COORD), ["subagent"]),
@@ -610,7 +686,7 @@ async function scenarioMixed(ctx, files, checks, off) {
 }
 
 /** (c) A standalone child and a no-session child each send a note up and get a parent note mid-run. */
-async function scenarioStandalone(ctx, files, checks, off) {
+async function scenarioStandalone(ctx, files, checks, off, sync) {
 	const marker = token("SOLO");
 
 	const roles = [
@@ -642,7 +718,7 @@ async function scenarioStandalone(ctx, files, checks, off) {
 		})),
 	);
 
-	const run = startTopLevel(ctx, files, prompt, off);
+	const run = startTopLevel(ctx, files, prompt, off, sync);
 
 	const served = await Promise.all(
 		roles.map(async (role) => {
@@ -773,16 +849,37 @@ async function scenarioStandalone(ctx, files, checks, off) {
 			contextIds.some((event) => event.letterId === receipt?.messageId && event.relation === "parent"),
 			JSON.stringify(contextIds),
 		);
-		checks.check(
-			`${label}: its note to the parent was accepted, parent waits for its result`,
-			ownResult?.details?.verdict === "accepted" && ownResult.details.text?.startsWith(AWAITED_RECEIPT_PREFIX) === true,
-			ownResult?.text,
-		);
-		checks.check(
-			`${label}: the top level records its envelope (relation child) after the sync wait`,
-			topAt >= 0 && top.entries[topAt].details.relation === "child" && topAt > launchAt && launchAt >= 0,
-			`launch #${launchAt}, envelope #${topAt}`,
-		);
+
+		if (sync) {
+			checks.check(
+				`${label}: its note to the parent was accepted, parent waits for its result`,
+				ownResult?.details?.verdict === "accepted" &&
+					ownResult.details.text?.startsWith(AWAITED_RECEIPT_PREFIX) === true,
+				ownResult?.text,
+			);
+			checks.check(
+				`${label}: the top level records its envelope (relation child) after the sync wait`,
+				topAt >= 0 && top.entries[topAt].details.relation === "child" && topAt > launchAt && launchAt >= 0,
+				`launch #${launchAt}, envelope #${topAt}`,
+			);
+		} else {
+			const resultAt = asyncResultIndex(top.entries, label);
+
+			checks.check(
+				`${label}: its note to the parent was accepted, the parent's held run is busy`,
+				ownResult?.details?.verdict === "accepted" && namesBusyReceiver(ownResult.details.text, "parent"),
+				ownResult?.text,
+			);
+			checks.check(
+				`${label}: the top level records its envelope (relation child) after the launch, before its result`,
+				topAt >= 0 &&
+					top.entries[topAt].details.relation === "child" &&
+					launchAt >= 0 &&
+					topAt > launchAt &&
+					topAt < resultAt,
+				`launch #${launchAt}, envelope #${topAt}, result #${resultAt}`,
+			);
+		}
 
 		if (role.agent === "comms-standalone") {
 			const at = envelopeIndex(child.entries, receipt?.messageId);
@@ -1491,7 +1588,7 @@ try {
 		try {
 			// Scenarios share one config root and run one after another.
 			// oxlint-disable-next-line no-await-in-loop
-			result = await RUNNERS[scenario](ctx, files, checks, mode === "off");
+			result = await RUNNERS[scenario](ctx, files, checks, mode === "off", mode === "sync");
 		} catch (error) {
 			checks.check("scenario ran to the end", false, error instanceof Error ? error.stack : String(error));
 		} finally {

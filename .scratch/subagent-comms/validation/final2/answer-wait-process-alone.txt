@@ -1,0 +1,15 @@
+# answer-wait-process alone
+# env -u PI_SUBAGENT_* TMPDIR=/home/devkit/tmp-verify node --test test/tools/answer-wait-process.test.ts
+▶ subagent_wait_answer in a real pi -p child (ticket 14)
+  ✔ the answer ends the wait, and the child goes on and finishes (2727.382467ms)
+  ✔ the reply deadline ends the run as needs input with the question, never as a timeout (5049.424394ms)
+  ✔ SIGTERM during the wait exits promptly (2994.175003ms)
+✔ subagent_wait_answer in a real pi -p child (ticket 14) (10774.810088ms)
+ℹ tests 3
+ℹ suites 1
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13444.125585

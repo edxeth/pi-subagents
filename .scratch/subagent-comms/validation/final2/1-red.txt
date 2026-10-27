@@ -1,0 +1,82 @@
+# Finding 1 red: the new suite against the unfixed source (src at f5ce6033d)
+# env -u PI_SUBAGENT_AUTO_EXIT
+-u PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN
+-u PI_SUBAGENT_AGENT
+-u PI_SUBAGENT_NAME
+-u PI_SUBAGENT_IDLE_TIMEOUT
+-u PI_SUBAGENT_WORKTREE_BRANCH
+-u PI_SUBAGENT_TIMEOUT
+-u PI_SUBAGENT_WORKTREE_ROOT
+-u PI_SUBAGENT_APPEND_SYSTEM_PROMPT
+-u PI_SUBAGENT_MUX
+-u PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD
+-u PI_SUBAGENT_CONTEXT_WARN_THRESHOLD
+-u PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE
+-u PI_SUBAGENT_ENABLE_SET_TAB_TITLE
+-u PI_SUBAGENT_RENAME_TMUX_WINDOW
+-u PI_SUBAGENT_RENAME_TMUX_SESSION
+-u PI_SUBAGENT_WORKTREE_PATH
+-u PI_SUBAGENT_SKILL_VISIBILITY
+-u PI_SUBAGENT_PARENT_SESSION
+-u PI_SUBAGENT_EXTENSIONS
+-u PI_SUBAGENT_SPAWNABLE
+-u PI_SUBAGENT_SPAWN_BUDGET
+-u PI_SUBAGENT_WORKTREE_RECORDS
+-u PI_SUBAGENT_WORKTREE_PARENT_ROOT
+-u PI_SUBAGENT_SESSION
+-u PI_SUBAGENT_SHELL_READY_DELAY_MS
+-u PI_SUBAGENT_CONTEXT_WARN_STEP TMPDIR=/home/devkit/tmp-verify node --test test/runtime/wait-queued-reply.test.ts
+▶ subagent_wait after a queued reply to a child's question
+  ✖ refuses the wait while the reply has no receipt, and grants it once the receiver accepted the reply (55.908287ms)
+  ✖ keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason (51.934539ms)
+✖ subagent_wait after a queued reply to a child's question (111.0594ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2644.236163
+
+✖ failing tests:
+
+test at test/runtime/wait-queued-reply.test.ts:128:7
+✖ refuses the wait while the reply has no receipt, and grants it once the receiver accepted the reply (55.908287ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'question_open'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final2-fixes/test/runtime/wait-queued-reply.test.ts:134:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'question_open',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/wait-queued-reply.test.ts:145:7
+✖ keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason (51.934539ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'question_open'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final2-fixes/test/runtime/wait-queued-reply.test.ts:161:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'question_open',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

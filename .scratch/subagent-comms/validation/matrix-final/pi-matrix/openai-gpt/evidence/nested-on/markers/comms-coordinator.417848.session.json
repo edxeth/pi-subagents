@@ -1,0 +1,14 @@
+{
+  "agent": "comms-coordinator",
+  "name": "coord-hub",
+  "pid": 417848,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/nested-on/2026-10-27T19-59-52-375Z_096aac14-efafd679-bc8b93d0-e381.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/nested-on/2026-10-27T19-59-52-375Z_096aac14-efafd679-bc8b93d0-e381.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/nested-on/2026-10-27T19-59-31-214Z_01a17ef2-4d8b-765c-abf1-9c71f9bb2365.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/nested-on/2026-10-27T19-59-31-214Z_01a17ef2-4d8b-765c-abf1-9c71f9bb2365.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/artifacts/nested-on/artifacts/01a17ef2-4d8b-765c-abf1-9c71f9bb2365/tree",
+  "messagingOff": false
+}

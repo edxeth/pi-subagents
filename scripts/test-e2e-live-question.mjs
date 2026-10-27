@@ -5,10 +5,12 @@
  * answer continues the child.
  *
  * A real `pi -p` parent under this checkout's extension launches the agent
- * "asker" (startup prompts launch synchronously, so the parent sits in a sync
- * wait for it). The child needs a code word that only the parent knows and asks
- * for it with `subagent_message` (kind "question", to "parent"). Scenarios
- * (default: both):
+ * "asker" synchronously, so the parent sits in a sync wait for it
+ * (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`: since ticket 15 a print-mode parent
+ * otherwise launches async and takes the question live in its durable turn,
+ * which `test-e2e-live-background-parent.mjs` covers). The child needs a code
+ * word that only the parent knows and asks for it with `subagent_message`
+ * (kind "question", to "parent"). Scenarios (default: both):
  *
  * - on: the parent's receiver declines the question unshown (it waits for this
  *   child), so the child takes the ask-and-end path: its tool result says the
@@ -276,6 +278,8 @@ async function runScenario(ctx, scenario, checks) {
 			cwd: workDir,
 			env: buildRootPiEnv(ctx.configDir, process.env, {
 				PI_SUBAGENT_DISABLE_MESSAGING: off ? "1" : "",
+				// The sync wait this script checks; the durable turn would launch the child async.
+				PI_SUBAGENT_DISABLE_DURABLE_TURN: "1",
 				PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
 			}),
 		},

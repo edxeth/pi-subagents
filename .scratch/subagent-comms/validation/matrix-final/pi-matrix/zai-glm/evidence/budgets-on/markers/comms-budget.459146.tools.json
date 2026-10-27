@@ -1,0 +1,24 @@
+{
+  "active": [
+    "read",
+    "bash",
+    "edit",
+    "write",
+    "hold_step",
+    "subagent_wait_answer",
+    "subagent_message"
+  ],
+  "all": [
+    "read",
+    "bash",
+    "powershell",
+    "edit",
+    "write",
+    "grep",
+    "find",
+    "ls",
+    "hold_step",
+    "subagent_wait_answer",
+    "subagent_message"
+  ]
+}

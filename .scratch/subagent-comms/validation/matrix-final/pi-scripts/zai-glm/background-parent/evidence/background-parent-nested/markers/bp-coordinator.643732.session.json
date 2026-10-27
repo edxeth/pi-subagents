@@ -1,0 +1,14 @@
+{
+  "agent": "bp-coordinator",
+  "name": "note-coordinator",
+  "pid": 643732,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/nested/2026-10-27T20-26-44-173Z_2b912d86-bd250359-eebd3039-390d.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/nested/2026-10-27T20-26-44-173Z_2b912d86-bd250359-eebd3039-390d.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/nested/2026-10-27T20-26-27-897Z_01a17f0a-f8b4-71d3-b9ba-f461898e2f1d.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/nested/2026-10-27T20-26-27-897Z_01a17f0a-f8b4-71d3-b9ba-f461898e2f1d.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/artifacts/nested/artifacts/01a17f0a-f8b4-71d3-b9ba-f461898e2f1d/tree",
+  "messagingOff": false
+}

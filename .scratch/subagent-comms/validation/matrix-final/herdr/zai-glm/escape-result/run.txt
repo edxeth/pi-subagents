@@ -1,0 +1,4 @@
+live Herdr Escape result ok: one report after the stopped run, no new run, read on the next prompt (zai/glm-5.3:max)
+kept temp dir: /home/devkit/tmp-verify/final-matrix-zeUZY2/pi-fm-herdr-escape-result-vLna0o
+exit 0 seconds 62 model zai/glm-5.3:max script test:live-herdr-escape-result args 
+inbox folders left in the run's TMPDIR at the end: 2

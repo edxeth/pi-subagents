@@ -1,0 +1,145 @@
+{
+  "scenario": "nested",
+  "mode": "off",
+  "model": "openai/gpt-6.1-sol:high",
+  "outcome": "pass",
+  "seconds": 46,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends the top level's note with the top level's identity, so the note's timing is fixed (the top level's model is not asked to send it)",
+  "receipts": {
+    "alpha": null,
+    "topLevel": {
+      "verdict": "queued",
+      "messageId": "m-d5cf8105",
+      "text": "Queued for coord-hub: no receipt yet. Message id: m-d5cf8105."
+    }
+  },
+  "classification": {
+    "top/coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/alpha": {
+      "kind": "auxiliary",
+      "detail": "child called codemode"
+    },
+    "coordinator/beta": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"NESTED-F98830\\nCall the subagent tool exactly once, with a children list of 1 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-coordinator\\\", name \\\"coord-hub\\\", title \\\"Nested coo\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"coord-hub\\\" launched async with id 02e38d31. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+      "#9 custom_message subagent_result details={\"id\":\"02e38d31\",\"name\":\"coord-hub\",\"task\":\"Complete your task autonomously.\\n\\n1. Call the subagent tool exactly once, with a children list of two entries. Copy each task verbatim:\\n   - agent \\\"comms-alpha\\\", name \\\"alpha-probe\\\", title \\\"Alpha probe\\\", task: \\\"Complete your task autonomously.  1. Call the subagent_message tool once with to \\\"parent\\\", kind \\\"note\\\" and message \\\"Checkpoint ALPHA-9623A3: alpha reached its midpoint.\\\" If you have no subagent_message tool, skip this step. 2. Call the hold_step tool exactly once. 3. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.  Your FINAL assistant message should summarize what you accomplished.\\\"\\n   - agent \\\"comms-beta\\\", name \\\"beta-probe\\\", title \\\"Beta probe\\\", task: \\\"Reply with one line: BETA FINISHED. Do not call any tool.\\\"\\n2. When the results are in, reply with one line per subagent result, then one line per message you received from a subagent or from your parent, each with its message id (m- and 8 hex digits). Call no other tool.\\n\\nYour FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-coordinator\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":27,\"outputTokens\":248,\"contextTokens\":11805,\"contextWindow\":872000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-24-965Z_f6f484b2-002093e7-a6481cc4-aa91.jsonl\"}",
+      "#10 message assistant: \"TOP DONE.\""
+    ],
+    "coordinator": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/artifacts/nested-off/artifacts/01a17efc-f9de-72ee-8ef9-af439eeec36b/context/coord-hub-2026-10-27T20-11-24.md\\\">\\n\\n\\nYou a\"",
+      "#7 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#8 message assistant calls subagent",
+      "#9 message toolResult subagent: \"Sub-agent \\\"alpha-probe\\\" launched async with id 75036524. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\\n\\nSub-a\"",
+      "#10 custom_message subagent_result details={\"id\":\"ef4fb320\",\"name\":\"beta-probe\",\"task\":\"Reply with one line: BETA FINISHED. Do not call any tool.\",\"agent\":\"comms-beta\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":4,\"outputTokens\":26,\"contextTokens\":10268,\"contextWindow\":872000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-34-092Z_32a2aa20-f98c73a5-331a1f1d-38ba.jsonl\"}",
+      "#11 message assistant",
+      "#12 custom_message subagent_result details={\"id\":\"75036524\",\"name\":\"alpha-probe\",\"task\":\"Complete your task autonomously.  1. Call the subagent_message tool once with to \\\"parent\\\", kind \\\"note\\\" and message \\\"Checkpoint ALPHA-9623A3: alpha reached its midpoint.\\\" If you have no subagent_message tool, skip this step. 2. Call the hold_step tool exactly once. 3. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.  Your FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-alpha\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":14,\"outputTokens\":70,\"contextTokens\":9524,\"contextWindow\":872000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-34-065Z_c18409b0-b586552e-4cd62a8e-ccce.jsonl\"}",
+      "#13 message assistant: \"alpha-probe: FINISHED, NO MESSAGE\\nbeta-probe: BETA FINISHED.\"",
+      "#14 custom"
+    ],
+    "alpha": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/artifacts/nested-off/artifacts/f803e3f2-2b8f-4798-8205-94385c4871e8/context/alpha-probe-2026-10-27T20-11-34.md\\\">\\n\\n\\nYou\"",
+      "#7 message assistant calls codemode",
+      "#8 message toolResult codemode: \"Script completed\\nWall time 0.2 seconds\\nOutput:\\n []\"",
+      "#9 message assistant calls codemode",
+      "#10 message toolResult codemode: \"Script completed\\nWall time 4.3 seconds\\nOutput:\\n Hold step done.\"",
+      "#11 message assistant: \"FINISHED, NO MESSAGE\"",
+      "#12 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "alpha opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-10-688Z_01a17efc-f9de-72ee-8ef9-af439eeec36b.jsonl"
+    },
+    {
+      "name": "coordinator, alpha and beta sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator's parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-10-688Z_01a17efc-f9de-72ee-8ef9-af439eeec36b.jsonl.inbox"
+    },
+    {
+      "name": "alpha's parent inbox is the coordinator's inbox",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-24-965Z_f6f484b2-002093e7-a6481cc4-aa91.jsonl.inbox"
+    },
+    {
+      "name": "the coordinator launched alpha async and received its result as a subagent_result message",
+      "ok": true,
+      "detail": "launch #9, result #12"
+    },
+    {
+      "name": "alpha has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "alpha never called subagent_message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the top level's note is queued: no receiver claims it",
+      "ok": true,
+      "detail": "Queued for coord-hub: no receipt yet. Message id: m-d5cf8105."
+    },
+    {
+      "name": "the coordinator records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the note stays pending in the coordinator's inbox",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793131904302-000000000002-m-d5cf8105.json\"],\"claimed\":[]}"
+    }
+  ]
+}

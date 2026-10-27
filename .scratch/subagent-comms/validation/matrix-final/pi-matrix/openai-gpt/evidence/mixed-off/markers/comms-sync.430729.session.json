@@ -1,0 +1,14 @@
+{
+  "agent": "comms-sync",
+  "name": "sync-probe",
+  "pid": 430729,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/mixed-off/2026-10-27T20-01-37-903Z_823dc398-7acf8d05-0690e013-ed21.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/mixed-off/2026-10-27T20-01-37-903Z_823dc398-7acf8d05-0690e013-ed21.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/mixed-off/2026-10-27T20-01-30-849Z_01a17ef4-20df-739f-b936-fc240d72b1b1.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/mixed-off/2026-10-27T20-01-30-849Z_01a17ef4-20df-739f-b936-fc240d72b1b1.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "",
+  "messagingOff": true
+}

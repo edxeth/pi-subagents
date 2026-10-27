@@ -1,0 +1,117 @@
+{
+  "scenario": "siblings",
+  "mode": "off",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 72,
+  "failed": [],
+  "classification": {
+    "top/sib-holder": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/sib-sender": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/ctl-holder": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/ctl-sender": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "parentPattern": "pi -p top level; the children message each other with their own subagent_message tool",
+  "senderResults": {
+    "sender": null,
+    "control": null
+  },
+  "sidewaysSpend": {
+    "tree-sib-sender": "missing",
+    "tree-ctl-sender": "missing"
+  },
+  "tree": {
+    "exists": false,
+    "members": [],
+    "log": [],
+    "names": {}
+  },
+  "checks": [
+    {
+      "name": "tree-sib-holder opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tree-sib-sender opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tree-ctl-holder opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tree-ctl-sender opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/siblings-off/2026-10-27T20-21-03-888Z_01a17f06-070b-7091-ad20-b34f99cdf134.jsonl"
+    },
+    {
+      "name": "all four child sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "all four children are the top level's children",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sib-sender's task carries the sibling roster line",
+      "recorded": false
+    },
+    {
+      "name": "no child got a subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no child got PI_SUBAGENT_TREE_DIR",
+      "ok": true,
+      "detail": "[\"\",\"\",\"\",\"\"]"
+    },
+    {
+      "name": "the top level's tree directory does not exist",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/artifacts/siblings-off/artifacts/01a17f06-070b-7091-ad20-b34f99cdf134/tree"
+    },
+    {
+      "name": "no sender has a subagent_message result",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no holder records an envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no holder got a letter",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

@@ -27,6 +27,9 @@ const START_MS = 30_000;
 /** How soon the child must exit after SIGTERM, or after its deadline (forced exit 750 ms, plus slack). */
 const PROMPT_EXIT_MS = 3_000;
 
+/** How long a started child may take to end its run after the answer or its short reply deadline, generous for a loaded machine. */
+const RUN_END_MS = 30_000;
+
 async function waitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
 	const deadline = Date.now() + ms;
 
@@ -35,6 +38,32 @@ async function waitUntil(done: () => boolean, ms: number, what: string): Promise
 		// Polling is sequential by nature.
 		// oxlint-disable-next-line no-await-in-loop
 		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+}
+
+/**
+ * The child's exit, or a failure naming the hung child within `ms`: a child
+ * that never exits must fail the test, so its cleanup (`t.after`) kills it,
+ * rather than hang the suite.
+ */
+async function exitWithin(
+	child: WaitChild,
+	ms: number,
+	what: string,
+): Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }> {
+	let timer: NodeJS.Timeout | undefined;
+
+	const hung = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(
+			() => reject(new Error(`the pi -p child did not exit within ${ms} ms ${what}; stderr: ${child.stderr()}`)),
+			ms,
+		);
+	});
+
+	try {
+		return await Promise.race([child.exited, hung]);
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
@@ -65,7 +94,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 			createLetterId(),
 		);
 
-		const exit = await child.exited;
+		const exit = await exitWithin(child, RUN_END_MS, "after the answer");
 		assert.equal(exit.code, 0, child.stderr());
 		const requests = child.requests();
 		assert.equal(requests.length, 3, "the model was asked again after the wait");
@@ -77,7 +106,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 
 	void it("the reply deadline ends the run as needs input with the question, never as a timeout", async (t) => {
 		const { child } = await askingChild(t, 2);
-		const exit = await child.exited;
+		const exit = await exitWithin(child, RUN_END_MS, "after its reply deadline");
 
 		assert.equal(exit.code, 0, child.stderr());
 		assert.equal(exit.signal, null);
@@ -94,7 +123,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		const signalledAt = Date.now();
 		child.process.kill("SIGTERM");
-		const exit = await child.exited;
+		const exit = await exitWithin(child, PROMPT_EXIT_MS, "after SIGTERM");
 
 		assert.ok(exit.at - signalledAt < PROMPT_EXIT_MS, `exited ${exit.at - signalledAt} ms after SIGTERM`);
 		assert.equal(exit.code, SIGTERM_EXIT_CODE, child.stderr());

@@ -1,0 +1,25 @@
+# Finding 4 after: the same grep finds nothing
+# grep -n 'later release\|parent process has exited\|when its process has exited\|(a print-mode parent, ' README.md GLOSSARY.md
+(grep exit 1: 1 = no match)
+## Replaced and added lines
+681:- Ask and end: the parent cannot answer while the child runs. This is the case when the parent runs in print mode (`pi -p`) without the durable turn (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`) or does not run this child in its process, when it waits for this child's result (a synchronous launch or `subagent_wait`), and when no running process holds the parent's session. The child reads that from th
+728:A parent can send a short note or request to one of its running direct children with the `subagent_message` tool, and a running child can send one to its parent (see "Messaging your parent" below). The top-level session has the tool when it can launch subagents; every subagent has it to reach its parent, plus its own running children when it has `spawning`. Members can also message other membe
+1545:- `PI_SUBAGENT_TREE_DIR` (the tree directory of the subagent tree, set at every launch, resume and timeout wrap-up; empty for `llm-as-a-verifier` attempts; see [Messaging anyone in the tree](#messaging-anyone-in-the-tree))
+137:The path of a question whose parent cannot answer while the child runs (a print-mode parent without a durable turn or that does not run this child in its process, a parent in a sync wait for this child, or a parent with no running process). The run ends at once as "needs input", and the question is not sent as a message.
+
+## Whole-file check: grep -n -i 'print mode\|pi -p\|waits for every\|later release\|not supported' README.md GLOSSARY.md
+## Each hit was read; none contradicts the durable turn (ticket 15) or the tree directory (ticket 12).
+README.md:45:`background` means headless. Pi starts a `pi -p` child process without opening a pane.
+README.md:595:A `pi -p` or `--mode json` parent has a durable turn: it launches its children without waiting, like an interactive parent, and its run stays open until they report. When its model ends 
+README.md:597:A parent without a durable turn cannot receive a later steer, so it waits for every launch instead: `--mode rpc`, any session without a UI that is not a print mode, and `pi -p` or `--mod
+README.md:600:PI_SUBAGENT_DISABLE_DURABLE_TURN=1 pi -p "..."
+README.md:603:That restores the waiting launches of `pi -p` and `--mode json` parents. The variable is inherited, so it applies to the whole subagent tree.
+README.md:681:- Ask and end: the parent cannot answer while the child runs. This is the case when the parent runs in print mode (`pi -p`) without the durable turn (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`
+README.md:690:- A background (`pi -p`) child calls `subagent_wait_answer` (no arguments) when it cannot go on without the answer. The call returns when the answer arrives, and the answer follows as a 
+README.md:737:How the child sees it: the child's runtime adds the message to the child's session under a header it writes itself, for example `Message m-1a2b3c4d from your parent root (top-level sessi
+README.md:756:A running child sends to its parent with `to: "parent"` (a `note`, a `request`, or a `question`; see [Asking the parent a question](#asking-the-parent-a-question)). The child's own `mess
+README.md:763:- `Accepted by parent (waiting for your result; your parent reads this after you finish)`: the parent waits for this child's result (a synchronous launch, `subagent_wait`, or any launch 
+README.md:1229:/home/me/project has sparse checkout enabled; sparse checkout is not supported for child worktrees (run `git sparse-checkout disable` first)
+README.md:1516:| `PI_SUBAGENT_DISABLE_DURABLE_TURN` | Set `1` to make `pi -p` and `--mode json` parents wait for every launch in the tool call, with no durable turn (see [Launching and waiting](#launc
+README.md:1680:Run the real Pi Herdr smoke with both live opt-ins and a model. This script starts an interactive parent Pi session inside a Herdr-managed pane. It does not use `pi -p` as proof of inte
+GLOSSARY.md:157:The open run of a print-mode (`pi -p` or `--mode json`) parent while children it launched still run: when its model ends a turn, the run waits for the next child report or tree message

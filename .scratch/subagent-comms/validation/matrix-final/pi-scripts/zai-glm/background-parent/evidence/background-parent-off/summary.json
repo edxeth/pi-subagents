@@ -1,0 +1,114 @@
+{
+  "mode": "off",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "failed": [],
+  "exit": {
+    "code": 0,
+    "signal": null,
+    "at": 1793132786689
+  },
+  "released": "the asker's first run ended",
+  "pairs": {
+    "asker": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "noter": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "checks": [
+    {
+      "name": "noter released because",
+      "recorded": "the asker's first run ended"
+    },
+    {
+      "name": "the parent session was found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the parent exited with 0",
+      "ok": true,
+      "detail": "{\"code\":0,\"signal\":null,\"at\":1793132786689}"
+    },
+    {
+      "name": "the parent exited soon after its last session entry",
+      "ok": true,
+      "detail": "193 ms"
+    },
+    {
+      "name": "the final answer names the code word and the checkpoint",
+      "ok": true,
+      "detail": "PARENT DONE, CODE-F39B8D, CHECK-CCEADD"
+    },
+    {
+      "name": "the noter's note reached the parent as a message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the launch waited in its tool call (no steered results)",
+      "ok": true,
+      "detail": "Sub-agent \"code-asker\" requested help and exited. Resume it with subagent_resume using sessionFile /home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/off/2026-10-27T20-25-28-515Z_6fa3d488-0bb44037-83a6ba50-8f01.jsonl.\n\nMessage from the subagent:\nWhat is the code word"
+    },
+    {
+      "name": "the question was not sent as a message (ask and end)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the asker did not wait",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the parent resumed the asker",
+      "ok": true,
+      "detail": "Sub-agent \"code-asker\" completed (12s).\n\nASKER DONE, CODE-F39B8D\n\nSession: /home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-background-parent-UmnddA/sessions/off/2026-10-27T20-25-28-515Z_6fa3d488-0bb44037-83a6ba50-8f01.jsonl\nResume: pi --session /home/devkit/tmp-verify/final-matrix-BzzPlv/pi-fm-bac"
+    },
+    {
+      "name": "the resumed asker reported the code word",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the asker ran twice (launch and resume)",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "the parent did not call subagent_status during the wait",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "classification",
+      "recorded": {
+        "asker": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "noter": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    },
+    {
+      "name": "both pairs are clean_yield",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "parent tool calls",
+      "recorded": [
+        "subagent",
+        "subagent_status",
+        "subagent_resume"
+      ]
+    }
+  ]
+}

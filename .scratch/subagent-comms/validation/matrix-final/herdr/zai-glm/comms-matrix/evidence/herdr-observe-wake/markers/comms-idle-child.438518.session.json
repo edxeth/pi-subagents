@@ -1,0 +1,14 @@
+{
+  "agent": "comms-idle-child",
+  "name": "idle-417547",
+  "pid": 438518,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/observe-wake/2026-10-27T20-02-36-196Z_f22bf37c-136d93cb-b75256cd-a2de.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/observe-wake/2026-10-27T20-02-36-196Z_f22bf37c-136d93cb-b75256cd-a2de.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/observe-wake/2026-10-27T20-02-28-475Z_01a17ef5-01f9-7418-bf41-a3095ce03a8a.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/observe-wake/2026-10-27T20-02-28-475Z_01a17ef5-01f9-7418-bf41-a3095ce03a8a.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/artifacts/observe-wake/artifacts/01a17ef5-01f9-7418-bf41-a3095ce03a8a/tree",
+  "messagingOff": false
+}

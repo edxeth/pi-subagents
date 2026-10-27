@@ -1,0 +1,23 @@
+{
+  "active": [
+    "read",
+    "bash",
+    "edit",
+    "write",
+    "hold_step",
+    "codemode"
+  ],
+  "all": [
+    "read",
+    "bash",
+    "powershell",
+    "edit",
+    "write",
+    "grep",
+    "find",
+    "ls",
+    "hold_step",
+    "codemode",
+    "tool_search"
+  ]
+}

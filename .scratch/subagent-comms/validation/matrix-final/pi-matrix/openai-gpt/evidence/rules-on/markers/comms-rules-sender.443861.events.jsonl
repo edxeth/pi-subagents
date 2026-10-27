@@ -1,0 +1,5 @@
+{"event":"agent_start","at":1793131398292}
+{"event":"tool-start","tool":"subagent_message","toolCallId":"call_JoNCb8IAj9p7U57iLecMLWQg|fc_0cddf471f4fbefe5016ae10388f13887d2aba8cdb3e65bd6c9","parentToolCallId":null,"at":1793131401873}
+{"event":"message-result","isError":true,"details":{},"text":"Refused: your message-to rule (children) does not allow parent.","at":1793131401910}
+{"event":"agent_settled","aborted":false,"at":1793131404158}
+{"event":"shutdown","reason":"quit","at":1793131404163}

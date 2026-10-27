@@ -252,8 +252,10 @@ function getWaitRejection(match: Exclude<TrackedSubagentMatch, { error: string }
 	const question = running && unansweredChildQuestion(inboxPathForSession(running.sessionFile), running.startTime);
 
 	if (running && question) {
+		const { questionId, replyState } = question;
+
 		return getSubagentWaitErrorResult(
-			`Refused: sub-agent "${running.name}" asked you question ${question} and may be waiting for your answer, so waiting for its result could wait until its reply deadline. Answer first with subagent_message (to "${running.id}", reply_to "${question}"), then wait.`,
+			`Refused: sub-agent "${running.name}" asked you question ${questionId} and may be waiting for your answer, so waiting for its result could wait until its reply deadline.${replyState ? ` ${replyState}` : ""} Answer first with subagent_message (to "${running.id}", reply_to "${questionId}"), then wait.`,
 			"question_open",
 			{ id: running.id },
 		);

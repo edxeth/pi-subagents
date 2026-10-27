@@ -1,0 +1,4 @@
+live Herdr Escape result ok: one report after the stopped run, no new run, read on the next prompt (anthropic/claude-opus-5-5:high)
+kept temp dir: /home/devkit/tmp-verify/final-matrix-2srwuV/pi-fm-herdr-escape-result-N84IaE
+exit 0 seconds 41 model anthropic/claude-opus-5-5:high script test:live-herdr-escape-result args 
+inbox folders left in the run's TMPDIR at the end: 2

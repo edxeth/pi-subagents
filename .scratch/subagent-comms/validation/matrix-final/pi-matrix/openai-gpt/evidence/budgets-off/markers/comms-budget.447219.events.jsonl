@@ -1,0 +1,6 @@
+{"event":"agent_start","at":1793131424086}
+{"event":"tool-start","tool":"hold_step","toolCallId":"call_LteM5k1CZ22CutYJCSRqFZzp|fc_0d400708a995b5dc016ae103a2153c87d2a7bd2e6acfec6ae3","parentToolCallId":null,"at":1793131426895}
+{"event":"hold-start","toolCallId":"call_LteM5k1CZ22CutYJCSRqFZzp|fc_0d400708a995b5dc016ae103a2153c87d2a7bd2e6acfec6ae3","index":1,"at":1793131426898}
+{"event":"hold-end","toolCallId":"call_LteM5k1CZ22CutYJCSRqFZzp|fc_0d400708a995b5dc016ae103a2153c87d2a7bd2e6acfec6ae3","index":1,"reason":"released","at":1793131445334}
+{"event":"agent_settled","aborted":false,"at":1793131447953}
+{"event":"shutdown","reason":"quit","at":1793131447954}

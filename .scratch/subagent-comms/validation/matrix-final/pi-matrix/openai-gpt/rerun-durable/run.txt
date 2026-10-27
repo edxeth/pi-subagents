@@ -1,0 +1,142 @@
+model openai/gpt-6.1-sol:high; runs nested:on, nested:off, nested:sync, standalone:on, standalone:off, standalone:sync
+
+== nested-on ==
+  PASS [nested-on] alpha opened hold_step
+  PASS [nested-on] the coordinator started
+  PASS [nested-on] top level exited with code 0 within the run limit (code 0 )
+  PASS [nested-on] top-level session found (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-on/2026-10-27T20-10-16-510Z_01a17efc-263a-7253-90c6-5b599f939f72.jsonl)
+  PASS [nested-on] coordinator, alpha and beta sessions found
+  PASS [nested-on] the coordinator's parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-on/2026-10-27T20-10-16-510Z_01a17efc-263a-7253-90c6-5b599f939f72.jsonl.inbox)
+  PASS [nested-on] alpha's parent inbox is the coordinator's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-on/2026-10-27T20-10-35-883Z_6e305922-8d661105-4645e972-8d76.jsonl.inbox)
+  PASS [nested-on] the coordinator launched alpha async and received its result as a subagent_result message (launch #9, result #16)
+  PASS [nested-on] alpha's note was accepted (Accepted by parent (working). Message id: m-d451ea95.)
+  PASS [nested-on] alpha's receipt names the coordinator's held run as busy, not waiting for alpha (Accepted by parent (working). Message id: m-d451ea95.)
+  PASS [nested-on] the top level's note was accepted by the coordinator (Accepted by coord-hub (working). Message id: m-261ca4f9.)
+  PASS [nested-on] the top level's receipt names the coordinator's held run as busy (Accepted by coord-hub (working). Message id: m-261ca4f9.)
+  PASS [nested-on] the coordinator records alpha's envelope (relation child) (m-d451ea95)
+  PASS [nested-on] the coordinator records the top level's envelope (relation parent) (m-261ca4f9)
+  PASS [nested-on] both envelopes land as steers after the launch and before alpha's result (launch #9, alpha #10, top #14, alpha's result #16)
+  PASS [nested-on] the coordinator's inbox is empty after the run ({"exists":true,"pending":[],"claimed":[]})
+  NOTE [nested-on] coordinator final line names the top level's code word: true
+  PASS nested-on in 55 s; evidence /home/devkit/pi-subagents-comms/final-matrix/.scratch/subagent-comms/validation/matrix-final/pi-matrix/openai-gpt/rerun-durable/evidence/nested-on
+
+== nested-off ==
+  PASS [nested-off] alpha opened hold_step
+  PASS [nested-off] the coordinator started
+  PASS [nested-off] top level exited with code 0 within the run limit (code 0 )
+  PASS [nested-off] top-level session found (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-10-688Z_01a17efc-f9de-72ee-8ef9-af439eeec36b.jsonl)
+  PASS [nested-off] coordinator, alpha and beta sessions found
+  PASS [nested-off] the coordinator's parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-10-688Z_01a17efc-f9de-72ee-8ef9-af439eeec36b.jsonl.inbox)
+  PASS [nested-off] alpha's parent inbox is the coordinator's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-off/2026-10-27T20-11-24-965Z_f6f484b2-002093e7-a6481cc4-aa91.jsonl.inbox)
+  PASS [nested-off] the coordinator launched alpha async and received its result as a subagent_result message (launch #9, result #12)
+  PASS [nested-off] alpha has no subagent_message tool
+  PASS [nested-off] alpha never called subagent_message
+  PASS [nested-off] the top level's note is queued: no receiver claims it (Queued for coord-hub: no receipt yet. Message id: m-d5cf8105.)
+  PASS [nested-off] the coordinator records no envelope
+  PASS [nested-off] the note stays pending in the coordinator's inbox ({"exists":true,"pending":["001793131904302-000000000002-m-d5cf8105.json"],"claimed":[]})
+  PASS nested-off in 46 s; evidence /home/devkit/pi-subagents-comms/final-matrix/.scratch/subagent-comms/validation/matrix-final/pi-matrix/openai-gpt/rerun-durable/evidence/nested-off
+
+== nested-sync ==
+  PASS [nested-sync] alpha opened hold_step
+  PASS [nested-sync] the coordinator started
+  PASS [nested-sync] top level exited with code 0 within the run limit (code 0 )
+  PASS [nested-sync] top-level session found (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-sync/2026-10-27T20-11-56-603Z_01a17efd-ad39-77eb-9bcc-e60734ba27d9.jsonl)
+  PASS [nested-sync] coordinator, alpha and beta sessions found
+  PASS [nested-sync] the coordinator's parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-sync/2026-10-27T20-11-56-603Z_01a17efd-ad39-77eb-9bcc-e60734ba27d9.jsonl.inbox)
+  PASS [nested-sync] alpha's parent inbox is the coordinator's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/nested-sync/2026-10-27T20-12-08-655Z_27d8957a-43cb5fca-a39d16f1-4c54.jsonl.inbox)
+  PASS [nested-sync] the coordinator received alpha's result as a tool result (#9)
+  PASS [nested-sync] alpha's note was accepted (Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-a7174356.)
+  PASS [nested-sync] alpha's receipt says the coordinator waits for its result (Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-a7174356.)
+  PASS [nested-sync] the top level's note was accepted by the coordinator (Accepted by coord-hub (running subagent for 11s). Message id: m-30711f46.)
+  PASS [nested-sync] the top level's receipt names the coordinator's open subagent call (Accepted by coord-hub (running subagent for 11s). Message id: m-30711f46.)
+  PASS [nested-sync] the coordinator records alpha's envelope (relation child) (m-a7174356)
+  PASS [nested-sync] the coordinator records the top level's envelope (relation parent) (m-30711f46)
+  PASS [nested-sync] both envelopes land after the coordinator's sync wait (launch result #9, alpha #10, top #11)
+  PASS [nested-sync] the coordinator's inbox is empty after the run ({"exists":true,"pending":[],"claimed":[]})
+  NOTE [nested-sync] coordinator final line names the top level's code word: true
+  PASS nested-sync in 44 s; evidence /home/devkit/pi-subagents-comms/final-matrix/.scratch/subagent-comms/validation/matrix-final/pi-matrix/openai-gpt/rerun-durable/evidence/nested-sync
+
+== standalone-on ==
+  PASS [standalone-on] top level exited with code 0 within the run limit (code 0 )
+  PASS [standalone-on] top-level session found (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-on/2026-10-27T20-12-40-947Z_01a17efe-5a71-76ff-aa59-366444ff4116.jsonl)
+  PASS [standalone-on] standalone-probe opened hold_step
+  PASS [standalone-on] standalone-probe: its parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-on/2026-10-27T20-12-40-947Z_01a17efe-5a71-76ff-aa59-366444ff4116.jsonl.inbox)
+  PASS [standalone-on] standalone child has no parent session link
+  PASS [standalone-on] standalone-probe: the parent note was accepted (Accepted by standalone-probe (running codemode for 2s). Message id: m-f6f8f6db.)
+  PASS [standalone-on] standalone-probe: the receipt names the open tool that holds hold_step (Accepted by standalone-probe (running codemode for 2s). Message id: m-f6f8f6db.)
+  PASS [standalone-on] standalone-probe: the parent note reached the model (relation parent) ([{"event":"context-envelope","letterId":"m-f6f8f6db","relation":"parent","kind":"note","at":1793131982809,"pid":521168}])
+  PASS [standalone-on] standalone-probe: its note to the parent was accepted, the parent's held run is busy (Accepted by parent (working). Message id: m-35a97513.)
+  PASS [standalone-on] standalone-probe: the top level records its envelope (relation child) after the launch, before its result (launch #8, envelope #9, result #15)
+  PASS [standalone-on] standalone: the session records the parent envelope (m-f6f8f6db)
+  PASS [standalone-on] standalone: the session records its own receipt
+  PASS [standalone-on] nosession-probe opened hold_step
+  PASS [standalone-on] nosession-probe: its parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-on/2026-10-27T20-12-40-947Z_01a17efe-5a71-76ff-aa59-366444ff4116.jsonl.inbox)
+  PASS [standalone-on] no-session child runs without a session file
+  PASS [standalone-on] no-session child's receiver created its inbox beside PI_SUBAGENT_SESSION (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-subagents/sessions/2026-10-27T20-12-52-302Z_81bbd12d-efe3ac99-6e027a00-7a42.jsonl.inbox)
+  PASS [standalone-on] no-session child's temporary session path is gone after the run (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-subagents/sessions/2026-10-27T20-12-52-302Z_81bbd12d-efe3ac99-6e027a00-7a42.jsonl)
+  PASS [standalone-on] no-session child's inbox is gone after the run, with every letter in it ({"exists":false,"pending":[],"claimed":[]})
+  PASS [standalone-on] nosession-probe: the parent note was accepted (Accepted by nosession-probe (running codemode for 2s). Message id: m-f95d789a.)
+  PASS [standalone-on] nosession-probe: the receipt names the open tool that holds hold_step (Accepted by nosession-probe (running codemode for 2s). Message id: m-f95d789a.)
+  PASS [standalone-on] nosession-probe: the parent note reached the model (relation parent) ([{"event":"context-envelope","letterId":"m-f95d789a","relation":"parent","kind":"note","at":1793131982039,"pid":521175}])
+  PASS [standalone-on] nosession-probe: its note to the parent was accepted, the parent's held run is busy (Accepted by parent (working). Message id: m-7dee417c.)
+  PASS [standalone-on] nosession-probe: the top level records its envelope (relation child) after the launch, before its result (launch #8, envelope #11, result #13)
+  PASS standalone-on in 30 s; evidence /home/devkit/pi-subagents-comms/final-matrix/.scratch/subagent-comms/validation/matrix-final/pi-matrix/openai-gpt/rerun-durable/evidence/standalone-on
+
+== standalone-off ==
+  PASS [standalone-off] top level exited with code 0 within the run limit (code 0 )
+  PASS [standalone-off] top-level session found (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-off/2026-10-27T20-13-10-729Z_01a17efe-cec6-7776-aa3d-b9276ec98577.jsonl)
+  PASS [standalone-off] standalone-probe opened hold_step
+  PASS [standalone-off] standalone-probe: its parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-off/2026-10-27T20-13-10-729Z_01a17efe-cec6-7776-aa3d-b9276ec98577.jsonl.inbox)
+  PASS [standalone-off] standalone child has no parent session link
+  PASS [standalone-off] standalone-probe has no subagent_message tool
+  PASS [standalone-off] standalone-probe: the parent note is queued (Queued for standalone-probe: no receipt yet. Message id: m-b32428a2.)
+  PASS [standalone-off] standalone-probe: no envelope reached the model
+  PASS [standalone-off] standalone-probe: the note stays pending and unclaimed while the child runs ({"exists":true,"pending":["001793132012882-000000000006-m-b32428a2.json"],"claimed":[]})
+  PASS [standalone-off] standalone-probe: the note stays pending after the child exits ({"exists":true,"pending":["001793132012882-000000000006-m-b32428a2.json"],"claimed":[]})
+  PASS [standalone-off] nosession-probe opened hold_step
+  PASS [standalone-off] nosession-probe: its parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-off/2026-10-27T20-13-10-729Z_01a17efe-cec6-7776-aa3d-b9276ec98577.jsonl.inbox)
+  PASS [standalone-off] no-session child runs without a session file
+  PASS [standalone-off] no-session child's temporary session path is gone after the run (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-subagents/sessions/2026-10-27T20-13-22-411Z_a671e3d3-ea29a620-23210043-5461.jsonl)
+  PASS [standalone-off] no-session child's inbox is gone after the run, with every letter in it ({"exists":false,"pending":[],"claimed":[]})
+  PASS [standalone-off] nosession-probe has no subagent_message tool
+  PASS [standalone-off] nosession-probe: the parent note is queued (Queued for nosession-probe: no receipt yet. Message id: m-b8c770db.)
+  PASS [standalone-off] nosession-probe: no envelope reached the model
+  PASS [standalone-off] nosession-probe: the note stays pending and unclaimed while the child runs ({"exists":true,"pending":["001793132012883-000000000007-m-b8c770db.json"],"claimed":[]})
+  PASS standalone-off in 57 s; evidence /home/devkit/pi-subagents-comms/final-matrix/.scratch/subagent-comms/validation/matrix-final/pi-matrix/openai-gpt/rerun-durable/evidence/standalone-off
+
+== standalone-sync ==
+  PASS [standalone-sync] top level exited with code 0 within the run limit (code 0 )
+  PASS [standalone-sync] top-level session found (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-sync/2026-10-27T20-14-07-805Z_01a17eff-adba-7702-ab16-fa8af8c5245c.jsonl)
+  PASS [standalone-sync] standalone-probe opened hold_step
+  PASS [standalone-sync] standalone-probe: its parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-sync/2026-10-27T20-14-07-805Z_01a17eff-adba-7702-ab16-fa8af8c5245c.jsonl.inbox)
+  PASS [standalone-sync] standalone child has no parent session link
+  PASS [standalone-sync] standalone-probe: the parent note was accepted (Accepted by standalone-probe (running codemode for 2s). Message id: m-a896c5bc.)
+  PASS [standalone-sync] standalone-probe: the receipt names the open tool that holds hold_step (Accepted by standalone-probe (running codemode for 2s). Message id: m-a896c5bc.)
+  PASS [standalone-sync] standalone-probe: the parent note reached the model (relation parent) ([{"event":"context-envelope","letterId":"m-a896c5bc","relation":"parent","kind":"note","at":1793132070707,"pid":534329}])
+  PASS [standalone-sync] standalone-probe: its note to the parent was accepted, parent waits for its result (Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-9423d386.)
+  PASS [standalone-sync] standalone-probe: the top level records its envelope (relation child) after the sync wait (launch #8, envelope #10)
+  PASS [standalone-sync] standalone: the session records the parent envelope (m-a896c5bc)
+  PASS [standalone-sync] standalone: the session records its own receipt
+  PASS [standalone-sync] nosession-probe opened hold_step
+  PASS [standalone-sync] nosession-probe: its parent inbox is the top level's inbox (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-sync/2026-10-27T20-14-07-805Z_01a17eff-adba-7702-ab16-fa8af8c5245c.jsonl.inbox)
+  PASS [standalone-sync] no-session child runs without a session file
+  PASS [standalone-sync] no-session child's receiver created its inbox beside PI_SUBAGENT_SESSION (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-subagents/sessions/2026-10-27T20-14-19-268Z_4ccfc5ef-57af66be-a01032da-adf4.jsonl.inbox)
+  PASS [standalone-sync] no-session child's temporary session path is gone after the run (/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-subagents/sessions/2026-10-27T20-14-19-268Z_4ccfc5ef-57af66be-a01032da-adf4.jsonl)
+  PASS [standalone-sync] no-session child's inbox is gone after the run, with every letter in it ({"exists":false,"pending":[],"claimed":[]})
+  PASS [standalone-sync] nosession-probe: the parent note was accepted (Accepted by nosession-probe (running codemode for 2s). Message id: m-e8377bfd.)
+  PASS [standalone-sync] nosession-probe: the receipt names the open tool that holds hold_step (Accepted by nosession-probe (running codemode for 2s). Message id: m-e8377bfd.)
+  PASS [standalone-sync] nosession-probe: the parent note reached the model (relation parent) ([{"event":"context-envelope","letterId":"m-e8377bfd","relation":"parent","kind":"note","at":1793132068464,"pid":534346}])
+  PASS [standalone-sync] nosession-probe: its note to the parent was accepted, parent waits for its result (Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-66ace68c.)
+  PASS [standalone-sync] nosession-probe: the top level records its envelope (relation child) after the sync wait (launch #8, envelope #9)
+  PASS standalone-sync in 29 s; evidence /home/devkit/pi-subagents-comms/final-matrix/.scratch/subagent-comms/validation/matrix-final/pi-matrix/openai-gpt/rerun-durable/evidence/standalone-sync
+kept temp dir: /home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ
+
+scenario | mode | outcome | seconds
+nested | on | pass | 55
+nested | off | pass | 46
+nested | sync | pass | 44
+standalone | on | pass | 30
+standalone | off | pass | 57
+standalone | sync | pass | 29
+exit 0 seconds 263 model openai/gpt-6.1-sol:high script test:e2e-live-comms-matrix args nested standalone
+inbox folders left in the run's TMPDIR at the end: 14

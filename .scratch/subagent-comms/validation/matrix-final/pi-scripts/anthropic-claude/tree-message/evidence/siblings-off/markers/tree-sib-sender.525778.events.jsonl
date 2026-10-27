@@ -1,0 +1,8 @@
+{"event":"agent_start","at":1793132003741}
+{"event":"tool-start","tool":"codemode","toolCallId":"toolu_01AJ96CoG1tx6pnuVqkDin8J","parentToolCallId":null,"at":1793132009728}
+{"event":"tool-start","tool":"hold_step","toolCallId":"toolu_01AJ96CoG1tx6pnuVqkDin8J/1","parentToolCallId":"toolu_01AJ96CoG1tx6pnuVqkDin8J","at":1793132009913}
+{"event":"hold-start","toolCallId":"toolu_01AJ96CoG1tx6pnuVqkDin8J/1","index":1,"at":1793132009915}
+{"event":"hold-end","toolCallId":"toolu_01AJ96CoG1tx6pnuVqkDin8J/1","index":1,"reason":"released","at":1793132010116}
+{"event":"tool-start","tool":"codemode","toolCallId":"toolu_01VtvtVvseTYL8m6TeMvDb1u","parentToolCallId":null,"at":1793132012983}
+{"event":"agent_settled","aborted":false,"at":1793132015434}
+{"event":"shutdown","reason":"quit","at":1793132015438}

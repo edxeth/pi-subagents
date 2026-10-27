@@ -1,0 +1,14 @@
+{
+  "agent": "comms-escape-child",
+  "name": "escape-417547",
+  "pid": 427084,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/escape/2026-10-27T20-01-07-780Z_64586614-dc34c69e-8ceed335-e17e.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/escape/2026-10-27T20-01-07-780Z_64586614-dc34c69e-8ceed335-e17e.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/escape/2026-10-27T20-00-59-044Z_01a17ef3-a4a1-7273-9f36-fcae0a740a5c.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/escape/2026-10-27T20-00-59-044Z_01a17ef3-a4a1-7273-9f36-fcae0a740a5c.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/artifacts/escape/artifacts/01a17ef3-a4a1-7273-9f36-fcae0a740a5c/tree",
+  "messagingOff": false
+}

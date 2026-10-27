@@ -1,0 +1,105 @@
+{
+  "scenario": "mixed",
+  "mode": "off",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 28,
+  "failed": [],
+  "parentPattern": "harness-as-parent: the pi -p parent waits for the whole batch (sync barrier), so the harness sends the parent's note with the parent's identity",
+  "receipt": {
+    "verdict": "queued",
+    "messageId": "m-1d3aa5ea",
+    "text": "Queued for async-probe: no receipt yet. Message id: m-1d3aa5ea."
+  },
+  "launched": [
+    {
+      "agent": "comms-sync",
+      "status": "completed",
+      "async": false
+    },
+    {
+      "agent": "comms-async",
+      "status": "completed",
+      "async": true
+    }
+  ],
+  "classification": {
+    "top/sync": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/async": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"MIXED-4460D7\\nCall the subagent tool exactly once, with a children list of 2 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-sync\\\", name \\\"sync-probe\\\", title \\\"Sync probe\\\", task\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-async\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe launched async that holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-sync\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":false,\"autoExit\":true,\"description\":\"Live probe launched sync.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-async\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched async that holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-sync\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":false,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched sync.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"sync-probe\\\" completed (7s).\\n\\nSYNC FINISHED\\n\\nSession: /home/devkit/tmp-verify/final-matrix-bUo7tq/pi-fm-comms-matrix-dQDmYb/sessions/mixed-off/2026-10-27T20-02-48-856Z_bcedf3c5-dffe6caf-35e8\"",
+      "#9 message assistant: \"TOP DONE\""
+    ],
+    "async": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-fm-comms-matrix-dQDmYb/artifacts/mixed-off/artifacts/01a17ef5-2d4a-749b-a8d7-e98f4adfb40d/context/async-probe-2026-10-27T20-02-48.md\\\">\\n\\n\\nYou \"",
+      "#7 message assistant calls codemode",
+      "#8 message toolResult codemode: \"Script completed\\nWall time 4.4 seconds\\nOutput:\\n Hold step done.\"",
+      "#9 message assistant: \"FINISHED, NO MESSAGE\\n\\nI completed the probe task: called the hold_step tool exactly once (it returned \\\"Hold step done\\\"), and no code word was included in any parent message, so the reply above reflect\"",
+      "#10 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "the async child opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-fm-comms-matrix-dQDmYb/sessions/mixed-off/2026-10-27T20-02-39-565Z_01a17ef5-2d4a-749b-a8d7-e98f4adfb40d.jsonl"
+    },
+    {
+      "name": "both children were launched in one batch",
+      "ok": true,
+      "detail": "2 children"
+    },
+    {
+      "name": "the top level received both results as completed tool results",
+      "ok": true,
+      "detail": "[{\"agent\":\"comms-sync\",\"status\":\"completed\"},{\"agent\":\"comms-async\",\"status\":\"completed\"}]"
+    },
+    {
+      "name": "the note is queued: no receiver claims it",
+      "ok": true,
+      "detail": "Queued for async-probe: no receipt yet. Message id: m-1d3aa5ea."
+    },
+    {
+      "name": "the async child records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the note stays pending in the async child's inbox",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793131377528-000000000004-m-1d3aa5ea.json\"],\"claimed\":[]}"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{"at":1793133158745,"event":"agent_start"}
+{"at":1793133170594,"event":"gate_started","gate":1}
+{"at":1793133186157,"event":"gate_started","gate":2}
+{"at":1793133208965,"event":"gate_started","gate":3}
+{"at":1793133224602,"event":"agent_settled","aborted":false}

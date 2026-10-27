@@ -1,0 +1,14 @@
+{
+  "agent": "comms-alpha",
+  "name": "alpha-probe",
+  "pid": 422120,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-25-726Z_50aa64cb-25b07040-7c531411-505a.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-25-726Z_50aa64cb-25b07040-7c531411-505a.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-18-458Z_f2bc05b2-fd0ebb5a-429ee98f-003f.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-18-458Z_f2bc05b2-fd0ebb5a-429ee98f-003f.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "",
+  "messagingOff": true
+}

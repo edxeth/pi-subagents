@@ -1,0 +1,6 @@
+{"event":"agent_start","at":1793132554030}
+{"event":"tool-start","tool":"subagent_status","toolCallId":"call_92c695a8beaf4ff0b65769ea","parentToolCallId":null,"at":1793132560218}
+{"event":"tool-start","tool":"subagent","toolCallId":"call_752605364a77428493b93ebf","parentToolCallId":null,"at":1793132563288}
+{"event":"agent_start","at":1793132574222}
+{"event":"agent_settled","aborted":false,"at":1793132579570}
+{"event":"shutdown","reason":"quit","at":1793132579574}

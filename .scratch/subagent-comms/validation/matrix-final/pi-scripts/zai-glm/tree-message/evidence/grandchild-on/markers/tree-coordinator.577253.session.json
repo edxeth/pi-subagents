@@ -1,0 +1,14 @@
+{
+  "agent": "tree-coordinator",
+  "name": "tree-hub",
+  "pid": 577253,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/grandchild-on/2026-10-27T20-18-32-732Z_c97bf862-d4a1afac-9c2a035d-01e9.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/grandchild-on/2026-10-27T20-18-32-732Z_c97bf862-d4a1afac-9c2a035d-01e9.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/grandchild-on/2026-10-27T20-18-16-829Z_01a17f03-7a7b-7687-9e92-ff6d2df37f50.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/grandchild-on/2026-10-27T20-18-16-829Z_01a17f03-7a7b-7687-9e92-ff6d2df37f50.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/artifacts/grandchild-on/artifacts/01a17f03-7a7b-7687-9e92-ff6d2df37f50/tree",
+  "messagingOff": false
+}

@@ -1,0 +1,34 @@
+{
+  "model": "zai/glm-5.3:max",
+  "results": [
+    {
+      "label": "on",
+      "observationOff": false,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "roster": "observed-on [on] (worker) · running tools 1s · long_command 1s · ctx 1% · background",
+      "status": "observed-on [on] (worker) · background · generation 505246.2\nstate: running tools for 1s\nrunning: long_command {\"command\":\"npm test -- --grep observation\"} · 1s\nlast activity: 1s ago · turns 1 · tool calls 1 (0 nested)\ncontext: 10997 tokens (1%) · thinking max",
+      "steps": "observed-on [on] (worker) steps along the active branch, oldest first:\n20:11:05 model → zai/glm-5.3\n20:11:05 thinking → max\n20:11:05 user: \"Call the long_command tool exactly once with command \"npm test -- --grep observation\". When it retu…\"\n20:11:11 tool long_command {\"command\":\"npm test -- --grep observation\"} → running",
+      "childSession": "/home/devkit/tmp-verify/final-matrix-avUCi2/pi-fm-observe-child-vrwzV4/sessions/on.jsonl",
+      "entries": 9
+    },
+    {
+      "label": "off",
+      "observationOff": true,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "roster": "observed-off [off] (worker) · state unknown · background",
+      "status": "observed-off [off] (worker) · background\nstate: unknown (no state file yet: the child is starting, or observation is off in it)",
+      "steps": "observed-off [off] (worker) steps along the active branch, oldest first:\n20:11:19 model → zai/glm-5.3\n20:11:19 thinking → max\n20:11:19 user: \"Call the long_command tool exactly once with command \"npm test -- --grep observation\". When it retu…\"\n20:11:23 tool long_command {\"command\":\"npm test -- --grep observation\"} → no result yet",
+      "childSession": "/home/devkit/tmp-verify/final-matrix-avUCi2/pi-fm-observe-child-vrwzV4/sessions/off.jsonl",
+      "entries": 9
+    }
+  ]
+}
+kept temp dir: /home/devkit/tmp-verify/final-matrix-avUCi2/pi-fm-observe-child-vrwzV4
+exit 0 seconds 29 model zai/glm-5.3:max script test:e2e-live-observe-child args 
+inbox folders left in the run's TMPDIR at the end: 2

@@ -1,0 +1,15 @@
+# Finding 3 green: the suite alone, no fault
+# env -u PI_SUBAGENT_* TMPDIR=/home/devkit/tmp-verify node --test test/tools/answer-wait-process.test.ts
+▶ subagent_wait_answer in a real pi -p child (ticket 14)
+  ✔ the answer ends the wait, and the child goes on and finishes (2861.516672ms)
+  ✔ the reply deadline ends the run as needs input with the question, never as a timeout (4935.073955ms)
+  ✔ SIGTERM during the wait exits promptly (3080.56134ms)
+✔ subagent_wait_answer in a real pi -p child (ticket 14) (10881.046479ms)
+ℹ tests 3
+ℹ suites 1
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13579.403702

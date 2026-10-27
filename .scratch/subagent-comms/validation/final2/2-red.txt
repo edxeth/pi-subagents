@@ -1,0 +1,58 @@
+# Finding 2 red: the new tests against the unfixed source (src at 53ec9be9d)
+# env -u PI_SUBAGENT_* TMPDIR=/home/devkit/tmp-verify node --test --test-name-pattern 'unchanged roster' test/tools/subagent-status-tool.test.ts test/tools/subagent-status-descendants.test.ts
+▶ descendants under the observation limits (ADR 0006, Budgets; ticket 13)
+  ✖ ends the turn on the third unchanged roster, descendants included, once the budget is spent (52.182583ms)
+✖ descendants under the observation limits (ADR 0006, Budgets; ticket 13) (55.311288ms)
+▶ subagent_status
+  ✖ ends the turn on the third unchanged roster once the budget is spent (26.325302ms)
+✖ subagent_status (30.17933ms)
+ℹ tests 2
+ℹ suites 2
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2558.270337
+
+✖ failing tests:
+
+test at test/tools/subagent-status-descendants.test.ts:482:7
+✖ ends the turn on the third unchanged roster, descendants included, once the budget is spent (52.182583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final2-fixes/test/tools/subagent-status-descendants.test.ts:496:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 2)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-status-tool.test.ts:396:7
+✖ ends the turn on the third unchanged roster once the budget is spent (26.325302ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - true
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final2-fixes/test/tools/subagent-status-tool.test.ts:413:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 9)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

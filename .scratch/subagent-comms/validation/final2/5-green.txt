@@ -1,0 +1,60 @@
+# Finding 5 green
+# env -u PI_SUBAGENT_* TMPDIR=/home/devkit/tmp-verify node --test test/tools/subagent-status-tool.test.ts test/tools/subagent-status-descendants.test.ts test/tools/subagent-status-transcript.test.ts
+▶ the top-level session observes a grandchild (ADR 0006, Observation; ticket 13)
+  ✔ reads the grandchild's status and steps by tree path, id and name, and is told it gets no alerts (58.531461ms)
+  ✔ shows a direct child with its running record's facts and no alerts line (24.287949ms)
+  ✔ lists running descendants at any depth, direct children first, then by tree path (84.281004ms)
+  ✔ shows at most 20 roster lines (27.367794ms)
+  ✔ refuses the top-level session itself, its missing parent and an unknown member, with the observable list (30.58523ms)
+  ✔ exports a grandchild's transcript and hands out the reading guide (25.316729ms)
+  ✔ gives a no-session grandchild status only (26.161335ms)
+  ✔ shows an ended grandchild as exited with its last known facts (85.94584ms)
+✔ the top-level session observes a grandchild (ADR 0006, Observation; ticket 13) (367.372676ms)
+▶ a coordinator observes only its own descendants (ADR 0006, Observation; ticket 13)
+  ✔ refuses its parent, the top-level session, a sibling and a cousin, naming the rule (19.784153ms)
+  ✔ lists only its own descendants (6.141742ms)
+✔ a coordinator observes only its own descendants (ADR 0006, Observation; ticket 13) (26.504122ms)
+▶ descendants under the observation limits (ADR 0006, Budgets; ticket 13)
+  ✔ ends the turn on the third unchanged status of a grandchild (11.412269ms)
+  ✔ returns only roster lines, descendants included, once the task's budget is spent (5.808942ms)
+  ✔ ends the turn on the third unchanged roster, descendants included, once the budget is spent (9.434538ms)
+  ✔ sends needs-attention alerts only about direct children, never about a grandchild (6.223947ms)
+✔ descendants under the observation limits (ADR 0006, Budgets; ticket 13) (33.492425ms)
+▶ observation without a tree directory (ticket 13)
+  ✔ shows the direct children only when messaging is off, as before the tree (5.542563ms)
+✔ observation without a tree directory (ticket 13) (5.733164ms)
+▶ subagent_status
+  ✔ is a model-only tool registered with the spawning tools, allowed in orchestrator mode (11.049298ms)
+  ✔ lists one roster line per running direct child under a runtime header (12.566975ms)
+  ✔ shows at most 20 roster lines (9.979449ms)
+  ✔ returns the status digest of a child named by name or id, and refuses anyone else with the list (5.787431ms)
+  ✔ leaves verified runs out of the roster, the suggestions and every lookup (8.333331ms)
+  ✔ returns recent steps (5.940526ms)
+  ✔ ends the turn on the third unchanged status of one target in one turn (6.347987ms)
+  ✔ reports a changed status in full and counts unchanged calls per target (5.852315ms)
+  ✔ returns only roster lines once 32 KiB of observation output was spent in the task (49.401995ms)
+  ✔ ends the turn on the third unchanged roster once the budget is spent (4.292173ms)
+  ✔ counts the call whose roster no longer fits as the first sight of the roster (3.613443ms)
+  ✔ continues a task's spent budget in a new process until new task input arrives (8355.289131ms)
+  ✔ keeps a spent budget across a reload, in the old and in the reloaded extension instance (3.253754ms)
+  ✔ keeps the budget in memory for a session without a session file (1.167628ms)
+  ✔ treats an unreadable task budget file as a spent budget until the next task, and says why (2.687401ms)
+  ✔ renders the call and the first result line (9.403528ms)
+✔ subagent_status (8499.745689ms)
+▶ subagent_status transcript level
+  ✔ exports a running child's transcript and returns its path and the reading guide's path (37.51298ms)
+  ✔ ships the reading guide through the package's skills entry, and Pi keeps it out of system prompts (21.360639ms)
+  ✔ writes a new file on every export (13.082204ms)
+  ✔ refuses an export larger than the project's export bound and keeps no file of it (1513.053369ms)
+  ✔ has nothing to export for a no-session child or before the first reply (2.83393ms)
+  ✔ removes the session's exports when it ends, and keeps them across a reload (6.135456ms)
+  ✔ returns only roster lines and exports nothing once the budget is spent (4.31557ms)
+✔ subagent_status transcript level (1601.648058ms)
+ℹ tests 38
+ℹ suites 6
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11112.603422

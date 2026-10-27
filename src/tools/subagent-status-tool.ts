@@ -91,11 +91,57 @@ function textResult(text: string, details: ResultDetails, outcome: "ok" | "refus
 	return result;
 }
 
-/** Once the task's budget is spent, every call returns the roster only; those lines are not counted. */
-function budgetSpentResult(header: string, clock: ObservationClock, detail: string, tree: ObserverTree | undefined) {
-	const text = [header, BUDGET_SPENT_NOTE, ...rosterLines(clock, tree)].join("\n");
+/**
+ * Once the task's budget is spent, every call returns the roster only; those
+ * lines are not counted. The roster being free, the unchanged-call stop is
+ * what ends a polling loop on it: every call counts as a roster call. A call
+ * whose own roster no longer fit already noted that roster (`rosterNoted`),
+ * and one output is noted once.
+ */
+function budgetSpentResult(
+	header: string,
+	clock: ObservationClock,
+	detail: string,
+	tree: ObserverTree | undefined,
+	rosterNoted = false,
+) {
+	const roster = rosterView(clock, tree);
+	const stop = rosterNoted ? undefined : noteView(roster, detail, clock.now).stop;
+
+	if (stop) return stop;
+
+	const text = [header, BUDGET_SPENT_NOTE, roster.body].join("\n");
 
 	return textResult(text, { detail, budgetSpent: true });
+}
+
+/** The observation ledger's target for the roster, whatever the call named once the budget is spent. */
+const ROSTER_TARGET = "roster";
+
+function rosterView(clock: ObservationClock, tree: ObserverTree | undefined): ObservationView {
+	return {
+		target: ROSTER_TARGET,
+		label: tree ? "running descendants" : "running children",
+		body: rosterLines(clock, tree).join("\n"),
+		fingerprint: rosterFingerprint(clock, tree),
+	};
+}
+
+/**
+ * Record the view as seen. Returns when an unchanged view was first seen and,
+ * on the third unchanged call for the view's target in this turn, the result
+ * that ends the turn.
+ */
+function noteView(view: ObservationView, detail: string, now: number) {
+	const unchanged = noteObservedOutput(view.target, view.fingerprint, now);
+
+	if (!unchanged || unchanged.unchangedCalls < UNCHANGED_CALLS_TO_STOP) return { unchanged, stop: undefined };
+
+	const text =
+		`${view.label} unchanged since ${clockTime(unchanged.unchangedSince)} on ${unchanged.unchangedCalls} calls in this turn. ` +
+		"Stop polling: a child's result arrives by itself as a message when it finishes. End your turn or do other work.";
+
+	return { unchanged, stop: textResult(text, { detail, unchanged: true }, "stop") };
 }
 
 /** The members of the roster: through the tree directory every running descendant, otherwise the direct children. */
@@ -265,12 +311,7 @@ export function registerSubagentStatusTool(
 			let view: ObservationView;
 
 			if (params.who === undefined) {
-				view = {
-					target: "roster",
-					label: tree ? "running descendants" : "running children",
-					body: rosterLines(clock, tree).join("\n"),
-					fingerprint: rosterFingerprint(clock, tree),
-				};
+				view = rosterView(clock, tree);
 			} else {
 				const found = findObserved(params.who, tree, lastNamed);
 
@@ -291,16 +332,11 @@ export function registerSubagentStatusTool(
 						: viewFor(child, detail, params.limit ?? DEFAULT_STEPS_LIMIT, clock);
 			}
 
-			const unchanged = noteObservedOutput(view.target, view.fingerprint, clock.now);
+			const { unchanged, stop } = noteView(view, detail, clock.now);
+
+			if (stop) return stop;
+
 			let body = view.body;
-
-			if (unchanged && unchanged.unchangedCalls >= UNCHANGED_CALLS_TO_STOP) {
-				const text =
-					`${view.label} unchanged since ${clockTime(unchanged.unchangedSince)} on ${unchanged.unchangedCalls} calls in this turn. ` +
-					"Stop polling: a child's result arrives by itself as a message when it finishes. End your turn or do other work.";
-
-				return textResult(text, { detail, unchanged: true }, "stop");
-			}
 
 			if (unchanged) body = `${view.label} unchanged since ${clockTime(unchanged.unchangedSince)}.`;
 			const text = `${header}\n${body}`;
@@ -310,7 +346,7 @@ export function registerSubagentStatusTool(
 			if (bytes > remainingObservationBytes()) {
 				chargeObservationBytes(remainingObservationBytes());
 
-				return budgetSpentResult(header, clock, detail, tree);
+				return budgetSpentResult(header, clock, detail, tree, view.target === ROSTER_TARGET);
 			}
 
 			chargeObservationBytes(bytes);

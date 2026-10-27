@@ -1,0 +1,172 @@
+{
+  "scenario": "escape",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "receipts": [
+    {
+      "event": "message-result",
+      "isError": false,
+      "details": {
+        "verdict": "accepted",
+        "messageId": "m-2d91dbe3",
+        "text": "Accepted by parent (running parent_hold for 5s). Message id: m-2d91dbe3.",
+        "to": "parent",
+        "kind": "request"
+      },
+      "text": "Accepted by parent (running parent_hold for 5s). Message id: m-2d91dbe3.",
+      "at": 1793131480500,
+      "pid": 453741
+    },
+    {
+      "event": "message-result",
+      "isError": false,
+      "details": {
+        "verdict": "accepted",
+        "messageId": "m-7ad78641",
+        "text": "Accepted by parent (recorded without a turn because the session was stopped). Message id: m-7ad78641.",
+        "to": "parent",
+        "kind": "request"
+      },
+      "text": "Accepted by parent (recorded without a turn because the session was stopped). Message id: m-7ad78641.",
+      "at": 1793131484575,
+      "pid": 453741
+    },
+    {
+      "event": "message-result",
+      "isError": false,
+      "details": {
+        "verdict": "accepted",
+        "messageId": "m-ca5dce77",
+        "text": "Accepted by parent (idle; this request starts a turn). Message id: m-ca5dce77.",
+        "to": "parent",
+        "kind": "request"
+      },
+      "text": "Accepted by parent (idle; this request starts a turn). Message id: m-ca5dce77.",
+      "at": 1793131512295,
+      "pid": 453741
+    }
+  ],
+  "parentEvents": [
+    {
+      "at": 1793131470249,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793131470712,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793131475716,
+      "event": "parent_hold_started"
+    },
+    {
+      "at": 1793131480643,
+      "event": "parent_hold_ended",
+      "aborted": true
+    },
+    {
+      "at": 1793131480683,
+      "event": "agent_settled",
+      "aborted": true
+    },
+    {
+      "at": 1793131505174,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793131509896,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793131512251,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793131522265,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_COMMS_MATRIX_escape_1793131467238: call subagent once with name \\\"escape-450059\\\", agent \\\"comms-escape-child\\\", title \\\"escape-450059\\\", and task \\\"Follow your built-in instructions.\\\". After the subage\"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-crash-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then finishes.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-escape-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that asks its parent three times between holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-idle-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":false,\"description\":\"Live interactive probe that idles.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-reload-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then asks its parent.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-crash-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then finishes.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-escape-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that asks its parent three times between holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-idle-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":false,\\\"description\\\":\\\"Live interactive probe that idles.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-reload-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then asks its parent.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"escape-450059\\\" launched async with id 374c36bd. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant calls parent_hold",
+    "#10 message toolResult parent_hold: \"Parent hold done.\"",
+    "#11 message assistant",
+    "#12 custom_message subagent_message details={\"letterId\":\"m-2d91dbe3\",\"kind\":\"request\",\"relation\":\"child\",\"from\":{\"name\":\"escape-450059\",\"agent\":\"comms-escape-child\"}}",
+    "#13 custom_message subagent_message details={\"letterId\":\"m-7ad78641\",\"kind\":\"request\",\"relation\":\"child\",\"from\":{\"name\":\"escape-450059\",\"agent\":\"comms-escape-child\"}}",
+    "#14 message user: \"Reply with one line: PROMPT SEEN. Call no tool.\"",
+    "#15 message assistant: \"PROMPT SEEN\"",
+    "#16 custom_message subagent_message details={\"letterId\":\"m-ca5dce77\",\"kind\":\"request\",\"relation\":\"child\",\"from\":{\"name\":\"escape-450059\",\"agent\":\"comms-escape-child\"}}",
+    "#17 message assistant calls subagent_message",
+    "#18 message toolResult subagent_message: \"Refused: escape-450059 (374c36bd) has ended, so no message reaches it. Use subagent_resume with sessionFile /home/devkit/tmp-verify/final-matrix-syslV3/pi-fm-herdr-comms-matrix-6y7wpL/sessions/escape/\"",
+    "#19 custom_message subagent_result details={\"id\":\"374c36bd\",\"name\":\"escape-450059\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"comms-escape-child\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":41,\"outputTokens\":752,\"contextTokens\":16274,\"contextWindow\":1000000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-syslV3/pi-fm-herdr-comms-matrix-6y7wpL/sessions/escape/2026-10-27T20-04-33-832Z_5f55e617-c691bf41-acb3cc9b-b5b3.jsonl\"}",
+    "#20 message assistant: \"The escape-450059 subagent finished. It ran all 3 holds and sent its 3 requests, and none of my replies reached it while it was running.\\n\\n- **First request (SANDPIPER-450059) and second request (SECON\""
+  ],
+  "checks": [
+    {
+      "name": "the first request is steered into the running parent",
+      "ok": true,
+      "detail": "Accepted by parent (running parent_hold for 5s). Message id: m-2d91dbe3."
+    },
+    {
+      "name": "the parent session does not hold the first request before Escape",
+      "ok": true,
+      "detail": "0 envelopes for m-2d91dbe3; parent hold events parent_hold_started"
+    },
+    {
+      "name": "after the stopped run the parent session records the first request exactly once",
+      "ok": true,
+      "detail": "1 envelopes for m-2d91dbe3"
+    },
+    {
+      "name": "the second request is recorded without a turn because the parent was stopped",
+      "ok": true,
+      "detail": "Accepted by parent (recorded without a turn because the session was stopped). Message id: m-7ad78641."
+    },
+    {
+      "name": "the parent session records the second request once",
+      "ok": true,
+      "detail": "1 envelopes for m-7ad78641"
+    },
+    {
+      "name": "mail starts no parent run after Escape",
+      "ok": true,
+      "detail": "0 runs in 23973 ms after the aborted settle"
+    },
+    {
+      "name": "the human's next prompt starts a run",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the cleared first request precedes the human's next prompt",
+      "ok": true,
+      "detail": "first request entry #12, prompt entry #14"
+    },
+    {
+      "name": "after the prompt, a request wakes the parent again",
+      "ok": true,
+      "detail": "Accepted by parent (idle; this request starts a turn). Message id: m-ca5dce77."
+    },
+    {
+      "name": "at the end the parent session holds each request exactly once",
+      "ok": true,
+      "detail": "envelopes per request: 1, 1, 1"
+    },
+    {
+      "name": "no letter stays in the parent's inbox",
+      "ok": true,
+      "detail": "{\"pending\":[],\"claimed\":[]}"
+    }
+  ]
+}

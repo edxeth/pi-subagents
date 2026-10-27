@@ -1,0 +1,145 @@
+{
+  "scenario": "nested",
+  "mode": "off",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 35,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends the top level's note with the top level's identity, because a pi -p parent sits in its sync wait",
+  "receipts": {
+    "alpha": null,
+    "topLevel": {
+      "verdict": "queued",
+      "messageId": "m-5cffe759",
+      "text": "Queued for coord-hub: no receipt yet. Message id: m-5cffe759."
+    }
+  },
+  "classification": {
+    "top/coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/alpha": {
+      "kind": "auxiliary",
+      "detail": "child called codemode"
+    },
+    "coordinator/beta": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"NESTED-8604BA\\nCall the subagent tool exactly once, with a children list of 1 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-coordinator\\\", name \\\"coord-hub\\\", title \\\"Nested coo\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"coord-hub\\\" launched async with id a4420623. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+      "#9 custom_message subagent_result details={\"id\":\"a4420623\",\"name\":\"coord-hub\",\"task\":\"Complete your task autonomously.\\n\\n1. Call the subagent tool exactly once, with a children list of two entries. Copy each task verbatim:\\n   - agent \\\"comms-alpha\\\", name \\\"alpha-probe\\\", title \\\"Alpha probe\\\", task: \\\"Complete your task autonomously.  1. Call the subagent_message tool once with to \\\"parent\\\", kind \\\"note\\\" and message \\\"Checkpoint ALPHA-C5A326: alpha reached its midpoint.\\\" If you have no subagent_message tool, skip this step. 2. Call the hold_step tool exactly once. 3. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.  Your FINAL assistant message should summarize what you accomplished.\\\"\\n   - agent \\\"comms-beta\\\", name \\\"beta-probe\\\", title \\\"Beta probe\\\", task: \\\"Reply with one line: BETA FINISHED. Do not call any tool.\\\"\\n2. When the results are in, reply with one line per subagent result, then one line per message you received from a subagent or from your parent, each with its message id (m- and 8 hex digits). Call no other tool.\\n\\nYour FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-coordinator\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":25,\"outputTokens\":533,\"contextTokens\":18636,\"contextWindow\":1000000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-18-458Z_f2bc05b2-fd0ebb5a-429ee98f-003f.jsonl\"}",
+      "#10 message assistant: \"TOP DONE.\\n\\nThe coordinator launched both probes and both finished. The alpha probe had no message tool, so it never sent its checkpoint note, and the coordinator received no messages from either probe\""
+    ],
+    "coordinator": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/artifacts/nested-off/artifacts/01a17ef2-ee77-7170-a1c2-87e69e6c451a/context/coord-hub-2026-10-27T20-00-18.md\\\">\\n\\n\\nYou a\"",
+      "#7 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#8 message assistant calls subagent",
+      "#9 message toolResult subagent: \"Sub-agent \\\"alpha-probe\\\" launched async with id 8a1a44e8. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\\n\\nSub-a\"",
+      "#10 custom_message subagent_result details={\"id\":\"f20f35bb\",\"name\":\"beta-probe\",\"task\":\"Reply with one line: BETA FINISHED. Do not call any tool.\",\"agent\":\"comms-beta\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":4,\"outputTokens\":75,\"contextTokens\":10268,\"contextWindow\":1000000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-25-750Z_c4a60c4a-be1ec936-c3c00793-f968.jsonl\"}",
+      "#11 message assistant: \"Beta has reported back, and I'm still waiting on alpha.\"",
+      "#12 custom_message subagent_result details={\"id\":\"8a1a44e8\",\"name\":\"alpha-probe\",\"task\":\"Complete your task autonomously.  1. Call the subagent_message tool once with to \\\"parent\\\", kind \\\"note\\\" and message \\\"Checkpoint ALPHA-C5A326: alpha reached its midpoint.\\\" If you have no subagent_message tool, skip this step. 2. Call the hold_step tool exactly once. 3. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.  Your FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-alpha\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":15,\"outputTokens\":354,\"contextTokens\":19912,\"contextWindow\":1000000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-25-726Z_50aa64cb-25b07040-7c531411-505a.jsonl\"}",
+      "#13 message assistant: \"I started both probes with one subagent call, and both have reported back:\\n\\n- alpha-probe: FINISHED NO MESSAGE. It had no subagent_message tool, so it didn't send the checkpoint note. It ran hold_step\"",
+      "#14 custom"
+    ],
+    "alpha": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/artifacts/nested-off/artifacts/ac55dec9-320d-481a-be82-412febc2e6d0/context/alpha-probe-2026-10-27T20-00-25.md\\\">\\n\\n\\nYou\"",
+      "#7 message assistant calls codemode",
+      "#8 message toolResult codemode: \"Script completed\\nWall time 0.2 seconds\\nOutput:\\n <console_output>\\n[{\\\"name\\\":\\\"mcp__chrome_devtools__list_console_messages\\\",\\\"description\\\":\\\"List all console messages for the currently selected page since t\"",
+      "#9 message assistant calls codemode: \"No subagent_message tool is available, so skipping step 1.\"",
+      "#10 message toolResult codemode: \"Script completed\\nWall time 4.3 seconds\\nOutput:\\n Hold step done.\"",
+      "#11 message assistant: \"FINISHED NO MESSAGE\\n\\nI didn't have a `subagent_message` tool, so I skipped the checkpoint note to the parent. I ran `hold_step` once, and it finished. No message or code word came from the parent.\"",
+      "#12 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "alpha opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-12-409Z_01a17ef2-ee77-7170-a1c2-87e69e6c451a.jsonl"
+    },
+    {
+      "name": "coordinator, alpha and beta sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator's parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-12-409Z_01a17ef2-ee77-7170-a1c2-87e69e6c451a.jsonl.inbox"
+    },
+    {
+      "name": "alpha's parent inbox is the coordinator's inbox",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-18-458Z_f2bc05b2-fd0ebb5a-429ee98f-003f.jsonl.inbox"
+    },
+    {
+      "name": "the coordinator received alpha's result as a tool result",
+      "ok": true,
+      "detail": "#9"
+    },
+    {
+      "name": "alpha has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "alpha never called subagent_message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the top level's note is queued: no receiver claims it",
+      "ok": true,
+      "detail": "Queued for coord-hub: no receipt yet. Message id: m-5cffe759."
+    },
+    {
+      "name": "the coordinator records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the note stays pending in the coordinator's inbox",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793131236970-000000000002-m-5cffe759.json\"],\"claimed\":[]}"
+    }
+  ]
+}

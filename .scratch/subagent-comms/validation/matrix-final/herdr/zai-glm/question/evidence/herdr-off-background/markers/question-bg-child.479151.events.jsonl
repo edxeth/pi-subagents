@@ -1,0 +1,10 @@
+{"event":"agent_start","at":1793131683384}
+{"event":"tool-start","tool":"codemode","toolCallId":"call_8b1e5f2e773846c0a1b1d8f2","parentToolCallId":null,"at":1793131697244}
+{"event":"tool-start","tool":"codemode","toolCallId":"call_71471e79c9db4ac7991d4a02","parentToolCallId":null,"at":1793131703099}
+{"event":"tool-start","tool":"codemode","toolCallId":"call_2063289c640a429fb1443db5","parentToolCallId":null,"at":1793131710967}
+{"event":"tool-start","tool":"codemode","toolCallId":"call_410b157659f540aca1260a67","parentToolCallId":null,"at":1793131716007}
+{"event":"tool-start","tool":"hold_step","toolCallId":"call_410b157659f540aca1260a67/1","parentToolCallId":"call_410b157659f540aca1260a67","at":1793131716122}
+{"event":"hold-start","toolCallId":"call_410b157659f540aca1260a67/1","index":1,"at":1793131716123}
+{"event":"hold-end","toolCallId":"call_410b157659f540aca1260a67/1","index":1,"reason":"released","at":1793131716124}
+{"event":"agent_settled","aborted":false,"at":1793131718769}
+{"event":"shutdown","reason":"quit","at":1793131718772}

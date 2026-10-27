@@ -1,0 +1,14 @@
+{
+  "agent": "tree-ctl-sender",
+  "name": "ctl-sender",
+  "pid": 585320,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/siblings-on/2026-10-27T20-19-27-924Z_83bd55df-18b019e9-1f0ae374-7191.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/siblings-on/2026-10-27T20-19-27-924Z_83bd55df-18b019e9-1f0ae374-7191.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/siblings-on/2026-10-27T20-19-21-159Z_01a17f04-75c4-7565-91cb-151095974677.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/sessions/siblings-on/2026-10-27T20-19-21-159Z_01a17f04-75c4-7565-91cb-151095974677.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-NqemQe/pi-fm-tree-message-AsUaGc/artifacts/siblings-on/artifacts/01a17f04-75c4-7565-91cb-151095974677/tree",
+  "messagingOff": false
+}

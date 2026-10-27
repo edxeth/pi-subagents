@@ -1,0 +1,41 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "rows": [
+    {
+      "scenario": "grandchild",
+      "mode": "on",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 30,
+      "failed": [],
+      "classification": {
+        "top/coordinator": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "coordinator/grandchild": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    },
+    {
+      "scenario": "grandchild",
+      "mode": "off",
+      "model": "anthropic/claude-opus-5-5:high",
+      "outcome": "pass",
+      "seconds": 18,
+      "failed": [],
+      "classification": {
+        "top/coordinator": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "coordinator/grandchild": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    }
+  ]
+}
