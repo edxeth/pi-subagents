@@ -1,0 +1,119 @@
+# Red run: the final test/runtime/steer-survives-escape.test.ts and the wiring test against the code before the fix.
+# Base commit 4b48b2eb32911dc6bf46b29934a1858d54c528a9; src/runtime/parent-delivery.ts and src/subagents.ts at HEAD; src/runtime/steer-survives-escape.ts replaced by this skeleton (passthrough send, no-op watch):
+#   import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+#   
+#   type SteerSink = Pick<ExtensionAPI, "sendMessage">;
+#   
+#   type SteerMessage = Parameters<SteerSink["sendMessage"]>;
+#   
+#   /** Skeleton: sends unchanged. */
+#   export function sendSteerSurvivingEscape(pi: SteerSink, ...message: SteerMessage): void {
+#   	pi.sendMessage(...message);
+#   }
+#   
+#   /** Skeleton: watches nothing yet. */
+#   export function watchEscapeForSteers(_pi: Pick<ExtensionAPI, "on" | "sendMessage">): void {}
+# Env: PI_SUBAGENT_*/PI_DENY_*/PI_ARTIFACT_* unset.
+# command: node --test test/runtime/steer-survives-escape.test.ts
+✖ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (142.884964ms)
+✖ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (78.788825ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (52.625688ms)
+✖ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (40.101738ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (38.161804ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (52.718019ms)
+✔ a report that arrives while the parent is idle still wakes it (36.484126ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (38.637778ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (47.348906ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 6
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2647.230119
+
+✖ failing tests:
+
+test at test/runtime/steer-survives-escape.test.ts:357:7
+✖ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (142.884964ms)
+  AssertionError [ERR_ASSERTION]: the report is in the parent's transcript once
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:357:7
+✖ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (78.788825ms)
+  AssertionError [ERR_ASSERTION]: the report is in the parent's transcript once
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:387:7
+✖ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (40.101738ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+# command: node --test --test-name-pattern='Escape cleared' test/subagents-wiring.test.ts
+▶ subagents extension wiring
+  ▶ session lifecycle wiring
+    ✖ records a child report that Escape cleared from the running parent's queue once the run settles (34.205248ms)
+  ✖ session lifecycle wiring (36.656148ms)
+✖ subagents extension wiring (39.740585ms)
+ℹ tests 1
+ℹ suites 2
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2655.049572
+
+✖ failing tests:
+
+test at test/subagents-wiring.test.ts:594:8
+✖ records a child report that Escape cleared from the running parent's queue once the run settles (34.205248ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      {
+        deliverAs: 'steer',
+        triggerTurn: true
+      },
+  -   {
+  -     deliverAs: 'steer',
+  -     triggerTurn: false
+  -   }
+    ]
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ { triggerTurn: true, deliverAs: 'steer' } ],
+    expected: [ { triggerTurn: true, deliverAs: 'steer' }, { triggerTurn: false, deliverAs: 'steer' } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

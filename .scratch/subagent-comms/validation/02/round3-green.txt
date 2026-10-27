@@ -1,0 +1,113 @@
+# Round 3 green on the merged tree (fix 0b6bf1b71 plus the merge of feat/comms bc2804584), with PI_SUBAGENT_* unset.
+
+## A. Pi from node_modules (1.2.0): node --test test/runtime/steer-survives-escape.test.ts
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (136.797156ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (70.071471ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (41.555357ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (36.916444ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (33.262514ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (44.4691ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (31.706013ms)
+✔ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (127.947462ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (46.638954ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (48.473428ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (58.684624ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (60.150819ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (59.096133ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (64.378711ms)
+✔ after a manual compaction, a report that arrives while a run starts still survives Escape once (131.238213ms)
+✔ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (130.680245ms)
+✔ after a tree navigation, a report that arrives while a run starts still survives Escape once (129.724455ms)
+✔ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once (141.905129ms)
+✔ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (134.164947ms)
+✔ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down (135.840879ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (27.047544ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (43.298895ms)
+✔ a report that arrives while the parent is idle still wakes it (32.319366ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (28.384671ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (29.000818ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3767.222847
+exit: 0
+
+## B. Installed Pi 1.4.0: node --import ./.scratch/subagent-comms/validation/02/pi-1.4.0-hooks/register.mjs --test test/runtime/steer-survives-escape.test.ts
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (132.175495ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (66.986267ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (41.47888ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (39.383407ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (47.433898ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (58.918804ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (30.403388ms)
+✔ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (123.727603ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (39.500183ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (49.340308ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (56.461549ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (58.749996ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (58.845679ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (78.382962ms)
+✔ after a manual compaction, a report that arrives while a run starts still survives Escape once (140.92748ms)
+✔ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (142.968615ms)
+✔ after a tree navigation, a report that arrives while a run starts still survives Escape once (137.631841ms)
+✔ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once (155.316282ms)
+✔ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (137.556062ms)
+✔ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down (137.910371ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (32.321812ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (49.035447ms)
+✔ a report that arrives while the parent is idle still wakes it (33.126812ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (33.529102ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (29.729622ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4540.062133
+exit: 0
+
+## node --test test/subagents-escape-wiring.test.ts
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+exit: 0
+
+## node --test test/subagents-wiring.test.ts
+ℹ tests 31
+ℹ pass 31
+ℹ fail 0
+exit: 0
+
+## node --test test/runtime/parent-delivery.test.ts
+ℹ tests 5
+ℹ pass 5
+ℹ fail 0
+exit: 0
+
+## node --test test/runtime/result-router.test.ts
+ℹ tests 23
+ℹ pass 23
+ℹ fail 0
+exit: 0
+
+## node --test test/vf/delivery-protocol.test.ts
+ℹ tests 21
+ℹ pass 21
+ℹ fail 0
+exit: 0
+
+## Fast checks
+npm run format:check: exit 0
+npm run lint: exit 0
+npm run typecheck: exit 0
+npm run check:dead-code: exit 0
+npm run size: exit 0
+
+## Repeat runs (timer-driven hold): node --test test/runtime/steer-survives-escape.test.ts, 3 more times: pass 25 fail 0 each
+## Ticket 09 suite after the merge: node --test test/tools/subagent-status-tool.test.ts: pass 14 fail 0

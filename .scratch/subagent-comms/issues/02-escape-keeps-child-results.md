@@ -6,9 +6,9 @@
 
 **Status:** blocked
 
-- [ ] A focused regression test fails on the current code for the intended reason (or the ticket closes with the non-reproduction evidence).
-- [ ] After the fix the result is recorded once in the parent's transcript after the aborted run and does not trigger a new turn.
-- [ ] A result that arrives while the parent is idle still wakes it, as before.
+- [x] A focused regression test fails on the current code for the intended reason (or the ticket closes with the non-reproduction evidence).
+- [x] After the fix the result is recorded once in the parent's transcript after the aborted run and does not trigger a new turn.
+- [x] A result that arrives while the parent is idle still wakes it, as before.
 - [ ] Live TUI repro per `scripts/AGENTS.md` (the prompt submitted after startup), with the user-named models.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
 

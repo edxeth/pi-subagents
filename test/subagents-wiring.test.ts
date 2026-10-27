@@ -11,11 +11,7 @@ import {
 	resetSubagentBatchStopRequest,
 } from "../src/runtime/state.ts";
 import { getArtifactProjectName } from "../src/artifact-storage.ts";
-import {
-	readVerifiedRunDeliveryReceipt,
-	writeVerifiedRunManifest,
-	type VerifiedRunManifest,
-} from "../src/vf/run/types.ts";
+import { readVerifiedRunDeliveryReceipt, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import {
 	afterEach,
 	assert,
@@ -35,6 +31,7 @@ import {
 } from "./support/index.ts";
 import { beforeAgentStartEvent, messageEndEvent, toolCallEvent, turnStartEvent } from "./tools/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
+import { adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
 import { createCommittedRepository, isolateGitForSuite } from "./support/git-repository.ts";
 
 isolateAmbientSpawnGrant();
@@ -47,58 +44,6 @@ interface ChildHeaderStub {
 /** The `subagent-status` widget updates the extension recorded, in order. */
 function statusWidgets(ui: { widgets: Array<{ key: string; content: unknown }> }) {
 	return ui.widgets.filter((widget) => widget.key === "subagent-status");
-}
-
-/** A terminal verified-run manifest addressed to the adoption test's session id. */
-function adoptionManifest(runId: string, cwd: string): VerifiedRunManifest {
-	return {
-		version: 3,
-		runId,
-		createdAt: "2026-01-01T00:00:00.000Z",
-		updatedAt: "2026-01-01T00:00:00.000Z",
-		state: "completed",
-		leaseId: "lease-1",
-		lease: null,
-		request: {
-			kind: "verified-fanout",
-			name: "worker",
-			title: "t",
-			piCommand: "pi",
-			piCommandArgs: [],
-			taskArtifact: "task.md",
-			taskPrompt: "do it",
-			sourceRepo: cwd,
-			baseCommit: "abc",
-			agent: "worker",
-			candidateCount: 1,
-			candidates: [
-				{
-					index: 1,
-					sessionFile: "/s.jsonl",
-					worktree: "/w",
-					internalBranch: "b",
-					args: [],
-					env: {},
-					launchEntryCount: 0,
-				},
-			],
-			verifier: { model: "m", thinking: null, env: {}, criteriaPath: "/c.md" },
-			env: {},
-			parentSessionId: "session-origin",
-			createdAt: "2026-01-01T00:00:00.000Z",
-		},
-		candidates: [],
-		result: null,
-	};
-}
-
-function seedSettledRun(runId: string, cwd: string): string {
-	const artifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT ?? "";
-	const runDir = join(artifactRoot, getArtifactProjectName(cwd), "vf-runs", runId);
-	mkdirSync(runDir, { recursive: true });
-	writeVerifiedRunManifest(runDir, adoptionManifest(runId, cwd));
-
-	return runDir;
 }
 
 /** Bounded poll: each probe follows the previous delay instead of awaiting inside a loop. */

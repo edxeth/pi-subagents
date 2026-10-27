@@ -1,0 +1,211 @@
+# Round 2 red. Final round-2 test/runtime/steer-survives-escape.test.ts against the round-1 adapter (src/runtime/steer-survives-escape.ts as committed at 41f2999de), with PI_SUBAGENT_* unset.
+# The intended failure: a report delivered while an earlier-loaded extension's before_agent_start handler waits is absent after Escape (0 !== 1).
+
+## A. Pi from the checkout's node_modules (1.2.0): node --test test/runtime/steer-survives-escape.test.ts
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (131.762917ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (69.644976ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (43.005551ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (35.857759ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (34.778697ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (51.015613ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (31.272129ms)
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (36.128258ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (43.154803ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (47.738827ms)
+✔ a report that arrives during a manual compaction still wakes the parent (32.743076ms)
+✔ a report that arrives during a tree navigation still wakes the parent (29.526423ms)
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once (31.932907ms)
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (44.353086ms)
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once (32.372353ms)
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (30.333659ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (41.314111ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (49.888151ms)
+✔ a report that arrives while the parent is idle still wakes it (28.172532ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (27.610372ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (27.816826ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 16
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2978.327473
+
+✖ failing tests:
+
+test at test/runtime/steer-survives-escape.test.ts:571:7
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (36.128258ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once (31.932907ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (44.353086ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once (32.372353ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (30.333659ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit: 1
+
+## B. Installed Pi 1.4.0 (/home/devkit/.bun/install/global/node_modules): node --import ./.scratch/subagent-comms/validation/02/pi-1.4.0-hooks/register.mjs --test test/runtime/steer-survives-escape.test.ts
+# The --import hook maps @earendil-works/* and typebox to the global install; no checkout source changes.
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (147.551447ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (75.14973ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (47.404771ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (41.629868ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (54.384941ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (71.851711ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (44.127845ms)
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (48.597258ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (60.51199ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (65.344651ms)
+✔ a report that arrives during a manual compaction still wakes the parent (62.986778ms)
+✔ a report that arrives during a tree navigation still wakes the parent (83.849973ms)
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once (77.442579ms)
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (138.457572ms)
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once (106.997008ms)
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (76.533513ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (61.058016ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (84.076402ms)
+✔ a report that arrives while the parent is idle still wakes it (65.869585ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (61.192043ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (51.081056ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 16
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3842.415078
+
+✖ failing tests:
+
+test at test/runtime/steer-survives-escape.test.ts:571:7
+✖ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (48.597258ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a manual compaction, a report that arrives while a run starts still survives Escape once (77.442579ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (138.457572ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a tree navigation, a report that arrives while a run starts still survives Escape once (106.997008ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/steer-survives-escape.test.ts:673:7
+✖ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (76.533513ms)
+  AssertionError [ERR_ASSERTION]: the report is in the transcript after the stopped run
+  
+  0 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit: 1

@@ -1,0 +1,39 @@
+# Repair round 1, finding 1: red run of test/runtime/steer-survives-escape.test.ts with the new asynchronous settle-boundary cases, against commit 70ec37b51 (the round-0 fix, before the repair).
+# Env: PI_SUBAGENT_*/PI_DENY_*/PI_ARTIFACT_* unset.
+# command: node --test test/runtime/steer-survives-escape.test.ts
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (138.819101ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (78.793611ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (42.275316ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (35.715252ms)
+✖ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (34.931413ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (49.510125ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (30.557548ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (35.120755ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (40.027306ms)
+✔ a report that arrives while the parent is idle still wakes it (56.413881ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (32.430435ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (29.07878ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2905.110316
+
+✖ failing tests:
+
+test at test/runtime/steer-survives-escape.test.ts:432:7
+✖ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (34.931413ms)
+  AssertionError [ERR_ASSERTION]: the next run does not repeat the report
+  
+  2 !== 1
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
