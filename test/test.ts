@@ -404,6 +404,8 @@ await import("./runtime/wait.test.ts");
 
 await import("./runtime/wait-question-cycle.test.ts");
 
+await import("./runtime/wait-queued-reply.test.ts");
+
 await import("./runtime/reply-standing.test.ts");
 
 await import("./runtime/shutdown-policy.test.ts");

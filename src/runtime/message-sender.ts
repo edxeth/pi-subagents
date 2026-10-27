@@ -104,8 +104,8 @@ export async function sendLetter(
 	publishLetter(recipient, sender, message, id);
 	const receipt = await awaitReceipt(recipient, id, wait);
 
-	// A reply the receiver did not drop answers that member's question: a wait on it is no cycle any more.
-	if (receipt.verdict !== "dropped") noteReplySent(recipient.inbox, message.replyTo);
+	// Only a reply the receiver accepted answers that member's question; a queued one waits for its late receipt.
+	noteReplySent(recipient.inbox, message.replyTo, receipt);
 
 	return receipt;
 }

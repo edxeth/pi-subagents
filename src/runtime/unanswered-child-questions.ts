@@ -8,19 +8,40 @@
  * this ledger closes the other order: `subagent_wait` refuses a child whose
  * question this session was shown and has not answered in that child's run.
  *
- * The receiver notes a question when it shows it; the sender clears it when
- * this session sends a letter to that child whose `reply_to` names it. An
- * entry is tied to the child's run by time: a resumed run starts after the
- * question was shown, so an old entry never refuses a wait on it.
+ * The receiver notes a question when it shows it; the entry goes only when
+ * the child's receiver accepted a reply whose `reply_to` names it. A reply
+ * that came back "queued" is not an answer yet: the child's receiver may still
+ * drop it under its pair or receiver budget, and its question then stays open.
+ * The entry keeps such a reply's id, and the wait check reads the late
+ * receipt first: "accepted" removes the entry, "dropped" keeps it with the
+ * receiver's reason, and no receipt yet keeps it as well. An entry is tied to
+ * the child's run by time: a resumed run starts after the question was shown,
+ * so an old entry never refuses a wait on it.
  *
  * It lives in a versioned `globalThis` slot, so a `/reload` keeps it.
  * Typebox-free: the child extension graph imports it (a child can be a parent).
  */
 
+import { takeReceipt } from "../session/inbox.ts";
+
 interface ShownQuestion {
 	questionId: string;
 	shownAt: number;
+	/** Replies sent to the question that came back "queued" and have no receipt read yet. */
+	queuedReplies: string[];
+	/** The last queued reply whose late receipt said "dropped", with the receiver's reason. */
+	droppedReply?: { id: string; reason: string };
 }
+
+/** The child's unanswered question and what became of this session's replies to it. */
+export interface UnansweredQuestion {
+	questionId: string;
+	/** Why the question is still open after a reply, for the refusal text; undefined when no reply went out. */
+	replyState: string | undefined;
+}
+
+/** The receipt verdicts `sendLetter` reports (`SendReceipt` in `message-sender.ts`). */
+type ReplyVerdict = "accepted" | "queued" | "dropped" | "declined";
 
 declare global {
 	/** The open questions of this session's children, by the child's inbox. */
@@ -37,18 +58,76 @@ export function noteChildQuestionShown(
 	relation: string,
 ): void {
 	if (relation === "child" && letter.kind === "question") {
-		ledger().set(letter.from.inbox, { questionId: letter.id, shownAt: Date.now() });
+		ledger().set(letter.from.inbox, { questionId: letter.id, shownAt: Date.now(), queuedReplies: [] });
 	}
 }
 
-/** This session sent a letter to `inbox`: a reply to that member's open question answers it. */
-export function noteReplySent(inbox: string, replyTo: string | undefined): void {
-	if (replyTo !== undefined && ledger().get(inbox)?.questionId === replyTo) ledger().delete(inbox);
-}
-
-/** The id of the unanswered question the child at `inbox` asked in its run that started at `runStartedAt`. */
-export function unansweredChildQuestion(inbox: string, runStartedAt: number): string | undefined {
+/**
+ * This session sent letter `messageId` to `inbox` and got `verdict`: only an
+ * accepted reply to that member's open question answers it; a queued one waits
+ * for its late receipt. A dropped reply leaves the question open, and the
+ * sender's tool result already showed why.
+ */
+export function noteReplySent(
+	inbox: string,
+	replyTo: string | undefined,
+	reply: { verdict: ReplyVerdict; messageId: string },
+): void {
 	const shown = ledger().get(inbox);
 
-	return shown && shown.shownAt >= runStartedAt ? shown.questionId : undefined;
+	if (replyTo === undefined || shown?.questionId !== replyTo) return;
+
+	if (reply.verdict === "accepted") ledger().delete(inbox);
+	else if (reply.verdict === "queued") shown.queuedReplies.push(reply.messageId);
+}
+
+/**
+ * Read the late receipts of the queued replies to the question of the child at
+ * `inbox`, which nobody else reads: the sender stopped waiting for them.
+ * Returns false when one was accepted, so the question is answered.
+ */
+function stillUnansweredAfterLateReceipts(inbox: string, shown: ShownQuestion): boolean {
+	// The loop reads the array it started with; the filter below replaces the property, not that array.
+	for (const id of shown.queuedReplies) {
+		const receipt = takeReceipt(inbox, id);
+
+		if (receipt?.verdict === "accepted") return false;
+
+		if (receipt) {
+			shown.queuedReplies = shown.queuedReplies.filter((queued) => queued !== id);
+			shown.droppedReply = { id, reason: receipt.detail };
+		}
+	}
+
+	return true;
+}
+
+/**
+ * The unanswered question the child at `inbox` asked in its run that started
+ * at `runStartedAt`, after the late receipts of queued replies to it are read.
+ */
+export function unansweredChildQuestion(inbox: string, runStartedAt: number): UnansweredQuestion | undefined {
+	const shown = ledger().get(inbox);
+
+	if (!shown || shown.shownAt < runStartedAt) return undefined;
+
+	if (!stillUnansweredAfterLateReceipts(inbox, shown)) {
+		ledger().delete(inbox);
+
+		return undefined;
+	}
+
+	const queued = shown.queuedReplies.at(-1);
+	const dropped = shown.droppedReply;
+
+	if (queued !== undefined)
+		return {
+			questionId: shown.questionId,
+			replyState: `Your reply ${queued} has no receipt yet: the child has not taken it.`,
+		};
+
+	return {
+		questionId: shown.questionId,
+		replyState: dropped && `Your reply ${dropped.id} was dropped: ${dropped.reason}.`,
+	};
 }

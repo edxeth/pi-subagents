@@ -25,7 +25,7 @@ import {
  * No wait cycle (ADR 0006, "Questions"; ticket 14): a parent's `subagent_wait`
  * refuses a running child whose question this session was shown and has not
  * answered, because the child may be waiting for that answer. A reply the
- * child's receiver did not drop answers it; a question from an earlier run of
+ * child's receiver accepted answers it (a queued one: `wait-queued-reply.test.ts`); a question from an earlier run of
  * the child (before a resume) refuses nothing.
  */
 
@@ -114,7 +114,10 @@ void describe("subagent_wait and a child's open question (ticket 14)", () => {
 		showQuestion(running);
 
 		assert.equal((await reply(running, "dropped")).verdict, "dropped");
-		assert.equal(unansweredChildQuestion(inboxPathForSession(running.sessionFile), running.startTime), QUESTION_ID);
+		assert.equal(
+			unansweredChildQuestion(inboxPathForSession(running.sessionFile), running.startTime)?.questionId,
+			QUESTION_ID,
+		);
 
 		assert.equal((await reply(running, "accepted")).verdict, "accepted");
 		const waited = await waitForSubagentForTest({ id: running.id });
