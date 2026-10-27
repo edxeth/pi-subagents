@@ -74,3 +74,14 @@ After the round-2 repairs (commit 966a8f481), `zai/glm-5.3:max`, on mode, both s
 | (b) | on | pass (44 s, 0 failed checks) |
 
 Every pair is `clean_yield`. Scenario (a): the new check passes (the root record holds the harness pid, `exited`). The `pi -p` process ran on the stand-in's session file, and `tree/root-owner/` is empty after the stand-in's quit, because the owner released its claim. The metadata log has `root → grand-open accepted` with a letter id and `root → grand-closed refused`. Scenario (b) has no stand-in; the real `pi -p` top level owns its session.
+
+## Review round 3 rerun (2026-10-27)
+
+After the round-3 repairs (commit 4e8885219: the lock `root-owner.lock/` with one token file, and takeover by send), `zai/glm-5.3:max`, on mode, both scenarios, same command with `PI_SUBAGENT_LIVE_EVIDENCE_DIR=<this folder>/round3-live-glm`: console output in `round3-live-glm.txt`, evidence in `round3-live-glm/`.
+
+| Scenario | Mode | zai/glm-5.3:max |
+| --- | --- | --- |
+| (a) | on | pass (61 s, 0 failed checks) |
+| (b) | on | pass (97 s, 0 failed checks) |
+
+44 checks pass, none fails, and every pair is `clean_yield`. Scenario (a): the stand-in claims the session through the production entry points (`openParentInbox`, `openTreeDirectory`), so with the new protocol; the root record holds the harness pid with state `exited`. Before the copy was committed, the copied tree directory of each scenario had `root-owner.lock/` and `root-owner.staging/`, both empty after the quit (the owner renamed its token file out at release; git keeps no empty folder), and no round-2 `root-owner/` folder. The metadata logs match the earlier on runs: (a) `root → grand-open accepted` with a letter id and `root → grand-closed refused`; (b) `ctl-sender → ctl-holder refused` and `sib-sender → sib-holder accepted`. This run does not exercise a takeover: the ownership races and the takeover by send are proven by `test/session/root-owner.test.ts` and `test/runtime/root-messaging-ownership.test.ts`.
