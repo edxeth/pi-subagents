@@ -207,7 +207,7 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		}
 	});
 
-	void it("refuses before writing: an unknown address, a question to the parent, an oversized body", async () => {
+	void it("refuses before writing: an unknown address, an oversized body", async () => {
 		const parentInbox = inboxPathForSession(join(createTestDir(), "parent.jsonl"));
 		const child = loadChild(childEnv(childSessionFile(), parentInbox));
 		child.close();
@@ -220,10 +220,6 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		await assert.rejects(
 			call({ to: "root", message: "x" }),
 			/^Error: Refused: "root" is not a member you can reach\. You can reach: parent\.$/,
-		);
-		await assert.rejects(
-			call({ to: "parent", message: "Which schema?", kind: "question" }),
-			/questions to your parent are not supported yet\. Use kind "request"/,
 		);
 		await assert.rejects(call({ to: "parent", message: "x".repeat(2049) }), /the limit is 2048 bytes/);
 		assert.deepEqual(listPendingLetters(parentInbox), []);

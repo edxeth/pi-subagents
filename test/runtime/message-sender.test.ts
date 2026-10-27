@@ -20,7 +20,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 	void it("refuses before writing: a question to a child, and a body over 2 KiB", () => {
 		assert.equal(
 			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "child"),
-			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask a child for an answer.',
+			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
 		);
 		assert.equal(
 			outgoingMessageRefusal({ kind: "note", body: "é".repeat(1025), replyTo: undefined }, "child"),
@@ -32,12 +32,17 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		);
 	});
 
-	void it("refuses a question to the parent until questions exist (ticket 08), pointing to a request", () => {
+	// ADR 0006, "Questions": check 1 (every kind's checks, the body size among them) before check 2 (the target).
+	void it("lets a question to the parent pass, refuses one to any other member, and checks the size first", () => {
+		assert.equal(outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "parent"), undefined);
 		assert.equal(
-			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "parent"),
-			'Refused: questions to your parent are not supported yet. Use kind "request"; your parent answers with a message.',
+			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "other"),
+			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
 		);
-		assert.equal(outgoingMessageRefusal({ kind: "request", body: "?", replyTo: undefined }, "parent"), undefined);
+		assert.equal(
+			outgoingMessageRefusal({ kind: "question", body: "x".repeat(2049), replyTo: undefined }, "child"),
+			"Refused: the message is 2049 bytes; the limit is 2048 bytes (2 KiB). Put longer content in a file and send its path.",
+		);
 	});
 
 	void it("refuses before writing a reply_to that is not a message id", () => {

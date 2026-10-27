@@ -39,6 +39,8 @@ import {
 } from "./message-rules.ts";
 import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
+import { noteShownLetter } from "./open-question.ts";
+import { questionDecline } from "./question-intake.ts";
 
 /**
  * The receiving side of tree messaging (ADR 0006): it claims letters from the
@@ -58,6 +60,7 @@ import { installTaskScope } from "./task-scope.ts";
  * At intake the receiver checks its own `message-from` rule first (the
  * rules a subagent launched with, `all` for the top-level session), then the
  * question and `reply_to` placement, then the body and envelope size, then
+ * whether it can answer a child's question live (`question-intake.ts`), then
  * the per-task budgets (`message-budgets.ts`), so a letter the rule refuses
  * spends no budget.
  *
@@ -192,11 +195,11 @@ function unknownSenderRefusal(messageFrom: MessageRule): string {
 type ClaimState = "cutoff" | "running" | "idle";
 
 /**
- * Whether showing a letter starts a turn: a request that arrives while an
- * interactive receiver is idle and the operator has not just stopped it.
+ * Whether showing a letter starts a turn: a request or a question that arrives
+ * while an interactive receiver is idle and the operator has not just stopped it.
  */
 function wouldWake(letter: Letter, phase: DrainPhase, state: ClaimState, current: ExtensionContext, stopped: boolean) {
-	return phase === "live" && letter.kind === "request" && state === "idle" && !stopped && !isOneShot(current);
+	return phase === "live" && letter.kind !== "note" && state === "idle" && !stopped && !isOneShot(current);
 }
 
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
@@ -211,11 +214,8 @@ function intakeRefusal(
 	}
 
 	// The sender's tool refuses this too; a letter written by any other means is dropped here.
-	if (letter.kind === "question") {
-		return sender.relation === "child"
-			? "this parent takes no questions yet; send a request"
-			: "a question goes only from a child to its own parent";
-	}
+	if (letter.kind === "question" && sender.relation !== "child")
+		return "a question goes only from a child to its own parent";
 
 	// The envelope header names the reply id; any other text there would add context outside the body cap.
 	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
@@ -363,9 +363,20 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
 		const wakes = wouldWake(letter, phase, activity, current, delivery.stopped());
 
+		const intake = intakeRefusal(letter, sender, content, options.messageFrom);
+
+		const decline =
+			intake === undefined ? questionDecline(letter, sender.relation, sender.awaited, isOneShot(current)) : undefined;
+
+		if (decline) {
+			deleteClaimedLetter(claimed.path);
+			writeReceipt(here.inbox, { id: claimed.id, verdict: "declined", detail: decline });
+
+			return true;
+		}
+
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
-		const refusal =
-			intakeRefusal(letter, sender, content, options.messageFrom) ?? admitLetterToTask(letter, content, wakes);
+		const refusal = intake ?? admitLetterToTask(letter, content, wakes);
 
 		if (refusal) {
 			drop(refusal);
@@ -387,6 +398,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		};
 
 		const state = show(message, activity, drafts, wakes);
+		noteShownLetter(letter, sender.relation);
 		slot.unacknowledged.set(letter.id, claimed.path);
 		(slot.shownAtRun ??= new Map()).set(letter.id, delivery.runs());
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.

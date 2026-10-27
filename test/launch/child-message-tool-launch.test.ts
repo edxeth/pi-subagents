@@ -15,7 +15,7 @@ import {
  * ADR 0006, item 7, and ticket 04: every child can message its parent, with or
  * without `spawning`. Pi 1.4.0 treats a plain `--tools` list as an allowlist
  * that also filters extension tools (`core/agent-session.js`, `_isAllowedTool`),
- * so a narrowed `tools:` list must carry `subagent_message` like `caller_ping`
+ * so a narrowed `tools:` list must carry `subagent_message` like `subagent_done`
  * and `subagent_done`. Only `deny-tools` takes it out of the list; `message-to:
  * none`, the off switch, a verifier attempt and the wrap-up run keep the child
  * extension from registering it (test/tools/child-messaging.test.ts).
@@ -74,7 +74,7 @@ void describe("subagent_message in a narrowed non-spawning child's tools allowli
 	void it("a background launch keeps subagent_message and leaves the spawning tools out", async () => {
 		const tools = toolsList(await backgroundArgs(["tools: read, bash", "spawning: false"]));
 
-		assert.deepEqual(tools, ["read", "bash", "caller_ping", "subagent_done", "subagent_message"]);
+		assert.deepEqual(tools, ["read", "bash", "subagent_done", "subagent_message"]);
 	});
 
 	void it("a background launch drops subagent_message when deny-tools names it", async () => {
@@ -92,7 +92,7 @@ void describe("subagent_message in a narrowed non-spawning child's tools allowli
 			false,
 		);
 
-		assert.deepEqual(toolsList(resumed), ["read", "bash", "caller_ping", "subagent_done", "subagent_message"]);
+		assert.deepEqual(toolsList(resumed), ["read", "bash", "subagent_done", "subagent_message"]);
 		assert.equal(toolsList(denied).includes("subagent_message"), false);
 	});
 });

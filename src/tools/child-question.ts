@@ -1,0 +1,79 @@
+import type { AgentToolResult, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { LetterSender } from "../session/inbox.ts";
+import type { MessageRecipient } from "../runtime/message-sender.ts";
+import { openQuestion, recordOpenQuestion } from "../runtime/open-question.ts";
+import { askParent } from "../runtime/question-sender.ts";
+import type { QuestionOutcome } from "./question-outcome.ts";
+
+/**
+ * A child's `subagent_message` with `kind: "question"` to its own parent,
+ * after the checks for every kind and the target check (ADR 0006,
+ * "Questions", checks 3 and 4): one open question at a time, then the path
+ * from the parent's state (`src/runtime/question-sender.ts`).
+ *
+ * - Live: the question stays open (`src/runtime/open-question.ts`) and the
+ *   child keeps working; the answer arrives as a steer.
+ * - Ask and end: the run ends at once as "needs input"
+ *   (`question-outcome.ts`); the result sets `terminate: true`.
+ *
+ * Typebox-free: it runs in the child extension graph.
+ */
+
+export interface ParentQuestion {
+	recipient: MessageRecipient;
+	sender: LetterSender;
+	body: string;
+	replyTo: string | undefined;
+}
+
+export type AskParent = (
+	question: ParentQuestion,
+	signal: AbortSignal | undefined,
+	ctx: ExtensionContext,
+) => Promise<AgentToolResult<Record<string, string>>>;
+
+function textResult(text: string, details: Record<string, string>): AgentToolResult<Record<string, string>> {
+	return { content: [{ type: "text", text }], details };
+}
+
+export function createAskParent(outcome: QuestionOutcome): AskParent {
+	return async (question, signal, ctx) => {
+		const open = openQuestion();
+
+		if (open) {
+			throw new Error(
+				`Refused: your question ${open.id} to your parent is still open, and you can have one open question at a time. Wait for its answer, or put this question in your final report.`,
+			);
+		}
+
+		const path = await askParent(
+			question.recipient,
+			question.sender,
+			{ body: question.body, replyTo: question.replyTo },
+			{ signal },
+		);
+
+		const to = question.recipient.label;
+
+		if (path.path === "refused") return textResult(path.text, { verdict: "refused", to, kind: "question" });
+
+		if (path.path === "live") {
+			const { receipt } = path;
+			recordOpenQuestion({ id: receipt.messageId, body: question.body });
+
+			return textResult(
+				`${receipt.text} Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. If your run ends before it arrives, the run ends as "needs input" with this question.`,
+				{ verdict: receipt.verdict, messageId: receipt.messageId, to, kind: "question" },
+			);
+		}
+
+		recordOpenQuestion({ id: path.messageId, body: question.body });
+		const text = outcome.askAndEnd(question.body, path.reason, ctx);
+
+		return {
+			...textResult(text, { verdict: "needs-input", messageId: path.messageId, to, kind: "question" }),
+			// Ends the loop when every tool in the batch agrees; the forced exit covers the rest.
+			terminate: true,
+		};
+	};
+}
