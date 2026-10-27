@@ -154,7 +154,7 @@ A model turn that a tree message starts in an idle tree member. Only messages th
 _Avoid_: Trigger, interrupt.
 
 **Observation**:
-A view of a descendant's state and recent steps that the runtime computes without a model call and that an ancestor reads without asking the descendant. A tree member observes only its own descendants.
+A view of a descendant's state and recent steps that the runtime computes without a model call and that an ancestor reads without asking the descendant. A tree member observes only its own descendants, at any depth: members below its children are found through the tree directory. Only the direct parent receives a descendant's needs-attention alerts.
 _Avoid_: Monitoring, inspection, summary.
 
 ## Example dialogue

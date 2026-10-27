@@ -1,0 +1,57 @@
+model anthropic/claude-opus-5-5:high; modes off
+
+== grandchild-off ==
+  PASS [grandchild-off] the coordinator started
+  PASS [grandchild-off] the grandchild opened hold_step
+  PASS [grandchild-off] top level exited with code 0 within the run limit (code 0 )
+  PASS [grandchild-off] coordinator and grandchild sessions found
+  PASS [grandchild-off] the grandchild's parent inbox is the coordinator's (/tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-09-200Z_275831e8-ae5b7afc-7331f7b7-122e.jsonl.inbox)
+  PASS [grandchild-off] the top level registers no subagent_status tool
+  PASS [grandchild-off] no member got a subagent_status tool
+  PASS [grandchild-off] the coordinator made no subagent_status call
+  PASS [grandchild-off] the grandchild wrote no state file (/tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-14-418Z_3809940b-e730a926-28c0aef1-31d2.jsonl.state)
+  top-level stdout: TOP DONE
+
+The "observe-hub" coordinator finished and replied COORDINATOR DONE. It skipped step 1 because it had no subagent_status tool. It launched "held-grand" once, and that grandchild called hold_step once and replied FINISHED.
+  top session /tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-03-782Z_01a17dff-4504-763e-9764-78acee9dbf9c.jsonl timeline:
+    #0 session
+    #1 model_change
+    #2 thinking_level_change
+    #3 custom
+    #4 message system
+    #5 message user: "OBSERVE-36A90D\nCall the subagent tool exactly once to launch agent \"observe-coordinator\" with name \"observe-hub\", title \"Observe hub\" and this task, copied verbatim:\n\nComplete your task autonomously.\n"
+    #6 custom_message subagent_roster details={"entries":[{"name":"observe-coordinator","source":"global","mode":"background","sessionMode":"lineage-only","autoExit":true,"description":"Live probe that coordinates one subagent.","model":"anthropic/claude-opus-5-5","thinking":"high","spawning":["observe-grandchild"],"ownWorktree":false,"visibleTo":["all"]},{"name":"observe-grandchild","source":"global","mode":"background","sessionMode":"lineage-only","autoExit":true,"description":"Live probe that holds.","model":"anthropic/claude-opus-5-5","thinking":"high","spawning":false,"ownWorktree":false,"visibleTo":["all"]}],"signature":"[{\"name\":\"observe-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates one subagent.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":[\"observe-grandchild\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"observe-grandchild\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}]"}
+    #7 message assistant calls subagent
+    #8 message toolResult subagent: "Sub-agent \"observe-hub\" completed (12s).\n\nCOORDINATOR DONE\n\nI skipped step 1 because I don't have a subagent_status tool. I launched \"held-grand\" (the \"Held grandchild\" agent) once with the task copie"
+    #9 message assistant: "TOP DONE\n\nThe \"observe-hub\" coordinator finished and replied COORDINATOR DONE. It skipped step 1 because it had no subagent_status tool. It launched \"held-grand\" once, and that grandchild called hold_"
+  coordinator session /tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-09-200Z_275831e8-ae5b7afc-7331f7b7-122e.jsonl timeline:
+    #0 session
+    #1 custom
+    #2 session_info
+    #3 model_change
+    #4 thinking_level_change
+    #5 message system
+    #6 message user: "<file name=\"/tmp/pi-fm-observe-descendant-ySs49O/artifacts/grandchild-off/artifacts/01a17dff-4504-763e-9764-78acee9dbf9c/context/observe-hub-2026-10-27T15-34-09.md\">\n\n\nYou are a probe in a live test. "
+    #7 custom_message subagent_roster details={"entries":[{"name":"observe-grandchild","source":"global","mode":"background","sessionMode":"lineage-only","autoExit":true,"description":"Live probe that holds.","model":"anthropic/claude-opus-5-5","thinking":"high","spawning":false,"ownWorktree":false,"visibleTo":["all"]}],"signature":"[{\"name\":\"observe-grandchild\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}]"}
+    #8 message assistant calls subagent
+    #9 message toolResult subagent: "Sub-agent \"held-grand\" completed (5s).\n\nI called hold_step once, and it returned \"Hold step done.\"\n\nFINISHED\n\nSession: /tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-14-"
+    #10 message assistant: "COORDINATOR DONE\n\nI skipped step 1 because I don't have a subagent_status tool. I launched \"held-grand\" (the \"Held grandchild\" agent) once with the task copied word for word. It called hold_step once "
+    #11 custom
+  grandchild session /tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-14-418Z_3809940b-e730a926-28c0aef1-31d2.jsonl timeline:
+    #0 session
+    #1 custom
+    #2 session_info
+    #3 model_change
+    #4 thinking_level_change
+    #5 message system
+    #6 message user: "<file name=\"/tmp/pi-fm-observe-descendant-ySs49O/artifacts/grandchild-off/artifacts/096d9a54-dc89-49ed-9422-ff5216289a35/context/held-grand-2026-10-27T15-34-14.md\">\n\n\nYou are a probe in a live test. F"
+    #7 message assistant calls codemode
+    #8 message toolResult codemode: "Script completed\nWall time 0.4 seconds\nOutput:\n Hold step done."
+    #9 message assistant: "I called hold_step once, and it returned \"Hold step done.\"\n\nFINISHED"
+    #10 custom
+  observations: {"tool":false,"handlers":["session_start","input","session_shutdown","agent_start","agent_settled","session_before_compact","session_compact","session_compact_failed","tool_execution_start","tool_execution_end","turn_end","agent_end","agent_before_settle"]}
+  classification: {"top/coordinator":{"kind":"clean_yield","detail":""},"coordinator/grandchild":{"kind":"clean_yield","detail":""}}
+  PASS grandchild-off in 20 s; evidence /home/devkit/pi-subagents-comms/13-observe-anyone-below/.scratch/subagent-comms/validation/13/live-opus/grandchild-off
+
+scenario | mode | outcome | seconds
+grandchild | off | pass | 20

@@ -16,7 +16,9 @@ import { parentIn, treePath, type TreeMember } from "./tree-view.ts";
  * spelling, so names that differ only in case stay apart; a name that matched
  * in another case checks every remembered spelling of it in any case.
  *
- * Pure: the caller loads the view and decides who is reachable.
+ * Pure: the caller loads the view and decides who is reachable. Messaging
+ * (`tree-send.ts`) and observation (`observed-members.ts`) share it; only the
+ * words of the refusals differ.
  */
 
 /** At most this many members in a refusal (ADR 0006: a bounded list, at most 20 entries). */
@@ -26,6 +28,25 @@ const PARENT_ADDRESS = "parent";
 
 const ROOT_ADDRESS = "root";
 
+/** How the refusals name what the caller does with a member. */
+export interface AddressingWords {
+	/** "reach", as in "You can reach: …". */
+	verb: string;
+	/** Why none of several running candidates may be addressed. */
+	noneAllowed: string;
+	/** "messaged", as in "which you last messaged under that name". */
+	pastVerb: string;
+	/** What to do instead of addressing yourself. */
+	notSelf: string;
+}
+
+const MESSAGE_WORDS: AddressingWords = {
+	verb: "reach",
+	noneAllowed: "your rules reach none of them",
+	pastVerb: "messaged",
+	notSelf: "send to another member of your tree",
+};
+
 export interface TreeAddressing {
 	members: readonly TreeMember[];
 	/** The sending member; it is one of `members`. */
@@ -34,6 +55,12 @@ export interface TreeAddressing {
 	lastNamed: ReadonlyMap<string, string>;
 	/** Whether both sides' rules let the sender reach this member: the refusal lists only these. */
 	reachable(member: TreeMember): boolean;
+	/** The words of the refusals; messaging's by default. */
+	words?: AddressingWords;
+}
+
+function wordsOf(addressing: TreeAddressing): AddressingWords {
+	return addressing.words ?? MESSAGE_WORDS;
 }
 
 /** The resolved member; `byName` is the name or path the model wrote, when it addressed by one. */
@@ -47,7 +74,7 @@ function shownId(member: TreeMember): string {
 }
 
 /** "scout (worker, id 1a2b3c4d, root/lead/scout)". */
-function describeTreeMember(members: readonly TreeMember[], member: TreeMember): string {
+export function describeTreeMember(members: readonly TreeMember[], member: TreeMember): string {
 	const agent = member.agent ?? (member.root ? "top-level session" : "subagent");
 	const path = treePath(members, member);
 
@@ -88,7 +115,7 @@ function reachableFamilyFirst(
 }
 
 /** The bounded list of reachable members: `parent` and `root` by their address, the rest described. */
-function reachableList(addressing: TreeAddressing): string {
+export function reachableList(addressing: TreeAddressing): string {
 	const { members, self } = addressing;
 
 	const reachable = reachableFamilyFirst(
@@ -106,7 +133,11 @@ function reachableList(addressing: TreeAddressing): string {
 }
 
 function unknown(addressing: TreeAddressing, to: string): TreeResolution {
-	return { refusal: `Refused: "${to}" is not a member you can reach. You can reach: ${reachableList(addressing)}.` };
+	const { verb } = wordsOf(addressing);
+
+	return {
+		refusal: `Refused: "${to}" is not a member you can ${verb}. You can ${verb}: ${reachableList(addressing)}.`,
+	};
 }
 
 /**
@@ -119,11 +150,13 @@ function ambiguous(addressing: TreeAddressing, to: string, candidates: readonly 
 	const running = candidates.filter((member) => member.running);
 	const reachable = reachableFamilyFirst(addressing, running);
 
+	const words = wordsOf(addressing);
+
 	if (reachable.length === 0) {
-		const why = running.length === 0 ? "none of them is running" : "your rules reach none of them";
+		const why = running.length === 0 ? "none of them is running" : words.noneAllowed;
 
 		return {
-			refusal: `Refused: "${to}" names ${count} members, and ${why}. You can reach: ${reachableList(addressing)}.`,
+			refusal: `Refused: "${to}" names ${count} members, and ${why}. You can ${words.verb}: ${reachableList(addressing)}.`,
 		};
 	}
 
@@ -133,7 +166,7 @@ function ambiguous(addressing: TreeAddressing, to: string, candidates: readonly 
 		refusal:
 			reachable.length === count
 				? `Refused: "${to}" names ${count} members; use an id: ${listed}.`
-				: `Refused: "${to}" names ${count} members; you can reach: ${listed}.`,
+				: `Refused: "${to}" names ${count} members; you can ${words.verb}: ${listed}.`,
 	};
 }
 
@@ -197,7 +230,7 @@ function staleName(
 	const was = last ? describeTreeMember(addressing.members, last) : `a member no longer in the tree (id ${lastId})`;
 
 	return {
-		refusal: `Refused: "${to}" now names ${describeTreeMember(addressing.members, member)}, not ${was}, which you last messaged under that name; use an id.`,
+		refusal: `Refused: "${to}" now names ${describeTreeMember(addressing.members, member)}, not ${was}, which you last ${wordsOf(addressing).pastVerb} under that name; use an id.`,
 	};
 }
 
@@ -240,7 +273,7 @@ export function resolveTreeAddress(addressing: TreeAddressing, address: string):
 	const found = find(addressing, to);
 
 	if (found.member === addressing.self) {
-		return { refusal: `Refused: "${to}" is you; send to another member of your tree.` };
+		return { refusal: `Refused: "${to}" is you; ${wordsOf(addressing).notSelf}.` };
 	}
 
 	return found;

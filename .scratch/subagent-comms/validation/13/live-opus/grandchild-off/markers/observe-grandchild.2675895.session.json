@@ -1,0 +1,14 @@
+{
+  "agent": "observe-grandchild",
+  "name": "held-grand",
+  "pid": 2675895,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-14-418Z_3809940b-e730a926-28c0aef1-31d2.jsonl",
+  "sessionFile": "/tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-14-418Z_3809940b-e730a926-28c0aef1-31d2.jsonl",
+  "parentInbox": "/tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-09-200Z_275831e8-ae5b7afc-7331f7b7-122e.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-observe-descendant-ySs49O/sessions/grandchild-off/2026-10-27T15-34-09-200Z_275831e8-ae5b7afc-7331f7b7-122e.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/tmp/pi-fm-observe-descendant-ySs49O/artifacts/grandchild-off/artifacts/01a17dff-4504-763e-9764-78acee9dbf9c/tree",
+  "messagingOff": false
+}
