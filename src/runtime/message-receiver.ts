@@ -500,9 +500,10 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	pi.on("turn_end", () => acknowledgeRecorded());
 
 	pi.on("agent_settled", (event, settledCtx) => {
+		// A settle that was in flight during a reload reaches the replaced runtime (no `ctx`) with an invalid context.
+		if (!ctx || !place) return;
 		acknowledgeRecorded();
-
-		if (place) recovery.settled(settledCtx, place, event.aborted);
+		recovery.settled(settledCtx, place, event.aborted);
 	});
 
 	pi.on("agent_end", () => openTools.clear());
@@ -521,12 +522,15 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		return entries.length > 0 ? { entries: [...event.entries, ...entries], continue: true } : undefined;
 	});
 
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event, shutdownCtx) => {
 		stopWatching();
 
 		if (slot.active === consumer) slot.active = undefined;
 		ctx = undefined;
 		acknowledgeRecorded();
+
+		// The check of a settle this runtime will see only after the reload made its context invalid.
+		if (event.reason === "reload" && place) recovery.reloading(shutdownCtx, place);
 	});
 
 	return { start };

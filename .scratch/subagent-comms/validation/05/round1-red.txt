@@ -1,0 +1,215 @@
+# Round 1 red: the Escape-then-reload regression on the unfixed receiver (tip 6644995e8 plus the new test), 2026-10-27T11:13:07+01:00
+## Pi 1.2.0 (node_modules)
+▶ another extension loaded before the receiver
+  ✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (352.845183ms)
+✖ another extension loaded before the receiver (357.005541ms)
+▶ another extension loaded after the receiver
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (277.567905ms)
+✔ another extension loaded after the receiver (278.413624ms)
+ℹ tests 2
+ℹ suites 2
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2961.893825
+
+✖ failing tests:
+
+test at test/runtime/claimed-letter-recovery.test.ts:361:8
+✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (352.845183ms)
+  AssertionError [ERR_ASSERTION]: copies in the session
+  
+  0 !== 1
+  
+      at assertRecordedOnce (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:53:9)
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:396:10)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 2)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1
+## Pi 1.4.0 (installed, hooks)
+(node:4039055) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ another extension loaded before the receiver
+  ✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (1220.39099ms)
+✖ another extension loaded before the receiver (1224.429403ms)
+▶ another extension loaded after the receiver
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (281.843084ms)
+✔ another extension loaded after the receiver (283.003022ms)
+ℹ tests 2
+ℹ suites 2
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4677.453102
+
+✖ failing tests:
+
+test at test/runtime/claimed-letter-recovery.test.ts:361:8
+✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (1220.39099ms)
+  AssertionError [ERR_ASSERTION]: copies in the session
+  
+  0 !== 1
+  
+      at assertRecordedOnce (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:53:9)
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:396:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 2)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+exit 1
+
+# Round 1 red, final form of both regressions (the Escape-then-reload test and its no-file variant, which also pins the fence), on the unfixed receiver (src at 6644995e8), 2026-10-27T11:17:54+01:00
+## Pi 1.2.0 (node_modules)
+▶ another extension loaded before the receiver
+  ✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (349.562772ms)
+  ✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (262.780527ms)
+✖ another extension loaded before the receiver (615.985637ms)
+▶ another extension loaded after the receiver
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (289.608859ms)
+  ✔ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (268.603967ms)
+✔ another extension loaded after the receiver (559.203397ms)
+ℹ tests 4
+ℹ suites 2
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3841.96427
+
+✖ failing tests:
+
+test at test/runtime/claimed-letter-recovery.test.ts:406:8
+✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (349.562772ms)
+  AssertionError [ERR_ASSERTION]: the replaced runtime's late settle handler does nothing
+  + actual - expected
+  
+  + [
+  +   'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:409:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 2)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/claimed-letter-recovery.test.ts:422:8
+✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (262.780527ms)
+  AssertionError [ERR_ASSERTION]: the replaced runtime's late settle handler does nothing
+  + actual - expected
+  
+  + [
+  +   'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:425:11)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+exit 1
+## Pi 1.4.0 (installed, hooks)
+(node:4086531) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ another extension loaded before the receiver
+  ✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (1030.12364ms)
+  ✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (285.288562ms)
+✖ another extension loaded before the receiver (1319.282017ms)
+▶ another extension loaded after the receiver
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (280.674928ms)
+  ✔ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (279.034615ms)
+✔ another extension loaded after the receiver (560.9454ms)
+ℹ tests 4
+ℹ suites 2
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5200.549621
+
+✖ failing tests:
+
+test at test/runtime/claimed-letter-recovery.test.ts:406:8
+✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (1030.12364ms)
+  AssertionError [ERR_ASSERTION]: the replaced runtime's late settle handler does nothing
+  + actual - expected
+  
+  + [
+  +   'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:409:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 2)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/claimed-letter-recovery.test.ts:422:8
+✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (285.288562ms)
+  AssertionError [ERR_ASSERTION]: the replaced runtime's late settle handler does nothing
+  + actual - expected
+  
+  + [
+  +   'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/05-mail-survives-crash-escape-reload/test/runtime/claimed-letter-recovery.test.ts:425:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+exit 1

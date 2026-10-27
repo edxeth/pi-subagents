@@ -18,3 +18,64 @@
 ✖ failing tests:
 ✖ outside the TUI, an abort keeps the queued steer: the next run records it, once (247.35096ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+
+
+# Round 1 mutations (2026-10-27T10:18:16.158Z), each applied alone to src/runtime/message-receiver.ts, then reverted
+
+## Mutation A: remove the reload-shutdown recovery (the `recovery.reloading(shutdownCtx, place)` line in `session_shutdown`). Expected: the Escape-then-reload tests in the `before` order fail (no copy).
+## Pi 1.2.0
+  ✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (351.196102ms)
+  ✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (262.174716ms)
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (281.428805ms)
+  ✔ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (265.493197ms)
+ℹ tests 4
+ℹ pass 2
+ℹ fail 2
+  AssertionError [ERR_ASSERTION]: copies in the session
+  AssertionError [ERR_ASSERTION]: copies in the session
+## Pi 1.4.0
+  ✖ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (1070.360626ms)
+  ✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (283.533499ms)
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (265.37258ms)
+  ✔ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (268.078685ms)
+ℹ tests 4
+ℹ pass 2
+ℹ fail 2
+  AssertionError [ERR_ASSERTION]: copies in the session
+  AssertionError [ERR_ASSERTION]: copies in the session
+
+## Mutation B: remove the fence of the `agent_settled` handler (run the check whatever the runtime). Expected: the no-file variant fails with the replaced runtime's stale-context error.
+## Pi 1.2.0
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (370.605521ms)
+  ✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (262.606272ms)
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (275.638052ms)
+  ✔ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (265.438162ms)
+ℹ tests 4
+ℹ pass 3
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: the replaced runtime's late settle handler does nothing
+## Pi 1.4.0
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (1220.726975ms)
+  ✖ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (301.717816ms)
+  ✔ Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run (275.560877ms)
+  ✔ the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing (279.654326ms)
+ℹ tests 4
+ℹ pass 3
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: the replaced runtime's late settle handler does nothing
+
+
+## Mutation C (src/runtime/claimed-letter-recovery.ts): the reload shutdown treats every tracked letter as due (`each.dueAtRun = 0` at the start of `reloading`). Expected: the deferred-wake-then-reload test fails (a second copy).
+## Pi 1.2.0
+  ✖ a wake Pi deferred during agent_settled, then a /reload in that settle: its run records the letter once (409.799832ms)
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: copies in the session
+## Pi 1.4.0
+  ✖ a wake Pi deferred during agent_settled, then a /reload in that settle: its run records the letter once (1108.494883ms)
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: copies in the session
+

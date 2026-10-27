@@ -39,6 +39,20 @@ import type { MemberRelation } from "./message-rules.ts";
  * the session (loaded from the file after a crash or resume) and shown again
  * without a turn when missing.
  *
+ * `/reload` replaces the receiver's runtime but keeps the session and this
+ * process-wide map, so the new runtime's start skips the tracked letters. The
+ * TUI allows a reload while an earlier extension's `agent_settled` handler
+ * waits (Pi already reports idle); Pi then runs the replaced runtime's handler
+ * for that settle with a context the reload made invalid, and the new runtime
+ * never sees that settle. So the replaced runtime makes the settle's check at
+ * its reload shutdown, while its context is still valid: in the TUI a run
+ * settles normally only with an empty queue and an abort clears the queue, so
+ * a due letter the session does not hold by then was lost, and it is shown
+ * again without a turn. A letter due at a later run (a wake Pi deferred, which
+ * it keeps across the reload) is left to that run's settle. Outside the TUI
+ * the queue survives the reload and nothing is shown. The replaced runtime's
+ * late settle handler does nothing.
+ *
  * When the receiver stops checking a letter: when the transcript file records
  * it (the letter is deleted), or, in a session without a file (a `no-session`
  * child, a top-level `--no-session` session), once the session holds it: such
@@ -95,6 +109,8 @@ export interface ClaimedLetterRecovery {
 	acknowledge(transcript: string | undefined): void;
 	/** At `agent_settled`: show again the due letters the session does not hold. */
 	settled(ctx: ExtensionContext, place: RecoveryPlace, aborted: boolean): void;
+	/** At the reload shutdown, in the TUI: show again, without a turn, the due letters the session does not hold. */
+	reloading(ctx: ExtensionContext, place: RecoveryPlace): void;
 	/** At consumer start: take over the claimed letters this process does not track; drop the ones `rebuild` refuses. */
 	recover(
 		ctx: ExtensionContext,
@@ -143,24 +159,40 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps): Cla
 		}
 	}
 
+	/** The letters of `place` due by now that the session does not hold; a held one in a session without a file stops being checked. */
+	function missingDue(ctx: ExtensionContext, place: RecoveryPlace): ShownLetter[] {
+		const settledRun = deps.runs();
+		const due = [...shown].filter(([, letter]) => letter.inbox === place.inbox && letter.dueAtRun <= settledRun);
+
+		if (due.length === 0) return [];
+		const inSession = held(ctx);
+		const missing: ShownLetter[] = [];
+
+		for (const [id, letter] of due) {
+			if (inSession.has(id)) heldLetter(id, ctx);
+			else missing.push(letter);
+		}
+
+		return missing;
+	}
+
 	return {
 		track(inbox, claimed, message, startsRun) {
 			shown.set(claimed.id, { inbox, path: claimed.path, message, dueAtRun: deps.runs() + (startsRun ? 1 : 0) });
 		},
 		acknowledge,
 		settled(ctx, place, aborted) {
-			const settledRun = deps.runs();
-			const due = [...shown].filter(([, letter]) => letter.inbox === place.inbox && letter.dueAtRun <= settledRun);
-
-			if (due.length === 0) return;
-			const inSession = held(ctx);
-
-			for (const [id, letter] of due) {
-				if (inSession.has(id)) heldLetter(id, ctx);
+			for (const letter of missingDue(ctx, place)) {
 				// Outside the TUI an abort keeps Pi's queue: the steer lands in the next run.
-				else if (aborted && ctx.mode !== "tui") letter.dueAtRun = settledRun + 1;
+				if (aborted && ctx.mode !== "tui") letter.dueAtRun = deps.runs() + 1;
 				else if (letter.message) showAgain(letter, letter.message, ctx, aborted);
 			}
+		},
+		reloading(ctx, place) {
+			// Outside the TUI Pi's queue keeps a steer across the reload, and the next runtime's settle checks it.
+			if (ctx.mode !== "tui") return;
+
+			for (const letter of missingDue(ctx, place)) if (letter.message) showAgain(letter, letter.message, ctx, true);
 		},
 		recover(ctx, place, rebuild, drop) {
 			const untracked = listClaimedLetters(place.inbox).filter((claimed) => !shown.has(claimed.id));
