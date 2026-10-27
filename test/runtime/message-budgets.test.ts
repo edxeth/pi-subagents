@@ -187,7 +187,9 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 				detail: "idle; it reads this at its next turn",
 			});
 
+			// Pi starts a run: busy, and positively running.
 			h.setIdle(false);
+			h.recorder.emit({ type: "agent_start" }, h.ctx);
 			const steer = letter({ kind: "request", body: "A request to a working receiver steers it." });
 			assert.deepEqual(await h.deliver(steer), { id: steer.id, verdict: "accepted", detail: "working" });
 			assert.deepEqual(
@@ -459,6 +461,8 @@ installMessageReceiver(recorder.api, env, { pollIntervalMs: 20 });
 const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
 const inbox = inboxPathForSession(sessionFile);
 recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+// The child's print-mode run: busy, and positively running.
+recorder.emit({ type: "agent_start" }, ctx);
 for (const step of steps) {
 	if (step === "new task") recorder.emit({ type: "input", text: "the task", source: "interactive" }, ctx);
 	if (step === "send") {

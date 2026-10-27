@@ -1,0 +1,13 @@
+{
+  "agent": "comms-standalone",
+  "name": "standalone-probe",
+  "pid": 424247,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/standalone-off/2026-10-27T01-45-21-491Z_9bbbd865-c1554e6c-00894735-3f24.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/standalone-off/2026-10-27T01-45-21-491Z_9bbbd865-c1554e6c-00894735-3f24.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/standalone-off/2026-10-27T01-45-09-313Z_01a17b08-61be-7187-8af4-ee22bb38da31.jsonl.inbox",
+  "parentSession": null,
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": true
+}

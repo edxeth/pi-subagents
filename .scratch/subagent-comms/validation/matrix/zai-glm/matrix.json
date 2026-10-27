@@ -1,0 +1,101 @@
+{
+  "model": "zai/glm-5.3:max",
+  "rows": [
+    {
+      "scenario": "nested",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 86,
+      "failed": []
+    },
+    {
+      "scenario": "nested",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 76,
+      "failed": []
+    },
+    {
+      "scenario": "mixed",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 34,
+      "failed": []
+    },
+    {
+      "scenario": "mixed",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 45,
+      "failed": []
+    },
+    {
+      "scenario": "standalone",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 203,
+      "failed": []
+    },
+    {
+      "scenario": "standalone",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 89,
+      "failed": []
+    },
+    {
+      "scenario": "verifier",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 29,
+      "failed": []
+    },
+    {
+      "scenario": "rules",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 35,
+      "failed": []
+    },
+    {
+      "scenario": "budgets",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 22,
+      "failed": []
+    },
+    {
+      "scenario": "budgets",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 65,
+      "failed": []
+    },
+    {
+      "scenario": "observe",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 41,
+      "failed": []
+    },
+    {
+      "scenario": "observe",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 51,
+      "failed": []
+    }
+  ]
+}

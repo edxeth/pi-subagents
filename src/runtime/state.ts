@@ -77,6 +77,7 @@ export function buildCompletedSubagentResult(
 		parentClosePolicy: running.parentClosePolicy,
 		async: running.async !== false,
 		autoExit: running.autoExit,
+		noSession: running.noSession,
 		reportContextUsage: running.reportContextUsage,
 		deliveredTo: null,
 	};

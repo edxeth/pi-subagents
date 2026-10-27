@@ -1,0 +1,13 @@
+{
+  "agent": "comms-rules-open",
+  "name": "rules-open",
+  "pid": 422241,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-05-630Z_b3c29332-da92d90c-ea974b78-bbca.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-05-630Z_b3c29332-da92d90c-ea974b78-bbca.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-00-244Z_01a17b08-3e52-70ac-a8e4-d8e4a6e7d744.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-00-244Z_01a17b08-3e52-70ac-a8e4-d8e4a6e7d744.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent",
+  "messagingOff": false
+}

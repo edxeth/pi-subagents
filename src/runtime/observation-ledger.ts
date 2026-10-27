@@ -3,6 +3,7 @@ import { emptyMessageSpend, type MessageBudgetSpend } from "../session/message-b
 import {
 	getTaskBudgetSidecarPath,
 	readTaskBudgetSidecar,
+	removeTaskBudgetSidecar,
 	type TaskBudget,
 	writeTaskBudgetSidecar,
 } from "../session/task-budget-sidecar.ts";
@@ -98,13 +99,19 @@ export function restoreObservationTask(sessionFile: string | undefined): void {
 	);
 }
 
-/** New task input: a new task identity, and the budget and the record of what was seen start over. */
+/**
+ * New task input: a new task identity, and the budget and the record of what
+ * was seen start over. The old budget file is removed rather than rewritten
+ * (a missing file restores as a fresh task), so a session that never spends
+ * anything, such as a top-level session that launches no subagent, gets no file.
+ */
 export function startObservationTask(sessionFile: string | undefined): void {
 	ledger.sessionFile = sessionFile;
 	ledger.task = newTask();
 	ledger.seen.clear();
 	ledger.unchangedThisTurn.clear();
-	persistTask();
+
+	if (sessionFile !== undefined) removeTaskBudgetSidecar(sessionFile);
 }
 
 /** A new turn: unchanged calls are counted again from zero. */

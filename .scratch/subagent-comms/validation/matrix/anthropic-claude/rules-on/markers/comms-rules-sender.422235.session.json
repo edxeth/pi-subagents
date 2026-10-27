@@ -1,0 +1,13 @@
+{
+  "agent": "comms-rules-sender",
+  "name": "rules-sender",
+  "pid": 422235,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-05-607Z_0787355b-9d8e0c63-6f807c32-2676.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-05-607Z_0787355b-9d8e0c63-6f807c32-2676.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-00-244Z_01a17b08-3e52-70ac-a8e4-d8e4a6e7d744.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/rules-on/2026-10-27T01-45-00-244Z_01a17b08-3e52-70ac-a8e4-d8e4a6e7d744.jsonl",
+  "messageTo": "children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}

@@ -143,6 +143,8 @@ export interface CompletedSubagentResult extends SubagentResult {
 	blocking?: boolean;
 	async: boolean;
 	autoExit?: boolean;
+	/** True for a `no-session` child: it kept no session file, so it cannot be resumed. */
+	noSession?: boolean;
 	reportContextUsage?: boolean;
 	deliveredTo: CompletedDelivery | null;
 }

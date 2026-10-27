@@ -1,0 +1,18 @@
+▶ a verifier attempt refuses letters at intake (ADR 0006)
+  ✔ creates no inbox of its own (9.594229ms)
+  ✔ drops a letter written straight into its inbox with a receipt naming the rule, and deletes it (28.293441ms)
+  ✔ stops refusing at shutdown: a later letter stays queued (102.500192ms)
+  ✔ installs nothing with messaging off (102.137083ms)
+✔ a verifier attempt refuses letters at intake (ADR 0006) (245.464606ms)
+▶ a print-mode verifier attempt with the refusing receiver still exits (regression)
+  ✔ exits after session shutdown (1562.567736ms)
+  ✔ exits even when shutdown never runs, because every handle is unref'd (1554.952555ms)
+✔ a print-mode verifier attempt with the refusing receiver still exits (regression) (3118.142795ms)
+ℹ tests 6
+ℹ suites 2
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5592.338881

@@ -1,0 +1,21 @@
+{
+  "model": "zai/glm-5.3:max",
+  "rows": [
+    {
+      "scenario": "verifier",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 28,
+      "failed": []
+    },
+    {
+      "scenario": "observe",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 14,
+      "failed": []
+    }
+  ]
+}

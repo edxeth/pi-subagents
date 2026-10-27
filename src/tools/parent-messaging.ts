@@ -109,7 +109,7 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 		place: (ctx) => {
 			const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
 
-			return { inbox: ownInboxPath(sessionFile, env), transcript: sessionFile, parentInbox: undefined };
+			return { inbox: ownInboxPath(sessionFile, env), transcript: sessionFile, parent: undefined };
 		},
 		// A resumed session rejoins its tree: children it launched before may have written while it was away.
 		startsAtSessionStart: (ctx) => {

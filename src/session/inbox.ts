@@ -239,6 +239,11 @@ export function readClaimedLetter(claimed: ClaimedLetter): Letter | undefined {
 	return { id: claimed.id, kind, body, replyTo, sentAt, from };
 }
 
+/** Remove an inbox with every letter, claimed letter and receipt in it; a missing inbox is fine. */
+export function removeInbox(inbox: string): void {
+	rmSync(inbox, { recursive: true, force: true });
+}
+
 export function deleteClaimedLetter(path: string): void {
 	rmSync(path, { force: true });
 }

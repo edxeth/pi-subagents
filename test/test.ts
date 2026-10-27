@@ -44,17 +44,27 @@ await import("./runtime/message-envelope.test.ts");
 
 await import("./runtime/message-receiver.test.ts");
 
+await import("./runtime/message-receiver-identity.test.ts");
+
+await import("./runtime/message-receiver-delivery-state.test.ts");
+
 await import("./runtime/message-sender.test.ts");
 
 await import("./runtime/message-targets.test.ts");
 
 await import("./runtime/message-receiver-exit.test.ts");
 
+await import("./runtime/message-receiver-no-session.test.ts");
+
+await import("./runtime/attempt-intake-refusal.test.ts");
+
 await import("./runtime/message-budgets.test.ts");
 
 await import("./runtime/task-scope.test.ts");
 
 await import("./launch/parent-inbox-env.test.ts");
+
+await import("./launch/no-session-cleanup.test.ts");
 
 await import("./runtime/parent-inbox-receiver.test.ts");
 
@@ -225,6 +235,8 @@ await import("./launch/autoexit-persistence.test.ts");
 await import("./launch/child-launch-plan.test.ts");
 
 await import("./launch/builtin-extension-launch.test.ts");
+
+await import("./launch/child-message-tool-launch.test.ts");
 
 await import("./launch/child-env.test.ts");
 

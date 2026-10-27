@@ -1,0 +1,21 @@
+{
+  "model": "openai/gpt-6.1-sol:high",
+  "rows": [
+    {
+      "scenario": "verifier",
+      "mode": "on",
+      "model": "openai/gpt-6.1-sol:high",
+      "outcome": "pass",
+      "seconds": 14,
+      "failed": []
+    },
+    {
+      "scenario": "observe",
+      "mode": "on",
+      "model": "openai/gpt-6.1-sol:high",
+      "outcome": "pass",
+      "seconds": 8,
+      "failed": []
+    }
+  ]
+}

@@ -16,23 +16,28 @@ import {
 	type Letter,
 	listPendingLetters,
 	readClaimedLetter,
+	removeInbox,
 	writeReceipt,
 } from "../session/inbox.ts";
-import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
+import { createRecordedLetterScanner } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
+import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
 import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import {
+	AGENTLESS_SUBAGENT,
 	childFacts,
+	launchedParentAgent,
 	type MemberFacts,
 	type MemberRelation,
 	parentFactsFromAgent,
 	readOwnMessageRules,
 	ruleMatches,
 } from "./message-rules.ts";
+import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
 
 /**
@@ -62,6 +67,12 @@ import { installTaskScope } from "./task-scope.ts";
  * live handle would keep a `pi -p` child, and the parent waiting for its exit,
  * alive forever.
  *
+ * The transcript check reads only what Pi appended since the last check
+ * (`inbox-transcript.ts`). It stops for a letter once a run that started after
+ * the letter was shown has settled: every way of showing a letter (a steer, a
+ * wake, a quiet append, the closing cutoff) has recorded it by then, unless
+ * Escape cleared the queued steer. Such a letter stays in `claimed/`.
+ *
  * Out of scope here: showing claimed letters again after a crash, an Escape or
  * a reload (ticket 05).
  */
@@ -69,11 +80,16 @@ import { installTaskScope } from "./task-scope.ts";
 /** The backstop poll beside the folder watcher, which can miss events (network folders, a recreated inbox). */
 const INBOX_POLL_INTERVAL_MS = 1000;
 
-/** What one process keeps across `/reload`: one consumer, and the claimed letters not yet found in the transcript. */
-interface ReceiverSlot {
+/**
+ * What one process keeps across `/reload`: one consumer, the claimed letters
+ * not yet found in the transcript, and the delivery state (`receiver-delivery-state.ts`).
+ */
+interface ReceiverSlot extends DeliveryStateSlot {
 	active: { close(): void } | undefined;
 	/** Letter id to claimed path. */
 	unacknowledged: Map<string, string>;
+	/** Letter id to the run count (`DeliveryState.runs`) when it was shown; optional for a slot an older runtime made. */
+	shownAtRun?: Map<string, number>;
 }
 
 declare global {
@@ -85,13 +101,21 @@ export interface MessageReceiverOptions {
 	pollIntervalMs?: number;
 }
 
+/** A subagent's parent as its launch names it. */
+interface LaunchedParent {
+	/** The parent's inbox, which identifies letters from the parent. */
+	inbox: string;
+	/** The parent's agent from `PI_SUBAGENT_PARENT_AGENT`: "" is the top-level session; undefined a launch from before it. */
+	agent: string | undefined;
+}
+
 /** Where a receiver reads, from the session it serves. */
 export interface ReceiverPlace {
 	inbox: string;
 	/** The session file whose transcript records shown letters; undefined when the session writes none. */
 	transcript: string | undefined;
-	/** The parent's inbox, which identifies letters from the parent; undefined for a top-level session. */
-	parentInbox: string | undefined;
+	/** Undefined for a top-level session, or a subagent whose launch named no parent inbox. */
+	parent: LaunchedParent | undefined;
 }
 
 export interface InboxReceiverOptions extends MessageReceiverOptions {
@@ -142,12 +166,18 @@ function isOneShot(ctx: ExtensionContext): boolean {
 /** The receipt state for a child whose parent waits for its result (ADR 0006, "Receipts"). */
 const AWAITED_STATE = "waiting for your result; your parent reads this after you finish";
 
+/** The receipt state while the operator's stop holds (ADR 0006, "Interactive, run just stopped by Escape"). */
+const STOPPED_STATE = "recorded without a turn because the session was stopped";
+
+/** The name the top-level session writes into its letters (`src/tools/parent-messaging.ts`). */
+const TOP_LEVEL_NAME = "root";
+
 /**
  * Who sent a letter, from this receiver's own facts: `facts` is what its
- * `message-from` rule matches; `awaited` when this session waits for that
- * child's result.
+ * `message-from` rule matches; `shownAs` the name and agent the envelope
+ * shows; `awaited` when this session waits for that child's result.
  */
-type KnownSender = EnvelopeSender & { facts: MemberFacts; awaited: boolean };
+type KnownSender = EnvelopeSender & { facts: MemberFacts; shownAs: Letter["from"]; awaited: boolean };
 
 /**
  * The drop reason for a sender that is neither this session's parent nor a
@@ -158,9 +188,15 @@ function unknownSenderRefusal(messageFrom: MessageRule): string {
 	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(messageFrom)}) does not allow it`;
 }
 
-/** Whether showing a letter starts a turn: a request that arrives while an interactive receiver is idle. */
-function wouldWake(kind: Letter["kind"], phase: DrainPhase, current: ExtensionContext): boolean {
-	return phase === "live" && kind === "request" && current.isIdle() && !isOneShot(current);
+/** How the receiver finds its session when it claims a letter: the closing cutoff, or what `DeliveryState` says. */
+type ClaimState = "cutoff" | "running" | "idle";
+
+/**
+ * Whether showing a letter starts a turn: a request that arrives while an
+ * interactive receiver is idle and the operator has not just stopped it.
+ */
+function wouldWake(letter: Letter, phase: DrainPhase, state: ClaimState, current: ExtensionContext, stopped: boolean) {
+	return phase === "live" && letter.kind === "request" && state === "idle" && !stopped && !isOneShot(current);
 }
 
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
@@ -196,7 +232,15 @@ function intakeRefusal(
  */
 export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOptions): InboxReceiver {
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
-	const slot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined, unacknowledged: new Map() });
+
+	const slot: ReceiverSlot = (globalThis.piSubagentsMessageReceiverV1 ??= {
+		active: undefined,
+		unacknowledged: new Map(),
+	});
+
+	const delivery: DeliveryState = trackDeliveryState(pi, slot);
+	const scanner = createRecordedLetterScanner(SUBAGENT_MESSAGE_CUSTOM_TYPE);
+
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
 	let place: ReceiverPlace | undefined;
@@ -213,16 +257,39 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	const consumer = { close: stopWatching };
 
-	/** The sender as this receiver knows it: its parent or a child this process launched; undefined for anyone else. */
+	/**
+	 * The sender as this receiver knows it: its parent or a child this process
+	 * launched; undefined for anyone else. The rule facts and the shown identity
+	 * come from the launch (the parent's agent) or the launch record (the
+	 * child's name and agent), never from the letter; only a parent's name,
+	 * which no launch passes, is the letter's own.
+	 */
 	function senderOf(letter: Letter, here: ReceiverPlace, current: ExtensionContext): KnownSender | undefined {
-		// The parent's agent is the one its runtime writes into its letters; "" is the top-level session.
-		if (here.parentInbox !== undefined && letter.from.inbox === here.parentInbox) {
-			return { relation: "parent", facts: parentFactsFromAgent(letter.from.agent), awaited: false };
+		const { parent } = here;
+
+		if (parent !== undefined && letter.from.inbox === parent.inbox) {
+			const facts = parentFactsFromAgent(parent.agent);
+			const name = facts.root ? TOP_LEVEL_NAME : letter.from.name;
+
+			return {
+				relation: "parent",
+				facts,
+				shownAs: { ...letter.from, name, agent: parent.agent ?? letter.from.agent },
+				awaited: false,
+			};
 		}
 
 		const child = messageFamily()?.childByInbox(letter.from.inbox, current.sessionManager, here.inbox);
 
-		return child && { relation: "child", id: child.id, facts: childFacts(child.agent), awaited: child.awaited };
+		return (
+			child && {
+				relation: "child",
+				id: child.id,
+				facts: childFacts(child.agent),
+				shownAs: { ...letter.from, name: child.name, agent: child.agent ?? AGENTLESS_SUBAGENT },
+				awaited: child.awaited,
+			}
+		);
 	}
 
 	function busyState(): string {
@@ -234,20 +301,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	}
 
 	/** Show one accepted letter and return the receiver state its receipt names. */
-	function show(
-		message: IncomingMessage,
-		phase: DrainPhase,
-		current: ExtensionContext,
-		drafts: CustomMessageEntryDraft[],
-		wakes: boolean,
-	) {
-		if (phase === "cutoff") {
+	function show(message: IncomingMessage, state: ClaimState, drafts: CustomMessageEntryDraft[], wakes: boolean) {
+		if (state === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
 
 			return "finishing; it reads this before its run ends";
 		}
 
-		if (!current.isIdle()) {
+		if (state === "running") {
 			// Seen at the next tool boundary; a steer waits behind a running tool call.
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 
@@ -260,23 +321,31 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return "idle; this request starts a turn";
 		}
 
-		// A note, a print-mode session, or session start: recorded without a turn, read at the next one.
+		// A note, a print-mode session, session start, or a stopped session: recorded without a turn, read at the next one.
 		pi.sendMessage(message, { triggerTurn: false });
 
-		return "idle; it reads this at its next turn";
+		return delivery.stopped() ? STOPPED_STATE : "idle; it reads this at its next turn";
 	}
 
-	/** Claim one letter: drop it with a receipt, or show it and answer with the receiver's state. */
+	/**
+	 * Claim one letter: drop it with a receipt, or show it and answer with the
+	 * receiver's state. Returns false, without claiming, while the session is
+	 * busy without a run: the letter and the ones after it wait in the inbox.
+	 */
 	function take(
 		name: string,
 		phase: DrainPhase,
 		current: ExtensionContext,
 		here: ReceiverPlace,
 		drafts: CustomMessageEntryDraft[],
-	) {
+	): boolean {
+		// Decided per letter: a wake for the letter before this one has just made the session busy.
+		const activity = phase === "cutoff" ? "cutoff" : delivery.activity(current);
+
+		if (activity === "held") return false;
 		const claimed = claimLetter(here.inbox, name);
 
-		if (!claimed) return;
+		if (!claimed) return true;
 		const letter = readClaimedLetter(claimed);
 		const sender = letter && senderOf(letter, here, current);
 
@@ -288,11 +357,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (!letter || !sender) {
 			drop(letter ? unknownSenderRefusal(options.messageFrom) : "the letter could not be read");
 
-			return;
+			return true;
 		}
 
-		const content = renderMessageEnvelope(letter, current.cwd, sender);
-		const wakes = wouldWake(letter.kind, phase, current);
+		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
+		const wakes = wouldWake(letter, phase, activity, current, delivery.stopped());
 
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
 		const refusal =
@@ -301,7 +370,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (refusal) {
 			drop(refusal);
 
-			return;
+			return true;
 		}
 
 		const message: IncomingMessage = {
@@ -312,15 +381,18 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 				letterId: letter.id,
 				kind: letter.kind,
 				relation: sender.relation,
-				from: { name: letter.from.name, agent: letter.from.agent },
+				from: { name: sender.shownAs.name, agent: sender.shownAs.agent },
 				replyTo: letter.replyTo,
 			},
 		};
 
-		const state = show(message, phase, current, drafts, wakes);
+		const state = show(message, activity, drafts, wakes);
 		slot.unacknowledged.set(letter.id, claimed.path);
+		(slot.shownAtRun ??= new Map()).set(letter.id, delivery.runs());
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
+
+		return true;
 	}
 
 	function drain(phase: DrainPhase): CustomMessageEntryDraft[] {
@@ -330,7 +402,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (!current || !here || (cutOff && phase !== "cutoff")) return drafts;
 
-		for (const name of listPendingLetters(here.inbox)) take(name, phase, current, here, drafts);
+		for (const name of listPendingLetters(here.inbox)) {
+			if (!take(name, phase, current, here, drafts)) break;
+		}
 
 		return drafts;
 	}
@@ -342,9 +416,26 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (slot.unacknowledged.size === 0 || !transcript) return;
 		const pending = new Set(slot.unacknowledged.keys());
 
-		for (const id of findRecordedLetterIds(transcript, SUBAGENT_MESSAGE_CUSTOM_TYPE, pending)) {
+		for (const id of scanner.scan(transcript, pending)) {
 			deleteClaimedLetter(slot.unacknowledged.get(id) ?? "");
 			slot.unacknowledged.delete(id);
+			slot.shownAtRun?.delete(id);
+		}
+	}
+
+	/** Stop checking the letters a settled run that started after them did not record; they stay claimed. */
+	function forgetUnrecorded(): void {
+		const shownAtRun = (slot.shownAtRun ??= new Map());
+
+		for (const id of slot.unacknowledged.keys()) {
+			const shown = shownAtRun.get(id);
+
+			// A letter an older runtime showed: from now on, like a letter shown now.
+			if (shown === undefined) shownAtRun.set(id, delivery.runs());
+			else if (shown < delivery.runs()) {
+				slot.unacknowledged.delete(id);
+				shownAtRun.delete(id);
+			}
 		}
 	}
 
@@ -406,6 +497,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	pi.on("turn_end", () => acknowledgeRecorded());
 
+	pi.on("agent_settled", () => {
+		acknowledgeRecorded();
+		forgetUnrecorded();
+	});
+
 	pi.on("agent_end", () => openTools.clear());
 
 	// The closing cutoff (ADR 0006): a print-mode run drains its inbox once just
@@ -435,8 +531,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 /**
  * Install the receiver for this child session. Nothing is installed when
- * messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`), outside a subagent, or
- * in an `llm-as-a-verifier` attempt, which has no inbox (attempts stay independent).
+ * messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`) or outside a subagent.
+ * An `llm-as-a-verifier` attempt gets a receiver that only refuses
+ * (`attempt-intake-refusal.ts`): attempts stay independent.
  */
 export function installMessageReceiver(
 	pi: ExtensionAPI,
@@ -445,13 +542,22 @@ export function installMessageReceiver(
 ): void {
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
+	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile) return;
+
+	if (isVerifierAttemptSession(sessionFile)) {
+		installAttemptIntakeRefusal(pi, inboxPathForSession(sessionFile), options);
+
+		return;
+	}
+
+	// The parent passes its inbox and agent at launch, resume and wrap-up; an empty inbox means the child cannot
+	// recognize its parent.
+	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
 
 	const place: ReceiverPlace = {
 		inbox: inboxPathForSession(sessionFile),
 		transcript: sessionFile,
-		// The parent passes its inbox at launch, resume and wrap-up; an empty value means the child cannot recognize its parent.
-		parentInbox: env.PI_SUBAGENT_PARENT_INBOX || undefined,
+		parent: parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined,
 	};
 
 	// Before the receiver: its session_start restores the task the drain at session start charges.
@@ -462,5 +568,12 @@ export function installMessageReceiver(
 		messageFrom: readOwnMessageRules(env).messageFrom,
 		place: () => place,
 		startsAtSessionStart: () => true,
+	});
+
+	// ADR 0006, "Session without a file": a no-session child (Pi's in-memory session, which reports no file) writes
+	// no transcript and cannot be resumed, so its letters die with its process. Registered after the receiver, whose
+	// shutdown stops claiming first. A reload keeps the process and the receiver.
+	pi.on("session_shutdown", (event, ctx) => {
+		if (event.reason === "quit" && ctx.sessionManager.getSessionFile() === undefined) removeInbox(place.inbox);
 	});
 }

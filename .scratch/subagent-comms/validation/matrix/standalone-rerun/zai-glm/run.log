@@ -1,0 +1,53 @@
+model zai/glm-5.3:max; runs standalone:on, standalone:off
+
+== standalone-on ==
+  PASS [standalone-on] top level exited with code 0 within the run limit (code 0 )
+  PASS [standalone-on] top-level session found (/tmp/pi-fm-comms-matrix-T010S2/sessions/standalone-on/2026-10-27T03-09-03-812Z_01a17b55-33c2-760a-bfc0-72dca27a1866.jsonl)
+  PASS [standalone-on] standalone-probe opened hold_step
+  PASS [standalone-on] standalone-probe: its parent inbox is the top level's inbox (/tmp/pi-fm-comms-matrix-T010S2/sessions/standalone-on/2026-10-27T03-09-03-812Z_01a17b55-33c2-760a-bfc0-72dca27a1866.jsonl.inbox)
+  PASS [standalone-on] standalone child has no parent session link
+  PASS [standalone-on] standalone-probe: the parent note was accepted (Accepted by standalone-probe (running codemode for 2s). Message id: m-6f4da7b1.)
+  PASS [standalone-on] standalone-probe: the receipt names the open tool that holds hold_step (Accepted by standalone-probe (running codemode for 2s). Message id: m-6f4da7b1.)
+  PASS [standalone-on] standalone-probe: the parent note reached the model (relation parent) ([{"event":"context-envelope","letterId":"m-6f4da7b1","relation":"parent","kind":"note","at":1793070570823,"pid":988698}])
+  PASS [standalone-on] standalone-probe: its note to the parent was accepted, parent waits for its result (Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-f46d8886.)
+  PASS [standalone-on] standalone-probe: the top level records its envelope (relation child) after the sync wait (launch #8, envelope #9)
+  PASS [standalone-on] standalone: the session records the parent envelope (m-6f4da7b1)
+  PASS [standalone-on] standalone: the session records its own receipt
+  PASS [standalone-on] nosession-probe opened hold_step
+  PASS [standalone-on] nosession-probe: its parent inbox is the top level's inbox (/tmp/pi-fm-comms-matrix-T010S2/sessions/standalone-on/2026-10-27T03-09-03-812Z_01a17b55-33c2-760a-bfc0-72dca27a1866.jsonl.inbox)
+  PASS [standalone-on] no-session child runs without a session file
+  PASS [standalone-on] no-session child's receiver created its inbox beside PI_SUBAGENT_SESSION (/tmp/pi-subagents/sessions/2026-10-27T03-09-14-574Z_87c37cc9-cab887e2-7e0e227d-ff24.jsonl.inbox)
+  PASS [standalone-on] no-session child's temporary session path is gone after the run (/tmp/pi-subagents/sessions/2026-10-27T03-09-14-574Z_87c37cc9-cab887e2-7e0e227d-ff24.jsonl)
+  PASS [standalone-on] no-session child's inbox is gone after the run, with every letter in it ({"exists":false,"pending":[],"claimed":[]})
+  PASS [standalone-on] nosession-probe: the parent note was accepted (Accepted by nosession-probe (running codemode for 2s). Message id: m-ff8f6184.)
+  PASS [standalone-on] nosession-probe: the receipt names the open tool that holds hold_step (Accepted by nosession-probe (running codemode for 2s). Message id: m-ff8f6184.)
+  PASS [standalone-on] nosession-probe: the parent note reached the model (relation parent) ([{"event":"context-envelope","letterId":"m-ff8f6184","relation":"parent","kind":"note","at":1793070591647,"pid":988704}])
+  PASS [standalone-on] nosession-probe: its note to the parent was accepted, parent waits for its result (Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-fbfa8229.)
+  PASS [standalone-on] nosession-probe: the top level records its envelope (relation child) after the sync wait (launch #8, envelope #10)
+  PASS standalone-on in 65 s; evidence /home/devkit/pi-subagents-comms/final-fixes/.scratch/subagent-comms/validation/matrix/standalone-rerun/zai-glm/standalone-on
+
+== standalone-off ==
+  PASS [standalone-off] top level exited with code 0 within the run limit (code 0 )
+  PASS [standalone-off] top-level session found (/tmp/pi-fm-comms-matrix-T010S2/sessions/standalone-off/2026-10-27T03-10-09-227Z_01a17b56-3349-755b-8a11-1b4f943c1daf.jsonl)
+  PASS [standalone-off] standalone-probe opened hold_step
+  PASS [standalone-off] standalone-probe: its parent inbox is the top level's inbox (/tmp/pi-fm-comms-matrix-T010S2/sessions/standalone-off/2026-10-27T03-10-09-227Z_01a17b56-3349-755b-8a11-1b4f943c1daf.jsonl.inbox)
+  PASS [standalone-off] standalone child has no parent session link
+  PASS [standalone-off] standalone-probe has no subagent_message tool
+  PASS [standalone-off] standalone-probe: the parent note is queued (Queued for standalone-probe: no receipt yet. Message id: m-1199af6e.)
+  PASS [standalone-off] standalone-probe: no envelope reached the model
+  PASS [standalone-off] standalone-probe: the note stays pending and unclaimed while the child runs ({"exists":true,"pending":["001793070647254-000000000003-m-1199af6e.json"],"claimed":[]})
+  PASS [standalone-off] standalone-probe: the note stays pending after the child exits ({"exists":true,"pending":["001793070647254-000000000003-m-1199af6e.json"],"claimed":[]})
+  PASS [standalone-off] nosession-probe opened hold_step
+  PASS [standalone-off] nosession-probe: its parent inbox is the top level's inbox (/tmp/pi-fm-comms-matrix-T010S2/sessions/standalone-off/2026-10-27T03-10-09-227Z_01a17b56-3349-755b-8a11-1b4f943c1daf.jsonl.inbox)
+  PASS [standalone-off] no-session child runs without a session file
+  PASS [standalone-off] no-session child's temporary session path is gone after the run (/tmp/pi-subagents/sessions/2026-10-27T03-10-24-487Z_14324149-f89e1857-4403a53e-741c.jsonl)
+  PASS [standalone-off] no-session child's inbox is gone after the run, with every letter in it ({"exists":false,"pending":[],"claimed":[]})
+  PASS [standalone-off] nosession-probe has no subagent_message tool
+  PASS [standalone-off] nosession-probe: the parent note is queued (Queued for nosession-probe: no receipt yet. Message id: m-a6204ba3.)
+  PASS [standalone-off] nosession-probe: no envelope reached the model
+  PASS [standalone-off] nosession-probe: the note stays pending and unclaimed while the child runs ({"exists":true,"pending":["001793070669103-000000000004-m-a6204ba3.json"],"claimed":[]})
+  PASS standalone-off in 76 s; evidence /home/devkit/pi-subagents-comms/final-fixes/.scratch/subagent-comms/validation/matrix/standalone-rerun/zai-glm/standalone-off
+
+scenario | mode | outcome | seconds
+standalone | on | pass | 65
+standalone | off | pass | 76

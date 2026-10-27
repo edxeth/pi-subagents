@@ -69,6 +69,12 @@ export function resolveChildTarget(
 	if (named) return named;
 	const ended = [...completed].find((result) => result.id === to || result.name === to);
 
+	if (ended?.noSession) {
+		return {
+			refusal: `Refused: ${ended.name} (${ended.id}) has ended, so no message reaches it. It ran with no-session and kept no session file, so it cannot be resumed; launch a new subagent and put the message in its task.`,
+		};
+	}
+
 	if (ended) {
 		const where = ended.sessionFile ? `sessionFile ${ended.sessionFile}` : "its session file";
 

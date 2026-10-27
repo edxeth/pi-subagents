@@ -1,0 +1,13 @@
+{
+  "agent": "comms-alpha",
+  "name": "alpha-probe",
+  "pid": 402639,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-31-004Z_3d1691a3-664f8c2d-4327ee23-4e48.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-31-004Z_3d1691a3-664f8c2d-4327ee23-4e48.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-25-560Z_f5724750-7daf221b-a6fdd7c3-79e4.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-25-560Z_f5724750-7daf221b-a6fdd7c3-79e4.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}

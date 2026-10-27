@@ -1,0 +1,215 @@
+▶ the parent's identity at intake comes from the launch, not the letter (ADR 0006, Identity)
+  ✖ message-from: parent:reviewer, launched by "worker", letter claims "reviewer": dropped (25.839082ms)
+  ✖ message-from: parent:worker, launched by "worker", letter claims "reviewer": accepted (12.976008ms)
+  ✖ message-from: root, launched by "worker", letter claims "": dropped (7.749804ms)
+  ✖ message-from: -root, launched by "worker", letter claims "": accepted (7.211742ms)
+  ✖ message-from: root, launched by "", letter claims "worker": accepted (7.892211ms)
+  ✖ message-from: parent:worker, launched by "", letter claims "worker": dropped (7.723963ms)
+  ✖ message-from: root, launched by no launch-time agent, letter claims "": dropped (8.216837ms)
+  ✖ shows the parent under the agent its launch named, whatever the letter claims (16.176795ms)
+✖ the parent's identity at intake comes from the launch, not the letter (ADR 0006, Identity) (97.298027ms)
+ℹ tests 8
+ℹ suites 1
+ℹ pass 0
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2347.934844
+
+✖ failing tests:
+
+test at test/runtime/message-receiver-identity.test.ts:56:8
+✖ message-from: parent:reviewer, launched by "worker", letter claims "reviewer": dropped (25.839082ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'accepted'
+  - 'dropped'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:59:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'accepted',
+    expected: 'dropped',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-receiver-identity.test.ts:56:8
+✖ message-from: parent:worker, launched by "worker", letter claims "reviewer": accepted (12.976008ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'dropped'
+  - 'accepted'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:59:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'dropped',
+    expected: 'accepted',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-receiver-identity.test.ts:56:8
+✖ message-from: root, launched by "worker", letter claims "": dropped (7.749804ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'accepted'
+  - 'dropped'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:59:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'accepted',
+    expected: 'dropped',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-receiver-identity.test.ts:56:8
+✖ message-from: -root, launched by "worker", letter claims "": accepted (7.211742ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'dropped'
+  - 'accepted'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:59:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'dropped',
+    expected: 'accepted',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-receiver-identity.test.ts:56:8
+✖ message-from: root, launched by "", letter claims "worker": accepted (7.892211ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'dropped'
+  - 'accepted'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:59:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'dropped',
+    expected: 'accepted',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-receiver-identity.test.ts:56:8
+✖ message-from: parent:worker, launched by "", letter claims "worker": dropped (7.723963ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'accepted'
+  - 'dropped'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:59:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'accepted',
+    expected: 'dropped',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-receiver-identity.test.ts:56:8
+✖ message-from: root, launched by no launch-time agent, letter claims "": dropped (8.216837ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'accepted'
+  - 'dropped'
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:59:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'accepted',
+    expected: 'dropped',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/message-receiver-identity.test.ts:63:7
+✖ shows the parent under the agent its launch named, whatever the letter claims (16.176795ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   agent: '',
+  -   agent: 'worker',
+      name: 'boss'
+    }
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/message-receiver-identity.test.ts:67:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { name: 'boss', agent: '' },
+    expected: { name: 'boss', agent: 'worker' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+▶ a parent receives its children's messages (ADR 0006, ticket 04)
+  ✖ shows a child under the name and agent its launch record holds, not the ones its letter claims (70.047789ms)
+✖ a parent receives its children's messages (ADR 0006, ticket 04) (73.776651ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2314.935372
+
+✖ failing tests:
+
+test at test/runtime/parent-inbox-receiver.test.ts:225:7
+✖ shows a child under the name and agent its launch record holds, not the ones its letter claims (70.047789ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   agent: 'reviewer',
+  +   name: 'boss'
+  -   agent: 'worker',
+  -   name: 'scout'
+    }
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/final-fixes/test/runtime/parent-inbox-receiver.test.ts:236:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 1)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { name: 'boss', agent: 'reviewer' },
+    expected: { name: 'scout', agent: 'worker' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
