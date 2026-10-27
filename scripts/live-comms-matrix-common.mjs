@@ -11,6 +11,11 @@
  *   `subagent_message` tool result, every tool call (nested calls inside a
  *   codemode script included), and the session shutdown. The context log
  *   is the only record of what a `no-session` child saw: it writes no transcript.
+ *   On request (`holdReload`) the fixture holds the reload shutdown of a
+ *   `/reload` until the harness releases it. Pi loads `-e` extensions first
+ *   (the child extension), then the config root's `extensions/` folder (this
+ *   fixture), and awaits each handler in that order; so during the hold the
+ *   old runtime's inbox receiver has stopped and the new one has not started.
  * - Process, marker, session-JSONL and evidence helpers. Every verdict is
  *   read from structured fields: letter ids, custom message types, tool names,
  *   receipt verdicts. Model-written text is kept as evidence only.
@@ -50,6 +55,9 @@ export const AWAITED_RECEIPT_PREFIX =
 /** How long a held child may stay in `hold_step` when the harness never releases it. */
 const HOLD_LIMIT_MS = 150_000;
 
+/** How long a requested reload hold keeps the reload waiting when the harness never releases it. */
+const RELOAD_HOLD_LIMIT_MS = 15_000;
+
 const POLL_MS = 200;
 
 /** Tools that coordinate rather than do the delegated work; a parent that calls them did not duplicate a child. */
@@ -76,6 +84,7 @@ const markers = process.env.PI_SUBAGENT_LIVE_MARKERS;
 const agent = process.env.PI_SUBAGENT_AGENT || "root";
 const prefix = markers ? join(markers, agent + "." + process.pid) : "";
 const HOLD_LIMIT_MS = Number(process.env.PI_SUBAGENT_LIVE_HOLD_LIMIT_MS || "${HOLD_LIMIT_MS}");
+const RELOAD_HOLD_LIMIT_MS = ${RELOAD_HOLD_LIMIT_MS};
 const POLL_MS = 200;
 const MESSAGE_TYPE = "subagent_message";
 
@@ -171,7 +180,17 @@ export default function (pi) {
 		log({ event: "tool-start", tool: event.toolName, toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId ?? null });
 	});
 
-	pi.on("session_shutdown", (event) => log({ event: "shutdown", reason: event?.reason ?? null }));
+	pi.on("session_shutdown", async (event) => {
+		log({ event: "shutdown", reason: event?.reason ?? null });
+		if (event?.reason !== "reload" || !existsSync(join(markers, agent + ".hold-reload"))) return;
+		log({ event: "reload-hold-start" });
+		const deadline = Date.now() + RELOAD_HOLD_LIMIT_MS;
+		const go = join(markers, agent + ".release-reload");
+		while (!existsSync(go) && Date.now() < deadline) {
+			await new Promise((done) => setTimeout(done, 20));
+		}
+		log({ event: "reload-hold-end", reason: existsSync(go) ? "released" : "limit" });
+	});
 }
 `;
 
@@ -334,6 +353,15 @@ export function releaseAgent(dir, agent) {
 /** Release only the n-th `hold_step` (from 1) of each process of one agent. */
 export function releaseHold(dir, agent, index) {
 	writeFileSync(join(dir, `${agent}.release-${index}`), String(Date.now()));
+}
+
+/** Ask the fixture to hold the next `/reload` of an agent, after its old runtime shut down, until `releaseReload`. */
+export function holdReload(dir, agent) {
+	writeFileSync(join(dir, `${agent}.hold-reload`), String(Date.now()));
+}
+
+export function releaseReload(dir, agent) {
+	writeFileSync(join(dir, `${agent}.release-reload`), String(Date.now()));
 }
 
 export function releaseAll(dir) {

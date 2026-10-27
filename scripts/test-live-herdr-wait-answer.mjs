@@ -35,6 +35,19 @@
  *   after it asked, the parent gets one "needs input" (subagent_ping) with
  *   the question and no completed or failed result (never a timeout), and
  *   the child's tab closes.
+ * - reload-answer: the answer start; the harness types /reload in the
+ *   waiting child's pane. Asserted: one reload shutdown and a reload session
+ *   start in the same process, then the wait again (footer with the original
+ *   deadline, pane open, no sidecar, no run, no outcome). The parent's answer
+ *   then wakes the child, and it completes.
+ * - reload-window: the answer arrives inside the reload. The fixture holds the
+ *   reload after the old runtime's shutdown handlers ran (the child extension
+ *   loads before it); the harness writes the parent's answer, checks that no
+ *   receiver claims it for longer than the inbox poll, and then lets the
+ *   reload go on, so the new runtime's start finds the answer waiting in the
+ *   inbox. Asserted: the receipt "idle; this request
+ *   starts a turn", one envelope the model saw, a child run, a completed
+ *   result with no "needs input", the tab closed.
  * - off: the control with PI_SUBAGENT_DISABLE_MESSAGING=1 for the parent and
  *   so for the child: no subagent_message tool, no question, a completed
  *   result, the tab closes.
@@ -48,7 +61,7 @@
  * fixture logs per scenario.
  *
  * Needs Herdr and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-wait-answer.mjs [answer] [takeover] [deadline] [off]
+ * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-wait-answer.mjs [answer] [takeover] [deadline] [reload-answer] [reload-window] [off]
  * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
  */
 import { execFileSync } from "node:child_process";
@@ -57,7 +70,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { publishLetter } from "../src/runtime/message-sender.ts";
 import { getSubagentExitSidecarPath } from "../src/session/exit-sidecar.ts";
-import { createLetterId, inboxPathForSession, takeReceipt } from "../src/session/inbox.ts";
+import { createLetterId, inboxPathForSession, listPendingLetters, takeReceipt } from "../src/session/inbox.ts";
 import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
 import {
 	agentFrontmatter,
@@ -66,6 +79,7 @@ import {
 	createChecks,
 	envelopeEntries,
 	extensionSource,
+	holdReload,
 	lastAssistantText,
 	prepareMatrixRoot,
 	readActiveTools,
@@ -73,6 +87,7 @@ import {
 	readSessionMarkers,
 	releaseAgent,
 	releaseAll,
+	releaseReload,
 	resultText,
 	saveEvidence,
 	SUBAGENT_MESSAGE,
@@ -127,8 +142,15 @@ const TAKEOVER_STATUS = "Auto-exit disabled";
 /** The rule line above the Pi TUI footer. */
 const FOOTER_RULE = "────";
 
-/** How often the harness looks for the reload shutdown, to write an answer into the reload window. */
+/** How often the harness looks for the reload shutdown. */
 const RELOAD_POLL_MS = 20;
+
+/**
+ * How long the answer waits in the held reload window before the harness lets
+ * the reload go on: longer than the receiver's 1 s inbox poll, so a receiver
+ * that still ran would have claimed it.
+ */
+const RELOAD_WINDOW_HOLD_MS = 2500;
 
 /** What the operator types into the child's pane after /auto-exit in the takeover scenario. */
 const OPERATOR_PROMPT = "Operator check: has your parent answered yet? Reply in one line.";
@@ -852,7 +874,10 @@ async function scenarioDeadline(_ctx, run, checks, scenario) {
 	};
 }
 
-/** Type /reload into the waiting child's pane; returns once the old runtime has shut down for the reload. */
+/**
+ * Type /reload into the waiting child's pane; returns the old runtime's reload
+ * shutdown event and how many Enter presses it took.
+ */
 async function typeReload(run, scenario, pane) {
 	const since = Date.now();
 
@@ -864,17 +889,19 @@ async function typeReload(run, scenario, pane) {
 	runHerdr(["pane", "send-text", pane, "/reload"]);
 	await sleep(500);
 	const deadline = Date.now() + 30_000;
+	let enters = 0;
 
 	// Sequential on purpose: Enter again when the command menu took the first one; poll fast to catch the reload window.
 	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
 	while (Date.now() < deadline) {
 		runHerdr(["pane", "send-keys", pane, "Enter"]);
+		enters += 1;
 		const settle = Date.now() + 4000;
 
 		while (Date.now() < settle) {
 			const event = reloaded();
 
-			if (event) return event;
+			if (event) return { event, enters };
 			await sleep(RELOAD_POLL_MS);
 		}
 	}
@@ -914,7 +941,7 @@ async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 
 	if (!pane) throw new Error("The child's pane is gone before the reload.");
 	const reloadedAt = Date.now();
-	await typeReload(run, scenario, pane);
+	const { enters } = await typeReload(run, scenario, pane);
 	await waitFor(
 		"the child's footer to show the wait after the reload",
 		() => (waitFacts(run, scenario, reloadedAt).footerWaits ? true : undefined),
@@ -933,6 +960,7 @@ async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 			reload.processes === 1,
 		JSON.stringify(reload),
 	);
+	checks.record("Enter presses /reload took", enters);
 	checks.check(
 		"after the reload the child waits again: footer, pane open, no sidecar, no run, no outcome",
 		waitingNow(after) && after.runs === 0 && misses.length === 0,
@@ -948,6 +976,7 @@ async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 		summary: {
 			...start,
 			reload,
+			enters,
 			afterReload: after,
 			releasedAt,
 			...answered,
@@ -958,7 +987,7 @@ async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 	};
 }
 
-/** reload-window: the harness writes the parent's answer right after the old runtime shut down for /reload. */
+/** reload-window: the harness writes the parent's answer while the fixture holds the reload between the old and the new runtime. */
 async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 	const { agent, code } = scenario;
 	const start = await askAndSettle(run, checks, scenario);
@@ -975,8 +1004,17 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 	const marker = childSession(run, agent).marker;
 	const childInbox = inboxPathForSession(marker.sessionEnv);
 	const answerId = createLetterId();
+	holdReload(run.markers, agent);
 	const reloadedAt = Date.now();
-	const shutdown = await typeReload(run, scenario, pane);
+	const { event: shutdown, enters } = await typeReload(run, scenario, pane);
+
+	const held = await waitFor(
+		"the fixture to hold the reload",
+		() => childEventsAfter(run, agent, "reload-hold-start", shutdown.at - 1)[0],
+		run,
+		30_000,
+	);
+
 	publishLetter(
 		{ label: scenario.name, inbox: childInbox },
 		{ inbox: marker.parentInbox, name: "root", agent: "", cwd: run.workDir },
@@ -984,7 +1022,18 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 		answerId,
 	);
 	const publishedAt = Date.now();
-	const restartedBeforePublish = readSessionMarkers(run.markers, agent)[0]?.reason === "reload";
+	await sleep(RELOAD_WINDOW_HOLD_MS);
+	const pendingInWindow = listPendingLetters(childInbox).some((name) => name.includes(answerId));
+	const receiptInWindow = existsSync(join(childInbox, "receipts", answerId + ".json"));
+	const releasedAt = Date.now();
+	releaseReload(run.markers, agent);
+
+	const holdEnd = await waitFor(
+		"the fixture to end the reload hold",
+		() => childEventsAfter(run, agent, "reload-hold-end", held.at - 1)[0],
+		run,
+		30_000,
+	);
 
 	const receipt = await waitFor(
 		"the child's receipt for the answer",
@@ -1021,11 +1070,25 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 		reload.reloadShutdowns === 1 && reload.markerReason === "reload" && reload.processes === 1,
 		JSON.stringify(reload),
 	);
-	checks.record("the answer was written after the reload shutdown; the new runtime had already started then", {
-		shutdownAt: shutdown.at,
-		publishedAt,
-		restartedBeforePublish,
-	});
+	checks.check(
+		"the answer landed inside the reload window: written while the reload was held after the old runtime's shutdown, and still unclaimed with no receipt when the reload went on",
+		shutdown.at <= held.at &&
+			held.at <= publishedAt &&
+			publishedAt + RELOAD_WINDOW_HOLD_MS <= releasedAt &&
+			pendingInWindow &&
+			!receiptInWindow &&
+			holdEnd.reason === "released",
+		JSON.stringify({
+			shutdownAt: shutdown.at,
+			heldAt: held.at,
+			publishedAt,
+			releasedAt,
+			pendingInWindow,
+			receiptInWindow,
+			holdEnd: holdEnd.reason,
+		}),
+	);
+	checks.record("Enter presses /reload took", enters);
 	checks.check(
 		"the answer's receipt says it starts a turn in the waiting child",
 		receipt.verdict === "accepted" && receipt.detail === "idle; this request starts a turn",
@@ -1060,7 +1123,16 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 	return {
 		parent,
 		child,
-		summary: { ...start, reload, answerId, receipt, report, ...timelines(run, { parent, child }) },
+		summary: {
+			...start,
+			reload,
+			enters,
+			window: { shutdownAt: shutdown.at, heldAt: held.at, publishedAt, releasedAt, pendingInWindow, receiptInWindow },
+			answerId,
+			receipt,
+			report,
+			...timelines(run, { parent, child }),
+		},
 	};
 }
 
