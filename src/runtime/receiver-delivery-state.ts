@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { trackUnsettledRun } from "./unsettled-run.ts";
+import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
 
 /**
  * What a message receiver needs to know about its session before it shows a
@@ -16,7 +16,7 @@ import { trackUnsettledRun } from "./unsettled-run.ts";
  * without a run, and decides again, budgets included, once the session is
  * idle or running. A held letter is not claimed, so its sender sees "queued".
  * Pi reports idle before its `agent_settled` handlers have run, so a run that
- * has not settled for this package (`unsettled-run.ts`, kept across
+ * has not settled for the receiver (`unsettled-run.ts`, kept across
  * `/reload`) holds letters too: the settle may yet report an Escape.
  *
  * The stopped state: a run that ends with `aborted: true` (the operator's
@@ -34,7 +34,7 @@ import { trackUnsettledRun } from "./unsettled-run.ts";
 export type ReceiverActivity = "running" | "held" | "idle";
 
 /** The part of the receiver's reload slot this module owns. */
-export interface DeliveryStateSlot {
+export interface DeliveryStateSlot extends UnsettledRunSlot {
 	/** The operator stopped the last run and gave no input since. */
 	stopped?: boolean;
 	/** `agent_start` events this process has seen, across reloads. */
@@ -49,7 +49,11 @@ export interface DeliveryState {
 }
 
 export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot): DeliveryState {
-	const run = trackUnsettledRun(pi);
+	// The stopped state is set in the same step that opens the gate, so no poll sees the gap.
+	const run = trackUnsettledRun(pi, slot, (event) => {
+		if (event.aborted) slot.stopped = true;
+	});
+
 	let compacting = false;
 
 	pi.on("session_start", (event) => {
@@ -61,10 +65,6 @@ export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot): D
 
 	pi.on("agent_start", () => {
 		slot.runs = (slot.runs ?? 0) + 1;
-	});
-
-	pi.on("agent_settled", (event) => {
-		if (event.aborted) slot.stopped = true;
 	});
 
 	pi.on("input", (event) => {

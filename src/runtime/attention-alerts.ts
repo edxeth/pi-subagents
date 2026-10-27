@@ -18,7 +18,7 @@ import { currentChildState, type ProcessProbe } from "./child-observation.ts";
 import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
-import { trackUnsettledRun } from "./unsettled-run.ts";
+import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
 
 /** Custom message type of a needs-attention alert; the main extension renders it. */
 export const ATTENTION_ALERT_MESSAGE_TYPE = "subagent_attention";
@@ -50,7 +50,7 @@ export interface AttentionAlertDetails {
 type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & { details: AttentionAlertDetails };
 
 /** What one process keeps across `/reload`, which replaces the extension instance but keeps the session. */
-interface AttentionAlertSlot {
+interface AttentionAlertSlot extends UnsettledRunSlot {
 	/**
 	 * Children, generations and reasons already alerted on in this process, so
 	 * a reload does not alert twice. A key is added only when its alert is
@@ -64,7 +64,8 @@ interface AttentionAlertSlot {
 declare global {
 	/**
 	 * Versioned like `piSubagentsParentDeliveryV1`: the runtimes before and
-	 * after a reload share it. V3 drops V2's queue-loss bookkeeping.
+	 * after a reload share it. V3 drops V2's queue-loss bookkeeping; its
+	 * optional `unsettled` field is the alerts' run gate (`unsettled-run.ts`).
 	 */
 	var piSubagentsAttentionAlertsV3: AttentionAlertSlot | undefined;
 }
@@ -222,7 +223,7 @@ const PROBE: ProcessProbe = { isProcessAlive: isPidAlive };
  *   poll records with `triggerTurn: false` too until the next `agent_start` or
  *   a session start other than a reload. A manual compaction aborts a
  *   streaming run the same way (`:2230-2231`) and counts as a stop.
- * - From `agent_start` until `agent_settled` reaches this package, the
+ * - From `agent_start` until `agent_settled` reaches the alerts, the
  *   parent counts as busy even when `isIdle()` is already true (`:685-689`):
  *   a wake sent while an earlier extension's settle handler waits would start
  *   a run after an Escape the handler has not reported yet. That state
@@ -246,7 +247,11 @@ const PROBE: ProcessProbe = { isProcessAlive: isPidAlive };
  * says so in the session, instead of crashing the process from a timer.
  */
 export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL_MS): void {
-	const run = trackUnsettledRun(pi);
+	// The Escape stop is set in the same step that opens the gate, so no poll sees the gap.
+	const run = trackUnsettledRun(pi, slot, (event) => {
+		slot.stoppedByEscape = event.aborted;
+	});
+
 	const sink = parentMessageSink(pi);
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let ctx: ExtensionContext | undefined;
@@ -340,9 +345,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		}),
 	);
 	pi.on("agent_settled", (event, settledCtx) => {
-		slot.stoppedByEscape = event.aborted;
-
-		// A runtime a reload replaced keeps the stop and does nothing else: its context is no longer valid.
+		// A runtime a reload replaced has kept the stop (`trackUnsettledRun`) and does nothing else: its context is no longer valid.
 		if (!run.current()) return;
 		guarded(() => {
 			const recorded = recordedAlertIds(settledCtx.sessionManager.getEntries());

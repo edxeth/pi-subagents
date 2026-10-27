@@ -16,6 +16,7 @@ import {
 import { Type } from "typebox";
 import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
 import { resumeParentDelivery, suspendParentDelivery } from "../../src/runtime/parent-delivery.ts";
+import { trackDeliveryState } from "../../src/runtime/receiver-delivery-state.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import {
@@ -87,6 +88,12 @@ interface ParentOptions {
 	 * order before a manual compaction starts.
 	 */
 	slowSettle?: { ms: number; order: "before" | "after" };
+	/**
+	 * Load the message receiver's delivery state (`trackDeliveryState`) in an
+	 * extension before the gated settle handler (`holdSettle`), which comes
+	 * before the alerts: two production consumers of the run state in one session.
+	 */
+	receiverStateFirst?: boolean;
 }
 
 /** A parent session whose first run stays open until released or aborted; later requests answer "Noted.". */
@@ -124,6 +131,9 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		noContextFiles: true,
 		systemPrompt: "Offline attention-alert test.",
 		extensionFactories: [
+			(pi) => {
+				if (options.receiverStateFirst) trackDeliveryState(pi, {});
+			},
 			(pi) => {
 				if (options.slowSettle?.order === "before") waitAtSettle(pi, options.slowSettle.ms);
 				// Another extension's settle handler that waits for the test once `holdSettle` arms it.
@@ -450,6 +460,31 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		// The TUI refuses `/reload` only while Pi streams or compacts (interactive-mode.js, the reload command).
 		assert.equal(parent.session.isStreaming || parent.session.isCompacting, false, "the TUI would allow the reload");
 		await parent.session.reload();
+		await sleep(POLLS_MS);
+		settle.release();
+		await aborted;
+		await run;
+		await sleep(POLLS_MS);
+
+		assert.equal(parent.requests(), 1, "no model request after the Escape");
+		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1"], "recorded once, without a turn");
+		assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
+	});
+
+	// Each consumer of the run state keeps its own gate: the receiver reaching the settle first must not
+	// release the alerts before they have seen the abort, while another extension's settle handler waits.
+	void it("starts no run after Escape when an earlier consumer's settle ran and an awaited settle handler sits before the alerts", async (t) => {
+		startObservationTask(undefined);
+		const parent = await parentSession(t, { mode: "tui", holdIn: "stream", receiverStateFirst: true });
+		const run = parent.session.prompt("Probe the children.");
+		await parent.holding;
+		failingChild();
+		await sleep(POLLS_MS);
+
+		const settle = parent.holdSettle();
+		parent.session.clearQueue();
+		const aborted = parent.session.abort();
+		await settle.entered;
 		await sleep(POLLS_MS);
 		settle.release();
 		await aborted;

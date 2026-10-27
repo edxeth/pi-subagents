@@ -1,23 +1,36 @@
-import { trackUnsettledRun } from "../../src/runtime/unsettled-run.ts";
+import type { AgentSettledEvent } from "@earendil-works/pi-coding-agent";
+import { trackUnsettledRun, type UnsettledRunSlot } from "../../src/runtime/unsettled-run.ts";
 import { assert, describe, ExtensionRecorder, extensionContext, it } from "../support/index.ts";
 
 /**
- * The run state `src/runtime/unsettled-run.ts` keeps across `/reload`: Pi
- * runs the replaced runtime's handlers for a settle that was in flight during
- * the reload, so the state is shared and the replaced runtime is fenced. Each
- * recorder below is one extension runtime of the same process.
+ * The run gate `src/runtime/unsettled-run.ts` keeps per consumer across
+ * `/reload`: Pi runs the replaced runtime's handlers for a settle that was in
+ * flight during the reload, so the gate lives in the consumer's slot and the
+ * replaced runtime is fenced. Each recorder below is one extension runtime of
+ * the same process.
  */
+
+/** A consumer's slot with a stop latch, as the alerts and the receiver keep one. */
+type ConsumerSlot = UnsettledRunSlot & { stopped?: boolean };
+
+function latch(slot: ConsumerSlot) {
+	return (event: AgentSettledEvent) => {
+		slot.stopped = event.aborted;
+	};
+}
+
 void describe("an unsettled run across /reload", () => {
 	void it("stays unsettled across a reload until the replaced runtime's settle handler runs", () => {
 		const ctx = extensionContext();
+		const slot: ConsumerSlot = {};
 		const first = new ExtensionRecorder();
-		const firstRun = trackUnsettledRun(first);
+		const firstRun = trackUnsettledRun(first, slot, latch(slot));
 		first.emit({ type: "session_start", reason: "startup" }, ctx);
 		first.emit({ type: "agent_start" }, ctx);
 		first.emit({ type: "session_shutdown", reason: "reload" }, ctx);
 
 		const reloaded = new ExtensionRecorder();
-		const reloadedRun = trackUnsettledRun(reloaded);
+		const reloadedRun = trackUnsettledRun(reloaded, slot, latch(slot));
 		reloaded.emit({ type: "session_start", reason: "reload" }, ctx);
 
 		assert.equal(reloadedRun.unsettled(), true, "the reloaded runtime sees the run the replaced one started");
@@ -27,21 +40,58 @@ void describe("an unsettled run across /reload", () => {
 		// The settle that was in flight during the reload: Pi runs the replaced runtime's handler.
 		first.emit({ type: "agent_settled", aborted: true }, ctx);
 		assert.equal(reloadedRun.unsettled(), false);
+		assert.equal(slot.stopped, true, "the replaced runtime's settle set the latch");
 	});
 
 	void it("starts settled in a session that is not a reload", () => {
 		const ctx = extensionContext();
+		const slot: ConsumerSlot = {};
 		const first = new ExtensionRecorder();
-		trackUnsettledRun(first);
+		trackUnsettledRun(first, slot, latch(slot));
 		first.emit({ type: "session_start", reason: "startup" }, ctx);
 		first.emit({ type: "agent_start" }, ctx);
 		first.emit({ type: "session_shutdown", reason: "new" }, ctx);
 
 		const next = new ExtensionRecorder();
-		const nextRun = trackUnsettledRun(next);
+		const nextRun = trackUnsettledRun(next, slot, latch(slot));
 		assert.equal(nextRun.current(), false, "not current before its session starts");
 		next.emit({ type: "session_start", reason: "new" }, ctx);
 
 		assert.equal(nextRun.unsettled(), false, "another session has no run in flight");
+	});
+});
+
+void describe("an unsettled run with two consumers", () => {
+	void it("opens each consumer's gate only at that consumer's settle, with its latch already set", () => {
+		const ctx = extensionContext();
+		// Two extensions: Pi delivers the settle to them one by one, so the first may see it long before the second.
+		const receiverSide = new ExtensionRecorder();
+		const alertSide = new ExtensionRecorder();
+		const receiverSlot: ConsumerSlot = {};
+		const alertSlot: ConsumerSlot = {};
+		let alertGateSeenOpenWithoutLatch = false;
+
+		const receiverRun = trackUnsettledRun(receiverSide, receiverSlot, latch(receiverSlot));
+
+		const alertRun = trackUnsettledRun(alertSide, alertSlot, (event) => {
+			// The callback runs before the gate opens.
+			if (!alertSlot.unsettled) alertGateSeenOpenWithoutLatch = true;
+			alertSlot.stopped = event.aborted;
+		});
+
+		for (const side of [receiverSide, alertSide]) {
+			side.emit({ type: "session_start", reason: "startup" }, ctx);
+			side.emit({ type: "agent_start" }, ctx);
+		}
+
+		receiverSide.emit({ type: "agent_settled", aborted: true }, ctx);
+		assert.equal(receiverRun.unsettled(), false);
+		assert.equal(alertRun.unsettled(), true, "the alerts stay gated until their own settle");
+		assert.equal(alertSlot.stopped, undefined, "and have not seen the abort yet");
+
+		alertSide.emit({ type: "agent_settled", aborted: true }, ctx);
+		assert.equal(alertRun.unsettled(), false);
+		assert.equal(alertSlot.stopped, true);
+		assert.equal(alertGateSeenOpenWithoutLatch, false);
 	});
 });
