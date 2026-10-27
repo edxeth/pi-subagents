@@ -18,6 +18,7 @@ import {
 	listPendingLetters,
 	readClaimedLetter,
 	removeInbox,
+	returnClaimedLetter,
 	writeReceipt,
 } from "../session/inbox.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
@@ -278,8 +279,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	/**
 	 * Claim one letter: drop it with a receipt, or show it and answer with the
-	 * receiver's state. Returns false, without claiming, while the session is
-	 * busy without a run: the letter and the ones after it wait in the inbox.
+	 * receiver's state. Returns false while the session is busy without a run,
+	 * and in the start drain for the answer a reloaded hold waits for: the
+	 * letter and the ones after it wait in the inbox.
 	 */
 	function take(
 		name: string,
@@ -304,6 +306,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		}
 
 		const { message, content, letter, sender } = rebuilt;
+
+		// The start drain never wakes; the answer a hold kept across a /reload waits for the live drain, after the
+		// new runtime has re-armed the hold (`answer-hold.ts`). The letters after it wait with it, in order.
+		if (phase === "start" && answersAwaitedQuestion(letter, sender.relation)) {
+			returnClaimedLetter(here.inbox, claimed);
+
+			return false;
+		}
 
 		// A child's question this session cannot answer while the child runs leaves unshown (`question-intake.ts`).
 		if (declineQuestion(here.inbox, claimed, letter, sender, isOneShot(current))) return true;

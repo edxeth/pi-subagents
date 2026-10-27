@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isJsonObject, type JsonObject, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
 
 /**
@@ -213,6 +213,11 @@ export function claimLetter(inbox: string, fileName: string): ClaimedLetter | un
 	}
 
 	return { id, path };
+}
+
+/** Put a claimed letter back among the pending ones, under its own name, for a later drain. */
+export function returnClaimedLetter(inbox: string, claimed: ClaimedLetter): void {
+	renameSync(claimed.path, join(inbox, basename(claimed.path)));
 }
 
 /**

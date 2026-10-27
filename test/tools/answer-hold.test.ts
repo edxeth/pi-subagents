@@ -1,6 +1,8 @@
 import type { TestContext } from "node:test";
 import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
+import { publishLetter } from "../../src/runtime/message-sender.ts";
 import { answersAwaitedQuestion, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
+import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
 import { isEscapeKey } from "../../src/tools/answer-hold.ts";
 import { answerLetters, type Child, loadChild, QUESTION, sidecar } from "../support/child-question.ts";
 import {
@@ -25,6 +27,9 @@ import { agentEndEvent, agentStartEvent, inputEvent, messageEndEvent } from "./e
  */
 
 const DEADLINE_SECONDS = 60;
+
+/** Real time the receiver's live drain gets to show a letter after a reload. */
+const ANSWER_WAIT_LIMIT_MS = 5000;
 
 const INTERACTIVE_AUTO_EXIT = {
 	PI_SUBAGENT_SURFACE: "pane-1",
@@ -68,9 +73,13 @@ function paneRuntime(recorder: ExtensionRecorder): Runtime {
 	return { recorder, ctx, shutdowns: () => shutdowns, input: () => listener };
 }
 
-/** `/reload` of the idle child: the runtime shuts down for a reload, and a new runtime of the extension starts. */
-function reload(t: TestContext, pane: Pane): Runtime {
+/**
+ * `/reload` of the idle child: the runtime shuts down for a reload, and a new
+ * runtime of the extension starts; `between` runs in the gap, when no receiver reads the inbox.
+ */
+function reload(t: TestContext, pane: Pane, between: () => void = () => undefined): Runtime {
 	pane.recorder.emit({ type: "session_shutdown", reason: "reload" }, pane.ctx);
+	between();
 	const recorder = new ExtensionRecorder();
 	subagentDoneExtension(recorder.api);
 	const next = paneRuntime(recorder);
@@ -191,6 +200,61 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		endTurn(t, next, "Imported with schema v2.");
 		assert.equal(next.shutdowns(), 1);
 		assert.equal(pane.shutdowns(), 0, "the old runtime's context is never used again");
+		assert.equal(sidecar(pane.child.sessionFile)?.type, "done");
+	});
+
+	// Review round 2, P2: the new receiver's start drain records letters without a turn.
+	void it("an answer that arrives during the reload waits for the restored hold and wakes the child", async (t) => {
+		const pane = await paneWithOpenQuestion(t);
+		endTurn(t, pane);
+		const answerId = createLetterId();
+		const laterId = createLetterId();
+		const inbox = inboxPathForSession(pane.child.sessionFile);
+		const parent = { inbox: pane.child.parentInbox, name: "root", agent: "", cwd: "/repo" };
+
+		const next = reload(t, pane, () => {
+			publishLetter(
+				{ label: "scout", inbox },
+				parent,
+				{ kind: "note", body: "Use schema v2.", replyTo: pane.id },
+				answerId,
+			);
+			publishLetter(
+				{ label: "scout", inbox },
+				parent,
+				{ kind: "note", body: "Keep the old table.", replyTo: undefined },
+				laterId,
+			);
+		});
+
+		// The live drain (inbox watcher or poll, on real timers) shows it after the restored hold.
+		const limit = performance.now() + ANSWER_WAIT_LIMIT_MS;
+
+		while (next.recorder.sentMessages.length < 2 && performance.now() < limit) {
+			// Polling is sequential by nature; setTimeout is mocked here.
+			// oxlint-disable-next-line no-await-in-loop
+			await new Promise((done) => setImmediate(done));
+		}
+
+		const [answer, later] = next.recorder.sentMessages;
+		assert.deepEqual(answer.message.details, {
+			letterId: answerId,
+			kind: "note",
+			relation: "parent",
+			from: { name: "root", agent: "" },
+			replyTo: pane.id,
+		});
+		assert.deepEqual(answer.options, { deliverAs: "steer", triggerTurn: true }, "the answer wakes the child");
+		assert.equal(
+			JSON.stringify(later.message.details).includes(laterId),
+			true,
+			"the letter sent after it waits with it and comes after it",
+		);
+		assert.equal(takeReceipt(inbox, answerId)?.detail, "idle; this request starts a turn");
+		assert.equal(openQuestion(), undefined, "it answers the question");
+		next.recorder.emit(agentStartEvent(), next.ctx);
+		endTurn(t, next, "Imported with schema v2.");
+		assert.equal(next.shutdowns(), 1);
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "done");
 	});
 

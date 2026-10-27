@@ -98,3 +98,22 @@ restored
 == Round 1, the stale-deadline guard (no mutation entry: equivalent while M6's subscription holds)
 src/tools/answer-hold.ts, the deadline callback ends the run only when the open question is still the one it held for.
 The hold now ends when its question settles (killed mutation M6), and that clears the deadline timer, so the callback cannot run for an answered or ended question; a replaced question needs a new ask, which needs the old one settled first (one open question per member). Removing the guard alone therefore changes no reachable behavior; it is defense in depth for the reviewer's "a stale deadline callback must never close an answered or replaced question".
+
+== Round 2, M11: the awaited answer is deferred in every phase
+File: src/runtime/message-receiver.ts
+- if (phase === "start" && answersAwaitedQuestion(letter, sender.relation)) {
++ if (answersAwaitedQuestion(letter, sender.relation)) {
+Command: node --test test/tools/answer-hold.test.ts
+Killed: the reload-window case fails (the answer is never shown: it is put back on every drain); the file then never exits, because the deferred letter keeps the live drain busy, and the run was stopped at the 550 s tool limit.
+restored
+
+
+== Round 2, M12: the start drain goes on after the deferred answer (order lost)
+File: src/runtime/message-receiver.ts, line 315 (after returnClaimedLetter)
+- return false;
++ return true;
+Command: node --test test/tools/answer-hold.test.ts
+  ✖ an answer that arrives during the reload waits for the restored hold and wakes the child (1064.647594ms)
+ℹ pass 11
+ℹ fail 1
+restored
