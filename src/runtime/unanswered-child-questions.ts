@@ -27,8 +27,12 @@ import { takeReceipt } from "../session/inbox.ts";
 interface ShownQuestion {
 	questionId: string;
 	shownAt: number;
-	/** Replies sent to the question that came back "queued" and have no receipt read yet. */
-	queuedReplies: string[];
+	/**
+	 * Replies sent to the question that came back "queued" and have no receipt
+	 * read yet. Absent in an entry the runtime before this field wrote: a
+	 * `/reload` keeps the slot and its entries, which still guard their question.
+	 */
+	queuedReplies?: string[];
 	/** The last queued reply whose late receipt said "dropped", with the receiver's reason. */
 	droppedReply?: { id: string; reason: string };
 }
@@ -58,7 +62,7 @@ export function noteChildQuestionShown(
 	relation: string,
 ): void {
 	if (relation === "child" && letter.kind === "question") {
-		ledger().set(letter.from.inbox, { questionId: letter.id, shownAt: Date.now(), queuedReplies: [] });
+		ledger().set(letter.from.inbox, { questionId: letter.id, shownAt: Date.now() });
 	}
 }
 
@@ -78,7 +82,7 @@ export function noteReplySent(
 	if (replyTo === undefined || shown?.questionId !== replyTo) return;
 
 	if (reply.verdict === "accepted") ledger().delete(inbox);
-	else if (reply.verdict === "queued") shown.queuedReplies.push(reply.messageId);
+	else if (reply.verdict === "queued") shown.queuedReplies = [...(shown.queuedReplies ?? []), reply.messageId];
 }
 
 /**
@@ -87,17 +91,18 @@ export function noteReplySent(
  * Returns false when one was accepted, so the question is answered.
  */
 function stillUnansweredAfterLateReceipts(inbox: string, shown: ShownQuestion): boolean {
-	// The loop reads the array it started with; the filter below replaces the property, not that array.
-	for (const id of shown.queuedReplies) {
+	const stillQueued: string[] = [];
+
+	for (const id of shown.queuedReplies ?? []) {
 		const receipt = takeReceipt(inbox, id);
 
 		if (receipt?.verdict === "accepted") return false;
 
-		if (receipt) {
-			shown.queuedReplies = shown.queuedReplies.filter((queued) => queued !== id);
-			shown.droppedReply = { id, reason: receipt.detail };
-		}
+		if (receipt) shown.droppedReply = { id, reason: receipt.detail };
+		else stillQueued.push(id);
 	}
+
+	shown.queuedReplies = stillQueued;
 
 	return true;
 }
@@ -117,7 +122,7 @@ export function unansweredChildQuestion(inbox: string, runStartedAt: number): Un
 		return undefined;
 	}
 
-	const queued = shown.queuedReplies.at(-1);
+	const queued = shown.queuedReplies?.at(-1);
 	const dropped = shown.droppedReply;
 
 	if (queued !== undefined)

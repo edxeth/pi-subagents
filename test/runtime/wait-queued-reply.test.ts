@@ -117,6 +117,13 @@ async function lateReceiptWritten(h: ReturnType<typeof receiverHarness>, id: str
 	await waitFor(() => existsSync(join(h.inbox, "receipts", `${id}.json`)), "the late receipt");
 }
 
+/** The ledger entry for the child's question as the runtime before queued replies wrote it; a /reload keeps the slot. */
+function reloadedOldEntry(inbox: string): void {
+	globalThis.piSubagentsUnansweredChildQuestionsV1 = new Map([
+		[inbox, { questionId: QUESTION_ID, shownAt: Date.now() }],
+	]);
+}
+
 void describe("subagent_wait after a queued reply to a child's question", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
@@ -140,6 +147,31 @@ void describe("subagent_wait after a queued reply to a child's question", () => 
 
 		assert.equal(errorOf(waited), undefined);
 		assert.equal(openQuestion(), undefined, "the child's receiver took the reply as the answer");
+	});
+
+	// fable final review 2, closure: a /reload keeps the slot, and the entries the previous runtime wrote in it.
+	void it("refuses the wait for an entry the runtime before a reload wrote, without queued replies", async (t) => {
+		const { h, running } = busyChildWithQuestion(t);
+
+		reloadedOldEntry(h.inbox);
+
+		assert.equal(errorOf(await waitForSubagentForTest({ id: running.id })), "question_open");
+	});
+
+	void it("keeps a queued reply to such an entry unresolved until the receiver accepts it", async (t) => {
+		const { h, running } = busyChildWithQuestion(t);
+
+		reloadedOldEntry(h.inbox);
+
+		const replyId = await queuedReply(h);
+		const queued = await waitForSubagentForTest({ id: running.id });
+
+		assert.equal(errorOf(queued), "question_open");
+		assert.match(textOf(queued.content), new RegExp(`reply ${replyId} has no receipt yet`));
+
+		await lateReceiptWritten(h, replyId);
+
+		assert.equal(errorOf(await waitForSubagentForTest({ id: running.id })), undefined);
 	});
 
 	void it("keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason", async (t) => {

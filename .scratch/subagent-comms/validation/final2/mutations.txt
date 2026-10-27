@@ -41,3 +41,23 @@
 ✖ counts the call whose roster no longer fits as the first sight of the roster (4.360827ms)
 ℹ pass 30
 ℹ fail 1
+
+## Round 2, finding 6 mutation M6-old-entry-iterated-as-array: in src/runtime/unanswered-child-questions.ts replace
+##   for (const id of shown.queuedReplies ?? []) {
+## with
+##   for (const id of shown.queuedReplies as string[]) {
+  ✖ refuses to wait for a child whose question it has not answered, and takes no ownership (10.124928ms)
+  ✖ waits once the reply is out, and refuses again while the reply was dropped (59.715407ms)
+  ✖ refuses the wait for an entry the runtime before a reload wrote, without queued replies (4.450644ms)
+ℹ pass 5
+ℹ fail 3
+
+## Round 2, finding 6 mutation M7-old-entry-pushed-as-array: in src/runtime/unanswered-child-questions.ts replace
+##   else if (reply.verdict === "queued") shown.queuedReplies = [...(shown.queuedReplies ?? []), reply.messageId];
+## with
+##   else if (reply.verdict === "queued") (shown.queuedReplies as string[]).push(reply.messageId);
+  ✖ refuses the wait while the reply has no receipt, and grants it once the receiver accepted the reply (56.144709ms)
+  ✖ keeps a queued reply to such an entry unresolved until the receiver accepts it (38.667322ms)
+  ✖ keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason (36.412666ms)
+ℹ pass 5
+ℹ fail 3

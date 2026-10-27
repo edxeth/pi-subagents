@@ -1,0 +1,22 @@
+# Finding 6 green
+# env -u PI_SUBAGENT_* TMPDIR=/home/devkit/tmp-verify node --test test/runtime/wait-queued-reply.test.ts test/runtime/wait-question-cycle.test.ts
+▶ subagent_wait and a child's open question (ticket 14)
+  ✔ refuses to wait for a child whose question it has not answered, and takes no ownership (9.465126ms)
+  ✔ waits once the reply is out, and refuses again while the reply was dropped (111.511656ms)
+  ✔ a question from an earlier run of the child refuses no wait on its resumed run (1.679852ms)
+  ✔ notes only a child's question (0.810941ms)
+✔ subagent_wait and a child's open question (ticket 14) (126.411087ms)
+▶ subagent_wait after a queued reply to a child's question
+  ✔ refuses the wait while the reply has no receipt, and grants it once the receiver accepted the reply (67.903394ms)
+  ✔ refuses the wait for an entry the runtime before a reload wrote, without queued replies (5.04221ms)
+  ✔ keeps a queued reply to such an entry unresolved until the receiver accepts it (48.456658ms)
+  ✔ keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason (47.095357ms)
+✔ subagent_wait after a queued reply to a child's question (171.842656ms)
+ℹ tests 8
+ℹ suites 2
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2709.153545
