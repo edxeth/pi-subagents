@@ -1,0 +1,23 @@
+Ticket 15 part 2: red proofs of test/runtime/durable-turn-process.test.ts (real pi -p parent and child processes, offline scripted models)
+
+1. Base tree (bc4811d39, feat/comms before ticket 15), with the new test and test/support/background-parent-process.ts copied in:
+   the four durable-turn cases fail ("with the durable turn the launch does not wait": the print-mode parent still forces a sync launch;
+   the SIGTERM case times out waiting for an async launch result); the four PI_SUBAGENT_DISABLE_DURABLE_TURN=1 cases pass (old behavior).
+   Output: process-tests-red-base.txt
+
+2. Mutation M1 of the wait condition, src/runtime/durable-turn.ts holdWhileChildrenReport:
+   -	if (reportingChildren() === 0) return Promise.resolve();
+   +	if (reportingChildren() >= 0) return Promise.resolve();
+   (the hold never holds). The four durable-turn cases fail: "one steered result" (the parent settles and exits before the child's
+   report or time-limit result; its close policy stops the child), and the SIGTERM case times out waiting for the child's model request
+   (the parent already exited and stopped the child). The four toggle-off cases pass. Reverted.
+   Output: process-tests-red-m1.txt
+
+3. Mutation M2: drop `pi.on("session_shutdown", () => wakeDurableTurn())`. Both SIGTERM cases still pass (exit 143 within the bound,
+   child stopped). Finding, not a gap: in a real process Pi's print-mode SIGTERM handler disposes the runtime and then calls
+   process.exit, so the exit does not depend on the hold ending. The wake at session_shutdown matters for a session that is disposed
+   without process.exit (an SDK host); test/runtime/durable-turn.test.ts "ends the hold at session shutdown" pins it. Reverted.
+
+Not covered by the process tests: the hold's end when the last child leaves the registry without a report (pinned by
+test/runtime/durable-turn.test.ts "settles once no child that reports to it is left"), and parent-close-policy: continue (the policy
+code is unchanged by ticket 15; only the default terminate is exercised here).

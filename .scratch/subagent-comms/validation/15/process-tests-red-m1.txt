@@ -1,0 +1,87 @@
+▶ a real pi -p parent with background children (ticket 15)
+  ✖ exits once its last child reported, with the report in its session (durable turn) (2402.230859ms)
+  ✖ exits promptly on SIGTERM while it waits, and its close policy stops the child (durable turn) (60039.931349ms)
+  ✖ gets the time-limit result of a child that ran out of time, then exits (durable turn) (2105.350027ms)
+  ✔ exits once its last child reported, with the report in its session (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (5655.65728ms)
+  ✔ exits promptly on SIGTERM while it waits, and its close policy stops the child (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (4605.895868ms)
+  ✔ gets the time-limit result of a child that ran out of time, then exits (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) (5115.377099ms)
+  ✖ answers a child's question live during the durable turn; the child goes on and reports (2110.626943ms)
+  ✔ declines a child's question without the durable turn: the child asks and ends, and the launch returns needs input (4895.181446ms)
+✖ a real pi -p parent with background children (ticket 15) (86933.985884ms)
+ℹ tests 8
+ℹ suites 1
+ℹ pass 4
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 89307.267072
+
+✖ failing tests:
+
+test at test/runtime/durable-turn-process.test.ts:164:8
+✖ exits once its last child reported, with the report in its session (durable turn) (2402.230859ms)
+  AssertionError [ERR_ASSERTION]: one steered result
+  
+  0 !== 1
+  
+      at outcomeEntry (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:140:9)
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:168:20)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/durable-turn-process.test.ts:175:8
+✖ exits promptly on SIGTERM while it waits, and its close policy stops the child (durable turn) (60039.931349ms)
+  Error: Timed out waiting for the child's model request
+      at waitUntil (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:59:36)
+      at async TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:178:4)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test/runtime/durable-turn-process.test.ts:195:8
+✖ gets the time-limit result of a child that ran out of time, then exits (durable turn) (2105.350027ms)
+  AssertionError [ERR_ASSERTION]: one steered result
+  
+  0 !== 1
+  
+      at outcomeEntry (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:140:9)
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:199:20)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/durable-turn-process.test.ts:210:7
+✖ answers a child's question live during the durable turn; the child goes on and reports (2110.626943ms)
+  AssertionError [ERR_ASSERTION]: one steered result
+  
+  0 !== 1
+  
+      at outcomeEntry (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:140:9)
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/15-background-parents-talk-live/test/runtime/durable-turn-process.test.ts:214:19)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

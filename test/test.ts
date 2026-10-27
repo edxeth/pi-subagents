@@ -68,6 +68,8 @@ await import("./runtime/message-receiver-delivery-state.test.ts");
 
 await import("./runtime/durable-turn.test.ts");
 
+await import("./runtime/durable-turn-process.test.ts");
+
 await import("./runtime/question-intake.test.ts");
 
 await import("./runtime/claimed-letter-recovery.test.ts");
