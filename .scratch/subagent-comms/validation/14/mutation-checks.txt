@@ -32,3 +32,13 @@ M1 survived for a stated reason: in this fixture the deadline call is the only t
 
 restored
 
+
+== Part 2, M5: the wake-budget exemption ignores reply_to (any parent letter while a question is open spends no wake)
+Mutation in src/runtime/open-question.ts answersOpenQuestion:
+-	return open !== undefined && relation === "parent" && letter.replyTo === open.id;
++	return open !== undefined && relation === "parent";
+Command: node --test --test-name-pattern="open question" test/runtime/message-budgets.test.ts
+✖ wakes a child that spent its wake budget with the answer to its open question, once; a plain request is still dropped
+  actual:   { verdict: 'accepted', detail: 'idle; this request starts a turn' }   (the plain request)
+  expected: { verdict: 'dropped', detail: 'the wake budget (4 wakes per task) is spent, ...' }
+Killed. restored

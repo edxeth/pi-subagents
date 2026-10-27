@@ -56,7 +56,9 @@ function fingerprintOf(letter: Letter): string {
 /**
  * Charge a letter the receiver is about to show, or return why it drops the
  * letter. `rendered` is the text the receiver's model would read, header
- * included; `wakes` says whether showing it starts a turn in an idle receiver.
+ * included; `wakes` says whether showing it starts a turn in an idle receiver
+ * that the wake budget counts: the receiver passes false for the answer to
+ * its own open question, which wakes it outside the budget.
  */
 export function admitLetterToTask(letter: Letter, rendered: string, wakes: boolean): string | undefined {
 	const spend = taskMessageSpend();

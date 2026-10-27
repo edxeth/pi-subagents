@@ -252,7 +252,7 @@ Refuse, never truncate. Every refusal or drop names the budget. The scope of eve
 | Envelope without the body | 512 B | The receiver's runtime (it writes the envelope). |
 | One sender to one receiver | 8 messages per task | The receiver drops. |
 | One receiver, all senders | 24 messages and 24 KiB per task; bytes count the rendered message, header included | The receiver drops. |
-| Wakes of one receiver | 4 per task | The receiver drops a letter that would wake it once the budget is spent; letters that need no wake still pass. |
+| Wakes of one receiver | 4 per task | The receiver drops a letter that would wake it once the budget is spent; letters that need no wake still pass. The reply to the receiver's own open question is exempt (the receiver asked for that wake); the pair and receiver budgets still apply to it. |
 | Sideways and long-hop messages | 2 per sender per task | The sender refuses. |
 | Duplicates | Identical text with an identical `reply_to` from one sender within 10 s | The receiver drops. The same answer to two different questions survives. |
 | Open questions | 1 per member | The sender refuses. |

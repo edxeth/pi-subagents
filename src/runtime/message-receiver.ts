@@ -44,7 +44,7 @@ import {
 	trackDeliveryState,
 } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
-import { answersAwaitedQuestion, noteShownLetter } from "./open-question.ts";
+import { answersAwaitedQuestion, answersOpenQuestion, noteShownLetter } from "./open-question.ts";
 import { replyStanding } from "./reply-standing.ts";
 import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
@@ -366,7 +366,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
 		const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
-		const refusal = admitLetterToTask(letter, content, wakes);
+		// The answer to this member's own question spends no wake: the member asked for it (ADR 0006, "Budgets").
+		const refusal = admitLetterToTask(letter, content, wakes && !answersOpenQuestion(letter, sender.relation));
 
 		if (refusal) {
 			dropLetter(here.inbox, claimed, refusal);

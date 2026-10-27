@@ -7,6 +7,12 @@ import { admitLetterToTask } from "../../src/runtime/message-budgets.ts";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { startObservationTask } from "../../src/runtime/observation-ledger.ts";
+import {
+	answeredBy,
+	forgetOpenQuestion,
+	recordOpenQuestion,
+	setWaitingForAnswer,
+} from "../../src/runtime/open-question.ts";
 import { sendLetter } from "../../src/runtime/message-sender.ts";
 import { installTaskScope } from "../../src/runtime/task-scope.ts";
 import {
@@ -205,6 +211,48 @@ void describe("message budgets per task (ADR 0006, Budgets)", () => {
 			);
 		} finally {
 			h.stop();
+		}
+	});
+
+	// Orchestrator decision for ticket 14: the reply to the member's own open question is exempt from the wake budget (it asked for that wake).
+	void it("wakes a child that spent its wake budget with the answer to its open question, once; a plain request is still dropped", async () => {
+		const h = startedReceiver();
+
+		try {
+			for (let index = 0; index < 4; index += 1) {
+				// oxlint-disable-next-line no-await-in-loop
+				assert.equal((await h.deliver(letter({ kind: "request", body: `Request ${index}` }))).verdict, "accepted");
+			}
+
+			// The child asked its parent, ended its turn, and its interactive auto-exit pane stays open for the answer.
+			const question = createLetterId();
+			recordOpenQuestion({ id: question, body: "Which schema?", askedAt: Date.now() });
+			setWaitingForAnswer(true);
+
+			const plain = letter({ kind: "request", body: "Also rename the table." });
+			assert.deepEqual(await h.deliver(plain), { id: plain.id, verdict: "dropped", detail: WAKE_DROP });
+
+			const answer = letter({ body: "Use schema v2.", replyTo: question });
+			assert.deepEqual(await h.deliver(answer), {
+				id: answer.id,
+				verdict: "accepted",
+				detail: "idle; this request starts a turn",
+			});
+			// The four requests, then the answer once; the dropped request is not shown.
+			assert.equal(h.recorder.sentMessages.length, 5);
+			const shown = h.recorder.sentMessages[4];
+			assert.deepEqual(shown.message.details, {
+				letterId: answer.id,
+				kind: "note",
+				relation: "parent",
+				from: { name: "root", agent: "" },
+				replyTo: question,
+			});
+			assert.deepEqual(shown.options, { deliverAs: "steer", triggerTurn: true }, "it wakes the child");
+			assert.equal(answeredBy(question), answer.id, "it answers the question");
+		} finally {
+			h.stop();
+			forgetOpenQuestion();
 		}
 	});
 

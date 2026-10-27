@@ -1,0 +1,40 @@
+# Part 2 red: final test against the source before the exemption (src/runtime/{message-budgets,message-receiver,open-question}.ts stashed)
+▶ message budgets per task (ADR 0006, Budgets)
+  ✖ wakes a child that spent its wake budget with the answer to its open question, once; a plain request is still dropped (71.08304ms)
+✖ message budgets per task (ADR 0006, Budgets) (75.431478ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2444.033339
+
+✖ failing tests:
+
+test at test/runtime/message-budgets.test.ts:218:7
+✖ wakes a child that spent its wake budget with the answer to its open question, once; a plain request is still dropped (71.08304ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   detail: 'the wake budget (4 wakes per task) is spent, and this request would wake the idle receiver; a note does not wake it and still passes; it resets when the receiver gets a new task',
+  -   detail: 'idle; this request starts a turn',
+      id: 'm-641a18c8',
+  +   verdict: 'dropped'
+  -   verdict: 'accepted'
+    }
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/14-wait-for-answers-live/test/runtime/message-budgets.test.ts:236:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 2)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { id: 'm-641a18c8', verdict: 'dropped', detail: 'the wake budget (4 wakes per task) is spent, and this request would wake the idle receiver; a note does not wake it and still passes; it resets when the receiver gets a new task' },
+    expected: { id: 'm-641a18c8', verdict: 'accepted', detail: 'idle; this request starts a turn' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

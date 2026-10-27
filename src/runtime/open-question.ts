@@ -91,11 +91,18 @@ export function endOpenQuestion(): void {
 	settle();
 }
 
+/** True when this letter is the parent's reply to this member's open question. */
+export function answersOpenQuestion(letter: { replyTo: string | undefined }, relation: MemberRelation): boolean {
+	const open = slot().open;
+
+	return open !== undefined && relation === "parent" && letter.replyTo === open.id;
+}
+
 /** The receiver showed a letter: a reply from the parent to the open question answers it. */
 export function noteShownLetter(letter: { id: string; replyTo: string | undefined }, relation: MemberRelation): void {
 	const open = slot().open;
 
-	if (!open || relation !== "parent" || letter.replyTo !== open.id) return;
+	if (!open || !answersOpenQuestion(letter, relation)) return;
 	(slot().answered ??= new Map()).set(open.id, letter.id);
 	settle();
 }
