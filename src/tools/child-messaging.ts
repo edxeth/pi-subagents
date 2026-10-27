@@ -2,8 +2,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type MessageAddress, messageFamily } from "../runtime/message-family.ts";
 import { installMessageReceiver } from "../runtime/message-receiver.ts";
 import { childFacts, launchedParentFacts, type MemberFacts, readOwnMessageRules } from "../runtime/message-rules.ts";
+import { parentProcessGone } from "../runtime/parent-process.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
+import { createAskParent } from "./child-question.ts";
+import type { QuestionOutcome } from "./question-outcome.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "./timeout-reminders.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
@@ -14,7 +17,8 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  * `subagent_message` to its parent (`to: "parent"`, the inbox in
  * `PI_SUBAGENT_PARENT_INBOX`) and, when it can spawn, to its own running
  * children, which the main extension in the same process publishes
- * (`message-family.ts`).
+ * (`message-family.ts`). A question goes only to the parent
+ * (`child-question.ts`); `outcome` records its "needs input" outcome.
  *
  * The rules are the ones the child launched with (`PI_SUBAGENT_MESSAGE_TO`,
  * `PI_SUBAGENT_MESSAGE_FROM`). The tool checks the child's own
@@ -62,7 +66,12 @@ function resolveAddress(to: string, reach: ChildReach): MessageAddress {
 	return { refusal: `Refused: "${address}" is not a member you can reach. You can reach: ${known}.` };
 }
 
-export function installChildMessaging(pi: ExtensionAPI, env: NodeJS.ProcessEnv, deniedTools: readonly string[]): void {
+export function installChildMessaging(
+	pi: ExtensionAPI,
+	env: NodeJS.ProcessEnv,
+	deniedTools: readonly string[],
+	outcome: QuestionOutcome,
+): void {
 	installMessageReceiver(pi, env);
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
@@ -96,5 +105,6 @@ export function installChildMessaging(pi: ExtensionAPI, env: NodeJS.ProcessEnv, 
 		ownInbox: () => ownInbox,
 		messageTo,
 		resolveAddress: (to) => resolveAddress(to, reach),
+		askParent: createAskParent(outcome, () => parentProcessGone(env)),
 	});
 }

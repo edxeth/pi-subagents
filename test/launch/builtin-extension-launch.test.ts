@@ -336,7 +336,7 @@ void describe("implied built-in extensions in the launched child", () => {
 
 		// Generated arguments come first and the flag after them, where Pi keeps the last --tools value.
 		assert.equal(toolsArgs[0], "--tools");
-		assert.match(toolsArgs[1], /^read,caller_ping,subagent_done/);
+		assert.match(toolsArgs[1], /^read,subagent_done/);
 		const flagIndex = toolsArgs.indexOf("--tools", 1);
 		assert.notEqual(flagIndex, -1);
 		assert.equal(toolsArgs[flagIndex + 1], "read,codemode");
@@ -402,7 +402,7 @@ void describe("persisted launch arguments", () => {
 
 		assert.deepEqual(args, [
 			"--tools",
-			"read,caller_ping,subagent_done,subagent_message",
+			"read,subagent_done,subagent_message",
 			"--no-approve",
 			"--tools",
 			"read,codemode",

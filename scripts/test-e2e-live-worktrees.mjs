@@ -117,7 +117,6 @@ function writeAgents(ctx) {
 		"auto-exit": "true",
 		spawning: "false",
 		"no-context-files": "true",
-		"deny-tools": "caller_ping",
 	};
 
 	writeAgent(

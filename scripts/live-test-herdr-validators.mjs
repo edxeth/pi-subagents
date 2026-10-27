@@ -133,16 +133,12 @@ function assertChildWorkingDir(metadata, expectedChildCwd, scenario) {
 		throw new Error(`Child metadata env was ${metadata.env ?? "missing"}`);
 }
 
-function assertChildToolDenials(metadata, scenario) {
+function assertChildToolDenials(metadata) {
 	if (metadata.trustProject !== true)
 		throw new Error(`Child metadata trustProject was ${metadata.trustProject ?? "missing"}`);
 
 	if (!Array.isArray(metadata.denyTools) || !metadata.denyTools.includes("subagent")) {
 		throw new Error(`Child metadata did not preserve non-spawning deny tools: ${JSON.stringify(metadata.denyTools)}`);
-	}
-
-	if (scenario.childMode === "background" && !metadata.denyTools.includes("caller_ping")) {
-		throw new Error(`Background child fixture did not deny caller_ping: ${JSON.stringify(metadata.denyTools)}`);
 	}
 }
 
@@ -163,7 +159,7 @@ export function validateChildSession(ctx, scenario, childSessionFile) {
 	assertChildExecutionMode(metadata, scenario);
 	assertChildIdentity(metadata, scenario);
 	assertChildWorkingDir(metadata, expectedChildCwd, scenario);
-	assertChildToolDenials(metadata, scenario);
+	assertChildToolDenials(metadata);
 	assertChildDoneText(events, childSessionFile, scenario);
 
 	// Note: subagent_done is never registered for background (headless)

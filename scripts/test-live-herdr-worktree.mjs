@@ -184,7 +184,6 @@ auto-exit: ${scenario.autoExit ? "true" : "false"}
 worktree: true
 spawning: false
 no-context-files: true
-deny-tools: caller_ping
 tools: read, edit, write, bash
 model: ${model}
 ${liveThinkingLine(ctx.model)}---

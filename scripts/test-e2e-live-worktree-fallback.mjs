@@ -127,7 +127,6 @@ function writeAgents(ctx) {
 		"auto-exit": "true",
 		spawning: "false",
 		"no-context-files": "true",
-		"deny-tools": "caller_ping",
 		tools: "read, edit, write, bash",
 	};
 
@@ -608,7 +607,6 @@ async function caseNested(ctx) {
 		async: "false",
 		"auto-exit": "true",
 		"no-context-files": "true",
-		"deny-tools": "caller_ping",
 	};
 
 	writeAgent(

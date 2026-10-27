@@ -22,12 +22,7 @@ import {
 } from "../session/inbox.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
-import {
-	type IncomingMessage,
-	type RebuiltLetter,
-	type RecoverySlot,
-	trackClaimedLetters,
-} from "./claimed-letter-recovery.ts";
+import { type IncomingMessage, type RecoverySlot, trackClaimedLetters } from "./claimed-letter-recovery.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
 import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
@@ -49,6 +44,8 @@ import {
 	trackDeliveryState,
 } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
+import { noteShownLetter } from "./open-question.ts";
+import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
 
 /**
  * The receiving side of tree messaging (ADR 0006): it claims letters from the
@@ -68,6 +65,7 @@ import { installTaskScope } from "./task-scope.ts";
  * At intake the receiver checks its own `message-from` rule first (the
  * rules a subagent launched with, `all` for the top-level session), then the
  * question and `reply_to` placement, then the body and envelope size, then
+ * whether it can answer a child's question live (`question-intake.ts`), then
  * the per-task budgets (`message-budgets.ts`), so a letter the rule refuses
  * spends no budget.
  *
@@ -189,8 +187,8 @@ function dropLetter(inbox: string, claimed: ClaimedLetter, reason: string): void
 type ClaimState = "cutoff" | "running" | "idle";
 
 /**
- * Whether showing a letter starts a turn: a request that arrives while an
- * interactive receiver is idle and the operator has not just stopped it.
+ * Whether showing a letter starts a turn: a request or a question that arrives
+ * while an interactive receiver is idle and the operator has not just stopped it.
  */
 function wouldWake(
 	kind: Letter["kind"],
@@ -199,7 +197,7 @@ function wouldWake(
 	current: ExtensionContext,
 	stopped: boolean,
 ) {
-	return phase === "live" && kind === "request" && state === "idle" && !stopped && !isOneShot(current);
+	return phase === "live" && kind !== "note" && state === "idle" && !stopped && !isOneShot(current);
 }
 
 /** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
@@ -214,11 +212,8 @@ function intakeRefusal(
 	}
 
 	// The sender's tool refuses this too; a letter written by any other means is dropped here.
-	if (letter.kind === "question") {
-		return sender.relation === "child"
-			? "this parent takes no questions yet; send a request"
-			: "a question goes only from a child to its own parent";
-	}
+	if (letter.kind === "question" && sender.relation !== "child")
+		return "a question goes only from a child to its own parent";
 
 	// The envelope header names the reply id; any other text there would add context outside the body cap.
 	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
@@ -361,6 +356,10 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		}
 
 		const { message, content, letter, sender } = rebuilt;
+
+		// A child's question this session cannot answer while the child runs leaves unshown (`question-intake.ts`).
+		if (declineQuestion(here.inbox, claimed, letter, sender, isOneShot(current))) return true;
+
 		const wakes = wouldWake(letter.kind, phase, activity, current, delivery.stopped());
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
 		const refusal = admitLetterToTask(letter, content, wakes);
@@ -371,7 +370,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return true;
 		}
 
+		noteAcceptedQuestion(claimed, letter);
 		const state = show(message, activity, drafts, wakes);
+		noteShownLetter(letter, sender.relation);
 		recovery.track(here.inbox, claimed, message, wakes);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
@@ -384,7 +385,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		claimed: ClaimedLetter,
 		here: ReceiverPlace,
 		current: ExtensionContext,
-	): (RebuiltLetter & { content: string; letter: Letter; sender: KnownSender }) | { refusal: string } {
+	): { message: IncomingMessage; content: string; letter: Letter; sender: KnownSender } | { refusal: string } {
 		const letter = readClaimedLetter(claimed);
 
 		if (!letter) return { refusal: "the letter could not be read" };
@@ -454,7 +455,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		recovery.recover(
 			current,
 			here,
-			(claimed) => rebuild(claimed, here, current),
+			(claimed) => recoveredLetter(rebuild(claimed, here, current), here.inbox, claimed, isOneShot(current)),
 			(claimed, reason) => dropLetter(here.inbox, claimed, reason),
 		);
 		drain("start");

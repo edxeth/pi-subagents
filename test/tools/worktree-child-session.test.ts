@@ -260,6 +260,22 @@ void describe("worktree child in a real Pi session", () => {
 		const parentEscaped = join(child.parent, "escaped.txt");
 		const mainApp = join(child.main, "src", "app.ts");
 		const bashProbe = join(child.worktree, "bash-ran");
+
+		// A launched child with a parent inbox has subagent_message; nobody reads that inbox here.
+		const launched = {
+			PI_SUBAGENT_SESSION: join(child.outer, "child.jsonl"),
+			PI_SUBAGENT_PARENT_INBOX: join(child.outer, "parent.jsonl.inbox"),
+		};
+
+		const saved = Object.entries(launched).map(([key]) => [key, process.env[key]] as const);
+		Object.assign(process.env, launched);
+
+		t.after(() => {
+			for (const [key, value] of saved) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		});
 		const mcpProbe = join(child.outer, "mcp-probe.jsonl");
 		const editScript = `await tools.edit({ path: ${JSON.stringify(parentApp)}, edits: [{ oldText: "base", newText: "edited" }] });`;
 
@@ -273,12 +289,12 @@ void describe("worktree child in a real Pi session", () => {
 				{ name: "bash", args: { command: `touch ${bashProbe} && cat ${mainApp}` } },
 				{ name: MCP_FIXTURE_TOOL, args: { queries: [{ path: "README.md" }, { path: parentApp }] } },
 				{ name: MCP_FIXTURE_TOOL, args: { queries: [{ path: "README.md" }] } },
-				{ name: "caller_ping", args: { message: `Should I edit ${parentApp}?` } },
+				{ name: "subagent_message", args: { to: "parent", message: `Should I edit ${parentApp}?` } },
 			],
 			mcpProbe,
 		);
 
-		const [ownWrite, parentWrite, codemode, bash, mcpBlocked, mcpAllowed, callerPing] = results;
+		const [ownWrite, parentWrite, codemode, bash, mcpBlocked, mcpAllowed, message] = results;
 
 		assert.equal(ownWrite?.isError, false, `a write in the worktree that quotes a parent path runs: ${ownWrite?.text}`);
 		assert.equal(readFileSync(ownNotes, "utf8"), `Mirrors ${parentApp}\n`);
@@ -305,8 +321,8 @@ void describe("worktree child in a real Pi session", () => {
 			"only the call without a protected path ran",
 		);
 
-		// caller_ping ran: outside a launched child it fails on its own check, not on the guard.
-		assert.ok(!callerPing?.text.includes("Blocked"), callerPing?.text);
-		assert.match(callerPing?.text ?? "", /PI_SUBAGENT_SESSION/);
+		// The protocol tool ran although its message names a parent path: nobody reads the parent's inbox here.
+		assert.ok(!message?.text.includes("Blocked"), message?.text);
+		assert.match(message?.text ?? "", /^Queued for parent: no receipt yet\./);
 	});
 });

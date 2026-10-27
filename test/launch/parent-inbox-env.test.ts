@@ -66,6 +66,7 @@ function asSubagentProcess<T>(sessionFile: string, body: () => T): T {
 const PARENT_MESSAGING_KEYS = [
 	"PI_SUBAGENT_PARENT_INBOX",
 	"PI_SUBAGENT_PARENT_AGENT",
+	"PI_SUBAGENT_PARENT_PID",
 	"PI_SUBAGENT_MESSAGE_TO",
 	"PI_SUBAGENT_MESSAGE_FROM",
 ] as const;
@@ -224,7 +225,8 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 	});
 
 	// Ticket 07 merged with 04: the child's own rules and its parent's identity reach every start of the child.
-	void it("names the child's launch rules and its parent's agent at every launch, resume and wrap-up, standalone included", async () => {
+	// Ticket 08: the launching process's pid tells a child's question a parent with no running process.
+	void it("names the child's launch rules, its parent's agent and process at every launch, resume and wrap-up, standalone included", async () => {
 		const DEFAULT_RULE = "parent, children";
 
 		for (const env of [
@@ -236,6 +238,7 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 			assert.equal(env.PI_SUBAGENT_MESSAGE_FROM, DEFAULT_RULE);
 			// The top-level session writes "" as its agent, in its letters and here.
 			assert.equal(env.PI_SUBAGENT_PARENT_AGENT, "");
+			assert.equal(env.PI_SUBAGENT_PARENT_PID, String(process.pid));
 		}
 
 		// A subagent parent launched without an agent file names the placeholder its letters carry.
@@ -249,6 +252,7 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 		assert.deepEqual(wrapUp, {
 			PI_SUBAGENT_PARENT_INBOX: "/s/parent.jsonl.inbox",
 			PI_SUBAGENT_PARENT_AGENT: "",
+			PI_SUBAGENT_PARENT_PID: String(process.pid),
 			PI_SUBAGENT_MESSAGE_TO: DEFAULT_RULE,
 			PI_SUBAGENT_MESSAGE_FROM: DEFAULT_RULE,
 		});

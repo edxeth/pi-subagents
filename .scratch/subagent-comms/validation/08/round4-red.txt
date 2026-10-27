@@ -1,0 +1,22 @@
+# Round 4 red: the new case on 361fed4fb (source unchanged), 2026-10-27T14:34:54+01:00, PI_SUBAGENT_* unset
+# node --test --test-name-pattern 'cannot be taken back' test/tools/child-question.test.ts
+# The receipt error did not surface: the withdrawal error (EACCES) replaced it, and the child cleared its reservation.
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ a receipt that cannot be read and a letter that cannot be taken back: the question stays open, the receipt error surfaces with the withdrawal error (35.947321ms)
+  AssertionError [ERR_ASSERTION]: the receipt error surfaces
+      at expectsError (node:assert:672:21)
+    actual: false,
+    expected: true,
+
+# Rerun after a lint-only change of the test's error check (the failure is read with call.then instead of a validator function), source of 361fed4fb:
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ a receipt that cannot be read and a letter that cannot be taken back: the question stays open, the receipt error surfaces with the withdrawal error (29.712125ms)
+  AssertionError [ERR_ASSERTION]: the receipt error surfaces
+    actual: false,
+    expected: true,

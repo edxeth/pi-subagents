@@ -67,7 +67,7 @@ void describe("implied built-in extensions", () => {
 
 		void it("implies nothing for tools that need no built-in extension", () => {
 			assert.deepEqual(implied("read,bash,grep"), []);
-			assert.deepEqual(implied("read,caller_ping"), []);
+			assert.deepEqual(implied("read,subagent_message"), []);
 			// pi-mcp-adapter registers a tool named `mcp`; it is not an `mcp__` entry.
 			assert.deepEqual(implied("read,grep,mcp"), []);
 			assert.deepEqual(implied("read, ,codemodes"), []);

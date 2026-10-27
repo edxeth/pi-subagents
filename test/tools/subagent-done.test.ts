@@ -182,7 +182,7 @@ void describe("subagent-done.ts", () => {
 		});
 	});
 
-	void describe("caller_ping extension tools", () => {
+	void describe("child outcome sidecars and auto-exit", () => {
 		void it("writes done sidecars on shutdown for all child lifecycle modes", () => {
 			const cases = [
 				{ name: "interactive auto-exit", autoExit: true, surface: "pane-1" },
@@ -234,46 +234,6 @@ void describe("subagent-done.ts", () => {
 					PI_SUBAGENT_AUTO_EXIT: originalAutoExit,
 					PI_SUBAGENT_SURFACE: originalSurface,
 				});
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		void it("registers caller_ping and writes a ping exit sidecar", async () => {
-			const recorder = loadChild();
-			const pingTool = recorder.tools.get("caller_ping");
-			assert.ok(pingTool);
-
-			const dir = createTestDir();
-			const sessionFile = join(dir, "child.jsonl");
-			writeFileSync(sessionFile, "");
-
-			const originalSession = process.env.PI_SUBAGENT_SESSION;
-			const originalName = process.env.PI_SUBAGENT_NAME;
-			// caller_ping now arms a hard-exit backstop; keep it mocked so the
-			// test runner survives the armed timer.
-			mock.timers.enable({ apis: ["setTimeout"] });
-			const exitMock = mock.method(process, "exit", () => {});
-
-			try {
-				process.env.PI_SUBAGENT_SESSION = sessionFile;
-				process.env.PI_SUBAGENT_NAME = "Ping Child";
-				recorder.emit(messageEndEvent(assistantMessage("stop", undefined, 11)), extensionContext());
-				const counter = { shutdowns: 0 };
-				await pingTool.execute("tool-1", { message: "Need help" }, undefined, undefined, toolContextFixture(counter));
-				mock.timers.tick(0);
-
-				assert.equal(counter.shutdowns, 1);
-				assert.deepEqual(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")), {
-					type: "ping",
-					name: "Ping Child",
-					message: "Need help",
-					outputTokens: 11,
-				});
-			} finally {
-				exitMock.mock.restore();
-				mock.timers.reset();
-
-				restoreEnv({ PI_SUBAGENT_SESSION: originalSession, PI_SUBAGENT_NAME: originalName });
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});
@@ -607,7 +567,7 @@ void describe("subagent-done.ts", () => {
 
 			try {
 				const tools = loadChildTools({ setTabTitle: "1" }).tools;
-				assert.deepEqual([...tools.keys()].toSorted(), ["caller_ping", "set_tab_title", "subagent_done"]);
+				assert.deepEqual([...tools.keys()].toSorted(), ["set_tab_title", "subagent_done"]);
 
 				for (const [name, tool] of tools) assert.equal(tool.exposure, "model-only", `${name} exposure`);
 			} finally {

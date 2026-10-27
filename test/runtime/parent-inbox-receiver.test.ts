@@ -199,7 +199,12 @@ function parentHarness(
 	};
 }
 
-function send(parentInbox: string, from: LetterSender, kind: "note" | "request" = "note", body = "src/db.ts changed") {
+function send(
+	parentInbox: string,
+	from: LetterSender,
+	kind: "note" | "request" | "question" = "note",
+	body = "src/db.ts changed",
+) {
 	return sendLetter({ label: "parent", inbox: parentInbox }, from, { kind, body, replyTo: undefined });
 }
 
@@ -602,6 +607,95 @@ void describe("the rules of both sides at a parent that is itself a subagent (AD
 			assert.equal((await p.deliver(reviewer, "note", "From the reviewer.")).text, refusal);
 			assert.equal((await p.deliver(recorded, "note", "From the old worker.")).verdict, "accepted");
 			assert.equal(p.recorder.sentMessages.length, 2);
+		} finally {
+			p.stop();
+		}
+	});
+});
+
+void describe("a parent receives its child's question (ADR 0006, Questions)", () => {
+	const QUESTION = "Which schema version: v1 or v2?";
+
+	void it("accepts a question it can answer while the child runs, wakes an idle session, and asks for a reply", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const scout = addRunningChild("c1", "scout");
+			const receipt = await send(inbox, scout, "question", QUESTION);
+
+			assert.match(receipt.text, /^Accepted by parent \(idle; this request starts a turn\)\./);
+			assert.equal(p.recorder.sentMessages.length, 1);
+			const [shown] = p.recorder.sentMessages;
+			assert.deepEqual(shown.options, { deliverAs: "steer", triggerTurn: true }, "a question wakes like a request");
+			assert.match(
+				textOf(shown.message.content),
+				new RegExp(
+					`This is a question: your child cannot finish without the answer\\. Answer with subagent_message \\(to "c1", reply_to "${receipt.messageId}"\\) while the child runs\\.`,
+				),
+			);
+		} finally {
+			p.stop();
+		}
+	});
+
+	void it("declines unshown the question of a child it waits for, spending no budget", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			p.setIdle(false);
+			p.recorder.emit({ type: "agent_start" }, p.ctx);
+			const awaited = addRunningChild("c2", "fixer", { resultOwner: { kind: "wait", ownerId: "wait:1" } });
+			const id = createLetterId();
+			writeLetter(inbox, {
+				id,
+				kind: "question",
+				body: QUESTION,
+				replyTo: undefined,
+				sentAt: Date.now(),
+				from: awaited,
+			});
+
+			assert.deepEqual(await waitForReceipt(inbox, id), {
+				id,
+				verdict: "declined",
+				detail: "your parent waits for your result and reads nothing until you finish",
+			});
+			assert.equal(p.recorder.sentMessages.length, 0, "the parent never shows it");
+			assert.deepEqual(listPendingLetters(inbox), []);
+			assert.deepEqual(listClaimedLetters(inbox), [], "a declined letter is deleted");
+
+			// The pair budget (8 per task) is untouched: eight notes from the same child still pass.
+			for (let index = 0; index < 8; index += 1) {
+				// Sequential: each letter's receipt is awaited before the next is sent.
+				// oxlint-disable-next-line no-await-in-loop
+				const note = await send(inbox, awaited, "note", `note ${index}`);
+				assert.match(note.text, /^Accepted by parent/);
+			}
+		} finally {
+			p.stop();
+		}
+	});
+
+	void it("declines a question in print mode, where it never takes a turn from idle", async () => {
+		const p = parentHarness({ mode: "print" });
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const scout = addRunningChild("c1", "scout");
+			const id = createLetterId();
+			writeLetter(inbox, { id, kind: "question", body: QUESTION, replyTo: undefined, sentAt: Date.now(), from: scout });
+
+			assert.deepEqual(await waitForReceipt(inbox, id), {
+				id,
+				verdict: "declined",
+				detail: "your parent runs in print mode and reads nothing until you finish",
+			});
+			assert.equal(p.recorder.sentMessages.length, 0);
 		} finally {
 			p.stop();
 		}

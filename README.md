@@ -27,7 +27,7 @@ Special thanks to [@FasalZein](https://github.com/FasalZein) and [@isthatyousaf]
 pi install git:github.com/edxeth/pi-subagents
 ```
 
-`pi-subagents` is tested against Pi 1.2.0.
+`pi-subagents` is tested against Pi 1.4.0.
 
 ## The model
 
@@ -644,12 +644,12 @@ PI_SUBAGENT_DISABLE_CHILD_CONTEXT_BOUNDARY=1
 
 For `fork`, Pi seeds that temporary file with the parent session content. For `lineage-only`, Pi also gives the child inherited context because there is no persistent child file where it can store lineage metadata.
 
-Use `no-session: true` for disposable children. Do not use it when you need resume, `caller_ping`, or durable child history.
+Use `no-session: true` for disposable children. Do not use it when you need resume (also to answer a child's question), or durable child history.
 
 
 ## Child lifecycle
 
-A child can finish in three ways.
+A child can finish in three ways: it ends its turn under `auto-exit`, it calls `subagent_done`, or it asks its parent a question that ends its run as "needs input".
 
 ### `auto-exit`
 
@@ -663,19 +663,45 @@ Manual-lifecycle children get a `subagent_done` tool. The child writes its final
 
 Pi hides `subagent_done` for `auto-exit: true` agents. If you want an interactive child that only the operator can close, add `subagent_done` to `deny-tools`.
 
-### `caller_ping`
+### Asking the parent a question
 
-Use `caller_ping` when the child needs the parent. The child sends a message up, exits, and leaves a session file that the parent can resume.
+A child that cannot finish without its parent's answer calls `subagent_message` with `kind: "question"` and `to: "parent"`. A question goes only from a child to its own parent: the tool refuses it from the top-level session and to any other member, and suggests `request` instead. A child has at most one open question; a second question is refused and the refusal names the open one. A refused question changes nothing else: the run goes on.
+
+The child's runtime chooses one of two paths from the parent's state:
+
+- Ask and end: the parent cannot answer while the child runs. This is the case when the parent runs in print mode (`pi -p`), when it waits for this child's result (a synchronous launch or `subagent_wait`), and when its process has exited (for example under `parent-close-policy: continue`; the child checks the process id in `PI_SUBAGENT_PARENT_PID`). The run ends at once, with the question as its outcome: the tool result tells the model to stop, and the process exits 750 ms later, also when other tools in the same batch still run. The question is not sent as a message, so the parent reads it once, with the child's result.
+- Live: the parent can answer while the child runs (it is idle or working, and does not wait for this child). The question goes to the parent's inbox and wakes an idle interactive parent like a `request`. The tool returns the receipt and the message id, and the child keeps working on what does not need the answer. The answer comes as a message with `reply_to` set to that id; the question counts as answered when the child's runtime shows that reply. When the parent gives no receipt within about 2 seconds (for example while it compacts its context), the question stays open on the live path.
+
+A question that is still open when the run ends normally (the model ends its turn, or calls `subagent_done`) makes the run end with the question instead of a completion.
+
+Both paths end in the same outcome, "needs input" in [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md). The parent shows it as a help request: `Sub-agent "scout" needs help (2m 10s).` for an async child, and `Sub-agent "scout" requested help and exited.` for a child it waited for. The result carries the question (when an open question decided the outcome at the end of the run, also the child's last report), the worktree handoff note of a [worktree child](#the-handoff), and the session file. To answer, resume the child with `subagent_resume` and put the answer in its task; the resumed run starts with no open question. A `no-session` child cannot be resumed, so its question can only be answered with a new launch.
+
+One outcome wins per run:
+
+- A cancel (`subagent_kill`, or the parent's shutdown policy) wins over "needs input".
+- "Needs input" recorded before the run stopped wins over a time-limit kill and a crash. A question that was only open on the live path is not checked when a time limit, a cancel or a crash stops the run, so a time-limit kill is never reported as "needs input".
+- "Needs input" recorded before the soft threshold skips the [timeout wrap-up](#reserve-time-for-a-final-report) run. The wrap-up run has no `subagent_message` tool, so it cannot ask, and it ends with its report.
+- While the operator holds an interactive child (after Escape or typed input), an ask-and-end question records the outcome but the session stays open, and an open question is not checked when a turn ends. `/auto-exit` re-arms both. When the operator closes the pane, a recorded question still wins.
+
+Without the `subagent_message` tool (`PI_SUBAGENT_DISABLE_MESSAGING=1`, `deny-tools: subagent_message`, or `message-to: none`) a child cannot ask. A child that needs input then ends with its report, and the parent receives an ordinary completion.
+
+### Migrating from `caller_ping` (3.0.0)
+
+Version 3.0.0 removes the `caller_ping` tool, with no alias. Agent files and prompts that told a child to call `caller_ping` should tell it to call `subagent_message` with `kind: "question"` and `to: "parent"`. Differences:
+
+- The question is plain text of at most 2 KiB, like every message; a longer one is refused. Put long content in a file and send its path.
+- A question does not always end the run: when the parent can answer live, the child keeps working and gets the answer as a message.
+- `deny-tools: caller_ping` has no effect, because no tool has that name. To keep a child from asking, use `deny-tools: subagent_message` or `message-to: none`; both also take away its notes and requests to the parent.
 
 ## Messaging a running child
 
-A parent can send a short note or request to one of its running direct children with the `subagent_message` tool, and a running child can send one to its parent (see "Messaging your parent" below). The top-level session has the tool when it can launch subagents; every subagent has it to reach its parent, plus its own running children when it has `spawning`. Questions and messages between other members of the tree come in later releases; [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md) records the whole design.
+A parent can send a short note or request to one of its running direct children with the `subagent_message` tool, and a running child can send one to its parent (see "Messaging your parent" below). The top-level session has the tool when it can launch subagents; every subagent has it to reach its parent, plus its own running children when it has `spawning`. Messages between other members of the tree, and questions other than a child's question to its parent, come in later releases; [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md) records the whole design.
 
 `subagent_message({ to, message, kind, reply_to })`:
 
 - `to`: the child's name when it is unique, or its id.
 - `message`: plain text, at most 2 KiB (2048 bytes of UTF-8). A longer message is refused, never truncated: put the content in a file and send its path.
-- `kind`: `note` (the default) is read at the child's next step and does not wake an idle child. `request` also wakes an idle interactive child. `question` is refused for now: a question goes only from a child to its own parent.
+- `kind`: `note` (the default) is read at the child's next step and does not wake an idle child. `request` also wakes an idle interactive child. `question` goes only from a child to its own parent; see [Asking the parent a question](#asking-the-parent-a-question).
 - `reply_to`: the id of the message this one answers, such as `m-1a2b3c4d`. Any other value is refused.
 
 How the child sees it: the child's runtime adds the message to the child's session under a header it writes itself, for example `Message m-1a2b3c4d from your parent root (top-level session) · request`. The header says the message comes from the parent, can change the task, is not from the user, and grants no permissions. Slash commands and `/skill:` text in a message stay plain text. A child that is working sees the message at its next tool boundary; a message cannot interrupt a running tool call. While a session compacts its context, or is otherwise busy without a model run, messages wait in its inbox (the sender gets `Queued`) and are delivered by the session's state once that ends, budgets included. After the operator stops a run with Escape, the session takes messages without a turn, so mail does not restart what the operator stopped, until the operator types again. A message that arrives while a run is still ending (Pi's end-of-run handlers of other extensions still running, also across a `/reload` in that moment) waits in the inbox until the run has ended, so an Escape reported late still counts. A background (`pi -p`) child reads its inbox one last time just before its run ends and then takes one more model request to act on what it found; messages that arrive after that wait until a `subagent_resume`.
@@ -693,11 +719,11 @@ A message is shown once, also across an Escape, a crash or a `/reload`, in a chi
 
 Who may message whom follows each agent's `message-to` and `message-from` fields; see [Message rules](#message-rules).
 
-Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message` or `message-to: none`. `llm-as-a-verifier` attempts have neither the tool nor an inbox: a message written into an attempt's inbox path by other means is deleted unread and answered `Dropped by <attempt>: verifier attempts receive no messages`. The timeout wrap-up run has no tool. Orchestrator mode keeps the tool.
+Turn messaging off with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tool, no inbox), or remove the tool for one agent with `deny-tools: subagent_message` or `message-to: none`. `llm-as-a-verifier` attempts have neither the tool nor an inbox: a message written into an attempt's inbox path by other means is deleted unread and answered `Dropped by <attempt>: verifier attempts receive no messages`. The timeout wrap-up run has no tool. Orchestrator mode keeps the tool. Messaging off also means no questions: a child without the tool cannot ask its parent, so a child that needs input ends with its report.
 
 ### Messaging your parent
 
-A running child sends to its parent with `to: "parent"` (a `note` or a `request`; questions come later). The child's own `message-to` must allow its parent, and the parent's `message-from` must allow the child; see [Message rules](#message-rules). A top-level parent accepts every child, since its own rules are `all`. The parent's runtime shows the message under a header it writes itself, for example `Message m-1a2b3c4d from your child scout (worker) · note`, and says that the child's claims are to verify before relying on them. Delivery follows the parent's state as for a child: a working parent sees it at its next tool boundary, an idle interactive parent records a note without a turn and is woken by a request, and a `pi -p` parent is never woken from idle.
+A running child sends to its parent with `to: "parent"` (a `note`, a `request`, or a `question`; see [Asking the parent a question](#asking-the-parent-a-question)). The child's own `message-to` must allow its parent, and the parent's `message-from` must allow the child; see [Message rules](#message-rules). A top-level parent accepts every child, since its own rules are `all`. The parent's runtime shows the message under a header it writes itself, for example `Message m-1a2b3c4d from your child scout (worker) · note`, and says that the child's claims are to verify before relying on them. Delivery follows the parent's state as for a child: a working parent sees it at its next tool boundary, an idle interactive parent records a note without a turn and is woken by a request, and a `pi -p` parent is never woken from idle.
 
 The receipt names the parent's state, taken from the parent's own runtime, never from the message:
 
@@ -1073,7 +1099,7 @@ The `tools` field has four forms:
 
 Omit `tools` when the `extensions` list already decides what the child can do. An allowlist must name every tool an extension composes inside its own tools. For example, the Code and Notebook modes of pi-codex-conversion run `exec_command`, `write_stdin`, `apply_patch`, and `view_image` inside `exec`, so an allowlist with only `exec, wait, notebook` leaves those modes without shell, patch, or image tools.
 
-Pi-subagents registers its own tools (`subagent`, `subagent_resume`, `subagent_kill`, `subagent_message`, `subagent_status`, `caller_ping`, `subagent_done`, `set_tab_title`) as `model-only`. They stay declared to the model when codemode's `only` mode or an adapter's `exec` tool hides the other tools, and scripts cannot call them, because their turn and delivery rules apply only to direct calls.
+Pi-subagents registers its own tools (`subagent`, `subagent_resume`, `subagent_kill`, `subagent_message`, `subagent_status`, `subagent_done`, `set_tab_title`) as `model-only`. They stay declared to the model when codemode's `only` mode or an adapter's `exec` tool hides the other tools, and scripts cannot call them, because their turn and delivery rules apply only to direct calls.
 
 Pi silently ignores `--tools` names that are not registered by a built-in or a loaded extension. That means a typo (for example `tools: read,edti`) leaves the child silently without `edit`. pi-subagents surfaces a non-blocking warning in the subagent result when a name is within one edit of a built-in (`edti`→`edit`, `raed`→`read`); the launch still proceeds, because a near-miss name can be a legitimate custom tool (for example `hash` is one edit from `bash`). Patterns such as `read*` are not checked. pi-subagents cannot validate arbitrary extension/custom tool names before the child loads its extensions, so ensure every custom/extension name in `tools:` is registered by an extension listed in `extensions:`.
 
@@ -1104,7 +1130,7 @@ deny-tools: bash,edit,write,ask_user
 
 By default a child cannot launch subagents: `spawning` is `false`, which removes its `subagent`, `subagent_resume`, and `subagent_kill` tools. Set `spawning` only on agents that coordinate others. The four fields above define what such a child may do; this section adds the rules the table cannot show.
 
-`tools:` narrows the child's work tools; it does not revoke a spawn grant. When `spawning` is enabled, `subagent`, `subagent_resume`, `subagent_kill`, and `subagent_status` stay available alongside a narrowed `tools:` list, exactly like `caller_ping` and `subagent_done`. Use `deny-tools` (or leave `spawning` off) to take them away. `subagent_message` stays in a narrowed `tools:` list with or without `spawning`, because every child can message its parent; `deny-tools: subagent_message` or `message-to: none` takes it away.
+`tools:` narrows the child's work tools; it does not revoke a spawn grant. When `spawning` is enabled, `subagent`, `subagent_resume`, `subagent_kill`, and `subagent_status` stay available alongside a narrowed `tools:` list, exactly like `subagent_done`. Use `deny-tools` (or leave `spawning` off) to take them away. `subagent_message` stays in a narrowed `tools:` list with or without `spawning`, because every child can message its parent; `deny-tools: subagent_message` or `message-to: none` takes it away.
 
 `spawn-depth` is what stops two agents that launch each other from looping forever: the allowance drops by one at each level and never rises. `spawn-depth` and `spawn-width` bound a single burst of launches; they do not cap total token use over a long conversation. These fields are guardrails, not a security sandbox — a child that has `bash` or arbitrary extensions can still run `pi` itself.
 
@@ -1182,7 +1208,7 @@ A worktree child that may launch subagents gives its own worktree children a sna
 
 ### The handoff
 
-When the run ends and the child's processes are proven gone, pi-subagents captures the worktree: it commits the worktree's files, by the same rules as the snapshot, to the child branch. Then it adds a handoff block to the result, after the child's report. The block comes with every outcome: a normal end, a timeout, a provider error, a kill, and a `caller_ping`, also when the child wrote no report. The expanded result view in the TUI shows it too:
+When the run ends and the child's processes are proven gone, pi-subagents captures the worktree: it commits the worktree's files, by the same rules as the snapshot, to the child branch. Then it adds a handoff block to the result, after the child's report. The block comes with every outcome: a normal end, a timeout, a provider error, a kill, and a question's "needs input" outcome, also when the child wrote no report. The expanded result view in the TUI shows it too:
 
 ````md
 ## Worktree handoff
@@ -1472,6 +1498,7 @@ Runtime internals you may see while debugging:
 - `PI_SUBAGENT_SURFACE`
 - `PI_SUBAGENT_AUTO_EXIT`
 - `PI_SUBAGENT_MESSAGE_TO`, `PI_SUBAGENT_MESSAGE_FROM` (the child's own message rules, from its launch; set at every launch, resume and timeout wrap-up)
+- `PI_SUBAGENT_PARENT_PID` (the process id of the session that launched or resumed the child, set at every launch, resume and timeout wrap-up; a child whose parent process has exited takes the ask-and-end path for a question)
 - `PI_SUBAGENT_PARENT_INBOX`, `PI_SUBAGENT_PARENT_AGENT` (the inbox and the agent of the session that launched or resumed the child, for its messages to its parent; the agent is empty for the top-level session)
 - `PI_SUBAGENT_SKILL_VISIBILITY` (serialized `name=auto|manual` annotations for the child prompt rewrite)
 - `PI_SUBAGENT_LLM_VERIFIER_VENV` (llm-as-a-verifier: pre-provisioned `llm-verifier` venv root)

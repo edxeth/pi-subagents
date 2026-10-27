@@ -23,14 +23,7 @@ import {
 } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { registerSetTabTitleTool, shouldRegisterSetTabTitleTool } from "./set-tab-title.ts";
-import {
-	type CallerPingDeps,
-	type CallerPingState,
-	createCallerPingState,
-	registerCallerPingTool,
-	rearmCallerPingExitAfterReenable,
-	suppressCallerPingExit,
-} from "./caller-ping.ts";
+import { installQuestionOutcome } from "./question-outcome.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
@@ -77,23 +70,6 @@ function createDoneToolParams() {
 	return typebox ? typebox.Type.Object({}) : { type: "object", properties: {}, additionalProperties: false };
 }
 
-/**
- * caller_ping lets an unattended child (a background `pi -p` run, or an
- * auto-exit session whose operator has taken over) still ask its parent for
- * help. Attended interactive sessions have the operator in the pane and skip it.
- */
-function registerCallerPingWhenUnattended(
-	pi: ExtensionAPI,
-	callerPingState: CallerPingState,
-	deps: CallerPingDeps,
-	isInteractive: boolean,
-	autoExit: boolean,
-): void {
-	if (!isInteractive || autoExit) {
-		registerCallerPingTool(pi, callerPingState, deps);
-	}
-}
-
 export default function (pi: ExtensionAPI) {
 	const doneParams = createDoneToolParams();
 
@@ -102,21 +78,26 @@ export default function (pi: ExtensionAPI) {
 	const denied: string[] = getDeniedToolNames(autoExit);
 	let outputTokens = 0;
 	let finalContextUsage: FinalContextSnapshot | undefined;
-	// Factory-scoped because the takeover machinery that suppresses it lives
-	// inside the `if (autoExit)` block, while caller_ping registers outside it.
-	const callerPingState = createCallerPingState();
 	const contextReminders = installSubagentContextReminders(pi);
 	installSubagentTimeoutReminders(pi);
 	installChildProgressStamp(pi);
 	installChildStateRecorder(pi);
 	installWorktreeChild(pi);
-	installChildMessaging(pi, process.env, denied);
 
 	const writeExitSignal = createExitSignalWriter({
 		pi,
 		getFinalContextUsage: () => finalContextUsage,
 		hasDeliveredFinalWarning: () => contextReminders.hasDeliveredFinalWarning(),
 	});
+
+	// A question's "needs input" outcome; the takeover machinery below suppresses and re-arms its forced exit.
+	const questions = installQuestionOutcome(
+		pi,
+		{ writeExitSignal, requestShutdown, getOutputTokens: () => outputTokens },
+		{ autoExit, isInteractive },
+	);
+
+	installChildMessaging(pi, process.env, denied, questions);
 
 	const subagentName = process.env.PI_SUBAGENT_NAME ?? "";
 	const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
@@ -340,7 +321,7 @@ export default function (pi: ExtensionAPI) {
 		}) => {
 			const alreadyDisabled = autoExitDisabledByOperator;
 			autoExitDisabledByOperator = true;
-			suppressCallerPingExit(callerPingState);
+			questions.suppressForcedExit();
 
 			if (alreadyDisabled) return;
 
@@ -522,6 +503,8 @@ export default function (pi: ExtensionAPI) {
 			cancelPendingPiRecovery();
 
 			if (autoExitDisabledByOperator) return;
+			// The open-question check runs first; a "needs input" it records owns the sidecar against the done.
+			questions.recordOpenQuestionAtEnd();
 			writeExitSignal({ type: "done", outputTokens }, { supersede: true });
 			requestShutdown(ctx);
 		});
@@ -538,20 +521,12 @@ export default function (pi: ExtensionAPI) {
 
 				autoExitDisabledByOperator = false;
 				autoExitReArmed = true;
-				rearmCallerPingExitAfterReenable(callerPingState);
+				questions.rearmForcedExit();
 				ctx.ui.setStatus(AUTO_EXIT_STATUS_KEY, undefined);
 				ctx.ui.notify("Auto-exit re-enabled — will close after next response.", "info");
 			},
 		});
 	}
-
-	registerCallerPingWhenUnattended(
-		pi,
-		callerPingState,
-		{ writeExitSignal, requestShutdown, getOutputTokens: () => outputTokens },
-		isInteractive,
-		autoExit,
-	);
 
 	if (shouldRegisterSubagentDone(autoExit, denied, isInteractive)) {
 		pi.registerTool({
@@ -564,11 +539,16 @@ export default function (pi: ExtensionAPI) {
 				"Your LAST assistant message before calling this becomes the summary returned to the caller.",
 			parameters: doneParams,
 			async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
+				const needsInput = questions.recordOpenQuestionAtEnd();
 				writeExitSignal({ type: "done", outputTokens }, { supersede: true });
 				requestShutdown(ctx);
 
+				const ending = needsInput
+					? 'Your question to your parent is still open, so this run ends as "needs input". '
+					: "";
+
 				return {
-					content: [{ type: "text", text: "Shutting down subagent session." }],
+					content: [{ type: "text", text: `${ending}Shutting down subagent session.` }],
 					details: {},
 				};
 			},

@@ -30,6 +30,10 @@ function senderDescription(letter: Letter): string {
 }
 
 function replyHint(letter: Letter, sender: EnvelopeSender): string {
+	if (sender.relation === "child" && letter.kind === "question") {
+		return `This is a question: your child cannot finish without the answer. Answer with subagent_message (to "${sender.id}", reply_to "${letter.id}") while the child runs.`;
+	}
+
 	if (sender.relation === "child") {
 		return `This is a request: act on it now. Answer with subagent_message (to "${sender.id}", reply_to "${letter.id}") while the child runs.`;
 	}
@@ -43,7 +47,7 @@ export function renderMessageEnvelope(letter: Letter, receiverCwd: string, sende
 	const header = `Message ${letter.id} from your ${sender.relation} ${letter.from.name} (${senderDescription(letter)}) · ${letter.kind}${reply}`;
 	const lines = [header, "", letter.body, "", BOUNDARY[sender.relation]];
 
-	if (letter.kind === "request") lines.push(replyHint(letter, sender));
+	if (letter.kind !== "note") lines.push(replyHint(letter, sender));
 
 	if (letter.from.cwd !== receiverCwd) lines.push(`Paths in it refer to ${letter.from.cwd}.`);
 

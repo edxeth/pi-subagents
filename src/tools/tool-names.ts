@@ -19,9 +19,7 @@ export const SUBAGENT_MESSAGE_TOOL_NAME = "subagent_message";
 /** Observation of the caller's running children; registered with the spawning tools. */
 export const SUBAGENT_STATUS_TOOL_NAME = "subagent_status";
 
-// Child-side protocol tools provided by the bundled subagent extension:
-export const CALLER_PING_TOOL_NAME = "caller_ping";
-
+// Child-side protocol tool provided by the bundled subagent extension:
 export const SUBAGENT_DONE_TOOL_NAME = "subagent_done";
 
 /**
@@ -29,7 +27,7 @@ export const SUBAGENT_DONE_TOOL_NAME = "subagent_done";
  * child. These tools launch, stop, or end agent runs, and their turn and
  * delivery contracts hold only for calls the model makes itself: a launch
  * made inside a codemode script cannot end the parent turn, and a nested
- * `subagent_done` or `caller_ping` result is not the child's last tool result.
+ * `subagent_done` or `subagent_message` result is not the child's last tool result.
  * `model-only` keeps them declared when an orchestrating tool hides the other
  * tools (codemode with `codemode.mode: "only"`, or an adapter's own `exec`
  * tool), and keeps scripts from calling them.
@@ -43,7 +41,6 @@ export const PI_SUBAGENTS_TOOL_NAMES: readonly string[] = [
 	SUBAGENT_KILL_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
-	CALLER_PING_TOOL_NAME,
 	SUBAGENT_DONE_TOOL_NAME,
 	SUBAGENT_STATUS_TOOL_NAME,
 ];

@@ -5,6 +5,7 @@ import {
 	parseMessageRule,
 	type RelationKeyword,
 } from "../agents/message-rule-syntax.ts";
+import { parentProcessEnv } from "./parent-process.ts";
 
 /**
  * Who may message whom (ADR 0006, "Rules in agent files"). A message passes
@@ -128,11 +129,13 @@ export function ownLetterAgent(env: NodeJS.ProcessEnv): string {
 /**
  * The child's environment naming the session that launches or resumes it, so
  * the child's tool can check its `message-to` against its parent before it
- * writes (`root` and agent selectors need the parent's identity). Set from
- * the launching process on every launch, resume and timeout wrap-up.
+ * writes (`root` and agent selectors need the parent's identity), and the
+ * launching process, so a child's question can tell a parent with no running
+ * process (`parent-process.ts`). Set from the launching process on every
+ * launch, resume and timeout wrap-up.
  */
 export function parentIdentityEnv(env: NodeJS.ProcessEnv = process.env) {
-	return { [PI_SUBAGENT_PARENT_AGENT]: ownLetterAgent(env) };
+	return { [PI_SUBAGENT_PARENT_AGENT]: ownLetterAgent(env), ...parentProcessEnv() };
 }
 
 /** The agent of the session that launched or resumed this child: "" for the top-level session; undefined before the variable existed. */

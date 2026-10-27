@@ -475,15 +475,13 @@ function writeChildAgent(ctx, scenario, liveModel) {
 	const lifecycleInstruction = scenario.autoExit
 		? `Then reply with exactly \`${scenario.childDoneText}\` and nothing else.`
 		: scenario.childMode === "background"
-			? `Then write a final assistant message containing exactly \`${scenario.childDoneText}\` and no other text. Then end your turn; do not call caller_ping.`
+			? `Then write a final assistant message containing exactly \`${scenario.childDoneText}\` and no other text. Then end your turn; do not message your parent.`
 			: `Then reply with exactly \`${scenario.childDoneText}\` and nothing else. Stay in this Herdr pane and wait for the operator to close it; do not exit on your own.`;
 
 	// Background (headless) children always run with the auto-exit override
 	// (src/launch/prep.ts forces autoExit for background mode), so subagent_done
 	// is not registered for them and the final assistant message is the
-	// completion signal. caller_ping stays denied so reporting stays
-	// deterministic: the child ends its turn instead of pinging the parent.
-	const denyToolsLine = scenario.childMode === "background" ? "deny-tools: caller_ping\n" : "";
+	// completion signal.
 
 	writeFileSync(
 		join(ctx.agentsDir, `${scenario.agentName}.md`),
@@ -496,7 +494,7 @@ async: false
 parent-close-policy: terminate
 spawning: false
 tools: bash
-${denyToolsLine}model: ${model}
+model: ${model}
 ${thinkingLine}trust-project: true
 cwd: ${childCwd}
 env: |

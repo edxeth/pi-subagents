@@ -224,8 +224,6 @@ function writeChildAgent(ctx, scenario, fixturePath) {
 			model,
 			thinking,
 			extensions: fixturePath,
-			// Background children report by ending their turn; caller_ping would end them early.
-			"deny-tools": background ? "caller_ping" : undefined,
 			"no-context-files": "true",
 		},
 		background
