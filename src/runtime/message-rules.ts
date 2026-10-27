@@ -33,7 +33,7 @@ const PI_SUBAGENT_MESSAGE_FROM = "PI_SUBAGENT_MESSAGE_FROM";
 const PI_SUBAGENT_PARENT_AGENT = "PI_SUBAGENT_PARENT_AGENT";
 
 /** The agent a subagent launched without an agent file writes into its letters. */
-const AGENTLESS_SUBAGENT = "subagent";
+export const AGENTLESS_SUBAGENT = "subagent";
 
 /** How another member relates to the member that evaluates a rule, as the envelope names it. */
 export type MemberRelation = "parent" | "child" | "other";
@@ -111,9 +111,9 @@ function parentFacts(parent: { root: boolean; agent: string | undefined }): Memb
 }
 
 /**
- * The parent as its child sees it, from the agent the parent's runtime writes
- * into its letters and into `PI_SUBAGENT_PARENT_AGENT`: "" is the top-level
- * session. Undefined (a launch from before this variable) is a parent of
+ * The parent as its child sees it, from the agent the launch passes in
+ * `PI_SUBAGENT_PARENT_AGENT` (the one the parent's runtime also writes into
+ * its letters): "" is the top-level session. Undefined (a launch from before this variable) is a parent of
  * unknown agent that is not the root.
  */
 export function parentFactsFromAgent(agent: string | undefined): MemberFacts {
@@ -135,9 +135,14 @@ export function parentIdentityEnv(env: NodeJS.ProcessEnv = process.env) {
 	return { [PI_SUBAGENT_PARENT_AGENT]: ownLetterAgent(env) };
 }
 
+/** The agent of the session that launched or resumed this child: "" for the top-level session; undefined before the variable existed. */
+export function launchedParentAgent(env: NodeJS.ProcessEnv): string | undefined {
+	return env[PI_SUBAGENT_PARENT_AGENT];
+}
+
 /** This child's parent as its own runtime knows it. */
 export function launchedParentFacts(env: NodeJS.ProcessEnv): MemberFacts {
-	return parentFactsFromAgent(env[PI_SUBAGENT_PARENT_AGENT]);
+	return parentFactsFromAgent(launchedParentAgent(env));
 }
 
 /** A direct child as its parent sees it. */

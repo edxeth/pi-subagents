@@ -151,6 +151,8 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		runningSubagents.set("c1", {
 			id: "c1",
 			name: "scout",
+			// The launch record holds the agent the child was launched from, as the child's own env does.
+			agent: "worker",
 			task: "t",
 			mode: "background",
 			executionState: "running",

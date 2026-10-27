@@ -1,123 +1,22 @@
 import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentBeforeSettleEvent, ExtensionContext, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
+import type { SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
-import { createLetterId, inboxPathForSession, type Letter, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
-import { assert, createTestDir, describe, extensionContext, ExtensionRecorder, it, sleep } from "../support/index.ts";
+import { inboxPathForSession, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
+import { assert, createTestDir, describe, ExtensionRecorder, it, sleep } from "../support/index.ts";
 import {
-	sessionShutdownEvent,
-	sessionStartEvent,
-	toolExecutionEndEvent,
-	turnEndEvent,
-} from "../tools/extension-events.ts";
-
-/** The text of a custom message's content, which Pi allows as a string or text blocks. */
-function textOf(content: string | Array<{ type: string; text?: string }>): string {
-	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
-}
-
-const PARENT_INBOX = "/sessions/parent.jsonl.inbox";
-
-const FAST_POLL_MS = 20;
-
-/** Long enough that only the file watcher can claim a letter within a test. */
-const NO_POLL_MS = 60_000;
-
-const WAIT_LIMIT_MS = 3000;
-
-async function waitFor(condition: () => boolean, what: string): Promise<void> {
-	const deadline = Date.now() + WAIT_LIMIT_MS;
-
-	while (!condition()) {
-		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
-		await sleep(5);
-	}
-}
-
-function letter(overrides: Partial<Letter> = {}): Letter {
-	return {
-		id: createLetterId(),
-		kind: "note",
-		body: "Switch to the v2 schema.",
-		replyTo: undefined,
-		sentAt: Date.now(),
-		from: { inbox: PARENT_INBOX, name: "root", agent: "", cwd: "/repo" },
-		...overrides,
-	};
-}
-
-interface ReceiverHarness {
-	recorder: ExtensionRecorder;
-	ctx: ExtensionContext;
-	sessionFile: string;
-	inbox: string;
-	setIdle(idle: boolean): void;
-	start(): void;
-	stop(): void;
-}
-
-function receiverHarness(
-	options: {
-		mode?: ExtensionContext["mode"];
-		pollIntervalMs?: number;
-		env?: NodeJS.ProcessEnv;
-		/** The `message-from` rule the launch passed; unset means the variable is absent. */
-		messageFrom?: string;
-	} = {},
-): ReceiverHarness {
-	const sessionFile = join(createTestDir(), "child.jsonl");
-	const recorder = new ExtensionRecorder();
-	let idle = true;
-	const mode = options.mode ?? "tui";
-
-	const launchEnv: NodeJS.ProcessEnv = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
-
-	if (options.messageFrom !== undefined) launchEnv.PI_SUBAGENT_MESSAGE_FROM = options.messageFrom;
-	installMessageReceiver(recorder.api, options.env ?? launchEnv, {
-		pollIntervalMs: options.pollIntervalMs ?? FAST_POLL_MS,
-	});
-
-	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", isIdle: () => idle });
-
-	return {
-		recorder,
-		ctx,
-		sessionFile,
-		inbox: inboxPathForSession(sessionFile),
-		setIdle: (value) => {
-			idle = value;
-		},
-		start: () => recorder.emit(sessionStartEvent(), ctx),
-		stop: () => recorder.emit(sessionShutdownEvent(), ctx),
-	};
-}
-
-/** A boundary event; `entries` holds what earlier handlers at the same boundary drafted. */
-function beforeSettleEvent(entries: SessionBoundaryDraft[] = []): AgentBeforeSettleEvent {
-	return {
-		type: "agent_before_settle",
-		entries,
-		continue: false,
-		context: { contextEntries: [], contextMessages: [], llmMessages: [], pendingMessages: [], canContinue: true },
-		outcome: "completed",
-	};
-}
-
-/** The entry Pi persists for a delivered letter. */
-function recordedEntry(letterId: string) {
-	return {
-		type: "custom_message",
-		id: "e1",
-		parentId: null,
-		customType: "subagent_message",
-		content: "envelope",
-		display: true,
-		details: { letterId },
-	};
-}
+	beforeSettleEvent,
+	FAST_POLL_MS,
+	letter,
+	NO_POLL_MS,
+	PARENT_INBOX,
+	receiverHarness,
+	recordedEntry,
+	textOf,
+	waitFor,
+} from "../support/message-receiver-harness.ts";
+import { toolExecutionEndEvent, turnEndEvent } from "../tools/extension-events.ts";
 
 void describe("child message receiver (ADR 0006, Delivery by receiver state)", () => {
 	void it("shows a letter to a working child as a steer and answers with its open tool", async () => {
@@ -272,11 +171,12 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 	});
 
 	void it("drops at intake a letter whose envelope without the body is over 512 bytes, or whose reply_to is not a message id", async () => {
-		const h = receiverHarness();
+		// A subagent parent: the envelope shows the name its letter carries (the top-level session is always "root").
+		const h = receiverHarness({ parentAgent: "worker" });
 		h.start();
 
 		try {
-			const parent = letter().from;
+			const parent = { ...letter().from, agent: "worker" };
 			// The body never counts toward the envelope budget, and it is never cut.
 			const body = "b".repeat(2048);
 			const unnamed = letter({ body, from: { ...parent, name: "" } });
@@ -536,7 +436,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		];
 
 		for (const [rule, parentAgent, verdict] of cases) {
-			const h = receiverHarness({ messageFrom: rule });
+			const h = receiverHarness({ messageFrom: rule, parentAgent });
 			h.start();
 
 			try {

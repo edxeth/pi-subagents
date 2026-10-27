@@ -44,6 +44,8 @@ await import("./runtime/message-envelope.test.ts");
 
 await import("./runtime/message-receiver.test.ts");
 
+await import("./runtime/message-receiver-identity.test.ts");
+
 await import("./runtime/message-sender.test.ts");
 
 await import("./runtime/message-targets.test.ts");

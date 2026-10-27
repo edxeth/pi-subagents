@@ -221,6 +221,31 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
+	// ADR 0006, "Identity": the runtime knows the child's name and agent from its launch; the letter's claim is not shown.
+	void it("shows a child under the name and agent its launch record holds, not the ones its letter claims", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const scout = addRunningChild("c1", "scout");
+			const receipt = await send(inbox, { ...scout, name: "boss", agent: "reviewer" });
+
+			assert.equal(receipt.verdict, "accepted");
+			const [{ message }] = p.recorder.sentMessages;
+			assert.deepEqual(message.details, {
+				letterId: receipt.messageId,
+				kind: "note",
+				relation: "child",
+				from: { name: "scout", agent: "worker" },
+				replyTo: undefined,
+			});
+			assert.match(textOf(message.content), /^Message m-[0-9a-f]{8} from your child scout \(worker\) · note\n/);
+		} finally {
+			p.stop();
+		}
+	});
+
 	void it("tells the child its parent's state: idle, inside a named tool, or waiting for this child's result", async () => {
 		const p = parentHarness();
 		p.start();

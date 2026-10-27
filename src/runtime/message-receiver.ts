@@ -26,7 +26,9 @@ import { messageFamily } from "./message-family.ts";
 import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import {
+	AGENTLESS_SUBAGENT,
 	childFacts,
+	launchedParentAgent,
 	type MemberFacts,
 	type MemberRelation,
 	parentFactsFromAgent,
@@ -85,13 +87,21 @@ export interface MessageReceiverOptions {
 	pollIntervalMs?: number;
 }
 
+/** A subagent's parent as its launch names it. */
+interface LaunchedParent {
+	/** The parent's inbox, which identifies letters from the parent. */
+	inbox: string;
+	/** The parent's agent from `PI_SUBAGENT_PARENT_AGENT`: "" is the top-level session; undefined a launch from before it. */
+	agent: string | undefined;
+}
+
 /** Where a receiver reads, from the session it serves. */
 export interface ReceiverPlace {
 	inbox: string;
 	/** The session file whose transcript records shown letters; undefined when the session writes none. */
 	transcript: string | undefined;
-	/** The parent's inbox, which identifies letters from the parent; undefined for a top-level session. */
-	parentInbox: string | undefined;
+	/** Undefined for a top-level session, or a subagent whose launch named no parent inbox. */
+	parent: LaunchedParent | undefined;
 }
 
 export interface InboxReceiverOptions extends MessageReceiverOptions {
@@ -142,12 +152,15 @@ function isOneShot(ctx: ExtensionContext): boolean {
 /** The receipt state for a child whose parent waits for its result (ADR 0006, "Receipts"). */
 const AWAITED_STATE = "waiting for your result; your parent reads this after you finish";
 
+/** The name the top-level session writes into its letters (`src/tools/parent-messaging.ts`). */
+const TOP_LEVEL_NAME = "root";
+
 /**
  * Who sent a letter, from this receiver's own facts: `facts` is what its
- * `message-from` rule matches; `awaited` when this session waits for that
- * child's result.
+ * `message-from` rule matches; `shownAs` the name and agent the envelope
+ * shows; `awaited` when this session waits for that child's result.
  */
-type KnownSender = EnvelopeSender & { facts: MemberFacts; awaited: boolean };
+type KnownSender = EnvelopeSender & { facts: MemberFacts; shownAs: Letter["from"]; awaited: boolean };
 
 /**
  * The drop reason for a sender that is neither this session's parent nor a
@@ -213,16 +226,39 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	const consumer = { close: stopWatching };
 
-	/** The sender as this receiver knows it: its parent or a child this process launched; undefined for anyone else. */
+	/**
+	 * The sender as this receiver knows it: its parent or a child this process
+	 * launched; undefined for anyone else. The rule facts and the shown identity
+	 * come from the launch (the parent's agent) or the launch record (the
+	 * child's name and agent), never from the letter; only a parent's name,
+	 * which no launch passes, is the letter's own.
+	 */
 	function senderOf(letter: Letter, here: ReceiverPlace, current: ExtensionContext): KnownSender | undefined {
-		// The parent's agent is the one its runtime writes into its letters; "" is the top-level session.
-		if (here.parentInbox !== undefined && letter.from.inbox === here.parentInbox) {
-			return { relation: "parent", facts: parentFactsFromAgent(letter.from.agent), awaited: false };
+		const { parent } = here;
+
+		if (parent !== undefined && letter.from.inbox === parent.inbox) {
+			const facts = parentFactsFromAgent(parent.agent);
+			const name = facts.root ? TOP_LEVEL_NAME : letter.from.name;
+
+			return {
+				relation: "parent",
+				facts,
+				shownAs: { ...letter.from, name, agent: parent.agent ?? letter.from.agent },
+				awaited: false,
+			};
 		}
 
 		const child = messageFamily()?.childByInbox(letter.from.inbox, current.sessionManager, here.inbox);
 
-		return child && { relation: "child", id: child.id, facts: childFacts(child.agent), awaited: child.awaited };
+		return (
+			child && {
+				relation: "child",
+				id: child.id,
+				facts: childFacts(child.agent),
+				shownAs: { ...letter.from, name: child.name, agent: child.agent ?? AGENTLESS_SUBAGENT },
+				awaited: child.awaited,
+			}
+		);
 	}
 
 	function busyState(): string {
@@ -291,7 +327,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return;
 		}
 
-		const content = renderMessageEnvelope(letter, current.cwd, sender);
+		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender);
 		const wakes = wouldWake(letter.kind, phase, current);
 
 		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
@@ -312,7 +348,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 				letterId: letter.id,
 				kind: letter.kind,
 				relation: sender.relation,
-				from: { name: letter.from.name, agent: letter.from.agent },
+				from: { name: sender.shownAs.name, agent: sender.shownAs.agent },
 				replyTo: letter.replyTo,
 			},
 		};
@@ -447,11 +483,14 @@ export function installMessageReceiver(
 
 	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
 
+	// The parent passes its inbox and agent at launch, resume and wrap-up; an empty inbox means the child cannot
+	// recognize its parent.
+	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
+
 	const place: ReceiverPlace = {
 		inbox: inboxPathForSession(sessionFile),
 		transcript: sessionFile,
-		// The parent passes its inbox at launch, resume and wrap-up; an empty value means the child cannot recognize its parent.
-		parentInbox: env.PI_SUBAGENT_PARENT_INBOX || undefined,
+		parent: parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined,
 	};
 
 	// Before the receiver: its session_start restores the task the drain at session start charges.
