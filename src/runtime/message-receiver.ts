@@ -22,12 +22,7 @@ import {
 } from "../session/inbox.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
-import {
-	type IncomingMessage,
-	type RebuiltLetter,
-	type RecoverySlot,
-	trackClaimedLetters,
-} from "./claimed-letter-recovery.ts";
+import { type IncomingMessage, type RecoverySlot, trackClaimedLetters } from "./claimed-letter-recovery.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
 import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
@@ -50,7 +45,7 @@ import {
 } from "./receiver-delivery-state.ts";
 import { installTaskScope } from "./task-scope.ts";
 import { noteShownLetter } from "./open-question.ts";
-import { declineQuestion } from "./question-intake.ts";
+import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
 
 /**
  * The receiving side of tree messaging (ADR 0006): it claims letters from the
@@ -375,6 +370,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return true;
 		}
 
+		noteAcceptedQuestion(claimed, letter);
 		const state = show(message, activity, drafts, wakes);
 		noteShownLetter(letter, sender.relation);
 		recovery.track(here.inbox, claimed, message, wakes);
@@ -389,7 +385,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		claimed: ClaimedLetter,
 		here: ReceiverPlace,
 		current: ExtensionContext,
-	): (RebuiltLetter & { content: string; letter: Letter; sender: KnownSender }) | { refusal: string } {
+	): { message: IncomingMessage; content: string; letter: Letter; sender: KnownSender } | { refusal: string } {
 		const letter = readClaimedLetter(claimed);
 
 		if (!letter) return { refusal: "the letter could not be read" };
@@ -459,7 +455,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		recovery.recover(
 			current,
 			here,
-			(claimed) => rebuild(claimed, here, current),
+			(claimed) => recoveredLetter(rebuild(claimed, here, current), here.inbox, claimed, isOneShot(current)),
 			(claimed, reason) => dropLetter(here.inbox, claimed, reason),
 		);
 		drain("start");

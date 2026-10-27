@@ -1,10 +1,19 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { TestContext } from "node:test";
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
-import { claimLetter, inboxPathForSession, listPendingLetters, writeReceipt } from "../../src/session/inbox.ts";
+import {
+	claimLetter,
+	inboxPathForSession,
+	isClaimAccepted,
+	listClaimedLetters,
+	listPendingLetters,
+	markClaimAccepted,
+	takeReceipt,
+	writeReceipt,
+} from "../../src/session/inbox.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -40,8 +49,17 @@ import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
  * writes receipts as a receiver does, or the real top-level receiver.
  */
 
-/** A real top-level parent that launched the child at `childSession`; `awaited` puts it in a sync wait for it. */
-function realParent(t: TestContext, childSession: string, mode: "tui" | "print", awaited: boolean) {
+/**
+ * A real top-level parent that launched the child at `childSession`; `awaited` puts it in a sync wait for it.
+ * Its receiver starts with the launch, or, with `deferReceiver`, when the test calls `startReceiver`.
+ */
+function realParent(
+	t: TestContext,
+	childSession: string,
+	mode: "tui" | "print",
+	awaited: boolean,
+	deferReceiver = false,
+) {
 	const parent = new ExtensionRecorder();
 	registerParentMessaging(parent.api, () => true, {}, { pollIntervalMs: 20 });
 	const dir = createTestDir();
@@ -78,10 +96,18 @@ function realParent(t: TestContext, childSession: string, mode: "tui" | "print",
 	if (awaited) launch.resultOwner = { kind: "wait", ownerId: "wait:1" };
 
 	runningSubagents.set("c1", launch);
-	const inbox = openParentInbox(sessionManager.getSessionFile(), {});
+	const inbox = inboxPathForSession(sessionManager.getSessionFile() ?? "");
+	const startReceiver = () => assert.equal(openParentInbox(sessionManager.getSessionFile(), {}), inbox);
+
+	if (!deferReceiver) startReceiver();
 	t.after(() => parent.emit(sessionShutdownEvent(), ctx));
 
-	return { parent, inbox };
+	return { parent, inbox, startReceiver };
+}
+
+/** The details of every message a parent showed its model. */
+function shownDetails(parent: ExtensionRecorder): unknown[] {
+	return parent.sentMessages.map(({ message }) => message.details);
 }
 
 afterEach(() => {
@@ -145,6 +171,91 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(result.terminate, true);
 		assert.deepEqual(parent.sentMessages, []);
 		assert.equal(sidecar(child.sessionFile)?.type, "ping");
+	});
+
+	// ADR 0006, "Recover": a parent that crashed after it claimed the question and before its intake decided the path.
+	for (const [label, mode, awaited, reason] of [
+		[
+			"in a sync wait for this child",
+			"tui",
+			true,
+			"your parent waits for your result and reads nothing until you finish",
+		],
+		["in print mode", "print", false, "your parent runs in print mode and reads nothing until you finish"],
+	] as const) {
+		void it(`ask and end after a crash: a parent ${label} that takes over the unprocessed claim declines it, and never shows it`, async (t) => {
+			mockExit(t, ["setTimeout", "Date"]);
+			const sessionFile = childSessionFile();
+			const { parent, inbox, startReceiver } = realParent(t, sessionFile, mode, awaited, true);
+			const child = loadChild(t, { sessionFile, parentInbox: inbox });
+			let crashed = false;
+
+			const result = await drive(t, child.ask({}), () => {
+				const [name] = listPendingLetters(inbox);
+
+				if (crashed || !name) return;
+				// The parent's previous process claimed the question, then crashed before its intake.
+				assert.ok(claimLetter(inbox, name));
+				crashed = true;
+				startReceiver();
+			});
+
+			assert.ok(textOf(result).startsWith(`Your parent cannot answer while you run (${reason}).`), textOf(result));
+			assert.equal(result.terminate, true);
+			assert.equal(sidecar(child.sessionFile)?.type, "ping", "the question travels in the needs input outcome");
+			assert.deepEqual(shownDetails(parent), [], "the parent never shows it as a letter");
+			assert.deepEqual(listClaimedLetters(inbox), []);
+		});
+	}
+
+	void it("after a crash, a question the parent had already accepted is shown again, not declined", async (t) => {
+		mockExit(t, ["setTimeout", "Date"]);
+		const sessionFile = childSessionFile();
+		const { parent, inbox, startReceiver } = realParent(t, sessionFile, "print", false, true);
+		const child = loadChild(t, { sessionFile, parentInbox: inbox });
+		let id: string | undefined;
+
+		const result = await drive(t, child.ask({}), () => {
+			const [name] = listPendingLetters(inbox);
+			const claimed = !id && name ? claimLetter(inbox, name) : undefined;
+
+			if (!claimed) return;
+			// The parent's previous process accepted the question and crashed before its transcript recorded it.
+			markClaimAccepted(claimed);
+			writeReceipt(inbox, { id: claimed.id, verdict: "accepted", detail: "idle; this request starts a turn" });
+			id = claimed.id;
+		});
+
+		assert.match(textOf(result), /^Accepted by parent \(idle; this request starts a turn\)\..*Your question is open/);
+		startReceiver();
+		assert.deepEqual(
+			shownDetails(parent),
+			[
+				{
+					letterId: id,
+					kind: "question",
+					relation: "child",
+					from: { name: "scout", agent: "worker" },
+					replyTo: undefined,
+				},
+			],
+			"the accepted question is shown again",
+		);
+		assert.equal(takeReceipt(inbox, id ?? ""), undefined, "and gets no second receipt");
+	});
+
+	void it("a parent that accepts a question marks its claim accepted until its transcript records the letter", async (t) => {
+		mockExit(t, ["setTimeout", "Date"]);
+		const sessionFile = childSessionFile();
+		const { parent, inbox } = realParent(t, sessionFile, "tui", false);
+		const child = loadChild(t, { sessionFile, parentInbox: inbox });
+		const result = await drive(t, child.ask({}));
+
+		assert.match(textOf(result), /^Accepted by parent/);
+		const claimed = listClaimedLetters(inbox);
+		assert.equal(claimed.length, 1);
+		assert.equal(isClaimAccepted(claimed[0]), true);
+		assert.equal(shownDetails(parent).length, 1);
 	});
 
 	void it("ask and end without a letter: a parent with no running process gets the question only in the outcome", async (t) => {
@@ -248,6 +359,19 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			),
 		);
 		assert.deepEqual(listPendingLetters(child.parentInbox), [], "the second question is never written");
+		assert.equal(sidecar(child.sessionFile), undefined);
+	});
+
+	void it("a question whose letter cannot be written leaves nothing open", async (t) => {
+		mockExit(t);
+		// A parent inbox below a regular file: writing the letter fails with ENOTDIR.
+		const blocker = join(createTestDir(), "not-a-folder");
+		writeFileSync(blocker, "");
+		const child = loadChild(t, { parentInbox: join(blocker, "parent.jsonl.inbox") });
+
+		await assert.rejects(drive(t, child.ask({})), { code: "ENOTDIR" });
+		// The failed call withdrew its reservation: the next question fails the same way, not as a second open question.
+		await assert.rejects(drive(t, child.ask({})), { code: "ENOTDIR" });
 		assert.equal(sidecar(child.sessionFile), undefined);
 	});
 

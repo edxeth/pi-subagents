@@ -1,4 +1,11 @@
-import { type ClaimedLetter, deleteClaimedLetter, type Letter, writeReceipt } from "../session/inbox.ts";
+import {
+	type ClaimedLetter,
+	deleteClaimedLetter,
+	isClaimAccepted,
+	type Letter,
+	markClaimAccepted,
+	writeReceipt,
+} from "../session/inbox.ts";
 import type { MemberRelation } from "./message-rules.ts";
 
 /**
@@ -12,10 +19,19 @@ import type { MemberRelation } from "./message-rules.ts";
  * the ADR, a parent with no running process (`question-sender.ts`).
  *
  * Checked after the receiver's `message-from` rule and the size checks,
- * before the budgets, so a declined question spends none.
+ * before the budgets, so a declined question spends none. A receiver that
+ * takes over claimed letters after a crash (ADR 0006, "Recover") decides a
+ * question again only when intake never accepted it: an accepted question is
+ * marked on its claim before it is shown, and is shown again as a letter.
  *
  * Typebox-free: it runs in the child extension graph.
  */
+
+/** What intake knows of a letter's sender: its relation to this session, and whether this session waits for its result. */
+interface QuestionSender {
+	relation: MemberRelation;
+	awaited: boolean;
+}
 
 /** Why the receiver declines this letter, or undefined when it is not a question it must decline. */
 function questionDecline(
@@ -40,7 +56,7 @@ export function declineQuestion(
 	inbox: string,
 	claimed: ClaimedLetter,
 	letter: Letter,
-	sender: { relation: MemberRelation; awaited: boolean },
+	sender: QuestionSender,
 	oneShot: boolean,
 ): boolean {
 	const reason = questionDecline(letter, sender.relation, sender.awaited, oneShot);
@@ -50,4 +66,25 @@ export function declineQuestion(
 	writeReceipt(inbox, { id: claimed.id, verdict: "declined", detail: reason });
 
 	return true;
+}
+
+/** Intake accepted this letter: mark a question's claim so recovery shows it again instead of deciding it again. */
+export function noteAcceptedQuestion(claimed: ClaimedLetter, letter: Letter): void {
+	if (letter.kind === "question") markClaimAccepted(claimed);
+}
+
+/**
+ * At recovery: a claimed question that intake never accepted is declined as
+ * `declineQuestion` does at intake (`{ declined: true }`); every other
+ * rebuilt letter, an accepted question included, passes through unchanged.
+ */
+export function recoveredLetter<Rebuilt extends { letter: Letter; sender: QuestionSender }>(
+	rebuilt: Rebuilt | { refusal: string },
+	inbox: string,
+	claimed: ClaimedLetter,
+	oneShot: boolean,
+): Rebuilt | { refusal: string } | { declined: true } {
+	if ("refusal" in rebuilt || isClaimAccepted(claimed)) return rebuilt;
+
+	return declineQuestion(inbox, claimed, rebuilt.letter, rebuilt.sender, oneShot) ? { declined: true } : rebuilt;
 }

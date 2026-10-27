@@ -13,6 +13,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
+import { readJsonString } from "../../src/session/session-json.ts";
 import { answerLetters, exitedPid, QUESTION, sidecar } from "../support/child-question.ts";
 import { assert, subagentDoneExtension } from "../support/index.ts";
 
@@ -86,16 +87,26 @@ interface BatchRun {
 	exitCodes: Array<number | string | null | undefined>;
 }
 
+/** The default first response: a question and a `write` of the probe file. */
+function questionAndWrite(probe: string): ToolCall[] {
+	return [
+		call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
+		call("probe-1", "write", { path: probe, content: "written in the batch\n" }),
+	];
+}
+
 /**
- * Run one prompt of a background child whose model first sends `[question,
- * write probe]` in one response, then answers each later request with
- * `next(requests)`. `parentPid` is the child's PI_SUBAGENT_PARENT_PID.
+ * Run one prompt of a background child whose model first sends `first(probe)`
+ * in one response (by default `[question, write probe]`), then answers each
+ * later request with `next(requests)`. `parentPid` is the child's
+ * PI_SUBAGENT_PARENT_PID.
  */
 async function runBatch(
 	t: TestContext,
 	parentPid: string,
 	next: (requests: number, exited: boolean) => ReturnType<typeof reply>,
 	onStart: (run: BatchRun) => void = () => {},
+	first: (probe: string) => ToolCall[] = questionAndWrite,
 ): Promise<BatchRun> {
 	const dir = await mkdtemp(join(tmpdir(), "pi-question-batch-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
@@ -155,15 +166,7 @@ async function runBatch(
 					streamSimple(_model, context) {
 						run.requests.push(context);
 
-						if (run.requests.length === 1) {
-							return reply(
-								[
-									call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
-									call("probe-1", "write", { path: probe, content: "written in the batch\n" }),
-								],
-								"toolUse",
-							);
-						}
+						if (run.requests.length === 1) return reply(first(probe), "toolUse");
 
 						return next(run.requests.length, run.exitCodes.length > 0);
 					},
@@ -271,5 +274,38 @@ void describe("a question batched with another tool in a real Pi session (ADR 00
 		// No forced exit on the live path.
 		await new Promise((resolve) => setTimeout(resolve, 800));
 		assert.deepEqual(run.exitCodes, []);
+	});
+
+	// Pi runs the calls of one response in parallel: the question must be reserved before either call awaits anything.
+	void it("two questions in one batch: one goes out and stays open, the other is refused naming it", async (t) => {
+		let parent: ReturnType<typeof setInterval> | undefined;
+		t.after(() => clearInterval(parent));
+		const sent: string[] = [];
+		const questions = [QUESTION, "And which table holds the users?"];
+
+		const run = await runBatch(
+			t,
+			String(process.pid),
+			() => reply([{ type: "text", text: "Waiting for the answers." }], "stop"),
+			(started) => {
+				parent = setInterval(() => sent.push(...answerLetters(started.parentInbox, "accepted", "idle")), 5);
+			},
+			() =>
+				questions.map((message, index) =>
+					call(`ask-${index}`, "subagent_message", { to: "parent", message, kind: "question" }),
+				),
+		);
+
+		const texts = questions.map((_message, index) => resultText(run.requests[1], `ask-${index}`));
+		const open = texts.findIndex((text) => text.startsWith("Accepted by parent (idle)."));
+		assert.notEqual(open, -1, texts.join("\n"));
+		const id = /Message id: (m-[0-9a-f]{8})\./.exec(texts[open])?.[1];
+		assert.match(texts[1 - open], new RegExp(`Refused: your question ${id} to your parent is still open`));
+		assert.deepEqual(sent, [id], "only the open question was written");
+		await waitUntil(() => existsSync(`${run.sessionFile}.exit`), 2000, "the outcome at settle");
+		assert.ok(
+			readJsonString(sidecar(run.sessionFile)?.message)?.startsWith(questions[open]),
+			"the open question decides the outcome",
+		);
 	});
 });

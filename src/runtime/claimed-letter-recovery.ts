@@ -99,8 +99,12 @@ interface RecoveryPlace {
 	transcript: string | undefined;
 }
 
-/** A claimed letter rebuilt for showing, or the reason the receiver drops it. */
-export type RebuiltLetter = { message: IncomingMessage } | { refusal: string };
+/**
+ * A claimed letter rebuilt for showing, the reason the receiver drops it, or
+ * `declined`: intake already removed it with its receipt (a question the
+ * session cannot answer live, `question-intake.ts`).
+ */
+export type RebuiltLetter = { message: IncomingMessage } | { refusal: string } | { declined: true };
 
 export interface ClaimedLetterRecovery {
 	/** A letter just shown; `startsRun`: the send starts the next run (a wake). */
@@ -214,6 +218,8 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps): Cla
 					drop(claimed, rebuilt.refusal);
 					continue;
 				}
+
+				if ("declined" in rebuilt) continue;
 
 				const letter = { inbox: place.inbox, path: claimed.path, message: rebuilt.message, dueAtRun: 0 };
 				shown.set(claimed.id, letter);

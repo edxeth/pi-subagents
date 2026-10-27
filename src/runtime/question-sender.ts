@@ -1,4 +1,4 @@
-import { createLetterId, type LetterSender, withdrawLetter } from "../session/inbox.ts";
+import { type LetterSender, withdrawLetter } from "../session/inbox.ts";
 import {
 	awaitReceipt,
 	type MessageRecipient,
@@ -79,15 +79,15 @@ async function afterStop(recipient: MessageRecipient, receipt: SendReceipt): Pro
 	return fromReceipt(late) ?? { path: "live", receipt: late };
 }
 
-/** Send `body` as a question to the parent at `recipient` and find its path. */
+/** Send `body` as a question to the parent at `recipient` under the reserved letter id `id`, and find its path. */
 export async function askParent(
 	recipient: MessageRecipient,
 	sender: LetterSender,
-	question: { body: string; replyTo: string | undefined },
+	question: { id: string; body: string; replyTo: string | undefined },
 	parentGone: () => boolean,
 	wait: ReceiptWait = {},
 ): Promise<QuestionPath> {
-	if (parentGone()) return { path: "ask-and-end", messageId: createLetterId(), reason: NO_PARENT_PROCESS };
+	if (parentGone()) return { path: "ask-and-end", messageId: question.id, reason: NO_PARENT_PROCESS };
 	const receipt = await sendLetter(recipient, sender, { kind: "question", ...question }, wait);
 	const decided = fromReceipt(receipt);
 

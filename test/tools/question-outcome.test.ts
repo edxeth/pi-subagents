@@ -1,11 +1,14 @@
 import { writeFileSync } from "node:fs";
 import type { TestContext } from "node:test";
 import {
+	claimLetter,
 	createLetterId,
 	inboxPathForSession,
+	listPendingLetters,
 	type Receipt,
 	takeReceipt,
 	writeLetter,
+	writeReceipt,
 } from "../../src/session/inbox.ts";
 import {
 	answerLetters,
@@ -100,6 +103,23 @@ async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
 		if (receipt) return receipt;
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
+		// Polling is sequential by nature; real timers run here.
+		// oxlint-disable-next-line no-await-in-loop
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+}
+
+/** The parent's receiver, faked: claim the child's question as soon as it is written; returns its id. */
+async function claimQuestion(parentInbox: string): Promise<string> {
+	const deadline = Date.now() + 3000;
+
+	for (;;) {
+		const [name] = listPendingLetters(parentInbox);
+		const claimed = name ? claimLetter(parentInbox, name) : undefined;
+
+		if (claimed) return claimed.id;
+
+		if (Date.now() > deadline) throw new Error(`Timed out waiting for a question in ${parentInbox}`);
 		// Polling is sequential by nature; real timers run here.
 		// oxlint-disable-next-line no-await-in-loop
 		await new Promise((resolve) => setImmediate(resolve));
@@ -375,6 +395,22 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		assert.equal(shown.verdict, "accepted");
 		endTurn(answered);
 		assert.deepEqual(sidecar(answered.sessionFile), { type: "done", outputTokens: 0 }, "the question was answered");
+	});
+
+	void it("a reply the child shows before its question call returns closes the question, and the call does not reopen it", async (t) => {
+		const child = loadChild(t, { env: AUTO_EXIT });
+		child.start();
+		child.recorder.emit(agentStartEvent(), extensionContext());
+		const asking = child.ask({});
+		// The parent's receiver claims the question and its model answers before the question's receipt reaches the child.
+		const id = await claimQuestion(child.parentInbox);
+		const shown = await parentWrites(child, "Use v2.", id);
+		assert.equal(shown.verdict, "accepted");
+		writeReceipt(child.parentInbox, { id, verdict: "accepted", detail: "idle" });
+
+		assert.match(textOf(await asking), new RegExp(`^Accepted by parent \\(idle\\)\\. Message id: ${id}\\.`));
+		endTurn(child);
+		assert.deepEqual(sidecar(child.sessionFile), { type: "done", outputTokens: 0 }, "the question was answered");
 	});
 
 	void it("a reply the child's receiver drops leaves the question open", async (t) => {

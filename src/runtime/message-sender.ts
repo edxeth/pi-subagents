@@ -29,6 +29,8 @@ const RECEIPT_POLL_MS = 50;
 const STALE_RECEIPT_AGE_MS = 10 * 60_000;
 
 export interface OutgoingMessage {
+	/** The letter id when the caller reserved it before sending (a question); otherwise a new one. */
+	id?: string;
 	kind: MessageKind;
 	body: string;
 	replyTo: string | undefined;
@@ -100,7 +102,7 @@ export async function sendLetter(
 	wait: ReceiptWait = {},
 ): Promise<SendReceipt> {
 	const { inbox } = recipient;
-	const id = createLetterId();
+	const id = message.id ?? createLetterId();
 
 	pruneStaleReceipts(inbox, STALE_RECEIPT_AGE_MS);
 	writeLetter(inbox, {

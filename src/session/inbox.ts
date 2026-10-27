@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isJsonObject, type JsonObject, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
 
@@ -269,6 +269,26 @@ export function removeInbox(inbox: string): void {
 
 export function deleteClaimedLetter(path: string): void {
 	rmSync(path, { force: true });
+	rmSync(acceptedMarkerPath(path), { force: true });
+}
+
+/** Beside the claimed file; its name does not match `LETTER_FILE_NAME`, so no listing takes it for a letter. */
+function acceptedMarkerPath(claimedPath: string): string {
+	return `${claimedPath}.accepted`;
+}
+
+/**
+ * Record that intake accepted a claimed letter, before it is shown: a receiver
+ * that takes the claim over after a crash then shows it again instead of
+ * deciding its intake a second time (`src/runtime/question-intake.ts`).
+ * `deleteClaimedLetter` removes the mark with the letter.
+ */
+export function markClaimAccepted(claimed: ClaimedLetter): void {
+	writeFileSync(acceptedMarkerPath(claimed.path), "", { mode: LETTER_FILE_MODE });
+}
+
+export function isClaimAccepted(claimed: ClaimedLetter): boolean {
+	return existsSync(acceptedMarkerPath(claimed.path));
 }
 
 /**

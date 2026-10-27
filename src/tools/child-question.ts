@@ -1,8 +1,8 @@
 import type { AgentToolResult, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { LetterSender } from "../session/inbox.ts";
+import { createLetterId, type LetterSender } from "../session/inbox.ts";
 import type { MessageRecipient } from "../runtime/message-sender.ts";
-import { openQuestion, recordOpenQuestion } from "../runtime/open-question.ts";
-import { askParent } from "../runtime/question-sender.ts";
+import { openQuestion, recordOpenQuestion, withdrawOpenQuestion } from "../runtime/open-question.ts";
+import { askParent, type QuestionPath } from "../runtime/question-sender.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
 
 /**
@@ -11,8 +11,12 @@ import type { QuestionOutcome } from "./question-outcome.ts";
  * "Questions", checks 3 and 4): one open question at a time, then the path
  * from the parent's state (`src/runtime/question-sender.ts`).
  *
- * - Live: the question stays open (`src/runtime/open-question.ts`) and the
- *   child keeps working; the answer arrives as a steer.
+ * The question is open from before its letter is written until a reply
+ * answers it (`src/runtime/open-question.ts`): Pi runs the calls of one
+ * response in parallel, and a reply can be shown before this call returns.
+ *
+ * - Live: the question stays open and the child keeps working; the answer
+ *   arrives as a steer.
  * - Ask and end: the run ends at once as "needs input"
  *   (`question-outcome.ts`); the result sets `terminate: true`.
  *
@@ -47,21 +51,34 @@ export function createAskParent(outcome: QuestionOutcome, parentGone: () => bool
 			);
 		}
 
-		const path = await askParent(
-			question.recipient,
-			question.sender,
-			{ body: question.body, replyTo: question.replyTo },
-			parentGone,
-			{ signal },
-		);
+		// Reserved before anything is awaited; never recorded again, so a reply shown during the wait stays an answer.
+		const id = createLetterId();
+		recordOpenQuestion({ id, body: question.body });
+		let path: QuestionPath;
+
+		try {
+			path = await askParent(
+				question.recipient,
+				question.sender,
+				{ id, body: question.body, replyTo: question.replyTo },
+				parentGone,
+				{ signal },
+			);
+		} catch (error) {
+			withdrawOpenQuestion(id);
+			throw error;
+		}
 
 		const to = question.recipient.label;
 
-		if (path.path === "refused") return textResult(path.text, { verdict: "refused", to, kind: "question" });
+		if (path.path === "refused") {
+			withdrawOpenQuestion(id);
+
+			return textResult(path.text, { verdict: "refused", to, kind: "question" });
+		}
 
 		if (path.path === "live") {
 			const { receipt } = path;
-			recordOpenQuestion({ id: receipt.messageId, body: question.body });
 
 			return textResult(
 				`${receipt.text} Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. If your run ends before it arrives, the run ends as "needs input" with this question.`,
@@ -69,7 +86,6 @@ export function createAskParent(outcome: QuestionOutcome, parentGone: () => bool
 			);
 		}
 
-		recordOpenQuestion({ id: path.messageId, body: question.body });
 		const text = outcome.askAndEnd(question.body, path.reason, ctx);
 
 		return {
