@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] Ambiguous names, and names that now point to a different member, are refused with the candidates.
-- [ ] Every selector from ticket 07 evaluates against real members.
-- [ ] Envelopes from siblings and other non-family members say "information only".
-- [ ] Verifier attempts never appear in the directory.
+- [x] Ambiguous names, and names that now point to a different member, are refused with the candidates.
+- [x] Every selector from ticket 07 evaluates against real members.
+- [x] Envelopes from siblings and other non-family members say "information only".
+- [x] Verifier attempts never appear in the directory.
 - [ ] Live test built from `scripts/live-test-common.mjs` (registered as a `test:*` script), feature on and off, with at least two of the user-named models from different families (`zai/glm-5.3:max`, `anthropic/claude-opus-5-5:high`, `openai/gpt-6.1-sol:high`, passed through `PI_SUBAGENT_LIVE_MODEL`, never hardcoded); parent and child session JSONL read and the outcome recorded in the handoff. Scenarios: top level to a grandchild, and sibling to sibling.
 - [ ] `npm run verify` passes on the final tree, and an independent reviewer approves the diff.
 
