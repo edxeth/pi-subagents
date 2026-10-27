@@ -1,0 +1,13 @@
+{
+  "agent": "comms-beta",
+  "name": "beta-probe",
+  "pid": 403944,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-on/2026-10-27T01-42-42-404Z_8acab9c3-359d372c-a32503f4-9db2.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-on/2026-10-27T01-42-42-404Z_8acab9c3-359d372c-a32503f4-9db2.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-on/2026-10-27T01-42-32-332Z_0ec23eab-893e880f-90892e33-4f54.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-iTsTZU/sessions/nested-on/2026-10-27T01-42-32-332Z_0ec23eab-893e880f-90892e33-4f54.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}

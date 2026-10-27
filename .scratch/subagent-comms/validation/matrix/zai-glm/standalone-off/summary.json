@@ -1,0 +1,146 @@
+{
+  "scenario": "standalone",
+  "mode": "off",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 89,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends each parent note with the top level's identity",
+  "receipts": {
+    "standalone-probe": {
+      "fromParent": {
+        "verdict": "queued",
+        "messageId": "m-62922ad6",
+        "text": "Queued for standalone-probe: no receipt yet. Message id: m-62922ad6."
+      },
+      "toParent": null
+    },
+    "nosession-probe": {
+      "fromParent": {
+        "verdict": "queued",
+        "messageId": "m-62fbc26f",
+        "text": "Queued for nosession-probe: no receipt yet. Message id: m-62fbc26f."
+      },
+      "toParent": null
+    }
+  },
+  "classification": {
+    "top/standalone-probe": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/nosession-probe": {
+      "kind": "auxiliary",
+      "detail": "child called codemode, codemode"
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"SOLO-9D689A\\nCall the subagent tool exactly once, with a children list of 2 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-standalone\\\", name \\\"standalone-probe\\\", title \\\"standa\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-async\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe launched async that holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-nosession\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"fork\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-standalone\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"standalone\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-sync\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":false,\"autoExit\":true,\"description\":\"Live probe launched sync.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-async\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched async that holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-nosession\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"fork\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-standalone\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"standalone\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-sync\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":false,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched sync.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"standalone-probe\\\" completed (27s).\\n\\nFINISHED NO MESSAGE\\n\\nSummary: Skipped step 1 (no subagent_message tool available, as permitted by the task), called hold_step exactly once (completed in \"",
+      "#9 message assistant: \"TOP DONE\""
+    ]
+  },
+  "checks": [
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/standalone-off/2026-10-27T01-49-42-165Z_01a17b0c-8b92-777f-9a5d-1bee3c07af8c.jsonl"
+    },
+    {
+      "name": "standalone-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/standalone-off/2026-10-27T01-49-42-165Z_01a17b0c-8b92-777f-9a5d-1bee3c07af8c.jsonl.inbox"
+    },
+    {
+      "name": "standalone child has no parent session link",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "standalone-probe has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: the parent note is queued",
+      "ok": true,
+      "detail": "Queued for standalone-probe: no receipt yet. Message id: m-62922ad6."
+    },
+    {
+      "name": "standalone-probe: no envelope reached the model",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: the note stays pending",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793065815175-000000000007-m-62922ad6.json\"],\"claimed\":[]}"
+    },
+    {
+      "name": "nosession-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/standalone-off/2026-10-27T01-49-42-165Z_01a17b0c-8b92-777f-9a5d-1bee3c07af8c.jsonl.inbox"
+    },
+    {
+      "name": "no-session child runs without a session file",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "no-session child's session path and inbox after the run",
+      "recorded": {
+        "sessionFileExists": false,
+        "inbox": {
+          "exists": true,
+          "pending": [
+            "001793065857461-000000000008-m-62fbc26f.json"
+          ],
+          "claimed": []
+        }
+      }
+    },
+    {
+      "name": "nosession-probe has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: the parent note is queued",
+      "ok": true,
+      "detail": "Queued for nosession-probe: no receipt yet. Message id: m-62fbc26f."
+    },
+    {
+      "name": "nosession-probe: no envelope reached the model",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: the note stays pending",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793065857461-000000000008-m-62fbc26f.json\"],\"claimed\":[]}"
+    }
+  ]
+}

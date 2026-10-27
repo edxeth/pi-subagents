@@ -1,0 +1,13 @@
+{
+  "agent": "comms-budget",
+  "name": "budget-probe",
+  "pid": 474416,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/budgets-off/budget-child.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/budgets-off/budget-child.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/budgets-off/harness-parent.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/budgets-off/harness-parent.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": true
+}

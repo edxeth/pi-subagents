@@ -1,0 +1,199 @@
+{
+  "scenario": "standalone",
+  "mode": "on",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 26,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends each parent note with the top level's identity",
+  "receipts": {
+    "standalone-probe": {
+      "fromParent": {
+        "verdict": "accepted",
+        "messageId": "m-e7444509",
+        "text": "Accepted by standalone-probe (running codemode for 2s). Message id: m-e7444509."
+      },
+      "toParent": {
+        "event": "message-result",
+        "isError": false,
+        "details": {
+          "verdict": "accepted",
+          "messageId": "m-3a23a749",
+          "text": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-3a23a749.",
+          "to": "parent",
+          "kind": "note"
+        },
+        "text": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-3a23a749.",
+        "at": 1793065447907,
+        "pid": 413985
+      }
+    },
+    "nosession-probe": {
+      "fromParent": {
+        "verdict": "accepted",
+        "messageId": "m-d42579e9",
+        "text": "Accepted by nosession-probe (running codemode for 2s). Message id: m-d42579e9."
+      },
+      "toParent": {
+        "event": "message-result",
+        "isError": false,
+        "details": {
+          "verdict": "accepted",
+          "messageId": "m-cf28cbb5",
+          "text": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-cf28cbb5.",
+          "to": "parent",
+          "kind": "note"
+        },
+        "text": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-cf28cbb5.",
+        "at": 1793065447748,
+        "pid": 413997
+      }
+    }
+  },
+  "classification": {
+    "top/standalone-probe": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/nosession-probe": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"SOLO-19C794\\nCall the subagent tool exactly once, with a children list of 2 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-standalone\\\", name \\\"standalone-probe\\\", title \\\"standa\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-async\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe launched async that holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-nosession\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"fork\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-standalone\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"standalone\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-sync\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":false,\"autoExit\":true,\"description\":\"Live probe launched sync.\",\"model\":\"anthropic/claude-opus-5-5\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-async\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched async that holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-nosession\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"fork\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-standalone\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"standalone\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-sync\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":false,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched sync.\\\",\\\"model\\\":\\\"anthropic/claude-opus-5-5\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"standalone-probe\\\" completed (9s).\\n\\nFINISHED SNIPE-F4DEFB\\n\\nI sent the checkpoint note to my parent and ran the hold step once. It finished and reported \\\"Hold step done.\\\" The code word SNIPE-\"",
+      "#9 custom_message subagent_message details={\"letterId\":\"m-cf28cbb5\",\"kind\":\"note\",\"relation\":\"child\",\"from\":{\"name\":\"nosession-probe\",\"agent\":\"comms-nosession\"}}",
+      "#10 custom_message subagent_message details={\"letterId\":\"m-3a23a749\",\"kind\":\"note\",\"relation\":\"child\",\"from\":{\"name\":\"standalone-probe\",\"agent\":\"comms-standalone\"}}",
+      "#11 message assistant: \"TOP DONE\""
+    ]
+  },
+  "checks": [
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/standalone-on/2026-10-27T01-43-54-917Z_01a17b07-3f22-72b9-9a67-2e907fad8712.jsonl"
+    },
+    {
+      "name": "standalone-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/standalone-on/2026-10-27T01-43-54-917Z_01a17b07-3f22-72b9-9a67-2e907fad8712.jsonl.inbox"
+    },
+    {
+      "name": "standalone child has no parent session link",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "standalone-probe: the parent note was accepted",
+      "ok": true,
+      "detail": "Accepted by standalone-probe (running codemode for 2s). Message id: m-e7444509."
+    },
+    {
+      "name": "standalone-probe: the receipt names the open tool that holds hold_step",
+      "ok": true,
+      "detail": "Accepted by standalone-probe (running codemode for 2s). Message id: m-e7444509."
+    },
+    {
+      "name": "standalone-probe: the parent note reached the model (relation parent)",
+      "ok": true,
+      "detail": "[{\"event\":\"context-envelope\",\"letterId\":\"m-e7444509\",\"relation\":\"parent\",\"kind\":\"note\",\"at\":1793065450450,\"pid\":413985}]"
+    },
+    {
+      "name": "standalone-probe: its note to the parent was accepted, parent waits for its result",
+      "ok": true,
+      "detail": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-3a23a749."
+    },
+    {
+      "name": "standalone-probe: the top level records its envelope (relation child) after the sync wait",
+      "ok": true,
+      "detail": "launch #8, envelope #10"
+    },
+    {
+      "name": "standalone: the session records the parent envelope",
+      "ok": true,
+      "detail": "m-e7444509"
+    },
+    {
+      "name": "standalone: the session records its own receipt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/standalone-on/2026-10-27T01-43-54-917Z_01a17b07-3f22-72b9-9a67-2e907fad8712.jsonl.inbox"
+    },
+    {
+      "name": "no-session child runs without a session file",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "no-session child's receiver created its inbox beside PI_SUBAGENT_SESSION",
+      "ok": true,
+      "detail": "/tmp/pi-subagents/sessions/2026-10-27T01-44-03-503Z_0d5b64d8-8e786656-b6380bd9-6a97.jsonl.inbox"
+    },
+    {
+      "name": "no-session child's session path and inbox after the run",
+      "recorded": {
+        "sessionFileExists": false,
+        "inbox": {
+          "exists": true,
+          "pending": [],
+          "claimed": [
+            "001793065451617-000000000006-m-d42579e9.json"
+          ]
+        }
+      }
+    },
+    {
+      "name": "nosession-probe: the parent note was accepted",
+      "ok": true,
+      "detail": "Accepted by nosession-probe (running codemode for 2s). Message id: m-d42579e9."
+    },
+    {
+      "name": "nosession-probe: the receipt names the open tool that holds hold_step",
+      "ok": true,
+      "detail": "Accepted by nosession-probe (running codemode for 2s). Message id: m-d42579e9."
+    },
+    {
+      "name": "nosession-probe: the parent note reached the model (relation parent)",
+      "ok": true,
+      "detail": "[{\"event\":\"context-envelope\",\"letterId\":\"m-d42579e9\",\"relation\":\"parent\",\"kind\":\"note\",\"at\":1793065451819,\"pid\":413997}]"
+    },
+    {
+      "name": "nosession-probe: its note to the parent was accepted, parent waits for its result",
+      "ok": true,
+      "detail": "Accepted by parent (waiting for your result; your parent reads this after you finish). Message id: m-cf28cbb5."
+    },
+    {
+      "name": "nosession-probe: the top level records its envelope (relation child) after the sync wait",
+      "ok": true,
+      "detail": "launch #8, envelope #9"
+    }
+  ]
+}

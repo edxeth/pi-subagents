@@ -1,0 +1,113 @@
+{
+  "scenario": "budgets",
+  "mode": "off",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 65,
+  "failed": [],
+  "parentPattern": "harness-as-parent: the harness launches the child as a background launch does and sends the notes",
+  "receipts": [
+    {
+      "verdict": "queued",
+      "messageId": "m-60617cae",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-60617cae."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-657e544b",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-657e544b."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-abf0f5be",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-abf0f5be."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-7808b262",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-7808b262."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-dada5bff",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-dada5bff."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-e106333a",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-e106333a."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-9928bca2",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-9928bca2."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-bbbc169f",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-bbbc169f."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-1b5dcda2",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-1b5dcda2."
+    }
+  ],
+  "classification": {
+    "harness/budget-probe": {
+      "kind": "auxiliary",
+      "detail": "child called bash, bash, bash, bash; parent is the harness"
+    }
+  },
+  "timeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 message system",
+    "#4 message user: \"Complete your task autonomously.\\n\\nCall the hold_step tool exactly once. When it returns, reply at once with one line: FINISHED, then how many messages from your parent you received. Do not wait for mo\"",
+    "#5 message assistant calls bash",
+    "#6 message toolResult bash: \"total 0\\ndrwxr-xr-x  2 devkit devkit  40 Oct 27 02:52 .\\ndrwxr-xr-x 12 devkit devkit 240 Oct 27 02:52 ..\\n\"",
+    "#7 message assistant calls bash",
+    "#8 message toolResult bash: \"total 0\\ndrwx------     8 devkit devkit    160 Oct 27 02:42 .\\ndrwxrwxrwt 11423 root   root   335200 Oct 27 02:52 ..\\ndrwx------     5 devkit devkit    200 Oct 27 02:52 agent\\ndrwxr-xr-x    10 devkit devk\"",
+    "#9 message assistant calls bash",
+    "#10 message toolResult bash: \"/tmp/pi-fm-comms-matrix-r9cfy7/markers/:\\ntotal 0\\ndrwxr-xr-x 12 devkit devkit 240 Oct 27 02:52 .\\ndrwx------  8 devkit devkit 160 Oct 27 02:42 ..\\ndrwxr-xr-x  2 devkit devkit 100 Oct 27 02:52 budgets-off\"",
+    "#11 message assistant calls bash",
+    "#12 message toolResult bash: \"=== /tmp/pi-fm-comms-matrix-r9cfy7/sessions/budgets-off/budget-child.jsonl.state ===\\n{\\\"version\\\":1,\\\"pid\\\":474416,\\\"generation\\\":\\\"474416.2\\\",\\\"state\\\":\\\"streaming\\\",\\\"since\\\":1793065985333,\\\"updatedAt\\\":17930659853\"",
+    "#13 message assistant calls hold_step: \"I've reviewed the environment. This is a comms-matrix test harness; I'm the \\\"budgets-off\\\" probe agent with messaging off, and my task is defined by the single instruction from my parent: call `hold_st\"",
+    "#14 message toolResult hold_step: \"Hold step done.\"",
+    "#15 message assistant: \"FINISHED, 1\"",
+    "#16 custom"
+  ],
+  "checks": [
+    {
+      "name": "the child opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child exited with code 0",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "nine notes were sent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "every note is queued",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the session records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "all nine notes stay pending",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793065996939-000000000022-m-60617cae.json\",\"001793065998948-000000000023-m-657e544b.json\",\"001793066000959-000000000024-m-abf0f5be.json\",\"001793066002970-000000000025-m-7808b262.json\",\"001793066004979-000000000026-m-dada5bff.json\",\"001793066006990-000000000027-m-e106333a.json\",\"001793066009001-000000000028-m-9928bca2.json\",\"001793066011012-000000000029-m-bbbc169f.json\",\"001793066013023-000000000030-m-1b5dcda2.json\"],\"claimed\":[]}"
+    }
+  ]
+}

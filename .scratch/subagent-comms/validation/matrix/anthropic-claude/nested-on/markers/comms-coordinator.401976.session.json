@@ -1,0 +1,13 @@
+{
+  "agent": "comms-coordinator",
+  "name": "coord-hub",
+  "pid": 401976,
+  "reason": "startup",
+  "sessionEnv": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-25-560Z_f5724750-7daf221b-a6fdd7c3-79e4.jsonl",
+  "sessionFile": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-25-560Z_f5724750-7daf221b-a6fdd7c3-79e4.jsonl",
+  "parentInbox": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-19-564Z_01a17b05-caa8-750f-9d41-ef3e11cb097a.jsonl.inbox",
+  "parentSession": "/tmp/pi-fm-comms-matrix-XEVOox/sessions/nested-on/2026-10-27T01-42-19-564Z_01a17b05-caa8-750f-9d41-ef3e11cb097a.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "messagingOff": false
+}

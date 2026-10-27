@@ -1,0 +1,141 @@
+{
+  "scenario": "nested",
+  "mode": "off",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 76,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends the top level's note with the top level's identity, because a pi -p parent sits in its sync wait",
+  "receipts": {
+    "alpha": null,
+    "topLevel": {
+      "verdict": "queued",
+      "messageId": "m-716c659a",
+      "text": "Queued for coord-hub: no receipt yet. Message id: m-716c659a."
+    }
+  },
+  "classification": {
+    "top/coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/alpha": {
+      "kind": "auxiliary",
+      "detail": "child called codemode"
+    },
+    "coordinator/beta": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"NESTED-F72CB3\\nCall the subagent tool exactly once, with a children list of 1 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-coordinator\\\", name \\\"coord-hub\\\", title \\\"Nested coo\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"coord-hub\\\" completed (53s).\\n\\nResults:\\n- alpha-probe: FINISHED, NO MESSAGE — no subagent_message tool available (skipped per instructions), called hold_step exactly once.\\n- beta-probe: BETA \"",
+      "#9 message assistant: \"I launched exactly one subagent call with a single child — `coord-hub` on agent `comms-coordinator`, task copied verbatim — and it completed in 53s.\\n\\nWhat it accomplished:\\n- Launched its own two child\""
+    ],
+    "coordinator": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/tmp/pi-fm-comms-matrix-r9cfy7/artifacts/nested-off/artifacts/01a17b07-18bb-717b-ab9c-66a55888ce46/context/coord-hub-2026-10-27T01-43-56.md\\\">\\n\\n\\nYou are a probe in a live test. Follow the t\"",
+      "#7 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#8 message assistant calls subagent",
+      "#9 message toolResult subagent: \"Sub-agent \\\"alpha-probe\\\" completed (29s).\\n\\nFINISHED, NO MESSAGE\\n\\nSummary of what I accomplished:\\n1. Searched for a `subagent_message` tool (via codemode `searchTools` and `ALL_TOOLS`) — none exists in \"",
+      "#10 message assistant: \"Results:\\n- alpha-probe: FINISHED, NO MESSAGE — no subagent_message tool available (skipped per instructions), called hold_step exactly once.\\n- beta-probe: BETA FINISHED — no tools called.\\n\\nMessages re\"",
+      "#11 custom"
+    ],
+    "alpha": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/tmp/pi-fm-comms-matrix-r9cfy7/artifacts/nested-off/artifacts/92aa03eb-31d8-41db-bfff-4a6cb107f05d/context/alpha-probe-2026-10-27T01-44-09.md\\\">\\n\\n\\nYou are a probe in a live test. Follow the\"",
+      "#7 message assistant calls codemode",
+      "#8 message toolResult codemode: \"Script completed\\nWall time 0.3 seconds\\nOutput:\\n <console_output>\\n[\\n  {\\n    \\\"name\\\": \\\"mcp__chrome_devtools__list_console_messages\\\",\\n    \\\"description\\\": \\\"List all console messages for the currently select\"",
+      "#9 message assistant calls codemode: \"No `subagent_message` tool exists (checked ALL_TOOLS and my direct tools), so per the task I skip step 1. Now calling `hold_step` exactly once:\"",
+      "#10 message toolResult codemode: \"Script completed\\nWall time 4.5 seconds\\nOutput:\\n hold_step completed: \\\"Hold step done.\\\"\"",
+      "#11 message assistant: \"FINISHED, NO MESSAGE\\n\\nSummary of what I accomplished:\\n1. Searched for a `subagent_message` tool (via codemode `searchTools` and `ALL_TOOLS`) — none exists in this session, so per the task instructions\"",
+      "#12 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "alpha opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/nested-off/2026-10-27T01-43-45-086Z_01a17b07-18bb-717b-ab9c-66a55888ce46.jsonl"
+    },
+    {
+      "name": "coordinator, alpha and beta sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator's parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/nested-off/2026-10-27T01-43-45-086Z_01a17b07-18bb-717b-ab9c-66a55888ce46.jsonl.inbox"
+    },
+    {
+      "name": "alpha's parent inbox is the coordinator's inbox",
+      "ok": true,
+      "detail": "/tmp/pi-fm-comms-matrix-r9cfy7/sessions/nested-off/2026-10-27T01-43-56-973Z_27b1da35-d16127fc-63d5c34b-c7b1.jsonl.inbox"
+    },
+    {
+      "name": "the coordinator received alpha's result as a tool result",
+      "ok": true,
+      "detail": "#9"
+    },
+    {
+      "name": "alpha has no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "alpha never called subagent_message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the top level's note is queued: no receiver claims it",
+      "ok": true,
+      "detail": "Queued for coord-hub: no receipt yet. Message id: m-716c659a."
+    },
+    {
+      "name": "the coordinator records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the note stays pending in the coordinator's inbox",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793065469707-000000000002-m-716c659a.json\"],\"claimed\":[]}"
+    }
+  ]
+}
