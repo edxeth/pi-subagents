@@ -330,3 +330,41 @@ exit 1 (caught)
 ℹ fail 1
 ✖ lets a process that has the session open take it over by a send once the owner has crashed (3995.015387ms)
   AssertionError [ERR_ASSERTION]: Expected values to be partially and strictly deep-equal:
+
+=== Round 4 (repairs): each mutation must fail a test; every file is restored after its run (same runner as round 3) ===
+
+MUTATION (P1 the parent's member decides, the launcher's pid only without one (R3-1)) src/runtime/parent-presence.ts: "	if (!directory || !record) return parentProcessGone(env);" -> "	return parentProcessGone(env); // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/parent-presence.test.ts test/runtime/root-messaging-ownership.test.ts test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a question's parent without a running process (310.05046ms)
+✖ one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3) (9741.635787ms)
+✖ a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4) (99.730538ms)
+ℹ pass 13
+ℹ fail 5
+✖ is not gone while the parent's record runs in a live process, whoever launched the child (73.639675ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ is gone when the parent's record has exited, or runs in a dead process, whoever launched the child (62.395719ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ for the top-level session, is not gone while a live process holds its claim, and gone without one (57.660421ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+✖ lets a child whose launcher has exited ask the session's current owner, which shows the question (816.632329ms)
+
+MUTATION (P1 a running record counts only with a live process (R3-1)) src/runtime/parent-presence.ts: "	if (record.state === "running" && isProcessAlive(record.pid)) return false;" -> "	if (record.state === "running") return false; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/parent-presence.test.ts test/runtime/root-messaging-ownership.test.ts test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a question's parent without a running process (359.44269ms)
+ℹ pass 17
+ℹ fail 1
+✖ is gone when the parent's record has exited, or runs in a dead process, whoever launched the child (58.07228ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+MUTATION (P1 a live claim holder keeps a top-level parent present (R3-1)) src/runtime/parent-presence.ts: "	return owner === undefined || !isProcessAlive(owner);" -> "	return true; // MUTANT"
+$ node --test --test-concurrency=1 test/runtime/parent-presence.test.ts test/runtime/root-messaging-ownership.test.ts test/tools/tree-messaging.test.ts
+exit 1 (caught)
+✖ a question's parent without a running process (371.998076ms)
+ℹ pass 17
+ℹ fail 1
+✖ for the top-level session, is not gone while a live process holds its claim, and gone without one (115.291789ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+Test isolation check (R3-2): with the first mutation applied, test/tools/tree-messaging.test.ts now fails in about 0.1 s (9 of 10 pass, the exited-parent case fails) instead of hanging on the mocked clock; the questions there are driven with drive() from test/support/child-question.ts.
