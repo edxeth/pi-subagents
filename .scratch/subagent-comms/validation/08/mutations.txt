@@ -203,3 +203,76 @@ Run: node --test --test-name-pattern "cannot be written" test/tools/child-questi
   actual: Error: Refused: your question m-96f449b0 to your parent is still open, ...; expected: { code: 'ENOTDIR' }
 restored (cp of the saved file; git diff of the file unchanged from before the mutation)
 This case passes on 6e9b53fae too (no reservation existed then); it pins the rollback that the reservation needs.
+
+# Repair round 2 (2026-10-27): one deliberate mutation per fix, run against the focused suite named, then restored (checked by sha256).
+
+## R2-M1: a failed receipt read never takes the letter back
+Mutation in src/runtime/question-sender.ts:
+@@ -107,7 +107,6 @@ export async function askParent(
+ 		receipt = await awaitReceipt(recipient, question.id, wait);
+ 	} catch (error) {
+ 		// A failed receipt read is no proof that nothing was sent: take the letter back unless a receiver took it.
+-		if (withdrawLetter(recipient.inbox, question.id)) throw error;
+ 
+ 		return { path: "unresolved", error };
+ 	}
+Run: node --test test/tools/child-question.test.ts
+ℹ pass 18
+ℹ fail 1
+✖ failing tests:
+✖ a receipt that cannot be read while the question is still pending: the letter is taken back and nothing stays open (6.911432ms)
+restored byte for byte
+
+## R2-M2: a failed receipt read always clears the question (round-1 behavior)
+Mutation in src/runtime/question-sender.ts:
+@@ -109,7 +109,7 @@ export async function askParent(
+ 		// A failed receipt read is no proof that nothing was sent: take the letter back unless a receiver took it.
+ 		if (withdrawLetter(recipient.inbox, question.id)) throw error;
+ 
+-		return { path: "unresolved", error };
++		throw error;
+ 	}
+ 
+ 	const decided = fromReceipt(receipt);
+Run: node --test test/tools/child-question.test.ts
+ℹ pass 18
+ℹ fail 1
+✖ failing tests:
+✖ a receipt that cannot be read after the parent took the question: the question stays open and no second one goes out (89.132456ms)
+restored byte for byte
+
+## R2-M3: recovery does not mark a live decision
+Mutation in src/runtime/question-intake.ts:
+@@ -89,7 +89,5 @@ export function recoveredLetter<Rebuilt extends { letter: Letter; sender: Questi
+ 	if ("refusal" in rebuilt || isClaimAccepted(claimed)) return rebuilt;
+ 
+ 	if (declineQuestion(inbox, claimed, rebuilt.letter, rebuilt.sender, oneShot)) return { declined: true };
+-	noteAcceptedQuestion(claimed, rebuilt.letter);
+-
+ 	return rebuilt;
+ }
+Run: node --test test/tools/child-question.test.ts
+ℹ pass 18
+ℹ fail 1
+✖ failing tests:
+✖ a question recovery shows to a live parent is marked accepted: after a second crash, a print-mode parent shows it again instead of declining it (15.344304ms)
+restored byte for byte
+
+## R2-M4: the cancel result keeps the time-limit fields
+Mutation in src/runtime/background-exit-summary.ts:
+@@ -217,8 +217,6 @@ export function buildBackgroundAbortResult(
+ 		error: "cancelled",
+ 		ping: undefined,
+ 		// The stop wins over a time limit that expired first (ADR 0006 precedence, row 1): the parent reads a cancel.
+-		timedOut: undefined,
+-		timedOutAfter: undefined,
+ 	};
+ }
+ 
+Run: node --test test/runtime/terminal-outcome-precedence.test.ts
+ℹ pass 12
+ℹ fail 2
+✖ failing tests:
+✖ row 1 over row 3: a background child stopped during its time-limit kill is cancelled, also when its sidecar says done (4.807998ms)
+✖ row 1 over row 3: the same stop is cancelled when the group cannot be confirmed stopped (sidecar done) (1103.488444ms)
+restored byte for byte

@@ -1,0 +1,16 @@
+# Round 2 green: 2026-10-27T14:13:22+01:00, round-2 tree before commit, PI_SUBAGENT_* unset
+# Every test file that imports a changed source file or the result-router / wait-result / wait modules, plus the question suites and parent-inbox-env.
+# node --test test/launch/no-session-cleanup.test.ts test/launch/parent-inbox-env.test.ts test/runtime/attempt-intake-refusal.test.ts test/runtime/background-exit-summary.test.ts test/runtime/background-watch-ephemeral-progress.test.ts test/runtime/background-watch-kill-error.test.ts test/runtime/background-watch-settlement.test.ts test/runtime/background-watch-shutdown-deadline.test.ts test/runtime/background-watch.test.ts test/runtime/background-watch-timeout.test.ts test/runtime/background-watch-zombie-group.test.ts test/runtime/claimed-letter-recovery.test.ts test/runtime/completion-handoff.test.ts test/runtime/message-budgets.test.ts test/runtime/message-envelope.test.ts test/runtime/message-receiver-delivery-state.test.ts test/runtime/message-receiver-exit.test.ts test/runtime/message-receiver-identity.test.ts test/runtime/message-receiver-no-session.test.ts test/runtime/message-receiver.test.ts test/runtime/message-sender.test.ts test/runtime/parent-inbox-receiver.test.ts test/runtime/recovered-family.test.ts test/runtime/result-router.test.ts test/runtime/spawn-width.test.ts test/runtime/task-scope.test.ts test/runtime/terminal-outcome-precedence.test.ts test/runtime/timeout-result-delivery.test.ts test/runtime/timeout-wrap-up-failed-spawn.test.ts test/runtime/timeout-wrap-up-lingering-report.test.ts test/runtime/wait.test.ts test/runtime/worktree-parent-exit.test.ts test/runtime/worktree-resume.test.ts test/runtime/worktree-run-end-delivery.test.ts test/runtime/worktree-run-end-failures.test.ts test/runtime/worktree-run-end.test.ts test/session/inbox.test.ts test/tools/child-messaging.test.ts test/tools/child-question.test.ts test/tools/question-batch-session.test.ts test/tools/question-outcome.test.ts test/tools/subagent-done-messaging.test.ts test/tools/subagent-message-tool.test.ts 
+ℹ tests 454
+ℹ suites 56
+ℹ pass 454
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51817.414202
+
+# After a lint-only change in terminal-outcome-precedence.test.ts (routed content read with JSON.stringify instead of String):
+ℹ tests 14
+ℹ pass 14
+ℹ fail 0
