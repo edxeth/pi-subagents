@@ -56,6 +56,7 @@ function makeMetadata(dir: string): PersistedSubagentLaunchMetadata {
 		boundarySystemPrompt: true,
 		timeout: 10,
 		timeoutWarnThreshold: "80%",
+		messageFrom: "-children",
 	};
 }
 
@@ -105,7 +106,7 @@ void describe("timeout wrap-up restart", () => {
 			"capture-pi.cjs",
 			`#!/usr/bin/env node
 const { writeFileSync } = require("node:fs");
-writeFileSync(${JSON.stringify(envFile)}, [process.env.PI_SUBAGENT_TIMEOUT_STARTED_AT, process.env.PI_SUBAGENT_TIMEOUT_WRAP_UP, process.env.PI_SUBAGENT_AUTO_EXIT, process.env.PI_SUBAGENT_SPAWN_BUDGET].join("|"));
+writeFileSync(${JSON.stringify(envFile)}, [process.env.PI_SUBAGENT_TIMEOUT_STARTED_AT, process.env.PI_SUBAGENT_TIMEOUT_WRAP_UP, process.env.PI_SUBAGENT_AUTO_EXIT, process.env.PI_SUBAGENT_SPAWN_BUDGET, process.env.PI_SUBAGENT_MESSAGE_TO, process.env.PI_SUBAGENT_MESSAGE_FROM].join("|"));
 writeFileSync(${JSON.stringify(argvFile)}, process.argv.slice(2).join("\\n") + "\\n");
 writeFileSync(${JSON.stringify(cwdFile)}, process.cwd());
 let ownsGroup = true;
@@ -143,8 +144,8 @@ process.stdin.on("end", () => writeFileSync(${JSON.stringify(stdinFile)}, prompt
 
 		assert.equal(
 			await readNonEmptyFileEventually(envFile),
-			`${running.startTime}|1|1|0`,
-			"the continuation must keep the original clock, force auto-exit, and revoke spawning",
+			`${running.startTime}|1|1|0|parent, children|-children`,
+			"the continuation must keep the original clock, force auto-exit, revoke spawning, and keep the launch's message rules",
 		);
 		assert.equal(
 			await readNonEmptyFileEventually(cwdFile),

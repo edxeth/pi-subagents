@@ -199,6 +199,8 @@ export function mergeResumeInvocationMetadata(
 		spawnBudget: launchMetadata.spawnBudget,
 		spawnableAgents: launchMetadata.spawnableAgents,
 		denyTools: launchMetadata.denyTools,
+		messageTo: launchMetadata.messageTo,
+		messageFrom: launchMetadata.messageFrom,
 	};
 
 	const worktree = anchoredWorktree(launchMetadata.worktree, laterMetadata.worktree);
