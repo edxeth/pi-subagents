@@ -91,7 +91,16 @@ async function sendsToChild(
 			pollIntervalMs: 20,
 		},
 	);
-	const childCtx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
+
+	// The run is inside Pi's agent loop, which has a live abort signal.
+	const childCtx = extensionContext({
+		mode: "print",
+		hasUI: false,
+		cwd: "/repo",
+		isIdle: () => false,
+		signal: new AbortController().signal,
+	});
+
 	child.emit(sessionStartEvent(), childCtx);
 	// The child's print-mode run: busy, and positively running.
 	child.emit({ type: "agent_start" }, childCtx);

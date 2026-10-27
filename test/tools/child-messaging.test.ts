@@ -63,7 +63,16 @@ function loadChild(env: ChildEnv) {
 	}
 
 	const recorder = new ExtensionRecorder();
-	const ctx = extensionContext({ mode: "print", hasUI: false, cwd: "/repo", isIdle: () => false });
+
+	// The run is inside Pi's agent loop, which has a live abort signal.
+	const ctx = extensionContext({
+		mode: "print",
+		hasUI: false,
+		cwd: "/repo",
+		isIdle: () => false,
+		signal: new AbortController().signal,
+	});
+
 	subagentDoneExtension(recorder.api);
 
 	return {
@@ -143,6 +152,8 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 			cwd: "/repo",
 			sessionManager,
 			isIdle: () => false,
+			// The run is inside Pi's agent loop, which has a live abort signal.
+			signal: new AbortController().signal,
 		});
 
 		parent.emit(sessionStartEvent(), parentCtx);

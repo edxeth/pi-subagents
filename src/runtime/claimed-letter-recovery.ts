@@ -1,0 +1,197 @@
+import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ClaimedLetter, deleteClaimedLetter, type Letter, listClaimedLetters } from "../session/inbox.ts";
+import { createRecordedLetterScanner, letterIdsInSession } from "../session/inbox-transcript.ts";
+import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import type { MemberRelation } from "./message-rules.ts";
+
+/**
+ * The "Recover" row of ADR 0006, "Transport": a claimed letter lives in the
+ * inbox's `claimed/` folder until the receiver's transcript file records it,
+ * and a letter the session does not hold when it should is shown again. This
+ * is the only mechanism that makes a letter survive a crash, an Escape or a
+ * reload; the receiver sends letters with plain `sendMessage`, never through
+ * the Escape adapter of child results (`steer-survives-escape.ts`), so no
+ * second mechanism can show a letter again.
+ *
+ * When the session must hold a shown letter (its due run, `dueAtRun`, counted
+ * by `DeliveryState.runs`), from Pi's dispatch (`AgentSession.sendCustomMessage`,
+ * Pi 1.2.0 and 1.4.0):
+ *
+ * - A quiet append (`triggerTurn: false`) is in the session at once while
+ *   idle; during a run Pi holds it and appends it when the turn or the run
+ *   ends, before `agent_settled`, also when the run was aborted.
+ * - The closing cutoff's entries are committed at the settle boundary.
+ * - A steer into a live agent loop is recorded at the next tool boundary;
+ *   a run settles normally only with an empty queue. The receiver steers only
+ *   into a live, not aborted loop (`receiver-delivery-state.ts`).
+ * - A wake starts the next run, which records the letter as its first message
+ *   right after its `agent_start`; so the letter is due at that run's settle,
+ *   and a wake deferred while `agent_settled` runs is never checked early.
+ *
+ * At each `agent_settled`, a due letter that the session does not hold was
+ * lost: Escape in the TUI clears Pi's queues before it aborts the run
+ * (`restoreQueuedMessagesToEditor({ abort: true })`), for Escape and for an
+ * extension's `ctx.abort()`. It is shown again: without a turn after an
+ * aborted run, and as a normal send otherwise. Other modes keep the queue on
+ * an abort and land a queued steer in the next run, so there the letter is due
+ * one run later instead. At consumer start, every claimed letter this process
+ * does not track (a crash, or a claim by an older runtime) is checked against
+ * the session (loaded from the file after a crash or resume) and shown again
+ * without a turn when missing.
+ *
+ * When the receiver stops checking a letter: when the transcript file records
+ * it (the letter is deleted), or, in a session without a file (a `no-session`
+ * child, a top-level `--no-session` session), once the session holds it: such
+ * a letter stays in `claimed/` and dies with the process (ADR 0006, "Session
+ * without a file"). Letters of another session's inbox are dropped from
+ * tracking at session start; that session takes them over when it starts
+ * again.
+ *
+ * A letter shown again spends no budget and gets no new receipt: its sender
+ * was answered when it was first claimed. Typebox-free: it runs in the child
+ * extension graph.
+ */
+
+/** The details of a shown letter; `letterId` is what the transcript check matches. */
+export interface IncomingMessageDetails {
+	letterId: string;
+	kind: Letter["kind"];
+	relation: MemberRelation;
+	from: { name: string; agent: string };
+	replyTo: string | undefined;
+}
+
+export type IncomingMessage = Omit<CustomMessageEntryDraft, "type"> & { details: IncomingMessageDetails };
+
+/** A letter this process showed and whose record it waits for. */
+interface ShownLetter {
+	inbox: string;
+	/** The claimed file, deleted once the transcript file records the letter. */
+	path: string;
+	/** What to show again; undefined for a letter the session already held when this process took it over. */
+	message: IncomingMessage | undefined;
+	/** The run whose settle must find the letter in the session; before it settles, the letter may be in flight. */
+	dueAtRun: number;
+}
+
+/** The part of the receiver's reload slot this module owns: one map per process, so a reload keeps what was shown. */
+export interface RecoverySlot {
+	shown?: Map<string, ShownLetter>;
+}
+
+/** Where the letters are: the receiver's inbox and the session file that records them, if any. */
+interface RecoveryPlace {
+	inbox: string;
+	transcript: string | undefined;
+}
+
+/** A claimed letter rebuilt for showing, or the reason the receiver drops it. */
+export type RebuiltLetter = { message: IncomingMessage } | { refusal: string };
+
+export interface ClaimedLetterRecovery {
+	/** A letter just shown; `startsRun`: the send starts the next run (a wake). */
+	track(inbox: string, claimed: ClaimedLetter, message: IncomingMessage, startsRun: boolean): void;
+	/** Delete the claimed letters the transcript file records since the last check. */
+	acknowledge(transcript: string | undefined): void;
+	/** At `agent_settled`: show again the due letters the session does not hold. */
+	settled(ctx: ExtensionContext, place: RecoveryPlace, aborted: boolean): void;
+	/** At consumer start: take over the claimed letters this process does not track; drop the ones `rebuild` refuses. */
+	recover(
+		ctx: ExtensionContext,
+		place: RecoveryPlace,
+		rebuild: (claimed: ClaimedLetter) => RebuiltLetter,
+		drop: (claimed: ClaimedLetter, reason: string) => void,
+	): void;
+	/** At session start: stop tracking letters of another session's inbox. */
+	keepOnly(inbox: string): void;
+}
+
+export interface RecoveryDeps {
+	pi: Pick<ExtensionAPI, "sendMessage">;
+	/** Runs started in this process (`DeliveryState.runs`). */
+	runs(): number;
+	/** Whether a letter shown again after a normal settle starts a turn (a request to an awake interactive session). */
+	wakes(message: IncomingMessage, ctx: ExtensionContext): boolean;
+}
+
+/** The letter ids the session holds now. */
+function held(ctx: ExtensionContext): Set<string> {
+	return letterIdsInSession(ctx.sessionManager.getEntries(), SUBAGENT_MESSAGE_CUSTOM_TYPE);
+}
+
+export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps): ClaimedLetterRecovery {
+	const shown = (slot.shown ??= new Map());
+	const scanner = createRecordedLetterScanner(SUBAGENT_MESSAGE_CUSTOM_TYPE);
+
+	function showAgain(letter: ShownLetter, message: IncomingMessage, ctx: ExtensionContext, quietly: boolean): void {
+		const wakes = !quietly && deps.wakes(message, ctx);
+		deps.pi.sendMessage(message, wakes ? { deliverAs: "steer", triggerTurn: true } : { triggerTurn: false });
+		letter.dueAtRun = deps.runs() + (wakes ? 1 : 0);
+	}
+
+	/** A letter the session holds: in a session without a file it is never recorded on disk, so stop checking it. */
+	function heldLetter(id: string, ctx: ExtensionContext): void {
+		if (ctx.sessionManager.getSessionFile() === undefined) shown.delete(id);
+	}
+
+	function acknowledge(transcript: string | undefined): void {
+		if (shown.size === 0 || !transcript) return;
+
+		for (const id of scanner.scan(transcript, new Set(shown.keys()))) {
+			deleteClaimedLetter(shown.get(id)?.path ?? "");
+			shown.delete(id);
+		}
+	}
+
+	return {
+		track(inbox, claimed, message, startsRun) {
+			shown.set(claimed.id, { inbox, path: claimed.path, message, dueAtRun: deps.runs() + (startsRun ? 1 : 0) });
+		},
+		acknowledge,
+		settled(ctx, place, aborted) {
+			const settledRun = deps.runs();
+			const due = [...shown].filter(([, letter]) => letter.inbox === place.inbox && letter.dueAtRun <= settledRun);
+
+			if (due.length === 0) return;
+			const inSession = held(ctx);
+
+			for (const [id, letter] of due) {
+				if (inSession.has(id)) heldLetter(id, ctx);
+				// Outside the TUI an abort keeps Pi's queue: the steer lands in the next run.
+				else if (aborted && ctx.mode !== "tui") letter.dueAtRun = settledRun + 1;
+				else if (letter.message) showAgain(letter, letter.message, ctx, aborted);
+			}
+		},
+		recover(ctx, place, rebuild, drop) {
+			const untracked = listClaimedLetters(place.inbox).filter((claimed) => !shown.has(claimed.id));
+
+			if (untracked.length === 0) return;
+			const inSession = held(ctx);
+
+			for (const claimed of untracked) {
+				if (inSession.has(claimed.id)) {
+					// Recorded before the crash; only the deletion is left.
+					shown.set(claimed.id, { inbox: place.inbox, path: claimed.path, message: undefined, dueAtRun: 0 });
+					heldLetter(claimed.id, ctx);
+					continue;
+				}
+
+				const rebuilt = rebuild(claimed);
+
+				if ("refusal" in rebuilt) {
+					drop(claimed, rebuilt.refusal);
+					continue;
+				}
+
+				const letter = { inbox: place.inbox, path: claimed.path, message: rebuilt.message, dueAtRun: 0 };
+				shown.set(claimed.id, letter);
+				showAgain(letter, rebuilt.message, ctx, true);
+			}
+
+			acknowledge(place.transcript);
+		},
+		keepOnly(inbox) {
+			for (const [id, letter] of shown) if (letter.inbox !== inbox) shown.delete(id);
+		},
+	};
+}

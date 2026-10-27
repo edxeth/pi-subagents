@@ -1,0 +1,20 @@
+## M1 wake due at the current run (claimed-letter-recovery.ts: `dueAtRun: deps.runs() + (startsRun ? 1 : 0)` -> `dueAtRun: deps.runs()`)
+✖ failing tests:
+✖ a request claimed while agent_settled handlers run wakes once and is recorded once (644.970731ms)
+  AssertionError [ERR_ASSERTION]: the second run, then the wake, before the settle ended
+
+## M2 re-show after an abort in every mode (claimed-letter-recovery.ts: `else if (aborted && ctx.mode !== "tui")` -> `else if (aborted && ctx.mode === "never")`)
+✖ failing tests:
+✖ outside the TUI, an abort keeps the queued steer: the next run records it, once (239.860602ms)
+  AssertionError [ERR_ASSERTION]: still in Pi's queue, not shown again
+
+## M3 steer without a live loop (receiver-delivery-state.ts: `return running && signal !== undefined && !signal.aborted ? "running" : "held";` -> `return running ? "running" : "held";`)
+✖ failing tests:
+✖ holds a letter that arrives after Escape until the run settles, then records it once (242.25046ms)
+(Rerun of M3 after adding the between-loops test: it also fails "holds a letter that arrives between agent loops after Escape, then records it once" with "no queued copy lands in the next run".)
+  AssertionError [ERR_ASSERTION]: not steered into the stopped run
+
+## M4 no in-memory check at settle (claimed-letter-recovery.ts: `if (inSession.has(id)) heldLetter(id, ctx);` -> `if (inSession.has(id) && false) heldLetter(id, ctx);`)
+✖ failing tests:
+✖ outside the TUI, an abort keeps the queued steer: the next run records it, once (247.35096ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:

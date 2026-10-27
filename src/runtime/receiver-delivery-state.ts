@@ -15,6 +15,15 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * without a run, and decides again, budgets included, once the session is
  * idle or running. A held letter is not claimed, so its sender sees "queued".
  *
+ * Within a run, a steer goes only into a live agent loop: the run's abort
+ * signal (`ctx.signal`) exists and is not aborted. Between the loops of a run
+ * (before the first loop, retries, the settle boundary) Pi exposes no signal,
+ * so an abort there cannot be seen, and a steer queued after Escape cleared
+ * Pi's queues would stay queued for the next run while the receiver shows the
+ * letter again after the aborted run (`claimed-letter-recovery.ts`): it would
+ * be recorded twice. So the letter waits in the inbox until the loop runs or
+ * the run settles.
+ *
  * The stopped state: a run that ends with `aborted: true` (the operator's
  * Escape) leaves the session stopped until the operator's next input (an
  * `input` event that does not come from an extension). While it holds, a
@@ -26,7 +35,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
  * Typebox-free: it runs in the child extension graph.
  */
 
-/** `running`: a run takes a steer. `held`: busy without a run; leave letters queued. `idle`: no run, nothing busy. */
+/** `running`: a live agent loop takes a steer. `held`: busy otherwise; leave letters queued. `idle`: no run, nothing busy. */
 export type ReceiverActivity = "running" | "held" | "idle";
 
 /** The part of the receiver's reload slot this module owns. */
@@ -90,8 +99,9 @@ export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot): D
 			if (compacting) return "held";
 
 			if (ctx.isIdle()) return "idle";
+			const signal = ctx.signal;
 
-			return running ? "running" : "held";
+			return running && signal !== undefined && !signal.aborted ? "running" : "held";
 		},
 		stopped: () => slot.stopped === true,
 		runs: () => slot.runs ?? 0,

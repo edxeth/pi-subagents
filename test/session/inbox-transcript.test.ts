@@ -1,6 +1,7 @@
 import { appendFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRecordedLetterScanner } from "../../src/session/inbox-transcript.ts";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { createRecordedLetterScanner, letterIdsInSession } from "../../src/session/inbox-transcript.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 
 const CUSTOM_TYPE = "subagent_message";
@@ -59,6 +60,21 @@ void describe("finding recorded letters in the receiver's transcript (ADR 0006, 
 		const missing = join(createTestDir(), "not-yet.jsonl");
 
 		assert.deepEqual(scanOnce(missing, ["m-00000001"]), []);
+	});
+});
+
+void describe("finding letters the session holds in memory (ADR 0006, Recover)", () => {
+	void it("finds a letter only through the letter id in a custom message's details", () => {
+		const session = SessionManager.inMemory("/repo");
+		session.appendCustomMessageEntry(CUSTOM_TYPE, "envelope", true, { letterId: "m-00000001" });
+		// The id as text in a user message and in another custom message's content; another custom type; a custom entry.
+		session.appendMessage({ role: "user", content: "about m-00000002", timestamp: 0 });
+		session.appendCustomMessageEntry(CUSTOM_TYPE, "quotes m-00000003", true, { letterId: "other" });
+		session.appendCustomMessageEntry("subagent_result", "result", true, { letterId: "m-00000004" });
+		session.appendCustomEntry(CUSTOM_TYPE, { letterId: "m-00000005" });
+		session.appendCustomMessageEntry(CUSTOM_TYPE, "no details", true);
+
+		assert.deepEqual([...letterIdsInSession(session.getEntries(), CUSTOM_TYPE)], ["m-00000001", "other"]);
 	});
 });
 

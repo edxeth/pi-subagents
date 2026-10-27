@@ -48,6 +48,8 @@ await import("./runtime/message-receiver-identity.test.ts");
 
 await import("./runtime/message-receiver-delivery-state.test.ts");
 
+await import("./runtime/claimed-letter-recovery.test.ts");
+
 await import("./runtime/message-sender.test.ts");
 
 await import("./runtime/message-targets.test.ts");
