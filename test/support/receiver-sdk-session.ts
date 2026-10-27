@@ -27,6 +27,9 @@ import { PARENT_INBOX } from "./message-receiver-harness.ts";
  * holds until released (`holdReplies`, ended by an abort as Escape does) and a
  * manual compaction whose `session_before_compact` handler waits for the test
  * (`holdCompaction`) and then supplies the summary, so no model call is made.
+ * A test can also hold an earlier extension's `agent_settled` handler
+ * (`holdSettle`): Pi reports idle before it awaits the settle handlers, so
+ * the receiver must not take that interval for an idle session.
  *
  * The session is the Pi devDependency in `node_modules` (1.2.0). The installed
  * Pi the user runs (1.4.0) was checked for the same code: `sendCustomMessage`,
@@ -72,6 +75,8 @@ export interface ReceiverSdkSession {
 	releaseReplies(): void;
 	/** Hold the next manual compaction inside `session_before_compact` until the returned release is called. */
 	holdCompaction(): { entered: Promise<void>; release(): void };
+	/** Hold the next `agent_settled` in an extension loaded before the receiver until the returned release is called. */
+	holdSettle(): { entered: Promise<void>; release(): void };
 	/** Custom messages of type `subagent_message` in the session, in order. */
 	letterIdsInSession(): string[];
 }
@@ -96,6 +101,7 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 	let replies = 0;
 	let replyGate: Deferred<void> | undefined;
 	let compactionGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
+	let settleGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",
@@ -116,6 +122,17 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 		noContextFiles: true,
 		systemPrompt: "Offline receiver test.",
 		extensionFactories: [
+			(pi) => {
+				pi.on("agent_settled", async () => {
+					const gate = settleGate;
+					settleGate = undefined;
+
+					if (gate) {
+						gate.entered.resolve();
+						await gate.release.promise;
+					}
+				});
+			},
 			(pi) => {
 				installMessageReceiver(pi, env, { pollIntervalMs: POLL_MS });
 				pi.on("agent_start", () => {
@@ -247,6 +264,12 @@ export async function receiverSdkSession(t: TestContext): Promise<ReceiverSdkSes
 		holdCompaction() {
 			const gate = { entered: createDeferred<void>(), release: createDeferred<void>() };
 			compactionGate = gate;
+
+			return { entered: gate.entered.promise, release: () => gate.release.resolve() };
+		},
+		holdSettle() {
+			const gate = { entered: createDeferred<void>(), release: createDeferred<void>() };
+			settleGate = gate;
 
 			return { entered: gate.entered.promise, release: () => gate.release.resolve() };
 		},

@@ -27,7 +27,7 @@ void describe("cache warming across cached extension factories", () => {
 		process.env.PI_CODING_AGENT_DIR = dir;
 
 		// The previous parent: its handlers on a live module are the baseline. Other modules (the parent's
-		// message receiver) also handle agent_before_settle, so the count itself is not the contract.
+		// message receiver, the needs-attention alerts) also handle agent_before_settle, so the count itself is not the contract.
 		const previous = new ExtensionRecorder();
 		const replacement = new ExtensionRecorder();
 		const ctx = extensionContext();

@@ -7,6 +7,7 @@ import type {
 } from "../session/child-state-sidecar.ts";
 import { readSessionSteps } from "../session/session-steps.ts";
 import type { RunningSubagent } from "../types.ts";
+import { stuckSigns } from "./child-attention.ts";
 import { formatElapsed } from "./elapsed-format.ts";
 
 /** The facts of a direct child the views use; a running child record has all of them. */
@@ -101,12 +102,25 @@ function identity(child: ObservedChild): string {
 	return `${cap(child.name, NAME_CHARS)} [${child.id}]${agent}`;
 }
 
-function flags(child: ObservedChild, health: StateHealth): string[] {
+/** The child's state when it is current: this run's file, written by a live process or recording its exit. */
+export function currentChildState(
+	child: ObservedChild,
+	read: ChildStateRead,
+	probe: ProcessProbe,
+): ChildStateSnapshot | undefined {
+	const health = stateHealth(child, read, probe);
+
+	return health.kind === "current" ? health.state : undefined;
+}
+
+function flags(child: ObservedChild, health: StateHealth, now: number): string[] {
 	const list: string[] = [child.mode];
 
 	if (child.noSession) list.push("no-session");
 
 	if (health.kind === "stale") list.push("stale");
+
+	if (health.kind === "current") list.push(...stuckSigns(health.state, now));
 
 	return list;
 }
@@ -139,7 +153,7 @@ export function formatRosterLine(child: ObservedChild, read: ChildStateRead, clo
 		if (state.context?.percent != null) parts.push(`ctx ${Math.round(state.context.percent)}%`);
 	}
 
-	parts.push(flags(child, health).join(", "));
+	parts.push(flags(child, health, clock.now).join(", "));
 
 	return parts.join(" · ");
 }
@@ -223,7 +237,7 @@ export function formatStatusDigest(child: ObservedChild, read: ChildStateRead, c
 	const health = stateHealth(child, read, clock);
 	const generation = health.kind === "unknown" ? "" : ` · generation ${health.state.generation}`;
 	const head = [`${identity(child)} · ${child.mode}${generation}`, ...stateLines(health, clock.now)];
-	const extraFlags = flags(child, health).slice(1);
+	const extraFlags = flags(child, health, clock.now).slice(1);
 	const tail = extraFlags.length > 0 ? [`flags: ${extraFlags.join(", ")}`] : [];
 
 	const output =

@@ -48,6 +48,8 @@ await import("./runtime/message-receiver-identity.test.ts");
 
 await import("./runtime/message-receiver-delivery-state.test.ts");
 
+await import("./runtime/unsettled-run.test.ts");
+
 await import("./runtime/message-sender.test.ts");
 
 await import("./runtime/message-targets.test.ts");
@@ -182,6 +184,8 @@ await import("./tools/child-progress-stamp.test.ts");
 
 await import("./session/child-state-recorder.test.ts");
 
+await import("./session/child-call-streak.test.ts");
+
 await import("./session/child-state-sidecar.test.ts");
 
 await import("./session/session-steps.test.ts");
@@ -191,6 +195,12 @@ await import("./session/transcript-export.test.ts");
 await import("./session/task-budget-sidecar.test.ts");
 
 await import("./runtime/child-observation.test.ts");
+
+await import("./runtime/child-stuck-signs.test.ts");
+
+await import("./runtime/attention-alerts.test.ts");
+
+await import("./runtime/attention-alerts-escape.test.ts");
 
 await import("./runtime/transcript-export-lifetime.test.ts");
 

@@ -15,6 +15,7 @@ void describe("child state file format", () => {
 			runningTools: [{ id: "c/1", name: "bash", args: "{}", startedAt: 5, parentId: "c" }],
 			recentToolCalls: [{ name: "read", args: "{}", isError: false, endedAt: 4, durationMs: 9, nested: true }],
 			lastError: { source: "model", message: "boom", at: 3 },
+			callStreak: { kind: "same-failure", name: "flaky_probe", args: "{}", count: 4 },
 			context: { tokens: null, window: 1000, percent: null },
 			thinkingLevel: "high",
 			branchMove: { leafId: null, at: 2 },

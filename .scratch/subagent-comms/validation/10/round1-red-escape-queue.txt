@@ -1,0 +1,33 @@
+▶ needs-attention alerts at Pi's queue boundary
+  ✖ records an alert that Escape cleared from the queue after the run settles, without a turn and charged once (291.835706ms)
+  ✔ records a consumed alert once and never shows it again after the run settles (208.834955ms)
+✖ needs-attention alerts at Pi's queue boundary (503.542845ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2876.543575
+
+✖ failing tests:
+
+test at test/runtime/attention-alerts-escape.test.ts:211:7
+✖ records an alert that Escape cleared from the queue after the run settles, without a turn and charged once (291.835706ms)
+  AssertionError [ERR_ASSERTION]: the cleared alert is recorded once after the settle
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///home/devkit/pi-subagents-comms/10-stuck-signs-and-alerts/test/runtime/attention-alerts-escape.test.ts:226:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
