@@ -188,11 +188,13 @@ The sender's tool checks a question in this order, and stops at the first check 
 The two paths:
 
 - Ask and end: the parent cannot answer live (a print-mode parent, a parent in a sync wait for this child, or a parent with no running process). The question travels in the "needs input" outcome, not as a letter, so the parent sees it once, when it reads the child's result or resumes the child. The run ends at once as "needs input", exactly as `caller_ping` did: the outcome is recorded before the run stops, the tool result sets `terminate: true`, and the 750 ms forced-exit backstop applies, because `terminate` alone ends the loop only when every tool in the batch agrees and time limits are unset by default. An operator takeover suppresses the forced exit; `/auto-exit` re-arms it.
-- Live: the parent can answer while the child runs. The question stays open, the child keeps working, and the reply arrives as a steer. A reply marks its question answered when the receiver claims the reply letter. A question still open when the run ends decides the outcome then (see the precedence table).
+- Live: the parent can answer while the child runs. The question stays open, the child keeps working, and the reply arrives as a steer. A reply marks its question answered when the receiver shows the reply letter. A question still open when the run ends decides the outcome then (see the precedence table).
 
 Waiting for an answer instead of ending (an interactive auto-exit child staying open; a cancellable, bounded wait for a background child with a reply deadline separate from the time limits; late replies marked late) is ticket 14. A background parent that keeps talking with its running children needs a durable turn and changes the documented sync wait of `pi -p` parents; that is ticket 15.
 
 Replaced: keeping `caller_ping` beside `subagent_message` (decision D5 of the draft), the settle hold of the draft, and "the outcome is written at settle, never at send time" for the ask-and-end path (that path records it before the forced exit can fire).
+
+Replaced: answered on claim (a reply dropped at intake must not count as an answer).
 
 ## Terminal outcome precedence
 
