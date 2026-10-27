@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSessionArtifactDir } from "../artifact-storage.ts";
-import { claimRootOwnership, ownsRoot, releaseRootOwnership } from "../session/root-owner.ts";
+import { claimRootOwnership, holdsRootOwnership, releaseRootOwnership, type RootGrant } from "../session/root-owner.ts";
 import { readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
-import { ownInboxPath } from "./parent-inbox.ts";
+import { ownInboxPath, parentInboxSlot } from "./parent-inbox.ts";
 import { isProcessAlive } from "./tree-members.ts";
 import { launchedTreeDirectory, type OwnMember, writeOwnRecord } from "./tree-membership.ts";
 
@@ -34,8 +34,13 @@ import { launchedTreeDirectory, type OwnMember, writeOwnRecord } from "./tree-me
  * session's inbox and sends from it (`src/session/root-owner.ts`): Pi lets a
  * second process open the same session while the first one lives. The second
  * process still passes the tree to the children it launches, since they are
- * the session's children, but writes no root record and starts no receiver;
- * once the owner's process is gone, the next claim takes the session over.
+ * the session's children, but writes no root record and starts no receiver.
+ * Once the owner's process is gone, the next claim takes the session over:
+ * a session start, a launch, or a send of a process that has the session
+ * open. A claim this process did not hold before makes it the session's
+ * member at once, as its start or first launch does: it writes the root
+ * record and starts the receiver, which recovers the letters the old owner
+ * had claimed.
  */
 
 const TREE_FOLDER = "tree";
@@ -54,7 +59,7 @@ interface TopLevelTreeSlot {
 	/** True while the record in `directory` says this session runs. */
 	joined: boolean;
 	/** This process's claim on the session whose tree is `directory`. */
-	owner: { directory: string; generation: number } | undefined;
+	owner: { directory: string; grant: RootGrant } | undefined;
 	/** The live process that owned the session at the last claim this process lost. */
 	otherOwner: number | undefined;
 	/** The per-process tree of a session without a file, once created. */
@@ -83,23 +88,43 @@ function slot(): TopLevelTreeSlot {
  */
 export function claimTopLevelSession(): boolean {
 	const current = slot();
-	const { directory } = current;
+	const { directory, own, owner } = current;
 
-	if (!directory) return false;
+	if (!directory || !own) return false;
 
-	if (current.owner?.directory === directory) return true;
-	const ownership = claimRootOwnership(directory, isProcessAlive);
+	// The grant kept across a reload, while its token is still in the lock.
+	if (owner?.directory === directory && holdsRootOwnership(directory, owner.grant)) return true;
+	const ownership = claimRootOwnership(directory, { pid: process.pid, alive: isProcessAlive });
 
 	if (!ownership.owned) {
+		current.owner = undefined;
 		current.otherOwner = ownership.pid;
 
 		return false;
 	}
 
-	current.owner = { directory, generation: ownership.generation };
+	current.owner = { directory, grant: ownership.grant };
 	current.otherOwner = undefined;
+	becomeMember(directory, own);
 
 	return true;
+}
+
+/**
+ * This process has just claimed the session (at a session start, a launch or
+ * a send): join a tree with members and start the receiver a session with
+ * children needs, as a session start and a launch do. Both steps are
+ * idempotent: a joined session writes no second record, and a running
+ * receiver ignores another start. During a session start `startReceiver` is
+ * not set yet, and the receiver's own start at session start follows.
+ */
+function becomeMember(directory: string, own: OwnMember): void {
+	const hasMembers = readMemberRecords(directory).length > 0;
+
+	if (hasMembers) joinTree(directory, own);
+	const inbox = parentInboxSlot();
+
+	if (hasMembers || inbox.receiverWanted) inbox.startReceiver?.();
 }
 
 /**
@@ -130,6 +155,7 @@ function temporaryTree(): string {
 }
 
 function joinTree(directory: string, own: OwnMember): void {
+	if (slot().joined) return;
 	writeOwnRecord(directory, own, "running");
 	slot().joined = true;
 }
@@ -196,9 +222,9 @@ export function leaveTopLevelTree(reason: "quit" | "reload" | "new" | "resume" |
 
 	const { owner } = current;
 
-	if (owner && ownsRoot(owner.directory, owner.generation)) {
+	if (owner && holdsRootOwnership(owner.directory, owner.grant)) {
 		if (current.joined && current.own) writeOwnRecord(owner.directory, current.own, "exited");
-		releaseRootOwnership(owner.directory, owner.generation);
+		releaseRootOwnership(owner.directory, owner.grant);
 	}
 
 	current.joined = false;

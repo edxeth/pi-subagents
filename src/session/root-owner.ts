@@ -1,43 +1,83 @@
-import { linkSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { isJsonObject, parseJson, readPositiveJsonNumber } from "./session-json.ts";
 
 /**
  * Which process owns a top-level session's messages (ADR 0006, "Identity";
- * ticket 12, review round 2). Pi lets two processes open one session file
- * (two `pi --session` runs, or a resume while the first process lives); only
- * one of them may write the root record of the tree, read the session's inbox
- * and recover the letters claimed there.
+ * ticket 12, review rounds 2 and 3). Pi lets two processes open one session
+ * file (two `pi --session` runs, or a resume while the first process lives);
+ * only one of them may write the root record of the tree, read the session's
+ * inbox and recover the letters claimed there.
  *
- * The claim is a file per generation in `<tree>/root-owner/`, `<n>.json`
- * with the owner's pid; the highest generation is the owner. A claim is
- * written to a temporary file and linked into place, so it appears whole and
- * at most once for a generation, like the inbox's claim rename. There is no
- * heartbeat: an owner whose pid is gone has crashed, and the next process
- * claims the next generation and removes the older files. The same pid takes
- * its own claim back (a `/reload`, or the same session again in one
- * process). A reused pid makes a crashed owner look alive, as for member
- * records (`tree-members.ts`).
+ * The lock is the folder `<tree>/root-owner.lock/`, holding one file named
+ * after the owner's random token, with the owner's pid in it.
+ *
+ * - A claim stages a folder with its own token file and renames that folder
+ *   onto the lock. POSIX renames a folder onto a missing or empty folder only,
+ *   so of two claimants at most one wins; the other looks again.
+ * - A pid that is gone (or a token file this version cannot read) is taken
+ *   over: the claimant renames that owner's token file, by its token, out of
+ *   the lock, which leaves the lock empty for its own claim. A token is never
+ *   reused, so when the lock changed after the claimant looked, the rename
+ *   finds no file and the claimant looks again; it never removes an owner it
+ *   did not see.
+ * - The owner still owns while its token file is in the lock; it releases by
+ *   renaming that file out, and leaves the empty lock.
+ *
+ * The same pid takes its own claim back (a `/reload`, or the same session
+ * again in one process). There is no heartbeat: an owner whose pid is gone
+ * has crashed, and a reused pid makes it look alive, as for member records
+ * (`tree-members.ts`). A claimant that crashes between its steps leaves at
+ * most one staged folder or renamed-out token file in `root-owner.staging/`.
  *
  * Pi-free and typebox-free.
  */
 
-const OWNER_FOLDER = "root-owner";
+const LOCK_FOLDER = "root-owner.lock";
 
-const OWNER_SUFFIX = ".json";
+/** Staged claims and token files renamed out of the lock; on the same file system as the lock, so renames are atomic. */
+const STAGING_FOLDER = "root-owner.staging";
+
+const TOKEN_BYTES = 16;
 
 const FOLDER_MODE = 0o700;
 
 const FILE_MODE = 0o600;
 
-/** A claim can lose a race to another claimant only so often before the winner is alive and refuses this one. */
-const CLAIM_ATTEMPTS = 3;
+/**
+ * How often a claim may find the lock changed under it before it gives up.
+ * Each time another claimant or owner moved on; a claimant that sees a live
+ * owner stops, so a few claimants racing settle within a handful of looks.
+ */
+const CLAIM_ATTEMPTS = 10;
 
-export type RootOwnership = { owned: true; generation: number } | { owned: false; pid: number };
+/** Who claims: its pid, and how to tell whether another pid still runs. */
+export interface RootClaimant {
+	pid: number;
+	alive(pid: number): boolean;
+}
 
-interface OwnerClaim {
-	generation: number;
-	/** Undefined for a claim file this version cannot read; such an owner counts as gone. */
+/** What a claim grants: kept by the owner, given back to check or release it. */
+export interface RootGrant {
+	token: string;
+	pid: number;
+}
+
+export type RootOwnership = { owned: true; grant: RootGrant } | { owned: false; pid: number };
+
+interface LockOwner {
+	token: string;
+	/** Undefined for a token file this version cannot read, or one removed since the listing; such an owner counts as gone. */
 	pid: number | undefined;
 }
 
@@ -45,8 +85,9 @@ function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
 	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
-function isTaken(error: unknown): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error && error.code === "EEXIST";
+/** What renaming a folder onto a folder that is not empty fails with: ENOTEMPTY on Linux, EEXIST on some systems. */
+function isLockHeld(error: unknown): error is NodeJS.ErrnoException {
+	return error instanceof Error && "code" in error && (error.code === "ENOTEMPTY" || error.code === "EEXIST");
 }
 
 function readPid(path: string): number | undefined {
@@ -55,7 +96,7 @@ function readPid(path: string): number | undefined {
 	try {
 		text = readFileSync(path, "utf8");
 	} catch (error) {
-		// Removed by a takeover between the listing and the read: the next listing decides.
+		// Renamed out since the listing: the takeover's rename by token finds no file, and the claimant looks again.
 		if (isMissingFile(error)) return undefined;
 
 		throw error;
@@ -66,92 +107,100 @@ function readPid(path: string): number | undefined {
 
 		return isJsonObject(value) ? readPositiveJsonNumber(value.pid) : undefined;
 	} catch (error) {
-		// A claim is linked whole, so only a hand-edited file fails to parse; its owner counts as gone.
+		// A token file is staged whole, so only a hand-edited one fails to parse; its owner counts as gone.
 		if (error instanceof SyntaxError) return undefined;
 
 		throw error;
 	}
 }
 
-function generations(folder: string): number[] {
-	return readdirSync(folder)
-		.filter((name) => /^\d+\.json$/.test(name))
-		.map((name) => Number(name.slice(0, -OWNER_SUFFIX.length)));
-}
-
-function currentClaim(folder: string): OwnerClaim | undefined {
-	const generation = Math.max(0, ...generations(folder));
-
-	return generation === 0 ? undefined : { generation, pid: readPid(join(folder, `${generation}${OWNER_SUFFIX}`)) };
-}
-
-/** Write the claim of `generation`; false when another process claimed it first. */
-function claim(folder: string, generation: number): boolean {
-	const temporary = join(folder, `.${generation}.${process.pid}.tmp`);
-
-	writeFileSync(temporary, `${JSON.stringify({ pid: process.pid })}\n`, { mode: FILE_MODE });
+function lockOwners(lock: string): LockOwner[] {
+	let tokens: string[];
 
 	try {
-		linkSync(temporary, join(folder, `${generation}${OWNER_SUFFIX}`));
-
-		return true;
+		tokens = readdirSync(lock);
 	} catch (error) {
-		if (isTaken(error)) return false;
+		if (isMissingFile(error)) return [];
 
 		throw error;
-	} finally {
-		unlinkSync(temporary);
 	}
+
+	return tokens.map((token) => ({ token, pid: readPid(join(lock, token)) }));
 }
 
-function removeOlder(folder: string, generation: number): void {
-	for (const older of generations(folder).filter((value) => value < generation)) {
-		try {
-			unlinkSync(join(folder, `${older}${OWNER_SUFFIX}`));
-		} catch (error) {
-			// Another claimant removed it first.
-			if (!isMissingFile(error)) throw error;
-		}
+/** Rename the token file `token` out of the lock and delete it; false when the lock no longer holds it. */
+function renameOut(directory: string, token: string): boolean {
+	const removed = join(directory, STAGING_FOLDER, `removed-${token}`);
+
+	try {
+		renameSync(join(directory, LOCK_FOLDER, token), removed);
+	} catch (error) {
+		if (isMissingFile(error)) return false;
+
+		throw error;
+	}
+
+	unlinkSync(removed);
+
+	return true;
+}
+
+/** Rename a staged claim of `pid` onto the lock; its token, or undefined when the lock is not empty. */
+function install(directory: string, pid: number): string | undefined {
+	const token = randomBytes(TOKEN_BYTES).toString("hex");
+	const staged = join(directory, STAGING_FOLDER, `claim-${token}`);
+
+	mkdirSync(staged, { mode: FOLDER_MODE });
+	writeFileSync(join(staged, token), `${JSON.stringify({ pid, token, time: Date.now() })}\n`, { mode: FILE_MODE });
+
+	try {
+		renameSync(staged, join(directory, LOCK_FOLDER));
+
+		return token;
+	} catch (error) {
+		rmSync(staged, { recursive: true, force: true });
+
+		if (isLockHeld(error)) return undefined;
+
+		throw error;
 	}
 }
 
 /** Claim the session whose tree is `directory` for this process, unless a live other process owns it. */
-export function claimRootOwnership(directory: string, alive: (pid: number) => boolean): RootOwnership {
-	const folder = join(directory, OWNER_FOLDER);
-	mkdirSync(folder, { recursive: true, mode: FOLDER_MODE });
+export function claimRootOwnership(directory: string, claimant: RootClaimant): RootOwnership {
+	const lock = join(directory, LOCK_FOLDER);
+	mkdirSync(join(directory, STAGING_FOLDER), { recursive: true, mode: FOLDER_MODE });
 
 	for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt += 1) {
-		const current = currentClaim(folder);
+		// One token file at most, since a claim lands only on an empty lock; more would be hand-made.
+		const owners = lockOwners(lock);
+		const own = owners.find((owner) => owner.pid === claimant.pid);
 
-		if (current?.pid === process.pid) return { owned: true, generation: current.generation };
+		if (own) return { owned: true, grant: { token: own.token, pid: claimant.pid } };
+		const live = owners.find((owner) => owner.pid !== undefined && claimant.alive(owner.pid));
 
-		if (current?.pid !== undefined && alive(current.pid)) return { owned: false, pid: current.pid };
-		const next = (current?.generation ?? 0) + 1;
+		if (live?.pid !== undefined) return { owned: false, pid: live.pid };
 
-		if (claim(folder, next)) {
-			removeOlder(folder, next);
+		// Every owner seen is gone; one already renamed out means the lock changed since this look.
+		if (!owners.every((owner) => renameOut(directory, owner.token))) continue;
+		const token = install(directory, claimant.pid);
 
-			return { owned: true, generation: next };
-		}
+		if (token !== undefined) return { owned: true, grant: { token, pid: claimant.pid } };
 	}
 
-	throw new Error(`Claiming the top-level session of the tree ${directory} lost ${CLAIM_ATTEMPTS} races in a row.`);
+	throw new Error(
+		`Claiming the top-level session of the tree ${directory} found its lock changed ${CLAIM_ATTEMPTS} times in a row.`,
+	);
 }
 
-/** Whether `generation` is still the session's owner: a takeover after a crash makes a later one current. */
-export function ownsRoot(directory: string, generation: number): boolean {
-	const current = currentClaim(join(directory, OWNER_FOLDER));
-
-	return current?.generation === generation && current.pid === process.pid;
+/** Whether `grant` still owns the session: its token file is in the lock. */
+export function holdsRootOwnership(directory: string, grant: RootGrant): boolean {
+	return existsSync(join(directory, LOCK_FOLDER, grant.token));
 }
 
-/** Give the session up: remove this process's claim, when it is still the current one. */
-export function releaseRootOwnership(directory: string, generation: number): void {
-	if (!ownsRoot(directory, generation)) return;
+/** Give the session up; false when `grant` no longer owned it (a takeover after this process looked dead). */
+export function releaseRootOwnership(directory: string, grant: RootGrant): boolean {
+	mkdirSync(join(directory, STAGING_FOLDER), { recursive: true, mode: FOLDER_MODE });
 
-	try {
-		unlinkSync(join(directory, OWNER_FOLDER, `${generation}${OWNER_SUFFIX}`));
-	} catch (error) {
-		if (!isMissingFile(error)) throw error;
-	}
+	return renameOut(directory, grant.token);
 }

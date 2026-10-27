@@ -1,12 +1,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { getStartedSubagentDetails } from "../../src/runtime/running-registry.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
-import { openTreeDirectory } from "../../src/runtime/tree-identity.ts";
+import { openTreeDirectory, topLevelTreeJoined } from "../../src/runtime/tree-identity.ts";
 import {
 	claimLetter,
 	createLetterId,
@@ -82,8 +83,13 @@ async function startOwner(sessionFile: string): Promise<ChildProcess> {
 
 	owners.push(owner);
 	assert.ok(owner.stdout);
-	const [line]: unknown[] = await once(owner.stdout, "data");
-	assert.match(String(line), /"directory":"\//, "the owner opened the tree");
+
+	const line = await Promise.race([
+		once(owner.stdout, "data").then(([chunk]: unknown[]) => String(chunk)),
+		once(owner, "exit").then(() => "exited without opening the tree"),
+	]);
+
+	assert.match(line, /"directory":"\//, "the owner opened the tree");
 
 	return owner;
 }
@@ -123,6 +129,108 @@ function rootRecord(tree: string) {
 	return readMemberRecords(tree).find((record) => record.id === ROOT_MEMBER_ID);
 }
 
+/** A saved top-level session whose transcript records the launch of a scout, as a session to rejoin. */
+function savedSessionWithScout() {
+	savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
+	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+	const dir = createTestDir();
+	const saved = SessionManager.create(CWD, dir);
+	saved.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
+	const sessionFile = saved.getSessionFile() ?? "";
+	const inbox = inboxPathForSession(sessionFile);
+	const tree = join(getSessionArtifactDir(CWD, saved.getSessionId()), "tree");
+	const childSession = join(createTestDir(), "c1.jsonl");
+	const childInbox = inboxPathForSession(childSession);
+
+	saved.appendMessage({
+		role: "toolResult",
+		toolCallId: "call-c1",
+		toolName: "subagent",
+		content: [{ type: "text", text: 'Sub-agent "scout" started.' }],
+		// Pi stores the details as JSON.
+		details: JSON.parse(
+			JSON.stringify(
+				getStartedSubagentDetails({
+					id: "c1",
+					name: "scout",
+					agent: "worker",
+					task: "t",
+					mode: "background",
+					executionState: "running",
+					deliveryState: "detached",
+					parentClosePolicy: "continue",
+					startTime: 0,
+					sessionFile: childSession,
+					parentInbox: inbox,
+				}),
+			),
+		),
+		isError: false,
+		timestamp: Date.now(),
+	});
+
+	return { dir, sessionFile, inbox, tree, childInbox };
+}
+
+/** The scout's tree record. */
+function writeScoutRecord(tree: string, inbox: string, childInbox: string): void {
+	writeMemberRecord(tree, {
+		id: memberIdForInbox(childInbox),
+		name: "scout",
+		agent: "worker",
+		inbox: childInbox,
+		parentInbox: inbox,
+		sessionFile: undefined,
+		cwd: CWD,
+		messageTo: "parent, children",
+		messageFrom: "parent, children",
+		state: "running",
+		pid: process.pid,
+		updatedAt: Date.now(),
+	});
+}
+
+/** A note from the scout to the session, waiting in its inbox; its letter id. */
+function noteFromScout(inbox: string, childInbox: string, body: string): string {
+	const id = createLetterId();
+
+	writeLetter(inbox, {
+		id,
+		kind: "note",
+		body,
+		replyTo: undefined,
+		sentAt: Date.now(),
+		from: { inbox: childInbox, name: "scout", agent: "worker", cwd: CWD },
+	});
+
+	return id;
+}
+
+/** A note from the scout that the owner has claimed and still holds; its letter id. */
+function claimedNoteFromScout(inbox: string, childInbox: string, body: string): string {
+	const id = noteFromScout(inbox, childInbox, body);
+	const pending = listPendingLetters(inbox).find((name) => name.includes(id));
+	assert.ok(pending && claimLetter(inbox, pending));
+
+	return id;
+}
+
+/** The tool's refusal in a process that does not own the session's messages. */
+function ownedBy(pid: number | undefined): RegExp {
+	return new RegExp(
+		`^Error: Refused: another live process \\(pid ${pid}\\) has this session open and owns its messages; send from that process\\.$`,
+	);
+}
+
+/** The process showed exactly these letters, in this order. */
+function assertShown(recorder: ExtensionRecorder, letterIds: string[]): void {
+	assert.equal(recorder.sentMessages.length, letterIds.length);
+	assert.partialDeepStrictEqual(
+		recorder.sentMessages.map((sent) => sent.message.details),
+		letterIds.map((letterId) => ({ letterId })),
+	);
+}
+
 afterEach(async () => {
 	for (const stop of stops.splice(0)) stop();
 
@@ -135,77 +243,13 @@ afterEach(async () => {
 	else process.env.PI_ARTIFACT_PROJECT_ROOT = savedArtifactRoot;
 });
 
-void describe("one top-level session in two processes (ADR 0006, Identity; ticket 12 review round 2)", () => {
+void describe("one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3)", () => {
 	void it("leaves a live owner's messages alone, and takes the session over once the owner has crashed", async () => {
-		savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
-		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
-		const dir = createTestDir();
-		const saved = SessionManager.create(CWD, dir);
-		saved.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
-		const sessionFile = saved.getSessionFile() ?? "";
-		const inbox = inboxPathForSession(sessionFile);
-		const tree = join(getSessionArtifactDir(CWD, saved.getSessionId()), "tree");
-		const childSession = join(createTestDir(), "c1.jsonl");
-		const childInbox = inboxPathForSession(childSession);
-
-		// The owner launched a scout: its transcript records the launch, as a session to rejoin.
-		saved.appendMessage({
-			role: "toolResult",
-			toolCallId: "call-c1",
-			toolName: "subagent",
-			content: [{ type: "text", text: 'Sub-agent "scout" started.' }],
-			// Pi stores the details as JSON.
-			details: JSON.parse(
-				JSON.stringify(
-					getStartedSubagentDetails({
-						id: "c1",
-						name: "scout",
-						agent: "worker",
-						task: "t",
-						mode: "background",
-						executionState: "running",
-						deliveryState: "detached",
-						parentClosePolicy: "continue",
-						startTime: 0,
-						sessionFile: childSession,
-						parentInbox: inbox,
-					}),
-				),
-			),
-			isError: false,
-			timestamp: Date.now(),
-		});
-
+		const { dir, sessionFile, inbox, tree, childInbox } = savedSessionWithScout();
 		const owner = await startOwner(sessionFile);
 		assert.equal(rootRecord(tree)?.pid, owner.pid, "the first process owns the session");
-
-		// The scout's tree record, and a letter from it that the owner has claimed and still holds.
-		writeMemberRecord(tree, {
-			id: memberIdForInbox(childInbox),
-			name: "scout",
-			agent: "worker",
-			inbox: childInbox,
-			parentInbox: inbox,
-			sessionFile: undefined,
-			cwd: CWD,
-			messageTo: "parent, children",
-			messageFrom: "parent, children",
-			state: "running",
-			pid: process.pid,
-			updatedAt: Date.now(),
-		});
-		const letterId = createLetterId();
-
-		writeLetter(inbox, {
-			id: letterId,
-			kind: "note",
-			body: "src/db.ts changed",
-			replyTo: undefined,
-			sentAt: Date.now(),
-			from: { inbox: childInbox, name: "scout", agent: "worker", cwd: CWD },
-		});
-		const [pending] = listPendingLetters(inbox);
-		assert.ok(claimLetter(inbox, pending));
+		writeScoutRecord(tree, inbox, childInbox);
+		const letterId = claimedNoteFromScout(inbox, childInbox, "src/db.ts changed");
 
 		// A second process opens the same session while the owner lives, and launches a child there.
 		const second = openHere(sessionFile, dir);
@@ -219,12 +263,7 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 			[letterId],
 		);
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: owner.pid, state: "running" });
-		await assert.rejects(
-			second.send("scout"),
-			new RegExp(
-				`^Error: Refused: another live process \\(pid ${owner.pid}\\) has this session open and owns its messages; send from that process\\.$`,
-			),
-		);
+		await assert.rejects(second.send("scout"), ownedBy(owner.pid));
 		second.stop();
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: owner.pid, state: "running" }, "a non-owner's quit");
 
@@ -234,10 +273,49 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		const third = openHere(sessionFile, dir);
 		await sleep(SETTLE_MS);
 
-		assert.equal(third.recorder.sentMessages.length, 1);
-		assert.partialDeepStrictEqual(third.recorder.sentMessages[0]?.message.details, { letterId });
+		assertShown(third.recorder, [letterId]);
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
 		third.stop();
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "exited" });
+	});
+
+	// Review round 3, R2-2: the process already open takes the session over by its next send, and becomes its member.
+	void it("lets a process that has the session open take it over by a send once the owner has crashed", async () => {
+		const { dir, sessionFile, inbox, tree, childInbox } = savedSessionWithScout();
+		const owner = await startOwner(sessionFile);
+		writeScoutRecord(tree, inbox, childInbox);
+		const claimedId = claimedNoteFromScout(inbox, childInbox, "claimed by the owner");
+		const second = openHere(sessionFile, dir);
+		await sleep(SETTLE_MS);
+		assert.equal(second.recorder.sentMessages.length, 0, "a non-owner shows nothing");
+
+		owner.kill("SIGKILL");
+		await once(owner, "exit");
+		const queuedId = noteFromScout(inbox, childInbox, "queued before the send");
+		await second.send("scout");
+
+		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
+		assert.equal(topLevelTreeJoined(), true);
+		const newId = noteFromScout(inbox, childInbox, "sent after the takeover");
+		await sleep(SETTLE_MS);
+
+		assertShown(second.recorder, [claimedId, queuedId, newId]);
+		second.stop();
+		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "exited" });
+	});
+
+	void it("stops sending once another process holds the claim, and leaves that owner's record at its quit", async () => {
+		const { dir, sessionFile, inbox, tree, childInbox } = savedSessionWithScout();
+		writeScoutRecord(tree, inbox, childInbox);
+		const first = openHere(sessionFile, dir);
+		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
+
+		// The lock is deleted under the owner (a clean-up of the artifact folder), and another process claims the session.
+		rmSync(join(tree, "root-owner.lock"), { recursive: true });
+		const next = await startOwner(sessionFile);
+
+		await assert.rejects(first.send("scout"), ownedBy(next.pid));
+		first.stop();
+		assert.partialDeepStrictEqual(rootRecord(tree), { pid: next.pid, state: "running" });
 	});
 });
