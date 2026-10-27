@@ -1,0 +1,9 @@
+{"event":"agent_start","at":1793105670575}
+{"event":"tool-start","tool":"codemode","toolCallId":"call_81ab35ce0d5a4e388c6ee28c","parentToolCallId":null,"at":1793105677139}
+{"event":"tool-start","tool":"hold_step","toolCallId":"call_81ab35ce0d5a4e388c6ee28c/1","parentToolCallId":"call_81ab35ce0d5a4e388c6ee28c","at":1793105677832}
+{"event":"hold-start","toolCallId":"call_81ab35ce0d5a4e388c6ee28c/1","index":1,"at":1793105677838}
+{"event":"hold-end","toolCallId":"call_81ab35ce0d5a4e388c6ee28c/1","index":1,"reason":"released","at":1793105683067}
+{"event":"tool-start","tool":"subagent_message","toolCallId":"call_5584edb5015040b8a58045f0","parentToolCallId":null,"at":1793105689797}
+{"event":"message-result","isError":true,"details":{},"text":"Refused: your message-to rule (parent, children) does not allow ctl-holder.","at":1793105689814}
+{"event":"agent_settled","aborted":false,"at":1793105695243}
+{"event":"shutdown","reason":"quit","at":1793105695247}

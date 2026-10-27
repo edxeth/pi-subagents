@@ -51,7 +51,7 @@ No `duplicate` anywhere. Every on run: `clean_yield` for every pair. Off:
 
 ## Harness-as-top-level (scenario a)
 
-A `pi -p` top level sits in its sync wait while its children run, so its model cannot call `subagent_message` mid-run. The harness therefore plays the top-level session in-process: it registers the real `registerParentMessaging` under the scenario env. It runs its `session_start` handlers with the real top-level session file and session id, and calls the real tool. Side effects on the real tree: the root record is rewritten with the harness pid while the run lasts (the real top level writes `exited` at its quit), and the root's task budget file gets the harness's sideways charge. Before review round 1, the receiver did not start in the harness (the context lists no recorded launch). Since round 1 a top-level session starts its receiver when it rejoins a tree that has members, so the harness's receiver starts and reads the root's inbox; no member of scenario (a) writes to the root, and the metadata log of the round-1 rerun has no message to `root`. Scenario (b) needs none of this: the children send with their own tools.
+A `pi -p` top level sits in its sync wait while its children run, so its model cannot call `subagent_message` mid-run. The harness therefore plays the top-level session in-process: it registers the real `registerParentMessaging` under the scenario env. It runs its `session_start` handlers with the real top-level session file and session id, and calls the real tool. Side effects on the real tree: the root record is rewritten with the harness pid while the run lasts (the real top level writes `exited` at its quit), and the root's task budget file gets the harness's sideways charge. Before review round 1, the receiver did not start in the harness (the context lists no recorded launch). In round 1 it did start, because the tree it bound already had members, while the real top level also read the root's inbox. Since round 2, one process owns a top-level session's messages (`src/session/root-owner.ts`), and the stand-in owns them through that guard. The harness creates the top-level session file, runs the stand-in's `session_start` handlers, and opens the inbox and the tree as a first launch does, which claims the session for the harness process. Only then does it start `pi -p --session <that file>`. The `pi -p` process opens the session second: it launches the tree but writes no root record, starts no receiver and could not send. A check pins the root record to the harness pid (state `exited` after the stand-in's quit, which comes after `pi -p` exits). Scenario (b) needs none of this: the children send with their own tools.
 
 ## Review round 1 rerun (2026-10-27)
 
@@ -63,3 +63,14 @@ After the round-1 repairs (commit 5d17d5cb4), `zai/glm-5.3:max`, on mode, both s
 | (b) | on | pass (36 s, 0 failed checks) |
 
 Every pair is `clean_yield`. The metadata logs match the earlier on runs: (a) `root → grand-open accepted` with a letter id and `root → grand-closed refused`; (b) `ctl-sender → ctl-holder refused` and `sib-sender → sib-holder accepted` with a letter id. The script ended by itself (wall time 88 s for both scenarios).
+
+## Review round 2 rerun (2026-10-27)
+
+After the round-2 repairs (commit 966a8f481), `zai/glm-5.3:max`, on mode, both scenarios: console output in `round2-live-glm.txt`, evidence in `round2-live-glm/`.
+
+| Scenario | Mode | zai/glm-5.3:max |
+| --- | --- | --- |
+| (a) | on | pass (54 s, 0 failed checks) |
+| (b) | on | pass (44 s, 0 failed checks) |
+
+Every pair is `clean_yield`. Scenario (a): the new check passes (the root record holds the harness pid, `exited`). The `pi -p` process ran on the stand-in's session file, and `tree/root-owner/` is empty after the stand-in's quit, because the owner released its claim. The metadata log has `root → grand-open accepted` with a letter id and `root → grand-closed refused`. Scenario (b) has no stand-in; the real `pi -p` top level owns its session.
