@@ -101,17 +101,26 @@ export async function askParent(
 	if (parentGone()) return { path: "ask-and-end", messageId: question.id, reason: NO_PARENT_PROCESS };
 	// A failure here throws before anything is sent.
 	publishLetter(recipient, sender, { kind: "question", body: question.body, replyTo: question.replyTo }, question.id);
-	let receipt: SendReceipt;
 
 	try {
-		receipt = await awaitReceipt(recipient, question.id, wait);
+		// Every receipt wait after publication, the late one after a stop included, is inside this handler.
+		return await pathOfPublished(recipient, question.id, parentGone, wait);
 	} catch (error) {
 		// A failed receipt read is no proof that nothing was sent: take the letter back unless a receiver took it.
 		if (withdrawLetter(recipient.inbox, question.id)) throw error;
 
 		return { path: "unresolved", error };
 	}
+}
 
+/** The path of a question whose letter `id` is out: its receipts decide it. */
+async function pathOfPublished(
+	recipient: MessageRecipient,
+	id: string,
+	parentGone: () => boolean,
+	wait: ReceiptWait,
+): Promise<QuestionPath> {
+	const receipt = await awaitReceipt(recipient, id, wait);
 	const decided = fromReceipt(receipt);
 
 	if (decided) return decided;

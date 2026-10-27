@@ -276,3 +276,24 @@ Run: node --test test/runtime/terminal-outcome-precedence.test.ts
 ✖ row 1 over row 3: a background child stopped during its time-limit kill is cancelled, also when its sidecar says done (4.807998ms)
 ✖ row 1 over row 3: the same stop is cancelled when the group cannot be confirmed stopped (sidecar done) (1103.488444ms)
 restored byte for byte
+
+# Repair round 3 (2026-10-27)
+
+## R3-M1: the receipt waits run outside the handler (the returned promise is not awaited inside the try, so a rejection escapes it)
+@@ -104,7 +104,7 @@ export async function askParent(
+ 
+ 	try {
+ 		// Every receipt wait after publication, the late one after a stop included, is inside this handler.
+-		return await pathOfPublished(recipient, question.id, parentGone, wait);
++		return pathOfPublished(recipient, question.id, parentGone, wait);
+ 	} catch (error) {
+ 		// A failed receipt read is no proof that nothing was sent: take the letter back unless a receiver took it.
+ 		if (withdrawLetter(recipient.inbox, question.id)) throw error;
+Run: node --test --test-name-pattern 'receipt that cannot be read' test/tools/child-question.test.ts
+ℹ pass 0
+ℹ fail 3
+✖ failing tests:
+✖ a receipt that cannot be read while the question is still pending: the letter is taken back and nothing stays open (36.653918ms)
+✖ a receipt that cannot be read after the parent took the question: the question stays open and no second one goes out (128.666735ms)
+✖ a late receipt that cannot be read after a stop: the parent holds the question, so it stays open and no second one goes out (87.76338ms)
+restored byte for byte

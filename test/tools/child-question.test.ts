@@ -475,6 +475,35 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.deepEqual(listPendingLetters(child.parentInbox), [], "no second question was written");
 	});
 
+	void it("a late receipt that cannot be read after a stop: the parent holds the question, so it stays open and no second one goes out", async (t) => {
+		mockExit(t);
+		const child = loadChild(t);
+		const stop = new AbortController();
+		let claimed: string | undefined;
+
+		const call = drive(t, child.ask({}, stop.signal), () => {
+			const [name] = listPendingLetters(child.parentInbox);
+
+			if (!claimed && name) {
+				// The parent's receiver claims the letter; the call is stopped before its receipt comes.
+				claimed = claimLetter(child.parentInbox, name)?.id;
+				stop.abort();
+
+				return;
+			}
+
+			// The late receipt the stopped call waits for cannot be read.
+			if (claimed && stop.signal.aborted) writeUnreadableReceipt(child.parentInbox, claimed);
+		});
+
+		await assert.rejects(call, SyntaxError, "the original error surfaces");
+		await assert.rejects(
+			drive(t, child.ask({ message: "And the table name?" })),
+			new RegExp(`^Error: Refused: your question ${claimed} to your parent is still open`),
+		);
+		assert.deepEqual(listPendingLetters(child.parentInbox), [], "no second question was written");
+	});
+
 	void it("a question the parent drops opens nothing and records nothing", async (t) => {
 		mockExit(t);
 		const child = loadChild(t);
