@@ -1,0 +1,99 @@
+model anthropic/claude-opus-5-5:high; scenarios on, off
+
+== scenario on ==
+  PASS parent exited with code 0 within the run limit (code 0 )
+  PASS parent session found (/home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/on/2026-10-27T20-10-02-146Z_01a17efb-ee20-71b0-9209-8e664b123452.jsonl)
+  PASS child session found from the subagent result (/home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/on/2026-10-27T20-10-13-905Z_73c9105d-04375915-f4ca6349-2342.jsonl)
+  PASS child asked one question to its parent ({"to":"parent","kind":"question","message":"What is the code word?"})
+  FAIL the question took the ask-and-end path (parent in a sync wait) (Accepted by parent (working). Message id: m-a1126d38. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-a1126d38. When you cannot go on with)
+  FAIL first sidecar is a ping with the question ({"type":"done","outputTokens":185,"contextTokens":15108,"contextWindow":1000000})
+  FAIL parent's result says the child requested help, with the question (Sub-agent "asker-probe" launched async with id ec44e6db. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.)
+  PASS the declined question left no letter in the parent's inbox
+  FAIL parent resumed the child once with the answer in the task
+  FAIL the resumed run read the answer
+  PASS the resumed child finished with a report that ends with the code word ("I asked my parent for the code word and got the answer: KESTREL-1AB830")
+  FAIL second sidecar is done
+  FAIL the resume result is a completion with the code word
+  PASS parent's last line names the code word (PARENT DONE, KESTREL-1AB830)
+  parent stdout: "PARENT DONE, KESTREL-1AB830"
+  sidecars: [{"type":"done","outputTokens":185,"contextTokens":15108,"contextWindow":1000000}]
+  parent session /home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/on/2026-10-27T20-10-02-146Z_01a17efb-ee20-71b0-9209-8e664b123452.jsonl timeline:
+    #0 session
+    #1 model_change
+    #2 thinking_level_change
+    #3 custom pi-subagents:orchestrator
+    #4 system
+    #5 user: "Call the subagent tool exactly once with agent \"asker\", name \"asker-probe\" and this task, copied verbatim: Complete your task autonomously. Your task needs a code word that only your parent knows. Do not guess it and do "
+    #6 custom_message subagent_roster
+    #7 assistant calls subagent({"agent":"asker","name":"asker-probe","title":"Code word probe","task":"Complete your task autonomously.\n\nYour task needs a code word that only your parent kn)
+    #8 toolResult subagent: "Sub-agent \"asker-probe\" launched async with id ec44e6db. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child."
+    #9 custom_message subagent_message
+    #10 assistant calls subagent_message({"to":"ec44e6db","reply_to":"m-a1126d38","message":"The code word is KESTREL-1AB830."})
+    #11 toolResult subagent_message: "Accepted by asker-probe (running subagent_wait_answer for 3s). Message id: m-c81f403d."
+    #12 assistant: "I sent the code word to asker-probe while it was still running. I'll give the final line once its report comes in."
+    #13 custom_message subagent_result
+    #14 assistant: "PARENT DONE, KESTREL-1AB830"
+  child session /home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/on/2026-10-27T20-10-13-905Z_73c9105d-04375915-f4ca6349-2342.jsonl timeline:
+    #0 session
+    #1 custom pi-subagents_launch_metadata
+    #2 session_info
+    #3 model_change
+    #4 thinking_level_change
+    #5 system
+    #6 user: "<file name=\"/home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/artifacts/work-on/artifacts/01a17efb-ee20-71b0-9209-8e664b123452/context/asker-probe-2026-10-27T20-10-13.md\"> You are a probe in a live test. "
+    #7 assistant calls subagent_message({"to":"parent","kind":"question","message":"What is the code word?"})
+    #8 toolResult subagent_message: "Accepted by parent (working). Message id: m-a1126d38. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-a1126d38. When you cannot go on without the answer, call"
+    #9 assistant calls subagent_wait_answer({})
+    #10 toolResult subagent_wait_answer: "The answer to your question m-a1126d38 arrived: it follows as a message. Go on with your task."
+    #11 custom_message subagent_message
+    #12 assistant: "I asked my parent for the code word and got the answer: KESTREL-1AB830"
+    #13 custom pi-subagent-completion
+  scenario took 28 s
+
+== scenario off ==
+  PASS parent exited with code 0 within the run limit (code 0 )
+  PASS parent session found (/home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/off/2026-10-27T20-10-29-809Z_01a17efc-5a2e-704f-8377-a34362454f7e.jsonl)
+  PASS child session found from the subagent result (/home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/off/2026-10-27T20-10-35-119Z_5328de40-e0ef6979-3957f42c-d487.jsonl)
+  PASS child never called subagent_message
+  FAIL parent's result is a completion, not a help request (Sub-agent "asker-probe" launched async with id af268936. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you n)
+  PASS the launch run's sidecar is done ([{"type":"done","outputTokens":118,"contextTokens":9088,"contextWindow":1000000}])
+  PASS child ended with its report ("I need the code word from my parent, but I couldn't ask for it because the `subagent_message` tool isn't available in this session.")
+  info: the parent resumed the child 0 times
+  parent stdout: "PARENT DONE session"
+  sidecars: [{"type":"done","outputTokens":118,"contextTokens":9088,"contextWindow":1000000}]
+  parent session /home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/off/2026-10-27T20-10-29-809Z_01a17efc-5a2e-704f-8377-a34362454f7e.jsonl timeline:
+    #0 session
+    #1 model_change
+    #2 thinking_level_change
+    #3 custom pi-subagents:orchestrator
+    #4 system
+    #5 user: "Call the subagent tool exactly once with agent \"asker\", name \"asker-probe\" and this task, copied verbatim: Complete your task autonomously. Your task needs a code word that only your parent knows. Do not guess it and do "
+    #6 custom_message subagent_roster
+    #7 assistant calls subagent({"agent":"asker","name":"asker-probe","title":"Code word probe","task":"Complete your task autonomously.\n\nYour task needs a code word that only your parent kn)
+    #8 toolResult subagent: "Sub-agent \"asker-probe\" launched async with id af268936. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child."
+    #9 custom_message subagent_result
+    #10 assistant: "PARENT DONE session"
+  child session /home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/sessions/off/2026-10-27T20-10-35-119Z_5328de40-e0ef6979-3957f42c-d487.jsonl timeline:
+    #0 session
+    #1 custom pi-subagents_launch_metadata
+    #2 session_info
+    #3 model_change
+    #4 thinking_level_change
+    #5 system
+    #6 user: "<file name=\"/home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o/artifacts/work-off/artifacts/01a17efc-5a2e-704f-8377-a34362454f7e/context/asker-probe-2026-10-27T20-10-35.md\"> You are a probe in a live test."
+    #7 assistant: "I need the code word from my parent, but I couldn't ask for it because the `subagent_message` tool isn't available in this session."
+    #8 custom pi-subagent-completion
+  scenario took 17 s
+kept temp dir: /home/devkit/tmp-verify/final-matrix-cwjJ0E/pi-fm-question-XjVJ2o
+
+13/21 checks passed
+FAIL [on] the question took the ask-and-end path (parent in a sync wait)
+FAIL [on] first sidecar is a ping with the question
+FAIL [on] parent's result says the child requested help, with the question
+FAIL [on] parent resumed the child once with the answer in the task
+FAIL [on] the resumed run read the answer
+FAIL [on] second sidecar is done
+FAIL [on] the resume result is a completion with the code word
+FAIL [off] parent's result is a completion, not a help request
+exit 1 seconds 46 model anthropic/claude-opus-5-5:high script test:e2e-live-question args on off
+inbox folders left in the run's TMPDIR at the end: 2

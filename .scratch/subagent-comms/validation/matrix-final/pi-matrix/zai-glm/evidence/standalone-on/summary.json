@@ -1,0 +1,204 @@
+{
+  "scenario": "standalone",
+  "mode": "on",
+  "model": "zai/glm-5.3:max",
+  "outcome": "fail",
+  "seconds": 35,
+  "failed": [
+    "standalone-probe: its note to the parent was accepted, parent waits for its result",
+    "nosession-probe: its note to the parent was accepted, parent waits for its result"
+  ],
+  "parentPattern": "pi -p top level; the harness sends each parent note with the top level's identity",
+  "receipts": {
+    "standalone-probe": {
+      "fromParent": {
+        "verdict": "accepted",
+        "messageId": "m-6e665c70",
+        "text": "Accepted by standalone-probe (running codemode for 2s). Message id: m-6e665c70."
+      },
+      "toParent": {
+        "event": "message-result",
+        "isError": false,
+        "details": {
+          "verdict": "accepted",
+          "messageId": "m-f16b72d8",
+          "text": "Accepted by parent (working). Message id: m-f16b72d8.",
+          "to": "parent",
+          "kind": "note"
+        },
+        "text": "Accepted by parent (working). Message id: m-f16b72d8.",
+        "at": 1793131398956,
+        "pid": 443394
+      }
+    },
+    "nosession-probe": {
+      "fromParent": {
+        "verdict": "accepted",
+        "messageId": "m-a71fd9c9",
+        "text": "Accepted by nosession-probe (running codemode for 2s). Message id: m-a71fd9c9."
+      },
+      "toParent": {
+        "event": "message-result",
+        "isError": false,
+        "details": {
+          "verdict": "accepted",
+          "messageId": "m-89676480",
+          "text": "Accepted by parent (working). Message id: m-89676480.",
+          "to": "parent",
+          "kind": "note"
+        },
+        "text": "Accepted by parent (working). Message id: m-89676480.",
+        "at": 1793131400853,
+        "pid": 443401
+      }
+    }
+  },
+  "classification": {
+    "top/standalone-probe": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/nosession-probe": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"SOLO-2A3B57\\nCall the subagent tool exactly once, with a children list of 2 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-standalone\\\", name \\\"standalone-probe\\\", title \\\"standa\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-async\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe launched async that holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-nosession\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"fork\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-standalone\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"standalone\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-sync\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":false,\"autoExit\":true,\"description\":\"Live probe launched sync.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-async\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched async that holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-nosession\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"fork\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-standalone\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"standalone\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-sync\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":false,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched sync.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"standalone-probe\\\" launched async with id ace609dc. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\\n\\n\"",
+      "#9 custom_message subagent_message details={\"letterId\":\"m-f16b72d8\",\"kind\":\"note\",\"relation\":\"child\",\"from\":{\"name\":\"standalone-probe\",\"agent\":\"comms-standalone\"}}",
+      "#10 message assistant: \"Checkpoint noted from standalone-probe; awaiting both final reports.\"",
+      "#11 custom_message subagent_message details={\"letterId\":\"m-89676480\",\"kind\":\"note\",\"relation\":\"child\",\"from\":{\"name\":\"nosession-probe\",\"agent\":\"comms-nosession\"}}",
+      "#12 message assistant: \"Checkpoint noted from nosession-probe; awaiting both final reports.\"",
+      "#13 custom_message subagent_result details={\"id\":\"ace609dc\",\"name\":\"standalone-probe\",\"task\":\"Complete your task autonomously.\\n\\n1. Call the subagent_message tool once with to \\\"parent\\\", kind \\\"note\\\" and message \\\"Checkpoint PLOVER-0FFF66: standalone-probe reached its midpoint.\\\" If you have no subagent_message tool, skip this step.\\n2. Call the hold_step tool exactly once.\\n3. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.\\n\\nYour FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-standalone\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":19,\"outputTokens\":348,\"contextTokens\":10110,\"contextWindow\":1000000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-fm-comms-matrix-dQDmYb/sessions/standalone-on/2026-10-27T20-03-12-755Z_f5b9bb5e-844cb389-6f7923c1-70df.jsonl\"}",
+      "#14 message assistant: \"standalone-probe finished (its claim of a parent-sent code word is unverified — I sent none); awaiting nosession-probe's final report.\"",
+      "#15 custom_message subagent_result details={\"id\":\"5f73a144\",\"name\":\"nosession-probe\",\"task\":\"Complete your task autonomously.\\n\\n1. Call the subagent_message tool once with to \\\"parent\\\", kind \\\"note\\\" and message \\\"Checkpoint TERN-06C54B: nosession-probe reached its midpoint.\\\" If you have no subagent_message tool, skip this step.\\n2. Call the hold_step tool exactly once.\\n3. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.\\n\\nYour FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-nosession\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":19,\"outputTokens\":368,\"contextTokens\":10142,\"contextWindow\":1000000}",
+      "#16 message assistant: \"TOP DONE\""
+    ]
+  },
+  "checks": [
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-fm-comms-matrix-dQDmYb/sessions/standalone-on/2026-10-27T20-03-07-238Z_01a17ef5-9963-7513-8a24-730bb0f28cf0.jsonl"
+    },
+    {
+      "name": "standalone-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-fm-comms-matrix-dQDmYb/sessions/standalone-on/2026-10-27T20-03-07-238Z_01a17ef5-9963-7513-8a24-730bb0f28cf0.jsonl.inbox"
+    },
+    {
+      "name": "standalone child has no parent session link",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "standalone-probe: the parent note was accepted",
+      "ok": true,
+      "detail": "Accepted by standalone-probe (running codemode for 2s). Message id: m-6e665c70."
+    },
+    {
+      "name": "standalone-probe: the receipt names the open tool that holds hold_step",
+      "ok": true,
+      "detail": "Accepted by standalone-probe (running codemode for 2s). Message id: m-6e665c70."
+    },
+    {
+      "name": "standalone-probe: the parent note reached the model (relation parent)",
+      "ok": true,
+      "detail": "[{\"event\":\"context-envelope\",\"letterId\":\"m-6e665c70\",\"relation\":\"parent\",\"kind\":\"note\",\"at\":1793131406639,\"pid\":443394}]"
+    },
+    {
+      "name": "standalone-probe: its note to the parent was accepted, parent waits for its result",
+      "ok": false,
+      "detail": "Accepted by parent (working). Message id: m-f16b72d8."
+    },
+    {
+      "name": "standalone-probe: the top level records its envelope (relation child) after the sync wait",
+      "ok": true,
+      "detail": "launch #8, envelope #9"
+    },
+    {
+      "name": "standalone: the session records the parent envelope",
+      "ok": true,
+      "detail": "m-6e665c70"
+    },
+    {
+      "name": "standalone: the session records its own receipt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nosession-probe: its parent inbox is the top level's inbox",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-fm-comms-matrix-dQDmYb/sessions/standalone-on/2026-10-27T20-03-07-238Z_01a17ef5-9963-7513-8a24-730bb0f28cf0.jsonl.inbox"
+    },
+    {
+      "name": "no-session child runs without a session file",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "no-session child's receiver created its inbox beside PI_SUBAGENT_SESSION",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-subagents/sessions/2026-10-27T20-03-12-784Z_db55a1a8-a1412848-8b621b79-98a1.jsonl.inbox"
+    },
+    {
+      "name": "no-session child's temporary session path is gone after the run",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bUo7tq/pi-subagents/sessions/2026-10-27T20-03-12-784Z_db55a1a8-a1412848-8b621b79-98a1.jsonl"
+    },
+    {
+      "name": "no-session child's inbox is gone after the run, with every letter in it",
+      "ok": true,
+      "detail": "{\"exists\":false,\"pending\":[],\"claimed\":[]}"
+    },
+    {
+      "name": "nosession-probe: the parent note was accepted",
+      "ok": true,
+      "detail": "Accepted by nosession-probe (running codemode for 2s). Message id: m-a71fd9c9."
+    },
+    {
+      "name": "nosession-probe: the receipt names the open tool that holds hold_step",
+      "ok": true,
+      "detail": "Accepted by nosession-probe (running codemode for 2s). Message id: m-a71fd9c9."
+    },
+    {
+      "name": "nosession-probe: the parent note reached the model (relation parent)",
+      "ok": true,
+      "detail": "[{\"event\":\"context-envelope\",\"letterId\":\"m-a71fd9c9\",\"relation\":\"parent\",\"kind\":\"note\",\"at\":1793131405419,\"pid\":443401}]"
+    },
+    {
+      "name": "nosession-probe: its note to the parent was accepted, parent waits for its result",
+      "ok": false,
+      "detail": "Accepted by parent (working). Message id: m-89676480."
+    },
+    {
+      "name": "nosession-probe: the top level records its envelope (relation child) after the sync wait",
+      "ok": true,
+      "detail": "launch #8, envelope #11"
+    }
+  ]
+}

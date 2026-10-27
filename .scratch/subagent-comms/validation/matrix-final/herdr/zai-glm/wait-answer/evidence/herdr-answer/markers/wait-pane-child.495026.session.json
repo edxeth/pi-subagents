@@ -1,0 +1,14 @@
+{
+  "agent": "wait-pane-child",
+  "name": "wait-ans",
+  "pid": 495026,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/answer/2026-10-27T20-09-57-893Z_e63347f6-a9bc372c-ed4a5193-d055.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/answer/2026-10-27T20-09-57-893Z_e63347f6-a9bc372c-ed4a5193-d055.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/answer/2026-10-27T20-09-50-792Z_01a17efb-c1c6-74ac-afc3-a4737b00bdba.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/answer/2026-10-27T20-09-50-792Z_01a17efb-c1c6-74ac-afc3-a4737b00bdba.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/artifacts/answer/artifacts/01a17efb-c1c6-74ac-afc3-a4737b00bdba/tree",
+  "messagingOff": false
+}

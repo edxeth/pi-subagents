@@ -1,0 +1,105 @@
+{
+  "scenario": "budgets",
+  "mode": "off",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "seconds": 36,
+  "failed": [],
+  "parentPattern": "harness-as-parent: the harness launches the child as a background launch does and sends the notes",
+  "receipts": [
+    {
+      "verdict": "queued",
+      "messageId": "m-87778432",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-87778432."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-3e72e716",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-3e72e716."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-2d4954d4",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-2d4954d4."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-c1b39b17",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-c1b39b17."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-8edb54bd",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-8edb54bd."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-ead9307c",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-ead9307c."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-a852628b",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-a852628b."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-1afb88cb",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-1afb88cb."
+    },
+    {
+      "verdict": "queued",
+      "messageId": "m-5eddeb34",
+      "text": "Queued for budget-probe: no receipt yet. Message id: m-5eddeb34."
+    }
+  ],
+  "classification": {
+    "harness/budget-probe": {
+      "kind": "clean_yield",
+      "detail": "parent is the harness"
+    }
+  },
+  "timeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 message system",
+    "#4 message user: \"Complete your task autonomously.\\n\\nCall the hold_step tool exactly once. When it returns, reply at once with one line: FINISHED, then how many messages from your parent you received. Do not wait for mo\"",
+    "#5 message assistant calls hold_step",
+    "#6 message toolResult hold_step: \"Hold step done.\"",
+    "#7 message assistant: \"FINISHED, 1\"",
+    "#8 custom"
+  ],
+  "checks": [
+    {
+      "name": "the child opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child exited with code 0",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "nine notes were sent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "every note is queued",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the session records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "all nine notes stay pending",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793131551619-000000000022-m-87778432.json\",\"001793131553630-000000000023-m-3e72e716.json\",\"001793131555641-000000000024-m-2d4954d4.json\",\"001793131557653-000000000025-m-c1b39b17.json\",\"001793131559666-000000000026-m-8edb54bd.json\",\"001793131561678-000000000027-m-ead9307c.json\",\"001793131563691-000000000028-m-a852628b.json\",\"001793131565703-000000000029-m-1afb88cb.json\",\"001793131567715-000000000030-m-5eddeb34.json\"],\"claimed\":[]}"
+    }
+  ]
+}

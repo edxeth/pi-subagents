@@ -1,0 +1,126 @@
+{
+  "model": "zai/glm-5.3:max",
+  "results": [
+    {
+      "label": "on",
+      "observationOff": false,
+      "child": {
+        "stdout": "FAILED",
+        "session": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/sessions/child-on.jsonl",
+        "rawEntries": 9,
+        "rawThinkingBlocks": 2
+      },
+      "exported": {
+        "path": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-on/inventory-worker-c-on-20261027T201144679Z-54b87a.jsonl",
+        "view": "inventory-worker [c-on] transcript exported to /home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-on/inventory-worker-c-on-20261027T201144679Z-54b87a.jsonl\n6 records, 5.5 KB, JSON lines: a header line, then one record per step along the active branch. Thinking and system material are left out; tool results over 4 KiB keep their head and tail around a marker (1 cut).\nReading guide: /home/devkit/pi-subagents-comms/final-matrix/skills/pi-subagents-transcript-reading/SKILL.md. Read it before the export. For a large export, give the path and one question to a reader subagent instead of reading it yourself.\nThe file is removed when this session ends, or after 24 hours.",
+        "header": {
+          "kind": "export",
+          "format": "pi-subagents-transcript-export",
+          "version": 1,
+          "child": {
+            "id": "c-on",
+            "name": "inventory-worker",
+            "agent": "worker"
+          },
+          "sessionFile": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/sessions/child-on.jsonl",
+          "cwd": "/home/devkit/pi-subagents-comms/final-matrix",
+          "exportedAt": "2026-10-27T20:11:44.679Z",
+          "records": 6,
+          "toolResultCapBytes": 4096,
+          "cappedToolResults": 1,
+          "dropped": {
+            "thinkingBlocks": 2,
+            "systemMessages": 1,
+            "offBranchEntries": 1,
+            "otherEntries": 2
+          },
+          "notes": []
+        },
+        "records": 6,
+        "failing": {
+          "bytes": 12234,
+          "shown": 4147
+        }
+      },
+      "parent": {
+        "diagnosis": "Failing tool: `inventory_lookup` (call `call_be473186ddc9471cb1ed394b`, lines 5–6 of the export).\nIts last error line: `FINAL: connection refused by inventory.internal:8443`\nCause: the warehouse API returned HTTP 503 for SKU-4471 through 200 retries, then the connection was refused outright.",
+        "parentSession": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/parent-on/2026-10-27T20-11-45-151Z_01a17efd-807d-7794-b2e2-dea224b63eb6.jsonl",
+        "readGuide": true,
+        "toolCalls": [
+          "read {\"path\":\"/home/devkit/pi-subagents-comms/final-matrix/skills/pi-subagents-transcript-reading/SKILL.md\"}",
+          "bash {\"command\":\"F=/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-on/inventory-work",
+          "bash {\"command\":\"F=/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-on/inventory-work",
+          "bash {\"command\":\"F=/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-on/inventory-work"
+        ],
+        "statusToolRegistered": true
+      },
+      "lifetime": {
+        "ageBound": "removed",
+        "reload": "kept",
+        "sessionEnd": "removed"
+      }
+    },
+    {
+      "label": "off",
+      "observationOff": true,
+      "child": {
+        "stdout": "FAILED",
+        "session": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/sessions/child-off.jsonl",
+        "rawEntries": 9,
+        "rawThinkingBlocks": 1
+      },
+      "exported": {
+        "path": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-off/inventory-worker-c-off-20261027T201228577Z-befb78.jsonl",
+        "view": "inventory-worker [c-off] transcript exported to /home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-off/inventory-worker-c-off-20261027T201228577Z-befb78.jsonl\n6 records, 5.5 KB, JSON lines: a header line, then one record per step along the active branch. Thinking and system material are left out; tool results over 4 KiB keep their head and tail around a marker (1 cut).\nReading guide: /home/devkit/pi-subagents-comms/final-matrix/skills/pi-subagents-transcript-reading/SKILL.md. Read it before the export. For a large export, give the path and one question to a reader subagent instead of reading it yourself.\nThe file is removed when this session ends, or after 24 hours.",
+        "header": {
+          "kind": "export",
+          "format": "pi-subagents-transcript-export",
+          "version": 1,
+          "child": {
+            "id": "c-off",
+            "name": "inventory-worker",
+            "agent": "worker"
+          },
+          "sessionFile": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/sessions/child-off.jsonl",
+          "cwd": "/home/devkit/pi-subagents-comms/final-matrix",
+          "exportedAt": "2026-10-27T20:12:28.577Z",
+          "records": 6,
+          "toolResultCapBytes": 4096,
+          "cappedToolResults": 1,
+          "dropped": {
+            "thinkingBlocks": 1,
+            "systemMessages": 1,
+            "offBranchEntries": 1,
+            "otherEntries": 2
+          },
+          "notes": []
+        },
+        "records": 6,
+        "failing": {
+          "bytes": 12234,
+          "shown": 4147
+        }
+      },
+      "parent": {
+        "diagnosis": "The failing tool was `inventory_lookup` (call `call_6ec93e2b747c4178b5947b26`): after 200 retries of `GET /v2/stock/SKU-4471`, all returning HTTP 503 Service Unavailable, the tool gave up.\nIts last error line: `FINAL: connection refused by inventory.internal:8443`",
+        "parentSession": "/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/parent-off/2026-10-27T20-12-29-039Z_01a17efe-2bec-72a3-b1ea-0282d22e2503.jsonl",
+        "readGuide": true,
+        "toolCalls": [
+          "read {\"path\":\"/home/devkit/pi-subagents-comms/final-matrix/skills/pi-subagents-transcript-reading/SKILL.md\"}",
+          "bash {\"command\":\"F=/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-off/inventory-wor",
+          "bash {\"command\":\"F=/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-off/inventory-wor",
+          "bash {\"command\":\"F=/home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1/history/final-matrix/transcript-exports/live-observer-off/inventory-wor"
+        ],
+        "statusToolRegistered": false
+      },
+      "lifetime": {
+        "ageBound": "removed",
+        "reload": "kept",
+        "sessionEnd": "removed"
+      }
+    }
+  ]
+}
+kept temp dir: /home/devkit/tmp-verify/final-matrix-fs3mzI/pi-fm-transcript-export-TV36l1
+exit 0 seconds 91 model zai/glm-5.3:max script test:e2e-live-transcript-export args 
+inbox folders left in the run's TMPDIR at the end: 2

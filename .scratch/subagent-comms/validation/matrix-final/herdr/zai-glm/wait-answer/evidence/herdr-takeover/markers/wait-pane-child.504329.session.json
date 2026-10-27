@@ -1,0 +1,14 @@
+{
+  "agent": "wait-pane-child",
+  "name": "wait-esc",
+  "pid": 504329,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/takeover/2026-10-27T20-10-55-254Z_6964e241-ef77d691-1b7d4d15-2cee.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/takeover/2026-10-27T20-10-55-254Z_6964e241-ef77d691-1b7d4d15-2cee.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/takeover/2026-10-27T20-10-47-646Z_01a17efc-9fdb-73e5-a90a-d930a7cb20f1.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/sessions/takeover/2026-10-27T20-10-47-646Z_01a17efc-9fdb-73e5-a90a-d930a7cb20f1.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-2IK1Jp/pi-fm-herdr-wait-answer-OuHgnL/artifacts/takeover/artifacts/01a17efc-9fdb-73e5-a90a-d930a7cb20f1/tree",
+  "messagingOff": false
+}

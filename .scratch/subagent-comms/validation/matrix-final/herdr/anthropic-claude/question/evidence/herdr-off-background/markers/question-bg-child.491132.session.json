@@ -1,0 +1,14 @@
+{
+  "agent": "question-bg-child",
+  "name": "ask-off",
+  "pid": 491132,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/off-background/2026-10-27T20-09-34-292Z_bc5a395a-ee2c713d-33561604-6024.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/off-background/2026-10-27T20-09-34-292Z_bc5a395a-ee2c713d-33561604-6024.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/off-background/2026-10-27T20-09-28-843Z_01a17efb-6c09-71eb-9f12-b702059cd82c.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/off-background/2026-10-27T20-09-28-843Z_01a17efb-6c09-71eb-9f12-b702059cd82c.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "",
+  "messagingOff": true
+}

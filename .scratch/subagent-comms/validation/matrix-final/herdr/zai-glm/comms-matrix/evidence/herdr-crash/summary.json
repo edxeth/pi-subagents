@@ -1,0 +1,179 @@
+{
+  "scenario": "crash",
+  "model": "zai/glm-5.3:max",
+  "outcome": "pass",
+  "letterId": "m-0c0720a2",
+  "receipt": "Accepted by crash-417547 (running codemode for 6s). Message id: m-0c0720a2.",
+  "killedPid": 444018,
+  "resumedPid": 447326,
+  "inbox": {
+    "beforeKill": {
+      "exists": true,
+      "pending": [],
+      "claimed": [
+        "001793131410529-000000000001-m-0c0720a2.json"
+      ]
+    },
+    "afterKill": {
+      "exists": true,
+      "pending": [],
+      "claimed": [
+        "001793131410529-000000000001-m-0c0720a2.json"
+      ]
+    },
+    "end": {
+      "exists": true,
+      "pending": [],
+      "claimed": []
+    }
+  },
+  "childTimeline": [
+    "#0 session",
+    "#1 custom",
+    "#2 session_info",
+    "#3 model_change",
+    "#4 thinking_level_change",
+    "#5 message system",
+    "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/artifacts/crash/artifacts/01a17ef5-a08d-7228-b746-e398b80120af/context/crash-417547-2026-10-27T20-03-17.md\\\">\\n\\n\\nY\"",
+    "#7 message assistant calls codemode",
+    "#8 custom_message subagent_message details={\"letterId\":\"m-0c0720a2\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#9 message user: \"Do not call hold_step. Reply with one line: RESUMED.\"",
+    "#10 message assistant: \"RESUMED\"",
+    "#11 custom"
+  ],
+  "parentEvents": [
+    {
+      "at": 1793131389981,
+      "event": "session_start",
+      "reason": "startup"
+    },
+    {
+      "at": 1793131390590,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793131403340,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793131405842,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793131420009,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793131420722,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793131428482,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793131440011,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793131444835,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ],
+  "parentTimeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 custom",
+    "#4 message system",
+    "#5 message user: \"LIVE_COMMS_MATRIX_crash_1793131386918: call subagent once with name \\\"crash-417547\\\", agent \\\"comms-crash-child\\\", title \\\"crash-417547\\\", and task \\\"Follow your built-in instructions.\\\". Then end your turn. \"",
+    "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-crash-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then finishes.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-escape-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that asks its parent three times between holds.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-idle-child\",\"source\":\"global\",\"mode\":\"interactive\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":false,\"description\":\"Live interactive probe that idles.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-reload-child\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe that holds, then asks its parent.\",\"model\":\"zai/glm-5.3\",\"thinking\":\"max\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-crash-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then finishes.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-escape-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that asks its parent three times between holds.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-idle-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"interactive\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":false,\\\"description\\\":\\\"Live interactive probe that idles.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-reload-child\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that holds, then asks its parent.\\\",\\\"model\\\":\\\"zai/glm-5.3\\\",\\\"thinking\\\":\\\"max\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+    "#7 message assistant calls subagent",
+    "#8 message toolResult subagent: \"Sub-agent \\\"crash-417547\\\" launched async with id 07579b26. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\"",
+    "#9 message assistant: \"Launched subagent \\\"crash-417547\\\" (agent `comms-crash-child`, id 07579b26) with task \\\"Follow your built-in instructions.\\\" It runs async and will report via a steer message when it finishes. Per your in\"",
+    "#10 message user: \"Call subagent_message once with to \\\"crash-417547\\\", kind \\\"note\\\", and message \\\"Crash probe note: remember the code TURNSTONE-417547.\\\" Then end your turn.\"",
+    "#11 message assistant calls subagent_message",
+    "#12 message toolResult subagent_message: \"Accepted by crash-417547 (running codemode for 6s). Message id: m-0c0720a2.\"",
+    "#13 message assistant: \"Note delivered to \\\"crash-417547\\\" (message id m-0c0720a2): \\\"Crash probe note: remember the code TURNSTONE-417547.\\\" Ending my turn.\"",
+    "#14 custom_message subagent_result details={\"id\":\"07579b26\",\"name\":\"crash-417547\",\"task\":\"Follow your built-in instructions.\",\"agent\":\"comms-crash-child\",\"mode\":\"background\",\"status\":\"failed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":1,\"elapsed\":13,\"contextTokens\":9808,\"contextWindow\":1000000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/crash/2026-10-27T20-03-17-295Z_7c92b096-64e15216-3063aacf-6399.jsonl\"}",
+    "#15 message assistant: \"Sub-agent \\\"crash-417547\\\" failed (exit 1), as reported. Per your earlier instruction, I will not retry, resume, or relaunch it. Ending my turn.\"",
+    "#16 message user: \"Call subagent_resume once with sessionFile \\\"/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/crash/2026-10-27T20-03-17-295Z_7c92b096-64e15216-3063aacf-6399.jsonl\\\" a\"",
+    "#17 message assistant calls subagent_resume",
+    "#18 message toolResult subagent_resume: \"Session \\\"crash-417547\\\" resumed.\"",
+    "#19 message assistant: \"Resumed \\\"crash-417547\\\" with the task \\\"Do not call hold_step. Reply with one line: RESUMED.\\\" Ending my turn.\"",
+    "#20 custom_message subagent_result details={\"id\":\"69cfd105\",\"name\":\"crash-417547\",\"task\":\"Do not call hold_step. Reply with one line: RESUMED.\",\"agent\":\"comms-crash-child\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":16,\"outputTokens\":399,\"contextTokens\":9894,\"contextWindow\":1000000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/crash/2026-10-27T20-03-17-295Z_7c92b096-64e15216-3063aacf-6399.jsonl\"}",
+    "#21 message assistant: \"Sub-agent \\\"crash-417547\\\" completed and replied: RESUMED. No further action taken.\""
+  ],
+  "checks": [
+    {
+      "name": "the note is accepted by the running child",
+      "ok": true,
+      "detail": "Accepted by crash-417547 (running codemode for 6s). Message id: m-0c0720a2."
+    },
+    {
+      "name": "before the kill the note is claimed and not recorded",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[],\"claimed\":[\"001793131410529-000000000001-m-0c0720a2.json\"]}"
+    },
+    {
+      "name": "after the kill the note is still claimed and not recorded",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[],\"claimed\":[\"001793131410529-000000000001-m-0c0720a2.json\"]}"
+    },
+    {
+      "name": "the killed child's result",
+      "recorded": {
+        "details": {
+          "id": "07579b26",
+          "name": "crash-417547",
+          "task": "Follow your built-in instructions.",
+          "agent": "comms-crash-child",
+          "mode": "background",
+          "status": "failed",
+          "deliveryState": "detached",
+          "parentClosePolicy": "terminate",
+          "async": true,
+          "exitCode": 1,
+          "elapsed": 13,
+          "contextTokens": 9808,
+          "contextWindow": 1000000,
+          "sessionFile": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/crash/2026-10-27T20-03-17-295Z_7c92b096-64e15216-3063aacf-6399.jsonl"
+        },
+        "content": "Sub-agent \"crash-417547\" failed (exit 1).\n\nBackground agent exited with code 1\n\nSession: /home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/crash/2026-10-27T20-03-17-295Z_7c92b096-64e15216-3063aacf-6399.jsonl\nResume: pi --session /home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/crash/2026-10-27T20-03-17-295Z_7c92b096-64e15216-3063aacf-6399.jsonl\n\nSub-agent context: 10K/1M tokens (0%) used at finish."
+      }
+    },
+    {
+      "name": "the resumed child uses the killed child's session file",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-4wc3NS/pi-fm-herdr-comms-matrix-ilmul5/sessions/crash/2026-10-27T20-03-17-295Z_7c92b096-64e15216-3063aacf-6399.jsonl (pid 447326, start reason startup)"
+    },
+    {
+      "name": "the resumed child records the note exactly once",
+      "ok": true,
+      "detail": "1 envelopes for m-0c0720a2"
+    },
+    {
+      "name": "the resumed child's model saw the note",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the parent holds one accepted receipt for the note and no second one",
+      "ok": true,
+      "detail": "1 subagent_message results for m-0c0720a2"
+    },
+    {
+      "name": "the child's inbox ends clean",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[],\"claimed\":[],\"receipt\":false}"
+    },
+    {
+      "name": "the resumed child's hold_step calls",
+      "recorded": 0
+    }
+  ]
+}

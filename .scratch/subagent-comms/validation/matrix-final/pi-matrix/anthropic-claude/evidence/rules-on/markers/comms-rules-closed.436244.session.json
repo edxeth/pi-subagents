@@ -1,0 +1,14 @@
+{
+  "agent": "comms-rules-closed",
+  "name": "rules-closed",
+  "pid": 436244,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/rules-on/2026-10-27T20-02-22-576Z_3b946f3b-b098d2f0-3d22eb70-c4d3.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/rules-on/2026-10-27T20-02-22-576Z_3b946f3b-b098d2f0-3d22eb70-c4d3.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/rules-on/2026-10-27T20-02-16-307Z_01a17ef4-d271-7193-b097-ac035cdfaa31.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/rules-on/2026-10-27T20-02-16-307Z_01a17ef4-d271-7193-b097-ac035cdfaa31.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/artifacts/rules-on/artifacts/01a17ef4-d271-7193-b097-ac035cdfaa31/tree",
+  "messagingOff": false
+}

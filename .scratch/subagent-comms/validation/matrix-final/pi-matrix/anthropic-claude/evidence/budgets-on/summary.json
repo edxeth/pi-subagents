@@ -1,0 +1,184 @@
+{
+  "scenario": "budgets",
+  "mode": "on",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 5,
+  "failed": [],
+  "parentPattern": "harness-as-parent: the harness launches the child as a background launch does and sends the notes",
+  "receipts": [
+    {
+      "verdict": "accepted",
+      "messageId": "m-e4fca85f",
+      "text": "Accepted by budget-probe (running hold_step for 0s). Message id: m-e4fca85f."
+    },
+    {
+      "verdict": "accepted",
+      "messageId": "m-0abab905",
+      "text": "Accepted by budget-probe (running hold_step for 0s). Message id: m-0abab905."
+    },
+    {
+      "verdict": "accepted",
+      "messageId": "m-adc6e7bc",
+      "text": "Accepted by budget-probe (running hold_step for 0s). Message id: m-adc6e7bc."
+    },
+    {
+      "verdict": "accepted",
+      "messageId": "m-2c6d72e1",
+      "text": "Accepted by budget-probe (running hold_step for 0s). Message id: m-2c6d72e1."
+    },
+    {
+      "verdict": "accepted",
+      "messageId": "m-daee4baa",
+      "text": "Accepted by budget-probe (running hold_step for 0s). Message id: m-daee4baa."
+    },
+    {
+      "verdict": "accepted",
+      "messageId": "m-dbe54db4",
+      "text": "Accepted by budget-probe (running hold_step for 1s). Message id: m-dbe54db4."
+    },
+    {
+      "verdict": "accepted",
+      "messageId": "m-9a28c34b",
+      "text": "Accepted by budget-probe (running hold_step for 1s). Message id: m-9a28c34b."
+    },
+    {
+      "verdict": "accepted",
+      "messageId": "m-9cb9d771",
+      "text": "Accepted by budget-probe (running hold_step for 1s). Message id: m-9cb9d771."
+    },
+    {
+      "verdict": "dropped",
+      "messageId": "m-948a3733",
+      "text": "Dropped by budget-probe: the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task."
+    }
+  ],
+  "classification": {
+    "harness/budget-probe": {
+      "kind": "clean_yield",
+      "detail": "parent is the harness"
+    }
+  },
+  "timeline": [
+    "#0 session",
+    "#1 model_change",
+    "#2 thinking_level_change",
+    "#3 message system",
+    "#4 message user: \"Complete your task autonomously.\\n\\nCall the hold_step tool exactly once. When it returns, reply at once with one line: FINISHED, then how many messages from your parent you received. Do not wait for mo\"",
+    "#5 message assistant calls hold_step",
+    "#6 message toolResult hold_step: \"Hold step done.\"",
+    "#7 custom_message subagent_message details={\"letterId\":\"m-e4fca85f\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#8 custom_message subagent_message details={\"letterId\":\"m-0abab905\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#9 custom_message subagent_message details={\"letterId\":\"m-adc6e7bc\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#10 custom_message subagent_message details={\"letterId\":\"m-2c6d72e1\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#11 custom_message subagent_message details={\"letterId\":\"m-daee4baa\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#12 custom_message subagent_message details={\"letterId\":\"m-dbe54db4\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#13 custom_message subagent_message details={\"letterId\":\"m-9a28c34b\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#14 custom_message subagent_message details={\"letterId\":\"m-9cb9d771\",\"kind\":\"note\",\"relation\":\"parent\",\"from\":{\"name\":\"root\",\"agent\":\"\"}}",
+    "#15 message assistant: \"FINISHED 8\"",
+    "#16 custom"
+  ],
+  "checks": [
+    {
+      "name": "the child opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child exited with code 0",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "nine notes were sent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "notes 1 to 8 are accepted",
+      "ok": true,
+      "detail": "accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted"
+    },
+    {
+      "name": "note 9 is dropped with the pair-budget receipt",
+      "ok": true,
+      "detail": "Dropped by budget-probe: the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task."
+    },
+    {
+      "name": "the session records exactly the eight accepted letters",
+      "ok": true,
+      "detail": "[\"m-e4fca85f\",\"m-0abab905\",\"m-adc6e7bc\",\"m-2c6d72e1\",\"m-daee4baa\",\"m-dbe54db4\",\"m-9a28c34b\",\"m-9cb9d771\"]"
+    },
+    {
+      "name": "the dropped letter is not recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the inbox is empty after the run",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[],\"claimed\":[]}"
+    },
+    {
+      "name": "the receiver's task budget file exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "task budget record",
+      "recorded": {
+        "version": 1,
+        "taskId": "5457f4ba-ca5f-46ee-b24d-0e088c8b87ed",
+        "observationBytes": 0,
+        "messages": {
+          "bytes": 2160,
+          "wakes": 0,
+          "accepted": [
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "9a93a1f5f55a27d8b9e97147227770ae",
+              "sentAt": 1793131360962
+            },
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "39feadebc02f1933a1b8cab910d1581e",
+              "sentAt": 1793131361013
+            },
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "0d7649f105a96ca2e7e2fba333e29d6b",
+              "sentAt": 1793131361139
+            },
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "568bbbcc951135fe4e95c234f2197376",
+              "sentAt": 1793131361190
+            },
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "b25b8509e5ac439550567ec5bb8a1fcd",
+              "sentAt": 1793131361241
+            },
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "7353e77d29bada763e17847d2c8d9af3",
+              "sentAt": 1793131361292
+            },
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "dcacb6c9630da7bf0540aca549774647",
+              "sentAt": 1793131361343
+            },
+            {
+              "sender": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/budgets-on/harness-parent.jsonl.inbox",
+              "fingerprint": "8541eef84f62a8e4817a5ea2eda986d7",
+              "sentAt": 1793131361394
+            }
+          ],
+          "sideways": 0
+        },
+        "attentionAlerts": 0
+      }
+    }
+  ]
+}

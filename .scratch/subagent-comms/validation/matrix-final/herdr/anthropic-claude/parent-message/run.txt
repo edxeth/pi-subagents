@@ -1,0 +1,26 @@
+
+== scenario background-note (anthropic/claude-opus-5-5:high) ==
+  PASS parent receipt is accepted (Accepted by msg-note-631341 (running slow_step for 4s). Message id: m-88457f14.)
+  PASS parent receipt names the open tool and its age
+  PASS child session records the envelope with the letter id (m-88457f14)
+  PASS envelope relation is parent
+  PASS child final report follows the note (HERON-631341)
+  PASS parent surfaces the child's report with the code word
+  parent session /home/devkit/tmp-verify/final-matrix-UtS482/pi-fm-herdr-parent-message-DsDgjd/sessions/2026-10-27T20-25-25-814Z_01a17f0a-0633-7714-b492-e052079e9a89.jsonl; child session /home/devkit/tmp-verify/final-matrix-UtS482/pi-fm-herdr-parent-message-DsDgjd/sessions/2026-10-27T20-25-31-322Z_bf8af7e8-56787226-16eefaff-a4d7.jsonl
+
+== scenario interactive-wake (anthropic/claude-opus-5-5:high) ==
+  PASS note receipt is accepted and says the child is idle (Accepted by msg-wake-631341 (idle; it reads this at its next turn). Message id: m-9e54ea28.)
+  PASS child session records the note envelope (m-9e54ea28)
+  PASS the note starts no run in the quiet window (0 agent_start events)
+  PASS no assistant message follows the note
+  PASS request receipt is accepted and says it starts a turn (Accepted by msg-wake-631341 (idle; this request starts a turn). Message id: m-99ce3985.)
+  PASS child session records the request envelope (m-99ce3985)
+  PASS the request starts a run
+  PASS the child answers the request (PLOVER-631341)
+  PASS the child read the earlier note at its next turn (OSPREY-631341)
+  parent session /home/devkit/tmp-verify/final-matrix-UtS482/pi-fm-herdr-parent-message-DsDgjd/sessions/2026-10-27T20-27-16-181Z_01a17f0b-b550-743e-b3b0-deb724b82fd1.jsonl; child session /home/devkit/tmp-verify/final-matrix-UtS482/pi-fm-herdr-parent-message-DsDgjd/sessions/2026-10-27T20-27-22-445Z_c6c56e2d-a556c944-d801ae0d-b96d.jsonl
+kept temp dir: /home/devkit/tmp-verify/final-matrix-UtS482/pi-fm-herdr-parent-message-DsDgjd
+
+15/15 checks passed
+exit 0 seconds 162 model anthropic/claude-opus-5-5:high script test:live-herdr-parent-message args 
+inbox folders left in the run's TMPDIR at the end: 4

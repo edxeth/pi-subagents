@@ -1,0 +1,14 @@
+{
+  "agent": "question-bg-child",
+  "name": "ask-bg",
+  "pid": 485248,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/live-background/2026-10-27T20-08-55-149Z_2205d3a9-8d92e71c-43b692d0-ac8c.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/live-background/2026-10-27T20-08-55-149Z_2205d3a9-8d92e71c-43b692d0-ac8c.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/live-background/2026-10-27T20-08-50-583Z_01a17efa-d694-7708-9b55-cd43044b9cdb.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/sessions/live-background/2026-10-27T20-08-50-583Z_01a17efa-d694-7708-9b55-cd43044b9cdb.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-jJAB1u/pi-fm-herdr-question-70NSz8/artifacts/live-background/artifacts/01a17efa-d694-7708-9b55-cd43044b9cdb/tree",
+  "messagingOff": false
+}

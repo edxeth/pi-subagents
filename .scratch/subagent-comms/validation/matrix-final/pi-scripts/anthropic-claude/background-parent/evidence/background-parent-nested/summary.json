@@ -1,0 +1,85 @@
+{
+  "mode": "nested",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "failed": [],
+  "exit": {
+    "code": 0,
+    "signal": null,
+    "at": 1793132167387
+  },
+  "pairs": {
+    "coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "noter": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "checks": [
+    {
+      "name": "the coordinator answered the noter's note while the noter held",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "durable-wait marker present after the answer",
+      "recorded": true
+    },
+    {
+      "name": "the coordinator still ran 12000 ms after its answer (not reaped)",
+      "ok": true,
+      "detail": "{\"coordinatorPid\":546184}"
+    },
+    {
+      "name": "the top level exited with 0",
+      "ok": true,
+      "detail": "{\"code\":0,\"signal\":null,\"at\":1793132167387}"
+    },
+    {
+      "name": "the coordinator ran once",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "the coordinator got the noter's report as a steered result",
+      "ok": true,
+      "detail": "[\"Sub-agent \\\"note-holder\\\" completed (18s).\\n\\nNOTER DONE. I sent the checkpoint note to my parent, and it was accepted. Then\"]"
+    },
+    {
+      "name": "the top level got the coordinator's completion with the checkpoint",
+      "ok": true,
+      "detail": "[\"Sub-agent \\\"note-coordinator\\\" completed (25s).\\n\\nCOORDINATOR DONE CHECK-1CF492\\n\\nI started one subagent, note-holder (bp-noter), and gave it the task word for word\",\"Sub-agent \\\"note-coordinator\\\" launched async with id dbcb7425. Results will be delivered automatically as a steer message when it finishes. Use this exact id if \"]"
+    },
+    {
+      "name": "the top level's final answer names the checkpoint",
+      "ok": true,
+      "detail": "TOP DONE\nCHECK-1CF492"
+    },
+    {
+      "name": "no durable-wait marker is left",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "classification",
+      "recorded": {
+        "coordinator": {
+          "kind": "clean_yield",
+          "detail": ""
+        },
+        "noter": {
+          "kind": "clean_yield",
+          "detail": ""
+        }
+      }
+    },
+    {
+      "name": "both pairs are clean_yield",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

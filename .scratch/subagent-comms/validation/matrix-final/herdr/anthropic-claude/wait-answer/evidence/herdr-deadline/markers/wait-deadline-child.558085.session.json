@@ -1,0 +1,14 @@
+{
+  "agent": "wait-deadline-child",
+  "name": "wait-ddl",
+  "pid": 558085,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-4wDoOu/pi-fm-herdr-wait-answer-YfdHrn/sessions/deadline/2026-10-27T20-16-58-720Z_9967befa-e905f1c5-4516ce54-da13.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-4wDoOu/pi-fm-herdr-wait-answer-YfdHrn/sessions/deadline/2026-10-27T20-16-58-720Z_9967befa-e905f1c5-4516ce54-da13.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-4wDoOu/pi-fm-herdr-wait-answer-YfdHrn/sessions/deadline/2026-10-27T20-16-53-417Z_01a17f02-34a7-72bb-9bc4-89d042812798.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-4wDoOu/pi-fm-herdr-wait-answer-YfdHrn/sessions/deadline/2026-10-27T20-16-53-417Z_01a17f02-34a7-72bb-9bc4-89d042812798.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-4wDoOu/pi-fm-herdr-wait-answer-YfdHrn/artifacts/deadline/artifacts/01a17f02-34a7-72bb-9bc4-89d042812798/tree",
+  "messagingOff": false
+}

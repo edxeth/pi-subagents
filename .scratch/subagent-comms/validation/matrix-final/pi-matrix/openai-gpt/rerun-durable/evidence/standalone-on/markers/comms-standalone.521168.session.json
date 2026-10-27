@@ -1,0 +1,14 @@
+{
+  "agent": "comms-standalone",
+  "name": "standalone-probe",
+  "pid": 521168,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-on/2026-10-27T20-12-52-274Z_b9e07dd0-74314bfb-119b4331-2226.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-on/2026-10-27T20-12-52-274Z_b9e07dd0-74314bfb-119b4331-2226.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/sessions/standalone-on/2026-10-27T20-12-40-947Z_01a17efe-5a71-76ff-aa59-366444ff4116.jsonl.inbox",
+  "parentSession": null,
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-Q0PS3Q/pi-fm-comms-matrix-SDlbAJ/artifacts/standalone-on/artifacts/01a17efe-5a71-76ff-aa59-366444ff4116/tree",
+  "messagingOff": false
+}

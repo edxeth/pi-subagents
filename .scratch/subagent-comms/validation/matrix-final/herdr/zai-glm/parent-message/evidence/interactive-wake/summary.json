@@ -1,0 +1,78 @@
+{
+  "model": "zai/glm-5.3:max",
+  "scenario": "interactive-wake",
+  "checks": [
+    {
+      "name": "note receipt is accepted and says the child is idle",
+      "ok": true,
+      "detail": "Accepted by msg-wake-609772 (idle; it reads this at its next turn). Message id: m-c7590b48."
+    },
+    {
+      "name": "child session records the note envelope",
+      "ok": true,
+      "detail": "m-c7590b48"
+    },
+    {
+      "name": "the note starts no run in the quiet window",
+      "ok": true,
+      "detail": "0 agent_start events"
+    },
+    {
+      "name": "no assistant message follows the note",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "request receipt is accepted and says it starts a turn",
+      "ok": true,
+      "detail": "Accepted by msg-wake-609772 (idle; this request starts a turn). Message id: m-29e8fe8e."
+    },
+    {
+      "name": "child session records the request envelope",
+      "ok": true,
+      "detail": "m-29e8fe8e"
+    },
+    {
+      "name": "the request starts a run",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the child answers the request",
+      "ok": true,
+      "detail": "PLOVER-609772"
+    },
+    {
+      "name": "the child read the earlier note at its next turn",
+      "ok": true,
+      "detail": "OSPREY-609772"
+    }
+  ],
+  "noteReceipt": "Accepted by msg-wake-609772 (idle; it reads this at its next turn). Message id: m-c7590b48.",
+  "requestReceipt": "Accepted by msg-wake-609772 (idle; this request starts a turn). Message id: m-29e8fe8e.",
+  "noteLetterId": "m-c7590b48",
+  "requestLetterId": "m-29e8fe8e",
+  "childAnswer": [
+    "PLOVER-609772 OSPREY-609772\n\nSent via subagent_message to parent (reply_to m-29e8fe8e). Ending turn; awaiting further messages."
+  ],
+  "childEvents": [
+    {
+      "at": 1793132671822,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793132679967,
+      "event": "agent_settled",
+      "aborted": false
+    },
+    {
+      "at": 1793132706894,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793132721641,
+      "event": "agent_settled",
+      "aborted": false
+    }
+  ]
+}

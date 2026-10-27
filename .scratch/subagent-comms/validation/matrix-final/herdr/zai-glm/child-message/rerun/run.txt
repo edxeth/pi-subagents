@@ -1,0 +1,20 @@
+
+== scenario child-message (zai/glm-5.3:max) ==
+  PASS note receipt says the parent is idle and reads it at its next turn (Accepted by parent (idle; it reads this at its next turn). Message id: m-f6d48d49.)
+  PASS parent session records the note envelope (m-f6d48d49)
+  PASS note envelope relation is child and kind is note ({"letterId":"m-f6d48d49","kind":"note","relation":"child","from":{"name":"cmsg-probe-692278","agent":"live-child-message-692278"}})
+  PASS the note starts no parent run in the quiet window (0 agent_start events)
+  PASS no assistant message follows the note
+  PASS request receipt says the request starts a turn (Accepted by parent (idle; this request starts a turn). Message id: m-54b84831.)
+  PASS parent session records the request envelope (m-54b84831)
+  PASS request envelope relation is child and kind is request ({"letterId":"m-54b84831","kind":"request","relation":"child","from":{"name":"cmsg-probe-692278","agent":"live-child-message-692278"}})
+  PASS request envelope carries the verify-claims line
+  PASS the request starts a parent run
+  PASS the child still waits in its third gate: the wake is not its result
+  PASS the parent records the child's report after the gates
+  parent session /home/devkit/tmp-verify/final-matrix-r9Wjn5/pi-fm-herdr-child-message-pDjbY0/sessions/2026-10-27T20-32-29-707Z_01a17f10-7e06-7530-a3ab-da41a89865fb.jsonl; child session /home/devkit/tmp-verify/final-matrix-r9Wjn5/pi-fm-herdr-child-message-pDjbY0/sessions/2026-10-27T20-32-37-360Z_a7b629b4-a8689933-f9640bed-f9ee.jsonl
+kept temp dir: /home/devkit/tmp-verify/final-matrix-r9Wjn5/pi-fm-herdr-child-message-pDjbY0
+
+12/12 checks passed
+exit 0 seconds 80 model zai/glm-5.3:max script test:live-herdr-child-message args 
+inbox folders left in the run's TMPDIR at the end: 2

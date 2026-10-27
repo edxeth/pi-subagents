@@ -1,0 +1,5 @@
+{"event":"agent_start","at":1793131851114}
+{"event":"tool-start","tool":"codemode","toolCallId":"call_2f12be972eda4d30abeb4a8c","parentToolCallId":null,"at":1793131857179}
+{"event":"tool-start","tool":"read","toolCallId":"call_2f12be972eda4d30abeb4a8c/1","parentToolCallId":"call_2f12be972eda4d30abeb4a8c","at":1793131857371}
+{"event":"agent_settled","aborted":false,"at":1793131863319}
+{"event":"shutdown","reason":"quit","at":1793131863323}

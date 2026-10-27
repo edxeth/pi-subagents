@@ -1,0 +1,30 @@
+{
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "clean_yield",
+  "reportEntriesAfterEscape": 1,
+  "reportEntriesAfterFollowUp": 1,
+  "modelQuotedReport": true,
+  "parentEvents": [
+    {
+      "at": 1793132510131,
+      "event": "agent_start"
+    },
+    {
+      "at": 1793132515887,
+      "event": "hold_started"
+    },
+    {
+      "at": 1793132528677,
+      "event": "hold_aborted"
+    },
+    {
+      "at": 1793132528756,
+      "event": "agent_settled",
+      "aborted": true
+    },
+    {
+      "at": 1793132544701,
+      "event": "agent_start"
+    }
+  ]
+}

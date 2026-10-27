@@ -1,0 +1,14 @@
+{
+  "agent": "comms-reload-child",
+  "name": "reload-450059",
+  "pid": 451078,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-syslV3/pi-fm-herdr-comms-matrix-6y7wpL/sessions/reload/2026-10-27T20-04-12-460Z_b03fa491-b3b95220-d7964c88-080f.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-syslV3/pi-fm-herdr-comms-matrix-6y7wpL/sessions/reload/2026-10-27T20-04-12-460Z_b03fa491-b3b95220-d7964c88-080f.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-syslV3/pi-fm-herdr-comms-matrix-6y7wpL/sessions/reload/2026-10-27T20-04-08-217Z_01a17ef6-8796-7409-989a-45bdf394a7e7.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-syslV3/pi-fm-herdr-comms-matrix-6y7wpL/sessions/reload/2026-10-27T20-04-08-217Z_01a17ef6-8796-7409-989a-45bdf394a7e7.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "/home/devkit/tmp-verify/final-matrix-syslV3/pi-fm-herdr-comms-matrix-6y7wpL/artifacts/reload/artifacts/01a17ef6-8796-7409-989a-45bdf394a7e7/tree",
+  "messagingOff": false
+}

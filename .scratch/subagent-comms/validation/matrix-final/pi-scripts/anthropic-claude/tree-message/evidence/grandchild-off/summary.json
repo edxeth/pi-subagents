@@ -1,0 +1,124 @@
+{
+  "scenario": "grandchild",
+  "mode": "off",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 28,
+  "failed": [],
+  "classification": {
+    "top/coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/grand-open": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/grand-closed": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "parentPattern": "pi -p top level; the harness calls the real top-level subagent_message tool in-process with the top-level session's identity, because a pi -p parent sits in its sync wait",
+  "sends": {
+    "sessionId": "01a17efe-6dbb-747e-8be3-50b421ca6d70",
+    "tool": false,
+    "handlers": [],
+    "raw": {
+      "verdict": "queued",
+      "messageId": "m-2f1b6db7",
+      "text": "Queued for grand-open: no receipt yet. Message id: m-2f1b6db7."
+    }
+  },
+  "tree": {
+    "exists": false,
+    "members": [],
+    "log": [],
+    "names": {}
+  },
+  "checks": [
+    {
+      "name": "the coordinator started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "grand-open opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "grand-closed opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "launch names (coordinator, open, closed)",
+      "recorded": [
+        "tree-hub",
+        "grand-open",
+        "grand-closed"
+      ]
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bA41Xm/pi-fm-tree-message-TZoEKa/sessions/grandchild-off/2026-10-27T20-12-45-883Z_01a17efe-6dbb-747e-8be3-50b421ca6d70.jsonl"
+    },
+    {
+      "name": "coordinator and grandchild sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator's parent session is the top level's",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bA41Xm/pi-fm-tree-message-TZoEKa/sessions/grandchild-off/2026-10-27T20-12-45-883Z_01a17efe-6dbb-747e-8be3-50b421ca6d70.jsonl"
+    },
+    {
+      "name": "each grandchild's parent inbox is the coordinator's inbox",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bA41Xm/pi-fm-tree-message-TZoEKa/sessions/grandchild-off/2026-10-27T20-12-52-696Z_200392d1-ba811fde-b0f143e9-1d04.jsonl.inbox"
+    },
+    {
+      "name": "the top level registers no subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no member got a subagent_message tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no child got PI_SUBAGENT_TREE_DIR",
+      "ok": true,
+      "detail": "[\"\",\"\",\"\"]"
+    },
+    {
+      "name": "the top level's tree directory does not exist",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-bA41Xm/pi-fm-tree-message-TZoEKa/artifacts/grandchild-off/artifacts/01a17efe-6dbb-747e-8be3-50b421ca6d70/tree"
+    },
+    {
+      "name": "a raw letter to grand-open is queued: no receiver claims it",
+      "ok": true,
+      "detail": "Queued for grand-open: no receipt yet. Message id: m-2f1b6db7."
+    },
+    {
+      "name": "the raw letter still waits in grand-open's inbox",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[\"001793131982327-000000000003-m-2f1b6db7.json\"],\"claimed\":[]}"
+    },
+    {
+      "name": "no grandchild records an envelope",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

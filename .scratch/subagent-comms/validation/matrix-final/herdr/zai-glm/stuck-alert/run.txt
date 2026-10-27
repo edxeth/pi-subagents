@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "script": "test-live-herdr-stuck-alert",
+  "liveModel": "zai/glm-5.3:max",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-3z4Qzu/pi-herdr-stuck-alert-YMJiYH/sessions/2026-10-27T20-18-56-665Z_01a17f04-1615-7371-ae0e-542e5badf711.jsonl",
+  "childSession": "/home/devkit/tmp-verify/final-matrix-3z4Qzu/pi-herdr-stuck-alert-YMJiYH/sessions/2026-10-27T20-19-05-216Z_fc77f933-ae6e091c-72ad3d78-6420.jsonl",
+  "alert": {
+    "alertId": "a0f81f8b-8d64-48d4-8d50-7cebf69871f1",
+    "id": "bcd01fc8",
+    "name": "stuck-prober",
+    "sessionFile": "/home/devkit/tmp-verify/final-matrix-3z4Qzu/pi-herdr-stuck-alert-YMJiYH/sessions/2026-10-27T20-19-05-216Z_fc77f933-ae6e091c-72ad3d78-6420.jsonl",
+    "generation": "582640.2",
+    "reason": "same-failure",
+    "tool": "flaky_probe",
+    "args": "{\"target\":\"db\"}",
+    "count": 4,
+    "alert": 1,
+    "alertsPerTask": 8,
+    "agent": "stuck-prober"
+  },
+  "childFailures": 6,
+  "parentToolCallsAfterAlert": [
+    "subagent_status",
+    "subagent_message"
+  ],
+  "tabId": "wDX:tM"
+}
+kept temp dir: /home/devkit/tmp-verify/final-matrix-3z4Qzu/pi-herdr-stuck-alert-YMJiYH
+exit 0 seconds 73 model zai/glm-5.3:max script test:live-herdr-stuck-alert args 
+inbox folders left in the run's TMPDIR at the end: 2

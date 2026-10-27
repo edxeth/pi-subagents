@@ -1,0 +1,89 @@
+{
+  "scenario": "grandchild",
+  "mode": "off",
+  "model": "anthropic/claude-opus-5-5:high",
+  "outcome": "pass",
+  "seconds": 18,
+  "failed": [],
+  "classification": {
+    "top/coordinator": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "coordinator/grandchild": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "parentPattern": "pi -p top level; the harness calls the real top-level subagent_status tool in-process with the top-level session's identity, because a pi -p parent sits in its sync wait",
+  "grandPath": "root/observe-hub/held-grand",
+  "observed": {
+    "tool": false,
+    "handlers": [
+      "session_start",
+      "input",
+      "session_shutdown",
+      "agent_start",
+      "agent_settled",
+      "session_before_compact",
+      "session_compact",
+      "session_compact_failed",
+      "tool_execution_start",
+      "tool_execution_end",
+      "turn_end",
+      "agent_end",
+      "agent_before_settle"
+    ]
+  },
+  "coordinatorStatusCalls": [],
+  "grandStateFile": "/home/devkit/tmp-verify/final-matrix-c83l8k/pi-fm-observe-descendant-oa39DM/sessions/grandchild-off/2026-10-27T20-14-22-264Z_01a826be-9d35eea2-e5b7e57c-3e09.jsonl.state",
+  "grandStateExisted": false,
+  "members": [],
+  "checks": [
+    {
+      "name": "the coordinator started",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the grandchild opened hold_step",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "coordinator and grandchild sessions found",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the grandchild's parent inbox is the coordinator's",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-c83l8k/pi-fm-observe-descendant-oa39DM/sessions/grandchild-off/2026-10-27T20-14-17-885Z_3ff3c54d-6f74cc00-287b7a0d-609c.jsonl.inbox"
+    },
+    {
+      "name": "the top level registers no subagent_status tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no member got a subagent_status tool",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the coordinator made no subagent_status call",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the grandchild wrote no state file",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-c83l8k/pi-fm-observe-descendant-oa39DM/sessions/grandchild-off/2026-10-27T20-14-22-264Z_01a826be-9d35eea2-e5b7e57c-3e09.jsonl.state"
+    }
+  ]
+}

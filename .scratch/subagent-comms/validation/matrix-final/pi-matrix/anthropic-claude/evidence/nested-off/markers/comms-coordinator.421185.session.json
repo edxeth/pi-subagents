@@ -1,0 +1,14 @@
+{
+  "agent": "comms-coordinator",
+  "name": "coord-hub",
+  "pid": 421185,
+  "reason": "startup",
+  "sessionEnv": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-18-458Z_f2bc05b2-fd0ebb5a-429ee98f-003f.jsonl",
+  "sessionFile": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-18-458Z_f2bc05b2-fd0ebb5a-429ee98f-003f.jsonl",
+  "parentInbox": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-12-409Z_01a17ef2-ee77-7170-a1c2-87e69e6c451a.jsonl.inbox",
+  "parentSession": "/home/devkit/tmp-verify/final-matrix-0inhk0/pi-fm-comms-matrix-6xsUDx/sessions/nested-off/2026-10-27T20-00-12-409Z_01a17ef2-ee77-7170-a1c2-87e69e6c451a.jsonl",
+  "messageTo": "parent, children",
+  "messageFrom": "parent, children",
+  "treeDir": "",
+  "messagingOff": true
+}

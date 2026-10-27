@@ -1,0 +1,53 @@
+{
+  "model": "zai/glm-5.3:max",
+  "rows": [
+    {
+      "scenario": "nested",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 82,
+      "failed": []
+    },
+    {
+      "scenario": "nested",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 70,
+      "failed": []
+    },
+    {
+      "scenario": "nested",
+      "mode": "sync",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 47,
+      "failed": []
+    },
+    {
+      "scenario": "standalone",
+      "mode": "on",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 42,
+      "failed": []
+    },
+    {
+      "scenario": "standalone",
+      "mode": "off",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 39,
+      "failed": []
+    },
+    {
+      "scenario": "standalone",
+      "mode": "sync",
+      "model": "zai/glm-5.3:max",
+      "outcome": "pass",
+      "seconds": 50,
+      "failed": []
+    }
+  ]
+}

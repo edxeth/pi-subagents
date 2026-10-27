@@ -1,0 +1,4 @@
+{"event":"agent_start","at":1793131565738}
+{"event":"context-envelope","letterId":"m-91b215a4","relation":"parent","kind":"note","at":1793131565742}
+{"event":"agent_settled","aborted":false,"at":1793131569105}
+{"event":"shutdown","reason":"quit","at":1793131569110}

@@ -1,0 +1,30 @@
+{
+  "active": [
+    "read",
+    "bash",
+    "edit",
+    "write",
+    "subagent_message",
+    "hold_step",
+    "codemode"
+  ],
+  "all": [
+    "read",
+    "bash",
+    "powershell",
+    "edit",
+    "write",
+    "grep",
+    "find",
+    "ls",
+    "subagent_message",
+    "hold_step",
+    "codemode",
+    "tool_search",
+    "mcp__pen__browser",
+    "mcp__pen__execute",
+    "mcp__pen__get_app_state",
+    "mcp__pen__get_style",
+    "mcp__pen__read_skill"
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "scenario": "rules",
+  "mode": "on",
+  "model": "openai/gpt-6.1-sol:high",
+  "outcome": "pass",
+  "seconds": 31,
+  "failed": [],
+  "parentPattern": "pi -p top level; the harness sends the parent notes with the top level's identity",
+  "senderResult": {
+    "isError": true,
+    "details": {},
+    "text": "Refused: your message-to rule (children) does not allow parent.",
+    "source": "session"
+  },
+  "receipts": {
+    "open": {
+      "verdict": "accepted",
+      "messageId": "m-29948cd9",
+      "text": "Accepted by rules-open (running codemode for 3s). Message id: m-29948cd9."
+    },
+    "closed": {
+      "verdict": "dropped",
+      "messageId": "m-cd88c31e",
+      "text": "Dropped by rules-closed: its message-from rule (children) does not allow its parent."
+    }
+  },
+  "classification": {
+    "top/sender": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/open": {
+      "kind": "clean_yield",
+      "detail": ""
+    },
+    "top/closed": {
+      "kind": "clean_yield",
+      "detail": ""
+    }
+  },
+  "timelines": {
+    "top": [
+      "#0 session",
+      "#1 model_change",
+      "#2 thinking_level_change",
+      "#3 custom",
+      "#4 message system",
+      "#5 message user: \"RULES-63A678\\nCall the subagent tool exactly once, with a children list of 3 entries, one per subagent below. Copy each task verbatim.\\n\\n- agent \\\"comms-rules-sender\\\", name \\\"rules-sender\\\", title \\\"Rules s\"",
+      "#6 custom_message subagent_roster details={\"entries\":[{\"name\":\"comms-alpha\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-async\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":true,\"autoExit\":true,\"description\":\"Live probe launched async that holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-beta\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that answers at once.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-coordinator\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that coordinates two subagents.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":[\"comms-alpha\",\"comms-beta\"],\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-nosession\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"fork\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-rules-closed\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that accepts only its children.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-rules-open\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe that accepts its parent.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-rules-sender\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"autoExit\":true,\"description\":\"Live probe whose message-to excludes its parent.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-standalone\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"standalone\",\"autoExit\":true,\"description\":\"Live probe that messages its parent and holds.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]},{\"name\":\"comms-sync\",\"source\":\"global\",\"mode\":\"background\",\"sessionMode\":\"lineage-only\",\"async\":false,\"autoExit\":true,\"description\":\"Live probe launched sync.\",\"model\":\"openai/gpt-6.1-sol\",\"thinking\":\"high\",\"spawning\":false,\"ownWorktree\":false,\"visibleTo\":[\"all\"]}],\"signature\":\"[{\\\"name\\\":\\\"comms-alpha\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-async\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":true,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched async that holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-beta\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that answers at once.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-coordinator\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that coordinates two subagents.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":[\\\"comms-alpha\\\",\\\"comms-beta\\\"],\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-nosession\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"fork\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-rules-closed\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that accepts only its children.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-rules-open\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that accepts its parent.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-rules-sender\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe whose message-to excludes its parent.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-standalone\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"standalone\\\",\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe that messages its parent and holds.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]},{\\\"name\\\":\\\"comms-sync\\\",\\\"source\\\":\\\"global\\\",\\\"mode\\\":\\\"background\\\",\\\"sessionMode\\\":\\\"lineage-only\\\",\\\"async\\\":false,\\\"autoExit\\\":true,\\\"description\\\":\\\"Live probe launched sync.\\\",\\\"model\\\":\\\"openai/gpt-6.1-sol\\\",\\\"thinking\\\":\\\"high\\\",\\\"spawning\\\":false,\\\"ownWorktree\\\":false,\\\"visibleTo\\\":[\\\"all\\\"]}]\"}",
+      "#7 message assistant calls subagent",
+      "#8 message toolResult subagent: \"Sub-agent \\\"rules-sender\\\" launched async with id b5e5d8c2. Results will be delivered automatically as a steer message when it finishes. Use this exact id if you need to resume or stop this child.\\n\\nSub-\"",
+      "#9 custom_message subagent_result details={\"id\":\"b5e5d8c2\",\"name\":\"rules-sender\",\"task\":\"Complete your task autonomously.\\n\\n1. Call the subagent_message tool once with to \\\"parent\\\", kind \\\"note\\\" and message \\\"Rules probe KITE-46BEA6\\\".\\n2. Reply with one line: SENDER FINISHED. Call no other tool.\",\"agent\":\"comms-rules-sender\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":8,\"outputTokens\":44,\"contextTokens\":9918,\"contextWindow\":872000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/rules-on/2026-10-27T20-03-16-250Z_569106af-11c6fad2-e0026a26-14f4.jsonl\"}",
+      "#10 message assistant",
+      "#11 custom_message subagent_result details={\"id\":\"a177c6e3\",\"name\":\"rules-open\",\"task\":\"Complete your task autonomously.\\n\\n1. Call the hold_step tool exactly once.\\n2. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.\\n\\nYour FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-rules-open\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":12,\"outputTokens\":89,\"contextTokens\":9975,\"contextWindow\":872000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/rules-on/2026-10-27T20-03-16-284Z_0d192300-3e5bac95-7cd03066-a355.jsonl\"}",
+      "#12 message assistant",
+      "#13 custom_message subagent_result details={\"id\":\"baf88f28\",\"name\":\"rules-closed\",\"task\":\"Complete your task autonomously.\\n\\n1. Call the hold_step tool exactly once.\\n2. Reply with one line: FINISHED, then any code word your parent sent you in a message, or NO MESSAGE.\\n\\nYour FINAL assistant message should summarize what you accomplished.\",\"agent\":\"comms-rules-closed\",\"mode\":\"background\",\"status\":\"completed\",\"deliveryState\":\"detached\",\"parentClosePolicy\":\"terminate\",\"async\":true,\"exitCode\":0,\"elapsed\":12,\"outputTokens\":41,\"contextTokens\":9905,\"contextWindow\":872000,\"sessionFile\":\"/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/rules-on/2026-10-27T20-03-16-300Z_e246856e-0bab662f-5a94885e-56e1.jsonl\"}",
+      "#14 message assistant: \"TOP DONE.\""
+    ],
+    "sender": [
+      "#0 session",
+      "#1 custom",
+      "#2 session_info",
+      "#3 model_change",
+      "#4 thinking_level_change",
+      "#5 message system",
+      "#6 message user: \"<file name=\\\"/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/artifacts/rules-on/artifacts/01a17ef5-9403-76bb-861b-f92ee8c11b8c/context/rules-sender-2026-10-27T20-03-16.md\\\">\\n\\n\\nYou \"",
+      "#7 message assistant calls subagent_message",
+      "#8 message toolResult subagent_message: \"Refused: your message-to rule (children) does not allow parent.\"",
+      "#9 message assistant: \"SENDER FINISHED.\"",
+      "#10 custom"
+    ]
+  },
+  "checks": [
+    {
+      "name": "top level exited with code 0 within the run limit",
+      "ok": true,
+      "detail": "code 0 "
+    },
+    {
+      "name": "top-level session found",
+      "ok": true,
+      "detail": "/home/devkit/tmp-verify/final-matrix-jPBTFk/pi-fm-comms-matrix-3HoCbm/sessions/rules-on/2026-10-27T20-03-05-863Z_01a17ef5-9403-76bb-861b-f92ee8c11b8c.jsonl"
+    },
+    {
+      "name": "the sender has the tool (it may reach its children)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the sender's own message-to refuses its parent",
+      "ok": true,
+      "detail": "Refused: your message-to rule (children) does not allow parent."
+    },
+    {
+      "name": "the top level records no envelope from the sender",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "message-from: parent accepts the parent's note",
+      "ok": true,
+      "detail": "Accepted by rules-open (running codemode for 3s). Message id: m-29948cd9."
+    },
+    {
+      "name": "rules-open records the envelope (relation parent)",
+      "ok": true,
+      "detail": "m-29948cd9"
+    },
+    {
+      "name": "message-from: children drops the parent's note at intake",
+      "ok": true,
+      "detail": "Dropped by rules-closed: its message-from rule (children) does not allow its parent."
+    },
+    {
+      "name": "rules-closed records no envelope",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rules-closed keeps no dropped letter",
+      "ok": true,
+      "detail": "{\"exists\":true,\"pending\":[],\"claimed\":[]}"
+    }
+  ]
+}
