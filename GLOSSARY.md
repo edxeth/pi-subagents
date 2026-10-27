@@ -134,7 +134,7 @@ The child outcome of a run that ended with a question: the parent can resume the
 _Avoid_: Blocked, waiting.
 
 **Ask and end**:
-The path of a question whose parent cannot answer while the child runs (a print-mode parent, a parent in a sync wait for this child, or a parent with no running process). The run ends at once as "needs input", and the question is not sent as a message.
+The path of a question whose parent cannot answer while the child runs (a print-mode parent without a durable turn or that does not run this child in its process, a parent in a sync wait for this child, or a parent with no running process). The run ends at once as "needs input", and the question is not sent as a message.
 _Avoid_: Ping and exit.
 
 **Live path**:
