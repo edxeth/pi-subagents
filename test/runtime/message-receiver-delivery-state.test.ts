@@ -10,8 +10,9 @@ import { receiverSdkSession } from "../support/receiver-sdk-session.ts";
 
 /**
  * ADR 0006, "Delivery by receiver state", at Pi's own dispatch boundary: a
- * real Pi 1.4.0 session decides what each custom message the receiver sends
- * does. Pi's `isIdle` is false both while a run is active and while a manual
+ * real Pi session decides what each custom message the receiver sends does.
+ * The session is the Pi devDependency in `node_modules` (1.2.0); its dispatch
+ * code is byte-identical to the installed 1.4.0 (`test/support/receiver-sdk-session.ts`). Pi's `isIdle` is false both while a run is active and while a manual
  * compaction runs, but only a run takes a steer; a `triggerTurn: true`
  * message during a compaction without a run starts a run (`_startRun`). And
  * a request must not restart a run the operator just stopped (Escape).

@@ -22,7 +22,10 @@
  *   each send a note to the top level and receive a parent note mid-run. The
  *   no-session child writes no transcript: its envelope is read from the
  *   fixture's context log, its receipt from the fixture's tool-result log,
- *   and its inbox is the one beside `PI_SUBAGENT_SESSION`. on, off.
+ *   and its inbox is the one beside `PI_SUBAGENT_SESSION`. After the run the
+ *   no-session child's session path and inbox are gone. With messaging off the
+ *   note waits unclaimed while each child runs, and the standalone child's
+ *   note still waits after it exits. on, off.
  * - verifier: an `llm-as-a-verifier` run (2 real attempts, mock verifier,
  *   cancelled after the checks) launched in-process as the vf live test does.
  *   The attempts have no `subagent_message` tool and no inbox; a letter
@@ -656,9 +659,12 @@ async function scenarioStandalone(ctx, files, checks, off) {
 					`Change of plan: add the code word ${role.parentCode} to your final line.`,
 				));
 
+			// The inbox while the child still holds: with messaging off, the note waits there unclaimed.
+			const inboxAfterNote = held ? inboxState(inbox) : undefined;
+
 			releaseAgent(files.markers, role.agent);
 
-			return { role, held, inbox, inboxDuringRun, receipt };
+			return { role, held, inbox, inboxDuringRun, inboxAfterNote, receipt };
 		}),
 	);
 
@@ -672,7 +678,7 @@ async function scenarioStandalone(ctx, files, checks, off) {
 	const classification = {};
 	const receipts = {};
 
-	for (const { role, held, inbox, inboxDuringRun, receipt } of served) {
+	for (const { role, held, inbox, inboxDuringRun, inboxAfterNote, receipt } of served) {
 		const child = sessions[role.agent];
 		const events = readAgentEvents(files.markers, role.agent);
 		const contextIds = events.filter((event) => event.event === "context-envelope");
@@ -711,10 +717,19 @@ async function scenarioStandalone(ctx, files, checks, off) {
 					inbox === `${held?.marker.sessionEnv}.inbox` && inboxDuringRun?.exists === true,
 					inbox,
 				);
-			checks.record("no-session child's session path and inbox after the run", {
-				sessionFileExists: existsSync(held?.marker.sessionEnv ?? ""),
-				inbox: inboxState(inbox),
-			});
+			// ADR 0006, "Session without a file": nothing can resume a no-session child, so its letters do not outlive
+			// it. The child removes its inbox when it quits; the parent's cleanup removes what is left with the
+			// temporary session path, also with messaging off.
+			checks.check(
+				"no-session child's temporary session path is gone after the run",
+				held !== undefined && !existsSync(held.marker.sessionEnv),
+				held?.marker.sessionEnv,
+			);
+			checks.check(
+				"no-session child's inbox is gone after the run, with every letter in it",
+				held !== undefined && !inboxState(inbox).exists,
+				JSON.stringify(inboxState(inbox)),
+			);
 		}
 
 		if (off) {
@@ -725,10 +740,21 @@ async function scenarioStandalone(ctx, files, checks, off) {
 			checks.check(`${label}: the parent note is queued`, receipt?.verdict === "queued", receipt?.text);
 			checks.check(`${label}: no envelope reached the model`, contextIds.length === 0);
 			checks.check(
-				`${label}: the note stays pending`,
-				pendingIds(inbox).includes(receipt?.messageId),
-				JSON.stringify(inboxState(inbox)),
+				`${label}: the note stays pending and unclaimed while the child runs`,
+				inboxAfterNote?.pending.map(letterIdOfFile).includes(receipt?.messageId) === true &&
+					inboxAfterNote.claimed.length === 0,
+				JSON.stringify(inboxAfterNote),
 			);
+
+			// A persisted child keeps its inbox for a resume, so the note still waits after the child exits.
+			if (role.agent === "comms-standalone") {
+				checks.check(
+					`${label}: the note stays pending after the child exits`,
+					pendingIds(inbox).includes(receipt?.messageId),
+					JSON.stringify(inboxState(inbox)),
+				);
+			}
+
 			continue;
 		}
 

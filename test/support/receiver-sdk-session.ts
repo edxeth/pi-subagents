@@ -18,7 +18,7 @@ import { createDeferred, type Deferred } from "./fixtures.ts";
 import { PARENT_INBOX } from "./message-receiver-harness.ts";
 
 /**
- * A real Pi 1.4.0 `AgentSession` (the SDK's `createAgentSession`) that loads a
+ * A real Pi `AgentSession` (the SDK's `createAgentSession`) that loads a
  * child's message receiver, so a test sees Pi's own dispatch of the custom
  * messages the receiver sends: `sendCustomMessage` steers while a run is
  * active, starts a run (`_startRun`) for `triggerTurn: true` otherwise, and
@@ -27,6 +27,11 @@ import { PARENT_INBOX } from "./message-receiver-harness.ts";
  * holds until released (`holdReplies`, ended by an abort as Escape does) and a
  * manual compaction whose `session_before_compact` handler waits for the test
  * (`holdCompaction`) and then supplies the summary, so no model call is made.
+ *
+ * The session is the Pi devDependency in `node_modules` (1.2.0). The installed
+ * Pi the user runs (1.4.0) was checked for the same code: `sendCustomMessage`,
+ * `_startRun`, `_runBeforeSettleBoundary`, `_emitAgentSettled` and `isIdle`
+ * in `dist/core/agent-session.js` are byte-identical in both versions.
  */
 
 const OFFLINE_MODEL: Model<Api> = {
