@@ -65,7 +65,7 @@ declare global {
 	/**
 	 * Versioned like `piSubagentsParentDeliveryV1`: the runtimes before and
 	 * after a reload share it. V3 drops V2's queue-loss bookkeeping; its
-	 * optional `unsettled` field is the alerts' run gate (`unsettled-run.ts`).
+	 * optional `unsettledSessions` field is the alerts' run gate (`unsettled-run.ts`).
 	 */
 	var piSubagentsAttentionAlertsV3: AttentionAlertSlot | undefined;
 }

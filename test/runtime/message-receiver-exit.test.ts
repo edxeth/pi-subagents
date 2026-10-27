@@ -25,8 +25,8 @@ const pi = {
 	sendMessage: () => {},
 };
 installMessageReceiver(pi, { PI_SUBAGENT_SESSION: process.env.SESSION_FILE, PI_SUBAGENT_PARENT_INBOX: "/p.jsonl.inbox" });
-// Pi's context always has a session manager; a no-session child's has no file.
-const ctx = { mode: "print", hasUI: false, cwd: "/", isIdle: () => true, sessionManager: { getSessionFile: () => undefined } };
+// Pi's context always has a session manager with a session id; a no-session child's has no file.
+const ctx = { mode: "print", hasUI: false, cwd: "/", isIdle: () => true, sessionManager: { getSessionId: () => "no-session-child", getSessionFile: () => undefined } };
 for (const handler of handlers.get("session_start")) handler({ type: "session_start", reason: "startup" }, ctx);
 if (process.env.SHUTDOWN === "1") for (const handler of handlers.get("session_shutdown")) handler({ type: "session_shutdown", reason: "quit" }, ctx);
 console.log("receiver installed");
