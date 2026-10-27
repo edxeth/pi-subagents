@@ -2,6 +2,9 @@ import { type Receipt, listPendingLetters, takeReceipt, writeLetter } from "../.
 import { taskMessageSpend } from "../../src/runtime/observation-ledger.ts";
 import { assert, describe, it, sleep } from "../support/index.ts";
 import { letter, receiverHarness, waitFor } from "../support/message-receiver-harness.ts";
+import { appendFileSync, existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { recordedEntry } from "../support/message-receiver-harness.ts";
 import { inputEvent } from "../tools/extension-events.ts";
 import { receiverSdkSession } from "../support/receiver-sdk-session.ts";
 
@@ -165,6 +168,53 @@ void describe("the stopped state across a reload, and what clears it", () => {
 			const request = letter({ kind: "request" });
 			writeLetter(h.inbox, request);
 			assert.equal((await receiptOf(h.inbox, request.id))?.detail, "idle; this request starts a turn");
+		} finally {
+			h.stop();
+		}
+	});
+});
+
+// The bound of the transcript check (src/runtime/message-receiver.ts): a run that started after the letter was shown and settled.
+void describe("when the receiver stops checking a claimed letter", () => {
+	void it("checks a steered letter through the next run, then stops; the letter stays claimed", async () => {
+		const h = receiverHarness();
+		h.start();
+
+		try {
+			h.setIdle(false);
+			h.recorder.emit({ type: "agent_start" }, h.ctx);
+			const steered = letter();
+			writeLetter(h.inbox, steered);
+			await receiptOf(h.inbox, steered.id);
+			const claimed = join(h.inbox, "claimed", readdirSync(join(h.inbox, "claimed"))[0]);
+
+			// Escape cleared the steer: the run settles without recording it; the letter is still checked.
+			h.setIdle(true);
+			h.recorder.emit({ type: "agent_settled", aborted: true }, h.ctx);
+			h.recorder.emit({ type: "agent_start" }, h.ctx);
+			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
+
+			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(steered.id))}\n`);
+			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
+			assert.ok(existsSync(claimed), "no longer checked after a later run settled");
+		} finally {
+			h.stop();
+		}
+	});
+
+	void it("deletes a letter the transcript records before the bound", async () => {
+		const h = receiverHarness();
+		h.start();
+
+		try {
+			const note = letter();
+			writeLetter(h.inbox, note);
+			await receiptOf(h.inbox, note.id);
+			const claimed = join(h.inbox, "claimed", readdirSync(join(h.inbox, "claimed"))[0]);
+			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(note.id))}\n`);
+			h.recorder.emit({ type: "agent_start" }, h.ctx);
+			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
+			assert.equal(existsSync(claimed), false);
 		} finally {
 			h.stop();
 		}

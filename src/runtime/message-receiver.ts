@@ -18,7 +18,7 @@ import {
 	readClaimedLetter,
 	writeReceipt,
 } from "../session/inbox.ts";
-import { findRecordedLetterIds } from "../session/inbox-transcript.ts";
+import { createRecordedLetterScanner } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { admitLetterToTask } from "./message-budgets.ts";
 import { type EnvelopeSender, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
@@ -65,6 +65,12 @@ import { installTaskScope } from "./task-scope.ts";
  * live handle would keep a `pi -p` child, and the parent waiting for its exit,
  * alive forever.
  *
+ * The transcript check reads only what Pi appended since the last check
+ * (`inbox-transcript.ts`). It stops for a letter once a run that started after
+ * the letter was shown has settled: every way of showing a letter (a steer, a
+ * wake, a quiet append, the closing cutoff) has recorded it by then, unless
+ * Escape cleared the queued steer. Such a letter stays in `claimed/`.
+ *
  * Out of scope here: showing claimed letters again after a crash, an Escape or
  * a reload (ticket 05).
  */
@@ -80,6 +86,8 @@ interface ReceiverSlot extends DeliveryStateSlot {
 	active: { close(): void } | undefined;
 	/** Letter id to claimed path. */
 	unacknowledged: Map<string, string>;
+	/** Letter id to the run count (`DeliveryState.runs`) when it was shown; optional for a slot an older runtime made. */
+	shownAtRun?: Map<string, number>;
 }
 
 declare global {
@@ -229,6 +237,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	});
 
 	const delivery: DeliveryState = trackDeliveryState(pi, slot);
+	const scanner = createRecordedLetterScanner(SUBAGENT_MESSAGE_CUSTOM_TYPE);
 
 	const openTools = new Map<string, { name: string; startedAt: number }>();
 	let ctx: ExtensionContext | undefined;
@@ -377,6 +386,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		const state = show(message, activity, drafts, wakes);
 		slot.unacknowledged.set(letter.id, claimed.path);
+		(slot.shownAtRun ??= new Map()).set(letter.id, delivery.runs());
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
 
@@ -404,9 +414,26 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (slot.unacknowledged.size === 0 || !transcript) return;
 		const pending = new Set(slot.unacknowledged.keys());
 
-		for (const id of findRecordedLetterIds(transcript, SUBAGENT_MESSAGE_CUSTOM_TYPE, pending)) {
+		for (const id of scanner.scan(transcript, pending)) {
 			deleteClaimedLetter(slot.unacknowledged.get(id) ?? "");
 			slot.unacknowledged.delete(id);
+			slot.shownAtRun?.delete(id);
+		}
+	}
+
+	/** Stop checking the letters a settled run that started after them did not record; they stay claimed. */
+	function forgetUnrecorded(): void {
+		const shownAtRun = (slot.shownAtRun ??= new Map());
+
+		for (const id of slot.unacknowledged.keys()) {
+			const shown = shownAtRun.get(id);
+
+			// A letter an older runtime showed: from now on, like a letter shown now.
+			if (shown === undefined) shownAtRun.set(id, delivery.runs());
+			else if (shown < delivery.runs()) {
+				slot.unacknowledged.delete(id);
+				shownAtRun.delete(id);
+			}
 		}
 	}
 
@@ -467,6 +494,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	});
 
 	pi.on("turn_end", () => acknowledgeRecorded());
+
+	pi.on("agent_settled", () => {
+		acknowledgeRecorded();
+		forgetUnrecorded();
+	});
 
 	pi.on("agent_end", () => openTools.clear());
 
