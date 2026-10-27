@@ -82,9 +82,9 @@
 		"typebox": "*"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-ai": "^1.2.0",
-		"@earendil-works/pi-coding-agent": "^1.2.0",
-		"@earendil-works/pi-tui": "^1.2.0",
+		"@earendil-works/pi-ai": "^1.4.0",
+		"@earendil-works/pi-coding-agent": "^1.4.0",
+		"@earendil-works/pi-tui": "^1.4.0",
 		"@oxlint/plugins": "1.86.0",
 		"@types/node": "^25.9.1",
 		"fallow": "3.31.0",

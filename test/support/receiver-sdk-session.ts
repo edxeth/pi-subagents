@@ -31,10 +31,8 @@ import { PARENT_INBOX } from "./message-receiver-harness.ts";
  * (`holdSettle`): Pi reports idle before it awaits the settle handlers, so
  * the receiver must not take that interval for an idle session.
  *
- * The session is the Pi devDependency in `node_modules` (1.2.0). The installed
- * Pi the user runs (1.4.0) was checked for the same code: `sendCustomMessage`,
- * `_startRun`, `_runBeforeSettleBoundary`, `_emitAgentSettled` and `isIdle`
- * in `dist/core/agent-session.js` are byte-identical in both versions.
+ * The session is the Pi devDependency in `node_modules`, aligned with the
+ * installed Pi the user runs (1.4.0).
  */
 
 const OFFLINE_MODEL: Model<Api> = {

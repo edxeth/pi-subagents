@@ -27,7 +27,7 @@ Special thanks to [@FasalZein](https://github.com/FasalZein) and [@isthatyousaf]
 pi install git:github.com/edxeth/pi-subagents
 ```
 
-`pi-subagents` is tested against Pi 1.2.0.
+`pi-subagents` is tested against Pi 1.4.0.
 
 ## The model
 
