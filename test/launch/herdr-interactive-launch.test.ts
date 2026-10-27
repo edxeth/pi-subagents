@@ -1,7 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { realpathSync, rmSync } from "node:fs";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { launchInteractiveSubagent } from "../../src/launch/interactive.ts";
+import { runningSubagents } from "../../src/runtime/state.ts";
+import { bindTopLevelTree, leaveTopLevelTree } from "../../src/runtime/tree-identity.ts";
 import {
 	ASSISTANT_MSG,
 	assert,
@@ -10,6 +13,7 @@ import {
 	describe,
 	enforceAgentFrontmatterForTest,
 	existsSync,
+	extensionContext,
 	it,
 	join,
 	loadAgentDefaultsForTest,
@@ -571,6 +575,78 @@ void describe("Herdr interactive launch parity", () => {
 		const taskArtifact = readFileSync(taskArg.slice(1), "utf8");
 		assert.match(taskArtifact, /Forked body: follow these steps\./);
 		assert.match(taskArtifact, /Check the forked task\./);
+	});
+
+	// Review round 1: the fork task form carries the sibling roster line too (ADR 0006, "Topology and the tool", item 6).
+	void it("gives a forked interactive child the roster of the siblings its rules allow", async () => {
+		const { logFile } = useFakeHerdr();
+		process.env.PI_SUBAGENT_MUX = "herdr";
+		const cwd = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		// The top-level session's tree, which the launch passes on in PI_SUBAGENT_TREE_DIR.
+		bindTopLevelTree(extensionContext({ cwd, sessionManager: SessionManager.create(cwd, cwd) }), {});
+		runningSubagents.set("a1", {
+			id: "a1",
+			name: "scout",
+			agent: "scout",
+			task: "t",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: 0,
+			sessionFile: "/s/a1.jsonl",
+			launchMetadata: { version: 1, mode: "background", messageFrom: "siblings" },
+		});
+
+		try {
+			mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+			writeFileSync(
+				join(cwd, ".pi", "agents", "forked-interactive.md"),
+				[
+					"---",
+					"name: forked-interactive",
+					"mode: interactive",
+					"session-mode: fork",
+					"auto-exit: true",
+					"spawning: false",
+					"message-to: parent, siblings",
+					"---",
+					"Forked body.",
+				].join("\n"),
+			);
+			const parentSession = writeParentSession(cwd);
+			const agentDefs = loadAgentDefaultsForTest("forked-interactive", undefined, cwd);
+
+			const params = enforceAgentFrontmatterForTest(
+				{ name: "forked-child", title: "Forked child", task: "Check the forked task.", agent: "forked-interactive" },
+				agentDefs,
+			);
+
+			await launchInteractiveSubagent(
+				params,
+				{
+					cwd,
+					sessionManager: {
+						getSessionFile: () => parentSession,
+						getSessionId: () => "parent-session-id",
+						getLeafId: () => "asst-001",
+					},
+				},
+				{ getContextWindow: () => 4096, getShellReadyDelayMs: () => 0 },
+			);
+
+			const capsule = readLaunchCapsule(readHerdrRunScript(readFileSync(logFile, "utf8")));
+			const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
+			assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
+			assert.match(
+				readFileSync(taskArg.slice(1), "utf8"),
+				/Check the forked task\.\n\nRunning siblings you may message with subagent_message: scout \(scout, id [0-9a-f]{8}\)\./,
+			);
+		} finally {
+			runningSubagents.clear();
+			leaveTopLevelTree("quit");
+		}
 	});
 
 	void it("launches interactive Herdr children with resolved capability, model, and lifecycle facts", async () => {

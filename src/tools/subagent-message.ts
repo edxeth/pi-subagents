@@ -19,8 +19,8 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names
  */
 
 export interface SubagentMessageToolOptions {
-	/** Resolve `to` among the members of this session's tree. */
-	resolveAddress(to: string, ctx: ExtensionContext): MessageAddress;
+	/** Resolve `to` among the members of this session's tree; the kind decides whether an exited parent is refused. */
+	resolveAddress(to: string, ctx: ExtensionContext, kind: MessageKind): MessageAddress;
 	/** This session's own inbox: the sender identity the receiver compares with its own facts. */
 	ownInbox(ctx: ExtensionContext): string;
 	/** Who this session is, for the description: written once per launch so the prompt cache holds. */
@@ -128,7 +128,7 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			if (!isText(to) || !isText(message) || !kind || (replyTo !== undefined && !isText(replyTo))) throw invalidInput();
 			const input: MessageInput = { to, body: message, kind, replyTo: replyTo || undefined };
-			const address = options.resolveAddress(input.to, ctx);
+			const address = options.resolveAddress(input.to, ctx, input.kind);
 
 			if (address.refusal !== undefined) throw new Error(address.refusal);
 

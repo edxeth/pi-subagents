@@ -89,7 +89,7 @@ interface Member {
 	sessionFile: string;
 	inbox: string;
 	id: string;
-	send(to: string, message: string, kind?: "note" | "request"): Promise<string>;
+	send(to: string, message: string, kind?: "note" | "request" | "question"): Promise<string>;
 	quit(): void;
 }
 
@@ -356,6 +356,31 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 	});
 });
 
+void describe("stale names and paths (ADR 0006, Topology and the tool, item 2; ticket 12)", () => {
+	// Review round 1: the memory keeps the member's real tree path, so a path the sender never typed is protected too.
+	void it("refuses the tree path of a member this sender messaged by id, once another member holds it", async () => {
+		const root = startRoot();
+		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
+		const first = startChild("scout", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
+		assert.match(await sender.send(first.id, "one"), /^(Accepted by|Queued for) scout/);
+
+		first.quit();
+		const second = startChild("scout", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
+
+		// Refusals write nothing, so the two sends cannot affect each other.
+		await Promise.all(
+			["root/scout", "ROOT/Scout"].map((to) =>
+				assert.rejects(
+					sender.send(to, "two"),
+					new RegExp(
+						`^Error: Refused: "${to}" now names scout \\(worker, id ${second.id}, root/scout\\), not scout \\(worker, id ${first.id}, root/scout\\), which you last messaged under that name; use an id\\.$`,
+					),
+				),
+			),
+		);
+	});
+});
+
 void describe("top level to a grandchild (ADR 0006, Truth table both sides; ticket 12)", () => {
 	void it("is refused by the grandchild's default message-from, and passes when it allows root", async () => {
 		const root = startRoot();
@@ -415,6 +440,47 @@ void describe("top level to a grandchild (ADR 0006, Truth table both sides; tick
 		await assert.rejects(
 			root.send("ghost", "x"),
 			/^Error: Refused: ghost \([0-9a-f]{8}\) has ended, so no message reaches it\. It ran with no-session and kept no session file, so it cannot be resumed;/,
+		);
+	});
+});
+
+void describe("a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4)", () => {
+	// Review round 1: only a child's question to its own parent takes the exception; a note or a request is refused.
+	void it("refuses a note or a request to an exited parent under every address, and leaves a question to its own path", async () => {
+		const root = startRoot();
+		const lead = startChild("lead", root.inbox, root.directory, { PI_DENY_TOOLS: "" });
+		const fixer = startChild("fixer", lead.inbox, root.directory, { PI_SUBAGENT_PARENT_AGENT: "worker" });
+		lead.quit();
+		const ended = `^Error: Refused: lead \\(${lead.id}\\) has ended, so no message reaches it\\. Use subagent_resume with sessionFile `;
+
+		// Refusals write nothing, so the sends cannot affect each other.
+		await Promise.all(
+			["parent", lead.id, "root/lead"].flatMap((to) => [
+				assert.rejects(fixer.send(to, "x", "note"), new RegExp(ended), `note to ${to}`),
+				assert.rejects(fixer.send(to, "x", "request"), new RegExp(ended), `request to ${to}`),
+				// Not refused as an exited address: on this branch the question meets the unsupported-question refusal.
+				assert.rejects(
+					fixer.send(to, "x", "question"),
+					/^Error: Refused: questions to your parent are not supported yet\./,
+					`question to ${to}`,
+				),
+			]),
+		);
+
+		assert.deepEqual(listPendingLetters(lead.inbox), [], "nothing was written to the exited parent");
+
+		// The top-level session as the exited parent of its direct child, addressed as root.
+		const scout = startChild("scout", root.inbox, root.directory);
+		root.quit();
+
+		await Promise.all(
+			["parent", "root"].map((to) =>
+				assert.rejects(
+					scout.send(to, "x", "request"),
+					/^Error: Refused: the top-level session \(root\) is not running, so no message reaches it\.$/,
+					to,
+				),
+			),
 		);
 	});
 });

@@ -114,8 +114,9 @@ async function planCoordinatedBackgroundLaunch(
 
 		const roster = siblingRosterLine(prepared.agentDefs, params.agent, launch.envVars, prepared.denySet);
 
+		// A fork's task comes straight after the inherited transcript; it carries the roster too.
 		fullTask = directTask
-			? getPreparedDirectTask(prepared, expandedTask)
+			? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)
 			: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
 		const skillInjection = getPreparedSkillInjection(prepared);
 

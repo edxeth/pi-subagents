@@ -118,8 +118,9 @@ async function interactiveTask(
 		cwd: prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
 	});
 
+	// A fork's task comes straight after the inherited transcript; it carries the roster too.
 	let fullTask = directTask
-		? getPreparedDirectTask(prepared, expandedTask)
+		? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)
 		: `${roleBlock}\n\n${modeHint}\n\n${tabTitleInstruction(params, prepared)}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
 
 	const skillInjection = getPreparedSkillInjection(prepared);

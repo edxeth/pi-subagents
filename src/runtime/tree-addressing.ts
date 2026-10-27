@@ -11,7 +11,10 @@ import { parentIn, treePath, type TreeMember } from "./tree-view.ts";
  * match exited ones, so a name a running member holds is never ambiguous
  * with an exited namesake. A name that now resolves to another member than the
  * one this sender last messaged under it is refused with both candidates
- * (`lastNamed`, kept per sender in the tree directory).
+ * (`lastNamed`, kept per sender in the tree directory). The check covers every
+ * spelling resolution accepted: a name that matched exactly checks only that
+ * spelling, so names that differ only in case stay apart; a name that matched
+ * in another case checks every remembered spelling of it in any case.
  *
  * Pure: the caller loads the view and decides who is reachable.
  */
@@ -70,14 +73,28 @@ function familyRank(addressing: TreeAddressing, member: TreeMember): number {
 	return member.parentInbox === addressing.self.inbox ? 1 : 2;
 }
 
+/** The members the sender's and each receiver's rules let it reach, family first, then by tree path and id. */
+function reachableFamilyFirst(
+	addressing: TreeAddressing,
+	members: readonly TreeMember[],
+): Array<{ member: TreeMember; rank: number }> {
+	return members
+		.flatMap((member) =>
+			!member.verifier && addressing.reachable(member)
+				? [{ member, rank: familyRank(addressing, member), path: treePath(addressing.members, member) ?? "" }]
+				: [],
+		)
+		.toSorted((a, b) => a.rank - b.rank || byCodePoint(a.path, b.path) || byCodePoint(a.member.id, b.member.id));
+}
+
 /** The bounded list of reachable members: `parent` and `root` by their address, the rest described. */
 function reachableList(addressing: TreeAddressing): string {
 	const { members, self } = addressing;
 
-	const reachable = members
-		.filter((member) => member !== self && member.running && !member.verifier && addressing.reachable(member))
-		.map((member) => ({ member, rank: familyRank(addressing, member), path: treePath(members, member) ?? "" }))
-		.toSorted((a, b) => a.rank - b.rank || byCodePoint(a.path, b.path) || byCodePoint(a.member.id, b.member.id));
+	const reachable = reachableFamilyFirst(
+		addressing,
+		members.filter((member) => member !== self && member.running),
+	);
 
 	const entries = reachable.map(({ member, rank }) => {
 		if (rank === 0) return PARENT_ADDRESS;
@@ -92,10 +109,35 @@ function unknown(addressing: TreeAddressing, to: string): TreeResolution {
 	return { refusal: `Refused: "${to}" is not a member you can reach. You can reach: ${reachableList(addressing)}.` };
 }
 
+/**
+ * Several members match: the ones the sender may reach are the alternatives,
+ * family first, like the list of an unknown address; a candidate the rules
+ * forbid is never suggested.
+ */
 function ambiguous(addressing: TreeAddressing, to: string, candidates: readonly TreeMember[]): TreeResolution {
-	const listed = bounded(candidates.map((member) => describeTreeMember(addressing.members, member)));
+	const count = candidates.length;
+	const reachable = reachableFamilyFirst(addressing, candidates);
 
-	return { refusal: `Refused: "${to}" names ${candidates.length} members; use an id: ${listed}.` };
+	if (reachable.length === 0) {
+		return {
+			refusal: `Refused: "${to}" names ${count} members, and your rules reach none of them. You can reach: ${reachableList(addressing)}.`,
+		};
+	}
+
+	const listed = bounded(reachable.map(({ member }) => describeTreeMember(addressing.members, member)));
+
+	return {
+		refusal:
+			reachable.length === count
+				? `Refused: "${to}" names ${count} members; use an id: ${listed}.`
+				: `Refused: "${to}" names ${count} members; you can reach: ${listed}.`,
+	};
+}
+
+/** The members a name or path matched, and whether it matched exactly or only in another case. */
+interface NameMatch {
+	candidates: TreeMember[];
+	exact: boolean;
 }
 
 /**
@@ -103,31 +145,51 @@ function ambiguous(addressing: TreeAddressing, to: string, candidates: readonly 
  * running members first, then exited ones. The sender itself counts only
  * when nobody else matches, so a member is never ambiguous with itself.
  */
-function matching(addressing: TreeAddressing, to: string): TreeMember[] {
+function matching(addressing: TreeAddressing, to: string): NameMatch {
 	const key = (member: TreeMember) => (to.includes("/") ? treePath(addressing.members, member) : member.name);
 	const lower = to.toLowerCase();
 
-	for (const same of [
-		(member: TreeMember) => key(member) === to,
-		(member: TreeMember) => key(member)?.toLowerCase() === lower,
-	]) {
+	for (const [exact, same] of [
+		[true, (member: TreeMember) => key(member) === to],
+		[false, (member: TreeMember) => key(member)?.toLowerCase() === lower],
+	] as const) {
 		const all = addressing.members.filter((member) => !member.root && same(member));
 		const others = all.filter((member) => member !== addressing.self);
 		const candidates = others.length > 0 ? others : all;
 		const running = candidates.filter((member) => member.running);
 
-		if (running.length > 0) return running;
+		if (running.length > 0) return { candidates: running, exact };
 
-		if (candidates.length > 0) return candidates;
+		if (candidates.length > 0) return { candidates, exact };
 	}
 
-	return [];
+	return { candidates: [], exact: true };
 }
 
-function staleName(addressing: TreeAddressing, to: string, member: TreeMember): TreeResolution | undefined {
-	const lastId = addressing.lastNamed.get(to);
+/**
+ * The remembered spellings that resolution would read as `to`: only `to`
+ * itself after an exact match; after a match in another case, every name (or
+ * every path) equal to it in any case.
+ */
+function rememberedSpellings(addressing: TreeAddressing, to: string, exact: boolean): string[] {
+	if (exact) return [to];
+	const lower = to.toLowerCase();
+	const isPath = to.includes("/");
 
-	if (lastId === undefined || lastId === member.id) return undefined;
+	return [...addressing.lastNamed.keys()].filter((key) => key.includes("/") === isPath && key.toLowerCase() === lower);
+}
+
+function staleName(
+	addressing: TreeAddressing,
+	to: string,
+	member: TreeMember,
+	exact: boolean,
+): TreeResolution | undefined {
+	const lastId = rememberedSpellings(addressing, to, exact)
+		.map((key) => addressing.lastNamed.get(key))
+		.find((id) => id !== undefined && id !== member.id);
+
+	if (lastId === undefined) return undefined;
 	const last = addressing.members.find((candidate) => candidate.id === lastId);
 	const was = last ? describeTreeMember(addressing.members, last) : `a member no longer in the tree (id ${lastId})`;
 
@@ -158,13 +220,13 @@ function find(addressing: TreeAddressing, to: string): TreeResolution {
 	const byId = addressing.members.find((member) => member.id === to || member.aliases.includes(to));
 
 	if (byId) return { member: byId, byName: undefined };
-	const candidates = matching(addressing, to);
+	const { candidates, exact } = matching(addressing, to);
 
 	if (candidates.length > 1) return ambiguous(addressing, to, candidates);
 
 	if (candidates.length === 0) return unknown(addressing, to);
 
-	return staleName(addressing, to, candidates[0]) ?? { member: candidates[0], byName: to };
+	return staleName(addressing, to, candidates[0], exact) ?? { member: candidates[0], byName: to };
 }
 
 /** Resolve `to`; a member that is the sender itself is refused here, a stopped or verifier member by the caller. */

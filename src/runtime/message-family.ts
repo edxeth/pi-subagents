@@ -28,11 +28,16 @@ export interface FamilyChild {
 	awaited: boolean;
 }
 
-/** The receiver as the tree directory knows it; `byName` is the name or path the model addressed it by. */
+/**
+ * The receiver as the tree directory knows it; `byName` is the name or path
+ * the model addressed it by, `path` its tree path when the directory has the
+ * chain up to the top-level session.
+ */
 export interface AddressedMember {
 	id: string;
 	name: string;
 	byName: string | undefined;
+	path: string | undefined;
 }
 
 /**

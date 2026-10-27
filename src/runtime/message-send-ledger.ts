@@ -75,9 +75,11 @@ export function createSendLedger(treeDirectory: () => string | undefined, sender
 			});
 
 			if (message.id === undefined) return;
-			// Sent by id or by name, the member's own name now means this member to this sender.
+			// Sent by id, name or path, the member's own name and tree path now mean this member to this sender.
 			const named = new Map(readLastNamed(directory, senderId));
 			named.set(member.name, member.id);
+
+			if (member.path !== undefined) named.set(member.path, member.id);
 
 			if (member.byName !== undefined) named.set(member.byName, member.id);
 			writeLastNamed(directory, senderId, named);

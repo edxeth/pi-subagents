@@ -6,7 +6,12 @@ import { createSendLedger } from "../runtime/message-send-ledger.ts";
 import { ownInboxPath, parentInboxSlot, prepareParentInbox, removeTemporaryInbox } from "../runtime/parent-inbox.ts";
 import { completedSubagentResults, runningSubagents } from "../runtime/state.ts";
 import { installTaskScope } from "../runtime/task-scope.ts";
-import { bindTopLevelTree, leaveTopLevelTree, topLevelTreeDirectory } from "../runtime/tree-identity.ts";
+import {
+	bindTopLevelTree,
+	leaveTopLevelTree,
+	topLevelTreeDirectory,
+	topLevelTreeJoined,
+} from "../runtime/tree-identity.ts";
 import { type FamilyMember, isProcessAlive } from "../runtime/tree-members.ts";
 import { resolveTreeRecipient } from "../runtime/tree-send.ts";
 import type { TreeMember } from "../runtime/tree-view.ts";
@@ -29,8 +34,9 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts"
  *   children under the rules of both sides.
  * - In a top-level session it starts the receiver of the session's own inbox
  *   at the first launch (`parent-inbox.ts`), or at session start when the
- *   transcript records a launch (a resumed session rejoins its tree,
- *   `child-launch-records.ts`), and registers `subagent_message`
+ *   session rejoins its tree: the tree directory has members
+ *   (`tree-identity.ts`), or the transcript records a launch
+ *   (`child-launch-records.ts`). It registers `subagent_message`
  *   for its running direct children. The top-level session has no agent
  *   file: its own `message-to` and `message-from` are `all`. A subagent's
  *   receiver and tool live in the child extension graph
@@ -123,7 +129,8 @@ function topLevelSelf(ctx: ExtensionContext, env: NodeJS.ProcessEnv): TreeMember
 /**
  * The top-level session's receiver: it starts at the first launch and, after
  * that, at every session start of this process; it also starts at the start
- * of a session whose transcript records a launch.
+ * of a session that rejoins a tree with members or whose transcript records a
+ * launch.
  */
 function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, options: MessageReceiverOptions): void {
 	// The parent's budgets (ADR 0006, "Budgets") charge its own task, which a prompt the human types starts. Installed
@@ -151,9 +158,13 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 		startsAtSessionStart: (ctx) => {
 			const sessionFile = ctx.sessionManager.getSessionFile();
 
-			// A session without a file cannot be resumed, so only a launch in this process starts its receiver.
-			if (parentInboxSlot().receiverWanted || !sessionFile) return parentInboxSlot().receiverWanted;
+			// `bindTopLevelTree` ran first: a tree with members was rejoined, even after a crash before a launch result.
+			if (parentInboxSlot().receiverWanted || topLevelTreeJoined()) return true;
 
+			// A session without a file cannot be resumed, so only a launch in this process starts its receiver.
+			if (!sessionFile) return false;
+
+			// A launch by a version without a tree directory is known only from the transcript.
 			return recordedChildren(ctx.sessionManager.getEntries(), ownInboxPath(sessionFile, env)).length > 0;
 		},
 		prepareInbox: prepareParentInbox,
@@ -199,7 +210,7 @@ export function registerParentMessaging(
 		ownInbox: (ctx) => ownInboxPath(ctx.sessionManager.getSessionFile(), env),
 		messageTo,
 		ledger,
-		resolveAddress: (to, ctx) =>
+		resolveAddress: (to, ctx, kind) =>
 			resolveTreeRecipient(
 				{
 					sources: {
@@ -213,6 +224,7 @@ export function registerParentMessaging(
 					lastNamed: ledger.lastNamed(),
 				},
 				to,
+				kind,
 			),
 		renderers: subagentMessageRenderers,
 	});

@@ -286,9 +286,10 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 	});
 
 	void it("refuses an ambiguous name with every candidate's agent, id and tree path", () => {
+		// Neither scout is family of root, so they follow tree path order, like the list of an unknown address.
 		assert.deepEqual(resolveTreeAddress(addressing("root"), "scout"), {
 			refusal:
-				'Refused: "scout" names 2 members; use an id: scout (scout, id c, root/lead/scout), scout (scout, id f, root/Review/scout).',
+				'Refused: "scout" names 2 members; use an id: scout (scout, id f, root/Review/scout), scout (scout, id c, root/lead/scout).',
 		});
 	});
 

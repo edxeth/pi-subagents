@@ -110,6 +110,11 @@ export function bindTopLevelTree(ctx: ExtensionContext, env: NodeJS.ProcessEnv):
 	if (readMemberRecords(directory).length > 0) joinTree(directory, current.own);
 }
 
+/** Whether the current top-level session's record in its tree says it runs: it launched, or it rejoined a tree with members. */
+export function topLevelTreeJoined(): boolean {
+	return slot().joined;
+}
+
 /** The tree directory of the current top-level session, for its receiver and its tool. */
 export function topLevelTreeDirectory(): string | undefined {
 	return slot().directory;

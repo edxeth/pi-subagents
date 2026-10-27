@@ -1,9 +1,10 @@
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
+import type { MessageKind } from "../session/inbox.ts";
 import type { MessageAddress } from "./message-family.ts";
 import { ruleMatches } from "./message-rules.ts";
 import { resolveTreeAddress } from "./tree-addressing.ts";
 import { loadTreeMembers, type TreeSources } from "./tree-members.ts";
-import { memberFactsIn, type TreeMember } from "./tree-view.ts";
+import { memberFactsIn, treePath, type TreeMember } from "./tree-view.ts";
 
 /**
  * Where a sender's `subagent_message` goes (ADR 0006; ticket 12): resolve
@@ -13,9 +14,11 @@ import { memberFactsIn, type TreeMember } from "./tree-view.ts";
  * reachable members, filtered by the sender's `message-to` and each
  * receiver's `message-from`.
  *
- * A letter to the sender's own parent is written whatever the parent's
- * state: a parent that is not running reads it when it resumes, and a child's
- * question to its parent takes its own path (ADR 0006, "Questions").
+ * A member that is not running is refused with guidance (ADR 0006, "Delivery
+ * by receiver state", Exited), the sender's own parent included, under every
+ * address that names it. The one exception is a question to the sender's own
+ * parent: its path depends on the parent's state, which the question code
+ * decides (ADR 0006, "Questions", item 4).
  *
  * Typebox-free: the child extension graph sends too.
  */
@@ -48,7 +51,7 @@ function stoppedRefusal(member: TreeMember): string {
 	return `${ended} Use subagent_resume with sessionFile ${member.sessionFile} and put the message in its task.`;
 }
 
-export function resolveTreeRecipient(input: TreeSendInput, to: string): MessageAddress {
+export function resolveTreeRecipient(input: TreeSendInput, to: string, kind: MessageKind): MessageAddress {
 	const members = loadTreeMembers(input.sources);
 	const self = members.find((member) => member.inbox === input.sources.self.inbox) ?? input.sources.self;
 	const toward = (member: TreeMember) => memberFactsIn(members, self, member);
@@ -66,12 +69,12 @@ export function resolveTreeRecipient(input: TreeSendInput, to: string): MessageA
 	if (member.verifier) return { refusal: verifierRefusal(member) };
 	const isParent = member.inbox === self.parentInbox;
 
-	if (!isParent && !member.running) return { refusal: stoppedRefusal(member) };
+	if (!member.running && !(isParent && kind === "question")) return { refusal: stoppedRefusal(member) };
 
 	return {
 		recipient: { label: isParent ? "parent" : member.name, inbox: member.inbox },
 		relation: isParent ? "parent" : member.parentInbox === self.inbox ? "child" : "other",
 		rules: { messageFrom: member.messageFrom, receiver: toward(member), sender: back(member) },
-		member: { id: member.id, name: member.name, byName: resolved.byName },
+		member: { id: member.id, name: member.name, byName: resolved.byName, path: treePath(members, member) },
 	};
 }

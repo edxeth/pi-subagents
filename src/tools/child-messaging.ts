@@ -94,6 +94,7 @@ export function installChildMessaging(pi: ExtensionAPI, env: NodeJS.ProcessEnv, 
 		ownInbox: () => ownInbox,
 		messageTo,
 		ledger,
-		resolveAddress: (to) => resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to),
+		resolveAddress: (to, _ctx, kind) =>
+			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
 	});
 }
