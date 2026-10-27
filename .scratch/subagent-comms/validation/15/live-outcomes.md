@@ -65,3 +65,24 @@ the task; the resumed asker (second process) reported it; the parent's final ans
 Every pair is `clean_yield`: the parent called only coordination tools (`subagent`, `subagent_message`, `subagent_status`,
 `subagent_resume`), and each child called only its scenario's tools (`subagent_message`, `subagent_wait_answer`, `hold_step`;
 codemode counts as the tools it ran).
+
+## Round 1 (review repairs), zai/glm-5.3:max
+
+The repairs are in commit 67757c7f5. The run output is in `round1-live-glm.txt`. The evidence is in `live/round1-glm/background-parent-{on,nested}/`.
+
+| Mode | Outcome | Checks | Pairs |
+| --- | --- | --- | --- |
+| on | pass | 17/17 | asker clean_yield, noter clean_yield |
+| nested | pass (attempt 2) | 10/10 | coordinator clean_yield, noter clean_yield |
+
+Nested (new mode). The top-level `pi -p` parent launches `bp-coordinator`. That agent is a background child with `spawning: bp-noter`, so it is itself a `pi -p` parent with the durable turn. The coordinator launches `bp-noter`. The noter sends a note and then holds. The session facts:
+
+1. The coordinator's session holds the noter's note envelope, then the assistant text "NOTE SEEN".
+2. After that text, `<coordinator session>.durable-wait` exists, and the coordinator process (pid 4010040) still runs 12 s later. That is many top-level watcher polls past the 1 s terminal-summary grace. The fixture logged no shutdown, so the caller did not reap the coordinator.
+3. After the release, the coordinator gets the `subagent_result` "Sub-agent \"note-holder\" completed (28s)" as a steer and replies "COORDINATOR DONE CHECK-2FFAAA".
+4. The top level gets "Sub-agent \"note-coordinator\" completed (47s)" with the checkpoint and replies "TOP DONE CHECK-2FFAAA". It exits with 0.
+5. No marker is left after the run, and the coordinator ran as one process.
+
+Attempt 1 of the nested mode failed because of a script bug: the script did not write the coordinator agent file. The top level's model refused to launch an unlisted agent. Mode on passed in attempt 1.
+
+The nested scenario was not rerun live against the tree before the repairs. Its red proof is the process test `durable-turn-process.test.ts` "is not reaped by its caller's watcher ..." under mutation M3 (`round1-red-process-reaper.txt`).

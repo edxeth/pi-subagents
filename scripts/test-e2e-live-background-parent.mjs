@@ -24,11 +24,19 @@
  *   code word in the task, and the resumed asker reports. The harness
  *   releases the noter once the asker's first run has ended.
  *
+ * - nested: the top level launches `bp-coordinator` (a background child with
+ *   `spawning: bp-noter`, so itself a `pi -p` parent with the durable turn),
+ *   which launches `bp-noter`. The noter's note wakes the held coordinator, it
+ *   answers with text and holds again; the harness keeps the noter held well
+ *   past the top level's terminal-summary grace (1 s) and checks that the
+ *   coordinator was not reaped as finished, then releases the noter. The
+ *   coordinator gets the noter's report, reports, and the top level ends.
+ *
  * Every verdict comes from the parent and child session JSONL and the fixture
  * logs (`live-comms-matrix-common.mjs`); model text is evidence only, except
  * the code words the children must carry back.
  *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-background-parent.mjs [on] [off]
+ * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-background-parent.mjs [on] [off] [nested]
  * PI_SUBAGENT_LIVE_EVIDENCE_DIR, when set, receives per mode a summary.json, the
  * session files and the fixture logs. Run it with the PI_SUBAGENT_* variables
  * of an enclosing subagent unset.
@@ -62,8 +70,12 @@ import {
 } from "./live-comms-matrix-common.mjs";
 import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
+import { sleep } from "./live-test-poll.mjs";
 
-const MODES = ["on", "off"];
+const MODES = ["on", "off", "nested"];
+
+/** How long the harness keeps the noter held after the coordinator answered its note: many watcher polls past the 1 s grace. */
+const NESTED_HOLD_MS = 12_000;
 
 const QUESTION = "What is the code word?";
 
@@ -134,10 +146,38 @@ function parentPrompt(marker, code, checkpoint) {
 	].join("\n");
 }
 
+function coordinatorTask(checkpoint) {
+	return [
+		"Complete your task autonomously.",
+		"",
+		'1. Call the subagent tool exactly once: agent "bp-noter", name "note-holder", title "Checkpoint note holder", task (copy it verbatim):',
+		noterTask(checkpoint),
+		"2. When a message from note-holder arrives, reply with one line: NOTE SEEN. Call no tool for it.",
+		"3. Do not do the subagent's work yourself. When its final report is in, reply with one line: COORDINATOR DONE, then the checkpoint code.",
+	].join("\n");
+}
+
+function nestedPrompt(marker, checkpoint) {
+	return [
+		marker,
+		'Call the subagent tool exactly once: agent "bp-coordinator", name "note-coordinator", title "Checkpoint coordinator", task (copy it verbatim):',
+		coordinatorTask(checkpoint),
+		"",
+		"Do not do the subagent's work yourself and call no other tool. When its final report is in, reply with one line: TOP DONE, then the checkpoint code.",
+	].join("\n");
+}
+
 function writeAgents(ctx) {
 	const body = "You are a probe in a live test. Follow the task exactly and do nothing else.";
 	writeAgent(ctx.agentsDir, "bp-asker", agentFrontmatter(ctx, "bp-asker", "Asks its parent for a code word."), body);
 	writeAgent(ctx.agentsDir, "bp-noter", agentFrontmatter(ctx, "bp-noter", "Sends a checkpoint note and holds."), body);
+
+	writeAgent(
+		ctx.agentsDir,
+		"bp-coordinator",
+		agentFrontmatter(ctx, "bp-coordinator", "Launches a noter and waits for its report.", { spawning: "bp-noter" }),
+		body,
+	);
 }
 
 /** The steered child results in a session, with their index and text. */
@@ -396,6 +436,172 @@ async function runMode(ctx, mode) {
 	return row;
 }
 
+function isAlive(pid) {
+	try {
+		process.kill(pid, 0);
+
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The nested mode: a background coordinator holds for its own child; its caller's watcher must not reap it. */
+async function runNested(ctx) {
+	const label = "background-parent-nested";
+	const checks = createChecks(label);
+	const marker = token("BP");
+	const checkpoint = token("CHECK");
+
+	const files = {
+		workDir: join(ctx.tmpRoot, "work", "nested"),
+		markers: join(ctx.tmpRoot, "markers", "nested"),
+		sessionDir: join(ctx.tmpRoot, "sessions", "nested"),
+	};
+
+	for (const dir of Object.values(files)) mkdirSync(dir, { recursive: true });
+	markerDirs.push(files.markers);
+
+	const args = [
+		"-p",
+		"--model",
+		ctx.model,
+		"--no-extensions",
+		"-e",
+		extensionSource,
+		"--session-dir",
+		files.sessionDir,
+	];
+
+	const env = buildRootPiEnv(ctx.configDir, process.env, {
+		PI_SUBAGENT_LIVE_MARKERS: files.markers,
+		PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
+	});
+
+	const run = startProcess(registry, "pi", [...args, nestedPrompt(marker, checkpoint)], { cwd: files.workDir, env });
+
+	// The coordinator answered the noter's note: an assistant message after the note's envelope, while the noter holds.
+	const answered = await waitUntil(
+		() => {
+			const coordinator = sessionOf(files.markers, "bp-coordinator");
+
+			const note = coordinator.entries.findIndex(
+				(entry) => entry.type === "custom_message" && entry.customType === "subagent_message",
+			);
+
+			if (note < 0) return undefined;
+
+			return coordinator.entries.slice(note).some((entry) => entry.message?.role === "assistant")
+				? coordinator
+				: undefined;
+		},
+		run,
+		RELEASE_LIMIT_MS,
+	);
+
+	checks.check("the coordinator answered the noter's note while the noter held", answered !== undefined);
+	const coordinatorPid = readSessionMarkers(files.markers, "bp-coordinator")[0]?.pid;
+	const markedWhileHeld = answered?.file !== undefined && existsSync(`${answered.file}.durable-wait`);
+	await sleep(NESTED_HOLD_MS);
+
+	const coordinatorEvents = readAgentEvents(files.markers, "bp-coordinator");
+	checks.record("durable-wait marker present after the answer", markedWhileHeld);
+	checks.check(
+		`the coordinator still ran ${NESTED_HOLD_MS} ms after its answer (not reaped)`,
+		coordinatorPid !== undefined &&
+			isAlive(coordinatorPid) &&
+			!coordinatorEvents.some((event) => event.event === "shutdown"),
+		{ coordinatorPid },
+	);
+	releaseAgent(files.markers, "bp-noter");
+	const exit = await waitForExit(run, LIVE_PI_RUN_TIMEOUT_MS);
+	killLeftovers(registry, [files.markers]);
+
+	const top = findTopSession(
+		existsSync(files.sessionDir) ? listJsonlFiles(files.sessionDir) : [],
+		marker,
+		["bp-coordinator", "bp-noter"].map((agent) => readSessionMarkers(files.markers, agent)[0]?.sessionEnv),
+	);
+
+	const coordinator = sessionOf(files.markers, "bp-coordinator");
+	const noter = sessionOf(files.markers, "bp-noter");
+	const launch = toolResults(top.entries, "subagent")[0];
+	const coordinatorResults = steeredResults(coordinator.entries);
+
+	const topResults = [
+		...steeredResults(top.entries).map((result) => result.text),
+		launch ? resultText(launch.entry.message) : "",
+	];
+
+	checks.check(
+		"the top level exited with 0",
+		exit.code === 0 && run.killedBy === undefined,
+		JSON.stringify({ ...exit, killedBy: run.killedBy }),
+	);
+	checks.check("the coordinator ran once", coordinator.processes === 1, coordinator.processes);
+	checks.check(
+		"the coordinator got the noter's report as a steered result",
+		coordinatorResults.some((result) => result.text.includes("note-holder") && /completed/.test(result.text)),
+		coordinatorResults.map((result) => result.text.slice(0, 120)),
+	);
+	checks.check(
+		"the top level got the coordinator's completion with the checkpoint",
+		topResults.some((text) => text.includes("note-coordinator") && /completed/.test(text) && text.includes(checkpoint)),
+		topResults.map((text) => text.slice(0, 160)),
+	);
+	checks.check(
+		"the top level's final answer names the checkpoint",
+		lastAssistantText(top.entries).includes(checkpoint),
+		lastAssistantText(top.entries).slice(0, 160),
+	);
+	checks.check(
+		"no durable-wait marker is left",
+		coordinator.file !== undefined && !existsSync(`${coordinator.file}.durable-wait`),
+	);
+
+	const pairs = {
+		coordinator: classifyPair(top.entries, childToolNames(files.markers, "bp-coordinator"), ["subagent"]),
+		noter: classifyPair(coordinator.entries, childToolNames(files.markers, "bp-noter"), [
+			"subagent_message",
+			"hold_step",
+		]),
+	};
+
+	checks.record("classification", pairs);
+	checks.check(
+		"both pairs are clean_yield",
+		pairs.coordinator.kind === "clean_yield" && pairs.noter.kind === "clean_yield",
+	);
+
+	for (const [name, session] of Object.entries({ top, coordinator, noter })) {
+		console.log(`  ${name} session ${session.file}`);
+
+		for (const line of timeline(session.entries)) console.log(`    ${line}`);
+	}
+
+	const failed = checks.results.filter((entry) => entry.ok === false);
+
+	const row = {
+		mode: "nested",
+		model: ctx.model,
+		outcome: failed.length === 0 ? "pass" : "fail",
+		failed: failed.map((entry) => entry.name),
+		exit,
+		pairs,
+	};
+
+	const evidence = saveEvidence(
+		label,
+		{ ...row, checks: checks.results },
+		{ top: top.file, coordinator: coordinator.file, noter: noter.file },
+		files.markers,
+	);
+
+	console.log(`  ${row.outcome.toUpperCase()} ${label}${evidence ? `; evidence ${evidence}` : ""}`);
+
+	return row;
+}
+
 const names = process.argv.slice(2);
 
 for (const name of names) {
@@ -419,7 +625,7 @@ try {
 		console.log(`\n== ${mode} ==`);
 		// Modes share one config root and run one after another.
 		// oxlint-disable-next-line no-await-in-loop
-		rows.push(await runMode(ctx, mode));
+		rows.push(await (mode === "nested" ? runNested(ctx) : runMode(ctx, mode)));
 	}
 } finally {
 	killLeftovers(registry, markerDirs);
