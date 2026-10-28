@@ -1,6 +1,8 @@
 import { parseMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import {
+	canAskParent,
 	DEFAULT_MESSAGE_RULE,
+	parentFactsFromAgent,
 	refusingRule,
 	ruleMatches,
 	TOP_LEVEL_MESSAGE_RULE,
@@ -88,5 +90,23 @@ void describe("message rules (ADR 0006, Rules in agent files)", () => {
 		for (const value of ["all", "worker", "parent, children, siblings, ancestors, descendants, root"]) {
 			assert.equal(ruleMatches(rule(value), memberFacts(ADR_TREE, "w1", "w1")), false, value);
 		}
+	});
+});
+
+// README "Waiting for the answer": a background child gets subagent_wait_answer when it can ask its parent, and the
+// agent list offers the back-and-forth advice only for such agents; both decide with `canAskParent`.
+void describe("whether a background child can ask its parent and wait for the answer", () => {
+	const root = parentFactsFromAgent("");
+	const planner = parentFactsFromAgent("planner");
+
+	void it("needs a message-to that reaches the parent, and neither subagent_message nor subagent_wait_answer denied", () => {
+		assert.equal(canAskParent(DEFAULT_MESSAGE_RULE, [], root), true);
+		assert.equal(canAskParent(DEFAULT_MESSAGE_RULE, ["read", "subagent"], planner), true);
+		assert.equal(canAskParent(rule("root"), [], root), true);
+		assert.equal(canAskParent(rule("root"), [], planner), false, "root names only the top-level session");
+		assert.equal(canAskParent(rule("children"), [], root), false);
+		assert.equal(canAskParent(rule("none"), [], root), false);
+		assert.equal(canAskParent(DEFAULT_MESSAGE_RULE, ["subagent_wait_answer"], root), false);
+		assert.equal(canAskParent(DEFAULT_MESSAGE_RULE, ["subagent_message"], root), false);
 	});
 });

@@ -2,7 +2,14 @@ import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
 import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
 import { resolveSubagentWorktree } from "../launch/policy.ts";
+import {
+	canAskParent,
+	DEFAULT_MESSAGE_RULE,
+	type MemberFacts,
+	parentFactsForChildren,
+} from "../runtime/message-rules.ts";
 import { formatTimeoutSeconds } from "../runtime/timeout-budget.ts";
+import { resolveDenyTools } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import {
 	getContextReminderThresholds,
@@ -38,6 +45,11 @@ export interface AgentListEntry {
 	reportContextUsage?: boolean;
 	/** The child edits its own child worktree and hands back a branch: launches try a worktree, or llm-as-a-verifier attempts. */
 	ownWorktree: boolean;
+	/**
+	 * A background child of this agent can ask this session a question and wait for the answer (`canAskParent`);
+	 * never an `llm-as-a-verifier` agent, whose launches run attempts without messaging tools.
+	 */
+	asksParent: boolean;
 	visibleTo: string[];
 }
 
@@ -65,7 +77,7 @@ export function getAgentListEntries(
 						? agent.visibleTo?.includes("root")
 						: options.callerAgent !== "root" && agent.visibleTo?.includes(options.callerAgent))),
 		)
-		.map((agent) => toAgentListEntry(agent, resolveSessionMode));
+		.map((agent) => toAgentListEntry(agent, resolveSessionMode, parentFactsForChildren()));
 }
 
 /**
@@ -80,6 +92,7 @@ function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] |
 function toAgentListEntry(
 	agent: ResolvedAgentDefinition,
 	resolveSessionMode: ResolveSubagentSessionMode,
+	parent: MemberFacts,
 ): AgentListEntry {
 	const entry: Omit<AgentListEntry, "visibleTo"> = {
 		name: agent.name,
@@ -95,6 +108,11 @@ function toAgentListEntry(
 		allowModelOverride: agent.allowModelOverride,
 		spawning: agent.spawning ?? false,
 		ownWorktree: resolveSubagentWorktree(agent) || agent.llmAsVerifier === true,
+		// The rules and denied tools its launch passes the child (`launchMessageRules`, `applySpawnEnvVars`). A verifier
+		// launch runs attempts, which register neither messaging tool (`child-messaging.ts`).
+		asksParent:
+			agent.llmAsVerifier !== true &&
+			canAskParent(agent.messageTo ?? DEFAULT_MESSAGE_RULE, [...resolveDenyTools(agent)], parent),
 	};
 
 	setOptionalField(entry, "spawnDepth", agent.spawnDepth);
@@ -245,6 +263,8 @@ function renderLimitLines(entry: AgentListEntry): string[] {
 
 type AgentListReminderFlags = {
 	backAndForth: boolean;
+	/** The runs_as=hidden_process agents whose children cannot ask this session. */
+	cannotAsk: string[];
 	hasModelInfo: boolean;
 	hasSplitDefaultModel: boolean;
 	hasIdleTimeout: boolean;
@@ -260,12 +280,18 @@ function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentList
 	const { isKnownModel } = options;
 
 	return {
-		// A child that can hold one: hidden, not awaited, and a parent that can answer.
+		// A child that can hold one: hidden, not awaited, able to ask, and a parent that can answer.
 		backAndForth:
 			options.messaging === true &&
 			entries.some(
-				(entry) => getRunsAs(entry) === "hidden_process" && getToolReturn(entry, options) === "later_message",
+				(entry) =>
+					getRunsAs(entry) === "hidden_process" &&
+					getToolReturn(entry, options) === "later_message" &&
+					entry.asksParent,
 			),
+		cannotAsk: entries.flatMap((entry) =>
+			getRunsAs(entry) === "hidden_process" && !entry.asksParent ? [entry.name] : [],
+		),
 		hasModelInfo: entries.some(
 			(entry) => buildModelRef(entry.model, entry.thinking) || entry.allowModelOverride !== false,
 		),
@@ -333,11 +359,15 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		"- context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output.",
 		"- context=copy_of_this_chat: the subagent starts from this conversation; give scope, boundary, and expected output, not the background again.",
 		"- completion=exits_automatically: the subagent closes itself when its task is done. completion=human_or_agent_must_finish: the session stays open until the human or the subagent ends it.",
-		// A parent that awaits a launch declines the child's questions (`question-intake.ts`), and an interactive child
-		// has no subagent_wait_answer. The benchmark behind it is described at `subagent_message`'s own line.
+		// A parent that awaits a launch declines the child's questions (`question-intake.ts`), an interactive child has
+		// no subagent_wait_answer, and an agent whose children cannot ask is named (`canAskParent`). The benchmark
+		// behind it is described at `subagent_message`'s own line.
 		...renderOptionalRule(
 			flags.backAndForth,
-			"- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it.",
+			"- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it." +
+				(flags.cannotAsk.length > 0
+					? ` These agents cannot ask you: ${flags.cannotAsk.map((name) => `\`${name}\``).join(", ")}.`
+					: ""),
 		),
 		...renderOptionalRule(
 			flags.hasModelInfo,
@@ -419,6 +449,7 @@ export function getAgentListSignature(entries: AgentListEntry[]): string {
 			contextWarn: entry.contextWarnThreshold !== undefined ? (getContextWarnPercent(entry) ?? null) : undefined,
 			reportContextUsage: entry.reportContextUsage,
 			ownWorktree: entry.ownWorktree,
+			asksParent: entry.asksParent,
 			visibleTo: entry.visibleTo,
 		})),
 	);

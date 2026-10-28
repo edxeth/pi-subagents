@@ -1,7 +1,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageFamily } from "../runtime/message-family.ts";
 import { installMessageReceiver } from "../runtime/message-receiver.ts";
-import { launchedParentAgent, readOwnMessageRules } from "../runtime/message-rules.ts";
+import {
+	canAskParent,
+	launchedParentAgent,
+	parentFactsFromAgent,
+	readOwnMessageRules,
+} from "../runtime/message-rules.ts";
 import { createSendLedger } from "../runtime/message-send-ledger.ts";
 import { parentSessionGone } from "../runtime/parent-presence.ts";
 import { installChildTreeMembership } from "../runtime/tree-membership.ts";
@@ -45,9 +50,10 @@ import { installLateReceiptWatch } from "./late-receipt-watch.ts";
  * this graph never loads.
  *
  * Waiting for an answer (ticket 14): a background child that can ask its
- * parent also gets `subagent_wait_answer` (`answer-wait-tool.ts`), unless
- * `deny-tools` removes it; an interactive auto-exit child ends its turn and
- * stays open instead (`answer-hold.ts`). The tool result of a live question
+ * parent (`canAskParent`: its `message-to` reaches the parent and `deny-tools`
+ * removes neither tool) also gets `subagent_wait_answer` (`answer-wait-tool.ts`);
+ * an interactive auto-exit child ends its turn and stays open instead
+ * (`answer-hold.ts`). The tool result of a live question
  * tells the model which way it waits.
  */
 
@@ -112,8 +118,11 @@ export function installChildMessaging(
 		messageFrom,
 	};
 
-	// A background child waits in a tool call; an interactive child's pane stays open instead.
-	const waitTool = !!parentInbox && !env.PI_SUBAGENT_SURFACE && !deniedTools.includes(SUBAGENT_WAIT_ANSWER_TOOL_NAME);
+	// A background child that can ask its parent waits in a tool call; an interactive child's pane stays open instead.
+	const waitTool =
+		!!parentInbox &&
+		!env.PI_SUBAGENT_SURFACE &&
+		canAskParent(messageTo, deniedTools, parentFactsFromAgent(launchedParentAgent(env)));
 
 	if (waitTool) registerAnswerWaitTool(pi, outcome, deadlineMs);
 	// For every child that can ask, whether it waits in the tool, keeps working, or holds its pane open.

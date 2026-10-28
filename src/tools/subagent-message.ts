@@ -84,11 +84,13 @@ function buildParams() {
  * How a parent keeps a background child for a multi-turn exchange; a roster rule
  * says the same (`src/agents/agent-list.ts`). In a chess benchmark (real roots and
  * children, 20 runs per model), children that took two turns over questions rose
- * from 0 to 13 (Haiku 5.5 root) and from 4 to 15 (GPT-6 Luna root) with both lines.
+ * from 0 to 15 (Haiku 5.5 root) and from 4 to 19 (GPT-6 Luna root) with both lines.
  * Smaller runs (9-10 each) suggested each line alone helped mainly one of the two.
+ * For an agent whose children cannot ask, the agent list gives no such advice, and
+ * 1 of 20 briefs still told such a child to wait for answers.
  */
 const BACK_AND_FORTH =
-	" For a back-and-forth with a background child, brief it to ask each step with kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it.";
+	" For a back-and-forth with a background child that can ask you, brief it to ask each step with kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it.";
 
 /** The tool description of ADR 0006, item 4, with this session's identity and reach. */
 function subagentMessageDescription(self: string, reach: string, launchesChildren: boolean): string {

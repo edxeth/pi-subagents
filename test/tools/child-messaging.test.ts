@@ -94,6 +94,14 @@ function childSessionFile(): string {
 	return join(createTestDir(), "scout.jsonl");
 }
 
+/** Whether the child loaded under `env` registers `subagent_wait_answer`. */
+function waits(env: ChildEnv): boolean {
+	const child = loadChild(env);
+	child.close();
+
+	return child.recorder.tools.has("subagent_wait_answer");
+}
+
 afterEach(() => {
 	runningSubagents.clear();
 });
@@ -136,6 +144,22 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 			const child = loadChild(env);
 			child.close();
 			assert.equal(child.tool, undefined, JSON.stringify(env));
+		}
+	});
+
+	// README "Waiting for the answer": the child gets subagent_wait_answer when it can ask its parent (`canAskParent`).
+	void it("gets subagent_wait_answer only when its message-to reaches its parent and the tool is not denied", () => {
+		const sessionFile = childSessionFile();
+		const parent = "/s/parent.jsonl.inbox";
+
+		assert.equal(waits(childEnv(sessionFile, parent)), true);
+
+		for (const env of [
+			childEnv(sessionFile, parent, { PI_SUBAGENT_MESSAGE_TO: "children" }),
+			childEnv(sessionFile, parent, { PI_SUBAGENT_PARENT_AGENT: "planner", PI_SUBAGENT_MESSAGE_TO: "root" }),
+			childEnv(sessionFile, parent, { PI_DENY_TOOLS: "subagent,subagent_wait_answer" }),
+		]) {
+			assert.equal(waits(env), false, JSON.stringify(env));
 		}
 	});
 

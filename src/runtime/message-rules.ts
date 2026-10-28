@@ -5,6 +5,7 @@ import {
 	parseMessageRule,
 	type RelationKeyword,
 } from "../agents/message-rule-syntax.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../tools/tool-names.ts";
 import { parentProcessEnv } from "./parent-process.ts";
 
 /**
@@ -138,9 +139,30 @@ export function parentIdentityEnv(env: NodeJS.ProcessEnv = process.env) {
 	return { [PI_SUBAGENT_PARENT_AGENT]: ownLetterAgent(env), ...parentProcessEnv() };
 }
 
+/** This session as the children it launches see their parent: the facts their launch passes them (`parentIdentityEnv`). */
+export function parentFactsForChildren(env: NodeJS.ProcessEnv = process.env): MemberFacts {
+	return parentFactsFromAgent(ownLetterAgent(env));
+}
+
 /** The agent of the session that launched or resumed this child: "" for the top-level session; undefined before the variable existed. */
 export function launchedParentAgent(env: NodeJS.ProcessEnv): string | undefined {
 	return env[PI_SUBAGENT_PARENT_AGENT];
+}
+
+/**
+ * Whether a background child can ask its parent a question and wait for the
+ * answer: its `message-to` reaches the parent, and its denied tools remove
+ * neither `subagent_message` nor `subagent_wait_answer` (a `tools:` allowlist
+ * keeps both, `src/tools/policy.ts`). The child gets its wait tool on this
+ * (`child-messaging.ts`), and the agent list offers the back-and-forth advice
+ * only for agents that pass it (`agent-list.ts`), so the two cannot disagree.
+ */
+export function canAskParent(messageTo: MessageRule, deniedTools: readonly string[], parent: MemberFacts): boolean {
+	return (
+		ruleMatches(messageTo, parent) &&
+		!deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME) &&
+		!deniedTools.includes(SUBAGENT_WAIT_ANSWER_TOOL_NAME)
+	);
 }
 
 /** A direct child as its parent sees it. */

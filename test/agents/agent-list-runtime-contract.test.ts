@@ -135,4 +135,33 @@ void describe("agent-list runtime contract", () => {
 			assert.doesNotMatch(reminder, /`llm-as-a-verifier: true`: one launch/);
 		});
 	});
+
+	// Found in review: the advice names subagent_message and subagent_wait_answer, so it is only for agents whose
+	// children get both and may ask this session (`canAskParent`, as the child decides at launch).
+	void it("offers the back-and-forth advice only for hidden agents that can ask this session, and names the others", () => {
+		const { baseCwd, agentsDir } = createAgentRoot();
+		writeAgent(agentsDir, "asker", "mode: background\nasync: true");
+		writeAgent(agentsDir, "no-wait", "mode: background\nasync: true\ndeny-tools: subagent_wait_answer");
+		writeAgent(agentsDir, "no-parent", "mode: background\nasync: true\nmessage-to: children");
+		writeAgent(agentsDir, "silent", "mode: background\nasync: true\nmessage-to: none");
+		// Found in review: its launches run verifier attempts, which get neither messaging tool (`child-messaging.ts`).
+		writeAgent(agentsDir, "verifier", "mode: background\nasync: true\nllm-as-a-verifier: true");
+
+		withAgentRoot(agentsDir, () => {
+			const entries = getAgentListEntriesForTest(baseCwd);
+
+			assert.match(
+				renderAgentListReminderForTest(entries, { messaging: true }),
+				/\n- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to\. A resume per turn restarts it\. These agents cannot ask you: `no-parent`, `no-wait`, `silent`, `verifier`\.\n/,
+			);
+			assert.doesNotMatch(
+				renderAgentListReminderForTest(
+					entries.filter((entry) => entry.name !== "asker"),
+					{ messaging: true },
+				),
+				/back-and-forth/,
+				"no listed agent can ask",
+			);
+		});
+	});
 });
