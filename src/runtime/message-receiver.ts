@@ -17,9 +17,15 @@ import {
 	returnClaimedLetter,
 	writeReceipt,
 } from "../session/inbox.ts";
+import { letterIdsInSession } from "../session/inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
-import { type IncomingMessage, type RecoverySlot, trackClaimedLetters } from "./claimed-letter-recovery.ts";
+import {
+	type IncomingMessage,
+	type IncomingMessageDetails,
+	type RecoverySlot,
+	trackClaimedLetters,
+} from "./claimed-letter-recovery.ts";
 import { drainUnderWindow, isPriorityLetter, type Taken, windowSpent } from "./delivery-window.ts";
 import { type DuplicateSlot, duplicateRefusal } from "./duplicate-letters.ts";
 import { dropLetter } from "./letter-drop.ts";
@@ -35,7 +41,14 @@ import {
 	trackDeliveryState,
 } from "./receiver-delivery-state.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
-import { answersAwaitedQuestion, answersOpenQuestion, noteShownLetter } from "./open-question.ts";
+import { AWAITED_STATE, busyState, STOPPED_STATE, waitingState } from "./receipt-state.ts";
+import {
+	answersAwaitedQuestion,
+	answersOpenQuestion,
+	awaitedQuestionId,
+	noteShownLetter,
+	wakesAnswerWait,
+} from "./open-question.ts";
 import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, type ReceiverTurns, recoveredLetter } from "./question-intake.ts";
 import { durableTurnEnabled, reportingChildren, wakeDurableTurn } from "./durable-turn.ts";
@@ -65,9 +78,11 @@ import { outstandingWork } from "./outstanding-work.ts";
  * placement and the sizes (`letter-intake-rules.ts`), then whether it can
  * answer a child's question live (`question-intake.ts`), then the duplicate
  * check (`duplicate-letters.ts`). The parent's answer wakes an idle child that
- * stays open for it whatever its kind (ticket 14, `open-question.ts`); a reply
- * that is late or repeats an answer is marked in its envelope
- * (`reply-standing.ts`).
+ * stays open for it whatever its kind (ticket 14, `open-question.ts`); while a
+ * member waits for its answer, a letter that is not a note passes a full
+ * window and ends a background wait when it is shown (`wakesAnswerWait`), and
+ * the receipt names the awaited question; a reply that is late or repeats an
+ * answer is marked in its envelope (`reply-standing.ts`).
  *
  * It lives in the child extension graph, so it loads no typebox, pi-ai or
  * pi-tui, and every handle it opens is `unref()`'d and closed at
@@ -134,20 +149,17 @@ export interface InboxReceiverOptions extends MessageReceiverOptions {
 export interface InboxReceiver {
 	/** Begin reading the inbox of the current session; nothing happens before session start or when already reading. */
 	start: () => void;
+	/**
+	 * A letter that is not a note, shown and not yet in the session (a steer Pi
+	 * still queues: with `steeringMode: one-at-a-time` an earlier letter can take
+	 * the next request): a wait for the answer that starts now returns at once,
+	 * so the next tool boundary delivers it. Checked against the session first.
+	 */
+	unreadWake: () => IncomingMessageDetails | undefined;
 }
 
 /** When a letter is shown: at session start, while the run goes on, or in the print-mode closing cutoff. */
 type DrainPhase = "start" | "live" | "cutoff";
-
-const BUSY_UNIT_SECONDS = 60;
-
-function formatAge(ms: number): string {
-	const seconds = Math.max(0, Math.round(ms / 1000));
-
-	if (seconds < BUSY_UNIT_SECONDS) return `${seconds}s`;
-
-	return `${Math.floor(seconds / BUSY_UNIT_SECONDS)}m ${seconds % BUSY_UNIT_SECONDS}s`;
-}
 
 /** Print and JSON modes run one prompt and exit; nobody can start another turn in them. */
 function isOneShot(ctx: ExtensionContext): boolean {
@@ -160,12 +172,6 @@ function receiverTurns(ctx: ExtensionContext): ReceiverTurns {
 
 	return durableTurnEnabled(ctx.mode) ? "durable-turn" : "one-shot";
 }
-
-/** The receipt state for a child whose parent waits for its result (ADR 0006, "Receipts"). */
-const AWAITED_STATE = "waiting for your result; your parent reads this after you finish";
-
-/** The receipt state while the operator's stop holds (ADR 0006, "Interactive, run just stopped by Escape"). */
-const STOPPED_STATE = "recorded without a turn because the session was stopped";
 
 /** How the receiver finds its session when it claims a letter: the closing cutoff, or what `DeliveryState` says. */
 type ClaimState = "cutoff" | "running" | "idle";
@@ -222,14 +228,6 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	const consumer = { close: stopWatching };
 
-	function busyState(): string {
-		let oldest: { name: string; startedAt: number } | undefined;
-
-		for (const tool of openTools.values()) if (!oldest || tool.startedAt < oldest.startedAt) oldest = tool;
-
-		return oldest ? `running ${oldest.name} for ${formatAge(Date.now() - oldest.startedAt)}` : "working";
-	}
-
 	/** Show one accepted letter and return the receiver state its receipt names. */
 	function show(message: IncomingMessage, state: ClaimState, drafts: CustomMessageEntryDraft[], wakes: boolean) {
 		if (state === "cutoff") {
@@ -244,7 +242,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			// A print-mode run held for its children continues with it (`durable-turn.ts`).
 			wakeDurableTurn();
 
-			return busyState();
+			return busyState(openTools.values());
 		}
 
 		if (wakes) {
@@ -314,8 +312,13 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		}
 
 		noteAcceptedQuestion(claimed, letter);
-		const state = show(message, activity, drafts, wakes);
-		noteShownLetter(letter, sender.relation);
+		// Read before the letter is shown: the answer settles the question, and with it the wait.
+		const awaited = awaitedQuestionId();
+		const answers = answersOpenQuestion(letter, sender.relation);
+		let state = show(message, activity, drafts, wakes);
+
+		if (awaited !== undefined) state = waitingState(awaited, sender.relation, letter, answers);
+		noteShownLetter({ ...letter, from: message.details.from }, sender.relation);
 		noteChildQuestionShown(letter, sender.relation);
 		recovery.track(here.inbox, claimed, message, wakes);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
@@ -348,10 +351,12 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			if (!letter || !sender) return undefined;
 			const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
 			const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
+			// The answer, and a letter that ends a wait for it, must reach the waiter: both pass a full window.
+			const endsWait = answersOpenQuestion(letter, sender.relation) || wakesAnswerWait(letter, sender.relation);
 
 			return {
 				sender: letter.from.inbox,
-				priority: isPriorityLetter(kind, sender.relation, answersOpenQuestion(letter, sender.relation), wakes),
+				priority: isPriorityLetter(kind, sender.relation, endsWait, wakes),
 			};
 		};
 
@@ -521,28 +526,40 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (event.reason === "reload" && place) recovery.reloading(shutdownCtx, place);
 	});
 
-	return { start };
+	function unreadWake(): IncomingMessageDetails | undefined {
+		if (!place || !ctx) return undefined;
+
+		// The session's own entries decide, not the last poll of the transcript file: Pi records a delivered steer
+		// before the model's next call runs, and a wait call is rare enough for one pass over the entries.
+		return recovery.unreadWake(
+			place.inbox,
+			letterIdsInSession(ctx.sessionManager.getEntries(), SUBAGENT_MESSAGE_CUSTOM_TYPE),
+		);
+	}
+
+	return { start, unreadWake };
 }
 
 /**
- * Install the receiver for this child session. Nothing is installed when
- * messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`) or outside a subagent.
- * An `llm-as-a-verifier` attempt gets a receiver that only refuses
+ * Install the receiver for this child session; returns it, so the wait for an
+ * answer can ask what it holds (`answer-wait-tool.ts`). Nothing is installed
+ * when messaging is off (`PI_SUBAGENT_DISABLE_MESSAGING=1`) or outside a
+ * subagent. An `llm-as-a-verifier` attempt gets a receiver that only refuses
  * (`attempt-intake-refusal.ts`): attempts stay independent.
  */
 export function installMessageReceiver(
 	pi: ExtensionAPI,
 	env: NodeJS.ProcessEnv,
 	options: MessageReceiverOptions = {},
-): void {
+): InboxReceiver | undefined {
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile) return;
+	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile) return undefined;
 
 	if (isVerifierAttemptSession(sessionFile)) {
 		installAttemptIntakeRefusal(pi, inboxPathForSession(sessionFile), options);
 
-		return;
+		return undefined;
 	}
 
 	// The parent passes its inbox and agent at launch, resume and wrap-up; an empty inbox means the child cannot
@@ -556,7 +573,7 @@ export function installMessageReceiver(
 		tree: launchedTreeDirectory(env),
 	};
 
-	installInboxReceiver(pi, {
+	const receiver = installInboxReceiver(pi, {
 		...options,
 		// The rule this child launched with, from `PI_SUBAGENT_MESSAGE_FROM`.
 		messageFrom: readOwnMessageRules(env).messageFrom,
@@ -570,4 +587,6 @@ export function installMessageReceiver(
 	pi.on("session_shutdown", (event, ctx) => {
 		if (event.reason === "quit" && ctx.sessionManager.getSessionFile() === undefined) removeInbox(place.inbox);
 	});
+
+	return receiver;
 }

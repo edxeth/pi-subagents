@@ -1,7 +1,14 @@
 import { describe, it, type TestContext } from "node:test";
 import { createLetterId, inboxPathForSession } from "../../src/session/inbox.ts";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
-import { FINAL_REPORT, startWaitChild, WAIT_QUESTION, type WaitChild } from "../support/answer-wait-child.ts";
+import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
+import {
+	FINAL_REPORT,
+	startWaitChild,
+	WAIT_QUESTION,
+	type WaitChild,
+	type WaitChildOptions,
+} from "../support/answer-wait-child.ts";
 import { answerLetters } from "../support/child-question.ts";
 import { assert } from "../support/index.ts";
 
@@ -13,10 +20,24 @@ import { assert } from "../support/index.ts";
  * (Pi's print mode exits once nothing referenced is left), end at its reply
  * deadline as "needs input" (exit 0, never a timeout), and exit at once on
  * SIGTERM during the wait (Pi's print-mode signal handler disposes the
- * session; the wait ends at `session_shutdown`).
+ * session; the wait ends at `session_shutdown`). A request from the parent
+ * ends the wait too (the model reads it and waits again); a note waits. With
+ * Pi's default `steeringMode` (one queued steer per request) a note queued
+ * before the request takes the next request, and the request is still queued:
+ * the next wait returns at once so that the tool boundary delivers it.
  */
 
 const ANSWER = "Use schema v2.";
+
+const NOTE = "FYI: the staging database is back.";
+
+const REQUEST = "Stop waiting for a moment: check the staging database, then wait for my answer again.";
+
+/** Real time a letter gets to end the wait after it is written, generous for a loaded machine. */
+const WAKE_MS = 10_000;
+
+/** Real time a note gets to (wrongly) end the wait before the test moves on. */
+const NOTE_SETTLE_MS = 2_500;
 
 /** Pi's print mode exits with 128 + 15 after SIGTERM. */
 const SIGTERM_EXIT_CODE = 143;
@@ -29,6 +50,32 @@ const PROMPT_EXIT_MS = 3_000;
 
 /** How long a started child may take to end its run after the answer or its short reply deadline, generous for a loaded machine. */
 const RUN_END_MS = 30_000;
+
+/** The messages of a logged request after the system prompt, each as its role and a short text, for a failure message. */
+function outline(request: string): string {
+	const messages = parseJson(request);
+
+	if (!Array.isArray(messages)) return request.slice(0, 200);
+
+	return messages
+		.slice(1)
+		.map((message) => {
+			if (!isJsonObject(message)) return "?";
+			const { role, content } = message;
+			const blocks = Array.isArray(content) ? content : [content];
+
+			const text = blocks
+				.map((block) =>
+					isJsonObject(block)
+						? (readJsonString(block.text) ?? readJsonString(block.name) ?? "")
+						: (readJsonString(block) ?? ""),
+				)
+				.join(" ");
+
+			return `${readJsonString(role) ?? "?"}: ${text.replace(/\s+/g, " ").slice(0, 160)}`;
+		})
+		.join("\n");
+}
 
 async function waitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
 	const deadline = Date.now() + ms;
@@ -68,8 +115,12 @@ async function exitWithin(
 }
 
 /** Start the child and act as its parent's receiver, which accepts the question; returns the question's id. */
-async function askingChild(t: TestContext, replyDeadlineSeconds: number): Promise<{ child: WaitChild; id: string }> {
-	const child = startWaitChild(replyDeadlineSeconds);
+async function askingChild(
+	t: TestContext,
+	replyDeadlineSeconds: number,
+	options: WaitChildOptions = {},
+): Promise<{ child: WaitChild; id: string }> {
+	const child = startWaitChild(replyDeadlineSeconds, options);
 	const sent: string[] = [];
 	const parent = setInterval(() => sent.push(...answerLetters(child.parentInbox, "accepted", "idle")), 20);
 	t.after(() => {
@@ -79,6 +130,48 @@ async function askingChild(t: TestContext, replyDeadlineSeconds: number): Promis
 	await waitUntil(() => sent.length > 0, START_MS, "the question letter");
 
 	return { child, id: sent[0] };
+}
+
+/**
+ * A note, then a request, during the first wait; the model waits again until the answer. Returns the requests
+ * after the one that held the wake, and the question's id, once the child has finished.
+ */
+async function requestDuringWait(t: TestContext, options: WaitChildOptions) {
+	const { child, id } = await askingChild(t, 60, options);
+	await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	const parent = { inbox: child.parentInbox, name: "root", agent: "", cwd: process.cwd() };
+	const to = { label: "scout", inbox: inboxPathForSession(child.sessionFile) };
+
+	publishLetter(to, parent, { kind: "note", body: NOTE, replyTo: undefined }, createLetterId());
+	await new Promise((resolve) => setTimeout(resolve, NOTE_SETTLE_MS));
+	assert.equal(child.requests().length, 2, "a note does not end the wait");
+
+	publishLetter(to, parent, { kind: "request", body: REQUEST, replyTo: undefined }, createLetterId());
+	await waitUntil(() => child.requests().length >= 3, WAKE_MS, "the model request after the request letter");
+	const woken = child.requests()[2];
+	assert.match(woken, /A request from your parent arrived while you waited/);
+	assert.match(woken, new RegExp(`Your question ${id} stays open`));
+	assert.ok(woken.includes(NOTE), "the note that waited comes with the wake");
+
+	// The model reads what it got and waits again, until the answer ends the last wait.
+	await waitUntil(() => child.requests().length >= (options.waits ?? 1) + 1, WAKE_MS, "the last wait call");
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	publishLetter(to, parent, { kind: "note", body: ANSWER, replyTo: id }, createLetterId());
+	const exit = await exitWithin(child, RUN_END_MS, "after the answer");
+	assert.equal(exit.code, 0, child.stderr());
+	const requests = child.requests();
+	assert.equal(requests.length, (options.waits ?? 1) + 2, "the model was asked once after each wait");
+	const last = requests.at(-1) ?? "";
+	assert.ok(
+		new RegExp(`The answer to your question ${id} arrived`).test(last),
+		`the last request holds the answer:\n${outline(last)}`,
+	);
+	assert.ok(last.includes(ANSWER), "the answer is in the last request");
+	assert.equal(child.sidecar()?.type, "done");
+	assert.equal(child.stdout().trim(), FINAL_REPORT, "print mode printed the final report");
+
+	return { requests, id };
 }
 
 void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
@@ -102,6 +195,21 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		assert.ok(requests[2].includes(ANSWER), "the answer is in the next request");
 		assert.equal(child.sidecar()?.type, "done");
 		assert.equal(child.stdout().trim(), FINAL_REPORT, "print mode printed the final report");
+	});
+
+	void it("a request from the parent ends the wait and the child waits again; a note does not (steeringMode all)", async (t) => {
+		const { requests } = await requestDuringWait(t, { waits: 2, steeringMode: "all" });
+
+		assert.ok(requests[2].includes(REQUEST), "the request is in the request after the wake, with the note");
+	});
+
+	void it("with one steer per request, the queued request returns the next wait at once, and the model reads it next", async (t) => {
+		const { requests, id } = await requestDuringWait(t, { waits: 3, steeringMode: "one-at-a-time" });
+
+		assert.ok(!requests[2].includes(REQUEST), "the note took the request after the wake; the request is still queued");
+		assert.match(requests[3], /A request from your parent is still queued for you/);
+		assert.match(requests[3], new RegExp(`Your question ${id} stays open`));
+		assert.ok(requests[3].includes(REQUEST), "the request arrived at the tool boundary of the returned wait");
 	});
 
 	void it("the reply deadline ends the run as needs input with the question, never as a timeout", async (t) => {

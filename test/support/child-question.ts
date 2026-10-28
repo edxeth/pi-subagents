@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	claimLetter,
 	inboxPathForSession,
@@ -58,6 +59,10 @@ export interface Child {
 	sessionFile: string;
 	parentInbox: string;
 	recorder: ExtensionRecorder;
+	/** The context of the run that asks. */
+	ctx: ExtensionContext;
+	/** The context's session; a test appends to it what Pi would record. */
+	sessionManager: SessionManager;
 	ask(params: { to?: string; message?: string; kind?: string }, signal?: AbortSignal): Promise<ToolResult>;
 	/** How many times the run asked Pi to shut the session down. */
 	shutdowns(): number;
@@ -99,11 +104,14 @@ export function loadChild(
 
 	const recorder = new ExtensionRecorder();
 
+	const sessionManager = SessionManager.inMemory();
+
 	// The run is inside Pi's agent loop, which has a live abort signal.
 	const ctx = extensionContext({
 		mode: "print",
 		hasUI: false,
 		cwd: "/repo",
+		sessionManager,
 		isIdle: () => false,
 		signal: new AbortController().signal,
 	});
@@ -124,6 +132,8 @@ export function loadChild(
 		sessionFile,
 		parentInbox: inbox,
 		recorder,
+		ctx,
+		sessionManager,
 		ask: async (params, signal) => {
 			const tool = recorder.tools.get("subagent_message");
 			assert.ok(tool, "the child has subagent_message");

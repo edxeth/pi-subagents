@@ -150,7 +150,7 @@ A reply to a question whose run already ended without the answer. It arrives as 
 _Avoid_: Stale answer, expired reply.
 
 **Wake**:
-A model turn that a tree message starts in an idle tree member. Only messages that ask the receiver to act can wake it; a waking message passes a full delivery window.
+A model turn that a tree message starts in an idle tree member, or the end of a child's wait for its answer (`subagent_wait_answer`) that a tree message causes. Only messages that ask the receiver to act can wake it (a request, a question, or the answer to its open question); a waking message passes a full delivery window.
 _Avoid_: Trigger, interrupt.
 
 **Durable turn**:

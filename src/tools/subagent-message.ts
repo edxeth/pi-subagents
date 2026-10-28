@@ -43,7 +43,7 @@ export interface SubagentMessageToolOptions {
 const PARAMETER_DESCRIPTIONS = {
 	to: 'Whom to message, from the reach in this description: "parent", "root", a member id, a tree path such as "root/auth-scout", or a name when it is unique in the tree.',
 	message: "Plain text, at most 2 KiB. Send paths, commits, line ranges and the decision, not transcripts.",
-	kind: "note (default): read at the receiver's next step; does not wake an idle receiver. request: wakes an idle receiver to act. question: only from a child to its own parent, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer.",
+	kind: "note (default): read at the receiver's next step; does not wake an idle receiver. request: wakes an idle receiver to act, and ends a child's wait for an answer. question: only from a child to its own parent, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer.",
 	reply_to: "The id of the message this one answers.",
 };
 

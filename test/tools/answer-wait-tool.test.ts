@@ -1,0 +1,185 @@
+import type { TestContext } from "node:test";
+import { publishLetter } from "../../src/runtime/message-sender.ts";
+import { noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
+import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
+import { answerLetters, type Child, loadChild, type ToolResult, textOf } from "../support/child-question.ts";
+import { assert, describe, it, sleep, toolContext } from "../support/index.ts";
+
+/**
+ * `subagent_wait_answer` through the real child extension, in this process
+ * (ADR 0006, "Questions"; ticket 14; `src/tools/answer-wait-tool.ts`): a
+ * letter that is not a note ends the wait and the question stays open, a note
+ * waits, the answer wins over a wake shown in the same drain, and a wake the
+ * session does not hold yet returns a new wait at once. The parent is a
+ * faithful fake: it claims the question and writes its receipt, then writes
+ * letters into the child's inbox, which the child's real receiver reads.
+ */
+
+const PARENT = { inbox: "", name: "root", agent: "", cwd: "/repo" };
+
+/** Real time the child's receiver gets to claim and show a letter. */
+const SHOW_MS = 3000;
+
+/** Real time a note gets to (wrongly) end the wait before the test moves on. */
+const NOTE_SETTLE_MS = 300;
+
+interface WaitingChild {
+	child: Child;
+	/** The question's id. */
+	id: string;
+	inbox: string;
+	/** Start one `subagent_wait_answer` call. */
+	wait(): Promise<ToolResult>;
+	/** Write a letter from the parent into the child's inbox; returns its id. */
+	send(kind: "note" | "request", body: string, replyTo?: string): string;
+}
+
+async function waitFor(condition: () => boolean, what: string): Promise<void> {
+	const deadline = Date.now() + SHOW_MS;
+
+	while (!condition()) {
+		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+		// Polling is sequential by nature.
+		// oxlint-disable-next-line no-await-in-loop
+		await sleep(5);
+	}
+}
+
+/** Whether `pending` has settled, checked after the other microtasks of this tick ran. */
+async function settled(pending: Promise<unknown>): Promise<boolean> {
+	let done = false;
+	void pending.then(
+		() => (done = true),
+		() => (done = true),
+	);
+	await sleep(0);
+
+	return done;
+}
+
+/** Load the child as a run that asked a live question, with its receiver reading its inbox. */
+async function askingChild(t: TestContext): Promise<WaitingChild> {
+	const child = loadChild(t);
+	child.start();
+	child.recorder.emit({ type: "agent_start" }, child.ctx);
+	const ids: string[] = [];
+	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
+
+	try {
+		await child.ask({});
+	} finally {
+		clearInterval(parent);
+	}
+
+	const inbox = inboxPathForSession(child.sessionFile);
+	const tool = child.recorder.tools.get("subagent_wait_answer");
+	assert.ok(tool, "the child has subagent_wait_answer");
+
+	return {
+		child,
+		id: ids[0],
+		inbox,
+		wait: async () => {
+			const result: ToolResult = await tool.execute("wait", {}, undefined, undefined, toolContext({ cwd: "/repo" }));
+
+			return result;
+		},
+		send(kind, body, replyTo) {
+			const letterId = createLetterId();
+			publishLetter(
+				{ label: "scout", inbox },
+				{ ...PARENT, inbox: child.parentInbox },
+				{ kind, body, replyTo },
+				letterId,
+			);
+
+			return letterId;
+		},
+	};
+}
+
+/** Whether the child's receiver showed letter `id` to its model. */
+function wasShown(child: Child, id: string): boolean {
+	return child.recorder.sentMessages.some(({ message }) => JSON.stringify(message.details).includes(id));
+}
+
+void describe("subagent_wait_answer and letters that are not the answer (ticket 14)", () => {
+	void it("a request from the parent ends the wait, the question stays open, and the receipt names the wait", async (t) => {
+		const asking = await askingChild(t);
+		const pending = asking.wait();
+
+		const request = asking.send("request", "Stop waiting for a moment: check the build, then wait again.");
+		const result = await pending;
+
+		assert.match(textOf(result), /^A request from your parent arrived while you waited: it follows as a message\./);
+		assert.match(textOf(result), new RegExp(`Your question ${asking.id} stays open with its reply deadline`));
+		assert.equal(result.terminate, undefined);
+		assert.deepEqual(result.details, { questionId: asking.id, end: "woken" });
+		assert.equal(openQuestion()?.id, asking.id, "the question stays open");
+		assert.equal(asking.child.recorder.sentMessages.length, 1, "one letter was shown before the wait returned");
+		assert.ok(wasShown(asking.child, request), "the request was shown before the wait returned");
+		assert.equal(
+			takeReceipt(asking.inbox, request)?.detail,
+			`waiting for your answer to ${asking.id}; this request ends its wait`,
+		);
+	});
+
+	void it("a note waits, and its receipt tells the parent how to end the wait; the answer then ends it", async (t) => {
+		const asking = await askingChild(t);
+		const pending = asking.wait();
+
+		const note = asking.send("note", "FYI: the build is green.");
+		await waitFor(() => wasShown(asking.child, note), "the note to be shown");
+		await sleep(NOTE_SETTLE_MS);
+		assert.equal(await settled(pending), false, "a note does not end the wait");
+		assert.equal(
+			takeReceipt(asking.inbox, note)?.detail,
+			`waiting for your answer to ${asking.id}; it reads this note when the wait ends: reply with reply_to ${asking.id}, or send a request`,
+		);
+
+		const answer = asking.send("note", "Use schema v2.", asking.id);
+		const result = await pending;
+		assert.match(textOf(result), new RegExp(`^The answer to your question ${asking.id} arrived`));
+		assert.equal(openQuestion(), undefined, "the question is answered");
+		assert.equal(
+			takeReceipt(asking.inbox, answer)?.detail,
+			`waiting for your answer to ${asking.id}; this reply ends its wait`,
+		);
+	});
+
+	void it("a request and the answer shown in one drain: the wait returns once, with the answer", async (t) => {
+		const asking = await askingChild(t);
+		const pending = asking.wait();
+		const from = { name: "root", agent: "" };
+
+		// The receiver shows both letters of one drain before the wait's promise can run.
+		noteShownLetter({ id: createLetterId(), kind: "request", replyTo: undefined, from }, "parent");
+		noteShownLetter({ id: createLetterId(), kind: "note", replyTo: asking.id, from }, "parent");
+		const result = await pending;
+
+		assert.match(textOf(result), new RegExp(`^The answer to your question ${asking.id} arrived`));
+		assert.deepEqual(result.details, { questionId: asking.id, end: "answered" });
+	});
+
+	void it("a request shown before the wait and not yet in the session returns the wait at once; once the session holds it, the wait waits", async (t) => {
+		const asking = await askingChild(t);
+		const request = asking.send("request", "Check the build first.");
+		await waitFor(() => wasShown(asking.child, request), "the request to be shown");
+
+		const first = await asking.wait();
+		assert.match(textOf(first), /^A request from your parent is still queued for you: it follows as a message\./);
+		assert.match(textOf(first), new RegExp(`Your question ${asking.id} stays open`));
+		assert.deepEqual(first.details, { questionId: asking.id, end: "woken" });
+
+		// Pi records the steer when it delivers it to the model's next request.
+		const sent = asking.child.recorder.sentMessages.at(-1)?.message;
+		assert.ok(sent);
+		asking.child.sessionManager.appendCustomMessageEntry(sent.customType, sent.content, sent.display, sent.details);
+		const pending = asking.wait();
+		await sleep(NOTE_SETTLE_MS);
+		assert.equal(await settled(pending), false, "a wake the session holds was read: the wait waits");
+
+		asking.send("note", "Use schema v2.", asking.id);
+		assert.match(textOf(await pending), new RegExp(`^The answer to your question ${asking.id} arrived`));
+	});
+});

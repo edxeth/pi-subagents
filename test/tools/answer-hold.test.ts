@@ -39,6 +39,11 @@ const INTERACTIVE_AUTO_EXIT = {
 
 const REPORT = "The tables are imported; the schema table waits for the answer.";
 
+/** The parent's reply to question `id`, as the receiver shows it. */
+function answerLetter(id: string) {
+	return { id: "m-1a2b3c4d", kind: "note", replyTo: id, from: { name: "root", agent: "" } };
+}
+
 /** One runtime of the child extension in a TUI pane. */
 interface Runtime {
 	recorder: ExtensionRecorder;
@@ -134,7 +139,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(answersAwaitedQuestion({ replyTo: "m-00000000" }, "parent"), false);
 
 		// The receiver shows the answer; it starts a turn, and the run that follows ends normally.
-		noteShownLetter({ id: "m-1a2b3c4d", replyTo: pane.id }, "parent");
+		noteShownLetter(answerLetter(pane.id), "parent");
 		pane.recorder.emit(agentStartEvent(), pane.ctx);
 		assert.equal(lastStatus(pane), undefined, "the hold ended with the new run");
 		endTurn(t, pane, "Imported with schema v2.");
@@ -169,7 +174,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 	void it("the shown answer ends the hold: a run preparation that crosses the old deadline ends nothing", async (t) => {
 		const pane = await paneWithOpenQuestion(t);
 		endTurn(t, pane);
-		noteShownLetter({ id: "m-1a2b3c4d", replyTo: pane.id }, "parent");
+		noteShownLetter(answerLetter(pane.id), "parent");
 
 		assert.equal(lastStatus(pane), undefined, "the hold ended with the answer");
 		assert.equal(pane.input(), undefined, "the hold stopped reading the terminal");
@@ -195,7 +200,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.ok(next.input(), "the new runtime reads the terminal");
 		assert.equal(sidecar(pane.child.sessionFile), undefined, "a reload is not an end of the run");
 
-		noteShownLetter({ id: "m-1a2b3c4d", replyTo: pane.id }, "parent");
+		noteShownLetter(answerLetter(pane.id), "parent");
 		next.recorder.emit(agentStartEvent(), next.ctx);
 		endTurn(t, next, "Imported with schema v2.");
 		assert.equal(next.shutdowns(), 1);
@@ -250,7 +255,10 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 			true,
 			"the letter sent after it waits with it and comes after it",
 		);
-		assert.equal(takeReceipt(inbox, answerId)?.detail, "idle; this request starts a turn");
+		assert.equal(
+			takeReceipt(inbox, answerId)?.detail,
+			`waiting for your answer to ${pane.id}; this reply ends its wait`,
+		);
 		assert.equal(openQuestion(), undefined, "it answers the question");
 		next.recorder.emit(agentStartEvent(), next.ctx);
 		endTurn(t, next, "Imported with schema v2.");

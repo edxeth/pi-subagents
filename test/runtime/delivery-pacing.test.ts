@@ -1,7 +1,12 @@
 import { join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
-import { answeredBy, forgetOpenQuestion, recordOpenQuestion } from "../../src/runtime/open-question.ts";
+import {
+	answeredBy,
+	forgetOpenQuestion,
+	recordOpenQuestion,
+	setWaitingForAnswer,
+} from "../../src/runtime/open-question.ts";
 import {
 	countUnreadFrom,
 	createLetterId,
@@ -22,9 +27,9 @@ import { inputEvent, sessionShutdownEvent, sessionStartEvent } from "../tools/ex
  * window shows at most 8 KiB of rendered letters (the first letter of a window
  * always passes); the next window opens when the model answers, never on a poll;
  * the letters a member is blocked on (the answer to its open question,
- * a child's question, a letter that wakes an idle receiver) pass a full window
- * with their sender's earlier letters, in order. Nothing is dropped for volume
- * and nothing counts against a task.
+ * a child's question, a letter that wakes an idle receiver or ends a wait for
+ * the answer) pass a full window with their sender's earlier letters, in order.
+ * Nothing is dropped for volume and nothing counts against a task.
  */
 
 const PARENT: LetterSender = { inbox: "/sessions/parent.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
@@ -266,6 +271,47 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 			);
 		} finally {
 			h.stop();
+		}
+	});
+
+	void it("passes a request that ends a working member's wait for its answer through a full window, and names the wait in each receipt", async () => {
+		const h = startedReceiver();
+		const question = createLetterId();
+		recordOpenQuestion({ id: question, body: "Which schema?", askedAt: Date.now() });
+		// The member waits in subagent_wait_answer: a tool call of a run, not an idle session.
+		setWaitingForAnswer(true);
+		h.setIdle(false);
+		h.recorder.emit({ type: "agent_start" }, h.ctx);
+
+		try {
+			const note = letter({ body: "A note waits.", sentAt: Date.now() });
+			writeLetter(h.inbox, note);
+			const noteReceipt = await waitForReceipt(h.inbox, note.id);
+			assert.equal(noteReceipt.verdict, "accepted");
+			assert.equal(
+				noteReceipt.detail,
+				`waiting for your answer to ${question}; it reads this note when the wait ends: reply with reply_to ${question}, or send a request`,
+			);
+
+			for (let index = 0; index < 6; index += 1) writeLetter(h.inbox, bigNote(index));
+			await sleep(POLLS_MS);
+			assert.ok(listPendingLetters(h.inbox).length > 0, "the window is full and notes wait");
+
+			const request = letter({ kind: "request", body: "Stop waiting; check the build.", sentAt: Date.now() + 100 });
+			writeLetter(h.inbox, request);
+			const receipt = await waitForReceipt(h.inbox, request.id);
+			assert.equal(receipt.verdict, "accepted");
+			assert.equal(receipt.detail, `waiting for your answer to ${question}; this request ends its wait`);
+			assert.equal(h.shownBodies().at(-1), request.body, "the request passes the full window");
+			assert.deepEqual(
+				h.recorder.sentMessages.at(-1)?.options,
+				{ deliverAs: "steer", triggerTurn: true },
+				"shown as a steer: the wait's tool call returns, and the next request holds it",
+			);
+		} finally {
+			setWaitingForAnswer(false);
+			h.stop();
+			forgetOpenQuestion();
 		}
 	});
 

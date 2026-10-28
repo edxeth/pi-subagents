@@ -120,6 +120,8 @@ export interface ClaimedLetterRecovery {
 	releaseHeld(ctx: ExtensionContext): void;
 	/** The letters of `inbox` shown and not known to be held, by id, with their rendered bytes (`delivery-window.ts`). */
 	unheld(inbox: string): Map<string, number>;
+	/** The first letter of `inbox` shown, not among the `held` ids the session holds, and not a note: it wakes a wait that starts now. */
+	unreadWake(inbox: string, held: ReadonlySet<string>): IncomingMessageDetails | undefined;
 	/** At `agent_settled`: show again the due letters the session does not hold. */
 	settled(ctx: ExtensionContext, place: RecoveryPlace, aborted: boolean): void;
 	/** At the reload shutdown, in the TUI: show again, without a turn, the due letters the session does not hold. */
@@ -221,6 +223,15 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps): Cla
 			}
 
 			return bytes;
+		},
+		unreadWake(inbox, heldIds) {
+			for (const [id, letter] of shown) {
+				if (letter.inbox !== inbox || !letter.message || heldIds.has(id)) continue;
+
+				if (letter.message.details.kind !== "note") return letter.message.details;
+			}
+
+			return undefined;
 		},
 		settled(ctx, place, aborted) {
 			for (const letter of missingDue(ctx, place)) {

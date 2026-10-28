@@ -9,9 +9,12 @@ import { createTestDir } from "./fixtures.ts";
  * A real `pi -p` child process for the reply wait of ticket 14 (ADR 0006,
  * "Questions"): Pi's own CLI in print mode, with the child extension of this
  * checkout and an offline provider that scripts the model. The model asks its
- * parent a question, calls `subagent_wait_answer`, and ends with
- * `FINAL_REPORT` once the wait returns. The test acts as the parent: it
- * answers the receipts in the parent inbox and writes the reply letter.
+ * parent a question, calls `subagent_wait_answer` (`waits` times: once by
+ * default; twice when a wait that a parent's request ended is to be repeated),
+ * and ends with `FINAL_REPORT` once the last wait returns. The test acts as
+ * the parent: it answers the receipts in the parent inbox and writes the reply
+ * letter. `parentPid` names the process the child takes for its parent's
+ * (`PI_SUBAGENT_PARENT_PID`); the test process by default.
  */
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
@@ -26,8 +29,8 @@ export const WAIT_QUESTION = "Which schema version does the import use: v1 or v2
 
 export const FINAL_REPORT = "Imported the tables with the answered schema version.";
 
-/** The scripted model: the question, then the wait, then the final report; the request log names each call. */
-function providerSource(requestLog: string): string {
+/** The scripted model: the question, then `waits` wait calls, then the final report; the request log names each call. */
+function providerSource(requestLog: string, waits: number): string {
 	return `import { appendFileSync } from "node:fs";
 import { AssistantMessageEventStream } from ${JSON.stringify(EVENT_STREAM)};
 
@@ -61,7 +64,7 @@ export default function (pi) {
 			if (requests === 1) {
 				return reply([{ type: "toolCall", id: "ask", name: "subagent_message", arguments: { to: "parent", kind: "question", message: ${JSON.stringify(WAIT_QUESTION)} } }], "toolUse");
 			}
-			if (requests === 2) return reply([{ type: "toolCall", id: "wait", name: "subagent_wait_answer", arguments: {} }], "toolUse");
+			if (requests <= 1 + ${waits}) return reply([{ type: "toolCall", id: "wait" + requests, name: "subagent_wait_answer", arguments: {} }], "toolUse");
 			return reply([{ type: "text", text: ${JSON.stringify(FINAL_REPORT)} }], "stop");
 		},
 	});
@@ -83,14 +86,26 @@ export interface WaitChild {
 	stderr(): string;
 }
 
+export interface WaitChildOptions {
+	/** How many times the model calls `subagent_wait_answer` before its final report; 1 by default. */
+	waits?: number;
+	/** The pid the child takes for its parent's process; the test process by default. */
+	parentPid?: number;
+	/** Pi's `steeringMode` setting for the child: how many queued steers one model request takes; Pi's default (one) when unset. */
+	steeringMode?: "all" | "one-at-a-time";
+}
+
 /** Start the child; `replyDeadlineSeconds` is its `PI_SUBAGENT_REPLY_DEADLINE`. */
-export function startWaitChild(replyDeadlineSeconds: number): WaitChild {
+export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildOptions = {}): WaitChild {
 	const dir = createTestDir();
 	const agentDir = join(dir, "agent");
 	mkdirSync(agentDir, { recursive: true });
+
+	if (options.steeringMode)
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ steeringMode: options.steeringMode }));
 	const requestLog = join(dir, "requests.jsonl");
 	const provider = join(dir, "offline-provider.mjs");
-	writeFileSync(provider, providerSource(requestLog));
+	writeFileSync(provider, providerSource(requestLog, options.waits ?? 1));
 	const sessionFile = join(dir, "scout.jsonl");
 	const parentInbox = inboxPathForSession(join(dir, "parent.jsonl"));
 	mkdirSync(parentInbox, { recursive: true, mode: 0o700 });
@@ -105,7 +120,7 @@ export function startWaitChild(replyDeadlineSeconds: number): WaitChild {
 		PI_OFFLINE: "1",
 		PI_SUBAGENT_SESSION: sessionFile,
 		PI_SUBAGENT_PARENT_INBOX: parentInbox,
-		PI_SUBAGENT_PARENT_PID: String(process.pid),
+		PI_SUBAGENT_PARENT_PID: String(options.parentPid ?? process.pid),
 		PI_SUBAGENT_PARENT_AGENT: "",
 		PI_SUBAGENT_NAME: "scout",
 		PI_SUBAGENT_AGENT: "worker",
@@ -127,8 +142,9 @@ export function startWaitChild(replyDeadlineSeconds: number): WaitChild {
 			provider,
 			"--model",
 			"offline/offline",
-			"--session-dir",
-			join(dir, "sessions"),
+			// As a real launch starts a child (`src/launch/prep.ts`): the transcript is the file the parent named.
+			"--session",
+			sessionFile,
 			"Import the tables.",
 		],
 		{ cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] },

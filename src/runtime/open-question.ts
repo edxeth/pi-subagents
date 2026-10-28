@@ -15,6 +15,10 @@ import type { EnvelopeRelation } from "./tree-view.ts";
  * a background child and the hold of an interactive auto-exit child listen
  * for the answer here, and a question whose run ended unanswered is "ended",
  * so a reply to it that arrives later is marked late (`reply-standing.ts`).
+ * While either waits (`waiting`), a letter that is not a note wakes the
+ * waiter as a request wakes an idle session: the receiver gives it priority
+ * and the background wait ends when it is shown (`wakesAnswerWait`,
+ * `onWakeLetter`); the question stays open.
  *
  * It lives in a versioned `globalThis` slot, so a `/reload` of the child
  * keeps it; a new process (a resume) starts with none, because the answer
@@ -46,10 +50,19 @@ interface OpenQuestionSlot {
 	withdrawn?: Map<string, string | undefined>;
 	/** Questions whose run ended unanswered in this process ("needs input"). */
 	ended?: Set<string>;
-	/** True while an interactive auto-exit child stays open only to wait for the answer. */
+	/** True while this member waits for the answer: in `subagent_wait_answer`, or as an interactive auto-exit child that stays open for it. */
 	waiting?: boolean;
 	/** Called when the open question is answered, ended or withdrawn. */
 	listeners?: Set<() => void>;
+	/** Called when the receiver shows a letter that wakes the waiter (`wakesAnswerWait`). */
+	wakeListeners?: Set<(letter: WakeLetter) => void>;
+}
+
+/** A letter the receiver showed that wakes a waiting member, as the wait's tool result names it. */
+export interface WakeLetter {
+	kind: string;
+	relation: EnvelopeRelation;
+	from: { name: string; agent: string };
 }
 
 declare global {
@@ -154,13 +167,55 @@ export function answersOpenQuestion(letter: { replyTo: string | undefined }, rel
 	return open !== undefined && relation === "parent" && letter.replyTo === open.id;
 }
 
-/** The receiver showed a letter: a reply from the parent to the open question answers it. */
-export function noteShownLetter(letter: { id: string; replyTo: string | undefined }, relation: EnvelopeRelation): void {
+/**
+ * True when showing this letter wakes a member that waits for its answer: the
+ * member waits (`waiting`), the letter is not a note (a note never wakes an
+ * idle receiver), and it is not the answer, which settles the question
+ * instead. A background wait ends and returns the letter's arrival; an idle
+ * interactive hold wakes through the receiver's own wake rule. The receiver
+ * gives such a letter priority through a full delivery window, as it does the
+ * answer: the wait cannot end otherwise.
+ */
+export function wakesAnswerWait(
+	letter: { kind: string; replyTo: string | undefined },
+	relation: EnvelopeRelation,
+): boolean {
+	return slot().waiting === true && letter.kind !== "note" && !answersOpenQuestion(letter, relation);
+}
+
+/**
+ * The receiver showed a letter: a reply from the parent to the open question
+ * answers it; another letter that wakes the waiter (`wakesAnswerWait`) is
+ * passed to the wake listeners.
+ */
+export function noteShownLetter(
+	letter: { id: string; kind: string; replyTo: string | undefined; from: { name: string; agent: string } },
+	relation: EnvelopeRelation,
+): void {
 	const open = slot().open;
 
-	if (!open || !answersOpenQuestion(letter, relation)) return;
-	(slot().answered ??= new Map()).set(open.id, letter.id);
-	settle();
+	if (!open) return;
+
+	if (answersOpenQuestion(letter, relation)) {
+		(slot().answered ??= new Map()).set(open.id, letter.id);
+		settle();
+
+		return;
+	}
+
+	if (!wakesAnswerWait(letter, relation)) return;
+	const wake: WakeLetter = { kind: letter.kind, relation, from: letter.from };
+
+	// A listener that unsubscribes while this runs is safe: a Set skips entries deleted during iteration.
+	for (const listener of slot().wakeListeners ?? []) listener(wake);
+}
+
+/** Call `listener` when the receiver shows a letter that wakes the waiter; returns the unsubscribe. */
+export function onWakeLetter(listener: (letter: WakeLetter) => void): () => void {
+	const listeners = (slot().wakeListeners ??= new Set());
+	listeners.add(listener);
+
+	return () => listeners.delete(listener);
 }
 
 /** The id of the letter that answered question `id` in this process, if one did. */
@@ -181,9 +236,20 @@ export function onQuestionSettled(listener: () => void): () => void {
 	return () => listeners.delete(listener);
 }
 
-/** An interactive auto-exit child stays open only for the answer (`src/tools/answer-hold.ts`). */
+/**
+ * This member waits for the answer: in `subagent_wait_answer`
+ * (`src/tools/answer-wait-tool.ts`), or as an interactive auto-exit child
+ * that stays open only for it (`src/tools/answer-hold.ts`).
+ */
 export function setWaitingForAnswer(waiting: boolean): void {
 	slot().waiting = waiting;
+}
+
+/** The question this member waits for the answer to right now, if it waits (`setWaitingForAnswer`). */
+export function awaitedQuestionId(): string | undefined {
+	const current = slot();
+
+	return current.waiting === true ? current.open?.id : undefined;
 }
 
 /** True when this letter is the answer an idle child stays open for: showing it starts a turn whatever its kind. */

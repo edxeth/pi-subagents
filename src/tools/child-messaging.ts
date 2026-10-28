@@ -83,7 +83,7 @@ export function installChildMessaging(
 ): void {
 	// Before the receiver: its intake reads the record this session start writes. The receiver reads the same directory.
 	const directory = installChildTreeMembership(pi, env);
-	installMessageReceiver(pi, env);
+	const receiver = installMessageReceiver(pi, env);
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
 	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
@@ -124,7 +124,15 @@ export function installChildMessaging(
 		!env.PI_SUBAGENT_SURFACE &&
 		canAskParent(messageTo, deniedTools, parentFactsFromAgent(launchedParentAgent(env)));
 
-	if (waitTool) registerAnswerWaitTool(pi, outcome, deadlineMs);
+	if (waitTool) {
+		registerAnswerWaitTool(pi, {
+			outcome,
+			deadlineMs,
+			// The receiver exists whenever the tool does: both need the session file and messaging on.
+			unreadWake: () => receiver?.unreadWake(),
+		});
+	}
+
 	// For every child that can ask, whether it waits in the tool, keeps working, or holds its pane open.
 	const lateReceipts = installLateReceiptWatch(pi, createLateReceiptCheck(outcome));
 	const parent = parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined;

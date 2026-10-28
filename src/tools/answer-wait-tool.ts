@@ -1,9 +1,13 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { IncomingMessageDetails } from "../runtime/claimed-letter-recovery.ts";
 import { armDeadline } from "../runtime/deadline-timer.ts";
 import {
 	answeredBy,
 	onQuestionSettled,
+	onWakeLetter,
 	openQuestion,
+	setWaitingForAnswer,
+	type WakeLetter,
 	wasWithdrawn,
 	withdrawalReason,
 } from "../runtime/open-question.ts";
@@ -19,11 +23,19 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  * session as soon as the prompt settles (`dist/modes/print-mode.js`), so a
  * hold after the run could never let the child continue, and a hold in
  * `agent_before_settle` gets no abort signal (ADR 0006, "Considered
- * options"). It ends in one of four ways:
+ * options"). It ends in one of five ways:
  *
  * - The answer: the receiver shows the reply as a steer while the tool runs
  *   and marks the question answered; the tool returns, and the model reads the
  *   answer in its next request.
+ * - A wake: the receiver shows a letter that is not a note (a request from
+ *   any member the rules allow, or a question from this member's own child),
+ *   as a request wakes an idle session (`wakesAnswerWait` in
+ *   `open-question.ts`). The tool returns, the model reads the letter in its
+ *   next request, and the question stays open with its deadline, so the model
+ *   can wait again. A note waits for the wait to end, as everywhere else. A
+ *   wake letter shown before the call and not yet in the session (a steer Pi
+ *   still queues) returns the call at once: the tool boundary delivers it.
  * - The reply deadline (`src/runtime/reply-deadline.ts`), counted from when
  *   the child asked: the run ends as "needs input" with the question, never as
  *   a timeout (`QuestionOutcome.endAtReplyDeadline`; `terminate: true` and
@@ -52,7 +64,7 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  * Typebox-free: it runs in the child extension graph.
  */
 
-type WaitEnd = "answered" | "settled" | "withdrawn" | "deadline" | "stopped";
+type WaitEnd = { end: "settled" } | { end: "deadline" } | { end: "stopped" } | { end: "woken"; letter: WakeLetter };
 
 const MS_PER_SECOND = 1000;
 
@@ -60,21 +72,26 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
 	return { content: [{ type: "text", text }], details };
 }
 
-/** The wait for the open question, until it settles, its deadline passes, `signal` aborts, or `shutdowns` ends it. */
+/**
+ * The wait for the open question, until it settles, a wake letter is shown,
+ * its deadline passes, `signal` aborts, or `shutdowns` ends it.
+ */
 function waitForAnswer(deadlineAt: number, signal: AbortSignal | undefined, shutdowns: Set<() => void>) {
 	return new Promise<WaitEnd>((resolve) => {
 		const finish = (end: WaitEnd) => {
 			timer.clear();
 			stopListening();
+			stopWakes();
 			signal?.removeEventListener("abort", onAbort);
 			shutdowns.delete(onShutdown);
 			resolve(end);
 		};
 
-		const onAbort = () => finish("stopped");
-		const onShutdown = () => finish("stopped");
-		const timer = armDeadline(deadlineAt, () => finish("deadline"), true);
-		const stopListening = onQuestionSettled(() => finish("settled"));
+		const onAbort = () => finish({ end: "stopped" });
+		const onShutdown = () => finish({ end: "stopped" });
+		const timer = armDeadline(deadlineAt, () => finish({ end: "deadline" }), true);
+		const stopListening = onQuestionSettled(() => finish({ end: "settled" }));
+		const stopWakes = onWakeLetter((letter) => finish({ end: "woken", letter }));
 
 		shutdowns.add(onShutdown);
 		signal?.addEventListener("abort", onAbort, { once: true });
@@ -83,7 +100,33 @@ function waitForAnswer(deadlineAt: number, signal: AbortSignal | undefined, shut
 	});
 }
 
-export function registerAnswerWaitTool(pi: ExtensionAPI, outcome: QuestionOutcome, deadlineMs: number): void {
+/** The sender of a wake letter, as the tool result names it. */
+function senderName(letter: WakeLetter): string {
+	if (letter.relation === "parent") return "your parent";
+	const who = letter.from.agent ? `${letter.from.name} (${letter.from.agent})` : letter.from.name;
+
+	return letter.relation === "child" ? `your child ${who}` : who;
+}
+
+/** The tool result of a wait a letter ended: the question stays open, so the model can wait again. */
+function wokenText(letter: WakeLetter, questionId: string, arrival: string): string {
+	return (
+		`A ${letter.kind} from ${senderName(letter)} ${arrival}: it follows as a message. ` +
+		`Your question ${questionId} stays open with its reply deadline: read the message, then call ${SUBAGENT_WAIT_ANSWER_TOOL_NAME} again when you still need the answer. ` +
+		'A run that ends with the question open ends as "needs input".'
+	);
+}
+
+export interface AnswerWaitDeps {
+	outcome: QuestionOutcome;
+	/** The reply deadline, counted from when the child asked (`src/runtime/reply-deadline.ts`). */
+	deadlineMs: number;
+	/** A wake letter the receiver showed that the session does not hold yet (`InboxReceiver.unreadWake`). */
+	unreadWake: () => IncomingMessageDetails | undefined;
+}
+
+export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): void {
+	const { outcome, deadlineMs } = deps;
 	const shutdowns = new Set<() => void>();
 	const seconds = Math.round(deadlineMs / MS_PER_SECOND);
 
@@ -99,6 +142,7 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, outcome: QuestionOutcom
 		description:
 			"Wait for your parent's answer to your open question (sent with subagent_message, kind question). " +
 			"Call it only when you cannot go on without the answer. It returns when the answer arrives; the answer follows as a message. " +
+			"It also returns when a request (or a question from your own child) arrives: read it, then call it again when you still need the answer. " +
 			`At your reply deadline (${seconds} s after you asked) it ends your run as "needs input" with your question, and your parent can resume you with the answer.`,
 		promptSnippet: "Wait for your parent's answer to your open question.",
 		parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -111,8 +155,27 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, outcome: QuestionOutcom
 				);
 			}
 
+			// A wake Pi still queues ends this call now, before it could hold the letter back until the deadline.
+			const unread = deps.unreadWake();
+
+			if (unread) {
+				return textResult(wokenText(unread, open.id, "is still queued for you"), {
+					questionId: open.id,
+					end: "woken",
+				});
+			}
+
 			const deadlineAt = open.askedAt + deadlineMs;
-			const end = await waitForAnswer(deadlineAt, signal, shutdowns);
+			setWaitingForAnswer(true);
+			let ended: WaitEnd;
+
+			try {
+				ended = await waitForAnswer(deadlineAt, signal, shutdowns);
+			} finally {
+				setWaitingForAnswer(false);
+			}
+
+			const { end } = ended;
 			const details = { questionId: open.id, end };
 
 			if (end === "deadline") {
@@ -136,21 +199,27 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, outcome: QuestionOutcom
 				);
 			}
 
-			if (answeredBy(open.id) === undefined) {
-				return {
-					...textResult(
-						`Your question ${open.id} is no longer open: your run is ending with it as "needs input". Make no more tool calls.`,
-						details,
-					),
-					// The run ends with the question: no request after this batch (the forced exit covers the rest).
-					terminate: true,
-				};
+			if (answeredBy(open.id) !== undefined) {
+				// Also after a wake: the answer can be shown in the same drain, and the wait returns once.
+				return textResult(
+					`The answer to your question ${open.id} arrived: it follows as a message. Go on with your task.`,
+					{ ...details, end: "answered" },
+				);
 			}
 
-			return textResult(
-				`The answer to your question ${open.id} arrived: it follows as a message. Go on with your task.`,
-				{ ...details, end: "answered" },
-			);
+			// The wake letter was shown and the question is still open (checked now: a settle in the same drain wins).
+			if (ended.end === "woken" && openQuestion()?.id === open.id) {
+				return textResult(wokenText(ended.letter, open.id, "arrived while you waited"), details);
+			}
+
+			return {
+				...textResult(
+					`Your question ${open.id} is no longer open: your run is ending with it as "needs input". Make no more tool calls.`,
+					details,
+				),
+				// The run ends with the question: no request after this batch (the forced exit covers the rest).
+				terminate: true,
+			};
 		},
 	});
 }

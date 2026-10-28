@@ -64,7 +64,7 @@ function shownReply(letterId: string): SessionEntry {
 	};
 }
 
-const reply = (id: string) => ({ id, replyTo: QUESTION_ID });
+const reply = (id: string) => ({ id, kind: "note", replyTo: QUESTION_ID, from: { name: "root", agent: "" } });
 
 void describe("reply standing (ticket 14)", () => {
 	afterEach(() => forgetOpenQuestion());
@@ -131,7 +131,11 @@ void describe("the child's receiver and its questions (ticket 14)", () => {
 			await waitFor(() => h.recorder.sentMessages.length === 1, "the answer");
 
 			assert.deepEqual(h.recorder.sentMessages[0].options, { deliverAs: "steer", triggerTurn: true });
-			assert.equal(takeReceipt(h.inbox, answer.id)?.detail, "idle; this request starts a turn");
+			// The receipt names the wait the letter ends, as for a background child in subagent_wait_answer.
+			assert.equal(
+				takeReceipt(h.inbox, answer.id)?.detail,
+				`waiting for your answer to ${QUESTION_ID}; this reply ends its wait`,
+			);
 			assert.equal(replyStanding(reply(SECOND_ID), "parent", []), "answered-before", "the answer was noted");
 		} finally {
 			h.stop();

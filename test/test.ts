@@ -40,6 +40,8 @@ await import("./tools/answer-hold.test.ts");
 
 await import("./tools/answer-wait-process.test.ts");
 
+await import("./tools/answer-wait-tool.test.ts");
+
 await import("./tools/subagent-message-tool.test.ts");
 
 await import("./tools/verifier-target-refusal.test.ts");
@@ -413,6 +415,8 @@ await import("./runtime/wait-question-cycle.test.ts");
 await import("./runtime/wait-queued-reply.test.ts");
 
 await import("./runtime/reply-standing.test.ts");
+
+await import("./runtime/open-question-wake.test.ts");
 
 await import("./runtime/shutdown-policy.test.ts");
 

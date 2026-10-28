@@ -19,8 +19,8 @@
  *   code word and its tab closes. Asserted: the question accepted (idle
  *   parent), one parent run between the question and the release (the wake),
  *   the wait (pane open, no sidecar, no subagent_done, no shutdown), the reply
- *   receipt "idle; this request starts a turn", one reply envelope that the
- *   child's model saw, a child run after the reply, the parent's result
+ *   receipt "waiting for your answer to m-…; this reply ends its wait", one
+ *   reply envelope that the child's model saw, a child run after the reply, the parent's result
  *   "completed" with no "needs input", the tab closed.
  * - takeover: the same start; the harness presses Escape in the child's pane
  *   during the wait (operator takeover). Asserted: the footer says auto-exit
@@ -45,8 +45,8 @@
  *   loads before it); the harness writes the parent's answer, checks that no
  *   receiver claims it for longer than the inbox poll, and then lets the
  *   reload go on, so the new runtime's start finds the answer waiting in the
- *   inbox. Asserted: the receipt "idle; this request
- *   starts a turn", one envelope the model saw, a child run, a completed
+ *   inbox. Asserted: the receipt "waiting for your answer to m-…; this reply
+ *   ends its wait", one envelope the model saw, a child run, a completed
  *   result with no "needs input", the tab closed.
  * - off: the control with PI_SUBAGENT_DISABLE_MESSAGING=1 for the parent and
  *   so for the child: no subagent_message tool, no question, a completed
@@ -616,8 +616,8 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 		"reply_to " + reply.args.reply_to,
 	);
 	checks.check(
-		"the reply's receipt says it starts a turn in the waiting child",
-		replyText.includes("idle; this request starts a turn"),
+		"the reply's receipt names the wait it ends in the waiting child",
+		replyText.includes(`waiting for your answer to ${start.questionId}; this reply ends its wait`),
 		replyText,
 	);
 	checks.check(
@@ -1090,8 +1090,9 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 	);
 	checks.record("Enter presses /reload took", enters);
 	checks.check(
-		"the answer's receipt says it starts a turn in the waiting child",
-		receipt.verdict === "accepted" && receipt.detail === "idle; this request starts a turn",
+		"the answer's receipt names the wait it ends in the waiting child",
+		receipt.verdict === "accepted" &&
+			receipt.detail === `waiting for your answer to ${start.questionId}; this reply ends its wait`,
 		JSON.stringify(receipt),
 	);
 	checks.check(
