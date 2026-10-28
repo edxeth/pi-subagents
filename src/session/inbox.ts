@@ -220,6 +220,35 @@ export function peekPendingLetter(inbox: string, name: string): Letter | undefin
 }
 
 /**
+ * Reads each pending letter once while it waits (`peekPendingLetter`: a
+ * pending letter file never changes). `keep` forgets every letter that is not
+ * among the pending letters of `inbox`: a claimed or withdrawn letter, and the
+ * letters of an inbox the reader no longer serves.
+ */
+export function pendingLetterReader() {
+	const read = new Map<string, Letter>();
+
+	return {
+		peek(inbox: string, name: string): Letter | undefined {
+			const path = join(inbox, name);
+			const known = read.get(path);
+
+			if (known) return known;
+			const letter = peekPendingLetter(inbox, name);
+
+			if (letter) read.set(path, letter);
+
+			return letter;
+		},
+		keep(inbox: string, pending: readonly string[]): void {
+			const waiting = new Set(pending.map((name) => join(inbox, name)));
+
+			for (const path of read.keys()) if (!waiting.has(path)) read.delete(path);
+		},
+	};
+}
+
+/**
  * How many letters from the sender with inbox `senderInbox` are unread in
  * `inbox`: pending, or claimed and not yet recorded by the receiver's
  * transcript (a claimed letter is deleted once it is). File names carry no

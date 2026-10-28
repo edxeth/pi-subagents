@@ -42,7 +42,9 @@ export function unknownSenderRefusal(messageFrom: MessageRule): string {
 }
 
 /** The receiver's view of the tree directory: every member, and the receiver's own record among them. */
-function directoryView(here: ReceiverPlace): { members: TreeMember[]; self: TreeMember } | undefined {
+type DirectoryView = { members: TreeMember[]; self: TreeMember } | undefined;
+
+function directoryView(here: ReceiverPlace): DirectoryView {
 	if (!here.tree) return undefined;
 	const members = directoryMembers(here.tree, isProcessAlive);
 	const self = members.find((member) => member.inbox === here.inbox);
@@ -50,14 +52,14 @@ function directoryView(here: ReceiverPlace): { members: TreeMember[]; self: Tree
 	return self && { members, self };
 }
 
-function pathOf(view: ReturnType<typeof directoryView>, inbox: string): string | undefined {
+function pathOf(view: DirectoryView, inbox: string): string | undefined {
 	const member = view?.members.find((candidate) => candidate.inbox === inbox);
 
 	return view && member ? treePath(view.members, member) : undefined;
 }
 
 /** A member the directory records that is neither the receiver's launch parent nor a child it knows. */
-function treeSender(letter: Letter, view: NonNullable<ReturnType<typeof directoryView>>): KnownSender | undefined {
+function treeSender(letter: Letter, view: NonNullable<DirectoryView>): KnownSender | undefined {
 	const sender = view.members.find((member) => member.inbox === letter.from.inbox);
 
 	if (!sender || sender === view.self) return undefined;
@@ -75,19 +77,46 @@ function treeSender(letter: Letter, view: NonNullable<ReturnType<typeof director
 	};
 }
 
+/** The sender of a letter as this receiver knows it, or undefined for anyone else (`senderLookup`). */
+export type SenderLookup = (letter: Letter) => KnownSender | undefined;
+
 /**
- * The sender as this receiver knows it, or undefined for anyone else. The rule
- * facts and the shown identity come from the launch (the parent's agent), the
- * launch record (a child's name and agent) or the directory record, never from
- * the letter; only a parent's name, which no launch passes and no record holds
- * yet, is the letter's own.
+ * The sender of each letter as this receiver knows it, or undefined for anyone
+ * else. The rule facts and the shown identity come from the launch (the
+ * parent's agent), the launch record (a child's name and agent) or the
+ * directory record, never from the letter; only a parent's name, which no
+ * launch passes and no record holds yet, is the letter's own.
+ *
+ * One lookup serves one drain of the receiver, or one recovery pass, and reads
+ * the tree directory (every member record, and a check of each member's
+ * process) at most once, when its first letter needs it: letters held behind a
+ * full delivery window are looked up on every drain, and reading the directory
+ * for each of them multiplied that work by the number of held letters. A record
+ * that changes during a drain is read at the next one; every folder event and
+ * every 1 s poll drains.
  */
-export function knownSenderOf(
+export function senderLookup(here: ReceiverPlace, session: Pick<SessionManager, "getEntries">): SenderLookup {
+	let view: DirectoryView;
+	let read = false;
+
+	const directory = (): DirectoryView => {
+		if (!read) {
+			view = directoryView(here);
+			read = true;
+		}
+
+		return view;
+	};
+
+	return (letter) => knownSender(letter, here, session, directory());
+}
+
+function knownSender(
 	letter: Letter,
 	here: ReceiverPlace,
 	session: Pick<SessionManager, "getEntries">,
+	view: DirectoryView,
 ): KnownSender | undefined {
-	const view = directoryView(here);
 	const path = pathOf(view, letter.from.inbox);
 	const { parent } = here;
 

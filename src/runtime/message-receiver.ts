@@ -7,14 +7,12 @@ import type {
 	ToolExecutionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import {
-	type ClaimedLetter,
 	claimLetter,
 	ensureInbox,
 	inboxPathForSession,
 	type Letter,
 	listPendingLetters,
-	peekPendingLetter,
-	readClaimedLetter,
+	pendingLetterReader,
 	removeInbox,
 	returnClaimedLetter,
 	writeReceipt,
@@ -25,9 +23,9 @@ import { type IncomingMessage, type RecoverySlot, trackClaimedLetters } from "./
 import { drainUnderWindow, isPriorityLetter, type Taken, windowSpent } from "./delivery-window.ts";
 import { type DuplicateSlot, duplicateRefusal } from "./duplicate-letters.ts";
 import { dropLetter } from "./letter-drop.ts";
-import { type KnownSender, knownSenderOf, unknownSenderRefusal } from "./letter-sender-identity.ts";
-import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import { intakeRefusal } from "./letter-intake-rules.ts";
+import { incomingLetter } from "./incoming-letter.ts";
+import { type SenderLookup, senderLookup } from "./letter-sender-identity.ts";
+import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { launchedParentAgent, readOwnMessageRules } from "./message-rules.ts";
 import {
@@ -38,7 +36,6 @@ import {
 } from "./receiver-delivery-state.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
 import { answersAwaitedQuestion, answersOpenQuestion, noteShownLetter } from "./open-question.ts";
-import { replyStanding } from "./reply-standing.ts";
 import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, type ReceiverTurns, recoveredLetter } from "./question-intake.ts";
 import { durableTurnEnabled, reportingChildren, wakeDurableTurn } from "./durable-turn.ts";
@@ -207,6 +204,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	});
 
 	const openTools = new Map<string, { name: string; startedAt: number }>();
+	/** The pending letters a drain already read, while they wait. */
+	const pendingLetters = pendingLetterReader();
 	let ctx: ExtensionContext | undefined;
 	let place: ReceiverPlace | undefined;
 	let watching: InboxWatch | undefined;
@@ -273,6 +272,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		current: ExtensionContext,
 		here: ReceiverPlace,
 		drafts: CustomMessageEntryDraft[],
+		senders: SenderLookup,
 	): Taken {
 		// Decided per letter: a wake for the letter before this one has just made the session busy.
 		const activity = phase === "cutoff" ? "cutoff" : delivery.activity(current);
@@ -281,7 +281,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const claimed = claimLetter(here.inbox, name);
 
 		if (!claimed) return 0;
-		const rebuilt = rebuild(claimed, here, current);
+		const rebuilt = incomingLetter(claimed, current, senders, options.messageFrom);
 
 		if ("refusal" in rebuilt) {
 			dropLetter(here.inbox, claimed, rebuilt.refusal);
@@ -324,43 +324,6 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		return Buffer.byteLength(content, "utf8");
 	}
 
-	/** The message that shows a claimed letter, or why intake drops it. */
-	function rebuild(
-		claimed: ClaimedLetter,
-		here: ReceiverPlace,
-		current: ExtensionContext,
-	): { message: IncomingMessage; content: string; letter: Letter; sender: KnownSender } | { refusal: string } {
-		const letter = readClaimedLetter(claimed);
-
-		if (!letter) return { refusal: "the letter could not be read" };
-		const sender = knownSenderOf(letter, here, current.sessionManager);
-
-		if (!sender) return { refusal: unknownSenderRefusal(options.messageFrom) };
-		const standing = replyStanding(letter, sender.relation, current.sessionManager.getEntries());
-		const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, current.cwd, sender, standing);
-		const refusal = intakeRefusal(letter, sender, content, options.messageFrom);
-
-		if (refusal) return { refusal };
-
-		return {
-			message: {
-				customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
-				content,
-				display: true,
-				details: {
-					letterId: letter.id,
-					kind: letter.kind,
-					relation: sender.relation,
-					from: { name: sender.shownAs.name, agent: sender.shownAs.agent },
-					replyTo: letter.replyTo,
-				},
-			},
-			content,
-			letter,
-			sender,
-		};
-	}
-
 	function drain(phase: DrainPhase): CustomMessageEntryDraft[] {
 		const drafts: CustomMessageEntryDraft[] = [];
 		const current = ctx;
@@ -368,12 +331,19 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (!current || !here || (cutOff && phase !== "cutoff")) return drafts;
 
+		const pending = listPendingLetters(here.inbox);
+
+		pendingLetters.keep(here.inbox, pending);
+
+		// The 1 s poll drains an idle inbox; the window reads Pi's projection of the whole session, so only when needed.
+		if (pending.length === 0) return drafts;
 		const activity = phase === "cutoff" ? "cutoff" : delivery.activity(current);
+		const senders = senderLookup(here, current.sessionManager);
 
 		// Past a full window only a priority letter is claimed (`delivery-window.ts`); the others wait unread.
 		const peek = (name: string) => {
-			const letter = peekPendingLetter(here.inbox, name);
-			const sender = letter && knownSenderOf(letter, here, current.sessionManager);
+			const letter = pendingLetters.peek(here.inbox, name);
+			const sender = letter && senders(letter);
 
 			if (!letter || !sender) return undefined;
 			const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
@@ -385,13 +355,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			};
 		};
 
-		const pending = listPendingLetters(here.inbox);
-
-		// The 1 s poll drains an idle inbox; the window reads Pi's projection of the whole session, so only when needed.
-		if (pending.length === 0) return drafts;
 		const spent = windowSpent(current.sessionManager, SUBAGENT_MESSAGE_CUSTOM_TYPE, recovery.unheld(here.inbox));
 
-		drainUnderWindow(pending, spent, peek, (name) => take(name, phase, current, here, drafts));
+		drainUnderWindow(pending, spent, peek, (name) => take(name, phase, current, here, drafts, senders));
 
 		return drafts;
 	}
@@ -435,10 +401,18 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		slot.active = consumer;
 		(options.prepareInbox ?? ensureInbox)(here.inbox);
 		// Claimed letters first: they arrived before every letter still waiting.
+		const senders = senderLookup(here, current.sessionManager);
+
 		recovery.recover(
 			current,
 			here,
-			(claimed) => recoveredLetter(rebuild(claimed, here, current), here.inbox, claimed, receiverTurns(current)),
+			(claimed) =>
+				recoveredLetter(
+					incomingLetter(claimed, current, senders, options.messageFrom),
+					here.inbox,
+					claimed,
+					receiverTurns(current),
+				),
 			(claimed, reason) => dropLetter(here.inbox, claimed, reason),
 		);
 		drain("start");
