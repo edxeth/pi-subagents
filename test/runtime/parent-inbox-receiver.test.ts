@@ -291,7 +291,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.deepEqual(p.recorder.sentMessages[2].options, { deliverAs: "steer", triggerTurn: true });
 			p.recorder.emit(toolExecutionEndEvent("t1", "bash", { content: [] }), p.ctx);
 
-			// A sync launch or subagent_wait owns the result: the parent reads the letter after the child's result.
+			// A sync launch or resume, or a mixed batch, owns the result: the parent reads the letter after the child's result.
 			p.recorder.emit({ type: "tool_execution_start", toolCallId: "t2", toolName: "subagent", args: {} }, p.ctx);
 			const awaited = addRunningChild("c2", "fixer", { resultOwner: { kind: "wait", ownerId: "wait:1" } });
 			const receipt = await send(inbox, awaited);

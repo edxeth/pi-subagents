@@ -5,8 +5,10 @@
  * must never meet a parent that waits for that child's result: each would
  * wait for the other until the reply deadline. A child's question to a parent
  * in a sync wait already takes the ask-and-end path (`question-intake.ts`);
- * this ledger closes the other order: `subagent_wait` refuses a child whose
- * question this session was shown and has not answered in that child's run.
+ * this ledger closes the other order: a wait for a child's result
+ * (`wait-result.ts`) refuses a child whose question this session was shown
+ * and has not answered in that child's run. A child of a batch can ask before
+ * the parent waits for it, because the wait starts after the whole batch launched.
  *
  * The receiver notes a question when it shows it; the entry goes only when
  * the child's receiver accepted a reply whose `reply_to` names it. A reply

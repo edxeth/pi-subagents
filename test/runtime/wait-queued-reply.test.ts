@@ -26,8 +26,8 @@ import { PARENT_INBOX, receiverHarness, textOf, waitFor } from "../support/messa
  * review 2, P1): a reply to a child's question that comes back "queued" is not
  * an answer yet. The child's real receiver, busy without a run, holds the
  * reply past the receipt wait and decides later. Until its receipt says
- * "accepted", the parent's `subagent_wait` stays refused; a late "dropped"
- * keeps the question open and names the receiver's reason. The immediate
+ * "accepted", the parent's wait for the child's result stays refused; a late
+ * "dropped" keeps the question open and names the receiver's reason. The immediate
  * receipts: `wait-question-cycle.test.ts`.
  */
 
@@ -122,7 +122,7 @@ function reloadedOldEntry(inbox: string): void {
 	]);
 }
 
-void describe("subagent_wait after a queued reply to a child's question", () => {
+void describe("a wait for a child's result after a queued reply to its question", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 		globalThis.piSubagentsUnansweredChildQuestionsV1 = undefined;

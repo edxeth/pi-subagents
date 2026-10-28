@@ -249,13 +249,15 @@ function getWaitRejection(match: Exclude<TrackedSubagentMatch, { error: string }
 	}
 
 	// A wait cycle (ticket 14): the child may be waiting for this session's answer while this session waits for it.
+	// Only a launch or resume calls this wait, so the child asked after it started and before the wait: in practice,
+	// while later children of its batch still launched. A question from an earlier run of the child refuses nothing.
 	const question = running && unansweredChildQuestion(inboxPathForSession(running.sessionFile), running.startTime);
 
 	if (running && question) {
 		const { questionId, replyState } = question;
 
 		return getSubagentWaitErrorResult(
-			`Refused: sub-agent "${running.name}" asked you question ${questionId} and may be waiting for your answer, so waiting for its result could wait until its reply deadline.${replyState ? ` ${replyState}` : ""} Answer first with subagent_message (to "${running.id}", reply_to "${questionId}"), then wait.`,
+			`Refused: sub-agent "${running.name}" asked you question ${questionId} and may be waiting for your answer, so waiting for its result could wait until its reply deadline.${replyState ? ` ${replyState}` : ""} Answer it with subagent_message (to "${running.id}", reply_to "${questionId}"). This call does not wait for its result.`,
 			"question_open",
 			{ id: running.id },
 		);

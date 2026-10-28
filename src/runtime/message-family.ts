@@ -24,7 +24,7 @@ export interface FamilyChild {
 	name: string;
 	/** The agent file the child was launched from; undefined for a launch without one. Its parent's `message-from` matches this. */
 	agent: string | undefined;
-	/** True while this session waits for the child's result (a sync launch or `subagent_wait`). */
+	/** True while this session waits for the child's result (a sync launch or resume, or a mixed batch). */
 	awaited: boolean;
 	/** True while the child runs in this process, so its report comes to this session (`durable-turn.ts`). */
 	running: boolean;

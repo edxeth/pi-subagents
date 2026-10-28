@@ -60,7 +60,7 @@ function childByInbox(
 	for (const running of runningSubagents.values()) {
 		if (inboxPathForSession(running.sessionFile) !== inbox) continue;
 
-		// A sync launch and subagent_wait both own the result through a wait.
+		// A sync launch or resume and a mixed batch own the result through a wait.
 		return {
 			id: running.id,
 			name: running.name,

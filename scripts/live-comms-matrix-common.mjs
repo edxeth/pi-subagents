@@ -61,13 +61,7 @@ const RELOAD_HOLD_LIMIT_MS = 15_000;
 const POLL_MS = 200;
 
 /** Tools that coordinate rather than do the delegated work; a parent that calls them did not duplicate a child. */
-const COORDINATION_TOOLS = new Set([
-	"subagent",
-	"subagent_resume",
-	"subagent_wait",
-	SUBAGENT_MESSAGE,
-	"subagent_status",
-]);
+const COORDINATION_TOOLS = new Set(["subagent", "subagent_resume", SUBAGENT_MESSAGE, "subagent_status"]);
 
 /**
  * The fixture extension. Files are keyed by the child's agent and pid, so the

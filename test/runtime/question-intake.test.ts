@@ -16,8 +16,8 @@ import { letter } from "../support/message-receiver-harness.ts";
  * The receiver's half of a child's question path (ADR 0006, "Questions",
  * check 4; ticket 15): a parent declines a child's question it cannot answer
  * while the child runs, and the child then takes the ask-and-end path. It
- * cannot when it waits for that child's result (a sync launch or
- * `subagent_wait`), or when it runs in print mode and its turn does not stay
+ * cannot when it waits for that child's result (a sync launch or resume, or
+ * a mixed batch), or when it runs in print mode and its turn does not stay
  * open for that child: print mode without the durable turn, or a child that
  * is not running in this process (the durable turn holds only for the
  * children it runs).

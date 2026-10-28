@@ -74,8 +74,8 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  *
  * A wait cycle cannot form: a parent in a sync wait for this child declines
  * its question, which then takes the ask-and-end path, so no question is open
- * to wait for; and a parent's `subagent_wait` refuses a child whose question
- * it has not answered (`src/runtime/unanswered-child-questions.ts`).
+ * to wait for; and a parent's wait for this child's result refuses a child
+ * whose question it has not answered (`src/runtime/unanswered-child-questions.ts`).
  *
  * Typebox-free: it runs in the child extension graph.
  */

@@ -22,9 +22,10 @@ import {
 } from "../support/index.ts";
 
 /**
- * No wait cycle (ADR 0006, "Questions"; ticket 14): a parent's `subagent_wait`
- * refuses a running child whose question this session was shown and has not
- * answered, because the child may be waiting for that answer. A reply the
+ * No wait cycle (ADR 0006, "Questions"; ticket 14): a parent's wait for a
+ * child's result (a sync launch or resume, or a mixed batch) refuses a
+ * running child whose question this session was shown and has not answered,
+ * because the child may be waiting for that answer. A reply the
  * child's receiver accepted answers it (a queued one: `wait-queued-reply.test.ts`); a question from an earlier run of
  * the child (before a resume) refuses nothing.
  */
@@ -92,7 +93,7 @@ async function reply(running: RunningSubagent, verdict: "accepted" | "dropped") 
 	}
 }
 
-void describe("subagent_wait and a child's open question (ticket 14)", () => {
+void describe("a wait for a child's result and its open question (ticket 14)", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 		globalThis.piSubagentsUnansweredChildQuestionsV1 = undefined;
@@ -108,6 +109,7 @@ void describe("subagent_wait and a child's open question (ticket 14)", () => {
 		assert.equal(detailsOf(waited).error, "question_open");
 		assert.match(textOf(waited), new RegExp(`asked you question ${QUESTION_ID}`));
 		assert.match(textOf(waited), new RegExp(`subagent_message \\(to "${running.id}", reply_to "${QUESTION_ID}"\\)`));
+		assert.match(textOf(waited), /This call does not wait for its result\.$/);
 		assert.equal(running.resultOwner, undefined);
 	});
 

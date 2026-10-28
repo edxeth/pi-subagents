@@ -76,7 +76,7 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent>): 
 	};
 }
 
-/** The text the parent's model reads for a result: the routed delivery, and the answer of `subagent_wait`. */
+/** The text the parent's model reads for a result: the routed delivery, and the result of a wait (a sync launch). */
 async function deliveredTexts(
 	running: RunningSubagent,
 	result: SubagentResult,

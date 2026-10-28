@@ -11,10 +11,10 @@ import type { EnvelopeRelation } from "./tree-view.ts";
 /**
  * The receiver's half of a child's question (ADR 0006, "Questions", check 4):
  * whether this session can answer it while the child runs. It cannot when it
- * waits for that child's result (a sync launch or `subagent_wait`: its model
- * reads nothing until the child ends), or when it runs in print mode and its
- * turn does not stay open for that child: print mode never takes a turn from
- * idle, and only the durable turn (`durable-turn.ts`, ticket 15) keeps the
+ * waits for that child's result (a sync launch or resume, or a mixed batch:
+ * its model reads nothing until the child ends), or when it runs in print
+ * mode and its turn does not stay open for that child: print mode never
+ * takes a turn from idle, and only the durable turn (`durable-turn.ts`, ticket 15) keeps the
  * run open, for the children this process runs. Then the receiver declines
  * the question unshown, and the child ends its run with it as "needs input".
  * Only this receiver knows these states; the child itself checks the third

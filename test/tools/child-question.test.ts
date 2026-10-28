@@ -109,7 +109,7 @@ function realParent(
 		sessionFile: childSession,
 	};
 
-	// A sync launch or subagent_wait owns the result.
+	// A sync launch or resume, or a mixed batch, owns the result.
 	if (awaited) launch.resultOwner = { kind: "wait", ownerId: "wait:1" };
 
 	runningSubagents.set("c1", launch);
