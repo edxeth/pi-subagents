@@ -37,6 +37,9 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  *   can wait again. A note waits for the wait to end, as everywhere else. A
  *   wake letter shown before the call and not yet in the session (a steer Pi
  *   still queues) returns the call at once: the tool boundary delivers it.
+ *   A wait that starts in the request the closing cutoff added (the model
+ *   asked its parent there) reopens the inbox (`InboxReceiver.reopenForWait`),
+ *   so the answer is read; the next boundary cuts off again.
  * - The reply deadline (`src/runtime/reply-deadline.ts`), counted from when
  *   the child asked: the run ends as "needs input" with the question, never as
  *   a timeout (`QuestionOutcome.endAtReplyDeadline`; `terminate: true` and
@@ -144,6 +147,8 @@ export interface AnswerWaitDeps {
 	unreadWake: () => IncomingMessageDetails | undefined;
 	/** Positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`). */
 	parentGone: () => boolean;
+	/** Read the inbox again when the closing cutoff stopped it (`InboxReceiver.reopenForWait`). */
+	reopenInbox: () => void;
 }
 
 export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): void {
@@ -176,24 +181,32 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): 
 				);
 			}
 
-			// A wake Pi still queues ends this call now, before it could hold the letter back until the deadline.
-			const unread = deps.unreadWake();
-
-			if (unread) {
-				return textResult(wokenText(unread, open.id, "is still queued for you"), {
-					questionId: open.id,
-					end: "woken",
-				});
-			}
-
-			const deadlineAt = open.askedAt + deadlineMs;
-			setWaitingForAnswer(true);
+			// After the closing cutoff nothing reads the inbox: the answer could only reach a resume.
+			deps.reopenInbox();
 			let ended: WaitEnd;
 
-			try {
-				ended = await waitForAnswer(deadlineAt, deps.parentGone, signal, shutdowns);
-			} finally {
-				setWaitingForAnswer(false);
+			if (openQuestion()?.id !== open.id) {
+				// The reopen's drain showed the answer before this call could listen for it: nothing to wait for.
+				ended = { end: "settled" };
+			} else {
+				// A wake Pi still queues ends this call now, before it could hold the letter back until the deadline.
+				const unread = deps.unreadWake();
+
+				if (unread) {
+					return textResult(wokenText(unread, open.id, "is still queued for you"), {
+						questionId: open.id,
+						end: "woken",
+					});
+				}
+
+				const deadlineAt = open.askedAt + deadlineMs;
+				setWaitingForAnswer(true);
+
+				try {
+					ended = await waitForAnswer(deadlineAt, deps.parentGone, signal, shutdowns);
+				} finally {
+					setWaitingForAnswer(false);
+				}
 			}
 
 			const { end } = ended;

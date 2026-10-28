@@ -16,14 +16,17 @@ import {
 	textOf,
 } from "../support/child-question.ts";
 import { assert, describe, it, sleep, toolContext } from "../support/index.ts";
+import { beforeSettleEvent } from "./extension-events.ts";
 
 /**
  * `subagent_wait_answer` through the real child extension, in this process
  * (ADR 0006, "Questions"; ticket 14; `src/tools/answer-wait-tool.ts`): a
  * letter that is not a note ends the wait and the question stays open, a note
  * waits, the answer wins over a wake shown in the same drain, a wake the
- * session does not hold yet returns a new wait at once, and a parent whose
- * process exits during the wait ends the run as "needs input". The parent is a
+ * session does not hold yet returns a new wait at once, a wait after the
+ * closing cutoff reads the inbox again (also when the reply is already there),
+ * and a parent whose process exits during the wait ends the run as "needs
+ * input". The parent is a
  * faithful fake: it claims the question and writes its receipt, then writes
  * letters into the child's inbox, which the child's real receiver reads.
  */
@@ -207,6 +210,27 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 
 		asking.send("note", "Use schema v2.", asking.id);
 		assert.match(textOf(await pending), new RegExp(`^The answer to your question ${asking.id} arrived`));
+	});
+
+	void it("after the closing cutoff, a wait reads the inbox again: a reply already pending answers it at once", async (t) => {
+		const asking = await askingChild(t);
+		// The run reaches its closing cutoff: the receiver stops reading the inbox (print mode, no child left).
+		await asking.child.recorder.emitAndCollect(beforeSettleEvent(), asking.child.ctx);
+		const answer = asking.send("note", "Use schema v2.", asking.id);
+		await sleep(NOTE_SETTLE_MS);
+		assert.ok(!wasShown(asking.child, answer), "nothing reads the inbox after the cutoff");
+
+		const pending = asking.wait();
+		await waitFor(() => wasShown(asking.child, answer), "the reopened receiver to show the reply");
+		assert.equal(
+			await settled(pending),
+			true,
+			"the wait returned at once: the reply settled the question as it reopened",
+		);
+		const result = await pending;
+		assert.match(textOf(result), new RegExp(`^The answer to your question ${asking.id} arrived`));
+		assert.deepEqual(result.details, { questionId: asking.id, end: "answered" });
+		assert.equal(openQuestion(), undefined);
 	});
 
 	void it("the parent's process exits during the wait: the run ends as needs input with the question", async (t) => {

@@ -134,6 +134,7 @@ export function installChildMessaging(
 			// The receiver exists whenever the tool does: both need the session file and messaging on.
 			unreadWake: () => receiver?.unreadWake(),
 			parentGone,
+			reopenInbox: () => receiver?.reopenForWait(),
 		});
 	}
 

@@ -1,10 +1,5 @@
 import { join } from "node:path";
-import {
-	type AgentBeforeSettleEvent,
-	type ExtensionContext,
-	type SessionBoundaryDraft,
-	SessionManager,
-} from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { createLetterId, inboxPathForSession, type Letter } from "../../src/session/inbox.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
@@ -117,17 +112,6 @@ export function receiverHarness(
 		},
 		start: () => recorder.emit(sessionStartEvent(), ctx),
 		stop: () => recorder.emit(sessionShutdownEvent(), ctx),
-	};
-}
-
-/** A boundary event; `entries` holds what earlier handlers at the same boundary drafted. */
-export function beforeSettleEvent(entries: SessionBoundaryDraft[] = []): AgentBeforeSettleEvent {
-	return {
-		type: "agent_before_settle",
-		entries,
-		continue: false,
-		context: { contextEntries: [], contextMessages: [], llmMessages: [], pendingMessages: [], canContinue: true },
-		outcome: "completed",
 	};
 }
 

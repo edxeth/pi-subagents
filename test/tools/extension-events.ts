@@ -1,12 +1,14 @@
 import type { JsonObject, JsonValue } from "../../src/session/session-json.ts";
 import { DEFAULT_COMPACTION_SETTINGS } from "@earendil-works/pi-coding-agent";
 import type {
+	AgentBeforeSettleEvent,
 	AgentEndEvent,
 	AgentStartEvent,
 	BeforeAgentStartEvent,
 	InputEvent,
 	MessageEndEvent,
 	SessionBeforeCompactEvent,
+	SessionBoundaryDraft,
 	SessionCompactEvent,
 	SessionShutdownEvent,
 	SessionStartEvent,
@@ -210,5 +212,16 @@ export function sessionCompactEvent(): SessionCompactEvent {
 		fromExtension: false,
 		reason: "overflow",
 		willRetry: true,
+	};
+}
+
+/** A settle boundary event; `entries` holds what earlier handlers at the same boundary drafted. */
+export function beforeSettleEvent(entries: SessionBoundaryDraft[] = []): AgentBeforeSettleEvent {
+	return {
+		type: "agent_before_settle",
+		entries,
+		continue: false,
+		context: { contextEntries: [], contextMessages: [], llmMessages: [], pendingMessages: [], canContinue: true },
+		outcome: "completed",
 	};
 }

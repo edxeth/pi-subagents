@@ -6,7 +6,6 @@ import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { assert, createTestDir, describe, ExtensionRecorder, it, sleep } from "../support/index.ts";
 import {
-	beforeSettleEvent,
 	FAST_POLL_MS,
 	letter,
 	NO_POLL_MS,
@@ -16,7 +15,7 @@ import {
 	textOf,
 	waitFor,
 } from "../support/message-receiver-harness.ts";
-import { toolExecutionEndEvent, turnEndEvent } from "../tools/extension-events.ts";
+import { beforeSettleEvent, toolExecutionEndEvent, turnEndEvent } from "../tools/extension-events.ts";
 
 void describe("child message receiver (ADR 0006, Delivery by receiver state)", () => {
 	void it("shows a letter to a working child as a steer and answers with its open tool", async () => {

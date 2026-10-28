@@ -10,7 +10,6 @@ import {
 	claimLetter,
 	ensureInbox,
 	inboxPathForSession,
-	type Letter,
 	listPendingLetters,
 	pendingLetterReader,
 	removeInbox,
@@ -34,12 +33,7 @@ import { type SenderLookup, senderLookup } from "./letter-sender-identity.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { launchedParentAgent, readOwnMessageRules } from "./message-rules.ts";
-import {
-	type DeliveryState,
-	type DeliveryStateSlot,
-	type ReceiverActivity,
-	trackDeliveryState,
-} from "./receiver-delivery-state.ts";
+import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "./receiver-delivery-state.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
 import { AWAITED_STATE, busyState, STOPPED_STATE, waitingState } from "./receipt-state.ts";
 import {
@@ -50,7 +44,8 @@ import {
 	wakesAnswerWait,
 } from "./open-question.ts";
 import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
-import { declineQuestion, noteAcceptedQuestion, type ReceiverTurns, recoveredLetter } from "./question-intake.ts";
+import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
+import { type DrainPhase, isOneShot, receiverTurns, wouldWake } from "./receiver-wake-rule.ts";
 import { durableTurnEnabled, reportingChildren, wakeDurableTurn } from "./durable-turn.ts";
 import { type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
 import { outstandingWork } from "./outstanding-work.ts";
@@ -156,39 +151,12 @@ export interface InboxReceiver {
 	 * so the next tool boundary delivers it. Checked against the session first.
 	 */
 	unreadWake: () => IncomingMessageDetails | undefined;
-}
-
-/** When a letter is shown: at session start, while the run goes on, or in the print-mode closing cutoff. */
-type DrainPhase = "start" | "live" | "cutoff";
-
-/** Print and JSON modes run one prompt and exit; nobody can start another turn in them. */
-function isOneShot(ctx: ExtensionContext): boolean {
-	return ctx.mode === "print" || ctx.mode === "json";
-}
-
-/** How this session takes turns, for a child's question (`question-intake.ts`). */
-function receiverTurns(ctx: ExtensionContext): ReceiverTurns {
-	if (!isOneShot(ctx)) return "interactive";
-
-	return durableTurnEnabled(ctx.mode) ? "durable-turn" : "one-shot";
+	/** A wait for the answer starts after the closing cutoff: read the inbox again until the next boundary. */
+	reopenForWait: () => void;
 }
 
 /** How the receiver finds its session when it claims a letter: the closing cutoff, or what `DeliveryState` says. */
 type ClaimState = "cutoff" | "running" | "idle";
-
-/**
- * Whether showing a letter starts a turn: a request or a question that arrives
- * while an interactive receiver is idle and the operator has not just stopped it.
- */
-function wouldWake(
-	kind: Letter["kind"],
-	phase: DrainPhase,
-	state: ClaimState | ReceiverActivity,
-	current: ExtensionContext,
-	stopped: boolean,
-) {
-	return phase === "live" && kind !== "note" && state === "idle" && !stopped && !isOneShot(current);
-}
 
 /**
  * Install a receiver for the session this extension runtime serves. Handlers
@@ -425,11 +393,23 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	}
 
 	/**
-	 * Undo a closing cutoff of a durable-turn run whose continuation launched or
-	 * resumed a child: that boundary was not the run's last after all. The
+	 * Undo a closing cutoff: that boundary was not the run's last after all.
+	 * Letters that arrived meanwhile wait in the inbox and are shown now; the
+	 * next boundary cuts off again.
+	 */
+	function reopen(here: ReceiverPlace): void {
+		cutOff = false;
+		slot.active?.close();
+		slot.active = consumer;
+		watching = watchInboxFolder(here.inbox, drainLive, backstop, pollIntervalMs);
+		drain("live");
+	}
+
+	/**
+	 * A durable-turn run whose continuation launched or resumed a child. The
 	 * cutoff can come at the boundary of the last report, before Pi continues
 	 * the run with it (the durable turn ends its hold first when it is loaded
-	 * first). Letters that arrived meanwhile wait in the inbox and are shown now.
+	 * first).
 	 */
 	function reopenAfterCutoff(): void {
 		const here = place;
@@ -437,11 +417,19 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (!cutOff || !ctx || !here || watching || !isOneShot(ctx) || !durableTurnEnabled(ctx.mode)) return;
 
 		if (reportingChildren() === 0) return;
-		cutOff = false;
-		slot.active?.close();
-		slot.active = consumer;
-		watching = watchInboxFolder(here.inbox, drainLive, backstop, pollIntervalMs);
-		drain("live");
+		reopen(here);
+	}
+
+	/**
+	 * A wait for the answer starts in the request the cutoff added (the model
+	 * asked its parent there): without a reader, the answer would wait in the
+	 * inbox until the reply deadline ended the run as "needs input".
+	 */
+	function reopenForWait(): void {
+		const here = place;
+
+		if (!cutOff || !ctx || !here || watching || !isOneShot(ctx)) return;
+		reopen(here);
 	}
 
 	pi.on("session_start", (event, startCtx) => {
@@ -537,7 +525,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		);
 	}
 
-	return { start, unreadWake };
+	return { start, unreadWake, reopenForWait };
 }
 
 /**

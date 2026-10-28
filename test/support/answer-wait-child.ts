@@ -11,9 +11,14 @@ import { createTestDir } from "./fixtures.ts";
  * checkout and an offline provider that scripts the model. The model asks its
  * parent a question, calls `subagent_wait_answer` (`waits` times: once by
  * default; twice when a wait that a parent's request ended is to be repeated),
- * and ends with `FINAL_REPORT` once the last wait returns. The test acts as
- * the parent: it answers the receipts in the parent inbox and writes the reply
- * letter. `parentPid` names the process the child takes for its parent's
+ * and ends with `FINAL_REPORT` once the last wait returns. With
+ * `askAgainAfterCutoff` the model instead ends its turn after the first
+ * answer; a fixture extension loaded before the child extension writes a note
+ * into the child's inbox in its own `agent_before_settle` handler, so the
+ * closing cutoff drains it and adds one more request, in which the model asks
+ * a second question and waits again. The test acts as the parent: it answers
+ * the receipts in the parent inbox and writes the reply letters. `parentPid`
+ * names the process the child takes for its parent's
  * (`PI_SUBAGENT_PARENT_PID`); the test process by default.
  */
 
@@ -29,8 +34,39 @@ export const WAIT_QUESTION = "Which schema version does the import use: v1 or v2
 
 export const FINAL_REPORT = "Imported the tables with the answered schema version.";
 
+const SECOND_QUESTION = "Which table do I import first: users or orders?";
+
+export const INTERIM_REPORT = "The schema version is settled; the import order comes next.";
+
+/** The note the cutoff fixture writes at the first settle boundary, for the closing cutoff to drain. */
+export const CUTOFF_NOTE = "Reminder: the orders table has a foreign key to users.";
+
+/** A fixture extension: at the run's first settle boundary, a note from the parent lands in the child's inbox. */
+function cutoffLetterSource(): string {
+	return `import { createLetterId, inboxPathForSession, writeLetter } from ${JSON.stringify(join(repoRoot, "src", "session", "inbox.ts"))};
+
+export default function (pi) {
+	let written = false;
+
+	// Registered before the child extension's handler: the letter is pending when the closing cutoff drains the inbox.
+	pi.on("agent_before_settle", () => {
+		if (written) return;
+		written = true;
+		writeLetter(inboxPathForSession(process.env.PI_SUBAGENT_SESSION), {
+			id: createLetterId(),
+			kind: "note",
+			body: ${JSON.stringify(CUTOFF_NOTE)},
+			replyTo: undefined,
+			sentAt: Date.now(),
+			from: { inbox: process.env.PI_SUBAGENT_PARENT_INBOX, name: "root", agent: "", cwd: process.cwd() },
+		});
+	});
+}
+`;
+}
+
 /** The scripted model: the question, then `waits` wait calls, then the final report; the request log names each call. */
-function providerSource(requestLog: string, waits: number): string {
+function providerSource(requestLog: string, waits: number, askAgainAfterCutoff: boolean): string {
 	return `import { appendFileSync } from "node:fs";
 import { AssistantMessageEventStream } from ${JSON.stringify(EVENT_STREAM)};
 
@@ -53,6 +89,14 @@ function reply(content, stopReason) {
 	return stream;
 }
 
+function ask(id, message) {
+	return reply([{ type: "toolCall", id, name: "subagent_message", arguments: { to: "parent", kind: "question", message } }], "toolUse");
+}
+
+function wait(id) {
+	return reply([{ type: "toolCall", id, name: "subagent_wait_answer", arguments: {} }], "toolUse");
+}
+
 let requests = 0;
 
 export default function (pi) {
@@ -61,10 +105,16 @@ export default function (pi) {
 		streamSimple(_model, context) {
 			requests += 1;
 			appendFileSync(${JSON.stringify(requestLog)}, JSON.stringify(context.messages) + "\\n");
-			if (requests === 1) {
-				return reply([{ type: "toolCall", id: "ask", name: "subagent_message", arguments: { to: "parent", kind: "question", message: ${JSON.stringify(WAIT_QUESTION)} } }], "toolUse");
+			if (requests === 1) return ask("ask", ${JSON.stringify(WAIT_QUESTION)});
+			if (${askAgainAfterCutoff}) {
+				// Ask, wait, an interim report that ends the turn (the closing cutoff), then ask and wait again in the added request.
+				if (requests === 2) return wait("wait2");
+				if (requests === 3) return reply([{ type: "text", text: ${JSON.stringify(INTERIM_REPORT)} }], "stop");
+				if (requests === 4) return ask("ask4", ${JSON.stringify(SECOND_QUESTION)});
+				if (requests === 5) return wait("wait5");
+				return reply([{ type: "text", text: ${JSON.stringify(FINAL_REPORT)} }], "stop");
 			}
-			if (requests <= 1 + ${waits}) return reply([{ type: "toolCall", id: "wait" + requests, name: "subagent_wait_answer", arguments: {} }], "toolUse");
+			if (requests <= 1 + ${waits}) return wait("wait" + requests);
 			return reply([{ type: "text", text: ${JSON.stringify(FINAL_REPORT)} }], "stop");
 		},
 	});
@@ -93,6 +143,8 @@ export interface WaitChildOptions {
 	parentPid?: number;
 	/** Pi's `steeringMode` setting for the child: how many queued steers one model request takes; Pi's default (one) when unset. */
 	steeringMode?: "all" | "one-at-a-time";
+	/** The model ends its turn after the first answer, then asks and waits again in the request the closing cutoff adds. */
+	askAgainAfterCutoff?: boolean;
 }
 
 /** Start the child; `replyDeadlineSeconds` is its `PI_SUBAGENT_REPLY_DEADLINE`. */
@@ -105,7 +157,10 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ steeringMode: options.steeringMode }));
 	const requestLog = join(dir, "requests.jsonl");
 	const provider = join(dir, "offline-provider.mjs");
-	writeFileSync(provider, providerSource(requestLog, options.waits ?? 1));
+	writeFileSync(provider, providerSource(requestLog, options.waits ?? 1, options.askAgainAfterCutoff === true));
+	const cutoffLetter = join(dir, "cutoff-letter.mjs");
+
+	if (options.askAgainAfterCutoff) writeFileSync(cutoffLetter, cutoffLetterSource());
 	const sessionFile = join(dir, "scout.jsonl");
 	const parentInbox = inboxPathForSession(join(dir, "parent.jsonl"));
 	mkdirSync(parentInbox, { recursive: true, mode: 0o700 });
@@ -136,6 +191,8 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 			"--no-extensions",
 			"--no-skills",
 			"--no-context-files",
+			// Before the child extension: its settle handler runs first.
+			...(options.askAgainAfterCutoff ? ["-e", cutoffLetter] : []),
 			"-e",
 			CHILD_EXTENSION,
 			"-e",
