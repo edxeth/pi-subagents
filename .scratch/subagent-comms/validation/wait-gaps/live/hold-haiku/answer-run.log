@@ -1,0 +1,21 @@
+
+== answer (anthropic/claude-haiku-5-5:high) ==
+  PASS [answer] the child's question was accepted by the idle parent (live path) (Accepted by parent (idle; this request starts a turn). Message id: m-4a710369. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-4a710369. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as "needs input" with this question.)
+  PASS [answer] the tool told the interactive child to end its turn and wait
+  PASS [answer] while the question is open the child is idle, its pane open, the exit sidecar absent, no subagent_done, no exit ({"before":{"tabOpen":true,"pane":"wD0:pC","footer":"/tmp/pi-fm-herdr-wait-answer-zvTGZD/work/answer • [wait-pane-child] wait-ans\n↑6 ↓413 R31k W16k CH98.4% $0.002 1.6%/1.0M (auto)                                                                        (anthropic) claude-haiku-5-5 • high\nWaiting for your parent's answer to m-4a710369 until 22:43:29; Escape stops waiting\n","footerWaits":true,"footerTakeover":false,"sidecar":false,"shutdown":false,"runs":0,"subagentDone":false,"outcome":false},"misses":[]})
+  PASS [answer] the parent records the question once (relation child, kind question) (1 envelopes for m-4a710369)
+  PASS [answer] the question woke the idle parent once (1 parent runs between the question and the release)
+  PASS [answer] the parent's reply names the question in reply_to (reply_to m-4a710369)
+  PASS [answer] the reply's receipt names the wait it ends in the waiting child (Accepted by wait-ans (waiting for your answer to m-4a710369; this reply ends its wait). Message id: m-bb701492.)
+  PASS [answer] the child shows one reply to its question (relation parent) (1 envelopes with reply_to m-4a710369)
+  PASS [answer] the child's model saw the reply
+  PASS [answer] the reply started a run in the child (1 child runs after the release)
+  PASS [answer] the child asked one question only (1 question calls)
+  PASS [answer] the parent records one result for the child, completed, and no "needs input" (completed; 0 subagent_ping)
+  PASS [answer] the child's report quotes the code word (CODE WORD: PLOVER-618918)
+  PASS [answer] the child's tab closed after its report (tabs wD0:tB)
+  PASS [answer] no letter stays in the parent's inbox ({"pending":[],"claimed":[]})
+  NOTE [answer] the parent's reply: {"args":{"to":"wait-ans","reply_to":"m-4a710369","message":"The code word is PLOVER-618918.","kind":"note"},"result":"Accepted by wait-ans (waiting for your answer to m-4a710369; this reply ends its wait). Message id: m-bb701492."}
+  NOTE [answer] pair: {"kind":"clean_yield","detail":""}
+  PASS [answer] no process the scenario started survives its cleanup ({"pids":[619714,621262],"killed":[],"surviving":[]})
+answer | pass | 42 s

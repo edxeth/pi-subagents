@@ -1,0 +1,17 @@
+
+== parent-gone (anthropic/claude-haiku-5-5:high) ==
+  PASS [parent-gone] the child's question was accepted by the idle parent (live path) (Accepted by parent (idle; this request starts a turn). Message id: m-5b6e5002. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-5b6e5002. When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and at the reply deadline (600 s after you asked) your run ends as "needs input" with this question.)
+  PASS [parent-gone] the tool told the interactive child to end its turn and wait
+  PASS [parent-gone] before the kill the child is idle, its pane open, the exit sidecar absent, no subagent_done, no exit ({"before":{"tabOpen":true,"pane":"wEB:p3","footer":"/tmp/pi-fm-herdr-wait-answer-rqmAZj/work/parent-gone • [wait-pane-child] wait-gone\n↑6 ↓350 R31k W16k CH98.4% $0.002 1.6%/1.0M (auto)                                                                        (anthropic) claude-haiku-5-5 • high\nWaiting for your parent's answer to m-5b6e5002 until 22:40:14; Escape stops waiting\n","footerWaits":true,"footerTakeover":false,"sidecar":false,"shutdown":false,"runs":0,"subagentDone":false,"outcome":false},"misses":[]})
+  PASS [parent-gone] the SIGKILL ended the parent's Pi process (pid 580139 gone)
+  PASS [parent-gone] the child's run ended once, after the kill and within 10 s of it (2369 ms from the kill to the child's shutdown; 1 shutdowns)
+  PASS [parent-gone] the child's exit sidecar was written after the kill and within 10 s of it (2311 ms from the kill to the sidecar write)
+  PASS [parent-gone] the wait did not end at the reply deadline (600 s after the question) (14795 ms from the question to the shutdown)
+  PASS [parent-gone] the exit sidecar is a "needs input" ping whose message starts with the question ({"type":"ping","name":"wait-gone","message":"What is the code word?\n\nLast report before the run ended:\nWAITING FOR THE CODE WORD.","outputTokens":350,"contextTokens":15720,"contextWindow":1000000})
+  PASS [parent-gone] no completed result: no subagent_done call and no subagent_result in the parent's session (0 subagent_result, 0 subagent_ping)
+  FAIL [parent-gone] the child's tab closed and its process is gone (tabs wEB:t3; pids 582966)
+  NOTE [parent-gone] kill to sidecar write (ms): 2311
+  NOTE [parent-gone] kill to tab gone, as polled (ms): 62618
+  NOTE [parent-gone] pair: {"kind":"clean_yield","detail":""}
+  PASS [parent-gone] no process the scenario started survives its cleanup ({"pids":[580139,582966],"killed":[],"surviving":[]})
+parent-gone | fail | 101 s | the child's tab closed and its process is gone

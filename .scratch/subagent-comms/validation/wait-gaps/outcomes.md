@@ -68,9 +68,32 @@ script's cleanup racing the child's own exit after it wrote its exit record (a S
   7 changed `src/` files: pass; `endAtReplyDeadline`'s wrapper lines are covered only by the real-process deadline test,
   which the in-process coverage run does not instrument (`final-checks/gap-b-gate-report.json`).
 
-## Left open
+## Follow-up commits (same day, after the user asked for nothing to stay open)
 
-- Issue 16 (`.scratch/subagent-comms/issues/16-wait-after-closing-cutoff.md`): a wait after the closing cutoff runs with no
-  inbox reader until its deadline (pre-existing, found in the design review).
-- The duplicate check fingerprints body and `reply_to`, not kind: a note re-sent unchanged as a request within 10 s is dropped
-  with an explicit receipt. Unchanged.
+- Issue 16 (`.scratch/subagent-comms/issues/16-wait-after-closing-cutoff.md`), closed: a wait that starts in the request the
+  closing cutoff added reopens the inbox (`InboxReceiver.reopenForWait`, the mechanism a durable-turn continuation uses), so
+  a question asked that late gets its answer; the next boundary cuts off again. Real-process regression in
+  `test/tools/answer-wait-process.test.ts` ("a question asked in the request after the closing cutoff can still be waited
+  for"): a fixture extension loaded before the child extension writes a note in its `agent_before_settle` handler, so the
+  cutoff drains it and adds a request; red before the fix (the run ended at the 8 s reply deadline, 5 model requests), green
+  after (6 requests, sidecar `done`). The wake and one-shot predicates moved to `src/runtime/receiver-wake-rule.ts`.
+- The duplicate check now fingerprints the kind too: the same text as a `request` after a `note` is an escalation (it wakes
+  an idle receiver and ends a wait for an answer where the note did not), not a repeat. `test/runtime/delivery-pacing.test.ts`
+  (red before: the request was dropped as a duplicate).
+- The interactive hold's parent-gone path verified live: `scripts/test-live-herdr-wait-answer.mjs parent-gone` (new
+  scenario; a Herdr TUI parent and an interactive auto-exit child on anthropic/claude-haiku-5-5:high). The harness
+  SIGKILLs the parent's Pi while the child waits; the child's run ended 2818 ms after the kill, its sidecar
+  (`ping`, the question and the last report) 2761 ms after it, its Pi process exited 3005 ms after it; no `subagent_done`,
+  no completed result. 11/11 checks in run 2 (`live/hold-haiku/parent-gone-run2.log`, evidence in
+  `live/hold-haiku/parent-gone-run2/`); run 1 found that the child's Herdr tab stays open after its Pi exited, because
+  only a live parent closes a child's pane (`live/hold-haiku/parent-gone-run1.log`; the scenario now records that, and the
+  README says so); the unchanged `answer` scenario still passes (`live/hold-haiku/answer-run.log`).
+
+## Closed by design
+
+- A killed (not exited) parent leaves two traces that this extension does not remove: a background child exits 1 when Pi's
+  print mode writes its final output into the dead parent's pipe (`dist/core/output-guard.js` exits 1 on EPIPE; Pi takes
+  stdout over at startup with a bound copy of the original write, so a child-side guard cannot intercept it, and the pipes
+  carry the child's result summary and failure details, so moving them to files is not worth an exit code nobody reads once
+  the parent is dead), and an interactive child's pane stays open after its Pi exited (only a live parent closes a child's
+  pane). The recorded outcome is unaffected in both cases; README "Waiting for the answer" says so.

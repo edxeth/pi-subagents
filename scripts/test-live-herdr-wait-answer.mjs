@@ -35,6 +35,16 @@
  *   after it asked, the parent gets one "needs input" (subagent_ping) with
  *   the question and no completed or failed result (never a timeout), and
  *   the child's tab closes.
+ * - parent-gone: the answer start; while the child waits, the harness
+ *   SIGKILLs the parent's Pi process (a SIGKILL skips the parent's shutdown
+ *   policy, so the child outlives it). Asserted: the child's run ends within
+ *   10 s of the kill, long before its 600 s default reply deadline (its
+ *   parent-presence watch, README "Waiting for the answer"); its exit sidecar
+ *   is a "needs input" ping whose message starts with the question; no
+ *   subagent_done and no completed result; its Pi process exits within 10 s.
+ *   Its tab stays open (only the parent closes a child's tab), so the harness
+ *   closes it and kills what is left. Recorded: the time from the kill to the
+ *   sidecar write.
  * - reload-answer: the answer start; the harness types /reload in the
  *   waiting child's pane. Asserted: one reload shutdown and a reload session
  *   start in the same process, then the wait again (footer with the original
@@ -61,14 +71,15 @@
  * fixture logs per scenario.
  *
  * Needs Herdr and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-wait-answer.mjs [answer] [takeover] [deadline] [reload-answer] [reload-window] [off]
+ * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-wait-answer.mjs [answer] [takeover] [deadline] [parent-gone] [reload-answer] [reload-window] [off]
  * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { publishLetter } from "../src/runtime/message-sender.ts";
+import { isProcessAlive } from "../src/runtime/tree-members.ts";
 import { getSubagentExitSidecarPath } from "../src/session/exit-sidecar.ts";
 import { createLetterId, inboxPathForSession, listPendingLetters, takeReceipt } from "../src/session/inbox.ts";
 import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
@@ -124,6 +135,15 @@ const TAKEOVER_WATCH_MS = 15_000;
 /** The deadline agent's reply-deadline, in seconds. */
 const SHORT_DEADLINE_S = 20;
 
+/** The reply deadline of an agent that sets none (DEFAULT_REPLY_DEADLINE_SECONDS in src/runtime/reply-deadline.ts). */
+const DEFAULT_DEADLINE_S = 600;
+
+/** How soon after the parent's SIGKILL the waiting child's run must end: two 2 s presence readings and the shutdown. */
+const PARENT_GONE_LIMIT_MS = 10_000;
+
+/** How long a SIGKILLed or exiting process may take to disappear from the process table. */
+const PROCESS_EXIT_TIMEOUT_MS = 5000;
+
 /** The longest the parent's fixture holds when the harness never releases it. */
 const PARENT_HOLD_LIMIT_MS = 300_000;
 
@@ -162,6 +182,13 @@ const SCENARIOS = {
 	answer: { agent: WAIT_AGENT, name: "wait-ans", code: "PLOVER-" + process.pid, messaging: true, answers: true },
 	takeover: { agent: WAIT_AGENT, name: "wait-esc", code: "DUNLIN-" + process.pid, messaging: true, answers: true },
 	deadline: { agent: DEADLINE_AGENT, name: "wait-ddl", code: "KNOT-" + process.pid, messaging: true, answers: false },
+	"parent-gone": {
+		agent: WAIT_AGENT,
+		name: "wait-gone",
+		code: "TURNSTONE-" + process.pid,
+		messaging: true,
+		answers: true,
+	},
 	"reload-answer": {
 		agent: WAIT_AGENT,
 		name: "wait-rla",
@@ -250,7 +277,7 @@ const releaseFile = join(${JSON.stringify(logDir)}, "parent-hold.release");
 const log = (entry) => appendFileSync(logFile, JSON.stringify({ at: Date.now(), ...entry }) + "\\n");
 export default function (pi) {
   if (process.env.PI_SUBAGENT_SESSION) return;
-  pi.on("session_start", (event) => log({ event: "session_start", reason: event?.reason ?? null }));
+  pi.on("session_start", (event) => log({ event: "session_start", reason: event?.reason ?? null, pid: process.pid }));
   pi.on("agent_start", () => log({ event: "agent_start" }));
   pi.on("agent_settled", (event) => log({ event: "agent_settled", aborted: event?.aborted === true }));
   pi.registerTool({
@@ -278,6 +305,11 @@ function parentEvents(run) {
 	const file = join(run.logDir, "parent-events.jsonl");
 
 	return existsSync(file) ? parseJsonl(file) : [];
+}
+
+/** The parent Pi's pid, from its fixture's session start. */
+function parentPid(run) {
+	return parentEvents(run).find((event) => event.event === "session_start")?.pid;
 }
 
 function releaseParent(run) {
@@ -875,6 +907,139 @@ async function scenarioDeadline(_ctx, run, checks, scenario) {
 }
 
 /**
+ * parent-gone: the harness SIGKILLs the parent's Pi while the child waits; the
+ * child's parent-presence watch ends its run as "needs input" within seconds,
+ * not at its reply deadline.
+ */
+async function scenarioParentGone(_ctx, run, checks, scenario) {
+	const { agent } = scenario;
+	const start = await askAndSettle(run, checks, scenario);
+	await waitFor(
+		"the parent to hold in parent_hold",
+		() => parentEvents(run).find((event) => event.event === "parent_hold_started"),
+		run,
+	);
+	await waitFor(
+		"the child's footer to show the wait",
+		() => (waitFacts(run, scenario, start.settled.at).footerWaits ? true : undefined),
+		run,
+		30_000,
+	);
+	const before = waitFacts(run, scenario, start.settled.at);
+	const misses = await watchWait(run, scenario, start.settled.at, WAIT_WATCH_MS);
+
+	checks.check(
+		"before the kill the child is idle, its pane open, the exit sidecar absent, no subagent_done, no exit",
+		waitingNow(before) && before.runs === 0 && misses.length === 0,
+		JSON.stringify({ before, misses: misses.slice(0, 2) }),
+	);
+	const pid = parentPid(run);
+
+	if (pid === undefined || !isProcessAlive(pid))
+		throw new Error("The parent's Pi is not running before the kill: pid " + pid);
+	const sidecarPath = getSubagentExitSidecarPath(childSession(run, agent).file);
+	const sidecarBeforeKill = existsSync(sidecarPath);
+	const killedAt = Date.now();
+	process.kill(pid, "SIGKILL");
+
+	const parentDied = await waitUntil(
+		() => (isProcessAlive(pid) ? undefined : true),
+		undefined,
+		PROCESS_EXIT_TIMEOUT_MS,
+	);
+
+	await waitFor("the child's exit sidecar", () => (existsSync(sidecarPath) ? true : undefined), run, 60_000);
+	const sidecarAt = statSync(sidecarPath).mtimeMs;
+	const sidecar = JSON.parse(readFileSync(sidecarPath, "utf8"));
+
+	const childPids = readSessionMarkers(run.markers, agent).map((marker) => marker.pid);
+
+	const childExited = await waitUntil(
+		() => (childPids.every((childPid) => !isProcessAlive(childPid)) ? true : undefined),
+		undefined,
+		PARENT_GONE_LIMIT_MS + PROCESS_EXIT_TIMEOUT_MS,
+	);
+
+	const killToExitMs = Date.now() - killedAt;
+	// The parent closes an interactive child's tab when it records the outcome (src/runtime/interactive-watch.ts);
+	// a dead parent never does, so the pane's shell outlives the child's Pi, and the harness closes the tab.
+	const tabOpenAfterExit = childTabIds(scenario).length > 0;
+
+	const parent = findParent(run);
+	const child = childSession(run, agent);
+	const shutdowns = readAgentEvents(run.markers, agent).filter((event) => event.event === "shutdown");
+	const shutdown = shutdowns.find((event) => event.at >= killedAt);
+	const killToShutdownMs = shutdown ? shutdown.at - killedAt : undefined;
+	const killToSidecarMs = Math.round(sidecarAt - killedAt);
+	const results = customEntries(parent.events, "subagent_result");
+	const pings = customEntries(parent.events, "subagent_ping");
+	const message = readJsonString(sidecar?.message) ?? "";
+
+	checks.check(
+		"the SIGKILL ended the parent's Pi process",
+		parentDied === true,
+		"pid " + pid + (parentDied === true ? " gone" : " still running"),
+	);
+	checks.check(
+		"the child's run ended once, after the kill and within " + PARENT_GONE_LIMIT_MS / 1000 + " s of it",
+		shutdowns.length === 1 && killToShutdownMs !== undefined && killToShutdownMs < PARENT_GONE_LIMIT_MS,
+		killToShutdownMs + " ms from the kill to the child's shutdown; " + shutdowns.length + " shutdowns",
+	);
+	checks.check(
+		"the child's exit sidecar was written after the kill and within " + PARENT_GONE_LIMIT_MS / 1000 + " s of it",
+		!sidecarBeforeKill && killToSidecarMs < PARENT_GONE_LIMIT_MS,
+		killToSidecarMs + " ms from the kill to the sidecar write",
+	);
+	checks.check(
+		"the wait did not end at the reply deadline (" + DEFAULT_DEADLINE_S + " s after the question)",
+		shutdown !== undefined &&
+			start.asked !== undefined &&
+			shutdown.at - start.asked.at < (DEFAULT_DEADLINE_S / 2) * 1000,
+		shutdown && start.asked ? shutdown.at - start.asked.at + " ms from the question to the shutdown" : "",
+	);
+	checks.check(
+		'the exit sidecar is a "needs input" ping whose message starts with the question',
+		sidecar?.type === "ping" && message.startsWith(QUESTION),
+		JSON.stringify(sidecar),
+	);
+	checks.check(
+		"no completed result: no subagent_done call and no subagent_result in the parent's session",
+		!toolCallNames(child.events).includes("subagent_done") && results.length === 0,
+		results.length + " subagent_result, " + pings.length + " subagent_ping",
+	);
+	checks.check(
+		"the child's Pi process exited within " + PARENT_GONE_LIMIT_MS / 1000 + " s of the kill",
+		childPids.length === 1 && childExited === true && killToExitMs < PARENT_GONE_LIMIT_MS,
+		killToExitMs + " ms from the kill to the exit, as polled; pids " + childPids.join(","),
+	);
+	checks.record("kill to sidecar write (ms)", killToSidecarMs);
+	checks.record("child tab still open after its Pi exited (only a live parent closes it)", tabOpenAfterExit);
+	checks.record(
+		"pair",
+		classifyPair(withoutParentHold(parent.events), childToolNames(run.markers, agent), CHILD_TOOLS),
+	);
+
+	return {
+		parent,
+		child,
+		summary: {
+			...start,
+			wait: before,
+			parentPid: pid,
+			killedAt,
+			sidecarAt,
+			killToSidecarMs,
+			killToShutdownMs,
+			killToExitMs,
+			tabOpenAfterExit,
+			sidecarPath,
+			sidecar,
+			...timelines(run, { parent, child }),
+		},
+	};
+}
+
+/**
  * Type /reload into the waiting child's pane; returns the old runtime's reload
  * shutdown event and how many Enter presses it took.
  */
@@ -1249,6 +1414,38 @@ function writeScenarioAgents(ctx) {
 	);
 }
 
+function killIfRunning(pid) {
+	try {
+		process.kill(pid, "SIGKILL");
+	} catch (error) {
+		// ESRCH: it exited between the liveness check and the kill.
+		if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+	}
+}
+
+/**
+ * After the tabs closed: SIGKILL every scenario process still running (the
+ * parent's Pi, every process of the child's agent) and wait until none runs.
+ * A SIGKILLed parent never ran its shutdown policy, so nothing else ends the
+ * child.
+ */
+async function killScenarioProcesses(run, scenario) {
+	const pids = [parentPid(run), ...readSessionMarkers(run.markers, scenario.agent).map((marker) => marker.pid)].filter(
+		(pid) => pid !== undefined,
+	);
+
+	const killed = pids.filter((pid) => isProcessAlive(pid));
+
+	for (const pid of killed) killIfRunning(pid);
+	await waitUntil(
+		() => (pids.some((pid) => isProcessAlive(pid)) ? undefined : true),
+		undefined,
+		PROCESS_EXIT_TIMEOUT_MS,
+	);
+
+	return { pids, killed, surviving: pids.filter((pid) => isProcessAlive(pid)) };
+}
+
 /** Remember the child's tab as soon as it opens, so the close can be checked against it. */
 async function watchChildTabs(run, scenario, stop) {
 	// Polling is sequential by nature.
@@ -1267,6 +1464,7 @@ const RUNNERS = {
 	answer: scenarioAnswer,
 	takeover: scenarioTakeover,
 	deadline: scenarioDeadline,
+	"parent-gone": scenarioParentGone,
 	"reload-answer": scenarioReloadAnswer,
 	"reload-window": scenarioReloadWindow,
 	off: scenarioOff,
@@ -1332,6 +1530,13 @@ async function runScenario(ctx, name) {
 		for (const id of childTabIds(scenario)) closeQuiet("tab", id);
 		closeQuiet("tab", run.parentTab);
 		closeQuiet("pane", run.parentPane);
+		const leftovers = await killScenarioProcesses(run, scenario);
+
+		checks.check(
+			"no process the scenario started survives its cleanup",
+			leftovers.surviving.length === 0,
+			JSON.stringify(leftovers),
+		);
 	}
 
 	const failed = checks.results.filter((entry) => entry.ok === false);
@@ -1344,6 +1549,7 @@ async function runScenario(ctx, name) {
 		{
 			parent: result.parent?.file ?? findParent(run).file,
 			child: result.child?.file ?? childSession(run, scenario.agent).file,
+			"child-exit": result.summary.sidecarPath,
 			"parent-events": join(run.logDir, "parent-events.jsonl"),
 		},
 		run.markers,
