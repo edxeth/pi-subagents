@@ -71,7 +71,7 @@ function runningChild(sessionFile: string): RunningSubagent {
 
 /** The receiver's reason for a duplicate (ADR 0006, "Flow control"). */
 const DUPLICATE_DROP =
-	"the duplicate check dropped it: the same text with the same reply_to from this sender within 10 s";
+	"the duplicate check dropped it: the same text and kind with the same reply_to from this sender within 10 s";
 
 /** Short enough that a receiver busy without a run leaves the reply "queued". */
 const SHORT_RECEIPT_WAIT = { timeoutMs: 30, pollMs: 5 };

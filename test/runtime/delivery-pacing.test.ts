@@ -45,7 +45,7 @@ const POLLS_MS = 150;
 const WAIT_LIMIT_MS = 3000;
 
 const DUPLICATE_DROP =
-	"the duplicate check dropped it: the same text with the same reply_to from this sender within 10 s";
+	"the duplicate check dropped it: the same text and kind with the same reply_to from this sender within 10 s";
 
 function letter(overrides: Partial<Letter> = {}): Letter {
 	return {
@@ -316,7 +316,7 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 	});
 
 	// The duplicate contract of README "Limits".
-	void it("keeps the same short answer to two different questions, and drops it repeated for one question within 10 s", async () => {
+	void it("keeps the same short answer to two different questions, and the same text as a request after a note; drops a repeat within 10 s", async () => {
 		const h = startedReceiver();
 		const firstQuestion = createLetterId();
 		const secondQuestion = createLetterId();
@@ -333,6 +333,9 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 				letter({ body: "Done.", sentAt: at }),
 				letter({ body: "Done.", sentAt: at + 10_000 }),
 				letter({ body: "Done.", sentAt: at + 20_001 }),
+				// The same text as a request is an escalation, not a repeat: it may wake or end a wait where the note did not.
+				letter({ kind: "request", body: "Done.", sentAt: at + 20_002 }),
+				letter({ kind: "request", body: "Done.", sentAt: at + 20_003 }),
 			]) {
 				writeLetter(h.inbox, sent);
 				// oxlint-disable-next-line no-await-in-loop
@@ -348,6 +351,8 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 				"accepted",
 				DUPLICATE_DROP,
 				"accepted",
+				"accepted",
+				DUPLICATE_DROP,
 			]);
 		} finally {
 			h.stop();
