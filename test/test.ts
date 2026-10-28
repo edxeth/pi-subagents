@@ -94,6 +94,8 @@ await import("./runtime/attempt-intake-refusal.test.ts");
 
 await import("./runtime/delivery-pacing.test.ts");
 
+await import("./runtime/delivery-window.test.ts");
+
 await import("./runtime/delivery-window-session.test.ts");
 
 await import("./runtime/in-flight-letters.test.ts");
