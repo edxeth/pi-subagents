@@ -46,9 +46,8 @@ import {
 import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
 import { type DrainPhase, isOneShot, receiverTurns, wouldWake } from "./receiver-wake-rule.ts";
-import { durableTurnEnabled, reportingChildren, wakeDurableTurn } from "./durable-turn.ts";
+import { durableTurnEnabled, reportingWork, subscribeReportingWork, wakeDurableTurn } from "./durable-turn.ts";
 import { type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
-import { outstandingWork } from "./outstanding-work.ts";
 
 /**
  * The receiving side of tree messaging (ADR 0006): it claims letters from the
@@ -186,7 +185,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	let cutOff = false;
 	/** A settle boundary skipped the closing cutoff because the durable turn held the run for its children. */
 	let cutoffDeferred = false;
-	/** Ends the subscription to launches and exits of children, which can undo a cutoff (`reopenAfterCutoff`). */
+	/** Ends the subscription to launches and exits of children and jobs, which can undo a cutoff (`reopenAfterCutoff`). */
 	let unsubscribeRunning: (() => void) | undefined;
 
 	function stopWatching(): void {
@@ -406,17 +405,17 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	}
 
 	/**
-	 * A durable-turn run whose continuation launched or resumed a child. The
-	 * cutoff can come at the boundary of the last report, before Pi continues
-	 * the run with it (the durable turn ends its hold first when it is loaded
-	 * first).
+	 * A durable-turn run whose continuation launched or resumed a child, or
+	 * started a background job. The cutoff can come at the boundary of the
+	 * last report, before Pi continues the run with it (the durable turn ends
+	 * its hold first when it is loaded first).
 	 */
 	function reopenAfterCutoff(): void {
 		const here = place;
 
 		if (!cutOff || !ctx || !here || watching || !isOneShot(ctx) || !durableTurnEnabled(ctx.mode)) return;
 
-		if (reportingChildren() === 0) return;
+		if (reportingWork() === 0) return;
 		reopen(here);
 	}
 
@@ -444,7 +443,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		cutOff = false;
 		recovery.keepOnly(place.inbox);
 		unsubscribeRunning?.();
-		unsubscribeRunning = outstandingWork.subscribeRunning(() => runInBackground(reopenAfterCutoff));
+		unsubscribeRunning = subscribeReportingWork(() => runInBackground(reopenAfterCutoff));
 
 		if (options.startsAtSessionStart(startCtx)) start();
 	});
@@ -486,7 +485,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	pi.on("agent_before_settle", (event, settleCtx): AgentBeforeSettleEventResult | undefined => {
 		if (!isOneShot(settleCtx) || cutOff || !watching) return undefined;
 
-		if (durableTurnEnabled(settleCtx.mode) && reportingChildren() > 0) {
+		if (durableTurnEnabled(settleCtx.mode) && reportingWork() > 0) {
 			cutoffDeferred = true;
 
 			return undefined;

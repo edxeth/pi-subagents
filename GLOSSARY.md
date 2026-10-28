@@ -158,8 +158,12 @@ A model turn that a tree message starts in an idle tree member, or the end of a 
 _Avoid_: Trigger, interrupt.
 
 **Durable turn**:
-The open run of a print-mode (`pi -p` or `--mode json`) parent while children it launched still run: when its model ends a turn, the run waits for the next child report or tree message instead of ending, and ends once no child that reports to it is left. It lets a background parent talk with its running children.
+The open run of a print-mode (`pi -p` or `--mode json`) parent while children it launched, or background jobs it started, still run: when its model ends a turn, the run waits for the next child report, job exit message or tree message instead of ending, and ends once no child that reports to it and no job is left. It lets a background parent talk with its running children.
 _Avoid_: Settle hold, keep-alive.
+
+**Background job**:
+A shell command a session runs with `background_command` so its tool call returns at once: the command runs detached in its own process group with its output in a log file, and its exit status and the end of its log come back as a message, the way a child's result does. A job ends with its shell's exit, a stop, its time limit, or the session's end. It keeps a parent's tool calls short, so its children's messages reach it.
+_Avoid_: Background task, async command, detached process.
 
 **Observation**:
 A view of a descendant's state and recent steps that the runtime computes without a model call and that an ancestor reads without asking the descendant. A tree member observes only its own descendants, at any depth: members below its children are found through the tree directory. Only the direct parent receives a descendant's needs-attention alerts.

@@ -1,5 +1,6 @@
 import type { CustomMessageEntryDraft, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { clearDurableWaitMarker, writeDurableWaitMarker } from "../session/durable-wait-marker.ts";
+import { runningJobCount, subscribeJobs } from "./background-jobs.ts";
 import { outstandingWork } from "./outstanding-work.ts";
 
 /**
@@ -19,10 +20,12 @@ import { outstandingWork } from "./outstanding-work.ts";
  * The hold ends when, whichever comes first:
  *
  * 1. a child's report, help request or error (through the parent sink,
- *    `parent-delivery.ts`) or a tree letter (`message-receiver.ts`) was queued
- *    as a steer for this run: `wakeDurableTurn`; Pi continues the run;
- * 2. no child that reports to this session is left (`reportingChildren`):
- *    the run settles, print mode disposes the session, and the process exits;
+ *    `parent-delivery.ts`), a background job's exit report
+ *    (`background-command.ts`) or a tree letter (`message-receiver.ts`) was
+ *    queued as a steer for this run: `wakeDurableTurn`; Pi continues the run;
+ * 2. no child that reports to this session, and no background job it started,
+ *    is left (`reportingWork`): the run settles, print mode disposes the
+ *    session, and the process exits;
  * 3. the session shuts down (`session_shutdown`): Pi's print mode handles
  *    SIGTERM and SIGHUP by disposing the session, which emits it, and then
  *    exits; the parent's close policy stops or keeps the children as at any
@@ -51,10 +54,11 @@ import { outstandingWork } from "./outstanding-work.ts";
  * (`durable-wait-marker.ts`): its last text while it waits is no finished
  * answer, and its caller's watcher must not reap it as one.
  *
- * The hold opens no handle: it waits on the running registry's change
- * notification and on the wake. Each running child's watcher keeps the
- * process alive (its poll and output pipes, `background-watch.ts`), and once
- * no child is left (2) nothing of the hold remains.
+ * The hold opens no handle: it waits on the registries' change notifications
+ * and on the wake. Each running child's watcher keeps the process alive (its
+ * poll and output pipes, `background-watch.ts`), as does each running job's
+ * process handle (`background-jobs.ts`), and once no child and no job is left
+ * (2) nothing of the hold remains.
  *
  * `PI_SUBAGENT_DISABLE_DURABLE_TURN=1` turns it off: a print-mode parent then
  * waits for every launch in its tool call, as before ticket 15
@@ -90,7 +94,7 @@ export function durableTurnEnabled(mode: string, env: NodeJS.ProcessEnv = proces
  * verified fan-out, whose detached supervisor delivers through adoption, which
  * starts no turn in print mode.
  */
-export function reportingChildren(): number {
+function reportingChildren(): number {
 	let count = 0;
 
 	for (const running of outstandingWork.running.values()) {
@@ -100,6 +104,26 @@ export function reportingChildren(): number {
 	}
 
 	return count;
+}
+
+/**
+ * The work this session waits for: children that report to it as a steer and
+ * the background jobs it started, whose exit report comes the same way
+ * (ADR 0007). The receiver's print-mode cutoff reads the same count.
+ */
+export function reportingWork(): number {
+	return reportingChildren() + runningJobCount();
+}
+
+/** Observe changes of the reporting work: a child or a job starting or ending. */
+export function subscribeReportingWork(listener: () => void): () => void {
+	const unsubscribeChildren = outstandingWork.subscribeRunning(listener);
+	const unsubscribeJobs = subscribeJobs(listener);
+
+	return () => {
+		unsubscribeChildren();
+		unsubscribeJobs();
+	};
 }
 
 /** A run is held right now: a steer sent now joins it when the hold ends. */
@@ -124,9 +148,9 @@ export function continueHeldRun(entries: CustomMessageEntryDraft[]): void {
 	wakeDurableTurn();
 }
 
-/** Hold until a wake, the session's shutdown, or no reporting child left. */
+/** Hold until a wake, the session's shutdown, or no reporting child or job left. */
 function holdWhileChildrenReport(): Promise<void> {
-	if (reportingChildren() === 0) return Promise.resolve();
+	if (reportingWork() === 0) return Promise.resolve();
 
 	return new Promise((resolve) => {
 		const end = () => {
@@ -136,9 +160,10 @@ function holdWhileChildrenReport(): Promise<void> {
 		};
 
 		// The router removes a child from the registry just before it queues the child's report, in the same
-		// synchronous step, so the report is queued by the time the boundary resumes.
-		const unsubscribe = outstandingWork.subscribeRunning(() => {
-			if (reportingChildren() === 0) end();
+		// synchronous step, and a job reports its end before its registry notifies, so the report is queued by the
+		// time the boundary resumes.
+		const unsubscribe = subscribeReportingWork(() => {
+			if (reportingWork() === 0) end();
 		});
 
 		slot.wakes.add(end);
@@ -162,7 +187,7 @@ export function installDurableTurn(pi: ExtensionAPI): void {
 	pi.on("agent_before_settle", async (event, ctx) => {
 		// A run that ended in an error (or was aborted) ends as before the durable turn: holding would make the next
 		// report or alert an implicit retry of a failed model request (design-decision.md, round 3).
-		if (event.outcome !== "completed" || !durableTurnEnabled(ctx.mode) || reportingChildren() === 0) return undefined;
+		if (event.outcome !== "completed" || !durableTurnEnabled(ctx.mode) || reportingWork() === 0) return undefined;
 
 		const sessionFile = watchedSession();
 

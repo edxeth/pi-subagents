@@ -138,6 +138,35 @@ void describe("agent-list runtime contract", () => {
 
 	// Found in review: the advice names subagent_message and subagent_wait_answer, so it is only for agents whose
 	// children get both and may ask this session (`canAskParent`, as the child decides at launch).
+	// ADR 0007: a parent whose children can ask is told to keep its tool calls short with background_command.
+	void it("tells a parent whose hidden children can ask to run long commands with background_command, when the tool is active", () => {
+		const { baseCwd, agentsDir } = createAgentRoot();
+		writeAgent(agentsDir, "asker", "mode: background\nasync: true");
+		writeAgent(agentsDir, "silent", "mode: background\nasync: true\nmessage-to: none");
+
+		withAgentRoot(agentsDir, () => {
+			const entries = getAgentListEntriesForTest(baseCwd);
+
+			const rule =
+				/\n- A subagent's message reaches you only after your whole tool batch returns\. While a subagent that can ask you runs, start a command expected to take over a minute with background_command, do only independent work meanwhile, and rely on its result only after its exit message \(exit status and log\) arrives\.\n/;
+
+			assert.match(renderAgentListReminderForTest(entries, { messaging: true, backgroundCommand: true }), rule);
+			assert.doesNotMatch(
+				renderAgentListReminderForTest(entries, { messaging: true }),
+				/background_command/,
+				"the tool is not active (denied, or orchestrator mode)",
+			);
+			assert.doesNotMatch(
+				renderAgentListReminderForTest(
+					entries.filter((entry) => entry.name !== "asker"),
+					{ messaging: true, backgroundCommand: true },
+				),
+				/background_command/,
+				"no listed agent can ask",
+			);
+		});
+	});
+
 	void it("offers the back-and-forth advice only for hidden agents that can ask this session, and names the others", () => {
 		const { baseCwd, agentsDir } = createAgentRoot();
 		writeAgent(agentsDir, "asker", "mode: background\nasync: true");

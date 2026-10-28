@@ -22,8 +22,6 @@ import {
 import { resolveSubagentCwd } from "./launch/runtime-paths.ts";
 import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
 import { initializeSpawnWidthForSession } from "./runtime/spawn-width.ts";
-import { isSubagentChildEnvironment } from "./runtime/orchestrator-policy.ts";
-import { readOwnProcessGroup } from "./runtime/process-group-liveness.ts";
 import { publishRunningSubagentCount } from "./runtime/nested-lifecycle.ts";
 import { parseSpawnEnv } from "./spawn/policy.ts";
 
@@ -34,7 +32,9 @@ import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
 import { durableTurnEnabled, installDurableTurn } from "./runtime/durable-turn.ts";
 import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
+import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./runtime/worktree-leftover-sweep.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
+import { registerBackgroundCommandTool, stopBackgroundJobsAtSessionEnd } from "./tools/background-command.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
@@ -88,7 +88,7 @@ import { isHeadlessLaunchSession, markInitialPromptLaunchComplete } from "./tool
 import { readSubagentCallInput } from "./tools/subagent-call-input.ts";
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
-import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
+import { BACKGROUND_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
 
@@ -202,8 +202,6 @@ function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext
 	});
 }
 
-type SweepNoticeLevel = "info" | "warning" | "error";
-
 /**
  * Show a notice from work that runs after session start: the leftover worktree
  * sweep or verified-run adoption. Returns whether the session's screen got it.
@@ -225,59 +223,6 @@ function showSessionStartNotice(
 
 		return false;
 	}
-}
-
-/** The sweep module loads only here, so the startup import graph does not grow. */
-async function sweepLeftoverWorktreesOf(
-	cwd: string,
-	sessionId: string,
-): Promise<{ message: string; level: SweepNoticeLevel } | undefined> {
-	const { formatSweepNotice, sweepLeftoverWorktrees } = await import("./worktree/sweep.ts");
-
-	const notice = await sweepLeftoverWorktrees({
-		cwd,
-		// Read only when the repository has records to sweep: `ps` is the only way to learn the group.
-		claimant: async () => ({ pid: process.pid, pgid: await readOwnProcessGroup(), sessionId }),
-	});
-
-	if (notice === null || [notice.saved, notice.kept, notice.deletedRecords].every((items) => items.length === 0)) {
-		return undefined;
-	}
-
-	return { message: formatSweepNotice(notice), level: notice.kept.length > 0 ? "warning" : "info" };
-}
-
-async function runLeftoverWorktreeSweep(ctx: ExtensionContext, cwd: string, sessionId: string): Promise<void> {
-	let notice: Awaited<ReturnType<typeof sweepLeftoverWorktreesOf>>;
-
-	try {
-		notice = await sweepLeftoverWorktreesOf(cwd, sessionId);
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-
-		showSessionStartNotice(ctx, `The leftover worktree sweep in ${cwd} failed: ${reason}`, "error", "worktree-sweep");
-
-		return;
-	}
-
-	if (notice) showSessionStartNotice(ctx, notice.message, notice.level, "worktree-sweep");
-}
-
-/**
- * Once a top-level session has started, save the leftover
- * child worktrees of its repository whose children are proven stopped. A
- * child session never sweeps. The sweep runs after this event loop turn, off
- * the startup path, and returns at once when the repository has no records.
- */
-function scheduleLeftoverWorktreeSweep(ctx: ExtensionContext): void {
-	if (isSubagentChildEnvironment()) return;
-
-	const { cwd } = ctx;
-	const sessionId = ctx.sessionManager.getSessionId();
-
-	setTimeout(() => {
-		void runLeftoverWorktreeSweep(ctx, cwd, sessionId);
-	}, 0);
 }
 
 /** Roster update for a catalog that currently filters to zero visible entries. */
@@ -409,7 +354,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		if (event.reason === "reload" && ctx.hasUI && runningSubagents.size > 0) startWidgetRefresh();
 		orchestrator.handleSessionStart(ctx, event.reason);
 		adoptVerifiedRunsAtSessionStart(pi, ctx);
-		scheduleLeftoverWorktreeSweep(ctx);
+		scheduleLeftoverWorktreeSweep(ctx, (message, level) =>
+			showSessionStartNotice(ctx, message, level, "worktree-sweep"),
+		);
 
 		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
 
@@ -431,6 +378,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 			awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
 			isKnownModel: registeredModelCheck(ctx.modelRegistry),
 			messaging: pi.getActiveTools().includes(SUBAGENT_MESSAGE_TOOL_NAME),
+			backgroundCommand: pi.getActiveTools().includes(BACKGROUND_COMMAND_TOOL_NAME),
 		};
 
 		if (entries.length === 0) {
@@ -520,7 +468,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		} else {
 			widgetManager.reset();
 			resetSubagentBatchStopRequest();
-			await shutdownSubagentsForParentExit();
+			// Children and background jobs end with the session (ADR 0007); both stops are bounded.
+			await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
 		}
 
 		if (ctx.hasUI) {
@@ -580,6 +529,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 	registerParentMessaging(pi, shouldRegister);
 	registerSubagentStatusTool(pi, shouldRegister);
+
+	// With the spawning tools: a parent keeps its tool calls short for its children's messages (ADR 0007).
+	if (shouldRegister(SUBAGENT_TOOL_NAME)) registerBackgroundCommandTool(pi, shouldRegister);
 	registerSubagentMessageRenderers(pi, formatElapsed);
 
 	registerSubagentsView(pi, {

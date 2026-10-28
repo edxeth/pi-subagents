@@ -74,6 +74,8 @@ await import("./runtime/durable-turn.test.ts");
 
 await import("./runtime/durable-turn-process.test.ts");
 
+await import("./runtime/background-jobs.test.ts");
+
 await import("./runtime/question-intake.test.ts");
 
 await import("./runtime/claimed-letter-recovery.test.ts");
@@ -251,6 +253,8 @@ await import("./runtime/attention-alerts-escape.test.ts");
 await import("./runtime/transcript-export-lifetime.test.ts");
 
 await import("./tools/subagent-status-tool.test.ts");
+
+await import("./tools/background-command.test.ts");
 
 await import("./tools/subagent-status-descendants.test.ts");
 

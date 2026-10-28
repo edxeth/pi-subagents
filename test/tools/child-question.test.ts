@@ -172,6 +172,25 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(exit.mock.callCount(), 0);
 	});
 
+	// ADR 0007: a parent inside a tool call reads the question only after its tool batch; the child is told so.
+	void it("live: a parent inside a tool call accepts the question, and the child is told it reads it only after that tool batch", async (t) => {
+		const exit = mockExit(t);
+		const child = loadChild(t);
+
+		const result = await drive(t, child.ask({}), () =>
+			answerLetters(child.parentInbox, "accepted", "running bash for 3m 12s"),
+		);
+
+		const text = textOf(result);
+		assert.match(
+			text,
+			/^Accepted by parent \(running bash for 3m 12s\)\. Message id: m-[0-9a-f]{8}\. Your parent accepted it while running a tool and reads it only when that tool batch finishes\. Your question is open: keep working on what does not need the answer/,
+		);
+		assert.equal(result.terminate, undefined, "a live question does not end the turn");
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(exit.mock.callCount(), 0);
+	});
+
 	void it("ask and end: a parent in a sync wait for this child declines it unshown, and the run ends at once as needs input", async (t) => {
 		const exit = mockExit(t);
 		const sessionFile = childSessionFile();

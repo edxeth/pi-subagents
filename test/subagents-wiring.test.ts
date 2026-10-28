@@ -866,12 +866,12 @@ void describe("subagents extension wiring", () => {
 			await host.shutdownSession(ctx);
 		});
 
-		void it("loads the sweep module only through a dynamic import from the extension wiring", () => {
+		void it("loads the sweep module only through a dynamic import from the leftover sweep's scheduler", () => {
 			const sourceRoot = join(import.meta.dirname, "..", "src");
-			const wiring = readFileSync(join(sourceRoot, "subagents.ts"), "utf8");
+			const scheduler = readFileSync(join(sourceRoot, "runtime", "worktree-leftover-sweep.ts"), "utf8");
 			const sweepModule = join(sourceRoot, "worktree", "sweep.ts");
 
-			assert.ok(wiring.includes('await import("./worktree/sweep.ts")'));
+			assert.ok(scheduler.includes('await import("../worktree/sweep.ts")'));
 			assert.deepEqual(
 				listFiles(sourceRoot).filter((file) =>
 					staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>

@@ -3,7 +3,12 @@
 	"entry": ["src/index.ts"],
 	// Vendored opt-in Effect rules. They stay unregistered because the repository does not depend on `effect`.
 	"ignorePatterns": ["tools/oxlint/anti-slop/effect/**"],
-	"dynamicallyLoaded": ["src/launch/run-child.mjs", "scripts/live-vf-candidate-router.mjs"],
+	"dynamicallyLoaded": [
+		"src/launch/run-child.mjs",
+		"scripts/live-vf-candidate-router.mjs",
+		"scripts/live-slow-check-fixture.mjs",
+		"test/support/background-jobs-exiting-parent.ts"
+	],
 	// Test fixtures implement SDK interfaces wholesale (TUI, ExtensionAPI) so
 	// code under test can depend on the full contract; fallow cannot see that
 	// structural role, so members unused by any test are still contract surface.

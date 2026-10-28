@@ -120,6 +120,7 @@ void describe("tool policy", () => {
 					"subagent_resume",
 					"subagent_kill",
 					"subagent_status",
+					"background_command",
 				]);
 			});
 		});
@@ -154,6 +155,7 @@ void describe("tool policy", () => {
 					"subagent",
 					"subagent_kill",
 					"subagent_status",
+					"background_command",
 				]);
 			});
 		});
@@ -162,8 +164,19 @@ void describe("tool policy", () => {
 			withSetTabTitleEnv(undefined, () => {
 				assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
 					"--tools",
-					"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status",
+					"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,background_command",
 				]);
+			});
+		});
+
+		void it("keeps background_command with the spawning tools, so a spawning child can keep its tool calls short for its children (ADR 0007)", () => {
+			withSetTabTitleEnv(undefined, () => {
+				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("background_command"), true);
+				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("background_command"), false);
+				assert.equal(
+					getSubagentToolAllowlistForTest("exec_command", ["background_command"], true).includes("background_command"),
+					false,
+				);
 			});
 		});
 

@@ -3,6 +3,7 @@ import { isSetTabTitleToolEnabled } from "../agents/titles.ts";
 import { markSubagentBatchBlocking } from "../runtime/state.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
+	BACKGROUND_COMMAND_TOOL_NAME,
 	SET_TAB_TITLE_TOOL_NAME,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
@@ -285,8 +286,11 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 			if (!deniedTools.has(spawningTool)) protocolTools.push(spawningTool);
 		}
 
-		// Observation of the child's own children registers with the spawning tools.
+		// Observation of the child's own children, and the background command that keeps a parent's tool calls short
+		// for them (ADR 0007), register with the spawning tools.
 		if (!deniedTools.has(SUBAGENT_STATUS_TOOL_NAME)) protocolTools.push(SUBAGENT_STATUS_TOOL_NAME);
+
+		if (!deniedTools.has(BACKGROUND_COMMAND_TOOL_NAME)) protocolTools.push(BACKGROUND_COMMAND_TOOL_NAME);
 	}
 
 	return protocolTools;

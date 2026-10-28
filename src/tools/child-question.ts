@@ -54,6 +54,20 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
 	return { content: [{ type: "text", text }], details };
 }
 
+/** The receiver's state in an accepted receipt that names an open tool call (`busyState` in `src/runtime/receipt-state.ts`). */
+const RUNNING_TOOL_STATE = /^running /;
+
+/**
+ * Pi delivers the shown question only after the parent's whole tool batch
+ * returns (ADR 0007): a lower bound on the wait, said once, so the child keeps
+ * working and does not read the receipt as a reading.
+ */
+function busyNote(receipt: { state?: string }): string {
+	return receipt.state !== undefined && RUNNING_TOOL_STATE.test(receipt.state)
+		? "Your parent accepted it while running a tool and reads it only when that tool batch finishes. "
+		: "";
+}
+
 /**
  * `parentGone`: positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`).
  * `waitHint`: how this child waits for the answer of a live question (ticket 14), for its tool result.
@@ -120,7 +134,7 @@ export function createAskParent(
 			}
 
 			return textResult(
-				`${receipt.text} Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. ${waitHint}`,
+				`${receipt.text} ${busyNote(receipt)}Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. ${waitHint}`,
 				{ verdict: receipt.verdict, messageId: receipt.messageId, to, kind: "question" },
 			);
 		}

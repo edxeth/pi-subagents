@@ -3,6 +3,7 @@ import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
+import { startJob, stopJob } from "../../src/runtime/background-jobs.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durable-turn.ts";
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
 import { parentMessageSink } from "../../src/runtime/parent-delivery.ts";
@@ -13,7 +14,7 @@ import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts
 import { hasDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
 import { listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { assert, createDeferred, type Deferred, describe, it, sleep } from "../support/index.ts";
+import { assert, createDeferred, createTestDir, type Deferred, describe, it, sleep } from "../support/index.ts";
 import { letter, textOf, waitFor } from "../support/message-receiver-harness.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../support/receiver-sdk-session.ts";
@@ -114,6 +115,37 @@ async function printSession(
 			return api;
 		},
 	};
+}
+
+/** A running background job of this session whose report the durable turn waits for, reported as the tool reports it. */
+function startJobFor(t: TestContext, pi: () => ExtensionAPI) {
+	const dir = createTestDir();
+
+	const job = startJob({
+		command: "sleep 30",
+		cwd: dir,
+		logPathFor: (id) => join(dir, `${id}.log`),
+		onEnd: (ended) =>
+			parentMessageSink(pi()).sendMessage(
+				{ customType: "background_command_exit", content: `Background job ${ended.id} ${ended.state}.`, display: true },
+				{ deliverAs: "steer", triggerTurn: true },
+			),
+	});
+
+	t.after(() => {
+		stopJob(job.id);
+	});
+
+	return job;
+}
+
+/** The text of every job report the session holds, in order. */
+function jobReportsInSession(h: ReceiverSdkSession): string[] {
+	return h.session.sessionManager.getEntries().flatMap((entry) => {
+		if (entry.type !== "custom_message" || entry.customType !== "background_command_exit") return [];
+
+		return [textOf(entry.content)];
+	});
 }
 
 /** The text of every child report the session holds, in order. */
@@ -246,6 +278,46 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 
 		assert.equal(h.replies, 1);
 	});
+
+	// ADR 0007: a background job reports like a child, so a run with only a job left stays open for its report.
+	void it("holds the run while a background job runs, and continues it with the job's report", async (t) => {
+		const { h, pi } = await printSession(t);
+		const job = startJobFor(t, pi);
+		const prompt = h.session.prompt("Run the long check in the background.");
+		const isSettled = settled(prompt);
+
+		await waitFor(() => durableTurnHolding(), "the hold");
+		await sleep(STILL_HELD_MS);
+		assert.equal(isSettled(), false, "the run does not settle while the job runs");
+		assert.equal(h.replies, 1);
+
+		stopJob(job.id);
+		await prompt;
+
+		assert.equal(h.replies, 2, "one model request for the job's report");
+		assert.deepEqual(jobReportsInSession(h), [`Background job ${job.id} stopped.`]);
+		assert.equal(durableTurnHolding(), false);
+	});
+
+	for (const order of ["after", "before"] as const) {
+		void it(`shows a letter that arrives while a job holds the run (durable turn loaded ${order} the receiver)`, async (t) => {
+			const { h, pi } = await printSession(t, "print", order);
+			const job = startJobFor(t, pi);
+			const prompt = h.session.prompt("Run the long check in the background.");
+			await waitFor(() => durableTurnHolding(), "the hold");
+
+			const note = letter({ body: "Also check the migrations folder." });
+			writeLetter(h.inbox, note);
+			await waitFor(() => h.replies === 2, "a model request with the letter");
+
+			assert.deepEqual(h.letterIdsInSession(), [note.id]);
+			await waitFor(() => durableTurnHolding(), "the hold after the letter");
+
+			stopJob(job.id);
+			await prompt;
+			assert.equal(h.replies, 3);
+		});
+	}
 
 	void it("ends the hold at session shutdown (Pi's print mode disposes the session on SIGTERM)", async (t) => {
 		const { h, pi } = await printSession(t);

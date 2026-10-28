@@ -46,6 +46,8 @@ export interface SendReceipt {
 	verdict: "accepted" | "queued" | "dropped" | "declined";
 	messageId: string;
 	text: string;
+	/** The receiver's state an accepted receipt names (`message-receiver.ts`, `show`), for example `running bash for 3m 12s`. */
+	state?: string;
 }
 
 export interface ReceiptWait {
@@ -147,6 +149,7 @@ export async function awaitReceipt(
 				verdict: "accepted",
 				messageId: id,
 				text: `Accepted by ${recipient.label} (${receipt.detail}). Message id: ${id}.`,
+				state: receipt.detail,
 			};
 		}
 

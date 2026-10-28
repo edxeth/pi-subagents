@@ -67,6 +67,20 @@ export function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const WAIT_UNTIL_POLL_MS = 20;
+
+/** Poll until the condition holds; throws, naming `what`, when the time runs out. For real processes, which need seconds. */
+export async function waitUntil(condition: () => boolean, what: string, timeoutMs: number): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+
+	while (!condition()) {
+		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+		// Polling is sequential by nature.
+		// oxlint-disable-next-line no-await-in-loop
+		await sleep(WAIT_UNTIL_POLL_MS);
+	}
+}
+
 const FILE_POLL_ATTEMPTS = 50;
 
 const FILE_POLL_INTERVAL_MS = 10;

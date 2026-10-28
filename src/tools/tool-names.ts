@@ -22,6 +22,15 @@ export const SUBAGENT_WAIT_ANSWER_TOOL_NAME = "subagent_wait_answer";
 /** Observation of the caller's running children; registered with the spawning tools. */
 export const SUBAGENT_STATUS_TOOL_NAME = "subagent_status";
 
+/**
+ * A shell command run in the background, so the session's tool calls stay
+ * short and its children's messages reach it (ADR 0007); registered with the
+ * spawning tools. Not in `PI_SUBAGENTS_TOOL_NAMES`: the worktree guard checks
+ * its command like `bash`'s, and it has no turn contract, so its exposure is
+ * Pi's default and a codemode script may call it.
+ */
+export const BACKGROUND_COMMAND_TOOL_NAME = "background_command";
+
 // Child-side protocol tool provided by the bundled subagent extension:
 export const SUBAGENT_DONE_TOOL_NAME = "subagent_done";
 

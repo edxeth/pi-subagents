@@ -142,6 +142,11 @@ export interface AgentListRenderOptions {
 	 * child runs; messaging off, the tool denied, or `message-to: none` leave it out.
 	 */
 	messaging?: boolean;
+	/**
+	 * The session has `background_command` among its active tools (ADR 0007); denied, or in orchestrator mode, the
+	 * rule that names it is left out.
+	 */
+	backgroundCommand?: boolean;
 	/** The parent's model registry, so a registered ID that ends with a thinking word keeps its separate thinking level. */
 	isKnownModel?: IsKnownModel;
 }
@@ -263,6 +268,8 @@ function renderLimitLines(entry: AgentListEntry): string[] {
 
 type AgentListReminderFlags = {
 	backAndForth: boolean;
+	/** A back-and-forth is possible, and the parent can keep its tool calls short for it (`backgroundCommand`). */
+	longCommands: boolean;
 	/** The runs_as=hidden_process agents whose children cannot ask this session. */
 	cannotAsk: string[];
 	hasModelInfo: boolean;
@@ -279,19 +286,20 @@ type AgentListReminderFlags = {
 function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentListRenderOptions): AgentListReminderFlags {
 	const { isKnownModel } = options;
 
+	// A child that can hold one: hidden, not awaited, able to ask, and a parent that can answer.
+	const backAndForth =
+		options.messaging === true &&
+		entries.some(
+			(entry) =>
+				getRunsAs(entry) === "hidden_process" && getToolReturn(entry, options) === "later_message" && entry.asksParent,
+		);
+
 	return {
-		// A child that can hold one: hidden, not awaited, able to ask, and a parent that can answer.
-		backAndForth:
-			options.messaging === true &&
-			entries.some(
-				(entry) =>
-					getRunsAs(entry) === "hidden_process" &&
-					getToolReturn(entry, options) === "later_message" &&
-					entry.asksParent,
-			),
+		backAndForth,
 		cannotAsk: entries.flatMap((entry) =>
 			getRunsAs(entry) === "hidden_process" && !entry.asksParent ? [entry.name] : [],
 		),
+		longCommands: backAndForth && options.backgroundCommand === true,
 		hasModelInfo: entries.some(
 			(entry) => buildModelRef(entry.model, entry.thinking) || entry.allowModelOverride !== false,
 		),
@@ -368,6 +376,12 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 				(flags.cannotAsk.length > 0
 					? ` These agents cannot ask you: ${flags.cannotAsk.map((name) => `\`${name}\``).join(", ")}.`
 					: ""),
+		),
+		// Pi delivers a child's message only after the whole tool batch returns (ADR 0007); the wording was reviewed for
+		// its incentives: no backgrounding of short commands, no success claim before the exit message.
+		...renderOptionalRule(
+			flags.longCommands,
+			"- A subagent's message reaches you only after your whole tool batch returns. While a subagent that can ask you runs, start a command expected to take over a minute with background_command, do only independent work meanwhile, and rely on its result only after its exit message (exit status and log) arrives.",
 		),
 		...renderOptionalRule(
 			flags.hasModelInfo,

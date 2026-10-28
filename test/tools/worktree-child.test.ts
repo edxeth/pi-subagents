@@ -108,6 +108,17 @@ void describe("worktree child: guard through the child extension", () => {
 
 		const mainFile = join(child.main, "src", "app.ts");
 		assertBlocked(await callTool(recorder, "bash", { command: `cat ${mainFile}` }), mainFile, ownFile);
+		// ADR 0007: a background command is checked like bash's, not exempt like the other pi-subagents tools.
+		assertBlocked(
+			await callTool(recorder, "background_command", { action: "start", command: `cat ${mainFile}` }),
+			mainFile,
+			ownFile,
+		);
+		assert.equal(
+			await callTool(recorder, "background_command", { action: "start", command: `cat ${ownFile}` }),
+			undefined,
+			"a background command inside the worktree is allowed",
+		);
 
 		assertBlocked(
 			await callTool(recorder, "mcp__docs__index", { options: { paths: ["README.md", parentFile] } }),
