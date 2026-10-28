@@ -534,6 +534,27 @@ void describe("subagent launch result delivery", () => {
 			/context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output/,
 		);
 		assert.match(content, /context=copy_of_this_chat: the subagent starts from this conversation/);
+		// A model read "finishes and closes itself" as "cannot talk while it runs" and resumed a chess child per move.
+		assert.match(
+			content,
+			/completion=exits_automatically: the subagent closes itself when its task is done\. completion=/,
+		);
+		// Every launch waits here, and a parent that waits for a child declines its question: no back-and-forth advice,
+		// also when the session can message.
+		assert.doesNotMatch(content, /back-and-forth/);
+		assert.doesNotMatch(
+			renderAgentListReminderForTest(entries, { messaging: true, awaitAllLaunches: true }),
+			/back-and-forth/,
+		);
+		assert.match(
+			renderAgentListReminderForTest(entries, { messaging: true }),
+			/\n- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to\. A resume per turn restarts it\.\n/,
+		);
+		assert.doesNotMatch(
+			renderAgentListReminderForTest(entries, { messaging: false }),
+			/back-and-forth/,
+			"a session without subagent_message cannot answer a question",
+		);
 		assert.match(content, /\n<\/subagent-rules>\n<\/system-reminder>$/);
 		assert.equal(renderAgentListReminderForTest(entries, { awaitAllLaunches: true }), content);
 		assert.match(

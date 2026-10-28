@@ -11,7 +11,6 @@ import {
 	chargeObservationBytes,
 	OBSERVATION_TASK_BYTES,
 	remainingObservationBytes,
-	taskMessageSpend,
 } from "../../src/runtime/observation-ledger.ts";
 import { createLetterId, inboxPathForSession, type Letter, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { getTaskBudgetSidecarPath, readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
@@ -19,9 +18,6 @@ import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool
 import { assert, createTestDir, describe, extensionContext, ExtensionRecorder, it, sleep } from "../support/index.ts";
 
 const PARENT_INBOX = "/sessions/parent.jsonl.inbox";
-
-const PAIR_BUDGET_DROP =
-	"the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task";
 
 const WAIT_LIMIT_MS = 3000;
 
@@ -89,9 +85,9 @@ async function deliver(inbox: string, body: string): Promise<string> {
 	}
 }
 
-void describe("one task scope for observation and messaging (ADR 0006, Budgets)", () => {
+void describe("one task scope for observation; letters count nothing per task (ADR 0006, Flow control)", () => {
 	for (const order of LOAD_ORDERS) {
-		void it(`keeps both the message and the observation spend of a no-session spawning child across a reload, and a new task resets both (${order})`, async () => {
+		void it(`keeps the observation spend of a no-session spawning child across a reload, a new task resets it, and its letters count nothing (${order})`, async () => {
 			// A no-session child: Pi's session manager has no file, and the launch still names a session path for the inbox.
 			const sessionFile = join(createTestDir(), "child.jsonl");
 			const env = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
@@ -113,42 +109,20 @@ void describe("one task scope for observation and messaging (ADR 0006, Budgets)"
 			reloaded.start({ type: "session_start", reason: "reload" }, ctx);
 
 			try {
-				assert.equal(await deliver(inbox, "after the reload"), PAIR_BUDGET_DROP, "the message spend survives");
+				assert.equal(await deliver(inbox, "after the reload"), "accepted", "the ninth letter of the task is accepted");
 				assert.equal(remainingObservationBytes(), 0, "the observation spend survives");
 				const stored = readTaskBudgetSidecar(sessionFile);
 				assert.equal(stored.kind, "ok");
 
 				if (stored.kind === "ok") {
-					assert.equal(stored.budget.messages.accepted.length, 8, "one store holds the message spend");
-					assert.equal(stored.budget.observationBytes, OBSERVATION_TASK_BYTES, "and the observation spend");
+					assert.equal(stored.budget.observationBytes, OBSERVATION_TASK_BYTES, "the store holds the observation spend");
 				}
 
 				reloaded.input({ type: "input", text: "the next task", source: "interactive" }, ctx);
-				assert.equal(await deliver(inbox, "in the next task"), "accepted", "a new task resets the message spend");
-				assert.equal(remainingObservationBytes(), OBSERVATION_TASK_BYTES, "and the observation spend");
+				assert.equal(await deliver(inbox, "in the next task"), "accepted");
+				assert.equal(remainingObservationBytes(), OBSERVATION_TASK_BYTES, "a new task resets the observation spend");
 			} finally {
 				reloaded.shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
-			}
-		});
-
-		void it(`starts one shared task per input, so a letter that arrives between the two consumers' input handlers still counts (${order})`, async () => {
-			const sessionFile = join(createTestDir(), "child.jsonl");
-			const env = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
-			const ctx = extensionContext({ mode: "tui", cwd: "/repo", isIdle: () => true });
-			const inbox = inboxPathForSession(sessionFile);
-			const spawning = spawningChild(env, order);
-			spawning.start({ type: "session_start", reason: "startup" }, ctx);
-
-			try {
-				await spawning.emitAround({ type: "input", text: "the task", source: "interactive" }, ctx, async () => {
-					assert.equal(await deliver(inbox, "between the handlers"), "accepted");
-				});
-
-				assert.equal(taskMessageSpend().accepted.length, 1, "the second handler starts no second task");
-				const stored = readTaskBudgetSidecar(sessionFile);
-				assert.equal(stored.kind === "ok" ? stored.budget.messages.accepted.length : stored.kind, 1);
-			} finally {
-				spawning.shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
 			}
 		});
 	}

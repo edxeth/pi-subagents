@@ -1,6 +1,7 @@
 import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type ClaimedLetter, deleteClaimedLetter, type Letter, listClaimedLetters } from "../session/inbox.ts";
 import { createRecordedLetterScanner, letterIdsInSession } from "../session/inbox-transcript.ts";
+import { renderedBytes } from "./delivery-window.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { EnvelopeRelation } from "./tree-view.ts";
 
@@ -55,15 +56,19 @@ import type { EnvelopeRelation } from "./tree-view.ts";
  *
  * When the receiver stops checking a letter: when the transcript file records
  * it (the letter is deleted), or, in a session without a file (a `no-session`
- * child, a top-level `--no-session` session), once the session holds it: such
- * a letter stays in `claimed/` and dies with the process (ADR 0006, "Session
- * without a file"). Letters of another session's inbox are dropped from
- * tracking at session start; that session takes them over when it starts
- * again.
+ * child, a top-level `--no-session` session), at the first check after the
+ * session holds it (`releaseHeld`, at every drain, `turn_end` and settle):
+ * such a letter is deleted then, because the session cannot be resumed and the
+ * sender's in-flight limit counts a claimed letter as unread (ADR 0006,
+ * "Session without a file"); waiting for a settle would block the senders of
+ * an idle receiver, whose next run needs their request. Letters of another
+ * session's inbox are dropped from tracking at session start; that session
+ * takes them over when it starts again.
  *
- * A letter shown again spends no budget and gets no new receipt: its sender
- * was answered when it was first claimed. Typebox-free: it runs in the child
- * extension graph.
+ * A letter shown again gets no new receipt (its sender was answered when it
+ * was first claimed). Until the session holds it, the delivery window counts it
+ * (`unheld`), as it counts every shown letter the session does not hold yet.
+ * Typebox-free: it runs in the child extension graph.
  */
 
 /** The details of a shown letter; `letterId` is what the transcript check matches. */
@@ -109,8 +114,12 @@ export type RebuiltLetter = { message: IncomingMessage } | { refusal: string } |
 export interface ClaimedLetterRecovery {
 	/** A letter just shown; `startsRun`: the send starts the next run (a wake). */
 	track(inbox: string, claimed: ClaimedLetter, message: IncomingMessage, startsRun: boolean): void;
-	/** Delete the claimed letters the transcript file records since the last check. */
-	acknowledge(transcript: string | undefined): void;
+	/** Delete the claimed letters the transcript file records since the last check, then `releaseHeld`. */
+	acknowledge(ctx: ExtensionContext, transcript: string | undefined): void;
+	/** In a session without a file: delete the claimed letters the session holds. */
+	releaseHeld(ctx: ExtensionContext): void;
+	/** The letters of `inbox` shown and not known to be held, by id, with their rendered bytes (`delivery-window.ts`). */
+	unheld(inbox: string): Map<string, number>;
 	/** At `agent_settled`: show again the due letters the session does not hold. */
 	settled(ctx: ExtensionContext, place: RecoveryPlace, aborted: boolean): void;
 	/** At the reload shutdown, in the TUI: show again, without a turn, the due letters the session does not hold. */
@@ -149,18 +158,36 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps): Cla
 		letter.dueAtRun = deps.runs() + (wakes ? 1 : 0);
 	}
 
-	/** A letter the session holds: in a session without a file it is never recorded on disk, so stop checking it. */
+	/**
+	 * A letter the session holds: in a session without a file it is never
+	 * recorded on disk, so stop checking it and delete it, as a recorded letter
+	 * is deleted. The session cannot be resumed, so the file has no further use,
+	 * and the sender's in-flight limit counts it as unread while it exists.
+	 */
 	function heldLetter(id: string, ctx: ExtensionContext): void {
-		if (ctx.sessionManager.getSessionFile() === undefined) shown.delete(id);
+		if (ctx.sessionManager.getSessionFile() !== undefined) return;
+		deleteClaimedLetter(shown.get(id)?.path ?? "");
+		shown.delete(id);
 	}
 
-	function acknowledge(transcript: string | undefined): void {
-		if (shown.size === 0 || !transcript) return;
+	function acknowledge(ctx: ExtensionContext, transcript: string | undefined): void {
+		if (shown.size === 0) return;
 
-		for (const id of scanner.scan(transcript, new Set(shown.keys()))) {
-			deleteClaimedLetter(shown.get(id)?.path ?? "");
-			shown.delete(id);
+		if (transcript) {
+			for (const id of scanner.scan(transcript, new Set(shown.keys()))) {
+				deleteClaimedLetter(shown.get(id)?.path ?? "");
+				shown.delete(id);
+			}
 		}
+
+		releaseHeld(ctx);
+	}
+
+	function releaseHeld(ctx: ExtensionContext): void {
+		if (ctx.sessionManager.getSessionFile() !== undefined || shown.size === 0) return;
+		const inSession = held(ctx);
+
+		for (const id of shown.keys()) if (inSession.has(id)) heldLetter(id, ctx);
 	}
 
 	/** The letters of `place` due by now that the session does not hold; a held one in a session without a file stops being checked. */
@@ -185,6 +212,16 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps): Cla
 			shown.set(claimed.id, { inbox, path: claimed.path, message, dueAtRun: deps.runs() + (startsRun ? 1 : 0) });
 		},
 		acknowledge,
+		releaseHeld,
+		unheld(inbox) {
+			const bytes = new Map<string, number>();
+
+			for (const [id, letter] of shown) {
+				if (letter.inbox === inbox && letter.message) bytes.set(id, renderedBytes(letter.message.content));
+			}
+
+			return bytes;
+		},
 		settled(ctx, place, aborted) {
 			for (const letter of missingDue(ctx, place)) {
 				// Outside the TUI an abort keeps Pi's queue: the steer lands in the next run.
@@ -226,7 +263,7 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps): Cla
 				showAgain(letter, rebuilt.message, ctx, true);
 			}
 
-			acknowledge(place.transcript);
+			acknowledge(ctx, place.transcript);
 		},
 		keepOnly(inbox) {
 			for (const [id, letter] of shown) if (letter.inbox !== inbox) shown.delete(id);

@@ -6,13 +6,15 @@ import { describe, it, type TestContext } from "node:test";
 import type { Api, AssistantMessage, Model, ToolCall, TranscriptContext } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
+	type AgentSession,
 	createAgentSession,
 	DefaultResourceLoader,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { inboxPathForSession } from "../../src/session/inbox.ts";
+import { publishLetter } from "../../src/runtime/message-sender.ts";
+import { createLetterId, inboxPathForSession } from "../../src/session/inbox.ts";
 import { readJsonString } from "../../src/session/session-json.ts";
 import { answerLetters, exitedPid, QUESTION, sidecar } from "../support/child-question.ts";
 import { assert, subagentDoneExtension } from "../support/index.ts";
@@ -85,6 +87,8 @@ interface BatchRun {
 	/** The probe file each `write` call of the script writes. */
 	probe: string;
 	exitCodes: Array<number | string | null | undefined>;
+	/** The session's messages after the prompt settled: tool results the model was never asked about are here too. */
+	messages: AgentSession["messages"];
 }
 
 /** The default first response: a question and a `write` of the probe file. */
@@ -113,7 +117,7 @@ async function runBatch(
 	const sessionFile = join(dir, "scout.jsonl");
 	const parentInbox = inboxPathForSession(join(dir, "parent.jsonl"));
 	const probe = join(dir, "probe.txt");
-	const run: BatchRun = { requests: [], sessionFile, parentInbox, probe, exitCodes: [] };
+	const run: BatchRun = { requests: [], sessionFile, parentInbox, probe, exitCodes: [], messages: [] };
 
 	const env = {
 		PI_SUBAGENT_SESSION: sessionFile,
@@ -203,11 +207,15 @@ async function runBatch(
 	await session.bindExtensions({ mode: "print" });
 	onStart(run);
 	await session.prompt("Import the tables.");
+	run.messages = session.messages;
 
 	return run;
 }
 
-function resultText(request: TranscriptContext | undefined, toolCallId: string): string {
+function resultText(
+	request: { messages: ReadonlyArray<AgentSession["messages"][number]> } | undefined,
+	toolCallId: string,
+): string {
 	const message = request?.messages.find((entry) => entry.role === "toolResult" && entry.toolCallId === toolCallId);
 
 	return message?.role === "toolResult"
@@ -275,6 +283,204 @@ void describe("a question batched with another tool in a real Pi session (ADR 00
 		await new Promise((resolve) => setTimeout(resolve, 800));
 		assert.deepEqual(run.exitCodes, []);
 	});
+
+	// Found in a live run: the wait started while the question was reserved, and the drop never released it, so the
+	// run blocked until the reply deadline (600 s by default).
+	void it(
+		"a dropped question releases the wait batched with it at once: the run goes on with the drop's reason",
+		{ timeout: 10_000 },
+		async (t) => {
+			let parent: ReturnType<typeof setInterval> | undefined;
+			t.after(() => clearInterval(parent));
+
+			const run = await runBatch(
+				t,
+				String(process.pid),
+				() => reply([{ type: "text", text: "The parent dropped the question." }], "stop"),
+				(started) => {
+					// The parent's receiver, faked: it drops every letter for a reason that names no spent budget.
+					parent = setInterval(
+						() => answerLetters(started.parentInbox, "dropped", "its reply_to is not a message id"),
+						5,
+					);
+				},
+				() => [
+					call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
+					call("wait", "subagent_wait_answer", {}),
+				],
+			);
+
+			assert.equal(resultText(run.requests[1], "ask"), "Dropped by parent: its reply_to is not a message id.");
+			assert.match(
+				resultText(run.requests[1], "wait"),
+				/^Your question m-[0-9a-f]{8} was not delivered, so no answer will come: the subagent_message result that asked it says why. Go on with your task.$/,
+			);
+			assert.equal(run.requests.length, 2, "the model got both results and ended its turn");
+			// Past the 750 ms forced exit of an ask-and-end question: neither an outcome nor an exit came.
+			await new Promise((resolve) => setTimeout(resolve, 800));
+			assert.equal(sidecar(run.sessionFile), undefined, "nothing was open at the end: no needs input");
+			assert.deepEqual(run.exitCodes, [], "no forced exit");
+		},
+	);
+
+	void it(
+		"a declined question ends the run as needs input, also with a wait batched with it",
+		{ timeout: 10_000 },
+		async (t) => {
+			let parent: ReturnType<typeof setInterval> | undefined;
+			t.after(() => clearInterval(parent));
+
+			const run = await runBatch(
+				t,
+				String(process.pid),
+				(requests, exited) =>
+					exited || requests > MAX_REQUESTS
+						? reply([{ type: "text", text: "Stopped." }], "stop")
+						: reply([call(`probe-${requests}`, "write", { path: join(tmpdir(), "unused"), content: "" })], "toolUse"),
+				(started) => {
+					parent = setInterval(
+						() => answerLetters(started.parentInbox, "declined", "your parent waits for your result"),
+						5,
+					);
+				},
+				() => [
+					call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
+					call("wait", "subagent_wait_answer", {}),
+				],
+			);
+
+			assert.match(
+				resultText(run, "ask"),
+				/^Your parent cannot answer while you run \(your parent waits for your result\)\./,
+			);
+			assert.match(
+				resultText(run, "wait"),
+				/^Your question m-[0-9a-f]{8} is no longer open: your run is ending with it as "needs input"\. Make no more tool calls\.$/,
+			);
+			assert.equal(run.requests.length, 1, "both calls of the batch terminate: the model is not asked again");
+			// The prompt settles before the 750 ms forced exit, which a real process would not outlive.
+			await new Promise((resolve) => setTimeout(resolve, 800));
+			assert.deepEqual(run.exitCodes, [0], "the forced exit ends the run");
+			assert.equal(sidecar(run.sessionFile)?.type, "ping");
+			assert.equal(sidecar(run.sessionFile)?.message, QUESTION);
+		},
+	);
+
+	// Found in review: a parent busy past the 2 s receipt wait (a compaction) left the question queued, and nothing
+	// read its later receipt, so a running wait blocked until the reply deadline.
+	void it(
+		"a late receipt decides a queued question while the wait runs: a decline ends the run as needs input",
+		{ timeout: 15_000 },
+		async (t) => {
+			let parent: ReturnType<typeof setTimeout> | undefined;
+			t.after(() => clearTimeout(parent));
+
+			const run = await runBatch(
+				t,
+				String(process.pid),
+				(requests, exited) =>
+					exited || requests > MAX_REQUESTS
+						? reply([{ type: "text", text: "Stopped." }], "stop")
+						: reply([call(`probe-${requests}`, "write", { path: join(tmpdir(), "unused"), content: "" })], "toolUse"),
+				(started) => {
+					// The parent takes the letter only after the sender's 2 s receipt wait, then declines it.
+					parent = setTimeout(
+						() => answerLetters(started.parentInbox, "declined", "your parent waits for your result"),
+						3000,
+					);
+				},
+				() => [
+					call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
+					call("wait", "subagent_wait_answer", {}),
+				],
+			);
+
+			assert.match(resultText(run, "ask"), /^Queued for parent: no receipt yet\./);
+			assert.match(
+				resultText(run, "wait"),
+				/^Your question m-[0-9a-f]{8} is no longer open: your run is ending with it/,
+			);
+			assert.deepEqual(run.exitCodes, [0], "the forced exit ends the run");
+			assert.equal(sidecar(run.sessionFile)?.message, QUESTION);
+		},
+	);
+
+	void it(
+		"a late receipt decides a queued question while the wait runs: an accept keeps it open until the reply",
+		{ timeout: 15_000 },
+		async (t) => {
+			const timers: Array<ReturnType<typeof setTimeout>> = [];
+			t.after(() => timers.forEach((timer) => clearTimeout(timer)));
+			let questionId: string | undefined;
+
+			const run = await runBatch(
+				t,
+				String(process.pid),
+				() => reply([{ type: "text", text: "Using schema v2." }], "stop"),
+				(started) => {
+					// The parent takes the letter after the 2 s receipt wait, accepts it, and replies a second later.
+					timers.push(
+						setTimeout(() => {
+							questionId = answerLetters(started.parentInbox, "accepted", "idle")[0];
+						}, 3000),
+						setTimeout(() => {
+							publishLetter(
+								{ label: "scout", inbox: inboxPathForSession(started.sessionFile) },
+								{ inbox: started.parentInbox, name: "root", agent: "", cwd: tmpdir() },
+								{ kind: "note", body: "Use schema v2.", replyTo: questionId },
+								createLetterId(),
+							);
+						}, 4500),
+					);
+				},
+				() => [
+					call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
+					call("wait", "subagent_wait_answer", {}),
+				],
+			);
+
+			assert.match(resultText(run, "ask"), /^Queued for parent: no receipt yet\./);
+			assert.match(resultText(run, "wait"), new RegExp(`^The answer to your question ${questionId} arrived`));
+			assert.equal(run.requests.length, 2);
+			await new Promise((resolve) => setTimeout(resolve, 800));
+			assert.equal(sidecar(run.sessionFile), undefined, "the answered question decides nothing at the end");
+			assert.deepEqual(run.exitCodes, []);
+		},
+	);
+
+	void it(
+		"a late receipt decides a queued question while the wait runs: a plain drop releases it with the reason",
+		{ timeout: 15_000 },
+		async (t) => {
+			let parent: ReturnType<typeof setTimeout> | undefined;
+			t.after(() => clearTimeout(parent));
+
+			const run = await runBatch(
+				t,
+				String(process.pid),
+				() => reply([{ type: "text", text: "The parent dropped the question." }], "stop"),
+				(started) => {
+					parent = setTimeout(
+						() => answerLetters(started.parentInbox, "dropped", "its reply_to is not a message id"),
+						3000,
+					);
+				},
+				() => [
+					call("ask", "subagent_message", { to: "parent", message: QUESTION, kind: "question" }),
+					call("wait", "subagent_wait_answer", {}),
+				],
+			);
+
+			assert.match(
+				resultText(run, "wait"),
+				/^Your question m-[0-9a-f]{8} was not delivered, so no answer will come: Dropped by parent: its reply_to is not a message id\. Go on with your task\.$/,
+			);
+			assert.equal(run.requests.length, 2);
+			await new Promise((resolve) => setTimeout(resolve, 800));
+			assert.equal(sidecar(run.sessionFile), undefined, "nothing was open at the end");
+			assert.deepEqual(run.exitCodes, []);
+		},
+	);
 
 	// Pi runs the calls of one response in parallel: the question must be reserved before either call awaits anything.
 	void it("two questions in one batch: one goes out and stays open, the other is refused naming it", async (t) => {

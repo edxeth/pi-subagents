@@ -1,6 +1,12 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { armDeadline } from "../runtime/deadline-timer.ts";
-import { answeredBy, onQuestionSettled, openQuestion } from "../runtime/open-question.ts";
+import {
+	answeredBy,
+	onQuestionSettled,
+	openQuestion,
+	wasWithdrawn,
+	withdrawalReason,
+} from "../runtime/open-question.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
 import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
 
@@ -25,7 +31,13 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  * - The call is stopped (its abort signal) or the session shuts down: Pi's
  *   SIGTERM handler in print mode disposes the session, which emits
  *   `session_shutdown` and aborts the run, so the process exits at once.
- * - The question is settled another way (a parallel call ended the run).
+ * - The question is settled another way: a parallel call ended the run, or
+ *   the `subagent_message` call that asked it withdrew it because the parent
+ *   dropped it (the wait starts while the question is reserved, so it can run
+ *   in the same batch as the question). A question that went out queued is
+ *   decided by its late receipt (`late-receipt-watch.ts`): a plain drop
+ *   withdraws it, and a decline ends the run with the question (`askAndEnd`),
+ *   which ends this wait as settled.
  *
  * The deadline timer is referenced while the wait runs: nothing else keeps a
  * `pi -p` child's process alive while the tool awaits, and the parent waits
@@ -40,7 +52,7 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  * Typebox-free: it runs in the child extension graph.
  */
 
-type WaitEnd = "answered" | "settled" | "deadline" | "stopped";
+type WaitEnd = "answered" | "settled" | "withdrawn" | "deadline" | "stopped";
 
 const MS_PER_SECOND = 1000;
 
@@ -112,11 +124,27 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, outcome: QuestionOutcom
 				throw new Error(`Stopped: the wait ended before the answer came. Your question ${open.id} stays open.`);
 			}
 
-			if (answeredBy(open.id) === undefined) {
+			if (wasWithdrawn(open.id)) {
+				const why = withdrawalReason(open.id) ?? "the subagent_message result that asked it says why.";
+
 				return textResult(
-					`Your question ${open.id} is no longer open: your run is ending with it as "needs input". Make no more tool calls.`,
-					details,
+					`Your question ${open.id} was not delivered, so no answer will come: ${why} Go on with your task.`,
+					{
+						...details,
+						end: "withdrawn",
+					},
 				);
+			}
+
+			if (answeredBy(open.id) === undefined) {
+				return {
+					...textResult(
+						`Your question ${open.id} is no longer open: your run is ending with it as "needs input". Make no more tool calls.`,
+						details,
+					),
+					// The run ends with the question: no request after this batch (the forced exit covers the rest).
+					terminate: true,
+				};
 			}
 
 			return textResult(

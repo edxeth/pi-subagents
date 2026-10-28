@@ -11,7 +11,7 @@
  * The receiver notes a question when it shows it; the entry goes only when
  * the child's receiver accepted a reply whose `reply_to` names it. A reply
  * that came back "queued" is not an answer yet: the child's receiver may still
- * drop it under its pair or receiver budget, and its question then stays open.
+ * drop it (a rule, a size limit, a duplicate), and its question then stays open.
  * The entry keeps such a reply's id, and the wait check reads the late
  * receipt first: "accepted" removes the entry, "dropped" keeps it with the
  * receiver's reason, and no receipt yet keeps it as well. An entry is tied to

@@ -152,8 +152,7 @@ function wantsReceiverAtStart(ctx: ExtensionContext, env: NodeJS.ProcessEnv): bo
  * launch.
  */
 function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, options: MessageReceiverOptions): void {
-	// The parent's budgets (ADR 0006, "Budgets") charge its own task, which a prompt the human types starts. Installed
-	// before the receiver, so its session_start restores the task the drain at session start charges; with
+	// The parent's per-task alerts and observation charge its own task, which a prompt the human types starts; with
 	// `subagent_status` also loaded, one installer acts per session start (`task-scope.ts`).
 	installTaskScope(pi, env);
 	// Before the receiver, whose place names the tree this start binds.
@@ -219,6 +218,7 @@ export function registerParentMessaging(
 
 	registerSubagentMessageTool(pi, {
 		self: "root, the top-level session",
+		launchesChildren: true,
 		sender: { name: "root", agent: "" },
 		ownInbox: (ctx) => ownInboxPath(ctx.sessionManager.getSessionFile(), env),
 		messageTo,

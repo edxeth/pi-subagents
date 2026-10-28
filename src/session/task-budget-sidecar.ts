@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type MessageBudgetSpend, readMessageSpend } from "./message-budget-record.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
 
 /** Format version of the task budget file; a reader refuses any other. */
@@ -17,8 +16,6 @@ export interface TaskBudget {
 	taskId: string;
 	/** Observation output this session has received in the task. */
 	observationBytes: number;
-	/** The message budgets this session has spent as a receiver in the task. */
-	messages: MessageBudgetSpend;
 	/** Needs-attention alerts this session has received about its children in the task. */
 	attentionAlerts: number;
 }
@@ -82,10 +79,7 @@ export function readTaskBudgetSidecar(sessionFile: string): TaskBudgetRead {
 		return { kind: "unreadable", reason: "field observationBytes is missing or not a byte count" };
 	}
 
-	const messages = readMessageSpend(parsed.messages);
-
-	if ("unreadable" in messages) return { kind: "unreadable", reason: messages.unreadable };
-
+	// A file written while message budgets existed has a messages field: nothing reads it now.
 	// A file written before alerts existed has no count: none were sent in its task.
 	const attentionAlerts = parsed.attentionAlerts === undefined ? 0 : readJsonNumber(parsed.attentionAlerts);
 
@@ -93,5 +87,5 @@ export function readTaskBudgetSidecar(sessionFile: string): TaskBudgetRead {
 		return { kind: "unreadable", reason: "field attentionAlerts is not an alert count" };
 	}
 
-	return { kind: "ok", budget: { taskId, observationBytes, messages, attentionAlerts } };
+	return { kind: "ok", budget: { taskId, observationBytes, attentionAlerts } };
 }

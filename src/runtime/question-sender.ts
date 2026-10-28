@@ -19,6 +19,9 @@ import {
  *   receiver knows the rest: it accepts the question when it can answer live,
  *   or declines it unshown when it waits for this child's result or runs in
  *   print mode (`question-intake.ts`), which is the ask-and-end path.
+ * - The parent's receiver drops the question (a rule, a size, a duplicate):
+ *   nothing stays open, and the child can correct and ask again. Volume never
+ *   drops a question; the delivery window paces it (`delivery-window.ts`).
  * - No receipt within the wait: the parent runs but is busy without a run (a
  *   compaction) or slow. That is the live path: the letter waits in the
  *   inbox, the question is open, and the child keeps working. A live parent
@@ -89,7 +92,12 @@ function fromReceipt(receipt: SendReceipt): QuestionPath | undefined {
 	if (receipt.verdict === "accepted") return { path: "live", receipt };
 
 	if (receipt.verdict === "declined") {
-		return { path: "ask-and-end", letter: true, messageId: receipt.messageId, reason: receipt.text };
+		return {
+			path: "ask-and-end",
+			letter: true,
+			messageId: receipt.messageId,
+			reason: receipt.text,
+		};
 	}
 
 	if (receipt.verdict === "dropped") {
@@ -100,15 +108,16 @@ function fromReceipt(receipt: SendReceipt): QuestionPath | undefined {
 }
 
 /**
- * The call was stopped while no receipt had come. The child takes the letter
- * back when no receiver claimed it yet; when the parent's receiver claimed it
- * first, its receipt follows the claim, and the question is the parent's: a
- * late "accepted" (or no receipt yet) leaves it open. A late "declined" after
- * a stop records nothing: the operator stopped the call, so the run does not
- * end on its own.
+ * The call was stopped. With no receipt yet, the child takes the letter back
+ * when no receiver claimed it; when the parent's receiver claimed it first,
+ * its receipt follows the claim. A receipt that came with the stop, in the
+ * same poll, counts as one that came after it. The question is the parent's:
+ * a late "accepted" (or no receipt yet) leaves it open. A late "declined"
+ * records only the verdict: the operator stopped the call, so the run does
+ * not end on its own.
  */
 async function afterStop(recipient: MessageRecipient, receipt: SendReceipt): Promise<QuestionPath> {
-	if (withdrawLetter(recipient.inbox, receipt.messageId)) {
+	if (receipt.verdict === "queued" && withdrawLetter(recipient.inbox, receipt.messageId)) {
 		return {
 			path: "refused",
 			verdict: "refused",
@@ -117,7 +126,7 @@ async function afterStop(recipient: MessageRecipient, receipt: SendReceipt): Pro
 		};
 	}
 
-	const late = await awaitReceipt(recipient, receipt.messageId);
+	const late = receipt.verdict === "queued" ? await awaitReceipt(recipient, receipt.messageId) : receipt;
 
 	if (late.verdict === "declined") {
 		return {
@@ -144,7 +153,15 @@ export async function askParent(
 	parentGone: () => boolean,
 	wait: ReceiptWait = {},
 ): Promise<QuestionPath> {
-	if (parentGone()) return { path: "ask-and-end", letter: false, messageId: question.id, reason: NO_PARENT_PROCESS };
+	if (parentGone()) {
+		return {
+			path: "ask-and-end",
+			letter: false,
+			messageId: question.id,
+			reason: NO_PARENT_PROCESS,
+		};
+	}
+
 	// A failure here throws before anything is sent.
 	publishLetter(recipient, sender, { kind: "question", body: question.body, replyTo: question.replyTo }, question.id);
 
@@ -169,6 +186,19 @@ export async function askParent(
 	}
 }
 
+/**
+ * The path a late receipt decides for question `id`, which went out queued (no
+ * receipt within the wait): undefined while none has come. "live" means the
+ * parent took it and holds it.
+ */
+export async function lateQuestionPath(recipient: MessageRecipient, id: string): Promise<QuestionPath | undefined> {
+	const receipt = await awaitReceipt(recipient, id, { timeoutMs: 0 });
+
+	if (receipt.verdict === "queued") return undefined;
+
+	return fromReceipt(receipt) ?? { path: "live", receipt };
+}
+
 /** The path of a question whose letter `id` is out: its receipts decide it. */
 async function pathOfPublished(
 	recipient: MessageRecipient,
@@ -177,15 +207,21 @@ async function pathOfPublished(
 	wait: ReceiptWait,
 ): Promise<QuestionPath> {
 	const receipt = await awaitReceipt(recipient, id, wait);
+
+	// The stop is checked first: a receipt read in the poll the stop ended must not end the run.
+	if (wait.signal?.aborted) return afterStop(recipient, receipt);
 	const decided = fromReceipt(receipt);
 
 	if (decided) return decided;
 
-	if (wait.signal?.aborted) return afterStop(recipient, receipt);
-
 	// The parent exited during the wait: take the question back so it travels in the outcome, unless it was claimed.
 	if (parentGone() && withdrawLetter(recipient.inbox, receipt.messageId)) {
-		return { path: "ask-and-end", letter: false, messageId: receipt.messageId, reason: NO_PARENT_PROCESS };
+		return {
+			path: "ask-and-end",
+			letter: false,
+			messageId: receipt.messageId,
+			reason: NO_PARENT_PROCESS,
+		};
 	}
 
 	return { path: "live", receipt };

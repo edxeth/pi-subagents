@@ -92,7 +92,11 @@ await import("./runtime/message-receiver-no-session.test.ts");
 
 await import("./runtime/attempt-intake-refusal.test.ts");
 
-await import("./runtime/message-budgets.test.ts");
+await import("./runtime/delivery-pacing.test.ts");
+
+await import("./runtime/delivery-window-session.test.ts");
+
+await import("./runtime/in-flight-letters.test.ts");
 
 await import("./runtime/task-scope.test.ts");
 

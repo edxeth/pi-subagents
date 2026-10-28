@@ -86,7 +86,12 @@ export interface ClaimedLetter {
  */
 export type ReceiptVerdict = "accepted" | "dropped" | "declined";
 
-/** The receiver's answer to one letter: what it did, and its state or the reason it dropped or declined the letter. */
+/**
+ * The receiver's answer to one letter: what it did, and its state or the
+ * reason it dropped or declined the letter. A receipt from an older receiver
+ * may also name a spent per-task budget; the reader ignores it, and the sender
+ * treats that drop as a plain drop.
+ */
 export interface Receipt {
 	id: string;
 	verdict: ReceiptVerdict;
@@ -193,6 +198,41 @@ export function writeLetter(inbox: string, letter: Letter): void {
 /** The file names of the letters waiting in an inbox, oldest first. */
 export function listPendingLetters(inbox: string): string[] {
 	return letterNames(inbox).toSorted();
+}
+
+/**
+ * The pending letter `name`, read without claiming it: undefined when it is
+ * gone (claimed or withdrawn meanwhile), unreadable, or not a letter name. A
+ * pending letter file never changes, so a reader may keep what it read.
+ */
+export function peekPendingLetter(inbox: string, name: string): Letter | undefined {
+	const id = LETTER_FILE_NAME.exec(name)?.[2];
+
+	if (!id) return undefined;
+
+	try {
+		return readClaimedLetter({ id, path: join(inbox, name) });
+	} catch (error) {
+		if (isMissingFile(error)) return undefined;
+
+		throw error;
+	}
+}
+
+/**
+ * How many letters from the sender with inbox `senderInbox` are unread in
+ * `inbox`: pending, or claimed and not yet recorded by the receiver's
+ * transcript (a claimed letter is deleted once it is). File names carry no
+ * sender, so each letter is read; one that moves or goes meanwhile is skipped.
+ */
+export function countUnreadFrom(inbox: string, senderInbox: string): number {
+	const pending = letterNames(inbox).filter((name) => peekPendingLetter(inbox, name)?.from.inbox === senderInbox);
+
+	const claimed = letterNames(join(inbox, CLAIMED_FOLDER)).filter(
+		(name) => peekPendingLetter(join(inbox, CLAIMED_FOLDER), name)?.from.inbox === senderInbox,
+	);
+
+	return pending.length + claimed.length;
 }
 
 /** Take one letter by an atomic rename into `claimed/`; undefined when another consumer took it first. */

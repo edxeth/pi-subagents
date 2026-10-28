@@ -119,6 +119,11 @@ export interface AgentListRenderOptions {
 	awaitAllLaunches?: boolean;
 	/** The session awaits `llm-as-a-verifier` launches (the durable turn does not hold for them). */
 	awaitVerifierLaunches?: boolean;
+	/**
+	 * The session has `subagent_message` among its active tools, so it can answer a child's questions while the
+	 * child runs; messaging off, the tool denied, or `message-to: none` leave it out.
+	 */
+	messaging?: boolean;
 	/** The parent's model registry, so a registered ID that ends with a thinking word keeps its separate thinking level. */
 	isKnownModel?: IsKnownModel;
 }
@@ -239,6 +244,7 @@ function renderLimitLines(entry: AgentListEntry): string[] {
 }
 
 type AgentListReminderFlags = {
+	backAndForth: boolean;
 	hasModelInfo: boolean;
 	hasSplitDefaultModel: boolean;
 	hasIdleTimeout: boolean;
@@ -250,11 +256,16 @@ type AgentListReminderFlags = {
 	hasOwnWorktree: boolean;
 };
 
-function getAgentListReminderFlags(
-	entries: AgentListEntry[],
-	isKnownModel: IsKnownModel | undefined,
-): AgentListReminderFlags {
+function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentListRenderOptions): AgentListReminderFlags {
+	const { isKnownModel } = options;
+
 	return {
+		// A child that can hold one: hidden, not awaited, and a parent that can answer.
+		backAndForth:
+			options.messaging === true &&
+			entries.some(
+				(entry) => getRunsAs(entry) === "hidden_process" && getToolReturn(entry, options) === "later_message",
+			),
 		hasModelInfo: entries.some(
 			(entry) => buildModelRef(entry.model, entry.thinking) || entry.allowModelOverride !== false,
 		),
@@ -321,7 +332,13 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		"- runs_as=visible_terminal: a human can watch or type into the subagent. runs_as=hidden_process: no terminal opens.",
 		"- context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output.",
 		"- context=copy_of_this_chat: the subagent starts from this conversation; give scope, boundary, and expected output, not the background again.",
-		"- completion=exits_automatically: the subagent finishes and closes itself. completion=human_or_agent_must_finish: the session stays open until the human or the subagent ends it.",
+		"- completion=exits_automatically: the subagent closes itself when its task is done. completion=human_or_agent_must_finish: the session stays open until the human or the subagent ends it.",
+		// A parent that awaits a launch declines the child's questions (`question-intake.ts`), and an interactive child
+		// has no subagent_wait_answer. The benchmark behind it is described at `subagent_message`'s own line.
+		...renderOptionalRule(
+			flags.backAndForth,
+			"- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it.",
+		),
 		...renderOptionalRule(
 			flags.hasModelInfo,
 			"- `default_model:` runs when model/thinking are omitted. `models:` lists accepted overrides; `models: any model ref` accepts any available model; an agent with no `models:` line ignores model and thinking overrides. Copy a listed ref whole into `model`, including any `:thinking` suffix. With an explicit list, never use an unlisted model.",
@@ -362,7 +379,7 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 
 export function renderAgentListReminder(entries: AgentListEntry[], options: AgentListRenderOptions = {}): string {
 	const awaitAllLaunches = options.awaitAllLaunches === true;
-	const flags = getAgentListReminderFlags(entries, options.isKnownModel);
+	const flags = getAgentListReminderFlags(entries, options);
 	const agentLines = renderAgentListEntries(entries, options);
 
 	const body = [

@@ -48,10 +48,6 @@ const ALLOW_ALL = () => true;
 
 const FAST_POLL_MS = 20;
 
-/** The pair budget of ADR 0006, "Budgets": 8 messages from one sender to one receiver per task. */
-const PAIR_BUDGET_DROP =
-	"the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task";
-
 /** Ample for a receiver that polls every FAST_POLL_MS. */
 const RECEIPT_WAIT_MS = 3000;
 
@@ -519,7 +515,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	void it("charges its children's letters to its own task: the ninth from one child drops, the human's next prompt resets", async () => {
+	// ADR 0006, "Flow control": nothing counts per task; a child's ninth and later letters are accepted like the first.
+	void it("accepts its children's ninth and later letters in one task", async () => {
 		const p = parentHarness();
 		p.start();
 
@@ -527,20 +524,104 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			const inbox = p.launch();
 			const scout = addRunningChild("c1", "scout");
 
-			for (let index = 0; index < 8; index += 1) {
+			for (let index = 0; index < 12; index += 1) {
 				// Each message waits for the previous receipt, as a model does.
 				// oxlint-disable-next-line no-await-in-loop
 				const receipt = await send(inbox, scout, "note", `Step ${index} done.`);
 				assert.equal(receipt.verdict, "accepted", `message ${index + 1}`);
 			}
 
-			const ninth = await send(inbox, scout, "note", "Step 8 done.");
+			assert.equal(p.recorder.sentMessages.length, 12, "every letter reaches the parent, none is dropped");
+		} finally {
+			p.stop();
+		}
+	});
 
-			assert.equal(ninth.text, `Dropped by parent: ${PAIR_BUDGET_DROP}.`);
-			assert.equal(p.recorder.sentMessages.length, 8, "a dropped letter puts nothing into the parent's context");
-			// A prompt the human types is new task input (src/runtime/task-scope.ts).
-			p.recorder.emit(inputEvent(undefined), p.ctx);
-			assert.equal((await send(inbox, scout, "note", "Step 9 done.")).verdict, "accepted");
+	// A chess game turned into exit-and-resume after 4 moves when wakes counted per task (ADR 0006, "Flow control").
+	void it("wakes the idle parent with each of its child's questions and requests, the ninth too", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const scout = addRunningChild("c1", "scout");
+
+			for (let index = 0; index < 6; index += 1) {
+				// Each question waits for the previous receipt, as a child waiting for its answer does.
+				// oxlint-disable-next-line no-await-in-loop
+				const receipt = await send(inbox, scout, "question", `Black plays move ${index}. Your move?`);
+				assert.equal(
+					receipt.text,
+					`Accepted by parent (idle; this request starts a turn). Message id: ${receipt.messageId}.`,
+				);
+			}
+
+			assert.deepEqual(
+				p.recorder.sentMessages.map((sent) => sent.options),
+				Array.from({ length: 6 }, () => ({ deliverAs: "steer", triggerTurn: true })),
+				"every question starts a turn",
+			);
+
+			for (let index = 0; index < 2; index += 1) {
+				// Requests wake the idle parent too: nothing counts wakes.
+				// oxlint-disable-next-line no-await-in-loop
+				assert.equal((await send(inbox, scout, "request", `Request ${index}`)).verdict, "accepted");
+			}
+
+			const ninth = await send(inbox, scout, "question", "Black plays move 6. Your move?");
+			assert.equal(ninth.verdict, "accepted");
+		} finally {
+			p.stop();
+		}
+	});
+
+	// ADR 0006, "Flow control": a child's question passes a window another child filled, or the asker waits out its deadline.
+	void it("shows a child's question to the idle parent at once although another child's notes fill the window", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const chatty = addRunningChild("c1", "scout");
+			const asker = addRunningChild("c2", "planner");
+
+			for (let index = 0; index < 6; index += 1) {
+				queueLetter(inbox, chatty, `Progress ${index}: ${"x".repeat(2000)}`);
+			}
+
+			await sleep(200);
+			const held = listPendingLetters(inbox).length;
+			assert.ok(held > 0, "the window is full and the notes wait");
+
+			const question = await send(inbox, asker, "question", "Which schema?");
+			assert.equal(
+				question.text,
+				`Accepted by parent (idle; this request starts a turn). Message id: ${question.messageId}.`,
+			);
+			assert.equal(listPendingLetters(inbox).length, held, "the waiting notes still wait");
+		} finally {
+			p.stop();
+		}
+	});
+
+	// Found in the live runaway benchmark: "Next?" asked again within 10 s of its answer was dropped as a duplicate.
+	void it("accepts the same question text again from a child within 10 s: one open question per member already stops a retry loop", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const scout = addRunningChild("c1", "scout");
+			const first = await send(inbox, scout, "question", "Next?");
+			const second = await send(inbox, scout, "question", "Next?");
+
+			assert.equal(first.verdict, "accepted");
+			assert.equal(second.verdict, "accepted", second.text);
+			assert.equal((await send(inbox, scout, "note", "Done.")).verdict, "accepted");
+			assert.match(
+				(await send(inbox, scout, "note", "Done.")).text,
+				/^Dropped by parent: the duplicate check dropped it/,
+			);
 		} finally {
 			p.stop();
 		}
@@ -609,8 +690,7 @@ void describe("the rules of both sides at a parent that is itself a subagent (AD
 		const sibling: LetterSender = { inbox: "/s/sibling.jsonl.inbox", name: "sib", agent: "worker", cwd: "/repo" };
 
 		try {
-			// From each, 24 wake requests: enough to spend the receiver's letter budget, the wake budget and the pair
-			// budget if they counted.
+			// From each, 24 wake requests: the rule drops every one before it is shown.
 			for (let index = 0; index < 24; index += 1) {
 				// oxlint-disable-next-line no-await-in-loop
 				const fromParent = await p.deliver(p.ownParent, "request", `Stop ${index}`);
@@ -718,7 +798,7 @@ void describe("a parent receives its child's question (ADR 0006, Questions)", ()
 			assert.deepEqual(listPendingLetters(inbox), []);
 			assert.deepEqual(listClaimedLetters(inbox), [], "a declined letter is deleted");
 
-			// The pair budget (8 per task) is untouched: eight notes from the same child still pass.
+			// Eight notes from the same child still pass.
 			for (let index = 0; index < 8; index += 1) {
 				// Sequential: each letter's receipt is awaited before the next is sent.
 				// oxlint-disable-next-line no-await-in-loop

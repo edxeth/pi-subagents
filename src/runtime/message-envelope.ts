@@ -59,6 +59,11 @@ function senderDescription(letter: Letter, sender: EnvelopeSender): string {
 	return sender.path ? `${agent}, ${sender.path}` : agent;
 }
 
+/** How the header names the sender of `letter`, for example "your child scout (worker, root/scout)". */
+function describeEnvelopeSender(letter: Letter, sender: EnvelopeSender): string {
+	return `${HEADER_RELATION[sender.relation]} ${letter.from.name} (${senderDescription(letter, sender)})`;
+}
+
 function replyHint(letter: Letter, sender: EnvelopeSender): string {
 	if (sender.relation === "child" && letter.kind === "question") {
 		return `This is a question: your child cannot finish without the answer. Answer with subagent_message (to "${sender.id}", reply_to "${letter.id}") while the child runs.`;
@@ -92,7 +97,7 @@ export function renderMessageEnvelope(
 	standing?: ReplyStanding,
 ): string {
 	const reply = letter.replyTo ? `, reply to ${letter.replyTo}` : "";
-	const header = `Message ${letter.id} from ${HEADER_RELATION[sender.relation]} ${letter.from.name} (${senderDescription(letter, sender)}) · ${letter.kind}${reply}`;
+	const header = `Message ${letter.id} from ${describeEnvelopeSender(letter, sender)} · ${letter.kind}${reply}`;
 	const marker = standing && letter.replyTo ? [standingLine(standing, letter.replyTo)] : [];
 	const lines = [header, ...marker, "", letter.body, "", BOUNDARY[sender.relation]];
 

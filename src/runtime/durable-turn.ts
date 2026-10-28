@@ -11,9 +11,9 @@ import { outstandingWork } from "./outstanding-work.ts";
  * their reports arrive. The durable turn keeps the run open instead: when the
  * model ends a turn while children that report to this session still run,
  * this `agent_before_settle` handler holds the run until something is queued
- * for it, and Pi continues the run with every queued steer in one request
- * (`_runBeforeSettleBoundary`: it continues when the agent has queued
- * messages). Each continued run reaches the boundary again, so the turn lasts
+ * for it, and Pi continues the run with the queued steers, one per turn under
+ * the default `steeringMode: one-at-a-time` (`_runBeforeSettleBoundary`: it
+ * continues when the agent has queued messages). Each continued run reaches the boundary again, so the turn lasts
  * until the last child has reported.
  *
  * The hold ends when, whichever comes first:

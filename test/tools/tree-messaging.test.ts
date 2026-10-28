@@ -281,18 +281,18 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 		);
 	});
 
-	void it("spends the sideways budget: a third sideways message in one task is refused, naming the budget", async () => {
+	// ADR 0006, "Flow control": the sideways budget (2 per task) is gone; rules and the in-flight limit remain.
+	void it("sends a third sideways message in one task: nothing counts per task", async () => {
 		const root = startRoot();
 		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
 		startChild("r1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
 
-		assert.match(await sender.send("r1", "one"), /^(Accepted by|Queued for) r1/);
-		assert.match(await sender.send("r1", "two"), /^(Accepted by|Queued for) r1/);
-		await assert.rejects(
-			sender.send("r1", "three"),
-			/^Error: Refused: the sideways and long-hop budget \(2 messages per task to members that are not your parent or your children\) is spent; it resets when you get a new task\.$/,
-		);
-		assert.equal(readMessageLog(root.directory).at(-1)?.verdict, "refused");
+		for (const body of ["one", "two", "three"]) {
+			// oxlint-disable-next-line no-await-in-loop
+			assert.match(await sender.send("r1", body), /^(Accepted by|Queued for) r1/);
+		}
+
+		assert.notEqual(readMessageLog(root.directory).at(-1)?.verdict, "refused");
 	});
 
 	void it("is refused under default rules by the sender, and dropped at intake when written anyway", async () => {

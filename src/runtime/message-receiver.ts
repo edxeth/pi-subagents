@@ -9,12 +9,11 @@ import type {
 import {
 	type ClaimedLetter,
 	claimLetter,
-	deleteClaimedLetter,
 	ensureInbox,
 	inboxPathForSession,
-	isLetterId,
 	type Letter,
 	listPendingLetters,
+	peekPendingLetter,
 	readClaimedLetter,
 	removeInbox,
 	returnClaimedLetter,
@@ -23,19 +22,20 @@ import {
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
 import { type IncomingMessage, type RecoverySlot, trackClaimedLetters } from "./claimed-letter-recovery.ts";
-import { admitLetterToTask } from "./message-budgets.ts";
+import { drainUnderWindow, isPriorityLetter, type Taken, windowSpent } from "./delivery-window.ts";
+import { type DuplicateSlot, duplicateRefusal } from "./duplicate-letters.ts";
+import { dropLetter } from "./letter-drop.ts";
 import { type KnownSender, knownSenderOf, unknownSenderRefusal } from "./letter-sender-identity.ts";
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
-import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
-import { launchedParentAgent, readOwnMessageRules, ruleMatches } from "./message-rules.ts";
+import { intakeRefusal } from "./letter-intake-rules.ts";
+import type { MessageRule } from "../agents/message-rule-syntax.ts";
+import { launchedParentAgent, readOwnMessageRules } from "./message-rules.ts";
 import {
 	type DeliveryState,
 	type DeliveryStateSlot,
 	type ReceiverActivity,
 	trackDeliveryState,
 } from "./receiver-delivery-state.ts";
-import { installTaskScope } from "./task-scope.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
 import { answersAwaitedQuestion, answersOpenQuestion, noteShownLetter } from "./open-question.ts";
 import { replyStanding } from "./reply-standing.ts";
@@ -60,15 +60,17 @@ import { outstandingWork } from "./outstanding-work.ts";
  * any other sender is dropped. The relation comes from these facts, never
  * from a letter field.
  *
- * At intake the receiver checks its own `message-from` rule first (the
- * rules a subagent launched with, `all` for the top-level session), then the
- * question and `reply_to` placement, then the body and envelope size, then
- * whether it can answer a child's question live (`question-intake.ts`), then
- * the per-task budgets (`message-budgets.ts`), so a letter the rule refuses
- * spends no budget. The parent's answer to this member's own open question
- * spends no wake, and wakes an idle child that stays open for it whatever its
- * kind (ticket 14, `open-question.ts`); a reply that is late or repeats an
- * answer is marked in its envelope (`reply-standing.ts`).
+ * Each drain claims letters under the delivery window (`delivery-window.ts`):
+ * in order while the next model request has room, then only a priority letter
+ * with its sender's earlier letters. At intake the
+ * receiver checks its own `message-from` rule (the rules a subagent launched
+ * with, `all` for the top-level session), the question and `reply_to`
+ * placement and the sizes (`letter-intake-rules.ts`), then whether it can
+ * answer a child's question live (`question-intake.ts`), then the duplicate
+ * check (`duplicate-letters.ts`). The parent's answer wakes an idle child that
+ * stays open for it whatever its kind (ticket 14, `open-question.ts`); a reply
+ * that is late or repeats an answer is marked in its envelope
+ * (`reply-standing.ts`).
  *
  * It lives in the child extension graph, so it loads no typebox, pi-ai or
  * pi-tui, and every handle it opens is `unref()`'d and closed at
@@ -89,7 +91,7 @@ const INBOX_POLL_INTERVAL_MS = 1000;
  * not yet found in the transcript (`claimed-letter-recovery.ts`), and the
  * delivery state (`receiver-delivery-state.ts`).
  */
-interface ReceiverSlot extends DeliveryStateSlot, RecoverySlot {
+interface ReceiverSlot extends DeliveryStateSlot, RecoverySlot, DuplicateSlot {
 	active: { close(): void } | undefined;
 }
 
@@ -168,12 +170,6 @@ const AWAITED_STATE = "waiting for your result; your parent reads this after you
 /** The receipt state while the operator's stop holds (ADR 0006, "Interactive, run just stopped by Escape"). */
 const STOPPED_STATE = "recorded without a turn because the session was stopped";
 
-/** Drop a claimed letter at intake: delete it and answer its sender with a "dropped" receipt. */
-function dropLetter(inbox: string, claimed: ClaimedLetter, reason: string): void {
-	deleteClaimedLetter(claimed.path);
-	writeReceipt(inbox, { id: claimed.id, verdict: "dropped", detail: reason });
-}
-
 /** How the receiver finds its session when it claims a letter: the closing cutoff, or what `DeliveryState` says. */
 type ClaimState = "cutoff" | "running" | "idle";
 
@@ -189,31 +185,6 @@ function wouldWake(
 	stopped: boolean,
 ) {
 	return phase === "live" && kind !== "note" && state === "idle" && !stopped && !isOneShot(current);
-}
-
-/** Why the receiver drops a letter at intake, or undefined; `envelope` is the text it would show. */
-function intakeRefusal(
-	letter: Letter,
-	sender: KnownSender,
-	envelope: string,
-	messageFrom: MessageRule,
-): string | undefined {
-	if (!ruleMatches(messageFrom, sender.facts)) {
-		const who = sender.relation === "other" ? "this member of its tree" : `its ${sender.relation}`;
-
-		return `its message-from rule (${formatMessageRule(messageFrom)}) does not allow ${who}`;
-	}
-
-	// The sender's tool refuses this too; a letter written by any other means is dropped here.
-	if (letter.kind === "question" && sender.relation !== "child")
-		return "a question goes only from a child to its own parent";
-
-	// The envelope header names the reply id; any other text there would add context outside the body cap.
-	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
-		return "its reply_to is not a message id (m- and 8 hex digits)";
-	}
-
-	return bodySizeRefusal(letter.body) ?? envelopeSizeRefusal(envelope, letter.body);
 }
 
 /**
@@ -291,9 +262,10 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	/**
 	 * Claim one letter: drop it with a receipt, or show it and answer with the
-	 * receiver's state. Returns false while the session is busy without a run,
-	 * and in the start drain for the answer a reloaded hold waits for: the
-	 * letter and the ones after it wait in the inbox.
+	 * receiver's state; returns the rendered bytes shown. Returns "stop" while
+	 * the session is busy without a run, and in the start drain for the answer
+	 * a reloaded hold waits for: the letter and the ones after it wait in the
+	 * inbox.
 	 */
 	function take(
 		name: string,
@@ -301,20 +273,20 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		current: ExtensionContext,
 		here: ReceiverPlace,
 		drafts: CustomMessageEntryDraft[],
-	): boolean {
+	): Taken {
 		// Decided per letter: a wake for the letter before this one has just made the session busy.
 		const activity = phase === "cutoff" ? "cutoff" : delivery.activity(current);
 
-		if (activity === "held") return false;
+		if (activity === "held") return "stop";
 		const claimed = claimLetter(here.inbox, name);
 
-		if (!claimed) return true;
+		if (!claimed) return 0;
 		const rebuilt = rebuild(claimed, here, current);
 
 		if ("refusal" in rebuilt) {
 			dropLetter(here.inbox, claimed, rebuilt.refusal);
 
-			return true;
+			return 0;
 		}
 
 		const { message, content, letter, sender } = rebuilt;
@@ -324,23 +296,21 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (phase === "start" && answersAwaitedQuestion(letter, sender.relation)) {
 			returnClaimedLetter(here.inbox, claimed);
 
-			return false;
+			return "stop";
 		}
 
 		// A child's question this session cannot answer while the child runs leaves unshown (`question-intake.ts`).
-		if (declineQuestion(here.inbox, claimed, letter, sender, receiverTurns(current))) return true;
+		if (declineQuestion(here.inbox, claimed, letter, sender, receiverTurns(current))) return 0;
 
 		// The answer an idle child stays open for wakes it whatever its kind (ticket 14).
 		const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
 		const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
-		// The budgets charge only a letter that passes intake (ticket 06), so a letter the rule refuses spends nothing.
-		// The answer to this member's own question spends no wake: the member asked for it (ADR 0006, "Budgets").
-		const refusal = admitLetterToTask(letter, content, wakes && !answersOpenQuestion(letter, sender.relation));
+		const duplicate = duplicateRefusal(slot, letter);
 
-		if (refusal) {
-			dropLetter(here.inbox, claimed, refusal);
+		if (duplicate) {
+			dropLetter(here.inbox, claimed, duplicate);
 
-			return true;
+			return 0;
 		}
 
 		noteAcceptedQuestion(claimed, letter);
@@ -351,7 +321,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
 		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
 
-		return true;
+		return Buffer.byteLength(content, "utf8");
 	}
 
 	/** The message that shows a claimed letter, or why intake drops it; the budgets are charged separately, once. */
@@ -398,17 +368,47 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (!current || !here || (cutOff && phase !== "cutoff")) return drafts;
 
-		for (const name of listPendingLetters(here.inbox)) {
-			if (!take(name, phase, current, here, drafts)) break;
-		}
+		const activity = phase === "cutoff" ? "cutoff" : delivery.activity(current);
+
+		// Past a full window only a priority letter is claimed (`delivery-window.ts`); the others wait unread.
+		const peek = (name: string) => {
+			const letter = peekPendingLetter(here.inbox, name);
+			const sender = letter && knownSenderOf(letter, here, current.sessionManager);
+
+			if (!letter || !sender) return undefined;
+			const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
+			const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
+
+			return {
+				sender: letter.from.inbox,
+				priority: isPriorityLetter(kind, sender.relation, answersOpenQuestion(letter, sender.relation), wakes),
+			};
+		};
+
+		const pending = listPendingLetters(here.inbox);
+
+		// The 1 s poll drains an idle inbox; the window reads Pi's projection of the whole session, so only when needed.
+		if (pending.length === 0) return drafts;
+		const spent = windowSpent(current.sessionManager, SUBAGENT_MESSAGE_CUSTOM_TYPE, recovery.unheld(here.inbox));
+
+		drainUnderWindow(pending, spent, peek, (name) => take(name, phase, current, here, drafts));
 
 		return drafts;
 	}
 
-	/** Delete the claimed letters the transcript now records. */
-	const acknowledgeRecorded = () => recovery.acknowledge(place?.transcript);
+	/** Delete the claimed letters the transcript now records, or a session without a file holds. */
+	const acknowledgeRecorded = (current: ExtensionContext | undefined = ctx) => {
+		if (current) recovery.acknowledge(current, place?.transcript);
+	};
 
-	const drainLive = () => runInBackground(() => drain("live"));
+	// An idle session without a file holds a note as soon as it is shown, and its sender's in-flight limit counts it
+	// until it is deleted: release it at once, not at the next poll.
+	const drainLive = () =>
+		runInBackground(() => {
+			drain("live");
+
+			if (ctx) recovery.releaseHeld(ctx);
+		});
 
 	const backstop = () =>
 		runInBackground(() => {
@@ -465,9 +465,13 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		drain("live");
 	}
 
-	pi.on("session_start", (_event, startCtx) => {
+	pi.on("session_start", (event, startCtx) => {
 		// One consumer per process: a runtime that missed its shutdown stops claiming now.
 		slot.active?.close();
+
+		// A /reload keeps the duplicate marks; another session starts without them.
+		if (event.reason !== "reload") slot.recentLetters = undefined;
+
 		ctx = startCtx;
 		place = options.place(startCtx);
 		cutOff = false;
@@ -537,7 +541,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (slot.active === consumer) slot.active = undefined;
 		ctx = undefined;
-		acknowledgeRecorded();
+		acknowledgeRecorded(shutdownCtx);
 
 		// The check of a settle this runtime will see only after the reload made its context invalid.
 		if (event.reason === "reload" && place) recovery.reloading(shutdownCtx, place);
@@ -578,8 +582,6 @@ export function installMessageReceiver(
 		tree: launchedTreeDirectory(env),
 	};
 
-	// Before the receiver: its session_start restores the task the drain at session start charges.
-	installTaskScope(pi, env);
 	installInboxReceiver(pi, {
 		...options,
 		// The rule this child launched with, from `PI_SUBAGENT_MESSAGE_FROM`.

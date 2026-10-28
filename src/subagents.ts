@@ -88,7 +88,7 @@ import { isHeadlessLaunchSession, markInitialPromptLaunchComplete } from "./tool
 import { readSubagentCallInput } from "./tools/subagent-call-input.ts";
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
-import { SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
 
@@ -430,6 +430,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 			awaitAllLaunches: isHeadlessLaunchSession(ctx),
 			awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
 			isKnownModel: registeredModelCheck(ctx.modelRegistry),
+			messaging: pi.getActiveTools().includes(SUBAGENT_MESSAGE_TOOL_NAME),
 		};
 
 		if (entries.length === 0) {

@@ -1,8 +1,9 @@
+import type { MessageRecipient } from "./message-sender.ts";
 import type { EnvelopeRelation } from "./tree-view.ts";
 
 /**
- * The open question of this member (ADR 0006, "Questions"; "Budgets": one
- * open question per member). The child's `subagent_message` reserves a
+ * The open question of this member (ADR 0006, "Questions"; "Flow control":
+ * one open question per member). The child's `subagent_message` reserves a
  * question here before it sends anything, so a second question in the same
  * parallel batch is refused and a reply shown while the call still waits for
  * its receipt answers it; the call withdraws the reservation when the
@@ -28,17 +29,26 @@ export interface OpenQuestion {
 	body: string;
 	/** When the child asked (epoch ms): its reply deadline counts from here. */
 	askedAt: number;
+	/** The parent whose receipt is still to come: the question went out with no receipt within the send's wait. */
+	queuedAt?: MessageRecipient;
+	/** The call that asked was stopped: a late decline or drop records only the verdict and ends no run. */
+	stopped?: boolean;
 }
 
 interface OpenQuestionSlot {
 	open: OpenQuestion | undefined;
 	/** Questions this process saw answered, each with the id of the letter that answered it. Absent in a slot from before ticket 14. */
 	answered?: Map<string, string>;
+	/**
+	 * Questions withdrawn because they were not sent or the parent dropped them,
+	 * each with the reason when one is known. Absent in a slot from before it existed.
+	 */
+	withdrawn?: Map<string, string | undefined>;
 	/** Questions whose run ended unanswered in this process ("needs input"). */
 	ended?: Set<string>;
 	/** True while an interactive auto-exit child stays open only to wait for the answer. */
 	waiting?: boolean;
-	/** Called when the open question is answered or ended. */
+	/** Called when the open question is answered, ended or withdrawn. */
 	listeners?: Set<() => void>;
 }
 
@@ -68,9 +78,44 @@ export function recordOpenQuestion(question: OpenQuestion): void {
 	slot().open = question;
 }
 
-/** The question `id` was not sent: clear it, unless a reply already answered it or another question replaced it. */
-export function withdrawOpenQuestion(id: string): void {
-	if (slot().open?.id === id) slot().open = undefined;
+/**
+ * The question `id` was not sent, or the parent dropped it: clear it, unless a
+ * reply already answered it or another question replaced it. A wait for its
+ * answer ends now, with `reason` when the wait itself learned it: no answer
+ * will come.
+ */
+export function withdrawOpenQuestion(id: string, reason?: string): void {
+	if (slot().open?.id !== id) return;
+	(slot().withdrawn ??= new Map()).set(id, reason);
+	settle();
+}
+
+/** Whether question `id` was withdrawn in this process: not sent, or dropped by the parent. */
+export function wasWithdrawn(id: string): boolean {
+	return slot().withdrawn?.has(id) ?? false;
+}
+
+/** Why question `id` was withdrawn, when the wait learned it from a late receipt. */
+export function withdrawalReason(id: string): string | undefined {
+	return slot().withdrawn?.get(id);
+}
+
+/**
+ * Question `id` went out with no receipt yet: its late receipt comes from
+ * `recipient`. `stopped`: the call that asked was stopped, so the late
+ * receipt ends no run.
+ */
+export function noteQueuedQuestion(id: string, recipient: MessageRecipient, stopped: boolean): void {
+	const { open } = slot();
+
+	if (open?.id === id) slot().open = { ...open, queuedAt: recipient, stopped };
+}
+
+/** The parent took question `id`: no late receipt is to come. */
+export function noteQuestionTaken(id: string): void {
+	const { open } = slot();
+
+	if (open?.id === id) slot().open = { id: open.id, body: open.body, askedAt: open.askedAt };
 }
 
 /** Another session starts: nothing of the earlier one's questions holds. */
@@ -79,7 +124,18 @@ export function forgetOpenQuestion(): void {
 	current.open = undefined;
 	current.waiting = false;
 	current.answered = undefined;
+	current.withdrawn = undefined;
 	current.ended = undefined;
+}
+
+/**
+ * The run ends with the open question as its outcome (ask and end): a wait for
+ * its answer ends now. The question stays open, so a second question in this
+ * run is still refused.
+ */
+export function releaseAnswerWaits(): void {
+	// A listener that unsubscribes while this runs is safe: a Set skips entries deleted during iteration.
+	for (const listener of slot().listeners ?? []) listener();
 }
 
 /** The run ended with the open question unanswered ("needs input"): a reply that comes later is late. */

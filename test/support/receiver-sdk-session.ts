@@ -131,8 +131,6 @@ export async function receiverSdkSession(
 	});
 	const dir = options.dir ?? (await mkdtemp(join(tmpdir(), "pi-receiver-session-")));
 
-	if (!options.dir) t.after(() => rm(dir, { recursive: true, force: true }));
-
 	// A subagent launched by the top-level session, as a launch sets it up.
 	const childSession = join(dir, "child.jsonl");
 
@@ -290,6 +288,10 @@ export async function receiverSdkSession(
 
 		if (errors.length > 0) throw new Error(`Extension errors: ${errors.join("; ")}`);
 	});
+
+	// node:test runs `after` hooks in the order they were registered: remove the folder only once the receiver,
+	// whose watcher writes claimed files and receipts into it, has shut down.
+	if (!options.dir) t.after(() => rm(dir, { recursive: true, force: true }));
 
 	// TUI mode by default: an interactive receiver, which a request can wake.
 	await session.bindExtensions({ mode: options.mode ?? "tui", onError: (error) => errors.push(error.error) });

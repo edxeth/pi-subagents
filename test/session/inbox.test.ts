@@ -2,12 +2,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync,
 import { join } from "node:path";
 import {
 	claimLetter,
+	countUnreadFrom,
 	createLetterId,
 	deleteClaimedLetter,
 	inboxPathForSession,
 	type Letter,
 	listClaimedLetters,
 	listPendingLetters,
+	peekPendingLetter,
 	pruneStaleReceipts,
 	readClaimedLetter,
 	takeReceipt,
@@ -222,6 +224,54 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 		assert.equal(modeOf(join(inbox, "receipts", "m-12345678.json")), 0o600);
 		assert.deepEqual(takeReceipt(inbox, receipt.id), receipt);
 		assert.equal(takeReceipt(inbox, receipt.id), undefined);
+	});
+
+	// A receipt from a receiver that still counted per-task budgets may name the budget: it reads as a plain drop.
+	void it("ignores a budget field in a receipt from an older receiver: the drop is a plain drop", () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "parent.jsonl"));
+		mkdirSync(join(inbox, "receipts"), { recursive: true });
+		writeFileSync(
+			join(inbox, "receipts", "m-12345679.json"),
+			JSON.stringify({ id: "m-12345679", verdict: "dropped", detail: "the pair budget is spent", budget: "pair" }),
+		);
+
+		assert.deepEqual(takeReceipt(inbox, "m-12345679"), {
+			id: "m-12345679",
+			verdict: "dropped",
+			detail: "the pair budget is spent",
+		});
+	});
+
+	// ADR 0006, "Flow control": the sender's in-flight limit counts its own unread letters; file names carry no sender.
+	void it("counts the unread letters of one sender, claimed ones included until deleted; other senders' letters do not count", () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
+		const parent = { inbox: "/s/root.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
+		const sibling = { inbox: "/s/white.jsonl.inbox", name: "white", agent: "worker", cwd: "/repo" };
+
+		const send = (from: typeof parent) =>
+			writeLetter(inbox, {
+				id: createLetterId(),
+				kind: "note",
+				body: "x",
+				replyTo: undefined,
+				sentAt: Date.now(),
+				from,
+			});
+
+		for (const from of [parent, parent, parent, sibling]) send(from);
+		assert.equal(countUnreadFrom(inbox, parent.inbox), 3);
+		const [first] = listPendingLetters(inbox);
+		const claimed = claimLetter(inbox, first);
+		assert.equal(countUnreadFrom(inbox, parent.inbox), 3, "a claimed letter is unread until the transcript records it");
+		deleteClaimedLetter(claimed?.path ?? "");
+		assert.equal(countUnreadFrom(inbox, parent.inbox), 2, "a recorded letter is deleted, and read");
+		assert.equal(countUnreadFrom(inbox, sibling.inbox), 1);
+		assert.equal(peekPendingLetter(inbox, first), undefined, "a claimed letter is gone from the pending folder");
+		assert.equal(
+			countUnreadFrom(inboxPathForSession(join(createTestDir(), "none.jsonl")), parent.inbox),
+			0,
+			"no inbox yet",
+		);
 	});
 
 	void it("fails loudly on a receipt it cannot read, naming the file", () => {

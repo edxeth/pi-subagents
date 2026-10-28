@@ -1,5 +1,4 @@
 import { type Receipt, listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
-import { taskMessageSpend } from "../../src/runtime/observation-ledger.ts";
 import { assert, describe, it, sleep } from "../support/index.ts";
 import { letter, receiverHarness, waitFor } from "../support/message-receiver-harness.ts";
 import { appendFileSync, existsSync, readdirSync } from "node:fs";
@@ -54,12 +53,11 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 		assert.deepEqual(h.letterIdsInSession(), [note.id]);
 	});
 
-	void it("holds a request during a manual compaction, then wakes the session and spends a wake", async (t) => {
+	void it("holds a request during a manual compaction, then wakes the session", async (t) => {
 		const h = await receiverSdkSession(t);
 		await h.session.prompt("First step.");
 		await h.session.prompt("Second step.");
 		const runsBefore = h.runs;
-		const wakesBefore = taskMessageSpend().wakes;
 		const compaction = h.holdCompaction();
 		const compacting = h.session.compact();
 		await compaction.entered;
@@ -76,7 +74,6 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 
 		assert.deepEqual(receipt, { id: request.id, verdict: "accepted", detail: "idle; this request starts a turn" });
 		await waitFor(() => h.runs === runsBefore + 1, "the wake");
-		assert.equal(taskMessageSpend().wakes, wakesBefore + 1, "the wake counts against the budget");
 		await h.session.waitForIdle();
 	});
 
@@ -260,7 +257,8 @@ void describe("when the receiver stops checking a claimed letter (ADR 0006, Reco
 		}
 	});
 
-	void it("in a session without a file, stops checking a letter once the session holds it; it stays claimed", async () => {
+	// ADR 0006, "Flow control": the sender's in-flight limit counts a claimed letter as unread until it is deleted.
+	void it("in a session without a file, stops checking a letter once the session holds it, and deletes it", async () => {
 		const h = receiverHarness();
 		h.start();
 
@@ -277,7 +275,7 @@ void describe("when the receiver stops checking a claimed letter (ADR 0006, Reco
 			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(note.id))}\n`);
 			h.recorder.emit({ type: "agent_start" }, h.ctx);
 			h.recorder.emit({ type: "agent_settled", aborted: true }, h.ctx);
-			assert.ok(existsSync(claimed), "it dies with the process");
+			assert.ok(!existsSync(claimed), "a held letter is deleted: the session cannot be resumed");
 			assert.equal(h.recorder.sentMessages.length, 1);
 		} finally {
 			h.stop();

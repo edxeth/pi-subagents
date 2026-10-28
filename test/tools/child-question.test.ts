@@ -1,7 +1,10 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import type { TestContext } from "node:test";
 import { join } from "node:path";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { openQuestion, withdrawalReason } from "../../src/runtime/open-question.ts";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import {
@@ -128,6 +131,17 @@ function letterIdOf(fileName: string): string {
 function writeUnreadableReceipt(inbox: string, id: string): void {
 	mkdirSync(join(inbox, "receipts"), { recursive: true });
 	writeFileSync(join(inbox, "receipts", `${id}.json`), "{ not json");
+}
+
+/** Let real time pass with the clock mocked: setImmediate is not mocked, and the late-receipt watch polls on a real interval. */
+async function realPause(ms: number): Promise<void> {
+	const until = performance.now() + ms;
+
+	while (performance.now() < until) {
+		// Sequential by nature: each turn lets real I/O and timers run.
+		// oxlint-disable-next-line no-await-in-loop
+		await new Promise((resolve) => setImmediate(resolve));
+	}
 }
 
 /** The details of every message a parent showed its model. */
@@ -440,6 +454,201 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			drive(t, child.ask({ message: "And the table name?" })),
 			new RegExp(`^Error: Refused: your question ${claimed} to your parent is still open`),
 		);
+	});
+
+	// As a late decline after a stop: the operator stopped the call, so a late drop ends no run.
+	void it("a call stopped after the parent claimed the question records a late drop, and ends no run", async (t) => {
+		const exit = mockExit(t);
+		const child = loadChild(t);
+		const stop = new AbortController();
+		let claimed: string | undefined;
+
+		const result = await drive(t, child.ask({}, stop.signal), () => {
+			const [name] = listPendingLetters(child.parentInbox);
+
+			if (!claimed && name) {
+				claimed = claimLetter(child.parentInbox, name)?.id;
+				stop.abort();
+
+				return;
+			}
+
+			if (claimed && stop.signal.aborted) {
+				writeReceipt(child.parentInbox, {
+					id: claimed,
+					verdict: "dropped",
+					detail: "its reply_to is not a message id",
+				});
+			}
+		});
+
+		assert.equal(textOf(result), "Dropped by parent: its reply_to is not a message id.");
+		assert.equal(result.terminate, undefined);
+		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(exit.mock.callCount(), 0);
+		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
+		assert.match(textOf(next), /^Accepted by parent/, "nothing stayed open");
+	});
+
+	// Found in review: the receipt poll read a receipt that arrived with the stop, and the path ignored the stop.
+	for (const [label, receipt, expected] of [
+		[
+			"a drop",
+			{ verdict: "dropped" as const, detail: "its reply_to is not a message id" },
+			"Dropped by parent: its reply_to is not a message id.",
+		],
+		[
+			"a decline",
+			{ verdict: "declined" as const, detail: "your parent waits for your result" },
+			"Not sent: the call was stopped, and your parent declined the question (your parent waits for your result).",
+		],
+	] as const) {
+		void it(`a stop that comes with ${label} in the same receipt poll wins: the drop is recorded and no run ends`, async (t) => {
+			const exit = mockExit(t);
+			const child = loadChild(t);
+			const stop = new AbortController();
+			let done = false;
+
+			const result = await drive(t, child.ask({}, stop.signal), () => {
+				const [name] = listPendingLetters(child.parentInbox);
+				const claimed = !done && name ? claimLetter(child.parentInbox, name) : undefined;
+
+				if (!claimed) return;
+				// The receipt and the stop both land before the sender's next poll.
+				writeReceipt(child.parentInbox, { id: claimed.id, ...receipt });
+				stop.abort();
+				done = true;
+			});
+
+			assert.equal(textOf(result), expected);
+			assert.equal(result.terminate, undefined);
+			assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
+			t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+			assert.equal(exit.mock.callCount(), 0);
+		});
+	}
+
+	// Found in review: only subagent_wait_answer read a late receipt; a child that keeps working never did.
+	void it("a late decline ends a queued question's run as needs input while the child keeps working", async (t) => {
+		const exit = mockExit(t, ["setTimeout", "Date"]);
+		const child = loadChild(t);
+
+		const queued = await drive(t, child.ask({}));
+		assert.match(textOf(queued), /^Queued for parent: no receipt yet\./);
+
+		answerLetters(child.parentInbox, "declined", "your parent waits for your result");
+		const until = performance.now() + 3000;
+
+		while (sidecar(child.sessionFile) === undefined && performance.now() < until) {
+			// The late-receipt watch polls on a real interval; only setTimeout is mocked here.
+			// oxlint-disable-next-line no-await-in-loop
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+
+		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
+		t.mock.timers.tick(0);
+		assert.equal(child.shutdowns(), 1, "the session is asked to shut down");
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.deepEqual(
+			exit.mock.calls.map((call) => call.arguments),
+			[[0]],
+			"the forced exit ends the run",
+		);
+	});
+
+	// Found in review (coverage): the branch for a parent that exits while the send waits for its receipt.
+	void it("a parent that exits while the send waits for a receipt: the letter is taken back, and the run ends as needs input", async (t) => {
+		const exit = mockExit(t, ["setTimeout", "Date"]);
+		const tree = createTestDir();
+		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+		t.after(() => parentProcess.kill("SIGKILL"));
+
+		const child = loadChild(t, {
+			env: { PI_SUBAGENT_PARENT_PID: String(parentProcess.pid), PI_SUBAGENT_TREE_DIR: tree },
+		});
+
+		const pending = child.ask({});
+		// Inside the 2 s receipt wait: the letter is out and nobody takes it; then the parent process exits.
+		t.mock.timers.tick(500);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(listPendingLetters(child.parentInbox).length, 1, "the letter is out");
+		parentProcess.kill("SIGKILL");
+		await once(parentProcess, "exit");
+		const result = await drive(t, pending);
+
+		assert.match(textOf(result), /^Your parent cannot answer while you run \(your parent has no running process\)\./);
+		assert.equal(result.terminate, true);
+		assert.deepEqual(listPendingLetters(child.parentInbox), [], "the letter was taken back");
+		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
+		assert.partialDeepStrictEqual(readMessageLog(tree), [
+			{ kind: "question", verdict: "declined", detail: "no running parent process", id: undefined },
+		]);
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(exit.mock.callCount(), 1);
+	});
+
+	// Found in review (Astra): a stopped call that returned queued lost its stop, and a later drop ended the run.
+	void it("a stopped call that returned queued records a later decline, and ends no run", async (t) => {
+		const exit = mockExit(t, ["setTimeout", "Date"]);
+		const child = loadChild(t);
+		const stop = new AbortController();
+		let id: string | undefined;
+
+		const result = await drive(t, child.ask({}, stop.signal), () => {
+			const [name] = listPendingLetters(child.parentInbox);
+
+			if (id || !name) return;
+			// The parent claims the letter and writes no receipt before the call returns; the operator stops the call.
+			id = claimLetter(child.parentInbox, name)?.id;
+			stop.abort();
+		});
+
+		assert.match(textOf(result), /^Queued for parent: no receipt yet\./);
+		writeReceipt(child.parentInbox, {
+			id: id ?? "",
+			verdict: "declined",
+			detail: "your parent waits for your result",
+		});
+		const until = performance.now() + 3000;
+
+		// The late-receipt watch polls on a real interval; only setTimeout and Date are mocked here.
+		while (openQuestion() !== undefined && performance.now() < until) {
+			// oxlint-disable-next-line no-await-in-loop
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+
+		assert.equal(openQuestion(), undefined, "the decline withdrew the question");
+		assert.match(
+			withdrawalReason(id ?? "") ?? "",
+			/^Not sent: the call was stopped, and your parent declined the question/,
+		);
+		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(child.shutdowns(), 0);
+		assert.equal(exit.mock.callCount(), 0);
+	});
+
+	// Found in review (Astra, coverage): the watch's path for a late receipt it cannot read.
+	void it("a late receipt that cannot be read leaves the queued question open and stops the watch", async (t) => {
+		mockExit(t, ["setTimeout", "Date"]);
+		const errors = t.mock.method(console, "error", () => {});
+		const child = loadChild(t);
+
+		const queued = await drive(t, child.ask({}));
+		const id = /Message id: (m-[0-9a-f]{8})\./.exec(textOf(queued))?.[1] ?? "";
+		assert.match(textOf(queued), /^Queued for parent: no receipt yet\./);
+		writeUnreadableReceipt(child.parentInbox, id);
+
+		await realPause(700);
+		assert.equal(errors.mock.callCount(), 1, "the failure is reported once");
+		assert.match(String(errors.mock.calls[0]?.arguments[0]), new RegExp(`late receipt of question ${id} failed`));
+		assert.equal(openQuestion()?.id, id, "the question stays open, as after an unreadable receipt at the send");
+		// The watch stopped: a receipt written now is not read, and the reply deadline is what ends the question.
+		writeReceipt(child.parentInbox, { id, verdict: "declined", detail: "your parent waits for your result" });
+		await realPause(700);
+		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is made up");
+		assert.equal(openQuestion()?.id, id);
 	});
 
 	void it("one open question at a time: a second question is refused before writing, naming the open one", async (t) => {

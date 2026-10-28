@@ -461,7 +461,9 @@ for (const order of ["before", "after"] as const) {
 			assert.deepEqual(replacedErrors, [], "the replaced runtime's late settle handler does nothing");
 			assert.equal(h.runs, runsBeforeEscape, "no new run");
 			assert.equal(copiesOf(h.letterIdsInSession(), sent.id), 1, "copies in the session");
-			assert.equal(claimedLetters(h.inbox).length, 1, "it stays claimed and dies with the process");
+			// ADR 0006, "Flow control": the sender's in-flight limit counts a claimed letter as unread, so a held one goes at
+			// the first drain after the session holds it, whichever settle the reload interrupted.
+			assert.equal(claimedLetters(h.inbox).length, 0, "a held letter is deleted once held");
 		});
 
 		void it("Escape while that extension holds the start of a wake run: the wake letter and a held one, once each", async (t) => {

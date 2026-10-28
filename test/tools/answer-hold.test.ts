@@ -340,3 +340,63 @@ void describe("isEscapeKey", () => {
 		}
 	});
 });
+
+/** Wait on real time, with the clock mocked: setImmediate is not mocked, and the late-receipt watch polls on a real interval. */
+async function realWaitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
+	const until = performance.now() + ms;
+
+	while (!done()) {
+		if (performance.now() > until) throw new Error(`Timed out waiting for ${what}`);
+		// Polling is sequential by nature.
+		// oxlint-disable-next-line no-await-in-loop
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+}
+
+/** Load the child and ask with no receipt within the send's 2 s wait (the parent is busy), then mock the clock. */
+async function paneWithQueuedQuestion(t: TestContext): Promise<Pane> {
+	const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
+	const result = await child.ask({});
+	const id = /Message id: (m-[0-9a-f]{8})\./.exec(result.content.map((block) => block.text ?? "").join(""))?.[1];
+	assert.ok(id, "the question went out queued");
+	const runtime = paneRuntime(child.recorder);
+	child.recorder.emit(agentStartEvent(), runtime.ctx);
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+
+	return { ...runtime, child, id };
+}
+
+// Found in review: only subagent_wait_answer read a late receipt, and an interactive child never gets that tool.
+void describe("an interactive auto-exit child holding for a queued question reads its late receipt", () => {
+	void it("a late decline ends the held pane as needs input", async (t) => {
+		t.mock.method(process, "exit", () => {});
+		const pane = await paneWithQueuedQuestion(t);
+		endTurn(t, pane);
+		assert.match(lastStatus(pane) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
+
+		answerLetters(pane.child.parentInbox, "declined", "your parent waits for your result");
+		await realWaitUntil(() => sidecar(pane.child.sessionFile) !== undefined, 3000, "the outcome");
+
+		assert.deepEqual(sidecar(pane.child.sessionFile), {
+			type: "ping",
+			name: "scout",
+			message: QUESTION,
+			outputTokens: 0,
+		});
+		t.mock.timers.tick(1);
+		assert.equal(pane.child.shutdowns(), 1, "the session is asked to shut down");
+	});
+
+	void it("a late plain drop ends the hold, and the run ends as at a normal end", async (t) => {
+		const pane = await paneWithQueuedQuestion(t);
+		endTurn(t, pane);
+
+		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
+		await realWaitUntil(() => sidecar(pane.child.sessionFile) !== undefined, 3000, "the outcome");
+
+		assert.equal(sidecar(pane.child.sessionFile)?.type, "done", "no question is open, so the run completes");
+		t.mock.timers.tick(1);
+		assert.equal(pane.shutdowns(), 1, "the pane closes");
+		assert.equal(openQuestion(), undefined);
+	});
+});

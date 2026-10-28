@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { armDeadline, type DeadlineTimer } from "../runtime/deadline-timer.ts";
-import { onQuestionSettled, openQuestion, setWaitingForAnswer } from "../runtime/open-question.ts";
+import { onQuestionSettled, openQuestion, setWaitingForAnswer, wasWithdrawn } from "../runtime/open-question.ts";
 
 /**
  * An interactive auto-exit child whose question to its parent is open stays
@@ -129,7 +129,13 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions):
 		holdSlot().kept = { questionId, deadlineAt };
 		setWaitingForAnswer(true);
 		// The answer ends the hold when it is shown: Pi prepares the run it wakes (compaction, before_agent_start) before agent_start.
-		stopSettled = onQuestionSettled(() => release());
+		stopSettled = onQuestionSettled(() => {
+			release();
+
+			// A late plain drop withdrew the question (`late-receipt-watch.ts`): nothing is left to wait for, and no
+			// turn comes, so the run ends now as at a normal end. A late decline or budget drop ends it itself.
+			if (wasWithdrawn(questionId)) options.endRun(ctx);
+		});
 		timer = armDeadline(
 			deadlineAt,
 			() => {

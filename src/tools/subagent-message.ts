@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import type { MessageKind } from "../session/inbox.ts";
 import type { MessageAddress } from "../runtime/message-family.ts";
+import { inFlightRefusal } from "../runtime/in-flight-letters.ts";
 import { outgoingMessageRefusal, sendLetter } from "../runtime/message-sender.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { describeMessageReach, sendingRuleRefusal } from "../runtime/message-rules.ts";
@@ -30,7 +31,9 @@ export interface SubagentMessageToolOptions {
 	sender: { name: string; agent: string };
 	/** This session's own `message-to` rule; the reach line of the description states it. */
 	messageTo: MessageRule;
-	/** The sideways budget, the metadata log and the names this sender messaged under. */
+	/** Whether this session can launch children: only then does the description say how to talk with one. */
+	launchesChildren: boolean;
+	/** The metadata log and the names this sender messaged under. */
 	ledger: SendLedger;
 	/** A subagent's question to its own parent (`child-question.ts`); the top-level session has no parent. */
 	askParent?: AskParent;
@@ -77,14 +80,25 @@ function buildParams() {
 	};
 }
 
+/**
+ * How a parent keeps a background child for a multi-turn exchange; a roster rule
+ * says the same (`src/agents/agent-list.ts`). In a chess benchmark (real roots and
+ * children, 20 runs per model), children that took two turns over questions rose
+ * from 0 to 13 (Haiku 5.5 root) and from 4 to 15 (GPT-6 Luna root) with both lines.
+ * Smaller runs (9-10 each) suggested each line alone helped mainly one of the two.
+ */
+const BACK_AND_FORTH =
+	" For a back-and-forth with a background child, brief it to ask each step with kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it.";
+
 /** The tool description of ADR 0006, item 4, with this session's identity and reach. */
-function subagentMessageDescription(self: string, reach: string): string {
+function subagentMessageDescription(self: string, reach: string, launchesChildren: boolean): string {
 	return (
 		`Send a short message to another agent in your subagent tree. You are ${self}. You can reach: ${reach}. ` +
 		"Use it only when the receiver must act before you finish: a change it depends on, a decision you need, or new direction for a child. " +
 		"Your final report stays the main way to report results. " +
 		"Send paths, commits, line ranges and the decision; put anything longer in a file and send its path. " +
-		"No progress updates, acknowledgements or thanks."
+		"No progress updates, acknowledgements or thanks." +
+		(launchesChildren ? BACK_AND_FORTH : "")
 	);
 }
 
@@ -120,7 +134,11 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 		name: SUBAGENT_MESSAGE_TOOL_NAME,
 		label: "Subagent Message",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
-		description: subagentMessageDescription(options.self, describeMessageReach(options.messageTo)),
+		description: subagentMessageDescription(
+			options.self,
+			describeMessageReach(options.messageTo),
+			options.launchesChildren,
+		),
 		promptSnippet: "Send a short note or request to a running subagent.",
 		promptGuidelines: SUBAGENT_MESSAGE_GUIDELINES,
 		parameters: buildParams(),
@@ -136,11 +154,10 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 			if (address.refusal !== undefined) throw new Error(address.refusal);
 
 			// Both ends enforce: the sender's message-to and, as far as the sender knows it, the receiver's message-from.
-			// The sideways budget is charged last, so a message refused for another reason spends none of it.
 			const refusal =
 				sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules) ??
 				outgoingMessageRefusal(input, address.relation) ??
-				options.ledger.reserve(address);
+				inFlightRefusal(address.recipient, address.relation, input, options.ownInbox(ctx));
 
 			if (refusal) {
 				options.ledger.record(address.member, {

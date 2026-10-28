@@ -4,11 +4,11 @@ import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { sendLetter } from "../../src/runtime/message-sender.ts";
-import { recordTaskMessageSpend, startObservationTask } from "../../src/runtime/observation-ledger.ts";
+import { duplicateRefusal } from "../../src/runtime/duplicate-letters.ts";
+import { startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { forgetOpenQuestion, openQuestion, recordOpenQuestion } from "../../src/runtime/open-question.ts";
 import { noteChildQuestionShown } from "../../src/runtime/unanswered-child-questions.ts";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
-import { emptyMessageSpend } from "../../src/session/message-budget-record.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import {
 	afterEach,
@@ -69,11 +69,9 @@ function runningChild(sessionFile: string): RunningSubagent {
 	};
 }
 
-/** The pair budget of ADR 0006, "Budgets": 8 messages from one sender to one receiver per task. */
-const PAIR_BUDGET = 8;
-
-const PAIR_BUDGET_DROP =
-	"the pair budget (8 messages from one sender to one receiver per task) is spent; it resets when the receiver gets a new task";
+/** The receiver's reason for a duplicate (ADR 0006, "Flow control"). */
+const DUPLICATE_DROP =
+	"the duplicate check dropped it: the same text with the same reply_to from this sender within 10 s";
 
 /** Short enough that a receiver busy without a run leaves the reply "queued". */
 const SHORT_RECEIPT_WAIT = { timeoutMs: 30, pollMs: 5 };
@@ -177,13 +175,17 @@ void describe("subagent_wait after a queued reply to a child's question", () => 
 	void it("keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason", async (t) => {
 		const { h, running } = busyChildWithQuestion(t);
 
-		const spent = Array.from({ length: PAIR_BUDGET }, (_, i) => ({
-			sender: PARENT_INBOX,
-			fingerprint: `old-${i}`,
-			sentAt: i,
-		}));
-
-		recordTaskMessageSpend({ ...emptyMessageSpend(), accepted: spent });
+		// The child's receiver saw the same reply moments ago, so it drops this one as a duplicate when it takes it.
+		const receiverSlot = globalThis.piSubagentsMessageReceiverV1;
+		assert.ok(receiverSlot);
+		duplicateRefusal(receiverSlot, {
+			id: "m-00000001",
+			kind: "note",
+			body: "Use v2.",
+			replyTo: QUESTION_ID,
+			sentAt: Date.now(),
+			from: SENDER,
+		});
 
 		const replyId = await queuedReply(h);
 
@@ -192,7 +194,7 @@ void describe("subagent_wait after a queued reply to a child's question", () => 
 
 		assert.equal(errorOf(waited), "question_open");
 		assert.ok(
-			textOf(waited.content).includes(`reply ${replyId} was dropped: ${PAIR_BUDGET_DROP}`),
+			textOf(waited.content).includes(`reply ${replyId} was dropped: ${DUPLICATE_DROP}`),
 			textOf(waited.content),
 		);
 		assert.equal(running.resultOwner, undefined, "no wait owns the child");

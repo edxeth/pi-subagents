@@ -3,19 +3,19 @@ import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "../tools/timeout-reminders.ts";
 import { restoreObservationTask, startObservationTask } from "./observation-ledger.ts";
 
 /**
- * The one owner of a session's task scope (ADR 0006, "Budgets"). Every
- * per-task budget (observation output, the message budgets) lives in one task
- * record per session (`observation-ledger.ts`). This module decides which
- * session file stores that record and when a task starts.
+ * The one owner of a session's task scope (ADR 0006, "Flow control" and
+ * "Observation"). Every per-task budget (observation output, needs-attention
+ * alerts) lives in one task record per session (`observation-ledger.ts`);
+ * messages count nothing per task. This module decides which session file
+ * stores that record and when a task starts.
  *
- * A spawning child loads two consumers in one process: the main extension
- * (`subagent_status`) and the child extension (the message receiver). Each
- * installs this scope, but only one installer acts per session start: the
- * first whose `session_start` handler sees that event. Pi passes one event
- * object to every handler of one emit, so the other installers of the same
- * start stay passive, and a later start (a reload, a session switch) elects
- * again. That way one input starts exactly one task, and a letter charged
- * while another extension's input handler runs is never reset away.
+ * Several extensions of one process can install this scope (the main
+ * extension's `subagent_status` and the top-level receiver), but only one
+ * installer acts per session start: the first whose `session_start` handler
+ * sees that event. Pi passes one event object to every handler of one emit, so
+ * the other installers of the same start stay passive, and a later start (a
+ * reload, a session switch) elects again. That way one input starts exactly
+ * one task.
  *
  * Typebox-free: it runs in the child extension graph.
  */

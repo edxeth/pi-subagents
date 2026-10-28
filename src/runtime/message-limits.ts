@@ -1,40 +1,10 @@
-import { emptyMessageSpend, type MessageBudgetSpend } from "../session/message-budget-record.ts";
-
 /**
- * Limits of tree messages (ADR 0006, "Budgets"): refuse, never truncate.
- * The sender refuses a larger body before it writes a letter, and the receiver
- * drops a larger letter at intake. The per-task budgets below are counted by
- * the receiver (`message-budgets.ts`) against its own task, except the
- * sideways budget, which the sender counts (`message-send-ledger.ts`).
+ * Size limits of one tree message (ADR 0006, "Flow control"): refuse, never
+ * truncate. The sender refuses a larger body before it writes a letter, and
+ * the receiver drops a larger letter at intake. Nothing here counts messages
+ * over time: the delivery window (`delivery-window.ts`) and the sender's
+ * in-flight limit (`in-flight-letters.ts`) pace them instead.
  */
-
-/** Letters one receiver accepts from one sender per task. */
-export const PAIR_LETTERS_PER_TASK = 8;
-
-/** Letters one receiver accepts from all senders per task. */
-export const RECEIVER_LETTERS_PER_TASK = 24;
-
-/** Rendered bytes (UTF-8, header included) one receiver accepts from all senders per task: 24 KiB. */
-export const RECEIVER_BYTES_PER_TASK = 24 * 1024;
-
-/** Turns that letters may start in an idle receiver per task. */
-export const WAKES_PER_TASK = 4;
-
-/** Letters one sender sends per task to members that are neither its parent nor its children; the sender counts them. */
-export const SIDEWAYS_LETTERS_PER_TASK = 2;
-
-/** Identical text with the same `reply_to` from one sender within this window is a duplicate: 10 s. */
-export const DUPLICATE_WINDOW_MS = 10_000;
-
-/** A spend that leaves no budget, for a task whose spend cannot be read: fail closed until the next task. */
-export function exhaustedMessageSpend(): MessageBudgetSpend {
-	return {
-		...emptyMessageSpend(),
-		bytes: RECEIVER_BYTES_PER_TASK,
-		wakes: WAKES_PER_TASK,
-		sideways: SIDEWAYS_LETTERS_PER_TASK,
-	};
-}
 
 /** The body cap in UTF-8 bytes: 2 KiB. */
 const MESSAGE_BODY_LIMIT_BYTES = 2048;

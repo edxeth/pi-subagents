@@ -1,5 +1,5 @@
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
-import { endOpenQuestion, forgetOpenQuestion, openQuestion } from "../runtime/open-question.ts";
+import { endOpenQuestion, forgetOpenQuestion, openQuestion, releaseAnswerWaits } from "../runtime/open-question.ts";
 import type { JsonObject } from "../session/session-json.ts";
 
 /**
@@ -171,6 +171,8 @@ export function installQuestionOutcome(
 		askAndEnd(question, reason, ctx) {
 			const written = writeNeedsInput(question);
 			outcomeDurable = true;
+			// The question travels in the outcome: a wait batched with it returns now, before the forced exit.
+			releaseAnswerWaits();
 
 			if (exitSuppressed) {
 				return written === "owned"

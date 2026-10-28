@@ -114,7 +114,7 @@ What the sender learns about one tree message: accepted, queued, dropped, or ref
 _Avoid_: Delivery confirmation, read receipt, ack.
 
 **Task**:
-The work a tree member receives in one piece of new input: its launch task, the task of a resume, or the human's prompt. Messaging and observation budgets last for one task.
+The work a tree member receives in one piece of new input: its launch task, the task of a resume, or the human's prompt. Observation budgets and needs-attention alerts last for one task; messages count nothing per task.
 _Avoid_: Job, turn.
 
 **Run**:
@@ -150,7 +150,7 @@ A reply to a question whose run already ended without the answer. It arrives as 
 _Avoid_: Stale answer, expired reply.
 
 **Wake**:
-A model turn that a tree message starts in an idle tree member. Only messages that ask the receiver to act can wake it, and wakes have a budget per task.
+A model turn that a tree message starts in an idle tree member. Only messages that ask the receiver to act can wake it; a waking message passes a full delivery window.
 _Avoid_: Trigger, interrupt.
 
 **Durable turn**:

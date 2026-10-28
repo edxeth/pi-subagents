@@ -11,12 +11,13 @@ import type { TreeMember } from "../runtime/tree-view.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { memberIdForInbox } from "../session/tree-directory.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
-import { createAskParent } from "./child-question.ts";
+import { createAskParent, createLateReceiptCheck } from "./child-question.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "./timeout-reminders.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
 import { registerAnswerWaitTool } from "./answer-wait-tool.ts";
+import { installLateReceiptWatch } from "./late-receipt-watch.ts";
 
 /**
  * A subagent's half of tree messaging (ADR 0006; tickets 03, 04, 07 and 12),
@@ -115,6 +116,8 @@ export function installChildMessaging(
 	const waitTool = !!parentInbox && !env.PI_SUBAGENT_SURFACE && !deniedTools.includes(SUBAGENT_WAIT_ANSWER_TOOL_NAME);
 
 	if (waitTool) registerAnswerWaitTool(pi, outcome, deadlineMs);
+	// For every child that can ask, whether it waits in the tool, keeps working, or holds its pane open.
+	const lateReceipts = installLateReceiptWatch(pi, createLateReceiptCheck(outcome));
 	const parent = parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined;
 
 	const sources = (): TreeSources => ({
@@ -132,6 +135,7 @@ export function installChildMessaging(
 		sender: { name, agent },
 		ownInbox: () => ownInbox,
 		messageTo,
+		launchesChildren: spawns,
 		ledger,
 		resolveAddress: (to, _ctx, kind) =>
 			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
@@ -140,6 +144,7 @@ export function installChildMessaging(
 			outcome,
 			() => parentSessionGone(directory, parentInbox, env),
 			waitHint(env, waitTool, deadlineMs),
+			(ctx) => lateReceipts.watch(ctx),
 		),
 	});
 }
