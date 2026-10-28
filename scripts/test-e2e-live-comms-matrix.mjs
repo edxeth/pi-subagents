@@ -46,9 +46,13 @@
  * - rules: three children in one batch: `message-to: children` is refused by
  *   its own tool when it addresses its parent; `message-from: parent` accepts
  *   the parent's note; `message-from: children` drops it at intake. on only.
- * - budgets: the harness launches a child as a background launch does and
- *   sends it nine notes in one task while it holds; the ninth is dropped with
- *   the pair-budget receipt. on, off.
+ * - flow: the harness launches a child as a background launch does and
+ *   sends it nine notes in one task while it holds. Nothing counts letters per
+ *   task, so all nine are accepted and recorded; from the fifth on, the
+ *   in-flight check that the sender's tool runs before it writes
+ *   (`inFlightRefusal`) refuses, because the earlier notes are still unread.
+ *   The harness writes through the sender module, which does not run that
+ *   check. on, off.
  * - observe: the harness launches a held child and calls the real
  *   `subagent_status` tool in-process: roster, status, steps and a
  *   transcript export. off is `PI_SUBAGENT_DISABLE_OBSERVATION=1`.
@@ -64,6 +68,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { getBaseSubagentEnvVars } from "../src/launch/prep.ts";
 import { getSkillVisibilitySpec } from "../src/launch/skill-visibility.ts";
+import { inFlightRefusal } from "../src/runtime/in-flight-letters.ts";
 import { sendLetter } from "../src/runtime/message-sender.ts";
 import { runningSubagents } from "../src/runtime/state.ts";
 import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
@@ -123,10 +128,11 @@ const SCENARIO_LIMIT_MS = 9 * 60_000;
 /** Let the open tool age past zero seconds, so a receipt names a tool with an age. */
 const TOOL_AGE_MS = 2000;
 
-/** The pair budget of ADR 0006: 8 messages from one sender to one receiver per task. */
-const PAIR_BUDGET = 8;
+/** Notes the flow scenario sends: more than any per-task count the transport ever had (8 per sender). */
+const FLOW_NOTES = 9;
 
-const RECEIPT_RESETS = "it resets when the receiver gets a new task";
+/** The unread letters one sender may have at one receiver before its tool refuses (ADR 0006, "Flow control"). */
+const IN_FLIGHT_LETTERS = 4;
 
 const SCENARIO_MODES = {
 	nested: ["on", "off", "sync"],
@@ -134,7 +140,7 @@ const SCENARIO_MODES = {
 	standalone: ["on", "off", "sync"],
 	verifier: ["on"],
 	rules: ["on"],
-	budgets: ["on", "off"],
+	flow: ["on", "off"],
 	observe: ["on", "off"],
 };
 
@@ -1274,10 +1280,10 @@ async function scenarioRules(ctx, files, checks) {
 	};
 }
 
-/** (f) Nine notes to one held child in one task: the ninth is dropped by the pair budget. */
-async function scenarioBudgets(ctx, files, checks, off) {
-	const AGENT = "comms-budget";
-	const sessionFile = join(files.sessionDir, "budget-child.jsonl");
+/** (f) Nine notes to one held child in one task: all accepted and recorded; the sender's tool refuses past four unread. */
+async function scenarioFlow(ctx, files, checks, off) {
+	const AGENT = "comms-flow";
+	const sessionFile = join(files.sessionDir, "flow-child.jsonl");
 
 	const task = [
 		"Complete your task autonomously.",
@@ -1285,21 +1291,23 @@ async function scenarioBudgets(ctx, files, checks, off) {
 		"Call the hold_step tool exactly once. When it returns, reply at once with one line: FINISHED, then how many messages from your parent you received. Do not wait for more messages and call no other tool.",
 	].join("\n");
 
-	const run = startHarnessChild(ctx, files, { agent: AGENT, name: "budget-probe", task, sessionFile }, off);
+	const run = startHarnessChild(ctx, files, { agent: AGENT, name: "flow-probe", task, sessionFile }, off);
 	const held = await waitForHold(files.markers, AGENT, run, HOLD_WAIT_MS);
 
 	checks.check("the child opened hold_step", held !== undefined);
+	const recipient = { label: "flow-probe", inbox: inboxPathForSession(sessionFile) };
 	const receipts = [];
+	const refusals = [];
 
 	if (held) {
-		for (let index = 1; index <= PAIR_BUDGET + 1; index += 1) {
+		const sender = parentSender(held.marker.parentInbox, files.workDir);
+
+		for (let index = 1; index <= FLOW_NOTES; index += 1) {
+			// What the sender's tool would answer before writing this note; the sender module writes it anyway.
+			refusals.push(inFlightRefusal(recipient, "child", note(""), sender.inbox) ?? null);
 			// One sender, one receiver: each note waits for its receipt before the next.
 			// oxlint-disable-next-line no-await-in-loop
-			const receipt = await sendLetter(
-				{ label: "budget-probe", inbox: inboxPathForSession(sessionFile) },
-				parentSender(held.marker.parentInbox, files.workDir),
-				note(`Budget probe note #${index}. No action needed.`),
-			);
+			const receipt = await sendLetter(recipient, sender, note(`Flow probe note #${index}. No action needed.`));
 
 			receipts.push(receipt);
 		}
@@ -1309,14 +1317,24 @@ async function scenarioBudgets(ctx, files, checks, off) {
 	await waitForExit(run, SCENARIO_LIMIT_MS);
 	const entries = parseJsonl(sessionFile);
 	const inbox = inboxPathForSession(sessionFile);
-	const ninth = receipts[PAIR_BUDGET];
 
 	checks.check(
 		"the child exited with code 0",
 		!run.killedBy && run.exit?.code === 0,
 		`code ${run.exit?.code} ${run.killedBy ?? ""}`,
 	);
-	checks.check("nine notes were sent", receipts.length === PAIR_BUDGET + 1);
+	checks.check("nine notes were sent", receipts.length === FLOW_NOTES);
+	// Unread is pending, or claimed and not yet recorded: while the child holds, every earlier note is unread.
+	checks.check(
+		"the sender's tool would send notes 1 to 4 and refuse the rest, naming the unread count",
+		refusals.length === FLOW_NOTES &&
+			refusals.every((refusal, index) =>
+				index < IN_FLIGHT_LETTERS
+					? refusal === null
+					: refusal?.startsWith(`Refused: flow-probe has not read your last ${index} messages; `) === true,
+			),
+		JSON.stringify(refusals.map((refusal) => refusal?.slice(0, 60) ?? null)),
+	);
 
 	if (off) {
 		checks.check(
@@ -1326,40 +1344,28 @@ async function scenarioBudgets(ctx, files, checks, off) {
 		checks.check("the session records no envelope", envelopeEntries(entries).length === 0);
 		checks.check(
 			"all nine notes stay pending",
-			inboxState(inbox).pending.length === PAIR_BUDGET + 1,
+			inboxState(inbox).pending.length === FLOW_NOTES,
 			JSON.stringify(inboxState(inbox)),
 		);
 	} else {
-		const accepted = receipts.slice(0, PAIR_BUDGET);
 		const recorded = envelopeEntries(entries).map((entry) => entry.details.letterId);
 
 		checks.check(
-			"notes 1 to 8 are accepted",
-			accepted.every((receipt) => receipt.verdict === "accepted"),
-			accepted.map((receipt) => receipt.verdict).join(","),
+			"all nine notes are accepted: nothing counts per task",
+			receipts.every((receipt) => receipt.verdict === "accepted"),
+			receipts.map((receipt) => receipt.verdict).join(","),
 		);
 		checks.check(
-			"note 9 is dropped with the pair-budget receipt",
-			ninth?.verdict === "dropped" &&
-				ninth.text ===
-					`Dropped by budget-probe: the pair budget (${PAIR_BUDGET} messages from one sender to one receiver per task) is spent; ${RECEIPT_RESETS}.`,
-			ninth?.text,
-		);
-		checks.check(
-			"the session records exactly the eight accepted letters",
-			JSON.stringify(recorded.toSorted()) === JSON.stringify(accepted.map((receipt) => receipt.messageId).toSorted()),
+			"the session records exactly the nine letters",
+			JSON.stringify(recorded.toSorted()) === JSON.stringify(receipts.map((receipt) => receipt.messageId).toSorted()),
 			JSON.stringify(recorded),
 		);
-		checks.check("the dropped letter is not recorded", envelopeIndex(entries, ninth?.messageId) === -1);
 		checks.check(
 			"the inbox is empty after the run",
 			inboxState(inbox).pending.length === 0 && inboxState(inbox).claimed.length === 0,
 			JSON.stringify(inboxState(inbox)),
 		);
-		const budgetFile = `${sessionFile}.task-budget`;
-
-		checks.check("the receiver's task budget file exists", existsSync(budgetFile));
-		checks.record("task budget record", existsSync(budgetFile) ? JSON.parse(readFileSync(budgetFile, "utf8")) : null);
+		checks.check("no task budget file is written for letters", !existsSync(`${sessionFile}.task-budget`));
 	}
 
 	return {
@@ -1367,8 +1373,9 @@ async function scenarioBudgets(ctx, files, checks, off) {
 			parentPattern:
 				"harness-as-parent: the harness launches the child as a background launch does and sends the notes",
 			receipts,
+			refusals,
 			classification: {
-				"harness/budget-probe": classifyHarnessChild(childToolNames(files.markers, AGENT), ["hold_step"]),
+				"harness/flow-probe": classifyHarnessChild(childToolNames(files.markers, AGENT), ["hold_step"]),
 			},
 			timeline: timeline(entries),
 		},
@@ -1525,7 +1532,7 @@ const RUNNERS = {
 	standalone: scenarioStandalone,
 	verifier: scenarioVerifier,
 	rules: scenarioRules,
-	budgets: scenarioBudgets,
+	flow: scenarioFlow,
 	observe: scenarioObserve,
 };
 
