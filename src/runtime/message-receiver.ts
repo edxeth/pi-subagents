@@ -324,7 +324,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		return Buffer.byteLength(content, "utf8");
 	}
 
-	/** The message that shows a claimed letter, or why intake drops it; the budgets are charged separately, once. */
+	/** The message that shows a claimed letter, or why intake drops it. */
 	function rebuild(
 		claimed: ClaimedLetter,
 		here: ReceiverPlace,

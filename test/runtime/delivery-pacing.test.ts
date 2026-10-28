@@ -269,7 +269,7 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 		}
 	});
 
-	// Restored from the per-task budget suite: the duplicate contract did not change (README "Limits").
+	// The duplicate contract of README "Limits".
 	void it("keeps the same short answer to two different questions, and drops it repeated for one question within 10 s", async () => {
 		const h = startedReceiver();
 		const firstQuestion = createLetterId();

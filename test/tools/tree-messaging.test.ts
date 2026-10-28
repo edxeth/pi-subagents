@@ -281,7 +281,7 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 		);
 	});
 
-	// ADR 0006, "Flow control": the sideways budget (2 per task) is gone; rules and the in-flight limit remain.
+	// ADR 0006, "Flow control": nothing counts sideways messages per task; the rules and the in-flight limit apply.
 	void it("sends a third sideways message in one task: nothing counts per task", async () => {
 		const root = startRoot();
 		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });

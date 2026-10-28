@@ -298,7 +298,7 @@ void describe("a question batched with another tool in a real Pi session (ADR 00
 				String(process.pid),
 				() => reply([{ type: "text", text: "The parent dropped the question." }], "stop"),
 				(started) => {
-					// The parent's receiver, faked: it drops every letter for a reason that names no spent budget.
+					// The parent's receiver, faked: it drops every letter for an intake rule.
 					parent = setInterval(
 						() => answerLetters(started.parentInbox, "dropped", "its reply_to is not a message id"),
 						5,

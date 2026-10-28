@@ -33,6 +33,9 @@ const QUESTION_ID = "m-0a0b0c0d";
 
 const SENDER = { inbox: "/s/parent.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
 
+/** A reason the child's receiver can drop the parent's reply for: its own message-from rule. */
+const RULE_DROP = "its message-from rule (children) does not allow its parent";
+
 function runningChild(startTime: number): RunningSubagent {
 	const sessionFile = join(createTestDir(), "asker.jsonl");
 
@@ -80,7 +83,7 @@ function answerLetters(inbox: string, verdict: "accepted" | "dropped", detail: s
 async function reply(running: RunningSubagent, verdict: "accepted" | "dropped") {
 	const inbox = inboxPathForSession(running.sessionFile);
 	ensureInbox(inbox);
-	const child = setInterval(() => answerLetters(inbox, verdict, verdict === "dropped" ? "a budget" : "idle"), 5);
+	const child = setInterval(() => answerLetters(inbox, verdict, verdict === "dropped" ? RULE_DROP : "idle"), 5);
 
 	try {
 		return await sendLetter({ label: "asker", inbox }, SENDER, { kind: "note", body: "Use v2.", replyTo: QUESTION_ID });

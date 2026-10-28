@@ -14,7 +14,7 @@ import { answeredBy, endedUnanswered, openQuestion } from "./open-question.ts";
  *   message; the run it would have answered is over.
  * - "answered-before": another letter already answered that question. It is
  *   shown, but it is not a second answer. Identical text with an identical
- *   `reply_to` within 10 s never gets here: the duplicate budget drops it.
+ *   `reply_to` within 10 s never gets here: the duplicate check drops it.
  * - undefined: the answer to the open question (also when it is shown again
  *   after an Escape), or a reply to something that was no question.
  *

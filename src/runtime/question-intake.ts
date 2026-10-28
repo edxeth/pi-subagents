@@ -20,8 +20,8 @@ import type { EnvelopeRelation } from "./tree-view.ts";
  * Only this receiver knows these states; the child itself checks the third
  * case of the ADR, a parent with no running process (`question-sender.ts`).
  *
- * Checked after the receiver's `message-from` rule and the size checks,
- * before the budgets, so a declined question spends none. A receiver that
+ * Checked after the receiver's `message-from` rule and the size checks. A
+ * receiver that
  * takes over claimed letters after a crash (ADR 0006, "Recover") decides a
  * question again only when intake never accepted it: an accepted question is
  * marked on its claim before it is shown, and is shown again as a letter.

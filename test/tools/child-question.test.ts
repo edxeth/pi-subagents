@@ -785,12 +785,12 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		const child = loadChild(t, { env: { PI_SUBAGENT_TREE_DIR: tree } });
 
 		const result = await drive(t, child.ask({}), () =>
-			answerLetters(child.parentInbox, "dropped", "the wake budget (4 per task) is spent"),
+			answerLetters(child.parentInbox, "dropped", "its message-from rule (parent) does not allow its child"),
 		);
 
 		assert.equal(
 			textOf(result).replace(/m-[0-9a-f]{8}/, "m-id"),
-			"Dropped by parent: the wake budget (4 per task) is spent.",
+			"Dropped by parent: its message-from rule (parent) does not allow its child.",
 		);
 		assert.equal(result.terminate, undefined);
 		assert.equal(sidecar(child.sessionFile), undefined);

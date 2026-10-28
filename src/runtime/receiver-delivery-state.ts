@@ -16,7 +16,7 @@ import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
  * across `/reload`), holds letters in the inbox while a compaction runs
  * (`session_before_compact` until `session_compact` or
  * `session_compact_failed`) and in any other busy state without a run, and
- * decides again, budgets included, once the session is idle or running. A
+ * decides again once the session is idle or running. A
  * held letter is not claimed, so its sender sees "queued". Pi reports idle
  * before its `agent_settled` handlers have run, so an idle session whose run
  * has not settled for the receiver holds letters too: the settle may yet

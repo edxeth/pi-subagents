@@ -133,7 +133,7 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions):
 			release();
 
 			// A late plain drop withdrew the question (`late-receipt-watch.ts`): nothing is left to wait for, and no
-			// turn comes, so the run ends now as at a normal end. A late decline or budget drop ends it itself.
+			// turn comes, so the run ends now as at a normal end. A late decline ends it itself (the ask-and-end path).
 			if (wasWithdrawn(questionId)) options.endRun(ctx);
 		});
 		timer = armDeadline(

@@ -683,8 +683,8 @@ function subagentParent(messageFrom: string, sessionManager = SessionManager.inM
 }
 
 void describe("the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files)", () => {
-	// The receiver's own message-from comes first at intake, so a refused letter spends no budget (ticket 06).
-	void it("accepts its child under message-from: children, and drops a sibling and its own parent by the rule before any budget", async () => {
+	// The receiver's own message-from rule comes first at intake (ticket 06).
+	void it("accepts its child under message-from: children, and drops a sibling and its own parent by the rule", async () => {
 		const p = subagentParent("children");
 		const kid = addRunningChild("k1", "kid");
 		const sibling: LetterSender = { inbox: "/s/sibling.jsonl.inbox", name: "sib", agent: "worker", cwd: "/repo" };
@@ -770,7 +770,7 @@ void describe("a parent receives its child's question (ADR 0006, Questions)", ()
 		}
 	});
 
-	void it("declines unshown the question of a child it waits for, spending no budget", async () => {
+	void it("declines unshown the question of a child it waits for", async () => {
 		const p = parentHarness();
 		p.start();
 
