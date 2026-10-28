@@ -1,0 +1,1 @@
+Rerun of request-wakes (steering all) with openai/gpt-6-luna:high after widening the script's first-wait check: see luna-rerun/all/request-wakes-terminate/summary.json (verdict PASS, wake path: shown during the wait, first wait 766 ms).

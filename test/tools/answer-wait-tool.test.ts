@@ -1,19 +1,35 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import type { TestContext } from "node:test";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
 import { noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
 import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
-import { answerLetters, type Child, loadChild, type ToolResult, textOf } from "../support/child-question.ts";
+import {
+	answerLetters,
+	type Child,
+	type ChildEnv,
+	loadChild,
+	mockExit,
+	QUESTION,
+	sidecar,
+	type ToolResult,
+	textOf,
+} from "../support/child-question.ts";
 import { assert, describe, it, sleep, toolContext } from "../support/index.ts";
 
 /**
  * `subagent_wait_answer` through the real child extension, in this process
  * (ADR 0006, "Questions"; ticket 14; `src/tools/answer-wait-tool.ts`): a
  * letter that is not a note ends the wait and the question stays open, a note
- * waits, the answer wins over a wake shown in the same drain, and a wake the
- * session does not hold yet returns a new wait at once. The parent is a
+ * waits, the answer wins over a wake shown in the same drain, a wake the
+ * session does not hold yet returns a new wait at once, and a parent whose
+ * process exits during the wait ends the run as "needs input". The parent is a
  * faithful fake: it claims the question and writes its receipt, then writes
  * letters into the child's inbox, which the child's real receiver reads.
  */
+
+/** The poll interval of `src/runtime/parent-presence-watch.ts`. */
+const PRESENCE_POLL_MS = 2000;
 
 const PARENT = { inbox: "", name: "root", agent: "", cwd: "/repo" };
 
@@ -30,6 +46,8 @@ interface WaitingChild {
 	inbox: string;
 	/** Start one `subagent_wait_answer` call. */
 	wait(): Promise<ToolResult>;
+	/** How many times a wait asked Pi to shut the session down. */
+	shutdowns(): number;
 	/** Write a letter from the parent into the child's inbox; returns its id. */
 	send(kind: "note" | "request", body: string, replyTo?: string): string;
 }
@@ -45,21 +63,21 @@ async function waitFor(condition: () => boolean, what: string): Promise<void> {
 	}
 }
 
-/** Whether `pending` has settled, checked after the other microtasks of this tick ran. */
+/** Whether `pending` has settled, checked after the other microtasks of this tick ran (also under mocked timers). */
 async function settled(pending: Promise<unknown>): Promise<boolean> {
 	let done = false;
 	void pending.then(
 		() => (done = true),
 		() => (done = true),
 	);
-	await sleep(0);
+	await new Promise((resolve) => setImmediate(resolve));
 
 	return done;
 }
 
 /** Load the child as a run that asked a live question, with its receiver reading its inbox. */
-async function askingChild(t: TestContext): Promise<WaitingChild> {
-	const child = loadChild(t);
+async function askingChild(t: TestContext, env: ChildEnv = {}): Promise<WaitingChild> {
+	const child = loadChild(t, { env });
 	child.start();
 	child.recorder.emit({ type: "agent_start" }, child.ctx);
 	const ids: string[] = [];
@@ -74,16 +92,24 @@ async function askingChild(t: TestContext): Promise<WaitingChild> {
 	const inbox = inboxPathForSession(child.sessionFile);
 	const tool = child.recorder.tools.get("subagent_wait_answer");
 	assert.ok(tool, "the child has subagent_wait_answer");
+	let shutdowns = 0;
 
 	return {
 		child,
 		id: ids[0],
 		inbox,
 		wait: async () => {
-			const result: ToolResult = await tool.execute("wait", {}, undefined, undefined, toolContext({ cwd: "/repo" }));
+			const result: ToolResult = await tool.execute(
+				"wait",
+				{},
+				undefined,
+				undefined,
+				toolContext({ cwd: "/repo", shutdown: () => (shutdowns += 1) }),
+			);
 
 			return result;
 		},
+		shutdowns: () => shutdowns,
 		send(kind, body, replyTo) {
 			const letterId = createLetterId();
 			publishLetter(
@@ -181,5 +207,41 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 
 		asking.send("note", "Use schema v2.", asking.id);
 		assert.match(textOf(await pending), new RegExp(`^The answer to your question ${asking.id} arrived`));
+	});
+
+	void it("the parent's process exits during the wait: the run ends as needs input with the question", async (t) => {
+		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+		t.after(() => parentProcess.kill("SIGKILL"));
+		const asking = await askingChild(t, { PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) });
+		// The presence poll and the forced exit run on mocked timers from here; the receiver's watcher is real.
+		const exit = mockExit(t, ["setTimeout", "setInterval"]);
+		const pending = asking.wait();
+
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		parentProcess.kill("SIGKILL");
+		await once(parentProcess, "exit");
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		assert.equal(await settled(pending), false, "one reading without the parent is not enough");
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		const result = await pending;
+
+		assert.match(
+			textOf(result),
+			/^Your parent has no running process, so no answer can come\. Your question is recorded as the outcome of this run, "needs input": whoever resumes this session reads it and can answer in the task\. This session is closing now; make no more tool calls\.$/,
+		);
+		assert.equal(result.terminate, true);
+		assert.deepEqual(result.details, { questionId: asking.id, end: "parent-gone" });
+		assert.deepEqual(sidecar(asking.child.sessionFile), {
+			type: "ping",
+			name: "scout",
+			message: QUESTION,
+			outputTokens: 0,
+		});
+		assert.equal(openQuestion(), undefined, "the question ended with the run");
+		// The shutdown request fires on the next tick; the forced exit 750 ms after the outcome.
+		t.mock.timers.tick(1);
+		assert.equal(asking.shutdowns(), 1);
+		t.mock.timers.tick(750);
+		assert.equal(exit.mock.callCount(), 1, "the forced exit backs the shutdown up");
 	});
 });

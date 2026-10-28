@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { armDeadline, type DeadlineTimer } from "../runtime/deadline-timer.ts";
 import { onQuestionSettled, openQuestion, setWaitingForAnswer, wasWithdrawn } from "../runtime/open-question.ts";
+import { type ParentPresenceWatch, watchParentPresence } from "../runtime/parent-presence-watch.ts";
 
 /**
  * An interactive auto-exit child whose question to its parent is open stays
@@ -12,6 +13,9 @@ import { onQuestionSettled, openQuestion, setWaitingForAnswer, wasWithdrawn } fr
  * - at the reply deadline (`src/runtime/reply-deadline.ts`), counted from
  *   when the child asked, the run ends as at a normal end: the open-question
  *   check records "needs input" with the question, and the session closes;
+ * - when the parent has no running process any more (two readings in a row of
+ *   `src/runtime/parent-presence-watch.ts`), the run ends the same way: no
+ *   answer can come, and whoever resumes the child reads the question;
  * - Escape in the pane, or any operator input, is an operator takeover: the
  *   hold ends, no automatic outcome follows, and `/auto-exit` re-arms the
  *   normal-end rules. Pi sends an extension no event for Escape while the
@@ -32,6 +36,8 @@ import { onQuestionSettled, openQuestion, setWaitingForAnswer, wasWithdrawn } fr
 export interface AnswerHoldOptions {
 	deadlineMs: number;
 	isInteractive: boolean;
+	/** Positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`). */
+	parentGone(): boolean;
 	/** The operator pressed Escape during the hold: the takeover of the auto-exit handler. */
 	onEscape(ctx: ExtensionContext): void;
 	/** The deadline passed while the session held: end the run as at a normal end. */
@@ -95,6 +101,7 @@ function holdSlot(): AnswerHoldSlot {
 
 export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions): AnswerHold {
 	let timer: DeadlineTimer | undefined;
+	let presence: ParentPresenceWatch | undefined;
 	let stopListening: (() => void) | undefined;
 	let stopSettled: (() => void) | undefined;
 	let held: ExtensionContext | undefined;
@@ -103,6 +110,8 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions):
 	function closeHandles() {
 		timer?.clear();
 		timer = undefined;
+		presence?.stop();
+		presence = undefined;
 		stopListening?.();
 		stopListening = undefined;
 		stopSettled?.();
@@ -136,17 +145,18 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions):
 			// turn comes, so the run ends now as at a normal end. A late decline ends it itself (the ask-and-end path).
 			if (wasWithdrawn(questionId)) options.endRun(ctx);
 		});
-		timer = armDeadline(
-			deadlineAt,
-			() => {
-				const current = openQuestion()?.id;
-				release();
 
-				// A stale deadline never closes an answered or replaced question.
-				if (current === questionId) options.endRun(ctx);
-			},
-			false,
-		);
+		/** The wait ends without the answer: the run ends as at a normal end, unless the question was answered or replaced. */
+		const endUnanswered = () => {
+			const current = openQuestion()?.id;
+			release();
+
+			// A stale deadline never closes an answered or replaced question.
+			if (current === questionId) options.endRun(ctx);
+		};
+
+		timer = armDeadline(deadlineAt, endUnanswered, false);
+		presence = watchParentPresence(() => options.parentGone(), endUnanswered);
 
 		if (ctx.mode === "tui") {
 			stopListening = ctx.ui.onTerminalInput((data) => {

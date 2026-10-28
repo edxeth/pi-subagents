@@ -1,0 +1,74 @@
+{
+  "steering": "all",
+  "scenario": "parent-gone-continue",
+  "model": "anthropic/claude-haiku-5-5:high",
+  "results": [
+    {
+      "kind": "info",
+      "name": "processes the script had to kill at the end",
+      "detail": "wait-gaps-asker-continue 29614"
+    },
+    {
+      "kind": "runtime",
+      "name": "no Pi process is left behind",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "kind": "info",
+      "name": "root exit",
+      "detail": {
+        "code": null,
+        "signal": "SIGKILL",
+        "at": 1793220318794
+      }
+    },
+    {
+      "kind": "info",
+      "name": "kill trigger",
+      "detail": {
+        "accepted": "root session shows the question",
+        "waitCallSeenBeforeKill": true
+      }
+    },
+    {
+      "kind": "runtime",
+      "name": "the child ended within 30 s of the root's SIGKILL",
+      "ok": true,
+      "detail": "4587 ms (exit record)"
+    },
+    {
+      "kind": "expect",
+      "name": "the child's exit code is 0 (continue)",
+      "ok": true,
+      "detail": {
+        "code": 0,
+        "uncaught": null
+      }
+    },
+    {
+      "kind": "runtime",
+      "name": "the .exit sidecar is a ping with the question",
+      "ok": true,
+      "detail": {
+        "type": "ping",
+        "name": "schema-asker",
+        "message": "Which schema version should I import: v1 or v2?\n\nLast report before the run ended:\nThe question is open, so I'll wait for the answer.",
+        "outputTokens": 262,
+        "contextTokens": 15757,
+        "contextWindow": 1000000
+      }
+    },
+    {
+      "kind": "runtime",
+      "name": "the wait result after the kill says \"no running process\"",
+      "ok": true,
+      "detail": "Your parent has no running process, so no answer can come. Your question is recorded as the outcome of this run, \"needs input\": whoever resumes this session reads it and can answer in the task. This session is closing now; make no more tool calls."
+    }
+  ],
+  "extra": {
+    "model": "anthropic/claude-haiku-5-5:high",
+    "closePolicy": "continue",
+    "replyDeadlineSeconds": 300
+  }
+}

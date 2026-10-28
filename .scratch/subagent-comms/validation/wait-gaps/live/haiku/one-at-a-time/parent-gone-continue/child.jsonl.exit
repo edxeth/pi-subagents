@@ -1,0 +1,1 @@
+{"type":"ping","name":"schema-asker","message":"Which schema version should I import: v1 or v2?","outputTokens":237,"contextTokens":15761,"contextWindow":1000000}

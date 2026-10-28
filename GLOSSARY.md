@@ -142,7 +142,7 @@ The path of a question whose parent can answer while the child runs. The questio
 _Avoid_: Async question.
 
 **Reply deadline**:
-The instant a child stops waiting for the answer to its open question: `reply-deadline` seconds (600 by default) after it asked. Reaching it ends the run as "needs input". It is not a time limit: `timeout` and `idle-timeout` are separate.
+The instant a child stops waiting for the answer to its open question: `reply-deadline` seconds (600 by default) after it asked. Reaching it ends the run as "needs input", as does a parent that has no running process any more while the child waits. It is not a time limit: `timeout` and `idle-timeout` are separate.
 _Avoid_: Question timeout, wait timeout.
 
 **Late reply**:

@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { describe, it, type TestContext } from "node:test";
 import { createLetterId, inboxPathForSession } from "../../src/session/inbox.ts";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
@@ -38,6 +40,9 @@ const WAKE_MS = 10_000;
 
 /** Real time a note gets to (wrongly) end the wait before the test moves on. */
 const NOTE_SETTLE_MS = 2_500;
+
+/** How soon the child must exit after its parent's process is gone: two presence readings 2 s apart, the forced exit, and slack. */
+const PARENT_GONE_MS = 12_000;
 
 /** Pi's print mode exits with 128 + 15 after SIGTERM. */
 const SIGTERM_EXIT_CODE = 143;
@@ -222,6 +227,27 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		assert.equal(outcome?.type, "ping");
 		assert.equal(outcome?.message, WAIT_QUESTION);
 		assert.equal(child.requests().length, 2, "the model was not asked again after the deadline");
+	});
+
+	void it("the parent's process exits during the wait: the child ends as needs input within seconds, not at its deadline", async (t) => {
+		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+		t.after(() => parentProcess.kill("SIGKILL"));
+		assert.ok(parentProcess.pid);
+		const { child } = await askingChild(t, 120, { parentPid: parentProcess.pid });
+		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		parentProcess.kill("SIGKILL");
+		await once(parentProcess, "exit");
+		const goneAt = Date.now();
+
+		const exit = await exitWithin(child, PARENT_GONE_MS, "after its parent's process exited");
+		assert.ok(exit.at - goneAt < PARENT_GONE_MS, `exited ${exit.at - goneAt} ms after the parent was gone`);
+		assert.equal(exit.code, 0, child.stderr());
+		assert.equal(exit.signal, null);
+		const outcome = child.sidecar();
+		assert.equal(outcome?.type, "ping");
+		assert.equal(outcome?.message, WAIT_QUESTION);
+		assert.equal(child.requests().length, 2, "the model was not asked again");
 	});
 
 	void it("SIGTERM during the wait exits promptly", async (t) => {

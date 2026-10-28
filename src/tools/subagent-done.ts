@@ -28,6 +28,7 @@ import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPO
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
 import { installAnswerHold } from "./answer-hold.ts";
+import { launchedParentGone } from "../runtime/parent-presence.ts";
 import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
@@ -327,6 +328,7 @@ export default function (pi: ExtensionAPI) {
 		const answerHold = installAnswerHold(pi, {
 			deadlineMs,
 			isInteractive,
+			parentGone: launchedParentGone(process.env),
 			onEscape: (ctx) => disableAutoExitByOperator(ctx),
 			endRun,
 		});

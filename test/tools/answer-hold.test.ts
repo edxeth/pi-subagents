@@ -1,10 +1,12 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import type { TestContext } from "node:test";
 import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
 import { answersAwaitedQuestion, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
 import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
 import { isEscapeKey } from "../../src/tools/answer-hold.ts";
-import { answerLetters, type Child, loadChild, QUESTION, sidecar } from "../support/child-question.ts";
+import { answerLetters, type Child, type ChildEnv, loadChild, QUESTION, sidecar } from "../support/child-question.ts";
 import {
 	assert,
 	commandContext,
@@ -22,11 +24,15 @@ import { agentEndEvent, agentStartEvent, inputEvent, messageEndEvent } from "./e
  * An interactive auto-exit child whose question is open stays open at the end
  * of its run (ADR 0006, "Questions"; ticket 14; `src/tools/answer-hold.ts`),
  * through the real child extension: the answer is a wake, the reply deadline
- * ends the run as "needs input", and Escape or operator input during the
- * hold is a takeover with no automatic outcome until `/auto-exit`.
+ * and a parent whose process exits end the run as "needs input", and Escape
+ * or operator input during the hold is a takeover with no automatic outcome
+ * until `/auto-exit`.
  */
 
 const DEADLINE_SECONDS = 60;
+
+/** The poll interval of `src/runtime/parent-presence-watch.ts`. */
+const PRESENCE_POLL_MS = 2000;
 
 /** Real time the receiver's live drain gets to show a letter after a reload. */
 const ANSWER_WAIT_LIMIT_MS = 5000;
@@ -94,9 +100,13 @@ function reload(t: TestContext, pane: Pane, between: () => void = () => undefine
 	return next;
 }
 
-/** Load the child, ask a live question on real timers, then mock the clock from now. */
-async function paneWithOpenQuestion(t: TestContext): Promise<Pane> {
-	const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
+/** Load the child, ask a live question on real timers, then mock the clock (and `apis`) from now. */
+async function paneWithOpenQuestion(
+	t: TestContext,
+	env: ChildEnv = INTERACTIVE_AUTO_EXIT,
+	apis: Array<"setTimeout" | "setInterval" | "Date"> = ["setTimeout", "Date"],
+): Promise<Pane> {
+	const child = loadChild(t, { env });
 	const ids: string[] = [];
 	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
 
@@ -109,7 +119,7 @@ async function paneWithOpenQuestion(t: TestContext): Promise<Pane> {
 	const runtime = paneRuntime(child.recorder);
 	// The run that asked has started; operator input after this is a takeover.
 	child.recorder.emit(agentStartEvent(), runtime.ctx);
-	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+	t.mock.timers.enable({ apis, now: Date.now() });
 
 	return { ...runtime, child, id: ids[0] };
 }
@@ -155,6 +165,34 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		t.mock.timers.tick(1);
 
 		assert.equal(pane.shutdowns(), 1);
+		const outcome = sidecar(pane.child.sessionFile);
+		assert.equal(outcome?.type, "ping");
+		assert.equal(outcome?.message, `${QUESTION}\n\nLast report before the run ended:\n${REPORT}`);
+		assert.equal(openQuestion(), undefined, "the question ended with the run");
+	});
+
+	void it("ends the run as needs input when the parent's process exits during the hold", async (t) => {
+		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+		t.after(() => parentProcess.kill("SIGKILL"));
+
+		const pane = await paneWithOpenQuestion(
+			t,
+			{ ...INTERACTIVE_AUTO_EXIT, PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) },
+			["setTimeout", "setInterval", "Date"],
+		);
+
+		endTurn(t, pane);
+		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
+
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		parentProcess.kill("SIGKILL");
+		await once(parentProcess, "exit");
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		assert.equal(pane.shutdowns(), 0, "one reading without the parent is not enough");
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+
+		assert.equal(pane.shutdowns(), 1);
+		assert.equal(lastStatus(pane), undefined, "the hold ended");
 		const outcome = sidecar(pane.child.sessionFile);
 		assert.equal(outcome?.type, "ping");
 		assert.equal(outcome?.message, `${QUESTION}\n\nLast report before the run ended:\n${REPORT}`);

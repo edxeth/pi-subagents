@@ -226,7 +226,7 @@ export function sidecar(sessionFile: string): JsonObject | undefined {
 }
 
 /** Mock process.exit and the timers; returns the exit mock. */
-export function mockExit(t: TestContext, apis: Array<"setTimeout" | "Date"> = ["setTimeout"]) {
+export function mockExit(t: TestContext, apis: Array<"setTimeout" | "setInterval" | "Date"> = ["setTimeout"]) {
 	t.mock.timers.enable({ apis });
 
 	return t.mock.method(process, "exit", () => {});

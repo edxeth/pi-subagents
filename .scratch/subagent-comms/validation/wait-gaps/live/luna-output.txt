@@ -1,0 +1,93 @@
+
+== request-wakes, steeringMode all, parent-close-policy terminate, model openai/gpt-6-luna:high ==
+  ok   no Pi process is left behind
+  note root exit -- {"code":0,"signal":null,"at":1793220395925}
+  note question -- {"id":"m-ed9f287c","receipt":"Accepted by parent (working). Message id: m-ed9f287c. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_t"}
+  note waits -- [{"ms":4,"end":"woken","text":"A request from your parent is still queued for you: it follows as a message. Your question m-ed9f287c stays open with its reply deadline: read the message, then call subagent_wait_answer again when you still need the ans"},{"ms":492,"end":"answered","text":"The answer to your question m-ed9f287c arrived: it follows as a message. Go on with your task."}]
+  FAIL the first wait returned with "arrived while you waited" -- A request from your parent is still queued for you: it follows as a message. Your question m-ed9f287c stays open with its reply deadline: read the message, then call subagent_wait_answer again when you still need the answer. A run that ends with the question open ends as "needs input".
+  ok   the first wait ended within 60 s of the request's receipt -- 98 ms
+  note first wait duration -- 4 ms
+  ok   the first wait result says the question stays open and the child may wait again -- A request from your parent is still queued for you: it follows as a message. Your question m-ed9f287c stays open with its reply deadline: read the message, then call subagent_wait_answer again when you still need the answer. A run that ends with the question open ends as "needs input".
+  info the request's receipt names the wait ("waiting for your answer to m-…") (not met; model adherence or report only) -- Accepted by schema-asker (working). Message id: m-ccb224a5.
+  note child exit record -- {"code":0,"sidecarType":"done","uncaught":null}
+  ok   the child ended with a completion (sidecar done) -- {"type":"done","outputTokens":118,"contextTokens":10500,"contextWindow":872000}
+  evidence: /tmp/wait-gaps-fc/live-runs-luna/all/request-wakes-terminate
+    root: /tmp/wait-gaps-fc/live-runs-luna/all/request-wakes-terminate/root.jsonl
+    child: /tmp/wait-gaps-fc/live-runs-luna/all/request-wakes-terminate/child.jsonl
+
+== parent-gone, steeringMode all, parent-close-policy terminate, model openai/gpt-6-luna:high ==
+  ok   no Pi process is left behind
+  note root exit -- {"code":null,"signal":"SIGKILL","at":1793220410420}
+  note kill trigger -- {"accepted":"root session shows the question","waitCallSeenBeforeKill":true}
+  ok   the child ended within 30 s of the root's SIGKILL -- 4026 ms (exit record)
+  ok   the child's exit code is 0 or 1 (terminate; 1 is EPIPE on the dead root's pipe) -- {"code":1,"uncaught":"Error: write EPIPE"}
+  ok   the .exit sidecar is a ping with the question -- {"type":"ping","name":"schema-asker","message":"Which schema version should I import: v1 or v2?","outputTokens":55,"contextTokens":10106,"contextWindow":872000}
+  ok   the wait result after the kill says "no running process" -- Your parent has no running process, so no answer can come. Your question is recorded as the outcome of this run, "needs input": whoever resumes this session reads it and can answer in the task. This session is closing now; make no more tool calls.
+  evidence: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-terminate
+    root: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-terminate/root.jsonl
+    child: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-terminate/child.jsonl
+    sidecar: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-terminate/child.jsonl.exit
+
+== parent-gone, steeringMode all, parent-close-policy continue, model openai/gpt-6-luna:high ==
+  ok   no Pi process is left behind
+  note root exit -- {"code":null,"signal":"SIGKILL","at":1793220428469}
+  note kill trigger -- {"accepted":"root session shows the question","waitCallSeenBeforeKill":true}
+  ok   the child ended within 30 s of the root's SIGKILL -- 4629 ms (exit record)
+  ok   the child's exit code is 0 (continue) -- {"code":0,"uncaught":null}
+  ok   the .exit sidecar is a ping with the question -- {"type":"ping","name":"schema-asker","message":"Which schema version should I import: v1 or v2?","outputTokens":55,"contextTokens":10110,"contextWindow":872000}
+  ok   the wait result after the kill says "no running process" -- Your parent has no running process, so no answer can come. Your question is recorded as the outcome of this run, "needs input": whoever resumes this session reads it and can answer in the task. This session is closing now; make no more tool calls.
+  evidence: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-continue
+    root: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-continue/root.jsonl
+    child: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-continue/child.jsonl
+    sidecar: /tmp/wait-gaps-fc/live-runs-luna/all/parent-gone-continue/child.jsonl.exit
+
+== request-wakes, steeringMode one-at-a-time, parent-close-policy terminate, model openai/gpt-6-luna:high ==
+  ok   no Pi process is left behind
+  note root exit -- {"code":0,"signal":null,"at":1793220455606}
+  note question -- {"id":"m-e7ab69f4","receipt":"Accepted by parent (working). Message id: m-e7ab69f4. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_t"}
+  note waits -- [{"ms":398,"end":"woken","text":"A request from your parent arrived while you waited: it follows as a message. Your question m-e7ab69f4 stays open with its reply deadline: read the message, then call subagent_wait_answer again when you still need the an"},{"ms":612,"end":"answered","text":"The answer to your question m-e7ab69f4 arrived: it follows as a message. Go on with your task."}]
+  ok   the first wait returned with "arrived while you waited" -- A request from your parent arrived while you waited: it follows as a message. Your question m-e7ab69f4 stays open with its reply deadline: read the message, then call subagent_wait_answer again when you still need the answer. A run that ends with the question open ends as "needs input".
+  ok   the first wait ended within 60 s of the request's receipt -- -46 ms
+  note first wait duration -- 398 ms
+  ok   the first wait result says the question stays open and the child may wait again -- A request from your parent arrived while you waited: it follows as a message. Your question m-e7ab69f4 stays open with its reply deadline: read the message, then call subagent_wait_answer again when you still need the answer. A run that ends with the question open ends as "needs input".
+  ok   the request's receipt names the wait ("waiting for your answer to m-…") -- Accepted by schema-asker (waiting for your answer to m-e7ab69f4; this request ends its wait). Message id: m-0f60c624.
+  note child exit record -- {"code":0,"sidecarType":"done","uncaught":null}
+  ok   the child ended with a completion (sidecar done) -- {"type":"done","outputTokens":119,"contextTokens":10513,"contextWindow":872000}
+  evidence: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/request-wakes-terminate
+    root: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/request-wakes-terminate/root.jsonl
+    child: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/request-wakes-terminate/child.jsonl
+
+== parent-gone, steeringMode one-at-a-time, parent-close-policy terminate, model openai/gpt-6-luna:high ==
+  ok   no Pi process is left behind
+  note root exit -- {"code":null,"signal":"SIGKILL","at":1793220470716}
+  note kill trigger -- {"accepted":"root session shows the question","waitCallSeenBeforeKill":true}
+  ok   the child ended within 30 s of the root's SIGKILL -- 3908 ms (exit record)
+  ok   the child's exit code is 0 or 1 (terminate; 1 is EPIPE on the dead root's pipe) -- {"code":1,"uncaught":"Error: write EPIPE"}
+  ok   the .exit sidecar is a ping with the question -- {"type":"ping","name":"schema-asker","message":"Which schema version should I import: v1 or v2?","outputTokens":55,"contextTokens":10114,"contextWindow":872000}
+  ok   the wait result after the kill says "no running process" -- Your parent has no running process, so no answer can come. Your question is recorded as the outcome of this run, "needs input": whoever resumes this session reads it and can answer in the task. This session is closing now; make no more tool calls.
+  evidence: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-terminate
+    root: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-terminate/root.jsonl
+    child: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-terminate/child.jsonl
+    sidecar: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-terminate/child.jsonl.exit
+
+== parent-gone, steeringMode one-at-a-time, parent-close-policy continue, model openai/gpt-6-luna:high ==
+  ok   no Pi process is left behind
+  note root exit -- {"code":null,"signal":"SIGKILL","at":1793220489230}
+  note kill trigger -- {"accepted":"root session shows the question","waitCallSeenBeforeKill":true}
+  ok   the child ended within 30 s of the root's SIGKILL -- 4670 ms (exit record)
+  ok   the child's exit code is 0 (continue) -- {"code":0,"uncaught":null}
+  ok   the .exit sidecar is a ping with the question -- {"type":"ping","name":"schema-asker","message":"Which schema version should I import: v1 or v2?","outputTokens":55,"contextTokens":10118,"contextWindow":872000}
+  ok   the wait result after the kill says "no running process" -- Your parent has no running process, so no answer can come. Your question is recorded as the outcome of this run, "needs input": whoever resumes this session reads it and can answer in the task. This session is closing now; make no more tool calls.
+  evidence: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-continue
+    root: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-continue/root.jsonl
+    child: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-continue/child.jsonl
+    sidecar: /tmp/wait-gaps-fc/live-runs-luna/one-at-a-time/parent-gone-continue/child.jsonl.exit
+
+== verdicts ==
+FAIL          all/request-wakes/terminate -- the first wait returned with "arrived while you waited" [info: the request's receipt names the wait ("waiting for your answer to m-…")]
+PASS          all/parent-gone/terminate
+PASS          all/parent-gone/continue
+PASS          one-at-a-time/request-wakes/terminate
+PASS          one-at-a-time/parent-gone/terminate
+PASS          one-at-a-time/parent-gone/continue
+evidence root: /tmp/wait-gaps-fc/live-runs-luna

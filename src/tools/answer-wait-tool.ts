@@ -1,6 +1,7 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { IncomingMessageDetails } from "../runtime/claimed-letter-recovery.ts";
 import { armDeadline } from "../runtime/deadline-timer.ts";
+import { watchParentPresence } from "../runtime/parent-presence-watch.ts";
 import {
 	answeredBy,
 	onQuestionSettled,
@@ -23,7 +24,7 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  * session as soon as the prompt settles (`dist/modes/print-mode.js`), so a
  * hold after the run could never let the child continue, and a hold in
  * `agent_before_settle` gets no abort signal (ADR 0006, "Considered
- * options"). It ends in one of five ways:
+ * options"). It ends in one of six ways:
  *
  * - The answer: the receiver shows the reply as a steer while the tool runs
  *   and marks the question answered; the tool returns, and the model reads the
@@ -40,6 +41,11 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  *   the child asked: the run ends as "needs input" with the question, never as
  *   a timeout (`QuestionOutcome.endAtReplyDeadline`; `terminate: true` and
  *   the forced exit).
+ * - The parent gone: the wait polls the parent's presence
+ *   (`src/runtime/parent-presence-watch.ts`, the evidence of
+ *   `parent-presence.ts`), and two readings in a row without a running parent
+ *   end the run the same way (`QuestionOutcome.endWithoutParent`): no answer
+ *   can come, and whoever resumes the child reads the question.
  * - The call is stopped (its abort signal) or the session shuts down: Pi's
  *   SIGTERM handler in print mode disposes the session, which emits
  *   `session_shutdown` and aborts the run, so the process exits at once.
@@ -64,7 +70,12 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  * Typebox-free: it runs in the child extension graph.
  */
 
-type WaitEnd = { end: "settled" } | { end: "deadline" } | { end: "stopped" } | { end: "woken"; letter: WakeLetter };
+type WaitEnd =
+	| { end: "settled" }
+	| { end: "deadline" }
+	| { end: "parent-gone" }
+	| { end: "stopped" }
+	| { end: "woken"; letter: WakeLetter };
 
 const MS_PER_SECOND = 1000;
 
@@ -74,12 +85,19 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
 
 /**
  * The wait for the open question, until it settles, a wake letter is shown,
- * its deadline passes, `signal` aborts, or `shutdowns` ends it.
+ * its deadline passes, the parent is gone, `signal` aborts, or `shutdowns`
+ * ends it.
  */
-function waitForAnswer(deadlineAt: number, signal: AbortSignal | undefined, shutdowns: Set<() => void>) {
+function waitForAnswer(
+	deadlineAt: number,
+	parentGone: () => boolean,
+	signal: AbortSignal | undefined,
+	shutdowns: Set<() => void>,
+) {
 	return new Promise<WaitEnd>((resolve) => {
 		const finish = (end: WaitEnd) => {
 			timer.clear();
+			presence.stop();
 			stopListening();
 			stopWakes();
 			signal?.removeEventListener("abort", onAbort);
@@ -90,6 +108,7 @@ function waitForAnswer(deadlineAt: number, signal: AbortSignal | undefined, shut
 		const onAbort = () => finish({ end: "stopped" });
 		const onShutdown = () => finish({ end: "stopped" });
 		const timer = armDeadline(deadlineAt, () => finish({ end: "deadline" }), true);
+		const presence = watchParentPresence(parentGone, () => finish({ end: "parent-gone" }));
 		const stopListening = onQuestionSettled(() => finish({ end: "settled" }));
 		const stopWakes = onWakeLetter((letter) => finish({ end: "woken", letter }));
 
@@ -123,6 +142,8 @@ export interface AnswerWaitDeps {
 	deadlineMs: number;
 	/** A wake letter the receiver showed that the session does not hold yet (`InboxReceiver.unreadWake`). */
 	unreadWake: () => IncomingMessageDetails | undefined;
+	/** Positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`). */
+	parentGone: () => boolean;
 }
 
 export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): void {
@@ -170,7 +191,7 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): 
 			let ended: WaitEnd;
 
 			try {
-				ended = await waitForAnswer(deadlineAt, signal, shutdowns);
+				ended = await waitForAnswer(deadlineAt, deps.parentGone, signal, shutdowns);
 			} finally {
 				setWaitingForAnswer(false);
 			}
@@ -181,6 +202,10 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): 
 			if (end === "deadline") {
 				// Ends the loop when every tool in the batch agrees; the forced exit covers the rest.
 				return { ...textResult(outcome.endAtReplyDeadline(ctx), details), terminate: true };
+			}
+
+			if (end === "parent-gone") {
+				return { ...textResult(outcome.endWithoutParent(ctx), details), terminate: true };
 			}
 
 			if (end === "stopped") {

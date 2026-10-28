@@ -418,6 +418,8 @@ await import("./runtime/reply-standing.test.ts");
 
 await import("./runtime/open-question-wake.test.ts");
 
+await import("./runtime/parent-presence-watch.test.ts");
+
 await import("./runtime/shutdown-policy.test.ts");
 
 await import("./runtime/worktree-run-end.test.ts");

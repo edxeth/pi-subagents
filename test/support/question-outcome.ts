@@ -12,6 +12,7 @@ export const UNUSED_QUESTION_OUTCOME: QuestionOutcome = {
 	askAndEnd: unused,
 	recordOpenQuestionAtEnd: unused,
 	endAtReplyDeadline: unused,
+	endWithoutParent: unused,
 	suppressForcedExit: unused,
 	rearmForcedExit: unused,
 };

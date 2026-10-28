@@ -1,0 +1,106 @@
+▶ the parent presence watch during a wait for the answer
+  ✖ reports the parent gone after two readings in a row; a present reading in between starts over (9.476939ms)
+  ✔ stop() ends the watch before it reports (4.173831ms)
+  ✖ a check that throws is logged, and the watch goes on (5.419744ms)
+✖ the parent presence watch during a wait for the answer (22.705305ms)
+▶ an interactive auto-exit child waits for its answer (ticket 14)
+  ✔ stays open while its question is open; the answer wakes it, and its next end closes it (106.666635ms)
+  ✔ ends the run as needs input at the reply deadline, with the question and the last report (60.647074ms)
+  ✖ ends the run as needs input when the parent's process exits during the hold (73.084827ms)
+  ✔ does not hold when the deadline already passed: the run ends as needs input at once (58.686607ms)
+  ✔ the shown answer ends the hold: a run preparation that crosses the old deadline ends nothing (57.209657ms)
+  ✔ a reload keeps the hold: the answer still wakes the child, and its next end closes it (61.029179ms)
+  ✔ an answer that arrives during the reload waits for the restored hold and wakes the child (1099.199206ms)
+  ✔ a reload keeps the original deadline: with no answer the run ends as needs input (58.515494ms)
+  ✔ a reload does not restore a hold that an operator takeover released (57.008233ms)
+  ✔ Escape during the hold is a takeover: no outcome at the deadline until /auto-exit re-arms it (58.116347ms)
+  ✔ operator input during the hold is a takeover too (55.370506ms)
+  ✔ other keys do not end the hold (55.8953ms)
+✖ an interactive auto-exit child waits for its answer (ticket 14) (1808.759476ms)
+▶ isEscapeKey
+  ✔ matches a plain Escape in the legacy, kitty and modifyOtherKeys encodings, and nothing else (1.495598ms)
+✔ isEscapeKey (1.864015ms)
+▶ an interactive auto-exit child holding for a queued question reads its late receipt
+  ✔ a late decline ends the held pane as needs input (2270.686905ms)
+  ✔ a late plain drop ends the hold, and the run ends as at a normal end (2271.155269ms)
+✔ an interactive auto-exit child holding for a queued question reads its late receipt (4542.626151ms)
+
+Interrupted while running:
+
+⚠ test/tools/answer-wait-tool.test.ts (test/tools/answer-wait-tool.test.ts:1:1)
+▶ subagent_wait_answer and letters that are not the answer (ticket 14)
+  ✔ a request from the parent ends the wait, the question stays open, and the receipt names the wait (117.488243ms)
+  ✔ a note waits, and its receipt tells the parent how to end the wait; the answer then ends it (368.738838ms)
+  ✔ a request and the answer shown in one drain: the wait returns once, with the answer (58.634854ms)
+  ✔ a request shown before the wait and not yet in the session returns the wait at once; once the session holds it, the wait waits (368.033643ms)
+✖ test/tools/answer-wait-tool.test.ts (299913.259567ms)
+ℹ tests 23
+ℹ suites 4
+ℹ pass 19
+ℹ fail 3
+ℹ cancelled 1
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 299946.29116
+
+✖ failing tests:
+
+test at test/runtime/parent-presence-watch.test.ts:15:7
+✖ reports the parent gone after two readings in a row; a present reading in between starts over (9.476939ms)
+  AssertionError [ERR_ASSERTION]: the second gone reading in a row reports
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///tmp/wait-gaps-fc/mut/test/runtime/parent-presence-watch.test.ts:33:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/parent-presence-watch.test.ts:55:7
+✖ a check that throws is logged, and the watch goes on (5.419744ms)
+  AssertionError [ERR_ASSERTION]: two readings after the failed one report
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///tmp/wait-gaps-fc/mut/test/runtime/parent-presence-watch.test.ts:80:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/answer-hold.test.ts:174:7
+✖ ends the run as needs input when the parent's process exits during the hold (73.084827ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///tmp/wait-gaps-fc/mut/test/tools/answer-hold.test.ts:194:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/answer-wait-tool.test.ts:1:1
+✖ test/tools/answer-wait-tool.test.ts (299913.259567ms)
+  'Promise resolution is still pending but the event loop has already resolved'

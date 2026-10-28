@@ -1,0 +1,19 @@
+#0 session
+#1 custom
+#2 session_info
+#3 model_change
+#4 thinking_level_change
+#5 message system
+#6 message user: "<file name=\"/tmp/pi-fm-wait-gaps-all-eYHtQ2/request-wakes-terminate/artifacts/work/artifacts/01a18446-6487-716e-9336-6fcc0a2219c5/context/schema-asker-2026-10-28T20-49-36.md\">\n\n\nYou are a probe in a l"
+#7 message assistant calls subagent_message
+#8 message toolResult subagent_message: "Accepted by parent (working). Message id: m-8920634e. Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to m-8920634e. When you cannot go on with"
+#9 message assistant calls subagent_wait_answer
+#10 message toolResult subagent_wait_answer: "A request from your parent arrived while you waited: it follows as a message. Your question m-8920634e stays open with its reply deadline: read the message, then call subagent_wait_answer again when y"
+#11 custom_message subagent_message details={"letterId":"m-1de7bf18","kind":"request","relation":"parent","from":{"name":"root","agent":""}}
+#12 message assistant calls subagent_message
+#13 message toolResult subagent_message: "Accepted by parent (working). Message id: m-925fdc8c."
+#14 message assistant calls subagent_wait_answer
+#15 message toolResult subagent_wait_answer: "The answer to your question m-8920634e arrived: it follows as a message. Go on with your task."
+#16 custom_message subagent_message details={"letterId":"m-8ecd7434","kind":"note","relation":"parent","from":{"name":"root","agent":""},"replyTo":"m-8920634e"}
+#17 message assistant: "Schema version: v2."
+#18 custom

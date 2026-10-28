@@ -8,7 +8,7 @@ import {
 	readOwnMessageRules,
 } from "../runtime/message-rules.ts";
 import { createSendLedger } from "../runtime/message-send-ledger.ts";
-import { parentSessionGone } from "../runtime/parent-presence.ts";
+import { launchedParentGone } from "../runtime/parent-presence.ts";
 import { installChildTreeMembership } from "../runtime/tree-membership.ts";
 import { isProcessAlive, type TreeSources } from "../runtime/tree-members.ts";
 import { resolveTreeRecipient } from "../runtime/tree-send.ts";
@@ -124,12 +124,16 @@ export function installChildMessaging(
 		!env.PI_SUBAGENT_SURFACE &&
 		canAskParent(messageTo, deniedTools, parentFactsFromAgent(launchedParentAgent(env)));
 
+	// The parent's member in the tree, not only the process that launched this child (`parent-presence.ts`).
+	const parentGone = launchedParentGone(env);
+
 	if (waitTool) {
 		registerAnswerWaitTool(pi, {
 			outcome,
 			deadlineMs,
 			// The receiver exists whenever the tool does: both need the session file and messaging on.
 			unreadWake: () => receiver?.unreadWake(),
+			parentGone,
 		});
 	}
 
@@ -156,12 +160,8 @@ export function installChildMessaging(
 		ledger,
 		resolveAddress: (to, _ctx, kind) =>
 			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
-		// The parent's member in the tree, not only the process that launched this child (`parent-presence.ts`).
-		askParent: createAskParent(
-			outcome,
-			() => parentSessionGone(directory, parentInbox, env),
-			waitHint(env, waitTool, deadlineMs),
-			(ctx) => lateReceipts.watch(ctx),
+		askParent: createAskParent(outcome, parentGone, waitHint(env, waitTool, deadlineMs), (ctx) =>
+			lateReceipts.watch(ctx),
 		),
 	});
 }

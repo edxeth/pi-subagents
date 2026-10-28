@@ -19,6 +19,9 @@ import type { JsonObject } from "../session/session-json.ts";
  * - The reply deadline (ticket 14): `subagent_wait_answer` reached it with
  *   the question still open. The run ends as "needs input" with the question
  *   and the last report, as an ask-and-end question does, never as a timeout.
+ * - The parent gone while the child waits (`src/runtime/parent-presence-watch.ts`):
+ *   no answer can come, so the run ends the same way, and whoever resumes the
+ *   child reads the question.
  *
  * Once "needs input" is recorded for an open question, the question has ended:
  * a reply that comes later is a late reply (`src/runtime/reply-standing.ts`).
@@ -55,6 +58,12 @@ export interface QuestionOutcome {
 	 * does. Returns the text of the tool result.
 	 */
 	endAtReplyDeadline(ctx: { shutdown: () => void }): string;
+	/**
+	 * The parent has no running process while the run waits for the answer:
+	 * record "needs input" with the open question and stop the run as at the
+	 * reply deadline. Returns the text of the tool result.
+	 */
+	endWithoutParent(ctx: { shutdown: () => void }): string;
 	/** Operator takeover: the pane is theirs; cancel any pending forced exit. */
 	suppressForcedExit(): void;
 	/** `/auto-exit` re-enabled autonomous closing: enforce a recorded ask-and-end outcome again. */
@@ -134,6 +143,30 @@ export function installQuestionOutcome(
 		return writeOpenQuestion(open.body) === "accepted";
 	}
 
+	/**
+	 * A wait for the answer ended without it (`cause`): record "needs input"
+	 * with the open question and the last report, then stop the run as ask and
+	 * end does; `reader` says who reads the question. Returns the tool result.
+	 */
+	function endWithOpenQuestion(ctx: { shutdown: () => void }, cause: string, reader: string): string {
+		const open = openQuestion();
+
+		if (!open) return "Your question is no longer open. Go on with your task.";
+		const written = writeOpenQuestion(open.body);
+		outcomeDurable = true;
+
+		if (exitSuppressed) {
+			return `${cause} Your question is recorded as the outcome of this run, "needs input". The operator holds this session, so it stays open. Stop here.`;
+		}
+
+		deps.requestShutdown(ctx);
+		armForcedExit();
+
+		return written === "owned"
+			? "A final outcome was already recorded for this session; it is closing now. Make no more tool calls."
+			: `${cause} Your question is recorded as the outcome of this run, "needs input": ${reader}. This session is closing now; make no more tool calls.`;
+	}
+
 	pi.on("session_start", (event) => {
 		shutDown = false;
 
@@ -190,22 +223,18 @@ export function installQuestionOutcome(
 		},
 		recordOpenQuestionAtEnd,
 		endAtReplyDeadline(ctx) {
-			const open = openQuestion();
-
-			if (!open) return "Your question is no longer open. Go on with your task.";
-			const written = writeOpenQuestion(open.body);
-			outcomeDurable = true;
-
-			if (exitSuppressed) {
-				return `No answer came by the reply deadline. Your question is recorded as the outcome of this run, "needs input". The operator holds this session, so it stays open. Stop here.`;
-			}
-
-			deps.requestShutdown(ctx);
-			armForcedExit();
-
-			return written === "owned"
-				? "A final outcome was already recorded for this session; it is closing now. Make no more tool calls."
-				: `No answer came by the reply deadline. Your question is recorded as the outcome of this run, "needs input": your parent reads it with your result and can resume you with the answer. This session is closing now; make no more tool calls.`;
+			return endWithOpenQuestion(
+				ctx,
+				"No answer came by the reply deadline.",
+				"your parent reads it with your result and can resume you with the answer",
+			);
+		},
+		endWithoutParent(ctx) {
+			return endWithOpenQuestion(
+				ctx,
+				"Your parent has no running process, so no answer can come.",
+				"whoever resumes this session reads it and can answer in the task",
+			);
 		},
 		suppressForcedExit() {
 			exitSuppressed = true;
