@@ -12,6 +12,7 @@ import {
 	wasWithdrawn,
 	withdrawalReason,
 } from "../runtime/open-question.ts";
+import type { AnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
 import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
 
@@ -65,6 +66,12 @@ import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-n
  * for its exit. It is cleared when the wait ends and at `session_shutdown`
  * (ADR 0006, "Transport", Watching).
  *
+ * The wait is declared to the parent's idle clock for as long as it runs
+ * (`answer-wait-declaration.ts`): a waiting child writes nothing, and without
+ * the declaration `idle-timeout` would count the wait as silence. The
+ * declaration is withdrawn in the same step that ends the wait, whatever ends
+ * it, before the shutdown that may follow can exit the process.
+ *
  * A wait cycle cannot form: a parent in a sync wait for this child declines
  * its question, which then takes the ask-and-end path, so no question is open
  * to wait for; and a parent's `subagent_wait` refuses a child whose question
@@ -92,13 +99,18 @@ function textResult(text: string, details: Record<string, string>): AgentToolRes
  * ends it.
  */
 function waitForAnswer(
-	deadlineAt: number,
+	question: { id: string; deadlineAt: number },
 	parentGone: () => boolean,
 	signal: AbortSignal | undefined,
 	shutdowns: Set<() => void>,
+	declaration: AnswerWaitDeclaration,
 ) {
+	// Before any handle is armed: a refused declaration (a broken environment) ends as a plain tool error.
+	declaration.begin(question.id, question.deadlineAt);
+
 	return new Promise<WaitEnd>((resolve) => {
 		const finish = (end: WaitEnd) => {
+			declaration.end();
 			timer.clear();
 			presence.stop();
 			stopListening();
@@ -110,7 +122,7 @@ function waitForAnswer(
 
 		const onAbort = () => finish({ end: "stopped" });
 		const onShutdown = () => finish({ end: "stopped" });
-		const timer = armDeadline(deadlineAt, () => finish({ end: "deadline" }), true);
+		const timer = armDeadline(question.deadlineAt, () => finish({ end: "deadline" }), true);
 		const presence = watchParentPresence(parentGone, () => finish({ end: "parent-gone" }));
 		const stopListening = onQuestionSettled(() => finish({ end: "settled" }));
 		const stopWakes = onWakeLetter((letter) => finish({ end: "woken", letter }));
@@ -149,6 +161,8 @@ export interface AnswerWaitDeps {
 	parentGone: () => boolean;
 	/** Read the inbox again when the closing cutoff stopped it (`InboxReceiver.reopenForWait`). */
 	reopenInbox: () => void;
+	/** The wait as the parent's idle clock sees it. */
+	declaration: AnswerWaitDeclaration;
 }
 
 export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): void {
@@ -169,7 +183,8 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): 
 			"Wait for your parent's answer to your open question (sent with subagent_message, kind question). " +
 			"Call it only when you cannot go on without the answer. It returns when the answer arrives; the answer follows as a message. " +
 			"It also returns when a request (or a question from your own child) arrives: read it, then call it again when you still need the answer. " +
-			`At your reply deadline (${seconds} s after you asked) it ends your run as "needs input" with your question, and your parent can resume you with the answer.`,
+			`At your reply deadline (${seconds} s after you asked) it ends your run as "needs input" with your question, and your parent can resume you with the answer. ` +
+			"The wait counts as output for a no-output limit, so it cannot stop you before that deadline.",
 		promptSnippet: "Wait for your parent's answer to your open question.",
 		parameters: { type: "object", properties: {}, additionalProperties: false },
 		async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
@@ -203,7 +218,13 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps): 
 				setWaitingForAnswer(true);
 
 				try {
-					ended = await waitForAnswer(deadlineAt, deps.parentGone, signal, shutdowns);
+					ended = await waitForAnswer(
+						{ id: open.id, deadlineAt },
+						deps.parentGone,
+						signal,
+						shutdowns,
+						deps.declaration,
+					);
 				} finally {
 					setWaitingForAnswer(false);
 				}

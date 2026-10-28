@@ -1,7 +1,12 @@
 import fs, { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
-import { observeProgressSidecar, observeSessionGrowth } from "../../src/runtime/child-progress-observer.ts";
+import {
+	observeAnswerWait,
+	observeProgressSidecar,
+	observeSessionGrowth,
+} from "../../src/runtime/child-progress-observer.ts";
+import { writeAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { checkSubagentTimeout } from "../../src/runtime/timeout-budget.ts";
 import { SubagentWidgetManager } from "../../src/runtime/widget.ts";
@@ -298,6 +303,33 @@ void describe("child progress observation", () => {
 			assert.doesNotThrow(() => observeProgressSidecar(running, 2000));
 			assert.equal(running.progressStamp, "", "the unreadable stamp changes nothing");
 			assert.equal(running.lastProgressAt, undefined);
+		});
+	});
+
+	void describe("declared answer wait", () => {
+		void it("credits the child's declared wait as progress until its deadline, from the first observation", () => {
+			const sessionFile = join(makeDir(), "child.jsonl");
+			const running = { ...makeRunning(sessionFile), startTime: 500 };
+
+			observeAnswerWait(running, 1000);
+			assert.equal(running.lastProgressAt, undefined, "no declaration, no credit");
+
+			// Unlike the stamp, the record is a state, not a counter: the first sight already credits.
+			writeAnswerWaitSidecar(sessionFile, { questionId: "m-1a2b3c4d", deadlineAt: 5000, runStartedAt: 500 });
+			observeAnswerWait(running, 2000);
+			assert.equal(running.lastProgressAt, 2000);
+
+			observeAnswerWait(running, 9000);
+			assert.equal(running.lastProgressAt, 5000, "the credit stops at the declared deadline");
+		});
+
+		void it("ignores a declaration it cannot read instead of failing supervision", () => {
+			const sessionFile = join(makeDir(), "child.jsonl");
+			const running = makeRunning(sessionFile);
+
+			writeFileSync(`${sessionFile}.wait`, "{ not a wait");
+			assert.doesNotThrow(() => observeAnswerWait(running, 2000));
+			assert.equal(running.lastProgressAt, undefined, "an unreadable declaration credits nothing");
 		});
 	});
 });

@@ -1,6 +1,6 @@
 import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import type { RunningSubagent } from "../types.ts";
-import { observeProgressSidecar, observeSessionGrowth } from "./child-progress-observer.ts";
+import { observeAnswerWait, observeProgressSidecar, observeSessionGrowth } from "./child-progress-observer.ts";
 import {
 	checkSubagentTimeout,
 	checkSubagentTimeoutWrapUp,
@@ -19,10 +19,11 @@ export interface InteractiveDeadlineClock {
 	dispose: () => void;
 }
 
-/** Fold both progress sources of the child into the runtime progress clocks. */
+/** Fold the child's progress sources, and its declared wait for an answer, into the runtime progress clocks. */
 function observeSessionProgress(running: RunningSubagent, now: number): void {
 	observeSessionGrowth(running, now);
 	observeProgressSidecar(running, now);
+	observeAnswerWait(running, now);
 }
 
 /** One deadline inspection: a spent hard budget closes the surface for good,

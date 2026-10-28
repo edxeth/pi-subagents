@@ -126,6 +126,8 @@ export interface WaitChild {
 	process: ChildProcess;
 	sessionFile: string;
 	parentInbox: string;
+	/** Epoch ms the parent's budget clock started: `PI_SUBAGENT_TIMEOUT_STARTED_AT` of the child. */
+	startedAt: number;
 	/** Resolves with the exit code and signal, and when it came. */
 	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>;
 	/** The model requests so far, as the provider saw their messages (JSON text per request). */
@@ -145,6 +147,10 @@ export interface WaitChildOptions {
 	steeringMode?: "all" | "one-at-a-time";
 	/** The model ends its turn after the first answer, then asks and waits again in the request the closing cutoff adds. */
 	askAgainAfterCutoff?: boolean;
+	/** The child's `PI_SUBAGENT_IDLE_TIMEOUT`: with it, the child stamps its progress and declares its wait. */
+	idleTimeoutSeconds?: number;
+	/** Spawn the child as its own process group, as the real launch does, so the parent's watcher can probe it. */
+	detached?: boolean;
 }
 
 /** Start the child; `replyDeadlineSeconds` is its `PI_SUBAGENT_REPLY_DEADLINE`. */
@@ -169,6 +175,14 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 
 	// Nothing of an enclosing subagent may leak into the fixture child.
 	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
+
+	const startedAt = Date.now();
+
+	if (options.idleTimeoutSeconds !== undefined) {
+		// The parent sets the run's start instant with every budget.
+		env.PI_SUBAGENT_IDLE_TIMEOUT = String(options.idleTimeoutSeconds);
+		env.PI_SUBAGENT_TIMEOUT_STARTED_AT = String(startedAt);
+	}
 
 	Object.assign(env, {
 		PI_CODING_AGENT_DIR: agentDir,
@@ -204,7 +218,7 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 			sessionFile,
 			"Import the tables.",
 		],
-		{ cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] },
+		{ cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], detached: options.detached ?? false },
 	);
 
 	let stdout = "";
@@ -220,6 +234,7 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 		process: child,
 		sessionFile,
 		parentInbox,
+		startedAt,
 		exited,
 		requests: () => (existsSync(requestLog) ? readFileSync(requestLog, "utf8").trim().split("\n").filter(Boolean) : []),
 		sidecar() {

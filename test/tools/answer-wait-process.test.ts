@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { describe, it, type TestContext } from "node:test";
-import { createLetterId, inboxPathForSession } from "../../src/session/inbox.ts";
+import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
+import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
+import { createLetterId, inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
+import type { RunningSubagent } from "../../src/types.ts";
 import {
 	CUTOFF_NOTE,
 	FINAL_REPORT,
@@ -14,7 +17,7 @@ import {
 	type WaitChildOptions,
 } from "../support/answer-wait-child.ts";
 import { answerLetters } from "../support/child-question.ts";
-import { assert } from "../support/index.ts";
+import { assert, sleep } from "../support/index.ts";
 
 /**
  * `subagent_wait_answer` in a real `pi -p` child process (ADR 0006,
@@ -28,8 +31,15 @@ import { assert } from "../support/index.ts";
  * ends the wait too (the model reads it and waits again); a note waits. With
  * Pi's default `steeringMode` (one queued steer per request) a note queued
  * before the request takes the next request, and the request is still queued:
- * the next wait returns at once so that the tool boundary delivers it.
+ * the next wait returns at once so that the tool boundary delivers it. A child
+ * with an idle budget declares the wait to its parent's idle clock for as long
+ * as it runs (`src/tools/answer-wait-declaration.ts`), so the real parent
+ * watcher lets it wait out its reply deadline instead of stopping it as an
+ * idle-timeout.
  */
+
+/** An idle budget the wait outlasts; the parent's watcher must not spend it while the child waits. */
+const IDLE_TIMEOUT_SECONDS = 2;
 
 const ANSWER = "Use schema v2.";
 
@@ -136,6 +146,15 @@ async function askingChild(
 	t.after(() => {
 		clearInterval(parent);
 		child.process.kill("SIGKILL");
+
+		// A detached child is its own group; the leader's death does not take the group with it.
+		if (options.detached && child.process.pid !== undefined) {
+			try {
+				process.kill(-child.process.pid, "SIGKILL");
+			} catch {
+				// The group is already gone.
+			}
+		}
 	});
 	await waitUntil(() => sent.length > 0, START_MS, "the question letter");
 
@@ -223,7 +242,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 	});
 
 	void it("the reply deadline ends the run as needs input with the question, never as a timeout", async (t) => {
-		const { child } = await askingChild(t, 2);
+		const { child } = await askingChild(t, 2, { idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS });
 		const exit = await exitWithin(child, RUN_END_MS, "after its reply deadline");
 
 		assert.equal(exit.code, 0, child.stderr());
@@ -232,6 +251,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		assert.equal(outcome?.type, "ping");
 		assert.equal(outcome?.message, WAIT_QUESTION);
 		assert.equal(child.requests().length, 2, "the model was not asked again after the deadline");
+		assert.equal(readAnswerWaitSidecar(child.sessionFile), undefined, "the deadline withdrew the declared wait");
 	});
 
 	void it("the parent's process exits during the wait: the child ends as needs input within seconds, not at its deadline", async (t) => {
@@ -283,7 +303,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 	});
 
 	void it("SIGTERM during the wait exits promptly", async (t) => {
-		const { child } = await askingChild(t, 600);
+		const { child } = await askingChild(t, 600, { idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS });
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
 		// The tool call starts after the response that asks for it.
 		await new Promise((resolve) => setTimeout(resolve, 500));
@@ -295,5 +315,86 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		assert.equal(exit.code, SIGTERM_EXIT_CODE, child.stderr());
 		// A stop is no normal end: no "needs input", only the shutdown's done, which the parent's facts outrank.
 		assert.equal(child.sidecar()?.type, "done");
+		assert.equal(readAnswerWaitSidecar(child.sessionFile), undefined, "the stop withdrew the declared wait");
+	});
+
+	void it("declares its wait to the parent's idle clock while the wait runs, and withdraws it with the answer", async (t) => {
+		const replyDeadlineSeconds = 60;
+		const { child, id } = await askingChild(t, replyDeadlineSeconds, { idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS });
+		assert.equal(readAnswerWaitSidecar(child.sessionFile), undefined, "an open question alone is no wait");
+
+		await waitUntil(() => readAnswerWaitSidecar(child.sessionFile) !== undefined, START_MS, "the declared wait");
+		const declared = readAnswerWaitSidecar(child.sessionFile);
+		assert.ok(declared);
+		assert.equal(declared.questionId, id);
+		assert.equal(declared.runStartedAt, child.startedAt, "the record names the run the parent started");
+		const remaining = declared.deadlineAt - Date.now();
+		assert.ok(
+			remaining > 0 && remaining <= replyDeadlineSeconds * 1000,
+			`the declared deadline is the reply deadline (${remaining} ms ahead)`,
+		);
+
+		publishLetter(
+			{ label: "scout", inbox: inboxPathForSession(child.sessionFile) },
+			{ inbox: child.parentInbox, name: "root", agent: "", cwd: process.cwd() },
+			{ kind: "note", body: ANSWER, replyTo: id },
+			createLetterId(),
+		);
+		const exit = await exitWithin(child, RUN_END_MS, "after the answer");
+		assert.equal(exit.code, 0, child.stderr());
+		assert.equal(readAnswerWaitSidecar(child.sessionFile), undefined, "the answer withdrew the declared wait");
+	});
+
+	void it("outlives its idle budget under the real parent watcher while it waits, and ends as needs input", async (t) => {
+		// The issue itself: idle-timeout below the reply deadline must not stop a waiting child.
+		const replyDeadlineSeconds = 2 * IDLE_TIMEOUT_SECONDS + 2;
+
+		const { child } = await askingChild(t, replyDeadlineSeconds, {
+			idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS,
+			detached: true,
+		});
+
+		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
+		// The declaration follows the wait call within milliseconds; the bound keeps a child that never
+		// declares (the old behavior) observable under the watcher instead of failing here.
+		const declaredBy = Date.now() + PROMPT_EXIT_MS;
+
+		// oxlint-disable-next-line no-await-in-loop -- Polling: the record is re-read after each delay.
+		while (readAnswerWaitSidecar(child.sessionFile) === undefined && Date.now() < declaredBy) await sleep(20);
+
+		const running: RunningSubagent = {
+			id: "scout",
+			name: "scout",
+			task: "Import the tables.",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			async: true,
+			startTime: child.startedAt,
+			sessionFile: child.sessionFile,
+			timeoutBudget: { idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS },
+			childProcess: child.process,
+		};
+
+		const signals: NodeJS.Signals[] = [];
+
+		const result = await watchBackgroundSubagentWithRuntime(
+			running,
+			{
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess(_running, signal) {
+					signals.push(signal);
+					child.process.kill(signal);
+				},
+			},
+			new AbortController().signal,
+		);
+
+		assert.deepEqual(signals, [], "the watcher never stopped the waiting child");
+		assert.equal(result.timedOut, undefined);
+		// The watcher consumed the exit sidecar: the result carries the question as the child's ping.
+		assert.equal(result.ping?.message, WAIT_QUESTION, "the run ended as needs input at the reply deadline");
+		assert.equal(result.exitCode, 0);
 	});
 });

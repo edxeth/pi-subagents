@@ -29,6 +29,7 @@ import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
 import { installAnswerHold } from "./answer-hold.ts";
 import { launchedParentGone } from "../runtime/parent-presence.ts";
+import { createAnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
@@ -101,7 +102,9 @@ export default function (pi: ExtensionAPI) {
 	);
 
 	const deadlineMs = replyDeadlineMs(process.env);
-	installChildMessaging(pi, process.env, denied, questions, deadlineMs);
+	// A wait for the answer is declared to the parent's idle clock, in the wait tool and in the pane hold below.
+	const answerWait = createAnswerWaitDeclaration(process.env);
+	installChildMessaging(pi, process.env, denied, questions, deadlineMs, answerWait);
 
 	const subagentName = process.env.PI_SUBAGENT_NAME ?? "";
 	const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
@@ -329,6 +332,7 @@ export default function (pi: ExtensionAPI) {
 			deadlineMs,
 			isInteractive,
 			parentGone: launchedParentGone(process.env),
+			declaration: answerWait,
 			onEscape: (ctx) => disableAutoExitByOperator(ctx),
 			endRun,
 		});

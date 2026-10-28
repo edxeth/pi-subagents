@@ -153,6 +153,13 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		const parent = "/s/parent.jsonl.inbox";
 
 		assert.equal(waits(childEnv(sessionFile, parent)), true);
+		// The child reads that a declared wait is safe under its no-output limit (README "Waiting for the answer").
+		const waiting = loadChild(childEnv(sessionFile, parent));
+		waiting.close();
+		assert.match(
+			waiting.recorder.tools.get("subagent_wait_answer")?.description ?? "",
+			/The wait counts as output for a no-output limit, so it cannot stop you before that deadline\.$/,
+		);
 
 		for (const env of [
 			childEnv(sessionFile, parent, { PI_SUBAGENT_MESSAGE_TO: "children" }),

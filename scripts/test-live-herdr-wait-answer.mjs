@@ -61,6 +61,14 @@
  * - off: the control with PI_SUBAGENT_DISABLE_MESSAGING=1 for the parent and
  *   so for the child: no subagent_message tool, no question, a completed
  *   result, the tab closes.
+ * - idle-answer: the answer start with an agent file that sets idle-timeout:
+ *   20; the harness holds the parent for longer than that budget. Asserted:
+ *   every sample across the budget shows the wait and the child's declared
+ *   wait beside its session (<session>.wait; README "Waiting for the answer"),
+ *   so the parent's interactive clock never stops the pane child; then the
+ *   answer checks, and the declaration is gone after the child's report. A
+ *   checkout before the declared wait closes the child's tab at the budget
+ *   with a time-limit result.
  *
  * Every agent file is written before the parent starts (the parent reads its
  * agent catalog at session start); the config root drops the copied theme
@@ -153,6 +161,14 @@ const WAIT_AGENT = "wait-pane-child";
 
 const DEADLINE_AGENT = "wait-deadline-child";
 
+const IDLE_AGENT = "wait-idle-child";
+
+/** The idle budget of idle-answer: above one model turn, below the parent hold that covers it. */
+const IDLE_BUDGET_S = 20;
+
+/** How long idle-answer watches the wait: past the idle budget, so a kill at the budget would be sampled. */
+const IDLE_WATCH_MS = (IDLE_BUDGET_S + 4) * 1000;
+
 const QUESTION = "What is the code word?";
 
 const WAIT_STATUS = "Waiting for your parent's answer to";
@@ -204,6 +220,7 @@ const SCENARIOS = {
 		answers: false,
 	},
 	off: { agent: WAIT_AGENT, name: "wait-off", code: "GODWIT-" + process.pid, messaging: false, answers: true },
+	"idle-answer": { agent: IDLE_AGENT, name: "wait-idl", code: "CURLEW-" + process.pid, messaging: true, answers: true },
 };
 
 function shellQuote(value) {
@@ -504,6 +521,8 @@ function waitFacts(run, scenario, since) {
 		footerWaits: footer.includes(WAIT_STATUS),
 		footerTakeover: footer.includes(TAKEOVER_STATUS),
 		sidecar: child.file ? existsSync(getSubagentExitSidecarPath(child.file)) : undefined,
+		// The child declares its hold to the parent's idle clock while the hold lasts (src/tools/answer-hold.ts).
+		declared: child.file ? existsSync(child.file + ".wait") : undefined,
 		// A /reload shuts the old runtime down and goes on; only another shutdown is an end.
 		shutdown: events.some((event) => event.event === "shutdown" && event.reason !== "reload"),
 		runs: events.filter((event) => event.event === "agent_start").length,
@@ -523,8 +542,9 @@ function waitingNow(facts) {
 	);
 }
 
-/** Watch the waiting child for a while: every sample must show the wait. Returns the samples that did not. */
+/** Watch the waiting child for a while: every sample must show the wait. Returns the samples, and those that did not. */
 async function watchWait(run, scenario, since, durationMs) {
+	const samples = [];
 	const misses = [];
 	const end = Date.now() + durationMs;
 
@@ -532,13 +552,14 @@ async function watchWait(run, scenario, since, durationMs) {
 	/* oxlint-disable no-await-in-loop -- intentional polling */
 	while (Date.now() < end) {
 		const facts = waitFacts(run, scenario, since);
+		samples.push(facts);
 
 		if (!waitingNow(facts) || facts.runs > 0) misses.push(facts);
 		await sleep(POLL_MS * 2);
 	}
 	/* oxlint-enable no-await-in-loop */
 
-	return misses;
+	return { samples, misses };
 }
 
 /** Launch, the question, the parent's wake into parent_hold, and the child's first settle after the question. */
@@ -690,7 +711,33 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 }
 
 /** answer: the child waits with its pane open; the parent's reply wakes it; it completes. */
-async function scenarioAnswer(_ctx, run, checks, scenario) {
+function scenarioAnswer(ctx, run, checks, scenario) {
+	return answerAfterWatch(ctx, run, checks, scenario, WAIT_WATCH_MS);
+}
+
+/**
+ * idle-answer: the answer flow with an idle budget shorter than the wait. The
+ * child's declared hold keeps the parent's interactive clock from stopping it.
+ */
+async function scenarioIdleAnswer(ctx, run, checks, scenario) {
+	const result = await answerAfterWatch(ctx, run, checks, scenario, IDLE_WATCH_MS);
+	const samples = result.summary.waitSamples;
+
+	checks.check(
+		"the child declared its hold in every sample across the idle budget of " + IDLE_BUDGET_S + " s",
+		samples.length > 0 && samples.every((facts) => facts.declared === true),
+		samples.length + " samples; undeclared " + samples.filter((facts) => facts.declared !== true).length,
+	);
+	checks.check(
+		"the declaration is gone after the child's report",
+		result.child.file !== undefined && !existsSync(result.child.file + ".wait"),
+	);
+
+	return result;
+}
+
+/** The answer flow: the wait is watched for `watchMs`, then the parent is released and the answer checked. */
+async function answerAfterWatch(_ctx, run, checks, scenario, watchMs) {
 	const start = await askAndSettle(run, checks, scenario);
 	await waitFor(
 		"the parent to hold in parent_hold",
@@ -704,7 +751,7 @@ async function scenarioAnswer(_ctx, run, checks, scenario) {
 		30_000,
 	);
 	const before = waitFacts(run, scenario, start.settled.at);
-	const misses = await watchWait(run, scenario, start.settled.at, WAIT_WATCH_MS);
+	const { misses, samples } = await watchWait(run, scenario, start.settled.at, watchMs);
 
 	checks.check(
 		"while the question is open the child is idle, its pane open, the exit sidecar absent, no subagent_done, no exit",
@@ -721,6 +768,7 @@ async function scenarioAnswer(_ctx, run, checks, scenario) {
 		summary: {
 			...start,
 			wait: before,
+			waitSamples: samples,
 			releasedAt,
 			...answered,
 			parent: undefined,
@@ -800,7 +848,7 @@ async function scenarioTakeover(_ctx, run, checks, scenario) {
 		30_000,
 	);
 	const again = waitFacts(run, scenario, settledAgain.at);
-	const misses = await watchWait(run, scenario, settledAgain.at, WAIT_WATCH_MS);
+	const { misses } = await watchWait(run, scenario, settledAgain.at, WAIT_WATCH_MS);
 
 	checks.check(
 		"at the next normal end, with the question open and the deadline ahead, the child waits again: pane open, no sidecar, no outcome",
@@ -1114,7 +1162,7 @@ async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 		30_000,
 	);
 	const after = waitFacts(run, scenario, reloadedAt);
-	const misses = await watchWait(run, scenario, reloadedAt, WAIT_WATCH_MS);
+	const { misses } = await watchWait(run, scenario, reloadedAt, WAIT_WATCH_MS);
 	const reload = reloadFacts(run, scenario, reloadedAt);
 
 	checks.check(
@@ -1412,6 +1460,15 @@ function writeScenarioAgents(ctx) {
 		}),
 		body,
 	);
+	writeAgent(
+		ctx.agentsDir,
+		IDLE_AGENT,
+		agentFrontmatter(ctx, IDLE_AGENT, "Live interactive probe with an idle budget shorter than its wait.", {
+			...interactive,
+			"idle-timeout": String(IDLE_BUDGET_S),
+		}),
+		body,
+	);
 }
 
 function killIfRunning(pid) {
@@ -1468,6 +1525,7 @@ const RUNNERS = {
 	"reload-answer": scenarioReloadAnswer,
 	"reload-window": scenarioReloadWindow,
 	off: scenarioOff,
+	"idle-answer": scenarioIdleAnswer,
 };
 
 async function runScenario(ctx, name) {

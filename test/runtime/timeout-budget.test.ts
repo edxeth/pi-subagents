@@ -1,6 +1,7 @@
 import {
 	checkSubagentTimeout,
 	checkSubagentTimeoutWrapUp,
+	creditDeclaredWait,
 	findDueTimeoutWrapUp,
 	getSubagentNextDeadlineAt,
 	findExpiredTimeoutBudget,
@@ -129,6 +130,56 @@ void describe("timeout budget math", () => {
 		observeProgressStamp(running, undefined, running.startTime + 1_000);
 		observeProgressStamp(running, "52:1", running.startTime + 2_000);
 		assert.equal(running.lastProgressAt, running.startTime + 2_000);
+	});
+
+	void it("counts a declared wait for the parent's answer as progress, up to its deadline", () => {
+		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
+		const wait = { questionId: "m-1a2b3c4d", deadlineAt: running.startTime + 60_000, runStartedAt: running.startTime };
+
+		// The wait keeps both idle deadlines ahead of the clock while it runs.
+		creditDeclaredWait(running, wait, running.startTime + 15_000);
+		assert.equal(running.lastProgressAt, running.startTime + 15_000);
+		assert.equal(checkSubagentTimeout(running, running.startTime + 15_000), null);
+		assert.equal(
+			findDueTimeoutWrapUp(
+				{ idleTimeoutSeconds: 10 },
+				80,
+				running.startTime,
+				running.lastProgressAt ?? 0,
+				running.startTime + 22_000,
+			),
+			null,
+		);
+
+		// Past the deadline the credit stops: a child still waiting is silent from the deadline on.
+		creditDeclaredWait(running, wait, running.startTime + 65_000);
+		assert.equal(running.lastProgressAt, running.startTime + 60_000);
+		assert.equal(checkSubagentTimeout(running, running.startTime + 69_000), null);
+		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 70_000), { kind: "idle-timeout", seconds: 10 });
+	});
+
+	void it("never moves the idle clock backwards for a declared wait", () => {
+		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 }, lastProgressAt: 1_050_000 });
+
+		creditDeclaredWait(
+			running,
+			{ questionId: "m-1a2b3c4d", deadlineAt: running.startTime + 20_000, runStartedAt: running.startTime },
+			running.startTime + 30_000,
+		);
+		assert.equal(running.lastProgressAt, 1_050_000, "output after the deadline outranks the capped credit");
+	});
+
+	void it("ignores a wait that another run of the session declared", () => {
+		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
+
+		// A run killed mid-wait leaves its record behind; the resumed run must not inherit the credit.
+		creditDeclaredWait(
+			running,
+			{ questionId: "m-1a2b3c4d", deadlineAt: running.startTime + 60_000, runStartedAt: running.startTime - 1 },
+			running.startTime + 15_000,
+		);
+		assert.equal(running.lastProgressAt, undefined);
+		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 15_000), { kind: "idle-timeout", seconds: 10 });
 	});
 
 	void it("stops reporting an expiry once a kill is already underway", () => {

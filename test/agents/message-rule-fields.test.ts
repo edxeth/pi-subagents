@@ -1,7 +1,11 @@
 import { formatMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import { launchMessageRules, messageRuleEnv } from "../../src/runtime/message-rules.ts";
 import { installChildMessaging } from "../../src/tools/child-messaging.ts";
-import { UNUSED_QUESTION_OUTCOME, UNUSED_REPLY_DEADLINE_MS } from "../support/question-outcome.ts";
+import {
+	UNUSED_ANSWER_WAIT_DECLARATION,
+	UNUSED_QUESTION_OUTCOME,
+	UNUSED_REPLY_DEADLINE_MS,
+} from "../support/question-outcome.ts";
 import {
 	afterEach,
 	assert,
@@ -63,6 +67,7 @@ function childTool(frontmatter: string) {
 		[],
 		UNUSED_QUESTION_OUTCOME,
 		UNUSED_REPLY_DEADLINE_MS,
+		UNUSED_ANSWER_WAIT_DECLARATION,
 	);
 
 	return recorder.tools.get("subagent_message");

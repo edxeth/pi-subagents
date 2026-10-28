@@ -6,6 +6,7 @@ import { publishLetter } from "../../src/runtime/message-sender.ts";
 import { answersAwaitedQuestion, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
 import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
 import { isEscapeKey } from "../../src/tools/answer-hold.ts";
+import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { answerLetters, type Child, type ChildEnv, loadChild, QUESTION, sidecar } from "../support/child-question.ts";
 import {
 	assert,
@@ -100,13 +101,13 @@ function reload(t: TestContext, pane: Pane, between: () => void = () => undefine
 	return next;
 }
 
-/** Load the child, ask a live question on real timers, then mock the clock (and `apis`) from now. */
+/** Load the child with `env` over the interactive auto-exit launch, ask a live question on real timers, then mock the clock (and `apis`) from now. */
 async function paneWithOpenQuestion(
 	t: TestContext,
-	env: ChildEnv = INTERACTIVE_AUTO_EXIT,
+	env: ChildEnv = {},
 	apis: Array<"setTimeout" | "setInterval" | "Date"> = ["setTimeout", "Date"],
 ): Promise<Pane> {
-	const child = loadChild(t, { env });
+	const child = loadChild(t, { env: { ...INTERACTIVE_AUTO_EXIT, ...env } });
 	const ids: string[] = [];
 	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
 
@@ -362,6 +363,47 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 
 		assert.equal(pane.shutdowns(), 0);
 		assert.equal(sidecar(pane.child.sessionFile), undefined);
+	});
+
+	void it("declares the hold to the parent's idle clock, keeps it across a reload, and withdraws it with the hold", async (t) => {
+		// Only a child with an idle budget declares; the parent gave it the run's start instant with the budget.
+		const runStartedAt = Date.now() - 5_000;
+
+		const pane = await paneWithOpenQuestion(t, {
+			PI_SUBAGENT_IDLE_TIMEOUT: "180",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(runStartedAt),
+		});
+
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "an open question alone is no wait");
+
+		endTurn(t, pane);
+		const declared = readAnswerWaitSidecar(pane.child.sessionFile);
+		assert.ok(declared, "the hold is declared");
+		assert.equal(declared.questionId, pane.id);
+		assert.equal(declared.runStartedAt, runStartedAt);
+		assert.ok(
+			declared.deadlineAt > Date.now() && declared.deadlineAt <= Date.now() + DEADLINE_SECONDS * 1000,
+			"the declared deadline is the reply deadline",
+		);
+
+		reload(t, pane);
+		assert.deepEqual(readAnswerWaitSidecar(pane.child.sessionFile), declared, "a reload keeps the declaration");
+
+		noteShownLetter(answerLetter(pane.id), "parent");
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "the answer withdraws it with the hold");
+	});
+
+	void it("a takeover withdraws the declared hold: the operator, not the parent, holds the pane now", async (t) => {
+		const pane = await paneWithOpenQuestion(t, {
+			PI_SUBAGENT_IDLE_TIMEOUT: "180",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+		});
+
+		endTurn(t, pane);
+		assert.ok(readAnswerWaitSidecar(pane.child.sessionFile));
+
+		pane.input()?.("\x1b");
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined);
 	});
 
 	void it("other keys do not end the hold", async (t) => {

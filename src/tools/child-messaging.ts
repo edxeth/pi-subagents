@@ -21,6 +21,7 @@ import type { QuestionOutcome } from "./question-outcome.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "./timeout-reminders.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
+import type { AnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { registerAnswerWaitTool } from "./answer-wait-tool.ts";
 import { installLateReceiptWatch } from "./late-receipt-watch.ts";
 
@@ -80,6 +81,7 @@ export function installChildMessaging(
 	deniedTools: readonly string[],
 	outcome: QuestionOutcome,
 	deadlineMs: number,
+	answerWait: AnswerWaitDeclaration,
 ): void {
 	// Before the receiver: its intake reads the record this session start writes. The receiver reads the same directory.
 	const directory = installChildTreeMembership(pi, env);
@@ -135,6 +137,7 @@ export function installChildMessaging(
 			unreadWake: () => receiver?.unreadWake(),
 			parentGone,
 			reopenInbox: () => receiver?.reopenForWait(),
+			declaration: answerWait,
 		});
 	}
 

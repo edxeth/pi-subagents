@@ -6,6 +6,7 @@ import { consumeSubagentExitSignal, getMuxBackend, pollForExit } from "../mux.ts
 import { getInteractiveProcessFile, getSpawnedMarkerFile } from "../session/interactive-process.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
+import { discardDeclaredWait } from "./child-progress-observer.ts";
 import { resolveFinalContextUsage } from "./final-context-usage.ts";
 import { createInteractiveDeadlineClock, type CloseInteractiveSurface } from "./interactive-deadline-clock.ts";
 import type { DueTimeoutWrapUp, ExpiredTimeoutBudget } from "./timeout-budget.ts";
@@ -473,6 +474,8 @@ async function watchInteractiveGeneration(
 		);
 	} finally {
 		clock.dispose();
+		// The generation is over; a replacement starts only after this outcome.
+		discardDeclaredWait(running);
 	}
 }
 

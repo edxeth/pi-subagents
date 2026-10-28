@@ -1,3 +1,4 @@
+import type { DeclaredAnswerWait } from "../session/answer-wait-sidecar.ts";
 import type {
 	RunningSubagent,
 	SubagentResult,
@@ -86,6 +87,24 @@ export function observeProgressStamp(running: RunningSubagent, stamp: string | u
 	if (previous === undefined) return;
 
 	if (stamp !== undefined && stamp !== previous) running.lastProgressAt = now;
+}
+
+/**
+ * Count the child's declared wait for its parent's answer as progress
+ * (`src/session/answer-wait-sidecar.ts`; ADR 0006, "Questions").
+ *
+ * A waiting child produces nothing, but it is not idle: its wait ends at the
+ * declared deadline at the latest. The credit reaches `now` while the deadline
+ * lies ahead, and stops at the deadline: a child still waiting after it is
+ * silent from the deadline on, so the idle budget still bounds a stalled wait.
+ * It never moves the clock backwards, and a wait of another run of the same
+ * session (a record a killed run left behind) credits nothing.
+ */
+export function creditDeclaredWait(running: RunningSubagent, wait: DeclaredAnswerWait, now: number): void {
+	if (wait.runStartedAt !== running.startTime) return;
+	const creditedTo = Math.min(now, wait.deadlineAt);
+
+	if (creditedTo > (running.lastProgressAt ?? running.startTime)) running.lastProgressAt = creditedTo;
 }
 
 /**

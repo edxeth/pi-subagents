@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
+import { clearAnswerWaitSidecar, readAnswerWaitSidecar } from "../session/answer-wait-sidecar.ts";
 import { readSubagentProgressSidecar } from "../session/progress-sidecar.ts";
 import { readEntriesAfter } from "../session/session.ts";
 import type { RunningSubagent } from "../types.ts";
-import { hasChildProgress, observeProgressStamp } from "./timeout-budget.ts";
+import { creditDeclaredWait, hasChildProgress, observeProgressStamp } from "./timeout-budget.ts";
 
 /**
  * How many transcript entries the idle clock has already examined, per child.
@@ -55,5 +56,34 @@ export function observeSessionGrowth(running: RunningSubagent, now: number): boo
 export function observeProgressSidecar(running: RunningSubagent, now: number): void {
 	try {
 		observeProgressStamp(running, readSubagentProgressSidecar(running.sessionFile), now);
+	} catch {}
+}
+
+/**
+ * Fold the child's declared wait for its parent's answer into its idle clock
+ * (`src/session/answer-wait-sidecar.ts`). The record is a state, not a
+ * counter: while it exists, the wait is progress up to its declared deadline
+ * (`creditDeclaredWait`), from the first observation on. A declaration that
+ * cannot be read credits nothing; supervision of the child goes on.
+ */
+export function observeAnswerWait(running: RunningSubagent, now: number): void {
+	try {
+		const wait = readAnswerWaitSidecar(running.sessionFile);
+
+		if (wait) creditDeclaredWait(running, wait, now);
+	} catch {}
+}
+
+/**
+ * Discard the declared wait of a generation whose run is over. The child
+ * withdraws its own declaration when the wait ends, but a SIGKILL skips that,
+ * and the parent that saw the exit owns what is left: the record names its
+ * run, so a later run would ignore it, yet it must not linger beside the
+ * session. Best effort: a failure to remove it must not replace the child's
+ * result.
+ */
+export function discardDeclaredWait(running: RunningSubagent): void {
+	try {
+		clearAnswerWaitSidecar(running.sessionFile);
 	} catch {}
 }

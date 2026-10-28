@@ -14,7 +14,12 @@ import {
 	buildBackgroundWrapUpStartupFailure,
 } from "./background-exit-summary.ts";
 import { isRefusedSignalError, terminateBackgroundGeneration } from "./background-shutdown.ts";
-import { observeProgressSidecar, observeSessionGrowth } from "./child-progress-observer.ts";
+import {
+	discardDeclaredWait,
+	observeAnswerWait,
+	observeProgressSidecar,
+	observeSessionGrowth,
+} from "./child-progress-observer.ts";
 import { type ProcessProbe, type ProcessTableReader, createProcessGroupInspector } from "./process-group-liveness.ts";
 import {
 	TIMEOUT_KILL_CONFIRM_MS,
@@ -225,6 +230,7 @@ function watchBackgroundGeneration(
 			observeSessionGrowth(running, now) && (!running.noSession || running.timeoutWarnThreshold !== undefined);
 
 		observeProgressSidecar(running, now);
+		observeAnswerWait(running, now);
 
 		return sessionReadable;
 	};
@@ -262,6 +268,8 @@ function watchBackgroundGeneration(
 			if (settled) return;
 			settled = true;
 			cleanup();
+			// The generation is over; a replacement starts only after this outcome.
+			discardDeclaredWait(running);
 			resolve(outcome);
 		};
 

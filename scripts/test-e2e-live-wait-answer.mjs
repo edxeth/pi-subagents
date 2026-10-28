@@ -17,8 +17,14 @@
  * - sigterm: SIGTERM during the wait; the process exits promptly (143).
  * - off: `PI_SUBAGENT_DISABLE_MESSAGING=1`: the child has neither tool, cannot
  *   ask, and ends with its report.
+ * - idle: `idle-timeout` 20 s under this checkout's real background watcher,
+ *   which this script runs on the child; the answer comes after the idle budget
+ *   has passed. The child declares its wait (`<session>.wait`), the watcher
+ *   counts the wait as progress and sends no signal, and the child ends with the
+ *   code word (README "Waiting for the answer"). Run from a checkout before the
+ *   declared wait, the watcher stops the child as an idle-timeout.
  *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-wait-answer.mjs [reply] [deadline] [sigterm] [off]
+ * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-wait-answer.mjs [reply] [deadline] [sigterm] [off] [idle]
  * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
  */
 import { spawn } from "node:child_process";
@@ -26,7 +32,9 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { watchBackgroundSubagentWithRuntime } from "../src/runtime/background-watch.ts";
 import { publishLetter } from "../src/runtime/message-sender.ts";
+import { readAnswerWaitSidecar } from "../src/session/answer-wait-sidecar.ts";
 import {
 	claimLetter,
 	createLetterId,
@@ -42,7 +50,7 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const childExtension = join(repoRoot, "src", "tools", "subagent-done.ts");
 
-const SCENARIOS = ["reply", "deadline", "sigterm", "off"];
+const SCENARIOS = ["reply", "deadline", "sigterm", "off", "idle"];
 
 const QUESTION = "What is the code word?";
 
@@ -50,6 +58,15 @@ const QUESTION = "What is the code word?";
 const REPLY_DELAY_MS = 4000;
 
 const DEADLINE_SECONDS = 20;
+
+/**
+ * The idle budget of the "idle" scenario; the reply comes this long after it has passed. Above one model turn
+ * with a thinking level: the turn between the question's receipt and the wait call is silence (README "Stop a
+ * runaway child with time limits"), and a budget of 8 s once stopped a child in that turn.
+ */
+const IDLE_SECONDS = 20;
+
+const IDLE_REPLY_SLACK_MS = 4000;
 
 const SIGTERM_PROMPT_MS = 5000;
 
@@ -89,10 +106,18 @@ function startChild(ctx, scenario) {
 	});
 
 	if (scenario === "off") env.PI_SUBAGENT_DISABLE_MESSAGING = "1";
+	const startedAt = Date.now();
+
+	if (scenario === "idle") {
+		// The launch sets the run's start instant with every budget (src/launch/background.ts).
+		env.PI_SUBAGENT_IDLE_TIMEOUT = String(IDLE_SECONDS);
+		env.PI_SUBAGENT_TIMEOUT_STARTED_AT = String(startedAt);
+	}
 
 	const args = ["-p", "--model", ctx.model, "--no-extensions", "-e", childExtension, "--session", sessionFile, task()];
-	const child = spawn("pi", args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
-	const run = { child, stdout: "", stderr: "", exit: undefined, startedAt: Date.now(), sessionFile, parentInbox };
+	// The watcher of "idle" probes the child's process group, so that child is its own group, as a real launch is.
+	const child = spawn("pi", args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], detached: scenario === "idle" });
+	const run = { child, stdout: "", stderr: "", exit: undefined, startedAt, sessionFile, parentInbox };
 	startedRuns.push(run);
 	child.stdout.on("data", (chunk) => (run.stdout += chunk));
 	child.stderr.on("data", (chunk) => (run.stderr += chunk));
@@ -144,12 +169,49 @@ function sidecar(run) {
 	return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
 }
 
+/** This checkout's real background watcher on the child, as the parent runs it (`src/runtime/background-watch.ts`). */
+function watchIdle(run) {
+	const signals = [];
+
+	const running = {
+		id: "asker-probe",
+		name: "asker-probe",
+		task: QUESTION,
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy: "terminate",
+		async: true,
+		startTime: run.startedAt,
+		sessionFile: run.sessionFile,
+		timeoutBudget: { idleTimeoutSeconds: IDLE_SECONDS },
+		childProcess: run.child,
+	};
+
+	const result = watchBackgroundSubagentWithRuntime(
+		running,
+		{
+			cleanupNoSessionSessionFile() {},
+			terminateBackgroundChildProcess(_running, signal) {
+				signals.push({ signal, at: Date.now() });
+				process.kill(-run.child.pid, signal);
+			},
+		},
+		new AbortController().signal,
+	);
+
+	return { signals, result };
+}
+
 /** Drive the run until it exits: answer receipts, then do what the scenario does. */
 async function drive(run, scenario, code) {
 	let questionId;
 	let waitSeenAt;
 	let replied = false;
 	let signalledAt;
+	let declaredAt;
+	let repliedAt;
+	let questionAskedAt;
 
 	while (!run.exit) {
 		if (Date.now() > run.startedAt + LIVE_PI_RUN_TIMEOUT_MS) {
@@ -159,11 +221,23 @@ async function drive(run, scenario, code) {
 
 		const ids = acceptQuestions(run);
 
-		if (ids.length > 0 && !questionId) questionId = ids[0];
+		if (ids.length > 0 && !questionId) {
+			questionId = ids[0];
+			questionAskedAt = Date.now();
+		}
 
 		if (!waitSeenAt && toolCalls(entries(run), "subagent_wait_answer").length > 0) waitSeenAt = Date.now();
 
-		if (scenario === "reply" && questionId && !replied && waitSeenAt && Date.now() - waitSeenAt >= REPLY_DELAY_MS) {
+		if (scenario === "idle" && !declaredAt && readAnswerWaitSidecar(run.sessionFile)) declaredAt = Date.now();
+		const replyDelayMs = scenario === "idle" ? IDLE_SECONDS * 1000 + IDLE_REPLY_SLACK_MS : REPLY_DELAY_MS;
+
+		if (
+			(scenario === "reply" || scenario === "idle") &&
+			questionId &&
+			!replied &&
+			waitSeenAt &&
+			Date.now() - waitSeenAt >= replyDelayMs
+		) {
 			publishLetter(
 				{ label: "asker-probe", inbox: inboxPathForSession(run.sessionFile) },
 				{ inbox: run.parentInbox, name: "root", agent: "", cwd: repoRoot },
@@ -171,6 +245,7 @@ async function drive(run, scenario, code) {
 				createLetterId(),
 			);
 			replied = true;
+			repliedAt = Date.now();
 		}
 
 		if (scenario === "sigterm" && !signalledAt && waitSeenAt) {
@@ -187,7 +262,7 @@ async function drive(run, scenario, code) {
 
 	const exit = await run.exited;
 
-	return { exit, questionId, signalledAt };
+	return { exit, questionId, questionAskedAt, signalledAt, waitSeenAt, declaredAt, repliedAt };
 }
 
 function check(results, scenario, name, ok, detail = "") {
@@ -198,7 +273,15 @@ function check(results, scenario, name, ok, detail = "") {
 async function runScenario(ctx, scenario, results) {
 	const code = `CODE-${randomBytes(3).toString("hex").toUpperCase()}`;
 	const run = startChild(ctx, scenario);
-	const { exit, questionId, signalledAt } = await drive(run, scenario, code);
+	const watch = scenario === "idle" ? watchIdle(run) : undefined;
+
+	const { exit, questionId, questionAskedAt, signalledAt, waitSeenAt, declaredAt, repliedAt } = await drive(
+		run,
+		scenario,
+		code,
+	);
+
+	const watched = watch ? await watch.result : undefined;
 	const list = entries(run);
 	const waitResults = toolResultTexts(list, "subagent_wait_answer");
 	const outcome = sidecar(run);
@@ -235,6 +318,35 @@ async function runScenario(ctx, scenario, results) {
 			"sidecar is needs input with the question",
 			outcome?.type === "ping" && String(outcome.message).includes(QUESTION),
 			JSON.stringify(outcome),
+		);
+	}
+
+	if (scenario === "idle") {
+		c("the child declared its wait while it waited", declaredAt !== undefined);
+		c(
+			`the watcher sent no signal across an idle budget of ${IDLE_SECONDS} s`,
+			watch.signals.length === 0 && watched?.timedOut === undefined,
+			`signals ${JSON.stringify(watch.signals)}; timedOut ${JSON.stringify(watched?.timedOut)}`,
+		);
+		c(
+			"the answer was sent after the idle budget had passed, and the wait returned with it",
+			waitSeenAt !== undefined &&
+				repliedAt !== undefined &&
+				repliedAt - waitSeenAt >= IDLE_SECONDS * 1000 &&
+				waitResults.some((text) => /^The answer to your question m-[0-9a-f]{8} arrived/.test(text)),
+			`reply ${waitSeenAt && repliedAt ? repliedAt - waitSeenAt : "?"} ms after the wait call; ${waitResults.join(" | ")}`,
+		);
+		c("exit 0", exit.code === 0, JSON.stringify(exit));
+		c("the final report names the code word", run.stdout.includes(code), run.stdout.trim().slice(-160));
+		c(
+			"the declaration is withdrawn after the run",
+			declaredAt !== undefined && readAnswerWaitSidecar(run.sessionFile) === undefined,
+		);
+		const since = (at) => (at === undefined ? "never" : `+${at - run.startedAt} ms`);
+		console.log(
+			`  idle timeline from the spawn: question ${since(questionAskedAt)}, wait call ${since(waitSeenAt)}, ` +
+				`declared ${since(declaredAt)}, reply ${since(repliedAt)}, ` +
+				`signals ${watch.signals.map((entry) => since(entry.at)).join(" ") || "none"}, exit ${since(exit.at)}`,
 		);
 	}
 
@@ -295,7 +407,18 @@ try {
 		await runScenario(ctx, scenario, results);
 	}
 } finally {
-	for (const run of startedRuns) if (!run.exit) run.child.kill("SIGKILL");
+	for (const run of startedRuns) {
+		if (run.exit) continue;
+		run.child.kill("SIGKILL");
+
+		// The "idle" child is its own process group.
+		try {
+			process.kill(-run.child.pid, "SIGKILL");
+		} catch {
+			// The group is already gone.
+		}
+	}
+
 	ctx.cleanup();
 }
 

@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { armDeadline, type DeadlineTimer } from "../runtime/deadline-timer.ts";
 import { onQuestionSettled, openQuestion, setWaitingForAnswer, wasWithdrawn } from "../runtime/open-question.ts";
 import { type ParentPresenceWatch, watchParentPresence } from "../runtime/parent-presence-watch.ts";
+import type { AnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 
 /**
  * An interactive auto-exit child whose question to its parent is open stays
@@ -30,6 +31,11 @@ import { type ParentPresenceWatch, watchParentPresence } from "../runtime/parent
  * with its own context and the original absolute deadline. A hold an operator
  * takeover released is not kept.
  *
+ * The hold is declared to the parent's idle clock (`answer-wait-declaration.ts`):
+ * a holding child writes nothing, and without the declaration `idle-timeout`
+ * would count the hold as silence. The declaration lives as long as the hold:
+ * a reload keeps it with the hold, and every end of the hold withdraws it.
+ *
  * Typebox-free and free of pi-tui: it runs in the child extension graph.
  */
 
@@ -38,6 +44,8 @@ export interface AnswerHoldOptions {
 	isInteractive: boolean;
 	/** Positive evidence that the parent session has no running process (`src/runtime/parent-presence.ts`). */
 	parentGone(): boolean;
+	/** The hold as the parent's idle clock sees it. */
+	declaration: AnswerWaitDeclaration;
 	/** The operator pressed Escape during the hold: the takeover of the auto-exit handler. */
 	onEscape(ctx: ExtensionContext): void;
 	/** The deadline passed while the session held: end the run as at a normal end. */
@@ -130,10 +138,13 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions):
 		closeHandles();
 		setWaitingForAnswer(false);
 		holdSlot().kept = undefined;
+		options.declaration.end();
 	}
 
 	function arm(ctx: ExtensionContext, questionId: string, deadlineAt: number) {
 		closeHandles();
+		// Before the hold's own state: a refused declaration (a broken environment) arms nothing.
+		options.declaration.begin(questionId, deadlineAt);
 		held = ctx;
 		holdSlot().kept = { questionId, deadlineAt };
 		setWaitingForAnswer(true);

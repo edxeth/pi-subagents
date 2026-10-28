@@ -8,7 +8,11 @@ import { noteChildQuestionShown } from "../../src/runtime/unanswered-child-quest
 import { createLetterId, inboxPathForSession, listPendingLetters, writeLetter } from "../../src/session/inbox.ts";
 import { installChildMessaging } from "../../src/tools/child-messaging.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
-import { UNUSED_QUESTION_OUTCOME, UNUSED_REPLY_DEADLINE_MS } from "../support/question-outcome.ts";
+import {
+	UNUSED_ANSWER_WAIT_DECLARATION,
+	UNUSED_QUESTION_OUTCOME,
+	UNUSED_REPLY_DEADLINE_MS,
+} from "../support/question-outcome.ts";
 import {
 	assert,
 	createTestDir,
@@ -43,8 +47,16 @@ function loadSessionTool(env: NodeJS.ProcessEnv) {
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, ALLOW_ALL, env);
 
-	if (env.PI_SUBAGENT_SESSION)
-		installChildMessaging(recorder.api, env, [], UNUSED_QUESTION_OUTCOME, UNUSED_REPLY_DEADLINE_MS);
+	if (env.PI_SUBAGENT_SESSION) {
+		installChildMessaging(
+			recorder.api,
+			env,
+			[],
+			UNUSED_QUESTION_OUTCOME,
+			UNUSED_REPLY_DEADLINE_MS,
+			UNUSED_ANSWER_WAIT_DECLARATION,
+		);
+	}
 
 	return recorder.tools.get("subagent_message");
 }
@@ -304,7 +316,14 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		);
 		const leaf = new ExtensionRecorder();
 		const leafEnv = { ...child, PI_SUBAGENT_PARENT_INBOX: "/s/root.jsonl.inbox" };
-		installChildMessaging(leaf.api, leafEnv, ["subagent"], UNUSED_QUESTION_OUTCOME, UNUSED_REPLY_DEADLINE_MS);
+		installChildMessaging(
+			leaf.api,
+			leafEnv,
+			["subagent"],
+			UNUSED_QUESTION_OUTCOME,
+			UNUSED_REPLY_DEADLINE_MS,
+			UNUSED_ANSWER_WAIT_DECLARATION,
+		);
 		assert.match(
 			leaf.tools.get("subagent_message")?.description ?? "",
 			/No progress updates, acknowledgements or thanks\.$/,

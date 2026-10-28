@@ -142,8 +142,12 @@ The path of a question whose parent can answer while the child runs. The questio
 _Avoid_: Async question.
 
 **Reply deadline**:
-The instant a child stops waiting for the answer to its open question: `reply-deadline` seconds (600 by default) after it asked. Reaching it ends the run as "needs input", as does a parent that has no running process any more while the child waits. It is not a time limit: `timeout` and `idle-timeout` are separate.
+The instant a child stops waiting for the answer to its open question: `reply-deadline` seconds (600 by default) after it asked. Reaching it ends the run as "needs input", as does a parent that has no running process any more while the child waits. It is not a time limit: `timeout` and `idle-timeout` are separate, and a declared wait counts as progress for `idle-timeout` up to this instant.
 _Avoid_: Question timeout, wait timeout.
+
+**Declared wait**:
+The wait of a child for the answer to its open question, announced to its parent by a record beside its session file (`<session file>.wait`) while the wait lasts: in `subagent_wait_answer`, or with its interactive pane held open. Only a child with an `idle-timeout` writes the record, and the parent's idle clock counts the wait as progress up to the reply deadline, and no further. An open question alone is not a declared wait.
+_Avoid_: Idle pause, wait heartbeat.
 
 **Late reply**:
 A reply to a question whose run already ended without the answer. It arrives as an ordinary message, marked late in its envelope, and answers nothing.

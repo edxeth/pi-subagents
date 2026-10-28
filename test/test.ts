@@ -14,6 +14,8 @@ await import("./session/exit-sidecar.test.ts");
 
 await import("./session/timeout-sidecar.test.ts");
 
+await import("./session/answer-wait-sidecar.test.ts");
+
 await import("./session/worktree-sidecar.test.ts");
 
 await import("./session/launch-metadata-reader.test.ts");
@@ -224,6 +226,8 @@ await import("./tools/timeout-reminders.test.ts");
 
 await import("./tools/child-progress-stamp.test.ts");
 
+await import("./tools/answer-wait-declaration.test.ts");
+
 await import("./session/child-state-recorder.test.ts");
 
 await import("./session/child-call-streak.test.ts");
@@ -376,6 +380,8 @@ await import("./runtime/timeout-wrap-up-failed-spawn.test.ts");
 
 await import("./runtime/background-watch-ephemeral-progress.test.ts");
 
+await import("./runtime/background-watch-declared-wait.test.ts");
+
 await import("./runtime/child-progress-observer.test.ts");
 
 await import("./runtime/background-exit-summary.test.ts");
@@ -467,6 +473,8 @@ await import("./runtime/final-context-usage.test.ts");
 await import("./runtime/interactive-watch-usage-source.test.ts");
 
 await import("./runtime/interactive-watch-timeout.test.ts");
+
+await import("./runtime/interactive-watch-declared-wait.test.ts");
 
 await import("./runtime/terminal-outcome-precedence.test.ts");
 

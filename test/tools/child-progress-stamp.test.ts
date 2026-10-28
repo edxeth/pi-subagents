@@ -1,6 +1,6 @@
 import type { MessageEndEvent, ToolExecutionEndEvent } from "@earendil-works/pi-coding-agent";
 import { readSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
-import { PI_SUBAGENT_IDLE_TIMEOUT } from "../../src/tools/timeout-reminders.ts";
+import { PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../../src/tools/timeout-reminders.ts";
 import {
 	afterEach,
 	assert,
@@ -16,7 +16,7 @@ import {
 } from "../support/index.ts";
 import { sessionShutdownEvent } from "./extension-events.ts";
 
-const CHILD_ENV = ["PI_SUBAGENT_SESSION", PI_SUBAGENT_IDLE_TIMEOUT] as const;
+const CHILD_ENV = ["PI_SUBAGENT_SESSION", PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT] as const;
 
 const savedEnv = new Map(CHILD_ENV.map((name) => [name, process.env[name]]));
 
@@ -68,6 +68,8 @@ function loadChild(idleTimeout: string | undefined) {
 
 	if (idleTimeout === undefined) delete process.env[PI_SUBAGENT_IDLE_TIMEOUT];
 	else process.env[PI_SUBAGENT_IDLE_TIMEOUT] = idleTimeout;
+	// The parent sets the run's start instant with every budget.
+	process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(Date.now());
 	const recorder = new ExtensionRecorder();
 	subagentDoneExtension(recorder.api);
 
