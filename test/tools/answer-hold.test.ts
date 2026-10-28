@@ -178,12 +178,18 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 
 		const pane = await paneWithOpenQuestion(
 			t,
-			{ ...INTERACTIVE_AUTO_EXIT, PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) },
+			{
+				...INTERACTIVE_AUTO_EXIT,
+				PI_SUBAGENT_PARENT_PID: String(parentProcess.pid),
+				PI_SUBAGENT_IDLE_TIMEOUT: "180",
+				PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+			},
 			["setTimeout", "setInterval", "Date"],
 		);
 
 		endTurn(t, pane);
 		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile)?.questionId, pane.id, "the hold is declared");
 
 		t.mock.timers.tick(PRESENCE_POLL_MS);
 		parentProcess.kill("SIGKILL");
@@ -194,6 +200,11 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 
 		assert.equal(pane.shutdowns(), 1);
 		assert.equal(lastStatus(pane), undefined, "the hold ended");
+		assert.equal(
+			readAnswerWaitSidecar(pane.child.sessionFile),
+			undefined,
+			"the parent-gone end withdrew the declaration",
+		);
 		const outcome = sidecar(pane.child.sessionFile);
 		assert.equal(outcome?.type, "ping");
 		assert.equal(outcome?.message, `${QUESTION}\n\nLast report before the run ended:\n${REPORT}`);

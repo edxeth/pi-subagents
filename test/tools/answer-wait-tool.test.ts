@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import type { TestContext } from "node:test";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
-import { noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
+import { awaitedQuestionId, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
+import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
 import {
 	answerLetters,
@@ -26,8 +27,9 @@ import { beforeSettleEvent } from "./extension-events.ts";
  * session does not hold yet returns a new wait at once, a wait after the
  * closing cutoff reads the inbox again (also when the reply is already there),
  * and a parent whose process exits during the wait ends the run as "needs
- * input". The parent is a
- * faithful fake: it claims the question and writes its receipt, then writes
+ * input". A child with an idle budget declares each wait to its parent's
+ * idle clock (`src/tools/answer-wait-declaration.ts`) and withdraws it
+ * whatever ends the wait. The parent is a faithful fake: it claims the question and writes its receipt, then writes
  * letters into the child's inbox, which the child's real receiver reads.
  */
 
@@ -41,6 +43,11 @@ const SHOW_MS = 3000;
 
 /** Real time a note gets to (wrongly) end the wait before the test moves on. */
 const NOTE_SETTLE_MS = 300;
+
+/** A child with an idle budget, which declares its wait in `<session file>.wait` while the wait runs. */
+function idleBudget(): ChildEnv {
+	return { PI_SUBAGENT_IDLE_TIMEOUT: "180", PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()) };
+}
 
 interface WaitingChild {
 	child: Child;
@@ -134,8 +141,9 @@ function wasShown(child: Child, id: string): boolean {
 
 void describe("subagent_wait_answer and letters that are not the answer (ticket 14)", () => {
 	void it("a request from the parent ends the wait, the question stays open, and the receipt names the wait", async (t) => {
-		const asking = await askingChild(t);
+		const asking = await askingChild(t, idleBudget());
 		const pending = asking.wait();
+		assert.equal(readAnswerWaitSidecar(asking.child.sessionFile)?.questionId, asking.id, "the wait is declared");
 
 		const request = asking.send("request", "Stop waiting for a moment: check the build, then wait again.");
 		const result = await pending;
@@ -145,6 +153,11 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		assert.equal(result.terminate, undefined);
 		assert.deepEqual(result.details, { questionId: asking.id, end: "woken" });
 		assert.equal(openQuestion()?.id, asking.id, "the question stays open");
+		assert.equal(
+			readAnswerWaitSidecar(asking.child.sessionFile),
+			undefined,
+			"the wake withdrew the declaration: the model works again",
+		);
 		assert.equal(asking.child.recorder.sentMessages.length, 1, "one letter was shown before the wait returned");
 		assert.ok(wasShown(asking.child, request), "the request was shown before the wait returned");
 		assert.equal(
@@ -191,7 +204,7 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 	});
 
 	void it("a request shown before the wait and not yet in the session returns the wait at once; once the session holds it, the wait waits", async (t) => {
-		const asking = await askingChild(t);
+		const asking = await askingChild(t, idleBudget());
 		const request = asking.send("request", "Check the build first.");
 		await waitFor(() => wasShown(asking.child, request), "the request to be shown");
 
@@ -199,6 +212,11 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		assert.match(textOf(first), /^A request from your parent is still queued for you: it follows as a message\./);
 		assert.match(textOf(first), new RegExp(`Your question ${asking.id} stays open`));
 		assert.deepEqual(first.details, { questionId: asking.id, end: "woken" });
+		assert.equal(
+			readAnswerWaitSidecar(asking.child.sessionFile),
+			undefined,
+			"a wait that returned at once declares nothing",
+		);
 
 		// Pi records the steer when it delivers it to the model's next request.
 		const sent = asking.child.recorder.sentMessages.at(-1)?.message;
@@ -213,7 +231,7 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 	});
 
 	void it("after the closing cutoff, a wait reads the inbox again: a reply already pending answers it at once", async (t) => {
-		const asking = await askingChild(t);
+		const asking = await askingChild(t, idleBudget());
 		// The run reaches its closing cutoff: the receiver stops reading the inbox (print mode, no child left).
 		await asking.child.recorder.emitAndCollect(beforeSettleEvent(), asking.child.ctx);
 		const answer = asking.send("note", "Use schema v2.", asking.id);
@@ -231,15 +249,31 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		assert.match(textOf(result), new RegExp(`^The answer to your question ${asking.id} arrived`));
 		assert.deepEqual(result.details, { questionId: asking.id, end: "answered" });
 		assert.equal(openQuestion(), undefined);
+		assert.equal(
+			readAnswerWaitSidecar(asking.child.sessionFile),
+			undefined,
+			"a wait the reopen answered declares nothing",
+		);
+	});
+
+	void it("a refused declaration fails the call before the wait: nothing waits, and the question stays open", async (t) => {
+		// An idle budget without the run's start instant: the parent could not match the record to this run.
+		const asking = await askingChild(t, { PI_SUBAGENT_IDLE_TIMEOUT: "180" });
+
+		await assert.rejects(asking.wait(), /PI_SUBAGENT_TIMEOUT_STARTED_AT/);
+		assert.equal(awaitedQuestionId(), undefined, "no wait is left marked as running");
+		assert.equal(readAnswerWaitSidecar(asking.child.sessionFile), undefined);
+		assert.equal(openQuestion()?.id, asking.id, "the question stays open");
 	});
 
 	void it("the parent's process exits during the wait: the run ends as needs input with the question", async (t) => {
 		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 		t.after(() => parentProcess.kill("SIGKILL"));
-		const asking = await askingChild(t, { PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) });
+		const asking = await askingChild(t, { ...idleBudget(), PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) });
 		// The presence poll and the forced exit run on mocked timers from here; the receiver's watcher is real.
 		const exit = mockExit(t, ["setTimeout", "setInterval"]);
 		const pending = asking.wait();
+		assert.equal(readAnswerWaitSidecar(asking.child.sessionFile)?.questionId, asking.id, "the wait is declared");
 
 		t.mock.timers.tick(PRESENCE_POLL_MS);
 		parentProcess.kill("SIGKILL");
@@ -255,6 +289,11 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		);
 		assert.equal(result.terminate, true);
 		assert.deepEqual(result.details, { questionId: asking.id, end: "parent-gone" });
+		assert.equal(
+			readAnswerWaitSidecar(asking.child.sessionFile),
+			undefined,
+			"the parent-gone end withdrew the declaration",
+		);
 		assert.deepEqual(sidecar(asking.child.sessionFile), {
 			type: "ping",
 			name: "scout",
