@@ -1,4 +1,5 @@
 import { mock } from "node:test";
+import { runningJobCount, startJob, stopAllJobs, stopJob } from "../../src/runtime/background-jobs.ts";
 import {
 	assert,
 	clearPublishedRunningSubagentCountForTest,
@@ -18,6 +19,7 @@ import {
 	ExtensionRecorder,
 	writeFileSync,
 } from "../support/index.ts";
+import { waitFor } from "../support/message-receiver-harness.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import {
 	agentEndEvent,
@@ -422,6 +424,52 @@ void describe("subagent-done.ts", () => {
 				mock.timers.reset();
 			}
 		});
+
+		// README "Auto-exit": a background job the child started keeps it open like a running child; the job's exit
+		// message starts the next turn, and that turn's normal end closes the child.
+		for (const interactive of [true, false]) {
+			void it(`stays alive while its background job runs, and ends at the first normal end after it (${interactive ? "interactive pane" : "pi -p"})`, async () => {
+				const jobDir = createTestDir();
+
+				const job = startJob({
+					command: "sleep 30",
+					cwd: jobDir,
+					logPathFor: (id) => join(jobDir, `${id}.log`),
+					onEnd: () => {},
+				});
+
+				mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+				const h = loadRecoveryChild({ interactive });
+
+				try {
+					publishRunningSubagentCountForTest(() => 0);
+
+					h.emit(turnStartEvent(1), h.ctx);
+					h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+					mock.timers.tick(0);
+
+					assert.equal(h.shutdowns, 0, "no shutdown while the job runs");
+					assertNoExit(h);
+
+					mock.timers.reset();
+					stopJob(job.id);
+					await waitFor(() => runningJobCount() === 0, "the job's end");
+
+					mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+					h.emit(turnStartEvent(2), h.ctx);
+					h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+					mock.timers.tick(0);
+
+					assert.equal(h.shutdowns, 1);
+					assert.equal(readExit(h).type, "done");
+				} finally {
+					cleanup(h.dir);
+					mock.timers.reset();
+					await stopAllJobs();
+					rmSync(jobDir, { recursive: true, force: true });
+				}
+			});
+		}
 
 		void it("honors /auto-exit re-arm across multiple extension-delivered child results", async () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });

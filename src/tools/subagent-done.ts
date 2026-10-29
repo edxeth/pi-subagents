@@ -9,6 +9,7 @@ import {
 } from "../auto-exit.ts";
 import { applyChildSystemPromptOverrides } from "./child-system-prompt.ts";
 import { getPublishedRunningSubagentCount } from "../runtime/nested-lifecycle.ts";
+import { runningJobCount } from "../runtime/background-jobs.ts";
 import { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "./denied-tools.ts";
 import { installSubagentContextReminders } from "./context-reminders.ts";
 import { createExitSignalWriter } from "./exit-signal.ts";
@@ -523,8 +524,8 @@ export default function (pi: ExtensionAPI) {
 
 			if (ctx.hasPendingMessages?.()) return;
 
-			// Keep the coordinator alive until every live child has reported back.
-			if (getPublishedRunningSubagentCount() > 0) return;
+			// Keep the coordinator alive until every live child and background job (ADR 0007) has reported back.
+			if (getPublishedRunningSubagentCount() > 0 || runningJobCount() > 0) return;
 			pendingProviderError = null;
 			consecutiveToolBoundaryEnds = 0;
 			providerErrorRecovery.cancelPendingRecovery(true);

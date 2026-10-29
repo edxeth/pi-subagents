@@ -433,6 +433,31 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			await prompt;
 			assert.equal(h.replies, 4);
 		});
+
+		// ADR 0007: a job started after the last child reported keeps the inbox watched, as a launched child does.
+		void it(`keeps receiving letters for a background job started after the last report, in the same run (durable turn loaded ${order} the receiver)`, async (t) => {
+			const { h, pi } = await printSession(t, "print", order);
+			const first = startChild(t, pi);
+			const prompt = h.session.prompt("Launch a scout, then run the long check in the background.");
+			await waitFor(() => durableTurnHolding(), "the first hold");
+
+			h.holdReplies();
+			first.report("First scout done: run the long check.");
+			await waitFor(() => h.replies === 2, "the request with the first report");
+			// The continuation starts a background job before its turn ends.
+			const job = startJobFor(t, pi);
+			h.releaseReplies();
+			await waitFor(() => durableTurnHolding(), "the hold for the job");
+
+			const note = letter({ body: "The check needs guidance." });
+			writeLetter(h.inbox, note);
+			await waitFor(() => h.replies === 3, "a model request with the letter");
+			assert.deepEqual(h.letterIdsInSession(), [note.id]);
+
+			stopJob(job.id);
+			await prompt;
+			assert.equal(h.replies, 4);
+		});
 	}
 
 	void it("lets an earlier handler's continue: true go on without waiting for the children", async (t) => {
