@@ -974,7 +974,7 @@ async function scenarioParentGone(_ctx, run, checks, scenario) {
 		30_000,
 	);
 	const before = waitFacts(run, scenario, start.settled.at);
-	const misses = await watchWait(run, scenario, start.settled.at, WAIT_WATCH_MS);
+	const { misses } = await watchWait(run, scenario, start.settled.at, WAIT_WATCH_MS);
 
 	checks.check(
 		"before the kill the child is idle, its pane open, the exit sidecar absent, no subagent_done, no exit",
