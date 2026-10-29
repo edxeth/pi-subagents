@@ -1,5 +1,9 @@
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { liveMembers } from "../../src/runtime/background-job-group.ts";
+import { findJob, startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import { PS_IDENTITY_ARGS, readProcessRows, readProcessTableWithPs } from "../../src/runtime/process-group-liveness.ts";
 import {
 	claimLetter,
 	createLetterId,
@@ -22,7 +26,17 @@ import {
 	sidecar,
 	textOf,
 } from "../support/child-question.ts";
-import { assert, commandContext, describe, extensionContext, it, recordingUi, toolContext } from "../support/index.ts";
+import {
+	assert,
+	commandContext,
+	createDeferred,
+	createTestDir,
+	describe,
+	extensionContext,
+	it,
+	recordingUi,
+	toolContext,
+} from "../support/index.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import {
 	agentEndEvent,
@@ -172,6 +186,32 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 			exit.mock.calls.map((call) => call.arguments),
 			[[0]],
 		);
+	});
+
+	// ADR 0007 item 8: jobs end with the session, and the forced exit skips the shutdown handlers that stop them.
+	void it("stops the child's background jobs before the forced exit, also a job that ignores SIGTERM", async (t) => {
+		const dir = createTestDir();
+
+		const job = startJob({
+			command: "trap '' TERM; sleep 30 & wait",
+			cwd: dir,
+			logPathFor: (id) => join(dir, `${id}.log`),
+			onEnd: () => {},
+		});
+
+		t.after(() => stopAllJobs());
+		const exited = createDeferred<{ jobKnown: boolean }>();
+		const exit = t.mock.method(process, "exit", () => exited.resolve({ jobKnown: findJob(job.id) !== undefined }));
+		const child = loadChild(t, { env: ASK_AND_END });
+
+		await child.ask({});
+		const atExit = await exited.promise;
+		const rows = readProcessRows(await readProcessTableWithPs(PS_IDENTITY_ARGS));
+
+		assert.equal(exit.mock.callCount(), 1);
+		assert.equal(atExit.jobKnown, false, "the session's stop of its jobs completed before the exit");
+		assert.ok(rows && job.pid !== undefined);
+		assert.deepEqual(liveMembers(rows, job.pid, Date.now()), [], "nothing of the job runs after the exit");
 	});
 
 	void it("arms the exit for an outcome already recorded, and never claims its question was recorded", async (t) => {

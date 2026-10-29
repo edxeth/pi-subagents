@@ -1,4 +1,7 @@
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
+import { STOP_ESCALATION_MS } from "../runtime/background-job-group.ts";
+import { listJobs } from "../runtime/background-jobs.ts";
+import { stopBackgroundJobsAtSessionEnd } from "../runtime/background-jobs-session-end.ts";
 import { endOpenQuestion, forgetOpenQuestion, openQuestion, releaseAnswerWaits } from "../runtime/open-question.ts";
 import type { JsonObject } from "../session/session-json.ts";
 
@@ -30,6 +33,9 @@ import type { JsonObject } from "../session/session-json.ts";
  * `unref()`'d (ADR 0006, "Transport", Watching): it must end a child whose
  * model keeps calling tools. An operator takeover clears it, `/auto-exit`
  * re-arms it while the outcome is recorded, and shutdown never clears it.
+ * `process.exit` skips the shutdown handlers, which stop the session's
+ * background jobs (ADR 0007), so a child that started jobs stops them first,
+ * as its session's end would, and then exits.
  */
 
 // ctx.shutdown() cannot interrupt a model that keeps emitting tool calls inside
@@ -37,6 +43,10 @@ import type { JsonObject } from "../session/session-json.ts";
 // agrees, so an ask-and-end question arms a hard backstop: the sidecar is
 // already durable on disk, and exiting 0 lets the parent read it.
 const FORCED_EXIT_DELAY_MS = 750;
+
+// The stop of the jobs ends on its own timers (SIGKILL after STOP_ESCALATION_MS, a verdict half a second later);
+// this backstop ends the process if the stop does not settle for another reason.
+const JOB_STOP_BACKSTOP_MS = STOP_ESCALATION_MS + 3000;
 
 export interface QuestionOutcomeDeps {
 	writeExitSignal: (payload: JsonObject, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
@@ -103,13 +113,43 @@ export function installQuestionOutcome(
 	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
 
+	// Re-checked at every exit point: an operator who took over meanwhile owns the pane.
+	function exitUnlessSuppressed() {
+		if (!exitSuppressed) process.exit(0);
+	}
+
+	/** Stop the session's jobs as its end would, then exit; the backstop exits if the stop does not settle. */
+	async function stopJobsAndExit(): Promise<void> {
+		const backstop = setTimeout(exitUnlessSuppressed, JOB_STOP_BACKSTOP_MS);
+		exitTimer = backstop;
+
+		try {
+			await stopBackgroundJobsAtSessionEnd();
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			console.error(`[pi-subagents] stopping background jobs before the forced exit failed: ${reason}`);
+		} finally {
+			clearTimeout(backstop);
+
+			if (exitTimer === backstop) exitTimer = undefined;
+		}
+
+		exitUnlessSuppressed();
+	}
+
 	function armForcedExit() {
 		exitTimer ??= setTimeout(() => {
 			exitTimer = undefined;
 
-			// Re-checked at fire time: an operator who took over during the delay owns the pane.
 			if (exitSuppressed) return;
-			process.exit(0);
+
+			if (listJobs().length === 0) {
+				process.exit(0);
+
+				return;
+			}
+
+			void stopJobsAndExit();
 		}, FORCED_EXIT_DELAY_MS);
 	}
 

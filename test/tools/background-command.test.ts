@@ -8,11 +8,8 @@ import { jobRecordsDir, readJobRecords } from "../../src/runtime/background-job-
 import { sweepLeftoverJobs } from "../../src/runtime/background-job-sweep.ts";
 import { findJob, runningJobCount, stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { readProcessStart } from "../../src/runtime/process-group-liveness.ts";
-import {
-	registerBackgroundCommandTool,
-	stopBackgroundJobsAtSessionEnd,
-	unprovenStopWarning,
-} from "../../src/tools/background-command.ts";
+import { stopBackgroundJobsAtSessionEnd, unprovenStopWarning } from "../../src/runtime/background-jobs-session-end.ts";
+import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import {
 	BACKGROUND_COMMAND_TOOL_NAME,
 	ORCHESTRATOR_ALLOWED_TOOL_NAMES,

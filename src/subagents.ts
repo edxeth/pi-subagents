@@ -35,7 +35,8 @@ import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
 import { scheduleLeftoverJobSweep } from "./runtime/background-job-leftover-sweep.ts";
 import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./runtime/worktree-leftover-sweep.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
-import { registerBackgroundCommandTool, stopBackgroundJobsAtSessionEnd } from "./tools/background-command.ts";
+import { registerBackgroundCommandTool } from "./tools/background-command.ts";
+import { stopBackgroundJobsAtSessionEnd } from "./runtime/background-jobs-session-end.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,

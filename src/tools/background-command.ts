@@ -15,7 +15,6 @@ import {
 	refreshLeftovers,
 	STOP_ESCALATION_MS,
 	startJob,
-	stopAllJobs,
 	stopJob,
 	stopLeftovers,
 } from "../runtime/background-jobs.ts";
@@ -38,9 +37,11 @@ import { BACKGROUND_COMMAND_TOOL_NAME } from "./tool-names.ts";
  * once after a stopped run when Escape cleared Pi's queues. A `pi -p` parent's
  * run stays open while a job runs (`durable-turn.ts`).
  *
- * Jobs end with the session: `stopBackgroundJobsAtSessionEnd` runs from the
- * extension's real-exit shutdown path (`src/subagents.ts`), not on a /reload,
- * and sends no exit message for the jobs it stops. A crash of the session
+ * Jobs end with the session: `stopBackgroundJobsAtSessionEnd`
+ * (`background-jobs-session-end.ts`) runs from the extension's real-exit
+ * shutdown path (`src/subagents.ts`), not on a /reload, and from a child's
+ * forced exit after a "needs input" outcome (`question-outcome.ts`), and
+ * sends no exit message for the jobs it stops. A crash of the session
  * stops nothing: each job's crash record (`background-job-records.ts`) lets
  * the sweep at the next session start find it. The agent list tells a
  * parent whose children can ask when to use the tool
@@ -383,23 +384,4 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			);
 		},
 	});
-}
-
-/** What the session's end says about a job whose process group was not seen stopped. */
-export function unprovenStopWarning(job: BackgroundJob): string {
-	return `[pi-subagents] background job ${job.id} (process group ${job.pid}) was not seen stopped at the session's end; stop it by hand if it still runs: ${job.command}`;
-}
-
-/**
- * The session ends for good (not a /reload): stop every running job and wait
- * for the stops, without exit messages. Pi's print mode exits the process
- * right after the shutdown handlers, so the stops are awaited here. A job
- * whose group may still have a live member after the SIGKILL is named on
- * stderr: nothing else can reach a user at that point.
- */
-export async function stopBackgroundJobsAtSessionEnd(
-	warn: (message: string) => void = console.warn,
-	stop: () => Promise<BackgroundJob[]> = stopAllJobs,
-): Promise<void> {
-	for (const job of await stop()) warn(unprovenStopWarning(job));
 }
