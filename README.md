@@ -1694,6 +1694,12 @@ PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] PI_SUBAGENT_LIVE_REPO=<baseline
 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] RUNS=5 OUT=after.jsonl npm run test:e2e-live-busy-parent
 ```
 
+The job leftovers check runs two scenarios with a real `pi -p` parent: `leftover` (the parent runs, with `background_command`, a fixture that leaves a sleeper in the job's process group; the exit message must name it, the parent must stop it with the tool as the message says, and the sleeper and the crash record must be gone afterwards) and `crash` (the parent starts the long check with `background_command` and is killed with SIGKILL once the job's crash record exists; a second `pi -p` session in the same project must stop the orphaned job at its start and say so on stderr). `SCENARIO` selects one (default both), `RUNS` the runs per scenario, `OUT` a JSONL file with one line per run and the sessions beside it:
+
+```bash
+PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] OUT=leftovers.jsonl npm run test:e2e-live-job-leftovers
+```
+
 Herdr live smoke tests are guarded and bounded:
 
 ```bash

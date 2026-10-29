@@ -81,7 +81,8 @@
 		"test:frontmatter-spawning-true": "node scripts/test-frontmatter-spawning-true.mjs",
 		"test:e2e-live-wait-answer": "node scripts/test-e2e-live-wait-answer.mjs",
 		"test:e2e-live-background-parent": "node scripts/test-e2e-live-background-parent.mjs",
-		"test:e2e-live-busy-parent": "node scripts/test-e2e-live-busy-parent.mjs"
+		"test:e2e-live-busy-parent": "node scripts/test-e2e-live-busy-parent.mjs",
+		"test:e2e-live-job-leftovers": "node scripts/test-e2e-live-job-leftovers.mjs"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": ">=0.79.0",
