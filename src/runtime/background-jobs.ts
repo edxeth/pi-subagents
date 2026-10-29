@@ -180,6 +180,8 @@ interface JobEntry {
 interface JobRegistry {
 	entries: Map<string, JobEntry>;
 	listeners: Set<() => void>;
+	/** Set while the process ends with its jobs (`closeJobAdmission`): no job starts. */
+	admissionClosed?: true;
 }
 
 declare global {
@@ -187,7 +189,7 @@ declare global {
 	var piSubagentsBackgroundJobsV1: JobRegistry | undefined;
 }
 
-const registry = (globalThis.piSubagentsBackgroundJobsV1 ??= { entries: new Map(), listeners: new Set() });
+const registry: JobRegistry = (globalThis.piSubagentsBackgroundJobsV1 ??= { entries: new Map(), listeners: new Set() });
 
 /** Hex characters in a job id: short for the model, and distinct across the processes that share a session. */
 const ID_BYTES = 2;
@@ -227,8 +229,22 @@ function createLog(logPathFor: (id: string) => string): CreatedLog {
 	throw new Error(`background job: no free log name after ${ID_DRAWS} draws in ${dirname(logPathFor("j-"))}`);
 }
 
+/**
+ * The process ends with its jobs (a child's forced exit, `question-outcome.ts`): refuse every later start, so the
+ * stop that follows misses no job. A start that already waits for this process's birth is refused too.
+ */
+export function closeJobAdmission(): void {
+	registry.admissionClosed = true;
+}
+
+/** The end did not come after all (an operator took the session over): jobs start again. */
+export function reopenJobAdmission(): void {
+	delete registry.admissionClosed;
+}
+
 /** Start a job: the record is registered and `running` before this returns, and `onEnd` reports its end once. */
 export function startJob(options: StartJobOptions): BackgroundJob {
+	if (registry.admissionClosed) throw new Error("Not started: this session is ending and stops its background jobs.");
 	const { id, logPath, fd } = createLog(options.logPathFor);
 
 	const job: BackgroundJob = {

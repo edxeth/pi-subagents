@@ -2,7 +2,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { liveMembers } from "../../src/runtime/background-job-group.ts";
-import { findJob, startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import { findJob, reopenJobAdmission, startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import type { ForcedExitJobs } from "../../src/runtime/background-jobs-session-end.ts";
+import { installQuestionOutcome, JOB_STOP_BACKSTOP_MS } from "../../src/tools/question-outcome.ts";
 import { PS_IDENTITY_ARGS, readProcessRows, readProcessTableWithPs } from "../../src/runtime/process-group-liveness.ts";
 import {
 	claimLetter,
@@ -32,6 +34,7 @@ import {
 	createDeferred,
 	createTestDir,
 	describe,
+	ExtensionRecorder,
 	extensionContext,
 	it,
 	recordingUi,
@@ -123,6 +126,42 @@ async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
 	}
 }
 
+/** A job of this process for a test; the test's end reopens job starts and stops every job. */
+function startTestJob(t: TestContext, command: string) {
+	const dir = createTestDir();
+
+	t.after(async () => {
+		reopenJobAdmission();
+		await stopAllJobs();
+	});
+
+	return startJob({ command, cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
+}
+
+/** A job whose shell and sleeper ignore SIGTERM: only the stop's SIGKILL, 2 s later, ends it. */
+function startTermImmuneJob(t: TestContext) {
+	return startTestJob(t, "trap '' TERM; sleep 30 & wait");
+}
+
+/** The question outcome alone, with `jobs` as the session's jobs; returns it and the jobs' reopen calls. */
+function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
+	const reopen = t.mock.fn();
+	const jobs: ForcedExitJobs = { any: () => true, stopForExit, reopen };
+
+	const deps = {
+		writeExitSignal: () => "accepted" as const,
+		requestShutdown: () => {},
+		getOutputTokens: () => 0,
+		jobs,
+	};
+
+	const outcome = installQuestionOutcome(new ExtensionRecorder().api, deps, { autoExit: true, isInteractive: true });
+
+	outcome.askAndEnd(QUESTION, "the parent waits for this child", { shutdown: () => {} });
+
+	return { outcome, reopen };
+}
+
 /** The parent's receiver, faked: claim the child's question as soon as it is written; returns its id. */
 async function claimQuestion(parentInbox: string): Promise<string> {
 	const deadline = Date.now() + 3000;
@@ -190,16 +229,7 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 
 	// ADR 0007 item 8: jobs end with the session, and the forced exit skips the shutdown handlers that stop them.
 	void it("stops the child's background jobs before the forced exit, also a job that ignores SIGTERM", async (t) => {
-		const dir = createTestDir();
-
-		const job = startJob({
-			command: "trap '' TERM; sleep 30 & wait",
-			cwd: dir,
-			logPathFor: (id) => join(dir, `${id}.log`),
-			onEnd: () => {},
-		});
-
-		t.after(() => stopAllJobs());
+		const job = startTermImmuneJob(t);
 		const exited = createDeferred<{ jobKnown: boolean }>();
 		const exit = t.mock.method(process, "exit", () => exited.resolve({ jobKnown: findJob(job.id) !== undefined }));
 		const child = loadChild(t, { env: ASK_AND_END });
@@ -212,6 +242,23 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		assert.equal(atExit.jobKnown, false, "the session's stop of its jobs completed before the exit");
 		assert.ok(rows && job.pid !== undefined);
 		assert.deepEqual(liveMembers(rows, job.pid, Date.now()), [], "nothing of the job runs after the exit");
+	});
+
+	// A model that keeps calling tools during the stop cannot start a job the stop misses.
+	void it("refuses a job start while the forced exit stops the jobs", async (t) => {
+		const job = startTermImmuneJob(t);
+		const exited = createDeferred<void>();
+		const exit = t.mock.method(process, "exit", () => exited.resolve());
+		const child = loadChild(t, { env: ASK_AND_END });
+
+		await child.ask({});
+		// Past the 750 ms delay: the stop of the SIGTERM-immune job waits for its SIGKILL at 2 s.
+		await new Promise((resolve) => setTimeout(resolve, PAST_FORCED_EXIT_MS + 150));
+		assert.equal(exit.mock.callCount(), 0, "the stop is still running");
+		assert.throws(() => startTestJob(t, "sleep 30"), /this session is ending and stops its background jobs/);
+
+		await exited.promise;
+		assert.equal(findJob(job.id), undefined);
 	});
 
 	void it("arms the exit for an outcome already recorded, and never claims its question was recorded", async (t) => {
@@ -486,5 +533,48 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		endTurn(child, "Used v2, as the answer said. Imported 41 tables.");
 
 		assert.deepEqual(sidecar(child.sessionFile), { type: "done", outputTokens: 0 });
+	});
+});
+
+void describe("the forced exit of a child with background jobs (ADR 0007 item 8)", () => {
+	void it("exits once the stop of the jobs settles, and the backstop never exits again", async (t) => {
+		const exit = mockExit(t);
+		const stop = createDeferred<void>();
+		outcomeWithJobs(t, () => stop.promise);
+
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		assert.equal(exit.mock.callCount(), 0, "the exit waits for the stop");
+		stop.resolve();
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(exit.mock.callCount(), 1);
+		t.mock.timers.tick(JOB_STOP_BACKSTOP_MS);
+		assert.equal(exit.mock.callCount(), 1, "the backstop was cleared");
+	});
+
+	void it("exits at the backstop when the stop of the jobs does not settle", (t) => {
+		const exit = mockExit(t);
+		outcomeWithJobs(t, () => new Promise<void>(() => {}));
+
+		// The stop starts 750 ms after the outcome; the backstop runs JOB_STOP_BACKSTOP_MS from then.
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		t.mock.timers.tick(JOB_STOP_BACKSTOP_MS - 10);
+		assert.equal(exit.mock.callCount(), 0);
+		t.mock.timers.tick(10);
+		assert.equal(exit.mock.callCount(), 1);
+	});
+
+	void it("an operator takeover during the stop keeps the session open and lets jobs start again", async (t) => {
+		const exit = mockExit(t);
+		const stop = createDeferred<void>();
+		const { outcome, reopen } = outcomeWithJobs(t, () => stop.promise);
+
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+		outcome.suppressForcedExit();
+		t.mock.timers.tick(JOB_STOP_BACKSTOP_MS);
+		assert.equal(reopen.mock.callCount(), 0, "job starts stay refused while the stop runs");
+		stop.resolve();
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(reopen.mock.callCount(), 1);
 	});
 });

@@ -1,7 +1,6 @@
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
 import { STOP_ESCALATION_MS } from "../runtime/background-job-group.ts";
-import { listJobs } from "../runtime/background-jobs.ts";
-import { stopBackgroundJobsAtSessionEnd } from "../runtime/background-jobs-session-end.ts";
+import { type ForcedExitJobs, SESSION_JOBS } from "../runtime/background-jobs-session-end.ts";
 import { endOpenQuestion, forgetOpenQuestion, openQuestion, releaseAnswerWaits } from "../runtime/open-question.ts";
 import type { JsonObject } from "../session/session-json.ts";
 
@@ -46,12 +45,14 @@ const FORCED_EXIT_DELAY_MS = 750;
 
 // The stop of the jobs ends on its own timers (SIGKILL after STOP_ESCALATION_MS, a verdict half a second later);
 // this backstop ends the process if the stop does not settle for another reason.
-const JOB_STOP_BACKSTOP_MS = STOP_ESCALATION_MS + 3000;
+export const JOB_STOP_BACKSTOP_MS = STOP_ESCALATION_MS + 3000;
 
 export interface QuestionOutcomeDeps {
 	writeExitSignal: (payload: JsonObject, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
 	requestShutdown: (ctx: { shutdown: () => void }) => void;
 	getOutputTokens: () => number;
+	/** The session's background jobs, which the forced exit stops first (default: this process's jobs). */
+	jobs?: ForcedExitJobs;
 }
 
 export interface QuestionOutcome {
@@ -112,6 +113,7 @@ export function installQuestionOutcome(
 	let shutDown = false;
 	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
+	const jobs = deps.jobs ?? SESSION_JOBS;
 
 	// Re-checked at every exit point: an operator who took over meanwhile owns the pane.
 	function exitUnlessSuppressed() {
@@ -124,7 +126,7 @@ export function installQuestionOutcome(
 		exitTimer = backstop;
 
 		try {
-			await stopBackgroundJobsAtSessionEnd();
+			await jobs.stopForExit();
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			console.error(`[pi-subagents] stopping background jobs before the forced exit failed: ${reason}`);
@@ -134,6 +136,8 @@ export function installQuestionOutcome(
 			if (exitTimer === backstop) exitTimer = undefined;
 		}
 
+		// An operator who took over during the stop keeps the session, and may start jobs again.
+		if (exitSuppressed) jobs.reopen();
 		exitUnlessSuppressed();
 	}
 
@@ -143,7 +147,7 @@ export function installQuestionOutcome(
 
 			if (exitSuppressed) return;
 
-			if (listJobs().length === 0) {
+			if (!jobs.any()) {
 				process.exit(0);
 
 				return;

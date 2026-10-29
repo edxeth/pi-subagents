@@ -3,7 +3,7 @@ import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
-import { startJob, stopJob } from "../../src/runtime/background-jobs.ts";
+import { startJob, stopAllJobs, stopJob } from "../../src/runtime/background-jobs.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durable-turn.ts";
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
 import { parentMessageSink } from "../../src/runtime/parent-delivery.ts";
@@ -132,8 +132,10 @@ function startJobFor(t: TestContext, pi: () => ExtensionAPI) {
 			),
 	});
 
-	t.after(() => {
+	// The registry is the process's: a job left in it, ended or not, would change a later suite's forced exit.
+	t.after(async () => {
 		stopJob(job.id);
+		await stopAllJobs();
 	});
 
 	return job;

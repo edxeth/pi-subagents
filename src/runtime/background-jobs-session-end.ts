@@ -1,4 +1,4 @@
-import { type BackgroundJob, stopAllJobs } from "./background-jobs.ts";
+import { type BackgroundJob, closeJobAdmission, listJobs, reopenJobAdmission, stopAllJobs } from "./background-jobs.ts";
 
 /**
  * Jobs end with the session (ADR 0007, item 8). Two paths end a session for
@@ -28,3 +28,24 @@ export async function stopBackgroundJobsAtSessionEnd(
 ): Promise<void> {
 	for (const job of await stop()) warn(unprovenStopWarning(job));
 }
+
+/** The jobs a child's forced exit stops first (`question-outcome.ts`); a test passes its own. */
+export interface ForcedExitJobs {
+	/** Whether this process holds a job: a running one, or an ended one whose stop may still run. */
+	any: () => boolean;
+	/** Refuse new jobs, then stop every job as the session's end does. */
+	stopForExit: () => Promise<void>;
+	/** The exit did not come (an operator took the session over): jobs start again. */
+	reopen: () => void;
+}
+
+export const SESSION_JOBS: ForcedExitJobs = {
+	any: () => listJobs().length > 0,
+	stopForExit: () => {
+		// Closed before the stop takes its list of jobs: a model that keeps calling tools cannot add one it misses.
+		closeJobAdmission();
+
+		return stopBackgroundJobsAtSessionEnd();
+	},
+	reopen: reopenJobAdmission,
+};
