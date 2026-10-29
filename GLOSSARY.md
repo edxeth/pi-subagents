@@ -162,8 +162,12 @@ The open run of a print-mode (`pi -p` or `--mode json`) parent while children it
 _Avoid_: Settle hold, keep-alive.
 
 **Background job**:
-A shell command a session runs with `background_command` so its tool call returns at once: the command runs detached in its own process group with its output in a log file, and its exit status and the end of its log come back as a message, the way a child's result does. A job ends with its shell's exit, a stop, its time limit, or the session's end. It keeps a parent's tool calls short, so its children's messages reach it.
+A shell command a session runs with `background_command` so its tool call returns at once: the command runs detached in its own process group with its output in a log file, and its exit status and the end of its log come back as a message, the way a child's result does. A job ends with its shell's exit, a stop, its time limit, or the session's end. It keeps a parent's tool calls short, so its children's messages reach it. While it runs it keeps a crash record, so the next session start in the project finds it when its session's process crashed.
 _Avoid_: Background task, async command, detached process.
+
+**Leftover**:
+A process a background job's command left running in the job's process group when its shell exited by itself. The exit message names the leftovers with their pids; `stop` of the ended job ends them while one of the named processes is still there; the session's end leaves them, as they are the command's own, and the job's crash record stays while one lives.
+_Avoid_: Orphan (that is a job whose session's process crashed), zombie (a process that has exited and waits to be reaped; never a leftover).
 
 **Observation**:
 A view of a descendant's state and recent steps that the runtime computes without a model call and that an ancestor reads without asking the descendant. A tree member observes only its own descendants, at any depth: members below its children are found through the tree directory. Only the direct parent receives a descendant's needs-attention alerts.

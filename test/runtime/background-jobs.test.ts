@@ -2,19 +2,31 @@ import { execFile, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { LOG_CUT_MARKER_PREFIX } from "../../src/runtime/background-job-log.ts";
 import {
 	type BackgroundJob,
 	findJob,
-	type StopInspector,
+	type JobRecordStore,
 	listJobs,
-	readLogTail,
+	type ProcessTools,
+	type ProcessToolsLoader,
+	refreshLeftovers,
 	runningJobCount,
 	startJob,
 	STOP_ESCALATION_MS,
 	stopAllJobs,
 	stopJob,
+	stopLeftovers,
 	subscribeJobs,
 } from "../../src/runtime/background-jobs.ts";
+import {
+	createProcessGroupInspector,
+	PS_IDENTITY_ARGS,
+	type ProcessTableReader,
+	readProcessRows,
+	readProcessTableWithPs,
+} from "../../src/runtime/process-group-liveness.ts";
+import { mock } from "node:test";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 
 /** Long enough for the SIGKILL escalation (2 s) to land on a loaded machine. */
@@ -37,10 +49,16 @@ function isLive(pid: number): boolean {
 	return stat !== "" && !stat.startsWith("Z");
 }
 
-function started(
-	command: string,
-	options: { timeoutMs?: number; cwd?: string; dir?: string; inspector?: StopInspector } = {},
-) {
+interface StartedOptions {
+	timeoutMs?: number;
+	cwd?: string;
+	dir?: string;
+	processTools?: ProcessToolsLoader;
+	logSizeLimitBytes?: number;
+	records?: JobRecordStore;
+}
+
+function started(command: string, options: StartedOptions = {}) {
 	const dir = options.dir ?? createTestDir();
 	let end!: (job: BackgroundJob) => void;
 
@@ -54,21 +72,122 @@ function started(
 		timeoutMs: options.timeoutMs,
 		logPathFor: (id) => join(dir, "logs", `${id}.log`),
 		onEnd: end,
-		inspector: options.inspector,
+		processTools: options.processTools,
+		logSizeLimitBytes: options.logSizeLimitBytes,
+		records: options.records,
 	});
 
 	return { dir, job, ended };
 }
 
+/** The production process tools over a process table reader of the test's choice; a failed listing reads as no rows, as in production. */
+function toolsReading(readProcessTable: ProcessTableReader): ProcessTools {
+	return {
+		inspector: createProcessGroupInspector({ readProcessTable }),
+		readRows: () =>
+			readProcessTable(PS_IDENTITY_ARGS).then(
+				(table) => readProcessRows(table),
+				() => undefined,
+			),
+	};
+}
+
 /**
- * An inspector whose scan never answers (a `ps` past its own timeout): the stop can neither confirm nor refute
+ * Process tools whose scan never answers (a `ps` past its own timeout): the stop can neither confirm nor refute
  * live members by its deadline, so its verdict is "not seen stopped", while its timers must still act on time.
  */
-const stalledInspector: StopInspector = async () => ({
-	groupExists: () => true,
-	knownStopped: () => false,
-	mayHaveLiveMembers: () => new Promise(() => {}),
+const stalledTools: ProcessToolsLoader = async () => ({
+	inspector: { groupExists: () => true, knownStopped: () => false, mayHaveLiveMembers: () => new Promise(() => {}) },
+	readRows: () => new Promise(() => {}),
 });
+
+/** Process tools whose listing fails: the exit scan can neither name nor deny leftovers. */
+const failingTools: ProcessToolsLoader = async () => toolsReading(() => Promise.reject(new Error("ps failed")));
+
+/** The real process table, answered this much later: the exit scan of a job takes at least that long. */
+function slowTools(delayMs: number): ProcessToolsLoader {
+	return async () =>
+		toolsReading(async (args) => {
+			await new Promise((resolve) => setTimeout(resolve, delayMs));
+
+			return readProcessTableWithPs(args);
+		});
+}
+
+/**
+ * Process tools whose every listing waits for the test: `release()` answers the oldest pending read with the real
+ * table, `fail()` with an error. The exit scan, a leftover stop and a status each read once, in that order. With
+ * `scriptedStop`, a stop's group inspection answers "gone" when the test opens the stop gate instead of reading ps,
+ * so a cleanup verdict can be placed exactly, whatever a late-reaping runner leaves behind.
+ */
+function heldTools(options: { scriptedStop?: boolean } = {}) {
+	const pending: Array<{ resolve: (table: string) => void; reject: (error: Error) => void; args: readonly string[] }> =
+		[];
+
+	let openStopGate!: () => void;
+
+	const stopGate = new Promise<false>((resolve) => {
+		openStopGate = () => resolve(false);
+	});
+
+	const loader: ProcessToolsLoader = async () => {
+		const tools = toolsReading(
+			(args) =>
+				new Promise<string>((resolve, reject) => {
+					pending.push({ resolve, reject, args });
+				}),
+		);
+
+		if (!options.scriptedStop) return tools;
+
+		return {
+			...tools,
+			inspector: { groupExists: () => true, knownStopped: () => false, mayHaveLiveMembers: () => stopGate },
+		};
+	};
+
+	return {
+		loader,
+		pending,
+		openStopGate: () => openStopGate(),
+		release: async () => {
+			const read = pending.shift();
+
+			assert.ok(read, "a listing is pending");
+			read.resolve(await readProcessTableWithPs(read.args));
+		},
+		fail: () => {
+			const read = pending.shift();
+
+			assert.ok(read, "a listing is pending");
+			read.reject(new Error("ps failed"));
+		},
+	};
+}
+
+/** A record store over a folder: the record of a job is a file named after its id. */
+function recordStore(dir: string) {
+	const written: string[] = [];
+
+	const store: JobRecordStore = {
+		write: (job) => {
+			const path = join(dir, `${job.id}.json`);
+
+			writeFileSync(path, JSON.stringify({ id: job.id, pid: job.pid }));
+			written.push(path);
+
+			return path;
+		},
+		remove: (path) => {
+			spawnSync("rm", ["-f", path]);
+		},
+	};
+
+	return { store, written };
+}
+
+/** A command that leaves a `sleep` in the job's group and exits by itself, with the sleeper's pid in child.pid. */
+const LEAVES_SLEEPER = `${LONG_COMMAND} & echo $! > child.pid; exit 0`;
 
 async function grandchildPid(dir: string): Promise<number> {
 	await waitUntil(() => existsSync(join(dir, "child.pid")), "the grandchild's pid file", WAIT_MS);
@@ -139,7 +258,7 @@ void describe("background jobs", () => {
 	});
 
 	void it("a scan that cannot answer by the deadline delays neither the SIGKILL nor the return, and the job is reported as not seen stopped", async () => {
-		const { dir, job } = started(TERM_IMMUNE_GRANDCHILD, { inspector: stalledInspector });
+		const { dir, job } = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
 		const grandchild = await grandchildPid(dir);
 		const stoppedAt = Date.now();
 
@@ -282,18 +401,390 @@ void describe("background jobs", () => {
 		assert.equal(isLive(grandchild), false, "the TERM-immune grandchild is gone when the parent has exited");
 	});
 
-	void it("readLogTail returns the last lines and whether the log has more before them", () => {
-		const dir = createTestDir();
-		const path = join(dir, "tail.log");
+	void it("cuts the log of a chatty job at the limit, keeps the job running, and counts the cuts", async () => {
+		const { job, ended } = started("while true; do echo line of output; done", { logSizeLimitBytes: 64 * 1024 });
 
-		writeFileSync(path, "one\ntwo\nthree\n");
-		assert.deepEqual(readLogTail(path, 2), { lines: ["two", "three"], more: true });
-		assert.deepEqual(readLogTail(path, 10), { lines: ["one", "two", "three"], more: false });
-		writeFileSync(path, "");
-		assert.deepEqual(readLogTail(path, 2), { lines: [], more: false });
-		assert.deepEqual(readLogTail(join(dir, "missing.log"), 2), { lines: [], more: false });
-		// Beyond the window the first line is cut, so it is dropped and the log has more.
-		writeFileSync(path, `${"x".repeat(70 * 1024)}\nlast\n`);
-		assert.deepEqual(readLogTail(path, 5), { lines: ["last"], more: true });
+		await waitUntil(() => (findJob(job.id)?.logCuts ?? 0) >= 2, "two cuts", WAIT_MS);
+		assert.equal(job.state, "running", "the job runs on after a cut");
+		assert.ok(readFileSync(job.logPath, "utf8").includes(LOG_CUT_MARKER_PREFIX), "the log holds the cut marker");
+		stopJob(job.id);
+		assert.equal((await ended).state, "stopped");
+	});
+
+	void it("never cuts the log of a job that stays under the limit", async () => {
+		const { job, ended } = started("echo hello", { logSizeLimitBytes: 64 * 1024 });
+
+		assert.equal((await ended).logCuts, 0);
+		assert.equal(readFileSync(job.logPath, "utf8"), "hello\n");
+	});
+
+	void it("keeps capping the log of a writer the command left behind, until that writer is stopped", async () => {
+		const { job, ended } = started("(while true; do echo left behind; done) & exit 0", {
+			logSizeLimitBytes: 64 * 1024,
+		});
+
+		const end = await ended;
+
+		assert.equal(end.state, "exited");
+		assert.equal(end.exitCode, 0);
+		assert.equal(end.leftovers?.kind, "processes", "the writer is a leftover");
+		const cutsAtEnd = end.logCuts;
+
+		await waitUntil(() => (findJob(job.id)?.logCuts ?? 0) > cutsAtEnd + 1, "cuts after the shell's exit", WAIT_MS);
+		assert.equal(await stopLeftovers(job.id), "signaled");
+		await waitUntil(() => findJob(job.id)?.leftovers === undefined, "the leftover writer to be gone", WAIT_MS);
+		const cutsAfterStop = findJob(job.id)?.logCuts ?? 0;
+
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		assert.equal(findJob(job.id)?.logCuts, cutsAfterStop, "no cut once the writer is gone");
+	});
+
+	void it("a command that leaves a process in its group ends as exited with the leftover named, and stopLeftovers ends it", async () => {
+		const { dir, job, ended } = started(LEAVES_SLEEPER);
+		const end = await ended;
+		const sleeper = await grandchildPid(dir);
+
+		assert.equal(end.state, "exited");
+		assert.equal(end.exitCode, 0);
+		assert.deepEqual(
+			end.leftovers?.kind === "processes" ? end.leftovers.members.map((member) => member.pid) : undefined,
+			[sleeper],
+		);
+		assert.ok(isLive(sleeper), "the leftover runs after the job's end");
+		assert.equal(runningJobCount(), 0, "a job with leftovers has ended");
+		assert.equal(stopJob(job.id)?.state, "exited", "a plain stop of an exited job changes nothing");
+		assert.ok(isLive(sleeper));
+		assert.equal(await stopLeftovers(job.id), "signaled");
+		await waitUntil(() => !isLive(sleeper), "the leftover to end", WAIT_MS);
+		await waitUntil(() => findJob(job.id)?.leftovers === undefined, "the leftovers to be forgotten", WAIT_MS);
+		assert.equal(await stopLeftovers(job.id), "none");
+	});
+
+	void it("a leftover that ended by itself is found gone at the next stop, without a signal to its reused group id", async () => {
+		const { dir, job, ended } = started("sleep 0.3 & echo $! > child.pid; exit 0");
+		const end = await ended;
+		const sleeper = await grandchildPid(dir);
+
+		assert.equal(end.leftovers?.kind, "processes");
+		await waitUntil(() => !isLive(sleeper), "the short leftover to end", WAIT_MS);
+		assert.equal(await stopLeftovers(job.id), "gone");
+		assert.equal(findJob(job.id)?.leftovers, undefined);
+		assert.equal(await refreshLeftovers(job.id), undefined);
+	});
+
+	void it("a plain command reports no leftovers, and so does one whose group holds only a zombie", async () => {
+		const plain = await started("true").ended;
+
+		assert.equal(plain.leftovers, undefined);
+		// perl forks a child that exits at once, leaves the job's group itself, then waits long enough for the child to
+		// be a zombie before it lets the shell exit: the job's group then holds only that zombie, which never runs again.
+
+		const zombieOnly = started(
+			"perl -e 'my $c = fork; if ($c == 0) { select(undef, undef, undef, 0.05); exit 0 } setpgrp(0, 0); " +
+				'select(undef, undef, undef, 0.3); open(my $f, ">", "ready"); close $f; sleep 30\' & echo $! > perl.pid; ' +
+				"until [ -e ready ]; do sleep 0.01; done; exit 0",
+		);
+
+		try {
+			const end = await zombieOnly.ended;
+
+			assert.equal(end.state, "exited");
+			assert.equal(end.exitCode, 0);
+			assert.equal(end.leftovers, undefined, "a zombie is not a running process");
+		} finally {
+			process.kill(Number(readFileSync(join(zombieOnly.dir, "perl.pid"), "utf8").trim()), "SIGKILL");
+		}
+	});
+
+	void it("says when the group after the exit could not be read, and never signals what it could not confirm", async () => {
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: failingTools });
+		const sleeper = await grandchildPid(dir);
+
+		try {
+			assert.deepEqual((await ended).leftovers, { kind: "unconfirmed" });
+			assert.equal(await stopLeftovers(job.id), "unconfirmed");
+			assert.ok(isLive(sleeper), "nothing was signaled");
+		} finally {
+			process.kill(sleeper, "SIGKILL");
+		}
+	});
+
+	void it("the time limit does not fire during the exit scan: the command's own exit is its end", async () => {
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { timeoutMs: 300, processTools: slowTools(600) });
+		const sleeper = await grandchildPid(dir);
+
+		try {
+			const end = await ended;
+
+			assert.equal(end.state, "exited");
+			assert.equal(end.exitCode, 0);
+			assert.ok(isLive(sleeper), "the time limit of the command did not reach what it left behind");
+			assert.equal(end.leftovers?.kind, "processes");
+		} finally {
+			process.kill(sleeper, "SIGKILL");
+		}
+
+		assert.equal(findJob(job.id)?.state, "exited");
+	});
+
+	void it("a stop during the exit scan reaches what the command left behind and keeps the command's own exit", async () => {
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: slowTools(600) });
+		const sleeper = await grandchildPid(dir);
+
+		await waitUntil(() => findJob(job.id)?.exitCode === 0, "the shell's exit to be recorded", WAIT_MS);
+		assert.equal(findJob(job.id)?.state, "running", "the exit scan is in progress");
+		stopJob(job.id);
+		await waitUntil(() => !isLive(sleeper), "the stop to reach the leftover", WAIT_MS);
+		const end = await ended;
+
+		assert.equal(end.state, "exited", "the command exited by itself; the stop ended only what it left behind");
+		assert.equal(end.exitCode, 0);
+	});
+
+	void it("the session's end during an exit scan does not wait for it, leaves what the command left behind, and the late report goes nowhere", async () => {
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: slowTools(600) });
+		const sleeper = await grandchildPid(dir);
+
+		await waitUntil(() => findJob(job.id)?.exitCode === 0, "the shell's exit to be recorded", WAIT_MS);
+		const startedAt = Date.now();
+
+		try {
+			assert.deepEqual(await stopAllJobs(), []);
+			assert.ok(Date.now() - startedAt < 500, "the session's end did not await the scan");
+			assert.ok(isLive(sleeper), "a leftover is the command's own at the session's end too");
+			const end = await ended;
+
+			assert.equal(end.state, "exited");
+			assert.equal(end.stoppedBySessionEnd, true, "a report after the session's end reaches nobody");
+			assert.deepEqual(listJobs(), []);
+		} finally {
+			process.kill(sleeper, "SIGKILL");
+		}
+	});
+
+	void it("writes the crash record once the process is known and removes it with the processes", async () => {
+		const dir = createTestDir();
+		const { store, written } = recordStore(dir);
+		const exited = started("true", { records: store });
+
+		assert.equal(written.length, 1);
+		assert.equal(existsSync(written[0]), true);
+		assert.equal(JSON.parse(readFileSync(written[0], "utf8")).pid, exited.job.pid);
+		await exited.ended;
+		assert.equal(existsSync(written[0]), false, "gone with the command's own exit");
+		const stopped = started(LONG_COMMAND, { records: store });
+
+		stopJob(stopped.job.id);
+		await stopped.ended;
+		await waitUntil(() => !existsSync(written[1]), "the record to go once the group is seen gone", WAIT_MS);
+		const leftovers = started(LEAVES_SLEEPER, { dir, records: store });
+		const sleeper = await grandchildPid(dir);
+
+		try {
+			await leftovers.ended;
+			assert.equal(existsSync(written[2]), true, "the record lives while a process of the job lives");
+			assert.equal(await stopLeftovers(leftovers.job.id), "signaled");
+			await waitUntil(() => !existsSync(written[2]), "the record to go with the leftover", WAIT_MS);
+		} finally {
+			if (isLive(sleeper)) process.kill(sleeper, "SIGKILL");
+		}
+
+		const brief = started("sleep 0.3 & echo $! > child.pid; exit 0", { dir, records: store });
+
+		await brief.ended;
+		assert.equal(existsSync(written[3]), true);
+		await waitUntil(
+			() => !isLive(Number(readFileSync(join(dir, "child.pid"), "utf8").trim())),
+			"the short leftover",
+			WAIT_MS,
+		);
+		assert.equal(await refreshLeftovers(brief.job.id), undefined);
+		assert.equal(existsSync(written[3]), false, "a look that finds the leftovers gone removes the record");
+	});
+
+	void it("keeps the crash record of a stop that was not seen complete, so the next session start can find the group", async () => {
+		const dir = createTestDir();
+		const { store, written } = recordStore(dir);
+		const { job } = started(TERM_IMMUNE_GRANDCHILD, { dir, records: store, processTools: stalledTools });
+		const grandchild = await grandchildPid(dir);
+
+		stopJob(job.id);
+		await waitUntil(() => !isLive(grandchild), "the escalation to end the grandchild", WAIT_MS);
+		assert.deepEqual(
+			(await stopAllJobs()).map((entry) => entry.id),
+			[job.id],
+		);
+		assert.equal(existsSync(written[0]), true, "an unproven stop keeps its record");
+	});
+
+	void it("a crash record that cannot be removed is noted on the job, which still ends for everyone", async () => {
+		const dir = createTestDir();
+		const { store, written } = recordStore(dir);
+
+		const stuck: JobRecordStore = {
+			write: store.write,
+			remove: (path) => {
+				throw new Error(`EACCES: ${path} is pinned`);
+			},
+		};
+
+		const end = await started("true", { records: stuck }).ended;
+
+		assert.equal(end.state, "exited");
+		assert.equal(runningJobCount(), 0);
+		assert.match(end.recordError ?? "", new RegExp(`^the crash record ${written[0]} could not be removed: EACCES: `));
+		assert.equal(existsSync(written[0]), true, "the sweep at a later session start removes it");
+	});
+
+	void it("a crash record that cannot be written is noted on the job, which runs on", async () => {
+		const broken: JobRecordStore = {
+			write: () => {
+				throw new Error("EACCES: no records here");
+			},
+			remove: () => {},
+		};
+
+		const { job, ended } = started(LONG_COMMAND, { records: broken });
+
+		assert.equal(job.state, "running");
+		assert.match(job.recordError ?? "", /crash record could not be written: EACCES: no records here/);
+		stopJob(job.id);
+		assert.equal((await ended).state, "stopped");
+	});
+	void it("a status that reads the group while a stop's cleanup clears the leftovers finds them gone, and nothing throws", async () => {
+		const held = heldTools({ scriptedStop: true });
+
+		const { dir, job, ended } = started(TERM_IMMUNE_GRANDCHILD.replace("; wait", "; exit 0"), {
+			processTools: held.loader,
+		});
+
+		const grandchild = await grandchildPid(dir);
+
+		try {
+			await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+			await held.release();
+			assert.equal((await ended).leftovers?.kind, "processes");
+			const stopping = stopLeftovers(job.id);
+
+			await waitUntil(() => held.pending.length === 1, "the stop's listing", WAIT_MS);
+			await held.release();
+			assert.equal(await stopping, "signaled");
+			// The status's listing waits; meanwhile the stop's cleanup gets its verdict (gone) and clears the leftovers.
+			const refreshing = refreshLeftovers(job.id);
+
+			await waitUntil(() => held.pending.length === 1, "the status's listing", WAIT_MS);
+			held.openStopGate();
+			await waitUntil(() => findJob(job.id)?.leftovers === undefined, "the cleanup to clear the leftovers", WAIT_MS);
+			await held.release();
+			assert.equal(await refreshing, undefined);
+		} finally {
+			// The scripted verdict signaled nothing beyond the SIGTERM the leftover ignores.
+			if (isLive(grandchild)) process.kill(grandchild, "SIGKILL");
+		}
+	});
+
+	void it("a leftover that starts a successor in the group and exits leaves the group unconfirmed: kept, never signaled", async () => {
+		// A, the recorded leftover, starts B after the exit scan and exits; B runs on in the job's group.
+		const { dir, job, ended } = started(
+			"bash -c 'sleep 0.5; sleep 30 & echo $! > successor.pid; exec sleep 0.2' & echo $! > child.pid; exit 0",
+		);
+
+		const end = await ended;
+		const a = await grandchildPid(dir);
+		const recorded = end.leftovers?.kind === "processes" ? end.leftovers.members.map((member) => member.pid) : [];
+
+		assert.ok(recorded.includes(a), `A among the recorded leftovers: ${recorded.join(", ")}`);
+		await waitUntil(() => existsSync(join(dir, "successor.pid")), "the successor", WAIT_MS);
+		const b = Number(readFileSync(join(dir, "successor.pid"), "utf8").trim());
+
+		assert.ok(!recorded.includes(b), "B was started after the scan");
+
+		try {
+			await waitUntil(() => recorded.every((pid) => !isLive(pid)), "the recorded leftovers to end", WAIT_MS);
+			assert.ok(isLive(b));
+			assert.deepEqual(await refreshLeftovers(job.id), { kind: "unconfirmed" });
+			assert.equal(await stopLeftovers(job.id), "unconfirmed");
+			assert.ok(isLive(b), "an unproven group is never signaled");
+			assert.equal(
+				findJob(job.id)?.leftovers?.kind,
+				"unconfirmed",
+				"the job still knows the group may hold its leftovers",
+			);
+		} finally {
+			process.kill(b, "SIGKILL");
+		}
+
+		await waitUntil(() => !isLive(b), "the successor to end", WAIT_MS);
+		assert.equal(await refreshLeftovers(job.id), undefined, "nothing runs there any more");
+	});
+
+	void it("a stop during the exit scan signals nothing until the scan has proven what the command left behind", async () => {
+		const held = heldTools();
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: held.loader });
+		const sleeper = await grandchildPid(dir);
+
+		await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+		assert.equal(findJob(job.id)?.exitCode, 0, "the shell has exited");
+		stopJob(job.id);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		assert.ok(isLive(sleeper), "no signal on the group number alone");
+		await held.release();
+		const end = await ended;
+
+		assert.equal(end.state, "exited");
+		assert.equal(end.leftovers?.kind, "processes");
+		await waitUntil(() => held.pending.length === 1, "the deferred stop's listing", WAIT_MS);
+		await held.release();
+		await waitUntil(() => !isLive(sleeper), "the proven leftover to be stopped", WAIT_MS);
+	});
+
+	void it("a stop during an exit scan that cannot read the group signals nothing at all", async () => {
+		const held = heldTools();
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: held.loader });
+		const sleeper = await grandchildPid(dir);
+
+		try {
+			await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+			stopJob(job.id);
+			held.fail();
+			const end = await ended;
+
+			assert.equal(end.state, "exited");
+			assert.deepEqual(end.leftovers, { kind: "unconfirmed" });
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.ok(isLive(sleeper), "an unconfirmed group is never signaled");
+			assert.equal(held.pending.length, 0, "no stop was attempted");
+		} finally {
+			process.kill(sleeper, "SIGKILL");
+		}
+	});
+
+	void it("a report that throws is said on stderr, and the job still ends for its subscribers", async () => {
+		const dir = createTestDir();
+		const errors = mock.method(console, "error", () => {});
+		const changes: number[] = [];
+		const unsubscribe = subscribeJobs(() => changes.push(runningJobCount()));
+
+		try {
+			const job = startJob({
+				command: "true",
+				cwd: dir,
+				logPathFor: (id) => join(dir, `${id}.log`),
+				onEnd: () => {
+					throw new Error("the sink is gone");
+				},
+			});
+
+			await waitUntil(() => findJob(job.id)?.state === "exited", "the job to end", WAIT_MS);
+			assert.deepEqual(changes, [1, 0], "the subscribers heard the end");
+			assert.equal(errors.mock.callCount(), 1);
+			assert.match(
+				String(errors.mock.calls[0].arguments[0]),
+				new RegExp(`^\\[pi-subagents\\] the end of background job ${job.id} could not be reported: the sink is gone$`),
+			);
+		} finally {
+			unsubscribe();
+			errors.mock.restore();
+		}
 	});
 });

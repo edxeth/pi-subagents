@@ -76,6 +76,14 @@ await import("./runtime/durable-turn-process.test.ts");
 
 await import("./runtime/background-jobs.test.ts");
 
+await import("./runtime/background-job-log.test.ts");
+
+await import("./runtime/background-job-log-retention.test.ts");
+
+await import("./runtime/background-job-records.test.ts");
+
+await import("./runtime/background-job-sweep.test.ts");
+
 await import("./runtime/question-intake.test.ts");
 
 await import("./runtime/claimed-letter-recovery.test.ts");

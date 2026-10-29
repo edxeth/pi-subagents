@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import { readdirSync, realpathSync } from "node:fs";
+import { mock } from "node:test";
 import { dirname, resolve as resolvePath } from "node:path";
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
 import type { BeforeAgentStartEventResult, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
@@ -11,6 +13,7 @@ import {
 	resetSubagentBatchStopRequest,
 } from "../src/runtime/state.ts";
 import { getArtifactProjectName } from "../src/artifact-storage.ts";
+import { jobRecordsDir, writeJobRecord } from "../src/runtime/background-job-records.ts";
 import { readVerifiedRunDeliveryReceipt, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import {
 	afterEach,
@@ -31,6 +34,7 @@ import {
 } from "./support/index.ts";
 import { beforeAgentStartEvent, messageEndEvent, toolCallEvent, turnStartEvent } from "./tools/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
+import { rendererTheme } from "./support/theme.ts";
 import { adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
 import { createCommittedRepository, isolateGitForSuite } from "./support/git-repository.ts";
 
@@ -102,6 +106,16 @@ function makeAgentsRoot(dir: string): string {
 	process.env.PI_CODING_AGENT_DIR = join(dir, "agent-root");
 
 	return agentsDir;
+}
+
+/** The identity of a process that has ended: its pid is listed no more. */
+async function goneProcessBirth(): Promise<{ pid: number; startedAt: number }> {
+	const child = spawn("/bin/bash", ["-c", "true"], { stdio: "ignore" });
+	const startedAt = Date.now();
+
+	await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+
+	return { pid: child.pid ?? 0, startedAt };
 }
 
 function makeCtx(dir: string) {
@@ -880,6 +894,79 @@ void describe("subagents extension wiring", () => {
 				),
 				[],
 			);
+		});
+
+		void it("shows the background job sweep's notice on the session's screen, or on stderr when the session has no screen", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			const gone = await goneProcessBirth();
+
+			const record = () =>
+				writeJobRecord(jobRecordsDir(dir), {
+					version: 1,
+					sessionId: "s-crashed",
+					jobId: "j-0001",
+					command: "sleep 30",
+					cwd: dir,
+					logPath: join(dir, "j-0001.log"),
+					job: gone,
+					owner: gone,
+				});
+
+			record();
+
+			const screen = extensionContext({
+				cwd: dir,
+				hasUI: true,
+				ui: recordingUi({ theme: rendererTheme() }),
+				sessionManager: SessionManager.inMemory(dir),
+			});
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, screen);
+			const sweepNotice = () => screen.ui.notifications.find((item) => item.message.startsWith("Background job "));
+
+			assert.ok(await until(() => sweepNotice() !== undefined), "the job sweep's notice arrives");
+			assert.equal(sweepNotice()?.type, "info", JSON.stringify(screen.ui.notifications));
+			assert.match(
+				sweepNotice()?.message ?? "",
+				/^Background job j-0001 of session s-crashed has ended, and nothing it ran is left; its record is removed\. Log: /,
+			);
+			await host.shutdownSession(screen);
+
+			record();
+			const warnings: string[] = [];
+			const warn = mock.method(console, "warn", (message: string) => warnings.push(message));
+			const headless = makeCtx(dir);
+
+			try {
+				await host.emitAndCollect({ type: "session_start", reason: "startup" }, headless);
+				assert.ok(await until(() => warnings.length > 0), "the notice reaches stderr");
+				assert.match(warnings[0], /^\[pi-subagents\] Background job j-0001 of session s-crashed has ended/);
+				assert.deepEqual(headless.ui.notifications, []);
+			} finally {
+				warn.mock.restore();
+			}
+
+			await host.shutdownSession(headless);
+		});
+
+		void it("loads the background job sweep only through a dynamic import from its scheduler, which session start schedules", () => {
+			const sourceRoot = join(import.meta.dirname, "..", "src");
+			const scheduler = readFileSync(join(sourceRoot, "runtime", "background-job-leftover-sweep.ts"), "utf8");
+			const sweepModule = join(sourceRoot, "runtime", "background-job-sweep.ts");
+
+			assert.ok(scheduler.includes('await import("./background-job-sweep.ts")'));
+			assert.deepEqual(
+				listFiles(sourceRoot).filter((file) =>
+					staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>
+						[sweepModule, sweepModule.replace(/\.ts$/, "")].includes(resolvePath(dirname(file), specifier)),
+					),
+				),
+				[],
+			);
+			assert.ok(readFileSync(join(sourceRoot, "subagents.ts"), "utf8").includes("scheduleLeftoverJobSweep(ctx,"));
 		});
 	});
 

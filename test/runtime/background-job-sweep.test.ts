@@ -1,0 +1,512 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { getProjectArtifactsDir } from "../../src/artifact-storage.ts";
+import { scheduleLeftoverJobSweep } from "../../src/runtime/background-job-leftover-sweep.ts";
+import {
+	type JobRecord,
+	jobRecordsDir,
+	readJobRecords,
+	writeJobRecord,
+} from "../../src/runtime/background-job-records.ts";
+import { startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import {
+	PS_IDENTITY_ARGS,
+	readProcessStart,
+	readProcessTableWithPs,
+} from "../../src/runtime/process-group-liveness.ts";
+import {
+	formatJobSweepNotice,
+	isEmptyJobSweepNotice,
+	type JobSweepNotice,
+	sweepLeftoverJobs,
+} from "../../src/runtime/background-job-sweep.ts";
+import { mock } from "node:test";
+import { afterEach, assert, createTestDir, describe, extensionContext, it, waitUntil } from "../support/index.ts";
+
+/** Long enough for a stop's SIGTERM to land and be seen on a loaded machine. */
+const WAIT_MS = 5000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A process with its birth, as a record names one. */
+interface Birth {
+	pid: number;
+	startedAt: number;
+}
+
+/** Whether the process may still run: it exists and is not a zombie (`kill(pid, 0)` cannot tell). */
+function isLive(pid: number): boolean {
+	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
+
+	return stat !== "" && !stat.startsWith("Z");
+}
+
+/** The groups this test started; every one is killed after each case. */
+const groups = new Set<number>();
+
+function killGroups(): void {
+	for (const pid of groups) {
+		try {
+			process.kill(-pid, "SIGKILL");
+		} catch (error) {
+			if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+		}
+	}
+
+	groups.clear();
+}
+
+/** A shell in its own process group, a child of this process (so it is reaped), started now. */
+function group(command: string) {
+	const child = spawn("/bin/bash", ["-c", command], { detached: true, stdio: "ignore" });
+
+	assert.ok(child.pid !== undefined);
+	groups.add(child.pid);
+	const birth: Birth = { pid: child.pid, startedAt: Date.now() };
+	const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+
+	return { child, birth, exited };
+}
+
+/** The identity of a process that has ended: its pid is not listed any more. */
+async function goneBirth(): Promise<Birth> {
+	const ended = group("true");
+
+	await ended.exited;
+
+	return ended.birth;
+}
+
+/** A project folder with its own artifact root: records and logs land under it. */
+function project(): string {
+	const cwd = createTestDir();
+
+	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
+
+	return cwd;
+}
+
+function recordOf(cwd: string, overrides: Partial<JobRecord>) {
+	const record: JobRecord = {
+		version: 1,
+		sessionId: "s-1",
+		jobId: "j-0001",
+		command: "sleep 30",
+		cwd,
+		logPath: join(cwd, "j-0001.log"),
+		job: { pid: 1, startedAt: 0 },
+		owner: { pid: 1, startedAt: 0 },
+		...overrides,
+	};
+
+	const path = writeJobRecord(jobRecordsDir(cwd), record);
+
+	return { path, record };
+}
+
+function emptyExceptLogs(notice: JobSweepNotice): boolean {
+	return notice.stopped.length === 0 && notice.ended.length === 0 && notice.kept.length === 0;
+}
+
+void describe("background job sweep", () => {
+	afterEach(async () => {
+		killGroups();
+		await stopAllJobs();
+	});
+
+	void it("stops the job of a session whose process was killed, and removes its record", async () => {
+		const cwd = project();
+		const recordsDir = jobRecordsDir(cwd);
+		const fixture = join(import.meta.dirname, "..", "support", "background-jobs-crashed-parent.ts");
+		const parent = spawn(process.execPath, [fixture, recordsDir, cwd], { stdio: ["ignore", "pipe", "pipe"] });
+		let output = "";
+
+		parent.stdout.setEncoding("utf8");
+		parent.stdout.on("data", (chunk: string) => {
+			output += chunk;
+		});
+		await waitUntil(() => /^job \d+ /m.test(output), "the fixture's job", WAIT_MS);
+		const [, pidText, recordPath] = /^job (\d+) (\S+)/m.exec(output) ?? [];
+		const pid = Number(pidText);
+
+		groups.add(pid);
+		assert.ok(pid > 0 && existsSync(recordPath), output);
+		const records = readJobRecords(recordsDir);
+
+		assert.equal(records.length, 1);
+		assert.ok("record" in records[0]);
+		const { jobId } = records[0].record;
+		const parentExit = new Promise<void>((resolve) => parent.once("exit", () => resolve()));
+
+		parent.kill("SIGKILL");
+		await parentExit;
+		assert.ok(isLive(pid), "the job outlived its parent");
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(
+			notice.stopped.map((item) => ({
+				jobId: item.jobId,
+				sessionId: item.sessionId,
+				pid: item.pid,
+				seenStopped: item.seenStopped,
+			})),
+			[{ jobId, sessionId: "crashed-session", pid, seenStopped: true }],
+		);
+		assert.equal(isLive(pid), false, "the job was stopped");
+		assert.equal(existsSync(recordPath), false, "the record is gone with the job");
+		assert.match(
+			formatJobSweepNotice(notice),
+			/^Stopped background job j-[0-9a-f]{4} of session crashed-session \(pid \d+\), left running when that session's process ended: sleep 30\. Log: /,
+		);
+	});
+
+	void it("removes the record of a job that ended while nobody watched", async () => {
+		const cwd = project();
+		const { path, record } = recordOf(cwd, { job: await goneBirth(), owner: await goneBirth() });
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(
+			notice.ended.map((item) => item.jobId),
+			[record.jobId],
+		);
+		assert.equal(existsSync(path), false);
+		assert.match(
+			formatJobSweepNotice(notice),
+			/^Background job j-0001 of session s-1 has ended, and nothing it ran is left; its record is removed\. Log: /,
+		);
+	});
+
+	void it("leaves the record of a job whose session's process runs, in silence", async () => {
+		const cwd = project();
+		const owner = group("sleep 30");
+		const job = group("sleep 30");
+		const { path } = recordOf(cwd, { job: job.birth, owner: owner.birth });
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.ok(emptyExceptLogs(notice), JSON.stringify(notice));
+		assert.equal(existsSync(path), true);
+		assert.ok(isLive(job.birth.pid), "nothing was signaled");
+	});
+
+	void it("an owner pid listed with another start time is unproven: the record is kept and reported, nothing is signaled", async () => {
+		const cwd = project();
+		const other = group("sleep 30");
+		const job = group("sleep 30");
+
+		const { path } = recordOf(cwd, {
+			job: job.birth,
+			owner: { pid: other.birth.pid, startedAt: other.birth.startedAt - DAY_MS },
+		});
+
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(notice.stopped, []);
+		assert.equal(notice.kept.length, 1);
+		assert.match(
+			notice.kept[0].reason,
+			new RegExp(
+				`^the process ${other.birth.pid} that started job j-0001 in session s-1 is listed with another start time, so the sweep cannot tell whether that session is gone; if the job's processes are gone, delete the record$`,
+			),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		assert.ok(isLive(job.birth.pid), "a job whose session may still run is never signaled");
+		assert.ok(isLive(other.birth.pid));
+		assert.equal(existsSync(path), true);
+	});
+
+	void it("a process with the shell's pid but another birth is reported, never signaled", async () => {
+		const cwd = project();
+		const other = group("sleep 30");
+
+		const { path } = recordOf(cwd, {
+			job: { pid: other.birth.pid, startedAt: other.birth.startedAt - DAY_MS },
+			owner: await goneBirth(),
+		});
+
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(notice.stopped, []);
+		assert.equal(notice.kept.length, 1);
+		assert.equal(notice.kept[0].path, path);
+		assert.match(
+			notice.kept[0].reason,
+			/a process with pid \d+ runs, but it is not the shell of job j-0001 \(it started at another time\); if the job's processes are gone, delete the record/,
+		);
+		assert.ok(isLive(other.birth.pid));
+		assert.equal(existsSync(path), true);
+	});
+
+	void it("a group whose shell is gone is reported as possible leftovers, never signaled", async () => {
+		const cwd = project();
+		const shell = group("sleep 30 & exit 0");
+
+		await shell.exited;
+		const { path } = recordOf(cwd, { job: shell.birth, owner: await goneBirth() });
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(notice.stopped, []);
+		assert.equal(notice.kept.length, 1);
+		assert.match(
+			notice.kept[0].reason,
+			/^the shell of job j-0001 \(sleep 30\) has ended, and its process group \d+ still holds 1 process \(\d+\) that may be the command's leftovers; check them with ps before stopping them by hand$/,
+		);
+		assert.equal(existsSync(path), true);
+		const member = Number(/holds 1 process \((\d+)\)/.exec(notice.kept[0].reason)?.[1]);
+
+		assert.ok(isLive(member), "the possible leftover was not signaled");
+	});
+
+	void it("a record of this process is the registry's while it holds the job, and judged like any other once it does not", async () => {
+		const cwd = project();
+		const own = { pid: process.pid, startedAt: await readProcessStart(process.pid) };
+		const recordsDir = jobRecordsDir(cwd);
+		const dir = createTestDir();
+
+		const held = startJob({
+			command: "sleep 30",
+			cwd: dir,
+			logPathFor: (id) => join(dir, `${id}.log`),
+			onEnd: () => {},
+			records: {
+				write: (job) =>
+					writeJobRecord(recordsDir, {
+						version: 1,
+						sessionId: "s-own",
+						jobId: job.id,
+						command: job.command,
+						cwd: dir,
+						logPath: job.logPath,
+						job: { pid: job.pid ?? 0, startedAt: job.startedAt },
+						owner: own,
+					}),
+				remove: () => {},
+			},
+		});
+
+		const orphan = group("sleep 30");
+		const { path: orphanRecord } = recordOf(cwd, { jobId: "j-0002", job: orphan.birth, owner: own });
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(
+			notice.stopped.map((item) => item.jobId),
+			["j-0002"],
+			"the job of an earlier session in this process",
+		);
+		assert.equal(existsSync(orphanRecord), false);
+		assert.ok(held.pid !== undefined && isLive(held.pid), "the registry's own job runs on");
+		assert.equal(readJobRecords(recordsDir).length, 1, "its record stays");
+	});
+
+	void it("keeps every record when the process table cannot be read, and names the reason", async () => {
+		const cwd = project();
+		const job = group("sleep 30");
+		const { path } = recordOf(cwd, { job: job.birth, owner: await goneBirth() });
+		const notice = await sweepLeftoverJobs({ cwd, readProcessTable: () => Promise.reject(new Error("ps: not found")) });
+
+		assert.deepEqual(notice.stopped, []);
+		assert.equal(notice.kept.length, 1);
+		assert.match(notice.kept[0].reason, /^the process table could not be read \(ps\): ps: not found$/);
+		assert.ok(isLive(job.birth.pid));
+		assert.equal(existsSync(path), true);
+	});
+
+	void it("keeps a record it cannot read, with the reason", async () => {
+		const cwd = project();
+		const path = join(jobRecordsDir(cwd), "s-j-0000.json");
+
+		mkdirSync(jobRecordsDir(cwd), { recursive: true });
+		writeFileSync(path, "{ not json");
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.equal(notice.kept.length, 1);
+		assert.match(notice.kept[0].reason, /^the record could not be read: /);
+		assert.match(
+			formatJobSweepNotice(notice),
+			/^Kept the background job record .*s-j-0000\.json: the record could not be read: /,
+		);
+	});
+
+	void it("prunes the project's old job logs, keeping the log of every job that stays recorded", async () => {
+		const cwd = project();
+		const artifacts = getProjectArtifactsDir(cwd);
+		const eightDaysAgo = (Date.now() - 8 * DAY_MS) / 1000;
+
+		const logs = ["recorded", "stale"].map((name) => {
+			const dir = join(artifacts, name, "background-command");
+
+			mkdirSync(dir, { recursive: true });
+			const path = join(dir, "j-0001.log");
+
+			writeFileSync(path, "old\n");
+			utimesSync(path, eightDaysAgo, eightDaysAgo);
+
+			return path;
+		});
+
+		const owner = group("sleep 30");
+		const job = group("sleep 30");
+
+		recordOf(cwd, { job: job.birth, owner: owner.birth, logPath: logs[0] });
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(notice.prunedLogs, [logs[1]]);
+		assert.equal(existsSync(logs[0]), true, "a recorded job's log stays");
+		assert.equal(formatJobSweepNotice(notice), "Removed 1 old background job log of this project.");
+		assert.equal(isEmptyJobSweepNotice(notice), false);
+		assert.equal(isEmptyJobSweepNotice({ stopped: [], ended: [], kept: [], prunedLogs: [] }), true);
+	});
+
+	void it("leaves the job of a session whose process was started by a wrapper that exec'd it late", async () => {
+		const cwd = project();
+		const recordsDir = jobRecordsDir(cwd);
+		const fixture = join(import.meta.dirname, "..", "support", "background-jobs-crashed-parent.ts");
+		// The wrapper keeps its pid and its start time: the process is older than its Node runtime by the wrapper's run.
+
+		const parent = spawn(
+			"/bin/bash",
+			["-c", 'sleep 6; exec "$@"', "bash", process.execPath, fixture, recordsDir, cwd],
+			{ stdio: ["ignore", "pipe", "pipe"] },
+		);
+
+		let output = "";
+
+		parent.stdout.setEncoding("utf8");
+		parent.stdout.on("data", (chunk: string) => {
+			output += chunk;
+		});
+
+		try {
+			await waitUntil(() => /^job \d+ /m.test(output), "the fixture's job", WAIT_MS + 6000);
+			const pid = Number(/^job (\d+)/m.exec(output)?.[1]);
+
+			groups.add(pid);
+			const notice = await sweepLeftoverJobs({ cwd });
+
+			assert.ok(emptyExceptLogs(notice), JSON.stringify(notice));
+			assert.ok(isLive(pid), "the job of a live session runs on");
+			assert.equal(readJobRecords(recordsDir).length, 1);
+		} finally {
+			parent.kill("SIGKILL");
+		}
+	});
+
+	void it("protects the log of a job admitted while the sweep was reading the process table", async () => {
+		const cwd = project();
+		const recordsDir = jobRecordsDir(cwd);
+		const artifacts = getProjectArtifactsDir(cwd);
+		const owner = group("sleep 30");
+		const twoDaysAgo = (Date.now() - 2 * DAY_MS) / 1000;
+		// Four sparse logs of recorded jobs fill the size bound: anything unprotected goes.
+
+		const fillers = [1, 2, 3, 4].map((index) => {
+			const dir = join(artifacts, `filler-${index}`, "background-command");
+
+			mkdirSync(dir, { recursive: true });
+			const path = join(dir, "j-0001.log");
+
+			writeFileSync(path, "");
+			truncateSync(path, 65 * 1024 * 1024);
+			utimesSync(path, twoDaysAgo, twoDaysAgo);
+			recordOf(cwd, {
+				jobId: `j-000${index}`,
+				sessionId: `filler-${index}`,
+				job: group("sleep 30").birth,
+				owner: owner.birth,
+				logPath: path,
+			});
+
+			return path;
+		});
+
+		let admitted: { logPath: string; pid: number } | undefined;
+		const ownStart = await readProcessStart(process.pid);
+
+		const notice = await sweepLeftoverJobs({
+			cwd,
+			readProcessTable: async (args) => {
+				// A job of this session starts while the listing is read; its log is older than the grace by the time of the prune.
+				const dir = createTestDir();
+
+				const job = startJob({
+					command: "sleep 30",
+					cwd: dir,
+					logPathFor: (id) => join(artifacts, "this-session", "background-command", `${id}.log`),
+					onEnd: () => {},
+					records: {
+						write: (started) =>
+							writeJobRecord(recordsDir, {
+								version: 1,
+								sessionId: "this-session",
+								jobId: started.id,
+								command: started.command,
+								cwd: dir,
+								logPath: started.logPath,
+								job: { pid: started.pid ?? 0, startedAt: started.startedAt },
+								owner: { pid: process.pid, startedAt: ownStart },
+							}),
+						remove: () => {},
+					},
+				});
+
+				utimesSync(job.logPath, twoDaysAgo, twoDaysAgo);
+				admitted = { logPath: job.logPath, pid: job.pid ?? 0 };
+
+				return readProcessTableWithPs(args);
+			},
+		});
+
+		assert.ok(admitted, "the job was admitted during the listing");
+		assert.equal(existsSync(admitted.logPath), true, "the admitted job's log stays");
+		assert.deepEqual(notice.prunedLogs, [], "nothing else was prunable");
+		assert.ok(fillers.every((path) => existsSync(path)));
+		assert.deepEqual(PS_IDENTITY_ARGS.length, 9);
+	});
+
+	void it("a clock stepped after the start makes both births unprovable: the job is reported, never signaled", async () => {
+		const cwd = project();
+		const owner = group("sleep 30");
+		const job = group("sleep 30");
+		// Both births were read at the job's start, under the clock of that moment.
+
+		const { path } = recordOf(cwd, {
+			job: { pid: job.birth.pid, startedAt: await readProcessStart(job.birth.pid) },
+			owner: { pid: owner.birth.pid, startedAt: await readProcessStart(owner.birth.pid) },
+		});
+
+		const realNow = Date.now;
+		const stepped = mock.method(Date, "now", () => realNow() + 60_000);
+
+		try {
+			const notice = await sweepLeftoverJobs({ cwd });
+
+			assert.deepEqual(notice.stopped, []);
+			assert.equal(notice.kept.length, 1);
+			assert.match(
+				notice.kept[0].reason,
+				/is listed with another start time, so the sweep cannot tell whether that session is gone/,
+			);
+		} finally {
+			stepped.mock.restore();
+		}
+
+		assert.ok(isLive(job.birth.pid), "nothing was signaled");
+		assert.equal(existsSync(path), true);
+	});
+
+	void it("the scheduler runs the sweep after the session start and reports through notify, not for a child session", async () => {
+		const cwd = project();
+		const { record } = recordOf(cwd, { job: await goneBirth(), owner: await goneBirth() });
+		const notices: Array<{ message: string; level: string }> = [];
+
+		scheduleLeftoverJobSweep(extensionContext({ cwd }), (message, level) => notices.push({ message, level }));
+		assert.equal(notices.length, 0, "nothing runs on the startup path");
+		await waitUntil(() => notices.length === 1, "the sweep's notice", WAIT_MS);
+		assert.equal(notices[0].level, "info");
+		assert.match(notices[0].message, new RegExp(`^Background job ${record.jobId} of session s-1 has ended`));
+		process.env.PI_SUBAGENT_SESSION = "child";
+		scheduleLeftoverJobSweep(extensionContext({ cwd }), (message, level) => notices.push({ message, level }));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		assert.equal(notices.length, 1, "a child session never sweeps");
+	});
+});

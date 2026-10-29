@@ -32,6 +32,7 @@ import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
 import { durableTurnEnabled, installDurableTurn } from "./runtime/durable-turn.ts";
 import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
+import { scheduleLeftoverJobSweep } from "./runtime/background-job-leftover-sweep.ts";
 import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./runtime/worktree-leftover-sweep.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { registerBackgroundCommandTool, stopBackgroundJobsAtSessionEnd } from "./tools/background-command.ts";
@@ -210,7 +211,7 @@ function showSessionStartNotice(
 	ctx: ExtensionContext,
 	message: string,
 	level: SweepNoticeLevel,
-	source: "worktree-sweep" | "verified-run",
+	source: "worktree-sweep" | "background-job-sweep" | "verified-run",
 ): boolean {
 	try {
 		ctx.ui.notify(message, level);
@@ -357,6 +358,11 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		scheduleLeftoverWorktreeSweep(ctx, (message, level) =>
 			showSessionStartNotice(ctx, message, level, "worktree-sweep"),
 		);
+		scheduleLeftoverJobSweep(ctx, (message, level) => {
+			// A top-level `pi -p` has no screen: stderr is its only channel, as for the session-end warnings.
+			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "background-job-sweep");
+			else console.warn(`[pi-subagents] ${message}`);
+		});
 
 		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
 

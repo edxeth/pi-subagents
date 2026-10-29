@@ -7,7 +7,8 @@
 		"src/launch/run-child.mjs",
 		"scripts/live-vf-candidate-router.mjs",
 		"scripts/live-slow-check-fixture.mjs",
-		"test/support/background-jobs-exiting-parent.ts"
+		"test/support/background-jobs-exiting-parent.ts",
+		"test/support/background-jobs-crashed-parent.ts"
 	],
 	// Test fixtures implement SDK interfaces wholesale (TUI, ExtensionAPI) so
 	// code under test can depend on the full contract; fallow cannot see that

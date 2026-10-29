@@ -1,10 +1,16 @@
 import { mock } from "node:test";
 import {
 	createProcessGroupInspector,
+	PS_IDENTITY_ARGS,
 	type ProcessProbe,
 	readOwnProcessGroup,
 	readProcessGroup,
-	rememberProcessGroup,
+	readProcessRows,
+	readProcessStart,
+	readProcessTableWithPs,
+	rememberProcessFact,
+	START_TIME_TOLERANCE_MS,
+	startedNear,
 } from "../../src/runtime/process-group-liveness.ts";
 import { killFixtureGroups, startSleeperGroup } from "../support/process-fixtures.ts";
 import {
@@ -270,7 +276,7 @@ void describe("the process group of one process", () => {
 
 	void it("reads again after a failed read, then keeps the first answer", async () => {
 		const { calls, reader } = recordingReader([errorWithCode("EAGAIN"), " 4242\n", " 9000\n"]);
-		const read = rememberProcessGroup(() => readProcessGroup(77, reader));
+		const read = rememberProcessFact(() => readProcessGroup(77, reader));
 
 		await assert.rejects(read(), /EAGAIN/);
 		assert.equal(await read(), GROUP, "a failed read is not remembered");
@@ -280,7 +286,7 @@ void describe("the process group of one process", () => {
 
 	void it("shares one read between concurrent callers", async () => {
 		const { calls, reader } = recordingReader([" 4242\n"]);
-		const read = rememberProcessGroup(() => readProcessGroup(77, reader));
+		const read = rememberProcessFact(() => readProcessGroup(77, reader));
 
 		assert.deepEqual(await Promise.all([read(), read()]), [GROUP, GROUP]);
 		assert.equal(calls.length, 1);
@@ -397,5 +403,94 @@ void describe("process group of one process", () => {
 			});
 			assert.deepEqual(calls, [["-o", "pgid=", "-p", "4242"]]);
 		}
+	});
+});
+
+void describe("process identity rows", () => {
+	void it("reads pid, group, elapsed time and state from one portable listing", () => {
+		const table = [
+			"      1       1  8-12:54:30 Ss",
+			"   4242    4242       05:07 S+",
+			"   4243    4242    01:02:03 Z",
+			"   9000    8999       00:00 R",
+		].join("\n");
+
+		assert.deepEqual(readProcessRows(`${table}\n`), [
+			{ pid: 1, pgid: 1, elapsedSeconds: 8 * 86400 + 12 * 3600 + 54 * 60 + 30, stat: "Ss" },
+			{ pid: 4242, pgid: 4242, elapsedSeconds: 5 * 60 + 7, stat: "S+" },
+			{ pid: 4243, pgid: 4242, elapsedSeconds: 3600 + 2 * 60 + 3, stat: "Z" },
+			{ pid: 9000, pgid: 8999, elapsedSeconds: 0, stat: "R" },
+		]);
+	});
+
+	void it("reads no rows from a listing with a row it does not understand", () => {
+		assert.equal(readProcessRows("   4242    4242       05:07 S+\n   4243  ??    01:02:03 Z\n"), undefined);
+		assert.equal(
+			readProcessRows("   4242    4242       5:7 S+\n"),
+			undefined,
+			"an elapsed time needs two digits per field",
+		);
+		assert.deepEqual(readProcessRows(""), []);
+	});
+
+	void it("matches a row to a recorded birth within the tolerance, in either direction", () => {
+		const now = 1_000_000_000_000;
+		const row = { pid: 4242, pgid: 4242, elapsedSeconds: 100, stat: "S" };
+
+		assert.equal(startedNear(row, now - 100_000, now), true);
+		assert.equal(startedNear(row, now - 100_000 + START_TIME_TOLERANCE_MS, now), true);
+		assert.equal(startedNear(row, now - 100_000 - START_TIME_TOLERANCE_MS, now), true);
+		assert.equal(startedNear(row, now - 100_000 + START_TIME_TOLERANCE_MS + 1, now), false);
+		assert.equal(startedNear(row, now - 200_000, now), false, "a reused pid started at another time");
+	});
+
+	void it("reads a process's start from its elapsed time, as the sweep will compute it, and rejects what is not one", async () => {
+		const now = Date.now();
+		const calls: Array<readonly string[]> = [];
+
+		const reader = (args: readonly string[]): Promise<string> => {
+			calls.push(args);
+
+			return Promise.resolve("      05:07\n");
+		};
+
+		const startedAt = await readProcessStart(4242, reader);
+
+		assert.deepEqual(calls, [["-o", "etime=", "-p", "4242"]]);
+		assert.ok(Math.abs(now - (5 * 60 + 7) * 1000 - startedAt) < 1000, String(startedAt));
+		await assert.rejects(
+			readProcessStart(4242, () => Promise.resolve("")),
+			/ps -o etime= -p 4242 printed "", not an elapsed time/,
+		);
+		await assert.rejects(
+			readProcessStart(4242, () => Promise.resolve("abc\n")),
+			/printed "abc"/,
+		);
+	});
+
+	void it("reads this process's start from the same clock as the identity rows, afresh each time", async () => {
+		const first = readProcessStart(process.pid);
+
+		assert.notEqual(
+			readProcessStart(process.pid),
+			first,
+			"a projection onto the wall clock of the moment is never kept",
+		);
+		const rows = readProcessRows(await readProcessTableWithPs(PS_IDENTITY_ARGS));
+		const own = rows?.find((row) => row.pid === process.pid);
+
+		assert.ok(own);
+		assert.equal(startedNear(own, await first, Date.now()), true);
+	});
+
+	void it("lists the identity rows from the real ps, including this process", async () => {
+		const rows = readProcessRows(await readProcessTableWithPs(PS_IDENTITY_ARGS));
+
+		assert.ok(rows, "the real listing is readable");
+		const own = rows.find((row) => row.pid === process.pid);
+
+		assert.ok(own, "this process is listed");
+		assert.ok(!own.stat.startsWith("Z"));
+		assert.equal(startedNear(own, Date.now() - process.uptime() * 1000, Date.now()), true);
 	});
 });
