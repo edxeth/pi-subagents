@@ -20,6 +20,7 @@ import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
 
+/** The fixtures write their env dump to a temporary name and rename it, so a non-empty file is a complete one. */
 async function readNonEmptyFileEventually(path: string): Promise<string> {
 	let lastText = "";
 
@@ -71,7 +72,7 @@ void describe("subagent_resume env filtering", () => {
 			"capture-pi",
 			`#!/usr/bin/env bash
 cat > '${stdinLog}'
-printenv | sort > '${envLog}'
+printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 `,
 		);
 
@@ -405,7 +406,7 @@ esac
 			dir,
 			"capture-pi",
 			`#!/usr/bin/env bash
-printenv | sort > '${envLog}'
+printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 `,
 		);
 
@@ -475,7 +476,7 @@ printenv | sort > '${envLog}'
 			"capture-pi",
 			`#!/usr/bin/env bash
 cat > '${stdinLog}'
-printenv | sort > '${envLog}'
+printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 `,
 		);
 
@@ -581,7 +582,7 @@ printenv | sort > '${envLog}'
 			"capture-pi",
 			`#!/usr/bin/env bash
 cat > '${stdinLog}'
-printenv | sort > '${envLog}'
+printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 `,
 		);
 
@@ -670,7 +671,7 @@ printenv | sort > '${envLog}'
 			dir,
 			"capture-pi",
 			`#!/usr/bin/env bash
-if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESSION}.env"; fi
+if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESSION}.env.tmp" && mv "\${PI_SUBAGENT_SESSION}.env.tmp" "\${PI_SUBAGENT_SESSION}.env"; fi
 `,
 		);
 
@@ -759,7 +760,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 			dir,
 			"capture-pi",
 			`#!/usr/bin/env bash
-printenv | sort > '${envLog}'
+printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 `,
 		);
 
@@ -834,7 +835,7 @@ printenv | sort > '${envLog}'
 			dir,
 			"capture-pi",
 			`#!/usr/bin/env bash
-if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESSION}.env"; fi
+if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESSION}.env.tmp" && mv "\${PI_SUBAGENT_SESSION}.env.tmp" "\${PI_SUBAGENT_SESSION}.env"; fi
 `,
 		);
 
