@@ -158,7 +158,7 @@ export interface StartJobOptions {
 	processTools?: ProcessToolsLoader;
 }
 
-interface JobEntry {
+export interface JobEntry {
 	job: BackgroundJob;
 	/** Stop a running job with the end state its report names; a second call changes nothing. */
 	stop: (state: "stopped" | "timed-out") => void;
@@ -202,18 +202,18 @@ function shellPath(): string {
 	return existsSync("/bin/bash") ? "/bin/bash" : "bash";
 }
 
-function notify(): void {
+export function notify(): void {
 	for (const listener of registry.listeners) listener();
 }
 
 /** A fresh id with an exclusively created log; the open descriptor is the caller's to close. */
-interface CreatedLog {
+export interface CreatedLog {
 	id: string;
 	logPath: string;
 	fd: number;
 }
 
-function createLog(logPathFor: (id: string) => string): CreatedLog {
+export function createLog(logPathFor: (id: string) => string): CreatedLog {
 	for (let draw = 0; draw < ID_DRAWS; draw++) {
 		const id = `j-${randomBytes(ID_BYTES).toString("hex")}`;
 
@@ -418,6 +418,13 @@ export function startJob(options: StartJobOptions): BackgroundJob {
 	}
 
 	return job;
+}
+
+/** Admit a job this process runs through another tool (`adopted-jobs.ts`): status, stop and the session's end see it. */
+export function admitJob(entry: JobEntry): void {
+	if (registry.admissionClosed) throw new Error("Not started: this session is ending and stops its background jobs.");
+	registry.entries.set(entry.job.id, entry);
+	notify();
 }
 
 /** Stop a running job; returns its record, or undefined for an unknown id. An ended job is left as it is. */

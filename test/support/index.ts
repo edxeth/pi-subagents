@@ -22,6 +22,8 @@ export * from "./message-collector.ts";
 
 export * from "./extension-recorder.ts";
 
+export * from "./pi-execute-tool.ts";
+
 export * from "./subagents-extension-host.ts";
 
 export * from "./extension-context.ts";

@@ -399,7 +399,7 @@ void describe("subagents extension wiring", () => {
 
 			const results = await host.emitAndCollect(toolCallEvent("read", { path: "a.ts" }), ctx);
 
-			assert.deepEqual(results, [{}]);
+			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
@@ -413,7 +413,7 @@ void describe("subagents extension wiring", () => {
 
 			const results = await host.emitAndCollect(toolCallEvent("subagent", { name: 42 }), ctx);
 
-			assert.deepEqual(results, [{}]);
+			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
@@ -430,7 +430,7 @@ void describe("subagents extension wiring", () => {
 				ctx,
 			);
 
-			assert.deepEqual(results, [{}]);
+			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
@@ -477,7 +477,7 @@ void describe("subagents extension wiring", () => {
 				ctx,
 			);
 
-			assert.deepEqual(results, [{}]);
+			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 

@@ -1,4 +1,5 @@
 import type {
+	BeforeAgentStartEvent,
 	ExtensionCommandContext,
 	ExtensionContext,
 	ExtensionToolContext,
@@ -273,6 +274,28 @@ export function toolContext(overrides: ToolContextOverrides = {}): ExtensionTool
  * A `ui.custom` override that skips the component factory and resolves with the
  * given result, for tests that drive the code around a custom component.
  */
+/** The `before_agent_start` event of a run a prompt starts, as Pi emits it, with an empty prompt and system prompt. */
+export function runStartEvent(cwd: string): BeforeAgentStartEvent {
+	return {
+		type: "before_agent_start",
+		messageType: "user",
+		prompt: "",
+		systemPrompt: "",
+		systemPromptOptions: {
+			cwd,
+			selectedTools: [],
+			hiddenTools: [],
+			toolSnippets: {},
+			toolGuidelines: {},
+			promptGuidelines: [],
+			sections: {},
+			contextFiles: [],
+			skills: [],
+			appendSystemPrompt: "",
+		},
+	};
+}
+
 export function customResolving(result: SubagentsOverlayResult): ExtensionUIContext["custom"] {
 	// SAFETY: The custom contract binds its resolution type T through the factory's done callback, which this override never runs, so Promise<SubagentsOverlayResult> cannot satisfy the generic Promise<T> return; the value is sound for every caller whose T is SubagentsOverlayResult or a supertype, which is the only way tests use this fixture. `never` carries no claim about T and is the narrowest type the return position accepts.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; cast-free is impossible against the generic contract

@@ -264,6 +264,14 @@ await import("./tools/subagent-status-tool.test.ts");
 
 await import("./tools/background-command.test.ts");
 
+await import("./tools/background-command-policy.test.ts");
+
+await import("./tools/replaced-bash-jobs.test.ts");
+
+await import("./tools/session-bash.test.ts");
+
+await import("./runtime/job-widget.test.ts");
+
 await import("./tools/subagent-status-descendants.test.ts");
 
 await import("./tools/subagent-status-transcript.test.ts");

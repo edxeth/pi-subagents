@@ -19,11 +19,16 @@ import { mock } from "node:test";
 import {
 	afterEach,
 	assert,
+	callableTools,
 	createTestDir,
 	describe,
 	ExtensionRecorder,
 	extensionContext,
 	it,
+	piExecuteTool,
+	recordingUi,
+	rendererTheme,
+	runStartEvent,
 	toolContext,
 	waitUntil,
 	writeExecutable,
@@ -48,11 +53,42 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 	// Logs and crash records are project artifacts: file them under the test's folder, not the user's history.
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
 
+	// Pi's built-in bash, turned on: a start runs as this session's bash call (ADR 0008).
+	recorder.builtinToolNames.add("bash");
+	recorder.setActiveTools(["bash"]);
 	registerBackgroundCommandTool(recorder.api, shouldRegister);
-	// A session starts before any tool call, as in Pi.
-	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd }));
-	const ctx = toolContext({ hasUI: false, cwd });
+	// A session starts before any tool call, as in Pi; its TUI has a theme, which the jobs widget draws with.
+	recorder.emit(
+		{ type: "session_start", reason: "startup" },
+		extensionContext({ cwd, ui: recordingUi({ theme: rendererTheme() }) }),
+	);
+	// Pi's bash is taken over when a run starts (ADR 0008).
+	recorder.emit(runStartEvent(cwd), extensionContext({ cwd }));
+	let caller = "";
+
+	const ctx: ReturnType<typeof toolContext> = toolContext({
+		hasUI: false,
+		cwd,
+		tools: callableTools(["bash"]),
+		executeTool: piExecuteTool(
+			recorder,
+			() => caller,
+			() => ctx,
+		),
+	});
+
 	const tool = recorder.tools.get(BACKGROUND_COMMAND_TOOL_NAME);
+
+	if (tool) {
+		const execute = tool.execute.bind(tool);
+
+		// Pi names a nested call after the calling one: record which call is running.
+		tool.execute = (id, ...rest) => {
+			caller = id;
+
+			return execute(id, ...rest);
+		};
+	}
 
 	return { recorder, cwd, ctx, tool };
 }
@@ -502,6 +538,43 @@ void describe("background_command", () => {
 			);
 		} finally {
 			process.kill(sleeper, "SIGKILL");
+		}
+	});
+
+	void it("answers a stop that arrives while the exit scan reads the job's group with a stopping result", async () => {
+		const { recorder, ctx, tool } = registeredTool();
+		const bin = createTestDir();
+		const realPs = spawnSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).stdout.trim();
+
+		// A ps that answers a second late: the scan that follows the shell's exit stays pending that long.
+		writeExecutable(bin, "ps", `#!/bin/sh\nsleep 1\nexec ${realPs} "$@"\n`);
+		process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
+		// A process left in the job's group: the scan after the shell's exit has a group to read.
+		const command = `${LONG_COMMAND} & echo $! > sleeper.pid; exit 0`;
+		const id = idOf(text(await tool.execute("c1", { action: "start", command }, undefined, undefined, ctx)));
+
+		await waitUntil(() => existsSync(join(ctx.cwd, "sleeper.pid")), "the leftover's pid", WAIT_MS);
+		const sleeper = Number(readFileSync(join(ctx.cwd, "sleeper.pid"), "utf8").trim());
+
+		try {
+			await waitUntil(() => findJob(id)?.exitCode === 0, "the shell's exit to be recorded", WAIT_MS);
+			assert.equal(findJob(id)?.state, "running", "the exit scan is in progress");
+			const stop = await tool.execute("c2", { action: "stop", id }, undefined, undefined, ctx);
+
+			const stopping = Type.Object({
+				action: Type.Literal("stop"),
+				id: Type.Literal(id),
+				state: Type.Literal("stopping"),
+			});
+
+			// The output schema is what a codemode script receives (ADR 0008).
+			assert.ok(tool.outputSchema, "the tool declares its output schema");
+			assert.ok(Value.Check(tool.outputSchema, stop.structuredContent), JSON.stringify(stop.structuredContent));
+			assert.ok(Value.Check(stopping, stop.structuredContent), JSON.stringify(stop.structuredContent));
+			await exitMessage(recorder);
+		} finally {
+			// The stop reaches the leftover by its identity; a failed assertion must not leave it running.
+			spawnSync("kill", ["-KILL", String(sleeper)]);
 		}
 	});
 

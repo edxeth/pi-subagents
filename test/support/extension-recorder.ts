@@ -106,6 +106,8 @@ export interface RecordedTool<TParams extends TSchema = TSchema> {
 	exposure?: ToolExposure;
 	/** The parameter schema the model sees. */
 	parameters: TParams;
+	/** The schema of the structured result programmatic callers (codemode scripts) receive, when the tool has one. */
+	outputSchema?: TSchema;
 	execute(
 		toolCallId: string,
 		params: Static<TParams>,
@@ -200,6 +202,9 @@ export class ExtensionRecorder implements ExtensionAPI {
 
 	/** Tools keyed by the name they were registered under. */
 	readonly tools = new Map<string, RecordedTool>();
+
+	/** Pi's built-in tools this session has: `getAllTools` reports one until an extension registers its name, as Pi does. */
+	readonly builtinToolNames = new Set<string>();
 
 	/** Commands keyed by the name they were registered under. */
 	readonly commands = new Map<
@@ -516,6 +521,25 @@ export class ExtensionRecorder implements ExtensionAPI {
 	}
 
 	getAllTools(): ToolInfo[] {
+		const builtins = [...this.builtinToolNames].flatMap((name) =>
+			this.tools.has(name)
+				? []
+				: [
+						{
+							name,
+							description: `Pi's built-in ${name}`,
+							parameters: Type.Object({}),
+							promptGuidelines: undefined,
+							exposure: "direct" as const,
+							sourceInfo: { ...RECORDER_SOURCE_INFO, path: `builtin:${name}`, source: "builtin" },
+						},
+					],
+		);
+
+		return [...builtins, ...this.registeredToolInfos()];
+	}
+
+	private registeredToolInfos(): ToolInfo[] {
 		return [...this.tools.values()].map((tool) => ({
 			name: tool.name,
 			description: tool.description,

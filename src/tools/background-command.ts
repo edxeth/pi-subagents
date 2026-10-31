@@ -1,7 +1,7 @@
-import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { getProjectArtifactsDir, resolveSessionArtifactPath } from "../artifact-storage.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES, readLogTail } from "../runtime/background-job-log.ts";
 import { JOB_LOG_FOLDER, protectedJobLogs, pruneJobLogs } from "../runtime/background-job-log-retention.ts";
@@ -19,8 +19,11 @@ import {
 	stopLeftovers,
 } from "../runtime/background-jobs.ts";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
+import { installJobWidget } from "../runtime/job-widget.ts";
 import { parentMessageSink } from "../runtime/parent-delivery.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
+import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
+import { registerSessionBash } from "./session-bash.ts";
 import { BACKGROUND_COMMAND_TOOL_NAME } from "./tool-names.ts";
 
 /**
@@ -51,6 +54,12 @@ import { BACKGROUND_COMMAND_TOOL_NAME } from "./tool-names.ts";
  * group (its leftovers), and `stop` of an ended job stops them; the log is
  * cut at `LOG_SIZE_LIMIT_BYTES` (the message says so), and the end of a job
  * prunes the project's old job logs (`background-job-log-retention.ts`).
+ *
+ * A start runs as this session's bash call (ADR 0008, `session-bash.ts`): the session's tool_call handlers (a
+ * permission gate) see it and may block it, a session without bash refuses it, and a bash another extension
+ * replaced runs it itself (`replaced-bash-jobs.ts`, an adopted job with less process control). The tool is meant for
+ * pi-subagents' intercomms: its guidance names a long command while another agent can message the session, as a
+ * hint that an explicit request for a job overrides.
  *
  * Registered with the spawning tools and denied like any tool. Its exposure
  * is Pi's default: a codemode script may start a job too (no turn contract).
@@ -114,8 +123,94 @@ interface ExitDetails {
 	leftovers?: Leftovers;
 }
 
-function textResult(text: string, details: BackgroundCommandDetails): AgentToolResult<BackgroundCommandDetails> {
-	return { content: [{ type: "text", text }], details };
+const JobStateSchema = Type.Union([
+	Type.Literal("running"),
+	Type.Literal("exited"),
+	Type.Literal("stopped"),
+	Type.Literal("timed-out"),
+	Type.Literal("failed"),
+	Type.Literal("stopping"),
+]);
+
+/** The structured result codemode scripts receive; the model reads the text. */
+const OutputSchema = Type.Object({
+	action: Type.Union([Type.Literal("start"), Type.Literal("status"), Type.Literal("stop")]),
+	id: Type.Optional(Type.String()),
+	state: Type.Optional(JobStateSchema),
+	exit_code: Type.Optional(
+		Type.Union([Type.Number(), Type.Null()], { description: "null when a signal ended the command" }),
+	),
+	pid: Type.Optional(Type.Number({ description: "The job's process group, when this session spawned it" })),
+	log_path: Type.Optional(Type.String()),
+	elapsed_seconds: Type.Optional(Type.Number()),
+	log_tail: Type.Optional(Type.String({ description: "status of one job: the last lines of its log" })),
+	jobs: Type.Optional(
+		Type.Array(
+			Type.Object({ id: Type.String(), state: JobStateSchema, command: Type.String(), elapsed_seconds: Type.Number() }),
+			{ description: "status without an id: every job of this session" },
+		),
+	),
+});
+
+type StructuredResult = Static<typeof OutputSchema>;
+
+function textResult(
+	text: string,
+	details: BackgroundCommandDetails,
+	structured: StructuredResult,
+): AgentToolResult<BackgroundCommandDetails> {
+	return { content: [{ type: "text", text }], details, structuredContent: structured };
+}
+
+function elapsedSeconds(job: BackgroundJob): number {
+	return Math.round(((job.endedAt ?? Date.now()) - job.startedAt) / MS_PER_SECOND);
+}
+
+/** A job's structured state; absent facts stay absent. */
+function jobFacts(
+	action: StructuredResult["action"],
+	job: BackgroundJob,
+	extra: Partial<StructuredResult> = {},
+): StructuredResult {
+	const facts: StructuredResult = {
+		action,
+		id: job.id,
+		state: job.state,
+		log_path: job.logPath,
+		elapsed_seconds: elapsedSeconds(job),
+	};
+
+	if (job.exitCode !== undefined) facts.exit_code = job.exitCode;
+
+	if (job.pid !== undefined) facts.pid = job.pid;
+
+	return { ...facts, ...extra };
+}
+
+/** What a start says to the model. */
+function startedText(job: BackgroundJob): string {
+	const process = job.pid === undefined ? "" : ` (pid ${job.pid})`;
+
+	return (
+		`Started job ${job.id}${process}: ${job.command}. Log: ${job.logPath}. ` +
+		"When it ends, its exit status and the end of its log arrive as a message; until then, action status shows the log so far." +
+		(job.recordError === undefined
+			? ""
+			: ` Warning: ${job.recordError}; a crash of this session would not find the job.`)
+	);
+}
+
+/** The job a background start's bash call spawned, once it has. */
+interface SpawnedJob {
+	job?: BackgroundJob;
+}
+
+/** The text blocks of a tool result. */
+function resultText(result: { content?: Array<{ type: string; text?: string }> }): string {
+	return (result.content ?? [])
+		.filter((block) => block.type === "text")
+		.map((block) => block.text ?? "")
+		.join("\n");
 }
 
 function elapsed(job: BackgroundJob): string {
@@ -215,9 +310,16 @@ async function ownerBirth(): Promise<{ pid: number; startedAt: number } | { erro
 	}
 }
 
+/** This process's birth as an own job's crash record names it, or why it could not be read. */
+type OwnerBirth = Awaited<ReturnType<typeof ownerBirth>>;
+
 export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: (name: string) => boolean): void {
 	if (!shouldRegister(BACKGROUND_COMMAND_TOOL_NAME)) return;
 	const sink = parentMessageSink(pi);
+	// Pi's built-in bash, re-registered so that a start runs as this session's bash call (ADR 0008).
+	const sessionBash = registerSessionBash(pi);
+
+	installJobWidget(pi);
 	/** The time limits of the jobs this evaluation started, for their exit messages. */
 	const timeouts = new Map<string, number>();
 
@@ -241,81 +343,164 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		);
 	}
 
+	type Params = Static<typeof Params>;
+
+	/**
+	 * A job with this process's own process group, crash record and log cap: the bash call that started it ran here.
+	 * Undefined when the call was turned away because another extension's bash took effect: that bash runs it then.
+	 */
+	async function startAsOwnBashCall(
+		toolCallId: string,
+		request: { command: string; timeout?: number },
+		owner: OwnerBirth,
+		ctx: ExtensionToolContext,
+	): Promise<BackgroundJob | undefined> {
+		const sessionId = ctx.sessionManager.getSessionId();
+		const { cwd } = ctx;
+		const recordsDir = jobRecordsDir(cwd);
+		const spawned: SpawnedJob = {};
+
+		const startOwnJob = (command: string) => {
+			spawned.job = startJob({
+				command,
+				cwd,
+				timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
+				logPathFor: (id) => resolveSessionArtifactPath(cwd, sessionId, join(JOB_LOG_FOLDER, `${id}.log`)),
+				onEnd: report,
+				records: {
+					write: (started) => {
+						if (started.pid === undefined) throw new Error("the job has no process");
+
+						if ("error" in owner) throw new Error(owner.error);
+						mkdirSync(recordsDir, { recursive: true });
+
+						return writeJobRecord(recordsDir, {
+							version: 1,
+							sessionId,
+							jobId: started.id,
+							command: started.command,
+							cwd,
+							logPath: started.logPath,
+							job: { pid: started.pid, startedAt: started.startedAt },
+							owner,
+						});
+					},
+					remove: removeJobRecord,
+				},
+			});
+
+			return startedText(spawned.job);
+		};
+
+		const expectation = sessionBash.expectBackgroundStart(toolCallId, startOwnJob);
+		let outcome: Awaited<ReturnType<ExtensionToolContext["executeTool"]>>;
+
+		try {
+			// The session's tool_call handlers (a permission gate) see this bash call first and may block it. The call
+			// keeps the caller's cancellation, so a start cancelled before its job exists starts nothing.
+			outcome = await ctx.executeTool("bash", { command: request.command });
+		} finally {
+			expectation.release();
+		}
+
+		if (spawned.job) return spawned.job;
+
+		if (expectation.turnedAway) return undefined;
+
+		throw new Error(`Not started: ${resultText(outcome.result) || "the bash call did not run"}`);
+	}
+
+	async function start(toolCallId: string, params: Params, signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
+		if (!params.command) throw new Error("Refused: action start needs a command.");
+
+		// The job outlives the call on purpose; a call stopped before the start starts nothing.
+		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
+
+		// The job runs as this session's bash call: without a callable bash, no shell command runs.
+		if (!ctx.tools.some((tool) => tool.name === "bash")) {
+			throw new Error("Refused: this session has no bash tool, so background_command cannot run a shell command.");
+		}
+
+		const sessionId = ctx.sessionManager.getSessionId();
+		// This process's birth, for an own job's crash record: the sweep of a later session tells by it whether this
+		// process is gone, not by its pid alone. Read first, so no await of this start separates the check of the bash
+		// in effect from the bash call.
+		const owner = sessionBash.owned() ? await ownerBirth() : undefined;
+
+		// The lookup yielded: a call stopped meanwhile starts nothing either.
+		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
+
+		const own =
+			owner !== undefined && sessionBash.owned()
+				? await startAsOwnBashCall(toolCallId, { command: params.command, timeout: params.timeout }, owner, ctx)
+				: undefined;
+
+		// A turned-away call runs again through the bash in effect; a call stopped meanwhile starts nothing.
+		if (own === undefined && signal?.aborted) {
+			throw new Error("Not started: the call was stopped before the job started.");
+		}
+
+		const job =
+			own ??
+			startThroughReplacedBash(ctx, {
+				command: params.command,
+				timeoutSeconds: params.timeout,
+				logPathFor: (id) => resolveSessionArtifactPath(ctx.cwd, sessionId, join(JOB_LOG_FOLDER, `${id}.log`)),
+				onEnd: report,
+			});
+
+		if (params.timeout !== undefined) timeouts.set(job.id, params.timeout);
+		const structured: StructuredResult = { action: "start", id: job.id, state: "running", log_path: job.logPath };
+
+		if (job.pid !== undefined) structured.pid = job.pid;
+
+		return textResult(
+			startedText(job),
+			{ action: "start", id: job.id, pid: job.pid, logPath: job.logPath },
+			structured,
+		);
+	}
+
 	pi.registerTool({
 		name: BACKGROUND_COMMAND_TOOL_NAME,
 		label: "Background Command",
 		description:
-			"Run a shell command in the background so your tool calls stay short and messages from your subagents reach you. " +
-			"action start: runs command with its output in a log file and returns a job id at once; when the command ends, its exit status and the end of its log arrive as a message. " +
+			"Run a shell command in the background, so your tool calls stay short while another agent can message you: a subagent you launched that still runs, or your parent when you are a subagent. " +
+			"With no agent to hear from, use bash unless you are asked for a background job: a job then only adds a wake-up turn. " +
+			"action start: runs command as this session's bash call (its permission rules apply), with its output in a log file, and returns a job id at once; when the command ends, its exit status and the end of its log arrive as a message. " +
 			"action status: the state and the last tail lines of a job's log (omit id to list all jobs). " +
 			"action stop: stops a running job. Jobs end with this session.",
 		promptSnippet:
-			"Run a command that may take more than a minute in the background; its exit status arrives as a message.",
+			"While a subagent you launched, or your parent, can message you, run a command that may take more than a minute in the background so its messages reach you; otherwise use bash, unless you are asked for a background job.",
 		parameters: Params,
-		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-			if (params.action === "start") {
-				if (!params.command) throw new Error("Refused: action start needs a command.");
-
-				// The job outlives the call on purpose; a call stopped before the start starts nothing.
-				if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
-				const sessionId = ctx.sessionManager.getSessionId();
-				const { cwd } = ctx;
-				const recordsDir = jobRecordsDir(cwd);
-				// This process's birth: the sweep of a later session tells by it whether this process is gone, not by its pid alone.
-				const owner = await ownerBirth();
-
-				// The lookup yielded: a call stopped meanwhile starts nothing either.
-				if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
-
-				const job = startJob({
-					command: params.command,
-					cwd,
-					timeoutMs: params.timeout === undefined ? undefined : params.timeout * MS_PER_SECOND,
-					logPathFor: (id) => resolveSessionArtifactPath(cwd, sessionId, join(JOB_LOG_FOLDER, `${id}.log`)),
-					onEnd: report,
-					records: {
-						write: (started) => {
-							if (started.pid === undefined) throw new Error("the job has no process");
-
-							if ("error" in owner) throw new Error(owner.error);
-							mkdirSync(recordsDir, { recursive: true });
-
-							return writeJobRecord(recordsDir, {
-								version: 1,
-								sessionId,
-								jobId: started.id,
-								command: started.command,
-								cwd,
-								logPath: started.logPath,
-								job: { pid: started.pid, startedAt: started.startedAt },
-								owner,
-							});
-						},
-						remove: removeJobRecord,
-					},
-				});
-
-				if (params.timeout !== undefined) timeouts.set(job.id, params.timeout);
-
-				return textResult(
-					`Started job ${job.id} (pid ${job.pid}): ${job.command}. Log: ${job.logPath}. ` +
-						"When it ends, its exit status and the end of its log arrive as a message; until then, action status shows the log so far." +
-						(job.recordError === undefined
-							? ""
-							: ` Warning: ${job.recordError}; a crash of this session would not find the job.`),
-					{ action: "start", id: job.id, pid: job.pid, logPath: job.logPath },
-				);
-			}
+		outputSchema: OutputSchema,
+		async execute(toolCallId, params, signal, _onUpdate, ctx) {
+			if (params.action === "start") return start(toolCallId, params, signal, ctx);
 
 			if (params.action === "status") {
 				if (params.id === undefined) {
 					const jobs = listJobs();
 
-					if (jobs.length === 0) return textResult("No job was started in this session.", { action: "status" });
+					if (jobs.length === 0) {
+						return textResult(
+							"No job was started in this session.",
+							{ action: "status" },
+							{ action: "status", jobs: [] },
+						);
+					}
 
 					return textResult(
 						jobs.map((job) => `${job.id} ${stateText(job, timeouts.get(job.id))}: ${job.command}`).join("\n"),
 						{ action: "status", jobs: jobs.map((job) => job.id) },
+						{
+							action: "status",
+							jobs: jobs.map((job) => ({
+								id: job.id,
+								state: job.state,
+								command: job.command,
+								elapsed_seconds: elapsedSeconds(job),
+							})),
+						},
 					);
 				}
 
@@ -325,11 +510,13 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 				// What the command left behind may have ended since the exit scan: look again.
 				if (job.leftovers !== undefined) await refreshLeftovers(job.id);
+				const lines = params.tail ?? DEFAULT_TAIL_LINES;
 
 				return textResult(
 					`Job ${job.id} ${stateText(job, timeouts.get(job.id))}: ${job.command}.${leftoversText(job)} ` +
-						logExcerpt(job, params.tail ?? DEFAULT_TAIL_LINES),
+						logExcerpt(job, lines),
 					{ action: "status", id: job.id, state: job.state },
+					jobFacts("status", job, { log_tail: readLogTail(job.logPath, lines).lines.join("\n") }),
 				);
 			}
 
@@ -340,9 +527,10 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 			if (job.state !== "running") {
 				const ended = { action: "stop" as const, id: job.id, state: job.state };
+				const facts = jobFacts("stop", job);
 
 				if (job.leftovers === undefined) {
-					return textResult(`Job ${job.id} already ended (${stateText(job, timeouts.get(job.id))}).`, ended);
+					return textResult(`Job ${job.id} already ended (${stateText(job, timeouts.get(job.id))}).`, ended, facts);
 				}
 
 				const outcome = await stopLeftovers(job.id);
@@ -355,6 +543,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 							`(${pidList(job.leftovers.members.map((member) => member.pid))}): SIGTERM now, SIGKILL after ` +
 							`${STOP_ESCALATION_MS / MS_PER_SECOND} s. No exit message follows; a status shows when ${count === 1 ? "it is" : "they are"} gone.`,
 						ended,
+						facts,
 					);
 				}
 
@@ -362,25 +551,39 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 					return textResult(
 						`Job ${job.id} already ended; ps could not confirm what its process group (pgid ${job.pid}) still holds, so nothing was signaled.`,
 						ended,
+						facts,
 					);
 				}
 
-				return textResult(`Job ${job.id} already ended, and what it left behind is gone.`, ended);
+				return textResult(`Job ${job.id} already ended, and what it left behind is gone.`, ended, facts);
 			}
 
 			stopJob(job.id);
+			const stopping = { action: "stop" as const, id: job.id, state: "stopping" as const };
+			const facts = jobFacts("stop", job, { state: "stopping" });
 
 			// The command exited a moment ago and its group is being read: the stop reaches what it left behind, by identity.
 			if (job.exitCode !== undefined) {
 				return textResult(
 					`The command of job ${job.id} has already exited; what it left running in its process group is stopped once the group has been read, through the processes it names. Its exit message follows.`,
-					{ action: "stop", id: job.id, state: "stopping" },
+					stopping,
+					facts,
+				);
+			}
+
+			// A job that runs through another extension's bash has no process group here: its bash call is aborted.
+			if (job.pid === undefined) {
+				return textResult(
+					`Stopping job ${job.id}: its bash call is aborted. Its exit message follows.`,
+					stopping,
+					facts,
 				);
 			}
 
 			return textResult(
 				`Stopping job ${job.id}: SIGTERM now, SIGKILL after ${STOP_ESCALATION_MS / MS_PER_SECOND} s. Its exit message follows.`,
-				{ action: "stop", id: job.id, state: "stopping" },
+				stopping,
+				facts,
 			);
 		},
 	});
