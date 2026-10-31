@@ -26,6 +26,13 @@ import { createBashToolDefinition, type ExtensionAPI, SettingsManager } from "@e
  * the job, and turns the call away the same way. The session's tool_call handlers then see the command twice.
  */
 
+/**
+ * Set to "1" by an SDK host whose base bash is its own (Pi shows such a bash as built-in): this module then leaves
+ * the session's bash alone, and background starts run through it as adopted jobs. Children never inherit it
+ * (`LAUNCHER_ONLY_ENV_KEYS` in `src/launch/child-env.ts`): they run Pi's own bash.
+ */
+const DISABLE_ENV = "PI_SUBAGENT_DISABLE_SESSION_BASH";
+
 /** Pi marks the tools it ships with source paths under this prefix. */
 const BUILTIN_SOURCE_PREFIX = "builtin:";
 
@@ -60,6 +67,8 @@ function callerOf(toolCallId: string): string {
 }
 
 export function registerSessionBash(pi: ExtensionAPI): SessionBash {
+	// Read once, when the extension loads: the opt-out holds for the whole process.
+	const optedOut = process.env[DISABLE_ENV] === "1";
 	/** The source of this module's bash once it took Pi's over: ownership holds while the bash in effect has it. */
 	let ownSource: string | undefined;
 	const pendingStarts = new Map<string, { start: BackgroundStart; turnedAway: boolean }>();
@@ -77,7 +86,7 @@ export function registerSessionBash(pi: ExtensionAPI): SessionBash {
 	});
 
 	pi.on("before_agent_start", (_event, ctx) => {
-		if (ownSource !== undefined || !pi.getActiveTools().includes(BASH_TOOL_NAME)) return;
+		if (optedOut || ownSource !== undefined || !pi.getActiveTools().includes(BASH_TOOL_NAME)) return;
 
 		if (!bashInEffect()?.sourceInfo.path.startsWith(BUILTIN_SOURCE_PREFIX)) return;
 		// Pi builds its bash from these two settings, read through its settings manager, which normalizes the shell path.

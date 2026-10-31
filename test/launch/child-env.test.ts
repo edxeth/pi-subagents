@@ -1,5 +1,6 @@
 import { assert, describe, it } from "../support/index.ts";
 import {
+	buildParentEnvSnapshot,
 	envNameMatchesPattern,
 	filterDeniedEnv,
 	parseDenyEnvList,
@@ -85,6 +86,14 @@ void describe("child env policy", () => {
 			const env = { A: "1", B: "2" };
 			filterDeniedEnv(env, ["A"]);
 			assert.deepEqual(env, { A: "1", B: "2" });
+		});
+	});
+
+	void describe("buildParentEnvSnapshot", () => {
+		void it("keeps the launcher's session-bash opt-out out of a child's environment", () => {
+			const snapshot = buildParentEnvSnapshot({ PI_SUBAGENT_DISABLE_SESSION_BASH: "1", PATH: "/bin", PWD: "/old" });
+
+			assert.deepEqual(snapshot, { PATH: "/bin" });
 		});
 	});
 

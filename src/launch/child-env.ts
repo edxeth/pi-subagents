@@ -3,7 +3,7 @@
  *
  * Layers, in precedence order (later wins):
  *   1. pane identity   — mux/terminal context of the pane the child runs in
- *   2. parent snapshot — the launching pi process env, minus denied names
+ *   2. parent snapshot — the launching pi process env, minus denied names and launcher-only switches
  *   3. overrides       — frontmatter `env:` plus PI_* control variables
  *
  * `deny-env` (agent frontmatter) and PI_SUBAGENT_ENV_DENY (parent env) filter
@@ -22,6 +22,12 @@ export const PANE_IDENTITY_ENV_PATTERNS = [
 	"WEZTERM*",
 	"ZELLIJ*",
 ] as const;
+
+/**
+ * pi-subagents switches that configure the launching process alone. A child runs its own Pi, with Pi's own bash, so
+ * an SDK host's opt-out from the bash takeover (`src/tools/session-bash.ts`) never reaches it.
+ */
+const LAUNCHER_ONLY_ENV_KEYS = ["PI_SUBAGENT_DISABLE_SESSION_BASH"] as const;
 
 /** Shell-relative bookkeeping that is meaningless outside the shell that set it. */
 const VOLATILE_SHELL_ENV_KEYS = ["OLDPWD", "PWD", "SHLVL", "_"] as const;
@@ -105,13 +111,17 @@ export function pickPaneIdentityEnv(paneEnv: Record<string, string | undefined>)
 	);
 }
 
-/** Build the parent env snapshot for capsule transport: denied names and shell bookkeeping removed. */
+/** Build the parent env snapshot for capsule transport: denied names, launcher-only switches and shell bookkeeping removed. */
 export function buildParentEnvSnapshot(
 	env: Record<string, string | undefined> = process.env,
 	denyPatterns: string[] = [],
 ): Record<string, string> {
+	const launcherOnly: readonly string[] = LAUNCHER_ONLY_ENV_KEYS;
+
 	const present = Object.fromEntries(
-		Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+		Object.entries(env).filter(
+			(entry): entry is [string, string] => entry[1] !== undefined && !launcherOnly.includes(entry[0]),
+		),
 	);
 
 	return stripVolatileShellEnv(filterDeniedEnv(present, denyPatterns));

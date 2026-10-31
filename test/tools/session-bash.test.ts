@@ -104,6 +104,14 @@ void describe("session bash", () => {
 		assert.equal(sessionBash.owned(), false);
 	});
 
+	void it("leaves the session's bash alone when the launcher opted out of the takeover", () => {
+		process.env.PI_SUBAGENT_DISABLE_SESSION_BASH = "1";
+		const { recorder, sessionBash } = session({ builtinBash: true });
+
+		assert.equal(recorder.tools.has("bash"), false, "pi-subagents registered no bash");
+		assert.equal(sessionBash.owned(), false);
+	});
+
 	void it("leaves a turned-off bash turned off", () => {
 		const { recorder, sessionBash } = session({ builtinBash: true, active: false });
 

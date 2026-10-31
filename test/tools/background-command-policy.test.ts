@@ -599,3 +599,40 @@ void describe("background_command policy in a Pi session with other extensions",
 		}
 	});
 });
+
+void describe("background_command policy when the launcher opted out of the takeover", () => {
+	afterEach(async () => {
+		await stopAllJobs();
+	});
+
+	void it("keeps Pi's own bash in effect and starts a job through it as an adopted job", async () => {
+		const dir = createTestDir();
+
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+		process.env.PI_SUBAGENT_DISABLE_SESSION_BASH = "1";
+
+		const live = await startSession(
+			[
+				(pi) => {
+					registerBackgroundCommandTool(pi, () => true);
+				},
+			],
+			dir,
+		);
+
+		try {
+			await startRun(live, dir);
+			const bash = live.getAllTools().find((tool) => tool.name === "bash");
+
+			assert.equal(bash?.sourceInfo.source, "builtin", "Pi's own bash stays in effect");
+			const data = structured(await promptly(callStart(live, "bg-1", "echo ran > marker; exec sleep 30")));
+
+			assert.equal(data.pid, undefined, "Pi's bash runs it: no process group of this session");
+			await waitUntil(() => existsSync(join(dir, "marker")), "the command's start", WAIT_MS);
+			assert.equal(findJob(data.id ?? "")?.state, "running", "a job this session tracks");
+		} finally {
+			await stopAllJobs();
+			await stopSession(live);
+		}
+	});
+});
