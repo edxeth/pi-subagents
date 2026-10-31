@@ -23,7 +23,7 @@ import {
 import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "./cache-warming-usage.ts";
 import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 import { traceSubagentLaunch } from "../launch/trace.ts";
-import { outstandingWork } from "./outstanding-work.ts";
+import { cacheWarmingWork } from "./cache-warming-work.ts";
 
 const REPLAY = Symbol("pi-subagents/delegated-cache-replay");
 
@@ -122,7 +122,7 @@ export function registerDelegatedCacheWarming(
 	const warmer = new DelegatedCacheWarmer({
 		getMode: mode,
 		isIdle: () => ctx?.isIdle() ?? false,
-		work: outstandingWork,
+		work: cacheWarmingWork,
 	});
 
 	const subscriptions: Array<() => void> = [];
@@ -168,8 +168,8 @@ export function registerDelegatedCacheWarming(
 
 	const lifecycle = registerCacheWarmingLifecycle(pi, warmer, lifetime, isLegacyCoordinatorStop);
 
-	const unsubscribeWork = outstandingWork.subscribeRunning(() => {
-		if (ctx?.isIdle() && outstandingWork.delegatedRunningCount === 0) {
+	const unsubscribeWork = cacheWarmingWork.subscribeRunning(() => {
+		if (ctx?.isIdle() && cacheWarmingWork.delegatedRunningCount === 0) {
 			last = undefined;
 			lifecycle.invalidate();
 		}
@@ -180,7 +180,7 @@ export function registerDelegatedCacheWarming(
 			last = undefined;
 		}),
 		pi.on("agent_settled", () => {
-			if (outstandingWork.delegatedRunningCount === 0) {
+			if (cacheWarmingWork.delegatedRunningCount === 0) {
 				last = undefined;
 				lifecycle.invalidate();
 			}

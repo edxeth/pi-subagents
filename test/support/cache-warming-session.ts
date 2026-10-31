@@ -24,6 +24,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import subagentsExtension from "../../src/index.ts";
+import { type AdoptedJob, adoptJob } from "../../src/runtime/adopted-jobs.ts";
+import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
 
@@ -64,6 +66,11 @@ export async function cacheWarmingSession(
 		childIdentity?: Record<string, string>;
 		/** Parent-response usage; defaults to the shared 200k cache-read fixture. */
 		usage?: Usage;
+		/**
+		 * What the delegate leaves running when it returns: an async child (the default), a background job in the
+		 * job registry (adopted, so no process or timer runs), or nothing.
+		 */
+		leaves?: "child" | "job" | "nothing";
 	} = {},
 ) {
 	t.mock.method(globalThis, "fetch", () => {
@@ -147,6 +154,7 @@ export async function cacheWarmingSession(
 	const lifetime = new AbortController();
 	let binding: ReturnType<typeof registerDelegatedCacheWarming>;
 	let terminalInput: TerminalInputHandler | undefined;
+	let job: AdoptedJob | undefined;
 	outstandingWork.running.clear();
 	const manager = SessionManager.inMemory(dir);
 
@@ -190,19 +198,31 @@ export async function cacheWarmingSession(
 					parameters: Type.Object({}),
 					async execute() {
 						state.toolExecutions++;
-						outstandingWork.running.set("child", {
-							id: "child",
-							name: "child",
-							task: "offline",
-							mode: "background",
-							executionState: "running",
-							deliveryState: "detached",
-							parentClosePolicy: "terminate",
-							async: true,
-							sessionFile: "unused",
-							startTime: Date.now(),
-							abortController: new AbortController(),
-						});
+
+						if (options.leaves === "job") {
+							job = adoptJob({
+								command: "offline job",
+								cwd: dir,
+								logPathFor: (id) => join(dir, `${id}.log`),
+								abort: () => {},
+								onEnd: () => {},
+							});
+						}
+
+						if ((options.leaves ?? "child") === "child")
+							outstandingWork.running.set("child", {
+								id: "child",
+								name: "child",
+								task: "offline",
+								mode: "background",
+								executionState: "running",
+								deliveryState: "detached",
+								parentClosePolicy: "terminate",
+								async: true,
+								sessionFile: "unused",
+								startTime: Date.now(),
+								abortController: new AbortController(),
+							});
 
 						if (options.toolGate) await options.toolGate;
 
@@ -306,6 +326,8 @@ export async function cacheWarmingSession(
 	});
 
 	t.after(async () => {
+		job?.settle({ exitCode: 0 });
+		await stopAllJobs();
 		binding?.dispose();
 
 		if (options.childIdentity)
@@ -365,6 +387,12 @@ export async function cacheWarmingSession(
 		calls,
 		state,
 		rosterId,
+		/** The background job the delegate left running (`leaves: "job"`). */
+		get job() {
+			assert.ok(job, "the delegate left no job");
+
+			return job;
+		},
 		lifetime,
 		escape: () => terminalInput?.("\x1b"),
 		async tick(ms: number) {

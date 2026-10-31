@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { join } from "node:path";
+import { findJob, startJob, stopAllJobs, stopJob } from "../../src/runtime/background-jobs.ts";
+import { cacheWarmingWork } from "../../src/runtime/cache-warming-work.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { createTestDir, waitUntil } from "../support/index.ts";
+
+/** Long enough for a job's end on a loaded machine. */
+const WAIT_MS = 5000;
 
 function child(id: string): RunningSubagent {
 	return {
@@ -143,5 +150,31 @@ void test("a launch's later watcher attachment is observed without reviving remo
 	} finally {
 		unsubscribe();
 		outstandingWork.running.clear();
+	}
+});
+
+void test("a running background job is work a settled parent's cache is kept warm for, until it ends", async () => {
+	outstandingWork.running.clear();
+	const dir = createTestDir();
+	const counts: number[] = [];
+	const unsubscribe = cacheWarmingWork.subscribeRunning(() => counts.push(cacheWarmingWork.delegatedRunningCount));
+
+	try {
+		const job = startJob({
+			command: "sleep 30",
+			cwd: dir,
+			logPathFor: (id) => join(dir, `${id}.log`),
+			onEnd: () => {},
+		});
+
+		assert.equal(cacheWarmingWork.delegatedRunningCount, 1, "the job counts while it runs");
+		stopJob(job.id);
+		await waitUntil(() => findJob(job.id)?.state !== "running", "the job's end", WAIT_MS);
+		assert.equal(cacheWarmingWork.delegatedRunningCount, 0, "an ended job is not work");
+		assert.equal(counts[0], 1, "the start notifies");
+		assert.equal(counts.at(-1), 0, "the end notifies");
+	} finally {
+		unsubscribe();
+		await stopAllJobs();
 	}
 });

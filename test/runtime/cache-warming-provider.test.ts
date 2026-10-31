@@ -498,3 +498,27 @@ void test("the capture gate refuses disabled retention and requests carrying the
 	assert.equal(h.calls.length, 3, "the guard vetoed the pending warm; no replay was dispatched");
 	assert.equal(h.warmer.status.state, "inactive");
 });
+
+void test("a settled parent warms while its background job runs, and stops as soon as the job ends", async (t) => {
+	const h = await cacheWarmingSession(t, { leaves: "job" });
+
+	// The parent settled with no async child: only its running job remains.
+	assert.equal(h.session.isIdle, true);
+	assert.equal(h.calls.length, 1);
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 2, "one supplemental replay while the job runs");
+	h.job.settle({ exitCode: 0 });
+	assert.equal(h.warmer.status.state, "inactive", "the job's end stops warming at once");
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 2, "no replay once no job runs");
+});
+
+void test("a settled parent with no running job and no async child warms nothing", async (t) => {
+	const h = await cacheWarmingSession(t, { leaves: "nothing" });
+
+	assert.equal(h.session.isIdle, true);
+	assert.equal(h.calls.length, 1);
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1, "no replay without delegated work");
+	assert.equal(h.warmer.status.state, "inactive");
+});
