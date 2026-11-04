@@ -22,7 +22,8 @@ import { createTestDir } from "./fixtures.ts";
  * The parent's model: the first request calls `subagent` for `scout`; a
  * request whose newest message carries a child's question answers it with
  * `subagent_message` (`reply_to` the question) after `ANSWER_DELAY_MS`; every other request ends the
- * turn with a text. The child's model follows its `ChildScript`.
+ * turn with a text. With `streamPastReport` it follows `streamingParentProviderSource` instead. The child's
+ * model follows its `ChildScript`.
  */
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
@@ -47,6 +48,25 @@ const ANSWER_DELAY_MS = 1500;
 
 /** The parent's text when it ends a turn; the request number follows. */
 export const PARENT_TURN_END = "Parent turn ends";
+
+/** The text of the turn during which the child's report arrives (`streamPastReport`). */
+export const PARENT_INTERIM = "Interim: scout is still mapping.";
+
+/** The parent's answer to that report. */
+export const PARENT_FINAL = "Final: scout mapped the import tables.";
+
+/** How long the parent's model takes to answer the report: several caller-watcher polls past the 1 s terminal-summary grace. */
+const SLOW_ANSWER_MS = 4000;
+
+/** The parent's watcher routes the report in the task of the child's exit event; this covers a slow event loop. */
+const REPORT_QUEUE_MARGIN_MS = 500;
+
+/**
+ * How a parent goes on after an async launch (issue 17), so its model ends the next turn while the child works:
+ * - `mixed-batch`: the launch shares its batch with a `read` call, so no coordinator-only stop ends the turn;
+ * - `opt-out`: the launch is alone in its batch, under `PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1`.
+ */
+export type StreamPastReport = "mixed-batch" | "opt-out";
 
 /**
  * What the child's model does:
@@ -91,7 +111,7 @@ function textOf(message) {
 `;
 
 function header(requestLog: string): string {
-	return `import { appendFileSync, writeFileSync } from "node:fs";
+	return `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { AssistantMessageEventStream } from ${JSON.stringify(EVENT_STREAM)};
 ${MODEL_SOURCE}
 const REQUEST_LOG = ${JSON.stringify(requestLog)};
@@ -113,6 +133,71 @@ export default function (pi) {
 			const question = /Answer with subagent_message \\(to "([^"]+)", reply_to "([^"]+)"\\)/.exec(textOf(context.messages.at(-1)));
 			if (question) {
 				return reply([{ type: "toolCall", id: "answer-" + requests, name: "subagent_message", arguments: { to: question[1], reply_to: question[2], message: ${JSON.stringify(PARENT_ANSWER)} } }], "toolUse", ${ANSWER_DELAY_MS});
+			}
+			return reply([{ type: "text", text: ${JSON.stringify(PARENT_TURN_END)} + " " + requests }], "stop");
+		},
+	});
+}
+`;
+}
+
+/**
+ * The parent's model for issue 17: the first request launches `scout` (with a `read` call in the same batch for
+ * `mixed-batch`); the next ends the turn with `PARENT_INTERIM` only once the child process has exited, so the child's
+ * report is queued while that turn streams and Pi starts another turn with it; that request, whose newest message is the
+ * report, answers `PARENT_FINAL` after `SLOW_ANSWER_MS`.
+ */
+function streamingParentProviderSource(
+	requestLog: string,
+	childPidFile: string,
+	notesFile: string,
+	streamPastReport: StreamPastReport,
+): string {
+	const launch = {
+		type: "toolCall",
+		id: "launch",
+		name: "subagent",
+		arguments: { agent: "scout", name: "import-scout", title: "Import table map", task: "Map the import tables." },
+	};
+
+	const read = { type: "toolCall", id: "notes", name: "read", arguments: { path: notesFile } };
+	const calls = streamPastReport === "mixed-batch" ? [launch, read] : [launch];
+
+	return `${header(requestLog)}
+function childExited() {
+	if (!existsSync(${JSON.stringify(childPidFile)})) return false;
+	try {
+		process.kill(Number(readFileSync(${JSON.stringify(childPidFile)}, "utf8")), 0);
+		return false;
+	} catch (error) {
+		return error.code === "ESRCH";
+	}
+}
+
+function replyOnceChildExited(content) {
+	const done = message(content, "stop");
+	const stream = new AssistantMessageEventStream();
+	const poll = setInterval(() => {
+		if (!childExited()) return;
+		clearInterval(poll);
+		setTimeout(() => {
+			stream.push({ type: "done", reason: "stop", message: done });
+			stream.end(done);
+		}, ${REPORT_QUEUE_MARGIN_MS});
+	}, 50);
+	return stream;
+}
+
+export default function (pi) {
+	pi.registerProvider("offline", {
+		api: MODEL.api, baseUrl: MODEL.baseUrl, apiKey: "offline-key", models: [MODEL],
+		streamSimple(_model, context) {
+			requests += 1;
+			appendFileSync(REQUEST_LOG, JSON.stringify(context.messages) + "\\n");
+			if (requests === 1) return reply(${JSON.stringify(calls)}, "toolUse");
+			if (requests === 2) return replyOnceChildExited([{ type: "text", text: ${JSON.stringify(PARENT_INTERIM)} }]);
+			if (textOf(context.messages.at(-1)).includes(${JSON.stringify(CHILD_REPORT)})) {
+				return reply([{ type: "text", text: ${JSON.stringify(PARENT_FINAL)} }], "stop", ${SLOW_ANSWER_MS});
 			}
 			return reply([{ type: "text", text: ${JSON.stringify(PARENT_TURN_END)} + " " + requests }], "stop");
 		},
@@ -172,6 +257,12 @@ export interface ParentRunOptions {
 	 * a launch sets it, so the test can watch it with the caller's watcher (`ParentRun.sessionFile`).
 	 */
 	watched?: boolean;
+	/**
+	 * Issue 17: the parent goes on after its launch and the child reports while the parent streams the text that ends
+	 * its turn (`streamingParentProviderSource`). The parent runs with `PI_SUBAGENT_AUTO_EXIT=1`, as a background
+	 * launch of an auto-exit agent sets it. Unset: the parent's model of ticket 15.
+	 */
+	streamPastReport?: StreamPastReport;
 }
 
 /** The fields of one session entry that the tests read, decoded from Pi's JSONL line. */
@@ -264,7 +355,16 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 	const parentProvider = join(dir, "parent-provider.mjs");
 	const childProvider = join(dir, "child-provider.mjs");
 	const sessionDir = join(dir, "sessions");
-	writeFileSync(parentProvider, parentProviderSource(parentLog));
+	const notesFile = join(dir, "import-notes.txt");
+
+	if (options.streamPastReport === "mixed-batch") writeFileSync(notesFile, "The import reads three tables.\n");
+
+	writeFileSync(
+		parentProvider,
+		options.streamPastReport
+			? streamingParentProviderSource(parentLog, childPidFile, notesFile, options.streamPastReport)
+			: parentProviderSource(parentLog),
+	);
 	writeFileSync(childProvider, childProviderSource(childLog, childPidFile, options.child));
 	writeScoutAgent(join(agentDir, "agents"), childProvider, options.childTimeoutSeconds);
 
@@ -280,6 +380,10 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 	});
 
 	if (!options.durableTurn) env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
+
+	if (options.streamPastReport) env.PI_SUBAGENT_AUTO_EXIT = "1";
+
+	if (options.streamPastReport === "opt-out") env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
 
 	const sessionFile = options.watched ? join(sessionDir, "watched-parent.jsonl") : undefined;
 

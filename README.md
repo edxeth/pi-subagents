@@ -662,7 +662,7 @@ A child can finish in three ways: it ends its turn under `auto-exit`, it calls `
 
 ### `auto-exit`
 
-Use `auto-exit: true` for autonomous agents. The child exits after a normal assistant completion. While its own children or its [background jobs](#long-commands-while-a-child-can-ask-background_command) still run, a normal completion does not close it: their reports start its next turn, and the first normal completion after the last of them closes the child.
+Use `auto-exit: true` for autonomous agents. The child exits after a normal assistant completion. While its own children or its [background jobs](#long-commands-while-a-child-can-ask-background_command) still run, a normal completion does not close it: their reports start its next turn, and the first normal completion after the last of them closes the child. A report that comes in while the child writes the reply that ends a turn counts the same way: the child answers it before it closes, and its caller does not take the earlier reply for the child's final answer.
 
 Once the operator interrupts (Escape) or sends input to the child, auto-exit is permanently disabled for that session — the child warns the operator and stays open. Run `/auto-exit` inside the child to re-arm it: the next normal assistant completion closes the child again. Background children never receive operator input and are unaffected.
 
@@ -1700,6 +1700,13 @@ The busy-parent benchmark measures how long a child's question waits for its par
 ```bash
 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] PI_SUBAGENT_LIVE_REPO=<baseline checkout> RUNS=5 OUT=before.jsonl npm run test:e2e-live-busy-parent
 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] RUNS=5 OUT=after.jsonl npm run test:e2e-live-busy-parent
+```
+
+The mid-stream report check (issue 17) runs a real `pi -p` root whose background coordinator launches a kid and then streams a long list; the kid's report comes in while the list streams, and the coordinator must answer it before it closes, with the answer reaching the root. `VARIANT` selects `mixed-batch` (the launch shares its batch with a `read` call) or `opt-out` (`PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1`), default both. `PI_SUBAGENT_LIVE_REPO`, `RUNS` and `OUT` work as for the busy-parent benchmark; a baseline checkout shows the loss as `lost` rows, and a row that did not enter the race says `not-exercised`:
+
+```bash
+PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] PI_SUBAGENT_LIVE_REPO=<baseline checkout> OUT=before.jsonl npm run test:e2e-live-report-mid-stream
+PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] OUT=after.jsonl npm run test:e2e-live-report-mid-stream
 ```
 
 The job leftovers check runs two scenarios with a real `pi -p` parent: `leftover` (the parent runs, with `background_command`, a fixture that leaves a sleeper in the job's process group; the exit message must name it, the parent must stop it with the tool as the message says, and the sleeper and the crash record must be gone afterwards) and `crash` (the parent starts the long check with `background_command` and is killed with SIGKILL once the job's crash record exists; a second `pi -p` session in the same project must stop the orphaned job at its start and say so on stderr). `SCENARIO` selects one (default both), `RUNS` the runs per scenario, `OUT` a JSONL file with one line per run and the sessions beside it:

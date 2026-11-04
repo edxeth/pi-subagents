@@ -1,0 +1,104 @@
+{"t":"2026-11-04T18:10:56.795Z","pid":3593380,"who":"root","ev":"load","isRoot":true,"suppress":false}
+{"t":"2026-11-04T18:11:00.406Z","pid":3593380,"who":"root","ev":"session_start","reason":"startup"}
+{"t":"2026-11-04T18:11:00.556Z","pid":3593380,"who":"root","ev":"child_exit","child":3593993,"code":0,"signal":null,"spawnargs":"git rev-parse --is-inside-work-tree"}
+{"t":"2026-11-04T18:11:00.568Z","pid":3593380,"who":"root","ev":"child_exit","child":3593996,"code":0,"signal":null,"spawnargs":"git rev-parse --show-toplevel"}
+{"t":"2026-11-04T18:11:00.585Z","pid":3593380,"who":"root","ev":"child_exit","child":3593997,"code":0,"signal":null,"spawnargs":"git rev-parse --path-format=absolute"}
+{"t":"2026-11-04T18:11:00.600Z","pid":3593380,"who":"root","ev":"child_exit","child":3594003,"code":0,"signal":null,"spawnargs":"git hash-object -w"}
+{"t":"2026-11-04T18:11:00.616Z","pid":3593380,"who":"root","ev":"child_exit","child":3594021,"code":0,"signal":null,"spawnargs":"git update-ref --stdin"}
+{"t":"2026-11-04T18:11:01.220Z","pid":3593380,"who":"root","ev":"child_exit","child":3594026,"code":0,"signal":null,"spawnargs":"git for-each-ref --format=%(refname)%00%(objectname)%00%(parent)%00%(contents:lines=6)%00"}
+{"t":"2026-11-04T18:11:01.220Z","pid":3593380,"who":"root","ev":"child_exit","child":3594065,"code":0,"signal":null,"spawnargs":"git --no-optional-locks symbolic-ref"}
+{"t":"2026-11-04T18:11:01.220Z","pid":3593380,"who":"root","ev":"child_exit","child":3594075,"code":0,"signal":null,"spawnargs":"git rev-parse --is-inside-work-tree"}
+{"t":"2026-11-04T18:11:01.220Z","pid":3593380,"who":"root","ev":"child_exit","child":3594078,"code":1,"signal":null,"spawnargs":"git config --get"}
+{"t":"2026-11-04T18:11:01.221Z","pid":3593380,"who":"root","ev":"child_exit","child":3594100,"code":0,"signal":null,"spawnargs":"git --no-pager -c"}
+{"t":"2026-11-04T18:11:01.424Z","pid":3593380,"who":"root","ev":"agent_start"}
+{"t":"2026-11-04T18:11:01.428Z","pid":3593380,"who":"root","ev":"turn_start","turnIndex":0}
+{"t":"2026-11-04T18:11:01.458Z","pid":3593380,"who":"root","ev":"message_start","role":"system","calls":[],"text":""}
+{"t":"2026-11-04T18:11:01.459Z","pid":3593380,"who":"root","ev":"message_end","role":"system","calls":[],"text":""}
+{"t":"2026-11-04T18:11:01.462Z","pid":3593380,"who":"root","ev":"message_start","role":"user","calls":[],"text":"Call the subagent tool exactly once with agent \"pr"}
+{"t":"2026-11-04T18:11:01.463Z","pid":3593380,"who":"root","ev":"message_end","role":"user","calls":[],"text":"Call the subagent tool exactly once with agent \"pr"}
+{"t":"2026-11-04T18:11:01.466Z","pid":3593380,"who":"root","ev":"message_start","role":"custom","customType":"subagent_roster","calls":[],"text":"<system-reminder>\nYou can launch these agents as s"}
+{"t":"2026-11-04T18:11:01.467Z","pid":3593380,"who":"root","ev":"message_end","role":"custom","customType":"subagent_roster","calls":[],"text":"<system-reminder>\nYou can launch these agents as s"}
+{"t":"2026-11-04T18:11:02.531Z","pid":3593380,"who":"root","ev":"child_exit","child":3594104,"code":128,"signal":null,"spawnargs":"git --no-optional-locks rev-parse"}
+{"t":"2026-11-04T18:11:02.531Z","pid":3593380,"who":"root","ev":"child_exit","child":3594106,"code":1,"signal":null,"spawnargs":"git --no-optional-locks config"}
+{"t":"2026-11-04T18:11:02.534Z","pid":3593380,"who":"root","ev":"child_exit","child":3594107,"code":0,"signal":null,"spawnargs":"git --no-pager -c"}
+{"t":"2026-11-04T18:11:02.535Z","pid":3593380,"who":"root","ev":"child_exit","child":3594125,"code":0,"signal":null,"spawnargs":"git rev-parse HEAD"}
+{"t":"2026-11-04T18:11:02.595Z","pid":3593380,"who":"root","ev":"child_exit","child":3594294,"code":0,"signal":null,"spawnargs":"git write-tree"}
+{"t":"2026-11-04T18:11:02.621Z","pid":3593380,"who":"root","ev":"child_exit","child":3594296,"code":0,"signal":null,"spawnargs":"git --no-pager -c"}
+{"t":"2026-11-04T18:11:02.630Z","pid":3593380,"who":"root","ev":"child_exit","child":3594299,"code":0,"signal":null,"spawnargs":"git status --porcelain=2"}
+{"t":"2026-11-04T18:11:02.675Z","pid":3593380,"who":"root","ev":"child_exit","child":3594302,"code":0,"signal":null,"spawnargs":"git read-tree cebc404c2b340f63250a00fd0ccb1835522825c2"}
+{"t":"2026-11-04T18:11:02.712Z","pid":3593380,"who":"root","ev":"child_exit","child":3594324,"code":0,"signal":null,"spawnargs":"git add --all"}
+{"t":"2026-11-04T18:11:02.730Z","pid":3593380,"who":"root","ev":"child_exit","child":3594334,"code":0,"signal":null,"spawnargs":"git write-tree"}
+{"t":"2026-11-04T18:11:02.752Z","pid":3593380,"who":"root","ev":"child_exit","child":3594337,"code":0,"signal":null,"spawnargs":"git commit-tree cd1c60b2431017429376f264353a276f8fd64fc3"}
+{"t":"2026-11-04T18:11:02.770Z","pid":3593380,"who":"root","ev":"child_exit","child":3594340,"code":0,"signal":null,"spawnargs":"git commit-tree 36f0b28a5f46601466e3fea93a2a113833cba192"}
+{"t":"2026-11-04T18:11:02.792Z","pid":3593380,"who":"root","ev":"child_exit","child":3594343,"code":0,"signal":null,"spawnargs":"git update-ref refs/pi-checkpoints/01a1a7c1-c5eb-7686-9018-4b707c2fa4b3-turn-0-1793815861428"}
+{"t":"2026-11-04T18:11:03.572Z","pid":3593380,"who":"root","ev":"message_start","role":"assistant","stopReason":"pending","calls":[],"text":""}
+{"t":"2026-11-04T18:11:04.666Z","pid":3593380,"who":"root","ev":"message_end","role":"assistant","stopReason":"toolUse","calls":["subagent"],"text":""}
+{"t":"2026-11-04T18:11:04.853Z","pid":3593380,"who":"root","ev":"message_start","role":"toolResult","calls":[],"text":"Sub-agent \"probe-parent\" launched async with id e7"}
+{"t":"2026-11-04T18:11:04.853Z","pid":3593380,"who":"root","ev":"message_end","role":"toolResult","calls":[],"text":"Sub-agent \"probe-parent\" launched async with id e7"}
+{"t":"2026-11-04T18:11:04.858Z","pid":3593380,"who":"root","ev":"turn_end","turnIndex":0,"msg":{"role":"assistant","stopReason":"toolUse","calls":["subagent"],"text":""},"toolResults":1,"hasPending":false}
+{"t":"2026-11-04T18:11:04.974Z","pid":3593380,"who":"root","ev":"agent_end","n":5,"last":{"role":"toolResult","calls":[],"text":"Sub-agent \"probe-parent\" launched async with id e7"},"hasPending":false,"isIdle":false}
+{"t":"2026-11-04T18:11:04.979Z","pid":3593380,"who":"root","ev":"agent_before_settle","outcome":"completed","cont":false}
+{"t":"2026-11-04T18:11:06.439Z","pid":3594568,"who":"probe-parent","ev":"load","isRoot":false,"suppress":false}
+{"t":"2026-11-04T18:11:07.150Z","pid":3594568,"who":"probe-parent","ev":"session_start","reason":"startup"}
+{"t":"2026-11-04T18:11:07.177Z","pid":3594568,"who":"probe-parent","ev":"agent_start"}
+{"t":"2026-11-04T18:11:07.178Z","pid":3594568,"who":"probe-parent","ev":"turn_start","turnIndex":0}
+{"t":"2026-11-04T18:11:07.179Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"system","calls":[],"text":""}
+{"t":"2026-11-04T18:11:07.180Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"system","calls":[],"text":""}
+{"t":"2026-11-04T18:11:07.181Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"user","calls":[],"text":"<file name=\"/home/devkit/.pi/history/sandbox/artif"}
+{"t":"2026-11-04T18:11:07.182Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"user","calls":[],"text":"<file name=\"/home/devkit/.pi/history/sandbox/artif"}
+{"t":"2026-11-04T18:11:07.182Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"custom","customType":"subagent_roster","calls":[],"text":"<system-reminder>\nYou can launch these agents as s"}
+{"t":"2026-11-04T18:11:07.182Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"custom","customType":"subagent_roster","calls":[],"text":"<system-reminder>\nYou can launch these agents as s"}
+{"t":"2026-11-04T18:11:09.599Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"assistant","stopReason":"pending","calls":[],"text":""}
+{"t":"2026-11-04T18:11:16.351Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"assistant","stopReason":"toolUse","calls":["subagent","bash"],"text":""}
+{"t":"2026-11-04T18:11:16.476Z","pid":3594568,"who":"probe-parent","ev":"child_exit","child":3597045,"code":0,"signal":null,"spawnargs":"/bin/bash -c true"}
+{"t":"2026-11-04T18:11:16.480Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"toolResult","calls":[],"text":"Sub-agent \"probe-kid\" launched async with id 276ea"}
+{"t":"2026-11-04T18:11:16.480Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"toolResult","calls":[],"text":"Sub-agent \"probe-kid\" launched async with id 276ea"}
+{"t":"2026-11-04T18:11:16.481Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"toolResult","calls":[],"text":"(no output)"}
+{"t":"2026-11-04T18:11:16.481Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"toolResult","calls":[],"text":"(no output)"}
+{"t":"2026-11-04T18:11:16.485Z","pid":3594568,"who":"probe-parent","ev":"turn_end","turnIndex":0,"msg":{"role":"assistant","stopReason":"toolUse","calls":["subagent","bash"],"text":""},"toolResults":2,"hasPending":false}
+{"t":"2026-11-04T18:11:16.487Z","pid":3594568,"who":"probe-parent","ev":"turn_start","turnIndex":1}
+{"t":"2026-11-04T18:11:17.971Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"assistant","stopReason":"pending","calls":[],"text":""}
+{"t":"2026-11-04T18:11:23.526Z","pid":3594568,"who":"probe-parent","ev":"child_exit","child":3597032,"code":0,"signal":null,"spawnargs":"/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node /home/devkit/.bun/bin/pi -p"}
+{"t":"2026-11-04T18:12:02.546Z","pid":3593380,"who":"root","ev":"child_exit","child":3602921,"code":0,"signal":null,"spawnargs":"git --no-optional-locks symbolic-ref"}
+{"t":"2026-11-04T18:12:02.564Z","pid":3593380,"who":"root","ev":"child_exit","child":3602924,"code":128,"signal":null,"spawnargs":"git --no-optional-locks rev-parse"}
+{"t":"2026-11-04T18:12:02.565Z","pid":3593380,"who":"root","ev":"child_exit","child":3602931,"code":1,"signal":null,"spawnargs":"git --no-optional-locks config"}
+{"t":"2026-11-04T18:12:14.824Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"assistant","stopReason":"stop","calls":[],"text":"1. The ocean covers about 71% of Earth's surface.\n"}
+{"t":"2026-11-04T18:12:14.826Z","pid":3594568,"who":"probe-parent","ev":"turn_end","turnIndex":1,"msg":{"role":"assistant","stopReason":"stop","calls":[],"text":"1. The ocean covers about 71% of Earth's surface.\n"},"toolResults":0,"hasPending":false}
+{"t":"2026-11-04T18:12:14.828Z","pid":3594568,"who":"probe-parent","ev":"turn_start","turnIndex":2}
+{"t":"2026-11-04T18:12:14.829Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"custom","customType":"subagent_result","calls":[],"text":"Sub-agent \"probe-kid\" completed (7s).\n\nKID-DONE\n\nS"}
+{"t":"2026-11-04T18:12:14.829Z","pid":3594568,"who":"probe-parent","ev":"message_end","role":"custom","customType":"subagent_result","calls":[],"text":"Sub-agent \"probe-kid\" completed (7s).\n\nKID-DONE\n\nS"}
+{"t":"2026-11-04T18:12:16.368Z","pid":3594568,"who":"probe-parent","ev":"message_start","role":"assistant","stopReason":"pending","calls":[],"text":""}
+{"t":"2026-11-04T18:12:16.831Z","pid":3593380,"who":"root","ev":"process.kill","target":-3594568,"signal":"SIGTERM","reaper":true,"suppressed":false,"stack":["at Object.terminateBackgroundChildProcess (/home/devkit/.pi/agent/extensions/pi-subagents/src/runtime/shutdown.ts:107:13)","at /home/devkit/.pi/agent/extensions/pi-subagents/src/runtime/background-watch.ts:124:15","at Timeout.pollOnce [as _onTimeout] (/home/devkit/.pi/agent/extensions/pi-subagents/src/runtime/background-watch.ts:406:7)","at listOnTimeout (node:internal/timers:685:17)","at process.processTimers (node:internal/timers:618:7)"]}
+{"t":"2026-11-04T18:12:16.831Z","pid":3594568,"who":"probe-parent","ev":"signal","signal":"SIGTERM","listeners":3}
+{"t":"2026-11-04T18:12:16.834Z","pid":3594568,"who":"probe-parent","ev":"session_shutdown","reason":"quit","keys":["type","reason"]}
+{"t":"2026-11-04T18:12:16.848Z","pid":3594568,"who":"probe-parent","ev":"exit","code":143}
+{"t":"2026-11-04T18:12:16.872Z","pid":3593380,"who":"root","ev":"child_exit","child":3594568,"code":143,"signal":null,"spawnargs":"/home/devkit/.local/share/fnm/node-versions/v26.12.1/installation/bin/node /home/devkit/.bun/bin/pi -p"}
+{"t":"2026-11-04T18:12:16.885Z","pid":3593380,"who":"root","ev":"agent_start"}
+{"t":"2026-11-04T18:12:16.885Z","pid":3593380,"who":"root","ev":"turn_start","turnIndex":0}
+{"t":"2026-11-04T18:12:16.897Z","pid":3593380,"who":"root","ev":"message_start","role":"custom","customType":"subagent_result","calls":[],"text":"Sub-agent \"probe-parent\" completed (1m 12s).\n\n1. T"}
+{"t":"2026-11-04T18:12:16.897Z","pid":3593380,"who":"root","ev":"message_end","role":"custom","customType":"subagent_result","calls":[],"text":"Sub-agent \"probe-parent\" completed (1m 12s).\n\n1. T"}
+{"t":"2026-11-04T18:12:16.900Z","pid":3593380,"who":"root","ev":"child_exit","child":3605324,"code":0,"signal":null,"spawnargs":"git rev-parse HEAD"}
+{"t":"2026-11-04T18:12:16.911Z","pid":3593380,"who":"root","ev":"child_exit","child":3605337,"code":0,"signal":null,"spawnargs":"git write-tree"}
+{"t":"2026-11-04T18:12:17.054Z","pid":3593380,"who":"root","ev":"child_exit","child":3605344,"code":0,"signal":null,"spawnargs":"git status --porcelain=2"}
+{"t":"2026-11-04T18:12:17.066Z","pid":3593380,"who":"root","ev":"child_exit","child":3605422,"code":0,"signal":null,"spawnargs":"git read-tree cebc404c2b340f63250a00fd0ccb1835522825c2"}
+{"t":"2026-11-04T18:12:17.077Z","pid":3593380,"who":"root","ev":"child_exit","child":3605429,"code":0,"signal":null,"spawnargs":"git add --all"}
+{"t":"2026-11-04T18:12:17.086Z","pid":3593380,"who":"root","ev":"child_exit","child":3605434,"code":0,"signal":null,"spawnargs":"git write-tree"}
+{"t":"2026-11-04T18:12:17.097Z","pid":3593380,"who":"root","ev":"child_exit","child":3605442,"code":0,"signal":null,"spawnargs":"git commit-tree cd1c60b2431017429376f264353a276f8fd64fc3"}
+{"t":"2026-11-04T18:12:17.108Z","pid":3593380,"who":"root","ev":"child_exit","child":3605446,"code":0,"signal":null,"spawnargs":"git commit-tree 36f0b28a5f46601466e3fea93a2a113833cba192"}
+{"t":"2026-11-04T18:12:17.118Z","pid":3593380,"who":"root","ev":"child_exit","child":3605453,"code":0,"signal":null,"spawnargs":"git update-ref refs/pi-checkpoints/01a1a7c1-c5eb-7686-9018-4b707c2fa4b3-turn-0-1793815936885"}
+{"t":"2026-11-04T18:12:20.299Z","pid":3593380,"who":"root","ev":"message_start","role":"assistant","stopReason":"pending","calls":[],"text":""}
+{"t":"2026-11-04T18:12:22.054Z","pid":3593380,"who":"root","ev":"message_end","role":"assistant","stopReason":"stop","calls":[],"text":"Resume: pi --session /home/devkit/.pi/agent/sessio"}
+{"t":"2026-11-04T18:12:22.082Z","pid":3593380,"who":"root","ev":"turn_end","turnIndex":0,"msg":{"role":"assistant","stopReason":"stop","calls":[],"text":"Resume: pi --session /home/devkit/.pi/agent/sessio"},"toolResults":0,"hasPending":false}
+{"t":"2026-11-04T18:12:22.092Z","pid":3593380,"who":"root","ev":"agent_end","n":2,"last":{"role":"assistant","stopReason":"stop","calls":[],"text":"Resume: pi --session /home/devkit/.pi/agent/sessio"},"hasPending":false,"isIdle":false}
+{"t":"2026-11-04T18:12:22.093Z","pid":3593380,"who":"root","ev":"agent_before_settle","outcome":"completed","cont":false}
+{"t":"2026-11-04T18:12:22.094Z","pid":3593380,"who":"root","ev":"agent_settled","aborted":false}
+{"t":"2026-11-04T18:12:22.157Z","pid":3593380,"who":"root","ev":"session_shutdown","reason":"quit","keys":["type","reason"]}
+{"t":"2026-11-04T18:12:27.385Z","pid":3593380,"who":"root","ev":"child_exit","child":3607399,"code":0,"signal":null,"spawnargs":"git hash-object -w"}
+{"t":"2026-11-04T18:12:27.396Z","pid":3593380,"who":"root","ev":"child_exit","child":3607400,"code":0,"signal":null,"spawnargs":"git update-ref --stdin"}
+{"t":"2026-11-04T18:12:27.411Z","pid":3593380,"who":"root","ev":"child_exit","child":3594080,"code":0,"signal":null,"spawnargs":"/opt/pen-dev/resources/app.asar.unpacked/out/mcp-server-linux-x64 --app desktop"}
+{"t":"2026-11-04T18:12:27.412Z","pid":3593380,"who":"root","ev":"process.kill","target":-3594080,"signal":"SIGTERM","reaper":false,"suppressed":false,"stack":["at killProcessTree (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:3:62462)","at ChildProcess.<anonymous> (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:4:467)","at ChildProcess.wrapper (node:events:639:12)","at ChildProcess.emit (node:events:526:24)","at _nodeChild_process.ChildProcess.emit (/tmp/verify-this/issue17-recheck/observer/obs.js:54:21)","at maybeClose (node:internal/child_process:1156:16)","at ChildProcess._handle.onexit (node:internal/child_process:334:5)","at Process.callbackTrampoline (node:internal/async_hooks:132:14)"]}
+{"t":"2026-11-04T18:12:27.413Z","pid":3593380,"who":"root","ev":"ChildProcess.kill","target":3594080,"signal":"SIGTERM","reaper":false,"suppressed":false,"stack":["at killProcessTree (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:3:62504)","at ChildProcess.<anonymous> (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:4:467)","at ChildProcess.wrapper (node:events:639:12)","at ChildProcess.emit (node:events:526:24)","at _nodeChild_process.ChildProcess.emit (/tmp/verify-this/issue17-recheck/observer/obs.js:54:21)","at maybeClose (node:internal/child_process:1156:16)","at ChildProcess._handle.onexit (node:internal/child_process:334:5)","at Process.callbackTrampoline (node:internal/async_hooks:132:14)"]}
+{"t":"2026-11-04T18:12:27.450Z","pid":3593380,"who":"root","ev":"child_exit","child":3594079,"code":0,"signal":null,"spawnargs":"node /home/devkit/projects/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js --browserUrl"}
+{"t":"2026-11-04T18:12:27.450Z","pid":3593380,"who":"root","ev":"process.kill","target":-3594079,"signal":"SIGTERM","reaper":false,"suppressed":false,"stack":["at killProcessTree (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:3:62462)","at ChildProcess.<anonymous> (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:4:467)","at ChildProcess.wrapper (node:events:639:12)","at ChildProcess.emit (node:events:526:24)","at _nodeChild_process.ChildProcess.emit (/tmp/verify-this/issue17-recheck/observer/obs.js:54:21)","at maybeClose (node:internal/child_process:1156:16)","at ChildProcess._handle.onexit (node:internal/child_process:334:5)","at Process.callbackTrampoline (node:internal/async_hooks:132:14)"]}
+{"t":"2026-11-04T18:12:27.450Z","pid":3593380,"who":"root","ev":"ChildProcess.kill","target":3594079,"signal":"SIGTERM","reaper":false,"suppressed":false,"stack":["at killProcessTree (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:3:62504)","at ChildProcess.<anonymous> (file:///home/devkit/.bun/install/global/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-N43LRJ4N.js:4:467)","at ChildProcess.wrapper (node:events:639:12)","at ChildProcess.emit (node:events:526:24)","at _nodeChild_process.ChildProcess.emit (/tmp/verify-this/issue17-recheck/observer/obs.js:54:21)","at maybeClose (node:internal/child_process:1156:16)","at ChildProcess._handle.onexit (node:internal/child_process:334:5)","at Process.callbackTrampoline (node:internal/async_hooks:132:14)"]}
+{"t":"2026-11-04T18:12:27.452Z","pid":3593380,"who":"root","ev":"exit","code":0}

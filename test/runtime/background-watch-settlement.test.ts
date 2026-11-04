@@ -3,7 +3,7 @@ import { ChildProcess } from "node:child_process";
 import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import type { ProcessProbe, ProcessTableReader } from "../../src/runtime/process-group-liveness.ts";
-import { clearDurableWaitMarker, writeDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
+import { clearRunOpenMarker, writeRunOpenMarker } from "../../src/session/run-open-marker.ts";
 import { TIMEOUT_KILL_CONFIRM_MS } from "../../src/runtime/timeout-budget.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -177,15 +177,15 @@ void describe("background watch settlement", { timeout: WALL_CLOCK_TIMEOUT_MS },
 		await watching;
 	});
 
-	void it("does not reap a child that holds its run for its own children (durable-wait marker), and reaps it once the marker is gone", async () => {
-		// Ticket 15: a background child that is itself a print-mode parent ends a turn with text while it waits for
-		// its children; its last text is not a finished answer while it holds.
+	void it("does not reap a child whose run is open (run-open marker), and reaps it once the marker is gone", async () => {
+		// A background child ends a turn with text while its run is open: it holds for its own children (ticket 15), or
+		// Pi continues the run with a report queued while that turn streamed (issue 17). That text is no finished answer.
 		const startedAt = enableFakeClock();
 		const child = childWithPid();
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(child, { autoExit: true, startTime: startedAt });
 		appendFinalReport(running.sessionFile);
-		writeDurableWaitMarker(running.sessionFile);
+		writeRunOpenMarker(running.sessionFile);
 
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
@@ -200,9 +200,9 @@ void describe("background watch settlement", { timeout: WALL_CLOCK_TIMEOUT_MS },
 		);
 
 		await advanceClock(5 * POLL_MS);
-		assert.deepEqual(signals, [], "a held child is not reaped");
+		assert.deepEqual(signals, [], "a child with an open run is not reaped");
 
-		clearDurableWaitMarker(running.sessionFile);
+		clearRunOpenMarker(running.sessionFile);
 		await advanceClock(2 * POLL_MS + 500);
 		assert.deepEqual(signals, ["SIGTERM"], "the stable report counts again once the run settled");
 

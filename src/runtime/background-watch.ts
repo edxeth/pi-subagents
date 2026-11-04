@@ -1,6 +1,6 @@
 import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "../agents/titles.ts";
 import { consumeSubagentExitSignal } from "../mux.ts";
-import { hasDurableWaitMarker } from "../session/durable-wait-marker.ts";
+import { hasRunOpenMarker } from "../session/run-open-marker.ts";
 import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { getEntries, readSessionEntryLike } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
@@ -92,8 +92,9 @@ function createTerminalSummaryReaper(
 		try {
 			if (!shouldReapStableTerminalSummary(running)) return;
 
-			// A child that holds its run for its own children ended a turn, not its run (ticket 15).
-			if (hasDurableWaitMarker(running.sessionFile)) {
+			// A child whose run is open ended a turn, not its run: it holds for its own children (ticket 15), or it
+			// answers a report Pi queued while that turn streamed (issue 17).
+			if (hasRunOpenMarker(running.sessionFile)) {
 				terminalSummary = null;
 				terminalSeenAt = 0;
 

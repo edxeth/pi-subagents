@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
@@ -11,7 +13,7 @@ import { wireSubagentSteerBackWithDeps } from "../../src/runtime/running-registr
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
-import { hasDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
+import { hasRunOpenMarker, installRunOpenMarker } from "../../src/session/run-open-marker.ts";
 import { listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { assert, createDeferred, createTestDir, type Deferred, describe, it, sleep } from "../support/index.ts";
@@ -84,7 +86,7 @@ async function printSession(
 	t: TestContext,
 	mode: "print" | "tui" = "print",
 	order: "before" | "after" = "after",
-	options: { with?: ExtensionFactory[]; withFirst?: boolean; persisted?: boolean } = {},
+	options: { with?: ExtensionFactory[]; withFirst?: boolean; persisted?: boolean; dir?: string } = {},
 ): Promise<{
 	h: ReceiverSdkSession;
 	pi: () => ExtensionAPI;
@@ -105,7 +107,12 @@ async function printSession(
 		if (!options.withFirst) for (const install of others) await install(pi);
 	};
 
-	const h = await receiverSdkSession(t, { mode, persisted: options.persisted, [order]: [durableTurn] });
+	const h = await receiverSdkSession(t, {
+		mode,
+		persisted: options.persisted,
+		dir: options.dir,
+		[order]: [durableTurn],
+	});
 
 	return {
 		h,
@@ -386,29 +393,33 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		});
 	}
 
-	// Ticket 15 review round 1: a watched background child that is itself a print-mode parent.
-	void it("marks its session as a durable wait while it holds, so its caller's watcher does not reap it, and clears the mark when the run settles", async (t) => {
-		const { h, pi } = await printSession(t, "print", "after", { persisted: true });
-		const previous = process.env.PI_SUBAGENT_SESSION;
-		process.env.PI_SUBAGENT_SESSION = h.sessionFile;
-		t.after(() => {
-			if (previous === undefined) delete process.env.PI_SUBAGENT_SESSION;
-			else process.env.PI_SUBAGENT_SESSION = previous;
+	// Ticket 15 review round 1: a watched background child that is itself a print-mode parent. The child extension marks
+	// its open runs (`src/session/run-open-marker.ts`); the hold is part of the run, so the mark covers it.
+	void it("stays marked open while it holds, so its caller's watcher does not reap it, and clears the mark when the run settles", async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pi-durable-turn-marker-"));
+		const sessionFile = join(dir, "child.jsonl");
+
+		const { h, pi } = await printSession(t, "print", "after", {
+			persisted: true,
+			dir,
+			with: [(api) => installRunOpenMarker(api, { PI_SUBAGENT_SESSION: sessionFile })],
 		});
+
+		t.after(() => rm(dir, { recursive: true, force: true }));
 		const child = startChild(t, pi);
 		const prompt = h.session.prompt("Launch a scout.");
 
 		await waitFor(() => durableTurnHolding(), "the hold");
-		assert.equal(hasDurableWaitMarker(h.sessionFile), true, "the held run is marked");
+		assert.equal(hasRunOpenMarker(h.sessionFile), true, "the held run is marked");
 
 		h.holdReplies();
 		child.report("Scout done.");
 		await waitFor(() => h.replies === 2, "the request with the report");
-		assert.equal(hasDurableWaitMarker(h.sessionFile), true, "the continued run stays marked until it settles");
+		assert.equal(hasRunOpenMarker(h.sessionFile), true, "the continued run stays marked until it settles");
 		h.releaseReplies();
 		await prompt;
 
-		assert.equal(hasDurableWaitMarker(h.sessionFile), false, "a settled run is no longer marked");
+		assert.equal(hasRunOpenMarker(h.sessionFile), false, "a settled run is no longer marked");
 	});
 
 	for (const order of ["before", "after"] as const) {

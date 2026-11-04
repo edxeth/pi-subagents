@@ -240,6 +240,8 @@ await import("./tools/answer-wait-declaration.test.ts");
 
 await import("./session/child-state-recorder.test.ts");
 
+await import("./session/run-open-marker.test.ts");
+
 await import("./session/child-call-streak.test.ts");
 
 await import("./session/child-state-sidecar.test.ts");

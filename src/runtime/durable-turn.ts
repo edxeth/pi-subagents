@@ -1,5 +1,4 @@
 import type { CustomMessageEntryDraft, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { clearDurableWaitMarker, writeDurableWaitMarker } from "../session/durable-wait-marker.ts";
 import { runningJobCount, subscribeJobs } from "./background-jobs.ts";
 import { outstandingWork } from "./outstanding-work.ts";
 
@@ -49,10 +48,10 @@ import { outstandingWork } from "./outstanding-work.ts";
  * the alerts' own boundary injection does. One steer per alert would cost one
  * continuation each under Pi's default steering mode (`one-at-a-time`).
  *
- * A watched background child (`PI_SUBAGENT_SESSION`) marks its session as a
- * durable wait from its first hold until the run settles
- * (`durable-wait-marker.ts`): its last text while it waits is no finished
- * answer, and its caller's watcher must not reap it as one.
+ * A watched background child's last text while its run holds is no finished
+ * answer: the child extension marks the whole run open until it settles, the
+ * hold included (`src/session/run-open-marker.ts`), so its caller's watcher
+ * does not reap it as one.
  *
  * The hold opens no handle: it waits on the registries' change notifications
  * and on the wake. Each running child's watcher keeps the process alive (its
@@ -170,28 +169,11 @@ function holdWhileChildrenReport(): Promise<void> {
 	});
 }
 
-/** The session file the caller's watcher reads (`PI_SUBAGENT_SESSION`); a top-level session has no watcher. */
-function watchedSession(): string | undefined {
-	return process.env.PI_SUBAGENT_SESSION || undefined;
-}
-
-function clearMarker(): void {
-	const sessionFile = watchedSession();
-
-	if (sessionFile) clearDurableWaitMarker(sessionFile);
-}
-
 export function installDurableTurn(pi: ExtensionAPI): void {
-	pi.on("session_start", () => clearMarker());
-
 	pi.on("agent_before_settle", async (event, ctx) => {
 		// A run that ended in an error (or was aborted) ends as before the durable turn: holding would make the next
 		// report or alert an implicit retry of a failed model request (design-decision.md, round 3).
 		if (event.outcome !== "completed" || !durableTurnEnabled(ctx.mode) || reportingWork() === 0) return undefined;
-
-		const sessionFile = watchedSession();
-
-		if (sessionFile) writeDurableWaitMarker(sessionFile);
 
 		// An earlier handler continues the run already; the boundary after that turn holds.
 		if (event.continue) return undefined;
@@ -208,10 +190,5 @@ export function installDurableTurn(pi: ExtensionAPI): void {
 		return undefined;
 	});
 
-	pi.on("agent_settled", () => clearMarker());
-
-	pi.on("session_shutdown", () => {
-		clearMarker();
-		wakeDurableTurn();
-	});
+	pi.on("session_shutdown", () => wakeDurableTurn());
 }

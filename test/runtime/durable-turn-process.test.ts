@@ -1,19 +1,23 @@
+import { spawnSync } from "node:child_process";
 import { describe, it, type TestContext } from "node:test";
 import {
 	CHILD_QUESTION,
 	CHILD_REPORT,
 	type ChildScript,
 	PARENT_ANSWER,
+	PARENT_FINAL,
+	PARENT_INTERIM,
 	PARENT_TURN_END,
 	type ParentRun,
 	type SessionEntry,
+	type StreamPastReport,
 	startBackgroundParent,
 } from "../support/background-parent-process.ts";
 import { assert } from "../support/index.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
-import { hasDurableWaitMarker } from "../../src/session/durable-wait-marker.ts";
+import { hasRunOpenMarker } from "../../src/session/run-open-marker.ts";
 import { createLetterId, inboxPathForSession, writeLetter } from "../../src/session/inbox.ts";
-import type { RunningSubagent } from "../../src/types.ts";
+import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 
 /**
  * The durable turn in a real `pi -p` parent process (ticket 15; ADR 0006,
@@ -34,6 +38,12 @@ import type { RunningSubagent } from "../../src/types.ts";
  * Both ways the parent process ends by itself, a SIGTERM ends it at once and
  * its close policy (`terminate`, the default) stops the child, and a child's
  * time limit reaches the parent as the time-limit result.
+ *
+ * A watched parent (a background child that is itself a parent) is also
+ * watched the way its caller watches it, and its caller's watcher must not
+ * take the last text of a run that is still open for a finished answer: not
+ * while the run holds for its child (ticket 15), and not while it answers a
+ * report that came in as it ended a turn (issue 17).
  */
 
 /** Pi's print mode exits with 128 + 15 after SIGTERM. */
@@ -59,6 +69,11 @@ const MODES = [
 	{ label: "PI_SUBAGENT_DISABLE_DURABLE_TURN=1", durableTurn: false },
 ] as const;
 
+const STREAM_PAST_REPORT: { label: string; streamPastReport: StreamPastReport }[] = [
+	{ label: "the launch shares its batch with another tool call", streamPastReport: "mixed-batch" },
+	{ label: "the launch alone, PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1", streamPastReport: "opt-out" },
+];
+
 async function waitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
 	const deadline = Date.now() + ms;
 
@@ -70,14 +85,15 @@ async function waitUntil(done: () => boolean, ms: number, what: string): Promise
 	}
 }
 
-function isAlive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
+/**
+ * Whether a process runs: `ps` lists it and it is no zombie. A runner that reaps orphans late (the quality gate's
+ * supervisor) keeps a stopped child of the parent as a zombie, for which `kill(pid, 0)` still succeeds (test/AGENTS.md).
+ */
+function isLive(pid: number): boolean {
+	// `ps` exits 1 for a pid that is gone, with no output.
+	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
 
-		return true;
-	} catch {
-		return false;
-	}
+	return stat !== "" && !stat.startsWith("Z");
 }
 
 function start(
@@ -86,16 +102,66 @@ function start(
 	durableTurn: boolean,
 	childTimeoutSeconds?: number,
 	watched = false,
+	streamPastReport?: StreamPastReport,
 ): ParentRun {
-	const run = startBackgroundParent({ child, durableTurn, childTimeoutSeconds, watched });
+	const run = startBackgroundParent({ child, durableTurn, childTimeoutSeconds, watched, streamPastReport });
 	t.after(() => {
 		run.process.kill("SIGKILL");
 		const pid = run.childPid();
 
-		if (pid !== undefined && isAlive(pid)) process.kill(pid, "SIGKILL");
+		if (pid !== undefined && isLive(pid)) process.kill(pid, "SIGKILL");
 	});
 
 	return run;
+}
+
+/** A watched parent under its caller's real watcher, and the signals that watcher sent it. */
+interface CallerWatch {
+	signals: { signal: NodeJS.Signals; at: number }[];
+	watching: Promise<SubagentResult>;
+}
+
+/** Watch a watched parent as its caller does: the real background watcher, which reaps a stable last text of an auto-exit child. */
+function watchAsCaller(run: ParentRun): CallerWatch {
+	const sessionFile = run.sessionFile;
+	assert.ok(sessionFile, "the watched parent has a session file");
+	const signals: CallerWatch["signals"] = [];
+
+	const watched: RunningSubagent = {
+		id: "watched-parent",
+		name: "watched-parent",
+		task: "Delegate the import mapping to scout.",
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy: "terminate",
+		startTime: Date.now(),
+		sessionFile,
+		childProcess: run.process,
+		// Every background launch sets it: the watcher reaps a stable final text of an auto-exit child.
+		autoExit: true,
+	};
+
+	const watching = watchBackgroundSubagentWithRuntime(
+		watched,
+		{
+			cleanupNoSessionSessionFile() {},
+			terminateBackgroundChildProcess(_running, signal) {
+				signals.push({ signal, at: Date.now() });
+				run.process.kill(signal);
+			},
+		},
+		new AbortController().signal,
+		// The fixture parent is not a group leader: probe its own pid where the watcher probes the group.
+		{ processProbe: { platform: process.platform, kill: (pid, signal) => process.kill(Math.abs(pid), signal) } },
+	);
+
+	return { signals, watching };
+}
+
+/** The index of the parent's assistant entry with exactly this text, or -1. */
+function assistantEntry(entries: SessionEntry[], text: string): number {
+	return entries.findIndex((entry) => entry.role === "assistant" && entry.text === text);
 }
 
 /** The parent's exit, or a failure naming a hung process. */
@@ -187,14 +253,14 @@ void describe("a real pi -p parent with background children (ticket 15)", () => 
 
 			await new Promise((resolve) => setTimeout(resolve, 500));
 			const childPid = run.childPid();
-			assert.ok(childPid !== undefined && isAlive(childPid), "the child runs");
+			assert.ok(childPid !== undefined && isLive(childPid), "the child runs");
 			const signalledAt = Date.now();
 			run.process.kill("SIGTERM");
 			const exit = await exitOf(run);
 
 			assert.ok(exit.at - signalledAt < PROMPT_EXIT_MS, `exited ${exit.at - signalledAt} ms after SIGTERM`);
 			assert.equal(exit.code, SIGTERM_EXIT_CODE, run.stderr());
-			await waitUntil(() => !isAlive(childPid), CHILD_STOP_MS, "the child's stop (parent-close-policy: terminate)");
+			await waitUntil(() => !isLive(childPid), CHILD_STOP_MS, "the child's stop (parent-close-policy: terminate)");
 			assert.equal(run.parentRequests().length, 1, "the parent's model was not asked again");
 		});
 
@@ -285,46 +351,48 @@ void describe("a real pi -p parent with background children (ticket 15)", () => 
 			"the parent's answer to the note",
 		);
 
-		const signals: NodeJS.Signals[] = [];
-
-		const watched: RunningSubagent = {
-			id: "watched-parent",
-			name: "watched-parent",
-			task: "Delegate the import mapping to scout.",
-			mode: "background",
-			executionState: "running",
-			deliveryState: "detached",
-			parentClosePolicy: "terminate",
-			startTime: Date.now(),
-			sessionFile,
-			childProcess: run.process,
-			// Every background launch sets it: the watcher reaps a stable final text of an auto-exit child.
-			autoExit: true,
-		};
-
-		const watching = watchBackgroundSubagentWithRuntime(
-			watched,
-			{
-				cleanupNoSessionSessionFile() {},
-				terminateBackgroundChildProcess(_running, signal) {
-					signals.push(signal);
-					run.process.kill(signal);
-				},
-			},
-			new AbortController().signal,
-			// The fixture parent is not a group leader: probe its own pid where the watcher probes the group.
-			{ processProbe: { platform: process.platform, kill: (pid, signal) => process.kill(Math.abs(pid), signal) } },
-		);
+		const { signals, watching } = watchAsCaller(run);
 
 		await new Promise((resolve) => setTimeout(resolve, WATCHED_HOLD_MS));
 		assert.deepEqual(signals, [], "the watcher did not stop the holding parent");
-		assert.equal(hasDurableWaitMarker(sessionFile), true, "the held run is marked as a durable wait");
+		assert.equal(hasRunOpenMarker(sessionFile), true, "the held run is marked open");
 		const childPid = run.childPid();
-		assert.ok(childPid !== undefined && isAlive(childPid), "the parent's child still runs");
+		assert.ok(childPid !== undefined && isLive(childPid), "the parent's child still runs");
 
 		run.process.kill("SIGTERM");
 		await watching;
 		assert.equal((await exitOf(run)).code, SIGTERM_EXIT_CODE, run.stderr());
-		assert.equal(hasDurableWaitMarker(sessionFile), false, "the shutdown cleared the marker");
+		assert.equal(hasRunOpenMarker(sessionFile), false, "the shutdown cleared the marker");
 	});
+
+	for (const { label, streamPastReport } of STREAM_PAST_REPORT) {
+		void it(`is not reaped by its caller's watcher while it answers a report that came in as it ended a turn (${label})`, async (t) => {
+			// Issue 17: the parent's model goes on after an async launch, and the child reports while the parent streams
+			// the text that ends its turn. Pi queues the report as a steer and starts another turn with it inside the same
+			// run, with no agent_end in between, so no durable hold ever marks the run. While that turn runs, the interim
+			// text is the last assistant text of the session, which a finished child also leaves.
+			const run = start(t, "report", true, undefined, true, streamPastReport);
+			const { signals, watching } = watchAsCaller(run);
+			await exitOf(run);
+			const result = await watching;
+			const entries = run.parentEntries();
+			const interim = assistantEntry(entries, PARENT_INTERIM);
+			const report = entries.findIndex((entry) => entry.customType === "subagent_result");
+			const final = assistantEntry(entries, PARENT_FINAL);
+			const finalAt = final >= 0 ? Date.parse(entries[final].timestamp ?? "") : Number.POSITIVE_INFINITY;
+
+			// A signal after the answer is the watcher's own job: a finished child whose process did not exit.
+			assert.deepEqual(
+				signals.filter(({ at }) => at < finalAt),
+				[],
+				"the caller's watcher stopped the parent before it answered the report",
+			);
+			assert.ok(
+				interim >= 0 && interim < report,
+				"the report came in during the turn that ended with the interim text",
+			);
+			assert.ok(report < final, "the parent answered the report");
+			assert.ok(result.summary.includes(PARENT_FINAL), `the caller got the answer, not "${result.summary}"`);
+		});
+	}
 });

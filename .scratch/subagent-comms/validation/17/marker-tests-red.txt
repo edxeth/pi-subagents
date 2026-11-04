@@ -1,0 +1,31 @@
+▶ run-open marker of a watched child (issue 17)
+  ✔ marks the run open from its start until it settles, also while Pi continues it with a report queued during a turn (158.583548ms)
+  ✖ removes a mark that an earlier process of the session left behind, when the session starts (58.507733ms)
+✖ run-open marker of a watched child (issue 17) (221.472129ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2839.310899
+
+✖ failing tests:
+
+test at test/session/run-open-marker.test.ts:76:7
+✖ removes a mark that an earlier process of the session left behind, when the session starts (58.507733ms)
+  AssertionError [ERR_ASSERTION]: the new session removed the stale mark
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///home/devkit/.herdr/worktrees/pi-subagents/fix-comms-issue-17/test/session/run-open-marker.test.ts:80:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

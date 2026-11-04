@@ -1,0 +1,15 @@
+Liveness oracle of test/runtime/durable-turn-process.test.ts (found by the review's coverage run, coverage3)
+
+The coverage run of the final checks (gate.py under its bounded.py supervisor, which reaps orphans late) failed the two
+unchanged cases "exits promptly on SIGTERM while it waits, and its close policy stops the child": "Timed out waiting for
+the child's stop". The cases asked `process.kill(pid, 0)`, which succeeds for a zombie, and the stopped child stayed a
+zombie under that supervisor (test/AGENTS.md says so and names the `ps -o stat=` check).
+
+- sigterm-under-gate-supervisor-red.txt: the durable-turn case under bounded.py with the old `isAlive`: fails as above.
+- sigterm-under-gate-supervisor-zombie.txt: `ps` samples taken during that run: a `[pi] <defunct>` process (the stopped
+  child) stays from its stop to the end of the run.
+- sigterm-under-gate-supervisor-green.txt: both SIGTERM cases under bounded.py with `isLive` (`ps -o stat=`, a zombie
+  is not running, as in test/runtime/background-jobs.test.ts): pass. The whole file passes 11 of 11 in a normal run too.
+
+The assertion is the same (the child no longer runs); only the liveness probe changed, to the one test/AGENTS.md
+prescribes for a late-reaping runner.

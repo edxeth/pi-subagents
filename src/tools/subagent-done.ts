@@ -15,6 +15,7 @@ import { installSubagentContextReminders } from "./context-reminders.ts";
 import { createExitSignalWriter } from "./exit-signal.ts";
 import { installChildProgressStamp } from "./child-progress-stamp.ts";
 import { installChildStateRecorder } from "../session/child-state-recorder.ts";
+import { installRunOpenMarker } from "../session/run-open-marker.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { type FinalContextSnapshot, getFinalContextSnapshot } from "./final-context-snapshot.ts";
 import {
@@ -87,6 +88,7 @@ export default function (pi: ExtensionAPI) {
 	installSubagentTimeoutReminders(pi);
 	installChildProgressStamp(pi);
 	installChildStateRecorder(pi);
+	installRunOpenMarker(pi);
 	installWorktreeChild(pi);
 
 	const writeExitSignal = createExitSignalWriter({

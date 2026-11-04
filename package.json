@@ -13,7 +13,7 @@
 	},
 	"type": "module",
 	"scripts": {
-		"test": "node --test test/test.ts test/system-prompt-mode.test.ts test/runtime/widget.test.ts test/runtime/widget-session-stats.test.ts test/mux/cmux.test.ts test/live-test-guard.test.ts test/live-test-herdr-validators.test.ts test/live-test-session-queries.test.ts test/live-busy-parent-measure.test.ts",
+		"test": "node --test test/test.ts test/system-prompt-mode.test.ts test/runtime/widget.test.ts test/runtime/widget-session-stats.test.ts test/mux/cmux.test.ts test/live-test-guard.test.ts test/live-test-herdr-validators.test.ts test/live-test-session-queries.test.ts test/live-busy-parent-measure.test.ts test/live-report-race-judge.test.ts",
 		"lint": "oxlint",
 		"lint:fix": "oxlint --fix",
 		"format": "oxfmt src test scripts tools/oxlint/pi-free",
@@ -82,6 +82,7 @@
 		"test:e2e-live-wait-answer": "node scripts/test-e2e-live-wait-answer.mjs",
 		"test:e2e-live-background-parent": "node scripts/test-e2e-live-background-parent.mjs",
 		"test:e2e-live-busy-parent": "node scripts/test-e2e-live-busy-parent.mjs",
+		"test:e2e-live-report-mid-stream": "node scripts/test-e2e-live-report-mid-stream.mjs",
 		"test:e2e-live-job-leftovers": "node scripts/test-e2e-live-job-leftovers.mjs"
 	},
 	"peerDependencies": {
