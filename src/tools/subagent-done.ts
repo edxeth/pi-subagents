@@ -373,6 +373,19 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 
+			// After a takeover the operator owns every later run until /auto-exit (ticket 24): none of the child's own
+			// recovery starts (nudge, forced close, deadline on Pi's overflow recovery). Pi's retry and compaction go on.
+			// The run's error is kept for a quit and a successful run clears it. A background child has no operator,
+			// so its recovery stays on.
+			if (autoExitDisabledByOperator && isInteractive) {
+				pendingProviderError = findLatestAssistantError(messages);
+				consecutiveToolBoundaryEnds = 0;
+				providerErrorRecovery.cancelPendingRecovery(true);
+				piNativeRecovery.cancel();
+
+				return;
+			}
+
 			// An agent loop cannot be complete when its last assistant message still
 			// requests tool execution. Some providers occasionally stop Pi at this
 			// boundary instead of continuing after the tool result. Nudge immediately

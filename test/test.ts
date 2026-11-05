@@ -292,6 +292,8 @@ await import("./tools/subagent-done-recovery-supersede.test.ts");
 
 await import("./tools/subagent-done-compaction-takeover.test.ts");
 
+await import("./tools/subagent-done-operator-owned-recovery.test.ts");
+
 await import("./tools/subagent-done-signal-cleanup.test.ts");
 
 await import("./tools/provider-error-recovery.test.ts");

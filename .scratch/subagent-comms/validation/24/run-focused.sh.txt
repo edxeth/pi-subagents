@@ -1,0 +1,13 @@
+#!/bin/bash
+# Focused suites for ticket 24. Argument 1: checkout. Unsets inherited PI_SUBAGENT_*; TMPDIR outside the checkout.
+cd "$1" || exit 2
+export TMPDIR=$HOME/.cache/pi-settlement-boundaries/operator-recovery/tmp
+env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test \
+  test/tools/subagent-done-operator-owned-recovery.test.ts \
+  test/tools/subagent-done-compaction-takeover.test.ts \
+  test/tools/subagent-done-recovery.test.ts \
+  test/tools/subagent-done-recovery-supersede.test.ts \
+  test/tools/subagent-done-autoexit-notify.test.ts \
+  test/tools/subagent-done-signal-cleanup.test.ts \
+  test/tools/subagent-done.test.ts \
+  test/runtime/steer-survives-escape.test.ts

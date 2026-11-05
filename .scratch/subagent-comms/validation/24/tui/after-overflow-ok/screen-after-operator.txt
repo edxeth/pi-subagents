@@ -1,0 +1,40 @@
+
+ Error: prompt is too long: 250000 tokens > 200000 maximum
+
+
+ [compaction]
+
+ Compacted from 705 tokens (ctrl+o to expand)
+
+
+ RETRY-OK
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+▸ Agent scratch-child
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+~/.cache/pi-settlement-boundaries/operator-recovery/tui/tmp/run-YzaUZd/work
+↑5 ↓5 0.0%/200k (auto)                                                                                                               offline
+Auto-exit disabled — close manually or /auto-exit to re-enable

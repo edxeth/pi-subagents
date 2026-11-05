@@ -1,0 +1,41 @@
+{
+  "label": "after-autonomous-compaction-fail",
+  "CASE": "fail",
+  "KEY": "none",
+  "REPO": "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8",
+  "SRC": "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8",
+  "WAIT": 190000,
+  "FOLLOWUP": "0",
+  "FOLLOWUP_CASE": "ok",
+  "FOLLOWUP_WAIT": 4000,
+  "RETRY": "0",
+  "RECOVERY_DELAYS_MS": null,
+  "FINAL_KEY": null,
+  "keyAt": 1793874699875,
+  "afterWait": {
+    "sidecar": {
+      "type": "error",
+      "errorMessage": "prompt is too long: 250000 tokens > 200000 maximum",
+      "stopReason": "error",
+      "outputTokens": 1,
+      "contextTokens": 700,
+      "contextWindow": 200000
+    },
+    "paneAlive": false
+  },
+  "events": [
+    "189 | session_start |  | {}",
+    "1775 | input |  | {\"source\":\"interactive\",\"text\":\"Reply exactly INITIAL, no tools.\"}",
+    "1783 | agent_start |  | {}",
+    "1864 | agent_end |  | {\"lastRole\":\"assistant\",\"stopReason\":\"error\",\"err\":\"prompt is too long: 250000 tokens > 200000 maximum\"}",
+    "1870 | session_before_compact |  | {\"reason\":\"overflow\",\"willRetry\":true,\"signalAborted\":false}",
+    "3385 | session_compact_failed |  | {\"reason\":\"overflow\",\"aborted\":false,\"errorMessage\":\"Context overflow recovery failed: Turn prefix summarization failed: summarizer backend exploded (scratch)\",\"willRetry\":false,\"fromExtension\":false}",
+    "3385 | agent_before_settle |  | {}",
+    "3386 | agent_settled |  | {\"aborted\":false}",
+    "181930 | session_shutdown | error | {\"reason\":\"quit\"}"
+  ],
+  "requests": [
+    "1 turn msgs=2",
+    "2 compaction msgs=2"
+  ]
+}

@@ -1,0 +1,444 @@
+# M2: an operator-owned run drops its error instead of keeping it for the quit
+# command: run-focused.sh.txt <checkout>
+## source diff against the final subagent-done.ts
+diff --git a/dev/stdin b/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/src/tools/subagent-done.ts
+index 000000000..cf651d607 100644
+--- a/dev/stdin
++++ b/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/src/tools/subagent-done.ts
+@@ -378,7 +378,7 @@ export default function (pi: ExtensionAPI) {
+ 			// The run's error is kept for a quit and a successful run clears it. A background child has no operator,
+ 			// so its recovery stays on.
+ 			if (autoExitDisabledByOperator && isInteractive) {
+-				pendingProviderError = findLatestAssistantError(messages);
++				pendingProviderError = null;
+ 				consecutiveToolBoundaryEnds = 0;
+ 				providerErrorRecovery.cancelPendingRecovery(true);
+ 				piNativeRecovery.cancel();
+
+## run
+✔ a report queued during a tool call survives Escape: recorded once after the stopped run, no new turn (222.575111ms)
+✔ a report queued while the model replies survives Escape: recorded once after the stopped run, no new turn (90.101493ms)
+✔ a report that arrives after Escape, while its tool unwinds, is recorded once after the stopped run and not again by the next prompt (49.139063ms)
+✔ a report that arrives after Escape, after its last tool boundary, is recorded once after the stopped run and not again by the next prompt (47.95412ms)
+✔ a report that arrives after Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (49.651564ms)
+✔ a report that arrives before Escape while an asynchronous settle boundary waits is recorded once, also after the next prompt (58.770717ms)
+✔ a report that arrives while an asynchronous settle boundary waits reaches the model when nobody presses Escape (44.407954ms)
+✔ an auto-exit coordinator child writes done only after the model answered a report held across its settle boundary (117.493102ms)
+✔ a report that arrives before Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (135.674973ms)
+✔ a report that arrives after Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt (34.972418ms)
+✔ a report that arrives while an earlier extension's before_agent_start handler waits reaches the model in that run when nobody presses Escape (37.223291ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (66.852573ms)
+✔ a report that arrives during a manual compaction whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (77.371571ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs after pi-subagents' still wakes the parent on the active branch (64.295162ms)
+✔ a report that arrives during a tree navigation whose handlers Pi runs before pi-subagents' still wakes the parent on the active branch (63.99491ms)
+✔ two reports held during a manual compaction survive Escape during the wake they start: each recorded once, also after the next prompt (170.769754ms)
+✔ two reports held during a manual compaction reach the model in order, each once, when nobody presses Escape (176.028241ms)
+✔ two reports held between agent loops and released when the run settles survive Escape during the wake they start: each recorded once, also after the next prompt (240.976706ms)
+✔ two reports held between agent loops and released when the run settles reach the model in order, each once, when nobody presses Escape (240.588244ms)
+✔ two reports held between agent loops wait for a manual compaction an earlier agent_settled handler starts, then wake the parent once (141.662752ms)
+✔ two reports held for a wake that is still pending at a reload, and a report sent through the new runtime, are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (253.414199ms)
+✔ two reports held for a wake that is still pending at a reload are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again (255.749302ms)
+✔ a report held during a manual compaction still wakes the parent when a reload follows the compaction at once (78.959014ms)
+✔ a report Escape cleared is recorded once, without a turn, when a reload replaces pi-subagents before the stopped run's settle reaches it (156.230849ms)
+✔ after a manual compaction, a report that arrives while a run starts still survives Escape once (140.246702ms)
+✔ after a manual compaction another extension cancelled, a report that arrives while a run starts still survives Escape once (152.237973ms)
+✔ after a tree navigation, a report that arrives while a run starts still survives Escape once (140.105411ms)
+✔ after a tree navigation another extension cancelled, a report that arrives while a run starts still survives Escape once (149.416001ms)
+✔ after a tree navigation another extension cancelled, and one settled run, a report that arrives while a run starts still survives Escape once (149.484376ms)
+✔ a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down (150.169668ms)
+✔ a report the parent already read is not recorded again when Escape stops a later step of the same run (42.374918ms)
+✔ a report queued while the parent runs reaches the model at the next tool boundary when nobody presses Escape (41.280701ms)
+✔ a report that arrives while the parent is idle still wakes it (37.217634ms)
+✔ a report that arrives while the Escape-stopped run settles wakes the parent once, as for an idle parent (46.829172ms)
+✔ outside the TUI an abort keeps queued steers, so the report is not recorded twice (35.347399ms)
+▶ auto-exit operator-takeover notification
+  ✔ keeps an interactive child open after aborted settlement (staged success: false) (66.58822ms)
+  ✔ keeps an interactive child open after aborted settlement (staged success: true) (14.309403ms)
+  ✔ notifies once on an idle operator input that starts a new run (7.258417ms)
+  ✔ notifies once per disabled episode, not for every repeated operator input (6.253877ms)
+  ✔ notifies exactly once on a streaming steer processed in the same run (4.488686ms)
+  ✔ does not notify on the one-shot /auto-exit re-arm consumption input (6.590377ms)
+  ✔ ignores the initial task and extension-source recovery nudges (29.189137ms)
+  ✔ never touches the UI for a non-interactive (background) child (4.63312ms)
+  ✔ auto-exits after /auto-exit re-arm is consumed by an already-queued steer (12.583673ms)
+  ✔ auto-exits after /auto-exit re-arm when the queued input never starts a tool turn (5.46522ms)
+  ✔ auto-exit re-arm works for every input path (16.906344ms)
+  ✔ auto-exit re-arm survives multiple queued inputs before completion (4.061601ms)
+✔ auto-exit operator-takeover notification (185.346373ms)
+▶ subagent-done.ts aborted overflow compaction (ticket 23)
+  ▶ interactive pane: operator takeover
+    ✔ stays open with auto-exit disabled, past both recovery windows (43.957262ms)
+    ✔ takes over a signal that is already aborted when the compaction reaches the child (6.565931ms)
+    ✔ reports the unrecovered overflow when the operator quits without a successful turn (7.939727ms)
+    ✔ reports done when the operator quits after a successful turn (7.137171ms)
+    ✔ closes with done at the next normal completion after /auto-exit re-arms it (6.195419ms)
+  ✔ interactive pane: operator takeover (75.268553ms)
+  ▶ interactive pane: not a takeover
+    ✔ keeps the error the shutdown wrote when the abort comes after session_shutdown (quit, signal) (5.294665ms)
+    ✔ fails at the compaction window when an extension cancels the compaction without aborting its signal (5.455861ms)
+  ✔ interactive pane: not a takeover (11.860526ms)
+  ▶ background child (pi -p): the abort fails the run
+    ✔ fails at once on a signal that is already aborted when the compaction reaches the child (4.231597ms)
+  ✔ background child (pi -p): the abort fails the run (4.687457ms)
+✔ subagent-done.ts aborted overflow compaction (ticket 23) (94.127894ms)
+▶ subagent-done.ts recovery in a run the operator owns (ticket 24)
+  ▶ interactive pane after a takeover: no autonomous recovery, the error kept for the quit
+    ✖ Escape during the run: a later prompt that overflows arms no deadline on Pi's overflow recovery (44.464316ms)
+    ✖ Escape during the run: a later prompt that ends on a retryable provider error gets no nudge and no forced close (9.090308ms)
+    ✖ operator steer during the run: a later prompt that overflows arms no deadline on Pi's overflow recovery (10.078085ms)
+    ✖ operator steer during the run: a later prompt that ends on a retryable provider error gets no nudge and no forced close (8.064954ms)
+    ✖ Escape before the run settles (ticket 20): a later prompt that overflows arms no deadline on Pi's overflow recovery (14.145693ms)
+    ✖ Escape before the run settles (ticket 20): a later prompt that ends on a retryable provider error gets no nudge and no forced close (9.726429ms)
+    ✖ Escape during Pi's overflow compaction (ticket 23): a later prompt that overflows arms no deadline on Pi's overflow recovery (9.313523ms)
+    ✖ Escape during Pi's overflow compaction (ticket 23): a later prompt that ends on a retryable provider error gets no nudge and no forced close (7.899918ms)
+    ✖ a later overflow with no compaction at all is not failed at the no-compaction grace (9.530662ms)
+    ✖ a later permanent provider error does not close the pane (10.100155ms)
+    ✔ later tool-use boundary endings get no nudge and no exhaustion failure (8.834057ms)
+    ✖ a retryable error in the same run as an operator steer gets no nudge (8.51397ms)
+    ✔ Pi's own compact-and-retry that recovers the overflow reports done at the quit (6.834335ms)
+    ✔ Pi's own retry that recovers a provider error reports done at the quit (7.27043ms)
+  ✖ interactive pane after a takeover: no autonomous recovery, the error kept for the quit (171.173581ms)
+  ▶ interactive pane after /auto-exit re-arms it: the autonomous recovery is back
+    ✔ nudges a retryable provider error and closes as failed when the nudges run out (13.643388ms)
+    ✔ fails an overflow whose Pi recovery does not finish, at the native window (4.952509ms)
+    ✔ nudges a tool-use boundary ending (3.591983ms)
+    ✔ counts tool-use boundary endings afresh: a run the operator owned ends the earlier chain (3.546795ms)
+    ✔ closes on a permanent provider error (3.551474ms)
+  ✔ interactive pane after /auto-exit re-arms it: the autonomous recovery is back (30.342021ms)
+  ▶ background child (pi -p): input does not stop its recovery
+    ✔ nudges a retryable provider error after a steer, as before (3.971155ms)
+    ✔ fails an overflow after a steer at the native window, as before (3.984914ms)
+  ✔ background child (pi -p): input does not stop its recovery (8.368069ms)
+✖ subagent-done.ts recovery in a run the operator owns (ticket 24) (212.085865ms)
+▶ subagent-done.ts recovery ownership
+  ▶ aborted settlement after an armed recovery (ticket 20)
+    ✔ cancels provider-error recovery and stays open until /auto-exit (interactive pane) (48.984013ms)
+    ✔ cancels Pi-native overflow recovery (interactive pane) (7.368908ms)
+    ✔ cancels recovery and reports the unrecovered error at shutdown (pi -p) (10.915772ms)
+  ✔ aborted settlement after an armed recovery (ticket 20) (70.639484ms)
+  ▶ successful turn while the run stays open (ticket 21)
+    ✔ supersedes the error while a live child holds the run (interactive pane) (12.629908ms)
+    ✔ supersedes the error while a background job holds the run (pi -p) (194.305517ms)
+    ✔ supersedes the error when queued input continues the run (6.579551ms)
+    ✔ restarts the tool-use boundary chain after a held successful turn (3.62425ms)
+  ✔ successful turn while the run stays open (ticket 21) (220.082445ms)
+  ▶ continuation after staged success
+    ✔ reports a permanent provider error from the continuation, not the staged success (6.498255ms)
+  ✔ continuation after staged success (7.011665ms)
+✔ subagent-done.ts recovery ownership (300.013661ms)
+▶ subagent-done.ts
+  ▶ provider-error recovery wiring (integration)
+    ✔ does not loop when the agent makes intermittent progress before each error (49.41452ms)
+    ✔ resets and exits cleanly when a nudge leads to a successful completion (8.22615ms)
+    ✔ nudges after an unfamiliar HTTP 400 provider failure (7.125368ms)
+    ✔ nudges an auto-exit child that ends at a tool-use boundary (6.142828ms)
+    ✔ preserves an intentional tool-result termination (7.603368ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested launch stops its turn (4.959353ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested resume stops its turn (3.943778ms)
+    ✔ auto-exits normally after the nested child result produces a final response (4.306537ms)
+    ✔ does not carry a nested launch stop into the next turn (6.316945ms)
+    ✔ uses tool-boundary recovery when a nested launch did not stop the whole batch (5.465638ms)
+    ✔ stays alive after an intermediate child result while a sibling is still running (4.079132ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (interactive pane) (173.053244ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (pi -p) (140.306137ms)
+    ✔ honors /auto-exit re-arm across multiple extension-delivered child results (34.552107ms)
+    ✔ fails instead of looping after repeated tool-use boundary endings (4.237045ms)
+    ✔ bounds recovery when provider errors alternate with tool-use endings (4.714625ms)
+    ✔ reports permanent provider errors on shutdown without recovery nudges (24.107281ms)
+    ✔ cancels an armed recovery timer when a later permanent error requests shutdown (3.522629ms)
+    ✔ defers context-overflow errors to active Pi compaction without extension nudges (4.247032ms)
+    ✔ gives an overflow compaction its own full window instead of the time already spent waiting for it (2.700028ms)
+    ✔ ignores a compaction that starts when no overflow recovery is pending (1.779857ms)
+    ✔ keeps the no-compaction grace for a compaction that is not a retried overflow (6.086535ms)
+    ✔ fails context-overflow errors when Pi compaction does not start (1.921149ms)
+    ✔ fails context-overflow errors when active Pi compaction aborts (pi -p) (2.346418ms)
+    ✔ ignores stale compaction aborts after Pi recovery is superseded (2.121945ms)
+    ✔ shows the recovery countdown in an interactive pane and clears it when the nudge fires (2.244728ms)
+    ✔ never touches the status bar of a background child (2.148205ms)
+    ✔ writes background provider errors on shutdown and cancels pending retry timers (2.657914ms)
+  ✔ provider-error recovery wiring (integration) (528.161758ms)
+✔ subagent-done.ts (529.691022ms)
+✔ releases the recovery callback after a retained compaction signal aborts (37.283215ms)
+▶ subagent-done.ts
+  ▶ shouldMarkUserTookOver
+    ✔ ignores the initial injected task before the first agent run (6.113285ms)
+    ✔ treats later input as manual takeover (2.508521ms)
+    ✔ treats streaming steers and queued follow-ups as takeover (2.051824ms)
+  ✔ shouldMarkUserTookOver (13.711554ms)
+  ▶ shouldAutoExitOnAgentEnd
+    ✔ auto-exits after normal completion (2.090027ms)
+    ✔ auto-exits after normal completion even when the user sent the prompt (1.078014ms)
+    ✔ stays open after Escape aborts the run (1.766029ms)
+    ✔ auto-exits after provider error when there are no usable text messages (1.0975ms)
+    ✔ defaults to auto-exit when there are no assistant messages (1.313173ms)
+    ✔ defaults to auto-exit when messages are missing (1.093937ms)
+  ✔ shouldAutoExitOnAgentEnd (10.011944ms)
+  ▶ shouldRegisterSubagentDone
+    ✔ hides subagent_done for auto-exit agents (4.114471ms)
+    ✔ respects explicit deny lists (0.898589ms)
+    ✔ keeps subagent_done for manual-close background agents (1.677399ms)
+    ✔ hides subagent_done for manual-close interactive agents (0.754156ms)
+    ✔ hides subagent_done for auto-exit interactive agents (0.730898ms)
+  ✔ shouldRegisterSubagentDone (9.157774ms)
+  ▶ session_start denied-tool enforcement
+    ✔ ignores stale contexts in delayed enforcement callbacks (19.227269ms)
+  ✔ session_start denied-tool enforcement (19.620341ms)
+  ▶ child outcome sidecars and auto-exit
+    ✔ writes done sidecars on shutdown for all child lifecycle modes (21.766311ms)
+    ✔ keeps auto-exit agents open for streaming follow-ups (30.482614ms)
+    ✔ keeps auto-exit agents open after Escape then steer (6.822881ms)
+    ✔ keeps interactive auto-exit agents open after Escape alone (6.031221ms)
+    ✔ shows auto-exit disabled status after Escape on interactive pane (3.965917ms)
+    ✔ re-enables auto-exit via /auto-exit command (8.435398ms)
+    ✔ writes a done exit sidecar when subagent_done runs (19.436376ms)
+  ✔ child outcome sidecars and auto-exit (98.88219ms)
+  ▶ APPEND_SYSTEM inheritance
+    ✔ adds pi-subagents child prompt text to the structured addendum without forcing the prompt (2.972413ms)
+    ✔ appends pi-subagents child prompt text to a pre-assembled Pi < 0.86 prompt (1.618801ms)
+  ✔ APPEND_SYSTEM inheritance (5.011455ms)
+  ▶ set_tab_title registration
+    ✔ registers every child protocol tool as model-only (2.218956ms)
+    ✔ registers set_tab_title when PI_SUBAGENT_ENABLE_SET_TAB_TITLE is enabled (1.261839ms)
+    ✔ does not register set_tab_title when the opt-in is disabled (0.860106ms)
+    ✔ does not register set_tab_title when the agent denies it (1.080318ms)
+  ✔ set_tab_title registration (5.994274ms)
+✔ subagent-done.ts (167.292662ms)
+▶ session_start subagent widget label
+  ✔ renders the plain agent name at full width (6.36318ms)
+  ✔ renders only the name when the launch names no agent definition (3.06209ms)
+  ✔ truncates the label with an ellipsis on narrow terminals (3.174606ms)
+✔ session_start subagent widget label (13.219167ms)
+ℹ tests 144
+ℹ suites 24
+ℹ pass 133
+ℹ fail 11
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8374.555503
+
+✖ failing tests:
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:164:9
+✖ Escape during the run: a later prompt that overflows arms no deadline on Pi's overflow recovery (44.464316ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:174:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:178:9
+✖ Escape during the run: a later prompt that ends on a retryable provider error gets no nudge and no forced close (9.090308ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:188:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:164:9
+✖ operator steer during the run: a later prompt that overflows arms no deadline on Pi's overflow recovery (10.078085ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:174:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:178:9
+✖ operator steer during the run: a later prompt that ends on a retryable provider error gets no nudge and no forced close (8.064954ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:188:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:164:9
+✖ Escape before the run settles (ticket 20): a later prompt that overflows arms no deadline on Pi's overflow recovery (14.145693ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:174:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:178:9
+✖ Escape before the run settles (ticket 20): a later prompt that ends on a retryable provider error gets no nudge and no forced close (9.726429ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:188:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:164:9
+✖ Escape during Pi's overflow compaction (ticket 23): a later prompt that overflows arms no deadline on Pi's overflow recovery (9.313523ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:174:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:178:9
+✖ Escape during Pi's overflow compaction (ticket 23): a later prompt that ends on a retryable provider error gets no nudge and no forced close (7.899918ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:188:6
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:193:8
+✖ a later overflow with no compaction at all is not failed at the no-compaction grace (9.530662ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:203:5
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:207:8
+✖ a later permanent provider error does not close the pane (10.100155ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:217:5
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-operator-owned-recovery.test.ts:239:8
+✖ a retryable error in the same run as an operator steer gets no nudge (8.51397ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'error'
+  
+      at assertQuitReports (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:156:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:250:5
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/test/tools/subagent-done-operator-owned-recovery.test.ts:53:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

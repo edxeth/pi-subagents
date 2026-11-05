@@ -1,0 +1,40 @@
+
+ Warning: tmux extended-keys is off. Modified Enter keys may not work. Add `set -g extended-keys on` to ~/.tmux.conf and restart tmux.
+
+
+ Reply exactly INITIAL, no tools.
+
+
+ Error: prompt is too long: 250000 tokens > 200000 maximum
+ If this looks like a pi bug, /bug sends a report to the developers.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+▸ Agent scratch-child
+── ⠏ Context overflow detected, Auto-compacting... (escape to cancel) ──────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+~/.cache/pi-settlement-boundaries/operator-recovery/tui/tmp/run-gJBFA5/work
+↑1 ↓1 0.4%/200k (auto)                                                                                                               offline

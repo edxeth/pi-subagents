@@ -1,0 +1,20 @@
+== npm run typecheck
+exit=0
+== npm run lint
+exit=0
+== npm run format:check
+Checking formatting...
+
+All matched files use the correct format.
+Finished in 937ms on 740 files using 16 threads.
+exit=0
+== npm run check:dead-code
+loaded config: /home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/9ad447f484a8/.fallowrc.json
+[2m   0.556302901s[0m [33m WARN[0m usedClassMembers scoped glob pattern '*' did not match any class member for implements='ExtensionAPI'
+  81 entry points detected (73 package.json, 5 dynamically loaded, 2 plugin, 1 manual entry)
+
+✓ No issues found (0.60s)
+exit=0
+== npm run size
+src <= 600 LOC; test <= 1000 LOC
+exit=0
