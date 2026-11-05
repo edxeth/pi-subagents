@@ -4,7 +4,10 @@
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** resolved
 
-- [ ] A watcher test (`test/runtime/background-watch-settlement.test.ts`) for the result of a reaped child, red before the change.
-- [ ] README "Child output" if the result text changes.
+- [x] A watcher test (`test/runtime/background-watch-settlement.test.ts`) for the result of a reaped child, red before the change.
+- [x] README "Child output" if the result text changes.
+
+Resolution: The running generation records terminal-summary watcher intervention before signalling. Its result carries `watcher-reaped` provenance and a SIGTERM notice while preserving the report and exit/status semantics. Awaited and detached parent details carry the provenance. Regression and two-model live evidence: `../validation/18-19/outcomes.md`.
+

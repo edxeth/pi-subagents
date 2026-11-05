@@ -16,6 +16,9 @@ export const REPORT_DETAILS_SCHEMA = Type.Object({
 	outputTokens: Type.Optional(Type.Number()),
 	exitCode: Type.Optional(Type.Number()),
 	summary: Type.Optional(Type.String()),
+	summarySource: Type.Optional(
+		Type.Union([Type.Literal("subagent"), Type.Literal("runtime"), Type.Literal("watcher-reaped")]),
+	),
 	timedOut: Type.Optional(TIMEOUT_KIND_SCHEMA),
 	timedOutAfter: Type.Optional(Type.Number()),
 	timeoutBlocksResume: Type.Optional(Type.Boolean()),

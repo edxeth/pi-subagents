@@ -1,0 +1,13 @@
+import { AssistantMessageEventStream } from "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/node_modules/@earendil-works/pi-ai/dist/utils/event-stream.js";
+const MODEL = { id: "offline", name: "Offline", provider: "offline", api: "anthropic-messages", baseUrl: "https://invalid.example",
+  reasoning: false, input: ["text"], contextWindow: 1000000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+export default function (pi) {
+  pi.registerProvider("offline", { api: MODEL.api, baseUrl: MODEL.baseUrl, apiKey: "k", models: [MODEL],
+    streamSimple() {
+      const message = { role: "assistant", api: MODEL.api, provider: "offline", model: "offline", timestamp: Date.now(), stopReason: "stop",
+        content: [{ type: "text", text: process.env.OPUS_REPLY }], usage: { input: 0, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+      const stream = new AssistantMessageEventStream();
+      setTimeout(() => { stream.push({ type: "done", reason: "stop", message }); stream.end(message); }, 10);
+      return stream;
+    } });
+}

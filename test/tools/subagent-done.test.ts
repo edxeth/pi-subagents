@@ -259,6 +259,7 @@ void describe("subagent-done.ts", () => {
 				// fires before agent_end processes the follow-up turn.
 				recorder.emit(agentStartEvent(), ctx);
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 				await sleep(0);
 
 				assert.equal(counter.shutdowns, 0);
@@ -299,6 +300,7 @@ void describe("subagent-done.ts", () => {
 
 				// 5. Agent answers the question — should NOT auto-exit
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 				await sleep(0);
 
 				assert.equal(counter.shutdowns, 0, "should not auto-exit after user interaction");
@@ -339,6 +341,7 @@ void describe("subagent-done.ts", () => {
 				// 4. Agent completes normally — should NOT auto-exit because
 				//    Escape permanently disabled auto-exit for interactive agents
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 				await sleep(0);
 
 				assert.equal(counter.shutdowns, 0, "should not auto-exit after Escape in interactive mode");
@@ -454,8 +457,10 @@ void describe("subagent-done.ts", () => {
 
 				// Now simulate a new turn completing normally
 				recorder.emit(agentStartEvent(), ctx);
-				// After /auto-exit, agent_end should auto-exit
+				// A normal end is not a final verdict until Pi settles the run.
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
+				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 				await sleep(0);
 
 				assert.equal(counter.shutdowns, 1, "should auto-exit after /auto-exit re-enables it");

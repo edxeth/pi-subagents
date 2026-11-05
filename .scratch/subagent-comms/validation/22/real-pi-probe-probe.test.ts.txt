@@ -1,0 +1,65 @@
+import { ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { watchBackgroundSubagentWithRuntime } from "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/src/runtime/background-watch.ts";
+import { terminateBackgroundChildProcess } from "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/src/runtime/shutdown.ts";
+import { restartSubagentForTimeoutWrapUp } from "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/src/runtime/timeout-wrap-up.ts";
+import { buildCompletedSubagentResult } from "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/src/runtime/state.ts";
+
+// Adapted from /home/devkit/.cache/opus-review-issue17/real/probe-current-slow.test.ts: real watcher, real wrap-up
+// restart, real offline Pi second generation that loads a 1 s blocking extension first. Gen 1 transcript is the
+// reviewer's real-Pi gen-1 transcript (last message assistant text "GEN1: got the report from A; waiting for B.").
+const P = "/home/devkit/.cache/issue17-followups/wrapup-probe";
+const RUNS = Number(process.env.PROBE_RUNS ?? "3");
+for (let run = 1; run <= RUNS; run++) {
+test("real gen-2 wrap-up vs reaper, run " + run, { timeout: 60000 }, async () => {
+  const D = mkdtempSync(join(P, "run-"));
+  cpSync(join(P, "gen1"), D, { recursive: true });
+  const sessionFile = join(D, "child.jsonl");
+  const wrapper = join(D, "gen2.sh");
+  writeFileSync(wrapper, `#!/usr/bin/env bash
+cat > /dev/null
+exec env PI_CODING_AGENT_DIR=${D}/agent PI_OFFLINE=1 PI_SUBAGENT_SESSION=${sessionFile} PI_SUBAGENT_AUTO_EXIT=1 PI_SUBAGENT_NAME=probe PI_SUBAGENT_AGENT=worker PI_SUBAGENT_PARENT_AGENT= OPUS_REPLY="GEN2 WRAP-UP REPORT" OPUS_BOOT_LOG=${D}/gen2-boot.log OPUS_SPAWN_AT=$(node -e 'console.log(Date.now())') \\
+  node /home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/node_modules/@earendil-works/pi-coding-agent/dist/cli.js -p --no-extensions --no-skills --no-context-files \\
+  -e ${P}/slow-load.mjs -e ${P}/observer.mjs -e /home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/src/tools/subagent-done.ts -e ${P}/reply-provider.mjs --model offline/offline --session ${sessionFile} "Wrap up: report only."
+`);
+  chmodSync(wrapper, 0o755);
+  process.env.PI_SUBAGENT_PI_COMMAND = wrapper;
+  const first = new ChildProcess();
+  const controller = new AbortController();
+  let replacement; let closed;
+  const running = {
+    id: "wrapup-real", name: "wrapup-real", task: "t", mode: "background", executionState: "running",
+    deliveryState: "detached", parentClosePolicy: "terminate", async: true, autoExit: true,
+    startTime: Date.now() - 5000, sessionFile, childProcess: first, launchEntryCount: 0,
+    timeoutBudget: { timeoutSeconds: 120 }, timeoutWarnThreshold: 25,
+    timeoutWrapUp: { kind: "timeout", seconds: 120, threshold: 25 },
+    launchMetadata: { version: 1, timestamp: new Date().toISOString(), name: "wrapup-real", mode: "background", sessionMode: "fork",
+      autoExit: true, parentClosePolicy: "terminate", async: true, denyTools: [], spawnBudget: 0, timeout: 120,
+      timeoutWarnThreshold: "25%", noContextFiles: true, agentConfigDir: join(D, "agent"), cwd: D },
+  };
+  const signals = [];
+  try {
+    const watching = watchBackgroundSubagentWithRuntime(running, {
+      cleanupNoSessionSessionFile() {},
+      terminateBackgroundChildProcess(r, sig) { signals.push({ sig, at: Date.now() }); terminateBackgroundChildProcess(r, sig); },
+      async restartForTimeoutWrapUp(current, signal) {
+        await restartSubagentForTimeoutWrapUp(current, { getShellReadyDelayMs: () => 0 }, signal);
+        replacement = current.childProcess; replacement.ref(); closed = once(replacement, "close");
+      },
+    }, controller.signal);
+    const t0 = Date.now();
+    first.emit("exit", 0);
+    const result = await watching;
+    const completed = buildCompletedSubagentResult(running, result);
+    console.log("RESULT", JSON.stringify({ dir: D, ms: Date.now() - t0, signals: signals.map((s) => s.sig + "@" + (s.at - t0)), summary: result.summary, summarySource: result.summarySource, exitCode: result.exitCode, status: completed.status }));
+    console.log("GEN2BOOT", existsSync(join(D, "gen2-boot.log")) ? readFileSync(join(D, "gen2-boot.log"), "utf8").replace(/\n/g, " ") : "(none)");
+  } finally {
+    controller.abort();
+    if (replacement && replacement.exitCode === null && replacement.signalCode === null) replacement.kill("SIGKILL");
+    await closed;
+  }
+});
+}

@@ -288,6 +288,8 @@ await import("./session/completion-reason.test.ts");
 
 await import("./tools/subagent-done-recovery.test.ts");
 
+await import("./tools/subagent-done-recovery-supersede.test.ts");
+
 await import("./tools/subagent-done-signal-cleanup.test.ts");
 
 await import("./tools/provider-error-recovery.test.ts");

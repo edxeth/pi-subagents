@@ -44,6 +44,20 @@ function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
 void describe("result router", () => {
 	afterEach(() => resetSubagentStateForTest());
 
+	void it("delivers watcher reap provenance with the report and unchanged status", () => {
+		const { pi, sent } = recordingParent();
+		routeSubagentOutcome({
+			pi,
+			running: makeRunning(),
+			result: makeResult({ summarySource: "watcher-reaped" }),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+		assert.equal(sent[0]?.details?.summarySource, "watcher-reaped");
+		assert.equal(sent[0]?.details?.status, "completed");
+		assert.match(sent[0]?.content ?? "", /Finished the delegated work/);
+	});
+
 	void it("tells the parent an early stop was instructed and not to resume it", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();

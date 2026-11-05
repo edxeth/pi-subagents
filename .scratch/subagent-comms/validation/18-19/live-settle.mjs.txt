@@ -1,0 +1,112 @@
+import { spawn, execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const repo = process.env.REPO;
+const { setup, buildRootPiEnv } = await import(pathToFileURL(join(repo,"scripts/live-test-common.mjs")));
+const ctx = setup("issue18-settle");
+const out = process.env.OUT;
+mkdirSync(out,{recursive:true});
+const session = join(ctx.sessionDir,"child.jsonl");
+const events = join(out,"events.jsonl");
+const observer = join(ctx.extensionsDir,"observer.mjs");
+writeFileSync(observer,`import {appendFileSync,existsSync,readFileSync} from "node:fs";
+const log = (event, extra={}) => appendFileSync(${JSON.stringify(events)},JSON.stringify({event,...extra,sidecar:existsSync(process.env.PI_SUBAGENT_SESSION+".exit")?JSON.parse(readFileSync(process.env.PI_SUBAGENT_SESSION+".exit","utf8")):null})+"\\n");
+export default function(pi) {
+let continued=false;
+let leak;
+pi.on("session_start",()=>{if(process.env.REAP==="1")leak=setInterval(()=>{},1000);log("start");});
+pi.on("agent_end",(_e,ctx)=>{
+if(process.env.ERROR_PROBE==="1"&&!continued){
+continued=true;
+pi.sendMessage({customType:"queued-report",content:"Report arrived. Answer it.",display:true},{deliverAs:"steer",triggerTurn:true});
+}
+log("end",{pending:ctx.hasPendingMessages()});
+});
+pi.on("agent_before_settle", async () => {
+log("before");
+if(continued)return;
+continued=true;
+await new Promise(r=>setTimeout(r,2000));
+return {continue:true,entries:[{type:"custom_message",customType:"settle-test",content:"A late instruction arrived. Reply exactly CONTINUED, no tools.",display:true}]};
+});
+pi.on("agent_settled",(event)=>{
+log("settled",{aborted:event.aborted});
+if(process.env.ESCAPE==="1"&&event.aborted) setTimeout(()=>pi.sendMessage({customType:"automatic-wake",content:"Reply exactly WOKEN, no tools.",display:true},{triggerTurn:true}),500);
+});
+// REAP deliberately leaks this fixture timer across shutdown to exercise the caller reaper.
+pi.on("session_shutdown",()=>log("shutdown"));
+}`);
+const provider=join(ctx.extensionsDir,"provider.mjs");
+if(process.env.ERROR_PROBE==="1") writeFileSync(provider,`import {AssistantMessageEventStream} from ${JSON.stringify(join(repo,"node_modules/@earendil-works/pi-ai/dist/utils/event-stream.js"))};
+export default function(pi) {
+let calls=0;
+const model={id:"offline",name:"offline",api:"anthropic-messages",provider:"offline",baseUrl:"https://invalid.example",reasoning:false,input:["text"],contextWindow:100000,maxTokens:1000,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
+pi.registerProvider("offline",{api:model.api,baseUrl:model.baseUrl,apiKey:"offline",models:[model],streamSimple(){
+const error=++calls===1;
+const m={role:"assistant",api:model.api,provider:model.provider,model:model.id,timestamp:Date.now(),content:error?[]:[{type:"text",text:"RECOVERED"}],stopReason:error?"error":"stop",...(error?{errorMessage:"insufficient_quota"}:{}),usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}};
+const stream=new AssistantMessageEventStream();
+setTimeout(()=>{stream.push(error?{type:"error",reason:"error",error:m}:{type:"done",reason:"stop",message:m});stream.end(m);},10);
+return stream;
+}});
+}`);
+const auto=process.env.AUTO==="1", tui=process.env.TUI==="1";
+const env=buildRootPiEnv(ctx.configDir,process.env,{
+PI_SUBAGENT_SESSION:session,PI_SUBAGENT_NAME:"settle-child",PI_SUBAGENT_AUTO_EXIT:auto?"1":"0",
+PI_SUBAGENT_PARENT_PID:String(process.pid),PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN:"0",
+...(tui?{PI_SUBAGENT_SURFACE:"test-pane"}:{})
+});
+const args=[join(repo,"node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),"--offline","--no-mcp","--no-extensions","--no-context-files","--no-skills","-e",join(repo,"src/tools/subagent-done.ts"),"-e",observer,...(process.env.ERROR_PROBE==="1"?["-e",provider]:[]),"--model",process.env.ERROR_PROBE==="1"?"offline/offline":ctx.model,"--session",session,"--tools","read"];
+const prompt="Reply exactly INITIAL, no tools.";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let child, socket, finished=false, stdout="",stderr="";
+const deadline=Date.now()+180000;
+try {
+if(tui){
+socket=join(ctx.tmpRoot,"tmux.sock");
+const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
+const launch=join(ctx.tmpRoot,"launch.sh");
+writeFileSync(launch,"#!/bin/sh\nexec "+[process.execPath,...args].map(quote).join(" ")+"\n",{mode:0o700});
+execFileSync("tmux",["-S",socket,"-f","/dev/null","new-session","-d","-s","settle","-x","140","-y","40",launch],{env,cwd:ctx.tmpRoot});
+while(!existsSync(events)){if(Date.now()>deadline)throw Error("startup timeout");await sleep(100);}
+execFileSync("tmux",["-S",socket,"send-keys","-t","settle","-l",prompt]);
+execFileSync("tmux",["-S",socket,"send-keys","-t","settle","Enter"]);
+let escaped=false;
+while(Date.now()<deadline){
+ const log=readFileSync(events,"utf8");
+ if(process.env.ESCAPE==="1"&&!escaped&&log.includes('"before"')){execFileSync("tmux",["-S",socket,"send-keys","-t","settle","Escape"]);escaped=true;}
+ if(process.env.ESCAPE==="1"&&log.split('"settled"').length>=3){finished=true;break;}
+ // The real parent's sidecar poll closes an auto-exit pane here.
+ if(existsSync(session+".exit") || (!auto && log.includes('"settled"'))){finished=true;break;}
+ await sleep(100);
+}
+try {writeFileSync(join(out,"screen.txt"),execFileSync("tmux",["-S",socket,"capture-pane","-p","-t","settle"]));} catch {}
+} else {
+child=spawn(process.execPath,[args[0],"-p",...args.slice(1),prompt],{env,cwd:ctx.tmpRoot,stdio:["ignore","pipe","pipe"],detached:true});
+child.stdout.on("data",d=>stdout+=d);child.stderr.on("data",d=>stderr+=d);
+child.on("exit",()=>finished=true);
+if(process.env.REAP==="1"){
+const {watchBackgroundSubagentWithRuntime}=await import(pathToFileURL(join(repo,"src/runtime/background-watch.ts")));
+const result=await watchBackgroundSubagentWithRuntime({
+id:"reap-child",name:"reap-child",task:prompt,mode:"background",executionState:"running",deliveryState:"detached",
+parentClosePolicy:"terminate",async:true,autoExit:auto,startTime:Date.now(),sessionFile:session,childProcess:child,
+},{cleanupNoSessionSessionFile(){},terminateBackgroundChildProcess(_r,signal){child.kill(signal);}},AbortSignal.timeout(180000));
+writeFileSync(join(out,"watcher-result.json"),JSON.stringify(result,null,2));
+}
+while(!finished && Date.now()<deadline)await sleep(100);
+}
+const log=existsSync(events)?readFileSync(events,"utf8"):"";
+const transcript=existsSync(session)?readFileSync(session,"utf8"):"";
+const entries=transcript.trim().split("\n").filter(Boolean).map(l=>JSON.parse(l));
+const answers=entries.filter(e=>e.type==="message"&&e.message.role==="assistant").map(e=>e.message.content.filter(c=>c.type==="text").map(c=>c.text).join(""));
+const result={model:ctx.model,repo,auto,tui,finished,answers,earlyVerdict:log.split("\n").filter(Boolean).map(JSON.parse).some(e=>e.event==="before"&&e.sidecar!==null)};
+writeFileSync(join(out,"result.json"),JSON.stringify(result,null,2));
+writeFileSync(join(out,"stderr.txt"),stderr);
+writeFileSync(join(out,"stdout.txt"),stdout);
+if(existsSync(session))copyFileSync(session,join(out,"child.jsonl"));
+console.log(JSON.stringify(result));
+} finally {
+if(child&&!finished)child.kill("SIGKILL");
+if(socket)try{execFileSync("tmux",["-S",socket,"kill-server"],{stdio:"ignore"});}catch{}
+ctx.cleanup();
+}

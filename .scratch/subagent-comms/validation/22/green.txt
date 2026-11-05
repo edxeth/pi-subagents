@@ -1,0 +1,11 @@
+✔ returns a completed wrap-up report even when its child stays alive (3036.320038ms)
+✔ does not reap a starting continuation on the interrupted generation's final text, and reaps its own lingering report (7018.342749ms)
+✔ ends a continuation that never reports at the hard deadline with the interrupted generation's output (6009.089931ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18539.407146

@@ -1,0 +1,49 @@
+✔ returns a completed wrap-up report even when its child stays alive (3046.29573ms)
+✖ does not reap a starting continuation on the interrupted generation's final text, and reaps its own lingering report (2024.141652ms)
+✖ ends a continuation that never reports at the hard deadline with the interrupted generation's output (2021.105823ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9781.698135
+
+✖ failing tests:
+
+test at test/runtime/timeout-wrap-up-lingering-report.test.ts:265:6
+✖ does not reap a starting continuation on the interrupted generation's final text, and reaps its own lingering report (2024.141652ms)
+  AssertionError [ERR_ASSERTION]: the continuation was signalled while it started
+  + actual - expected
+  
+  + [
+  +   'SIGTERM'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/test/runtime/timeout-wrap-up-lingering-report.test.ts:283:11)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'SIGTERM' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/runtime/timeout-wrap-up-lingering-report.test.ts:302:6
+✖ ends a continuation that never reports at the hard deadline with the interrupted generation's output (2021.105823ms)
+  AssertionError [ERR_ASSERTION]: the continuation was signalled 3988 ms before its hard deadline
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/59fe66c6ffed/test/runtime/timeout-wrap-up-lingering-report.test.ts:323:11)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

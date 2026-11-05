@@ -119,6 +119,43 @@ function fireOperatorInput(
 }
 
 void describe("auto-exit operator-takeover notification", () => {
+	for (const stagedSuccess of [false, true]) {
+		void it(`keeps an interactive child open after aborted settlement (staged success: ${stagedSuccess})`, async () => {
+			const h = buildAutoExitHarness({ interactive: true });
+
+			try {
+				h.emit(agentStartEvent(), h.ctx());
+
+				if (stagedSuccess) h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+				// Escape during before-settle need not produce another agent_end.
+				h.emit({ type: "agent_settled", aborted: true }, h.ctx());
+				assert.equal(h.disabledNotifies().length, 1);
+				assert.equal(h.sidecarExists(), false);
+
+				h.emit(inputEvent(undefined, "extension"), h.ctx());
+				h.emit(agentStartEvent(), h.ctx());
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx());
+				await sleep(0);
+				assert.equal(h.shutdowns(), 0, "an autonomous wake cannot undo operator takeover");
+				assert.equal(h.sidecarExists(), false);
+				assert.equal(h.disabledNotifies().length, 1);
+
+				const rearm = h.recorder.commands.get("auto-exit");
+				assert.ok(rearm);
+				await rearm.handler("", commandContext());
+				h.emit(agentStartEvent(), h.ctx());
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx());
+				await sleep(0);
+				assert.equal(h.shutdowns(), 1);
+				assert.equal(h.sidecarExists(), true);
+			} finally {
+				h.restore();
+			}
+		});
+	}
+
 	void it("notifies once on an idle operator input that starts a new run", () => {
 		const h = buildAutoExitHarness({ interactive: true });
 
@@ -132,6 +169,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(inputEvent(undefined), h.ctx());
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.disabledNotifies().length, 1, "idle input after disable must not spam");
 			assert.equal(h.sidecarExists(), false, "session stays open");
 		} finally {
@@ -167,6 +205,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			// agent_end branch.
 			h.emit(inputEvent("steer"), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.disabledNotifies().length, 1, "steer notifies once, not twice");
 			assert.equal(h.sidecarExists(), false);
 		} finally {
@@ -189,6 +228,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(inputEvent(undefined), h.ctx());
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.disabledNotifies().length, before, "re-arm-consuming input must not notify");
 			assert.equal(h.sidecarExists(), true, "re-arm lets the next completion auto-exit");
 		} finally {
@@ -206,6 +246,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(inputEvent("steer", "extension"), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.disabledNotifies().length, 0, "initial task and extension nudges must not notify or disable");
 			assert.equal(h.sidecarExists(), true, "auto-exit proceeds normally");
 		} finally {
@@ -220,6 +261,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(inputEvent("steer"), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.notifies.length, 0, "background child never notifies");
 			assert.equal(h.statusSets.length, 0, "background child never sets status");
 			assert.equal(h.sidecarExists(), false, "operator input still disables auto-exit (stays open)");
@@ -252,6 +294,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(turnStartEvent(1), h.ctx());
 			// The new turn completes normally: the re-arm must now actually fire.
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			await sleep(0);
 			assert.equal(h.sidecarExists(), true, "re-armed auto-exit must engage after the consumed-steer completion");
 			assert.equal(h.shutdowns(), 1, "re-armed auto-exit must shut the child down");
@@ -277,6 +320,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(inputEvent("steer"), h.ctx());
 			// No turn_start: the answer completes without tools.
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.sidecarExists(), true, "re-armed auto-exit engages on the first clean completion");
 		} finally {
 			h.restore();
@@ -313,6 +357,7 @@ void describe("auto-exit operator-takeover notification", () => {
 				h.emit(agentStartEvent(), h.ctx());
 				h.emit(turnStartEvent(0), h.ctx());
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 				assert.equal(h.sidecarExists(), true, `${c.name}: re-arm must auto-exit`);
 			} finally {
 				h.restore();
@@ -340,6 +385,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(inputEvent("steer"), h.ctx());
 			h.emit(turnStartEvent(0), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.sidecarExists(), true, "re-arm must survive multiple queued inputs");
 		} finally {
 			h.restore();

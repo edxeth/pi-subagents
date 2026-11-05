@@ -1,0 +1,187 @@
+▶ subagent-done.ts recovery ownership
+  ▶ aborted settlement after an armed recovery (ticket 20)
+    ✖ cancels provider-error recovery and stays open until /auto-exit (interactive pane) (30.43127ms)
+    ✖ cancels Pi-native overflow recovery (interactive pane) (5.172858ms)
+    ✖ cancels recovery and reports the unrecovered error at shutdown (pi -p) (4.646807ms)
+  ✖ aborted settlement after an armed recovery (ticket 20) (42.318124ms)
+  ▶ successful turn while the run stays open (ticket 21)
+    ✖ supersedes the error while a live child holds the run (interactive pane) (5.620756ms)
+    ✖ supersedes the error while a background job holds the run (pi -p) (134.249454ms)
+    ✖ supersedes the error when queued input continues the run (6.018507ms)
+    ✖ restarts the tool-use boundary chain after a held successful turn (3.3805ms)
+  ✖ successful turn while the run stays open (ticket 21) (150.140778ms)
+  ▶ continuation after staged success
+    ✔ reports a permanent provider error from the continuation, not the staged success (6.847743ms)
+  ✔ continuation after staged success (7.46431ms)
+✖ subagent-done.ts recovery ownership (201.645588ms)
+ℹ tests 8
+ℹ suites 4
+ℹ pass 1
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2597.457608
+
+✖ failing tests:
+
+test at test/tools/subagent-done-recovery-supersede.test.ts:58:8
+✖ cancels provider-error recovery and stays open until /auto-exit (interactive pane) (30.43127ms)
+  AssertionError [ERR_ASSERTION]: no autonomous nudge after the operator took over
+  + actual - expected
+  
+  + [
+  +   'continue'
+  + ]
+  - []
+  
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:66:12
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'continue' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-recovery-supersede.test.ts:81:8
+✖ cancels Pi-native overflow recovery (interactive pane) (5.172858ms)
+  AssertionError [ERR_ASSERTION]: no recovery deadline closes the pane after the operator took over
+  
+  1 !== 0
+  
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:90:12
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-recovery-supersede.test.ts:95:8
+✖ cancels recovery and reports the unrecovered error at shutdown (pi -p) (4.646807ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'continue'
+  + ]
+  - []
+  
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:103:12
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'continue' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-recovery-supersede.test.ts:115:8
+✖ supersedes the error while a live child holds the run (interactive pane) (5.620756ms)
+  AssertionError [ERR_ASSERTION]: a recovered run gets no recovery nudge
+  + actual - expected
+  
+  + [
+  +   'continue'
+  + ]
+  - []
+  
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:123:12
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'continue' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-recovery-supersede.test.ts:132:8
+✖ supersedes the error while a background job holds the run (pi -p) (134.249454ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'continue'
+  + ]
+  - []
+  
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:148:13
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:40:10
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:154:7)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'continue' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-recovery-supersede.test.ts:161:8
+✖ supersedes the error when queued input continues the run (6.018507ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'error' !== 'done'
+  
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:168:12
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'error',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-recovery-supersede.test.ts:172:8
+✖ restarts the tool-use boundary chain after a held successful turn (3.3805ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'continue',
+      'continue',
+  -   'continue'
+    ]
+  
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:182:12
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/a7a7bb286496/test/tools/subagent-done-recovery-supersede.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'continue', 'continue' ],
+    expected: [ 'continue', 'continue', 'continue' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

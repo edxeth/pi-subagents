@@ -84,6 +84,21 @@ void describe("subagent wait behavior", () => {
 		resetSubagentStateForTest();
 	});
 
+	void it("exposes watcher reap provenance without changing completion status", async () => {
+		const waited = await waitForResult({
+			name: "Reaped child",
+			task: "Finish work",
+			summary: "Watcher notice.\n\nFinal report.",
+			summarySource: "watcher-reaped",
+			exitCode: 0,
+			elapsed: 2,
+		});
+
+		assert.equal(detailsOf(waited).summarySource, "watcher-reaped");
+		assert.equal(detailsOf(waited).status, "completed");
+		assert.match(textOf(waited), /Watcher notice/);
+	});
+
 	void it("includes salvaged child output in provider error results", async () => {
 		const waited = await waitForResult({
 			name: "Failed child",

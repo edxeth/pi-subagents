@@ -72,6 +72,7 @@ function endTurn(child: Child, text = "Report: the import is done.") {
 	const message = report(text);
 	child.recorder.emit(messageEndEvent(message), extensionContext());
 	child.recorder.emit(agentEndEvent([message]), extensionContext());
+	child.recorder.emit({ type: "agent_settled", aborted: false }, extensionContext());
 }
 
 /** Operator input in the pane during a run: the operator takes the session over. */

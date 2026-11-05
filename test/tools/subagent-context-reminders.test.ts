@@ -332,10 +332,12 @@ void describe("subagent context reminders", () => {
 
 			recorder.emit(sessionStartEvent(), ctx);
 			recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 			assert.match(sentText(recorder, -1), /Stop taking new actions/);
 			delivered = recorder.sentUserMessages.length;
 			recorder.emit(messageEndEvent(userMessageWithText(sentText(recorder, -1))), ctx);
 			recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 
 			// This is the whole point of the feature: the child that obeyed the
 			// final warning must say so on both channels the parent can read.
@@ -423,6 +425,7 @@ void describe("subagent context reminders", () => {
 			recorder.emit(sessionStartEvent(), ctx);
 			recorder.emit(agentStartEvent(), ctx);
 			recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 
 			assert.equal(recorder.sentUserMessages.length, 1);
 			assert.match(sentText(recorder, 0), /160K\/200K tokens \(80\.0%\)/);
@@ -437,6 +440,7 @@ void describe("subagent context reminders", () => {
 			retryRecorder.emit(sessionStartEvent(), ctx);
 
 			retryRecorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+			retryRecorder.emit({ type: "agent_settled", aborted: false }, ctx);
 
 			assert.equal(
 				retryRecorder.sentUserMessages.length,
@@ -452,6 +456,7 @@ void describe("subagent context reminders", () => {
 
 			usage = { tokens: 170_000, contextWindow: 200_000, percent: 85 };
 			recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 			assert.equal(recorder.sentUserMessages.length, 2);
 			assert.match(sentText(recorder, 1), /170K\/200K tokens \(85\.0%\)/);
 			delivered = recorder.sentUserMessages.length;
@@ -461,6 +466,7 @@ void describe("subagent context reminders", () => {
 			installSubagentContextReminders(resumedRecorder.api);
 			resumedRecorder.emit(sessionStartEvent(), ctx);
 			resumedRecorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+			resumedRecorder.emit({ type: "agent_settled", aborted: false }, ctx);
 			assert.equal(
 				resumedRecorder.sentUserMessages.length,
 				0,
@@ -468,6 +474,7 @@ void describe("subagent context reminders", () => {
 			);
 
 			recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 			await sleep(0);
 			assert.equal(recorder.appendedEntries.at(-1)?.customType, "pi-subagent-completion");
 			// This child only ever saw the mild first warning and then finished its

@@ -658,11 +658,11 @@ Use `no-session: true` for disposable children. Do not use it when you need resu
 
 ## Child lifecycle
 
-A child can finish in three ways: it ends its turn under `auto-exit`, it calls `subagent_done`, or it asks its parent a question that ends its run as "needs input".
+A child can finish in three ways: its run settles under `auto-exit`, it calls `subagent_done`, or it asks its parent a question that ends its run as "needs input".
 
 ### `auto-exit`
 
-Use `auto-exit: true` for autonomous agents. The child exits after a normal assistant completion. While its own children or its [background jobs](#long-commands-while-a-child-can-ask-background_command) still run, a normal completion does not close it: their reports start its next turn, and the first normal completion after the last of them closes the child. A report that comes in while the child writes the reply that ends a turn counts the same way: the child answers it before it closes, and its caller does not take the earlier reply for the child's final answer.
+Use `auto-exit: true` for autonomous agents. The child exits after a normal assistant completion once Pi has finished all automatic continuations and the run settles. It publishes its successful outcome at that boundary, not at the end of an intermediate turn. While its own children or its [background jobs](#long-commands-while-a-child-can-ask-background_command) still run, a normal completion does not close it: their reports start its next turn, and the first normal completion after the last of them closes the child. A report that comes in while the child writes the reply that ends a turn counts the same way: the child answers it before it closes, and its caller does not take the earlier reply for the child's final answer.
 
 Once the operator interrupts (Escape) or sends input to the child, auto-exit is permanently disabled for that session — the child warns the operator and stays open. Run `/auto-exit` inside the child to re-arm it: the next normal assistant completion closes the child again. Background children never receive operator input and are unaffected.
 
@@ -898,6 +898,8 @@ The report-only restart of `timeout-warn-threshold` also runs in the same worktr
 ## Child output
 
 The child's final assistant message is its output. If that message contains text but stops at the model's output token limit, the parent appends a note that the report may be incomplete. This note does not change the child's exit status.
+
+If the caller's watcher sends SIGTERM because a child's final report stayed unchanged after its run settled, the result includes a watcher notice and `summarySource: "watcher-reaped"`. The report is preserved. This provenance does not change completion status or exit-code rules; it distinguishes watcher intervention from an unassisted exit.
 
 For large output, let the child use Pi's `write` tool and mention the path in its final message.
 

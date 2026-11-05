@@ -130,6 +130,7 @@ function endTurn(t: TestContext, pane: Runtime, text = REPORT) {
 	const message = { ...assistantMessage("stop"), content: [{ type: "text" as const, text }] };
 	pane.recorder.emit(messageEndEvent(message), pane.ctx);
 	pane.recorder.emit(agentEndEvent([message]), pane.ctx);
+	pane.recorder.emit({ type: "agent_settled", aborted: false }, pane.ctx);
 	t.mock.timers.tick(1);
 }
 

@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "../agents/titles.ts";
 import { consumeSubagentExitSignal } from "../mux.ts";
 import { hasRunOpenMarker } from "../session/run-open-marker.ts";
 import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
-import { getEntries, readSessionEntryLike } from "../session/session.ts";
+import { getEntries, getEntryCount, readSessionEntryLike } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import {
 	buildBackgroundAbortResult,
@@ -79,11 +80,13 @@ function shouldRestartForWrapUp(running: RunningSubagent, signalAborted: boolean
 
 /** Watch a session-bearing child for a stable terminal report and terminate
  * it once that report stops changing: the child finished its answer but
- * never exited. Returns the poll callback; holds the stability state. */
+ * never exited. Only entries from `generationEntryCount` on count: those the
+ * watched generation wrote. Returns the poll callback; holds the stability state. */
 function createTerminalSummaryReaper(
 	running: RunningSubagent,
 	runtime: BackgroundWatchRuntime,
 	terminalGraceMs: number,
+	generationEntryCount: number,
 ): () => void {
 	let terminalSummary: string | null = null;
 	let terminalSeenAt = 0;
@@ -102,9 +105,7 @@ function createTerminalSummaryReaper(
 			}
 
 			const summary = getTerminalAssistantSummary(
-				getEntries(running.sessionFile)
-					.slice(running.launchEntryCount ?? 0)
-					.map(readSessionEntryLike),
+				getEntries(running.sessionFile).slice(generationEntryCount).map(readSessionEntryLike),
 			);
 
 			if (!summary) {
@@ -122,6 +123,8 @@ function createTerminalSummaryReaper(
 			}
 
 			if (Date.now() - terminalSeenAt < terminalGraceMs) return;
+			// Record before signalling: the exit callback may run synchronously.
+			running.terminalSummaryReaped = true;
 			runtime.terminateBackgroundChildProcess(running, "SIGTERM");
 		} catch {}
 	};
@@ -146,14 +149,23 @@ async function watchBackgroundSubagentUntilFinal(
 	signal: AbortSignal,
 	options: BackgroundWatchOptions,
 ): Promise<SubagentResult> {
+	// Where the watched generation's transcript starts. A wrap-up continuation resumes the same transcript,
+	// whose last message can be the interrupted generation's text, and writes nothing until its own run
+	// starts; that old text is no report of the continuation (ticket 22). `launchEntryCount` stays the
+	// run's start, from which the result still recovers earlier generations' output.
+	let generationEntryCount = running.launchEntryCount ?? 0;
+
 	try {
 		while (true) {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Each generation must finish before the next restart decision.
-			const outcome = await watchBackgroundGeneration(running, runtime, signal, options);
+			const outcome = await watchBackgroundGeneration(running, runtime, signal, options, generationEntryCount);
 
 			if (outcome.kind === "result") return outcome.result;
 
 			if (signal.aborted) return buildBackgroundCancellationResult(running);
+
+			// Counted before the continuation spawns: the interrupted generation is proven stopped by now.
+			generationEntryCount = existsSync(running.sessionFile) ? getEntryCount(running.sessionFile) : 0;
 
 			// oxlint-disable-next-line eslint/no-await-in-loop -- The wrap-up restart must settle before the next generation is watched.
 			const wrapUp = await continueBackgroundWrapUpGeneration(running, runtime, signal, options);
@@ -217,10 +229,12 @@ function watchBackgroundGeneration(
 	runtime: BackgroundWatchRuntime,
 	signal: AbortSignal,
 	options: BackgroundWatchOptions,
+	generationEntryCount: number,
 ): Promise<BackgroundGenerationOutcome> {
 	const child = running.childProcess;
 
 	if (!child) throw new Error("A background watch needs a launched child process.");
+	running.terminalSummaryReaped = false;
 	const processGroupPid = child.pid;
 	const terminalGraceMs = 1000;
 	const killEscalationMs = options.timeoutKillEscalationMs ?? TIMEOUT_KILL_ESCALATION_MS;
@@ -374,7 +388,7 @@ function watchBackgroundGeneration(
 
 		// A summary that stays identical across the terminal grace window means
 		// the child finished writing its report but never exited; reap it.
-		const reapTerminalSummary = createTerminalSummaryReaper(running, runtime, terminalGraceMs);
+		const reapTerminalSummary = createTerminalSummaryReaper(running, runtime, terminalGraceMs, generationEntryCount);
 
 		const pollSawDeadGroup = (): boolean => {
 			if (processGroupPid && !groupInspector.groupExists(processGroupPid)) {

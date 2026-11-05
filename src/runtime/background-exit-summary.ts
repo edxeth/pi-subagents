@@ -109,8 +109,10 @@ export function buildBackgroundExitResult(
 	const result: SubagentResult = {
 		name: running.name,
 		task: running.task,
-		summary,
-		summarySource,
+		summary: running.terminalSummaryReaped
+			? `The caller's watcher sent SIGTERM after the child's final report stayed unchanged.\n\n${summary}`
+			: summary,
+		summarySource: running.terminalSummaryReaped ? "watcher-reaped" : summarySource,
 		sessionFile: running.noSession ? undefined : running.sessionFile,
 		exitCode,
 		elapsed,

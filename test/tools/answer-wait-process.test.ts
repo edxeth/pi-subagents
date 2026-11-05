@@ -275,32 +275,36 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		assert.equal(child.requests().length, 2, "the model was not asked again");
 	});
 
-	void it("a question asked in the request after the closing cutoff can still be waited for: the wait reads the inbox again", async (t) => {
-		const { child, id, sent } = await askingChild(t, 8, { askAgainAfterCutoff: true });
-		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		const parent = { inbox: child.parentInbox, name: "root", agent: "", cwd: process.cwd() };
-		const to = { label: "scout", inbox: inboxPathForSession(child.sessionFile) };
-		publishLetter(to, parent, { kind: "note", body: ANSWER, replyTo: id }, createLetterId());
+	for (const autoExit of [false, true]) {
+		void it(`a question after the closing cutoff waits without an early verdict (auto-exit ${autoExit})`, async (t) => {
+			const { child, id, sent } = await askingChild(t, 8, { askAgainAfterCutoff: true, autoExit });
+			await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const parent = { inbox: child.parentInbox, name: "root", agent: "", cwd: process.cwd() };
+			const to = { label: "scout", inbox: inboxPathForSession(child.sessionFile) };
+			publishLetter(to, parent, { kind: "note", body: ANSWER, replyTo: id }, createLetterId());
 
-		// The model reports and ends its turn; the note the fixture writes at that boundary is what the closing cutoff drains.
-		await waitUntil(() => child.requests().length >= 5, WAKE_MS, "the second wait call");
-		const asked = child.requests()[3];
-		assert.ok(asked.includes(INTERIM_REPORT) && asked.includes(CUTOFF_NOTE), "the cutoff's request holds the note");
-		await waitUntil(() => sent.length >= 2, WAKE_MS, "the second question's letter");
-		const second = sent[1];
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		publishLetter(to, parent, { kind: "note", body: "Users first.", replyTo: second }, createLetterId());
+			// The model reports and ends its turn; the note the fixture writes at that boundary is what the closing cutoff drains.
+			await waitUntil(() => child.requests().length >= 5, WAKE_MS, "the second wait call");
+			const asked = child.requests()[3];
+			assert.ok(asked.includes(INTERIM_REPORT) && asked.includes(CUTOFF_NOTE), "the cutoff's request holds the note");
+			await waitUntil(() => sent.length >= 2, WAKE_MS, "the second question's letter");
+			assert.equal(child.sidecar(), undefined, "a continuing run has no terminal verdict");
+			const second = sent[1];
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			publishLetter(to, parent, { kind: "note", body: "Users first.", replyTo: second }, createLetterId());
 
-		const exit = await exitWithin(child, RUN_END_MS, "after the second answer");
-		assert.equal(exit.code, 0, child.stderr());
-		const requests = child.requests();
-		assert.equal(requests.length, 6, "the model was asked again after the second wait: the answer arrived");
-		assert.match(requests[5], new RegExp(`The answer to your question ${second} arrived`));
-		assert.ok(requests[5].includes("Users first."), "the second answer is in the last request");
-		assert.equal(child.sidecar()?.type, "done", "the run ended with a completion, not at the reply deadline");
-		assert.equal(child.stdout().trim(), FINAL_REPORT);
-	});
+			const exit = await exitWithin(child, RUN_END_MS, "after the second answer");
+			assert.equal(exit.code, 0, child.stderr());
+			const requests = child.requests();
+			assert.equal(requests.length, 6, "the model was asked again after the second wait: the answer arrived");
+			assert.match(requests[5], new RegExp(`The answer to your question ${second} arrived`));
+			assert.ok(requests[5].includes("Users first."), "the second answer is in the last request");
+			assert.equal(child.sidecar()?.type, "done", "the run ended with a completion, not at the reply deadline");
+			assert.equal(child.sidecar()?.outputTokens, 6, "the verdict includes the continuation's usage");
+			assert.equal(child.stdout().trim(), FINAL_REPORT);
+		});
+	}
 
 	void it("SIGTERM during the wait exits promptly", async (t) => {
 		const { child } = await askingChild(t, 600, { idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS });

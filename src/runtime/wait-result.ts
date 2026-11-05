@@ -42,6 +42,7 @@ type CompletedWaitDetails = Pick<
 	| "deliveryId"
 	| "timeoutWrapUp"
 	| "errorMessage"
+	| "summarySource"
 > &
 	ReturnType<typeof getTimeoutResultDetails> & { deliveryState: "awaited" };
 
@@ -168,6 +169,8 @@ function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): Subagent
 		sessionFile: cached.sessionFile,
 		...getTimeoutResultDetails(cached),
 	};
+
+	if (cached.summarySource === "watcher-reaped") details.summarySource = cached.summarySource;
 
 	if (cached.deliveryId) details.deliveryId = cached.deliveryId;
 

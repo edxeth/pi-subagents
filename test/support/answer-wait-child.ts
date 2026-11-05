@@ -139,6 +139,8 @@ export interface WaitChild {
 }
 
 export interface WaitChildOptions {
+	/** Enable the child auto-exit lifecycle. */
+	autoExit?: boolean;
 	/** How many times the model calls `subagent_wait_answer` before its final report; 1 by default. */
 	waits?: number;
 	/** The pid the child takes for its parent's process; the test process by default. */
@@ -187,6 +189,7 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 	Object.assign(env, {
 		PI_CODING_AGENT_DIR: agentDir,
 		PI_OFFLINE: "1",
+		PI_SUBAGENT_AUTO_EXIT: options.autoExit ? "1" : "0",
 		PI_SUBAGENT_SESSION: sessionFile,
 		PI_SUBAGENT_PARENT_INBOX: parentInbox,
 		PI_SUBAGENT_PARENT_PID: String(options.parentPid ?? process.pid),

@@ -10,7 +10,7 @@ type CompletedDelivery = "steer" | "wait";
 
 export type SubagentCompletionStatus = "completed" | "failed" | "cancelled";
 
-export type SubagentSummarySource = "subagent" | "runtime";
+export type SubagentSummarySource = "subagent" | "runtime" | "watcher-reaped";
 
 export type ParentShutdownAction = "terminate" | "continue";
 
@@ -150,6 +150,8 @@ export interface CompletedSubagentResult extends SubagentResult {
 }
 
 export interface RunningSubagent {
+	/** The terminal-summary watcher requested SIGTERM for this generation. */
+	terminalSummaryReaped?: boolean;
 	id: string;
 	name: string;
 	task: string;

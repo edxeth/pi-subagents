@@ -2,23 +2,23 @@ import { mock } from "node:test";
 import { runningJobCount, startJob, stopAllJobs, stopJob } from "../../src/runtime/background-jobs.ts";
 import {
 	assert,
-	clearPublishedRunningSubagentCountForTest,
 	createTestDir,
 	describe,
-	extensionContext,
 	it,
 	join,
 	readFileSync,
-	recordingUi,
-	resetSubagentStateForTest,
 	rmSync,
 	publishRunningSubagentCountForTest,
 	sleep,
-	subagentDoneExtension,
 	commandContext,
-	ExtensionRecorder,
-	writeFileSync,
 } from "../support/index.ts";
+import {
+	assertNoExit,
+	cleanupRecoveryChild as cleanup,
+	loadRecoveryChild,
+	readExit,
+	type RecoveryChild,
+} from "../support/recovery-child.ts";
 import { waitFor } from "../support/message-receiver-harness.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import {
@@ -33,91 +33,13 @@ import {
 	turnStartEvent,
 } from "./extension-events.ts";
 
-function loadRecoveryChild(options: { interactive?: boolean } = {}) {
-	const statusUpdates: Array<{ key: string; text: string | undefined }> = [];
-	const shutdowns = { count: 0 };
-	let stale = false;
-	const dir = createTestDir();
-	const sessionFile = join(dir, "child.jsonl");
-	writeFileSync(sessionFile, "");
-
-	process.env.PI_SUBAGENT_SESSION = sessionFile;
-	process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-
-	if (options.interactive ?? true) process.env.PI_SUBAGENT_SURFACE = "fake-pane";
-	else delete process.env.PI_SUBAGENT_SURFACE;
-	process.env.PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS = "10,20,30";
-
-	const recorder = new ExtensionRecorder();
-	subagentDoneExtension(recorder.api);
-
-	const ctx = extensionContext({
-		isIdle: () => {
-			if (stale) throw new Error("stale context");
-
-			return true;
-		},
-		ui: recordingUi({
-			setStatus: (key, text) => {
-				if (stale) throw new Error("stale context");
-				statusUpdates.push({ key, text });
-			},
-
-			notify: () => {},
-		}),
-		shutdown: () => {
-			shutdowns.count += 1;
-		},
-	});
-
-	return {
-		recorder,
-		emit: recorder.emit.bind(recorder),
-		get sentMessages() {
-			return recorder.sentUserMessages.map((message) => (Array.isArray(message.content) ? "" : message.content));
-		},
-		get sentMessageOptions() {
-			return recorder.sentUserMessages.map((message) => message.options);
-		},
-		statusUpdates,
-		commands: recorder.commands,
-		sessionFile,
-		ctx,
-		dir,
-		get shutdowns() {
-			return shutdowns.count;
-		},
-		makeContextStale() {
-			stale = true;
-		},
-	};
-}
-
-function cleanup(dir: string) {
-	clearPublishedRunningSubagentCountForTest();
-	resetSubagentStateForTest();
-	delete process.env.PI_SUBAGENT_SESSION;
-	delete process.env.PI_SUBAGENT_AUTO_EXIT;
-	delete process.env.PI_SUBAGENT_SURFACE;
-	delete process.env.PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS;
-	rmSync(dir, { recursive: true, force: true });
-}
-
-function readExit(h: ReturnType<typeof loadRecoveryChild>) {
-	return JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
-}
-
-function assertNoExit(h: ReturnType<typeof loadRecoveryChild>) {
-	assert.throws(() => readFileSync(`${h.sessionFile}.exit`, "utf8"));
-}
-
 const contextOverflowMessage = "Your input exceeds the context window of this model";
 
-function emitContextOverflow(h: ReturnType<typeof loadRecoveryChild>) {
+function emitContextOverflow(h: RecoveryChild) {
 	h.emit(agentEndEvent([assistantMessage("error", contextOverflowMessage)]), h.ctx);
 }
 
-function beginOverflowCompaction(h: ReturnType<typeof loadRecoveryChild>, signal = new AbortController().signal) {
+function beginOverflowCompaction(h: RecoveryChild, signal = new AbortController().signal) {
 	h.emit(sessionBeforeCompactEvent(signal), h.ctx);
 }
 
@@ -172,6 +94,7 @@ void describe("subagent-done.ts", () => {
 
 				// Recovered run completes normally -> reset + done sidecar, no further nudge.
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				const exit = JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
 				assert.equal(exit.type, "done");
 				assert.equal(h.sentMessages.length, 1);
@@ -220,6 +143,7 @@ void describe("subagent-done.ts", () => {
 				assertNoExit(h);
 
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 
 				assert.equal(readExit(h).type, "done");
 				assert.equal(h.sentMessages.length, 1);
@@ -245,6 +169,7 @@ void describe("subagent-done.ts", () => {
 					h.ctx,
 				);
 				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				mock.timers.tick(0);
 
 				assert.deepEqual(h.sentMessages, []);
@@ -328,6 +253,7 @@ void describe("subagent-done.ts", () => {
 
 				h.emit(turnStartEvent(1), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -366,6 +292,7 @@ void describe("subagent-done.ts", () => {
 					h.ctx,
 				);
 				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -415,6 +342,7 @@ void describe("subagent-done.ts", () => {
 
 				h.emit(turnStartEvent(1), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 0);
@@ -446,6 +374,7 @@ void describe("subagent-done.ts", () => {
 
 					h.emit(turnStartEvent(1), h.ctx);
 					h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+					h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 					mock.timers.tick(0);
 
 					assert.equal(h.shutdowns, 0, "no shutdown while the job runs");
@@ -458,6 +387,7 @@ void describe("subagent-done.ts", () => {
 					mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 					h.emit(turnStartEvent(2), h.ctx);
 					h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+					h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 					mock.timers.tick(0);
 
 					assert.equal(h.shutdowns, 1);
@@ -486,6 +416,7 @@ void describe("subagent-done.ts", () => {
 				h.emit(agentStartEvent(), h.ctx);
 				h.emit(turnStartEvent(1), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				mock.timers.tick(0);
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
@@ -495,6 +426,7 @@ void describe("subagent-done.ts", () => {
 				h.emit(agentStartEvent(), h.ctx);
 				h.emit(turnStartEvent(2), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -540,6 +472,7 @@ void describe("subagent-done.ts", () => {
 				}
 
 				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				mock.timers.tick(0);
 
 				assert.equal(h.shutdowns, 1);
@@ -606,6 +539,7 @@ void describe("subagent-done.ts", () => {
 
 				h.emit(sessionCompactEvent(), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				assert.equal(readExit(h).type, "done");
 			} finally {
 				cleanup(h.dir);

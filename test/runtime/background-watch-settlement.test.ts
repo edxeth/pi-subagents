@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { ChildProcess } from "node:child_process";
+import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import type { ProcessProbe, ProcessTableReader } from "../../src/runtime/process-group-liveness.ts";
@@ -173,8 +174,15 @@ void describe("background watch settlement", { timeout: WALL_CLOCK_TIMEOUT_MS },
 		await advanceClock(2 * POLL_MS + 500);
 		assert.deepEqual(signals, ["SIGTERM"]);
 
-		child.emit("exit", 0);
-		await watching;
+		writeSubagentExitSidecar(running.sessionFile, { type: "done", exitCode: 0 });
+		child.emit("exit", 143);
+		const result = await watching;
+		assert.equal(result.summarySource, "watcher-reaped");
+		assert.equal(result.exitCode, 0, "reap provenance does not change sidecar exit semantics");
+		assert.equal(
+			result.summary,
+			"The caller's watcher sent SIGTERM after the child's final report stayed unchanged.\n\nFinal report.",
+		);
 	});
 
 	void it("does not reap a child whose run is open (run-open marker), and reaps it once the marker is gone", async () => {

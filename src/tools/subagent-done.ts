@@ -24,6 +24,7 @@ import {
 	type ModuleResolutionFailure,
 } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
+import { installPiNativeRecovery } from "./pi-native-recovery.ts";
 import { registerSetTabTitleTool, shouldRegisterSetTabTitleTool } from "./set-tab-title.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
@@ -33,6 +34,7 @@ import { installAnswerHold } from "./answer-hold.ts";
 import { launchedParentGone } from "../runtime/parent-presence.ts";
 import { createAnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
+import { requestShutdown } from "./child-shutdown.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
 
@@ -57,16 +59,6 @@ function isTerminatingToolResult(result: unknown): result is { terminate: true }
 
 	// Plain-JSON fallback for the same shape.
 	return result instanceof Object && "terminate" in result && result.terminate === true;
-}
-
-function requestShutdown(ctx: { shutdown: () => void }) {
-	setTimeout(() => {
-		try {
-			ctx.shutdown();
-		} catch {
-			// Context may already be stale after session shutdown/reload.
-		}
-	}, 0);
 }
 
 /** `subagent_done` takes no parameters; schema via typebox when available, plain JSON otherwise. */
@@ -112,8 +104,6 @@ export default function (pi: ExtensionAPI) {
 	const subagentName = process.env.PI_SUBAGENT_NAME ?? "";
 	const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
 	const recoveryStatusKey = "pi-subagent-recovery";
-	const piRecoveryNoCompactionGraceMs = 180_000;
-	const piRecoveryCompactionTimeoutMs = 180_000;
 
 	const providerErrorRecovery = new ProviderErrorRecoveryController(
 		{
@@ -143,57 +133,12 @@ export default function (pi: ExtensionAPI) {
 		stopReason: "error";
 	} | null = null;
 
-	type PendingPiRecovery = {
-		token: number;
-		errorMessage: string;
-		stopReason: "error";
-		ctx: Parameters<typeof requestShutdown>[0];
-		timer?: ReturnType<typeof setTimeout>;
-	};
-
-	let pendingPiRecovery: PendingPiRecovery | null = null;
-	let piRecoveryGeneration = 0;
-
-	function cancelPendingPiRecovery() {
-		piRecoveryGeneration++;
-
-		if (pendingPiRecovery?.timer) clearTimeout(pendingPiRecovery.timer);
-		pendingPiRecovery = null;
-	}
-
-	function failPendingPiRecovery(token: number) {
-		const pending = pendingPiRecovery;
-
-		if (!pending || pending.token !== token) return;
-		pendingPiRecovery = null;
-		writeExitSignal({
-			type: "error",
-			errorMessage: pending.errorMessage,
-			stopReason: pending.stopReason,
-			outputTokens,
-		});
-		requestShutdown(pending.ctx);
-	}
-
-	function armPiRecoveryFailureTimer(pending: PendingPiRecovery, delayMs: number) {
-		const token = pending.token;
-
-		if (pending.timer) clearTimeout(pending.timer);
-		const timer = setTimeout(() => failPendingPiRecovery(token), delayMs);
-		timer.unref?.();
-		pending.timer = timer;
-	}
-
-	function deferToPiNativeRecovery(
-		errorInfo: { errorMessage: string; stopReason: "error" },
-		ctx: Parameters<typeof requestShutdown>[0],
-	) {
-		cancelPendingPiRecovery();
-		const pending: PendingPiRecovery = { token: piRecoveryGeneration, ...errorInfo, ctx };
-
-		pendingPiRecovery = pending;
-		armPiRecoveryFailureTimer(pending, piRecoveryNoCompactionGraceMs);
-	}
+	// Context overflow is Pi's to recover; this only bounds how long the child waits for it.
+	const piNativeRecovery = installPiNativeRecovery(pi, {
+		writeExitSignal,
+		requestShutdown,
+		getOutputTokens: () => outputTokens,
+	});
 
 	function enforceDeniedTools() {
 		try {
@@ -266,7 +211,7 @@ export default function (pi: ExtensionAPI) {
 	// phony "done" so the parent learns it was a failure, not a clean completion.
 	pi.on("session_shutdown", (event) => {
 		providerErrorRecovery.cancelPendingRecovery();
-		cancelPendingPiRecovery();
+		piNativeRecovery.cancel();
 
 		// A /reload replaces this runtime while the session and its run go on: it is no end.
 		if (event.reason === "reload") return;
@@ -286,29 +231,8 @@ export default function (pi: ExtensionAPI) {
 		writeExitSignal({ type: "done", outputTokens }, { autonomous: false });
 	});
 
-	pi.on("session_before_compact", (event) => {
-		const pending = pendingPiRecovery;
-
-		if (!pending) return;
-
-		if (event.reason !== "overflow" || !event.willRetry) return;
-		armPiRecoveryFailureTimer(pending, piRecoveryCompactionTimeoutMs);
-		event.signal.addEventListener("abort", () => failPendingPiRecovery(pending.token), { once: true });
-	});
-
-	pi.on("session_compact", (event) => {
-		if (!pendingPiRecovery) return;
-
-		if (event.reason !== "overflow" || !event.willRetry) return;
-		cancelPendingPiRecovery();
-	});
-
-	// Auto-exit: when the agent loop ends, shut down automatically.
-	// If the user interrupts (Escape) or sends any input, auto-exit is
-	// permanently disabled for the rest of the session — the operator has
-	// taken over and the child stays open until closed or re-armed with
-	// /auto-exit.
-	// Enabled via `auto-exit: true` in agent frontmatter.
+	// `auto-exit: true` closes a settled run. Escape or operator input disables
+	// it permanently until /auto-exit re-arms the session.
 	const AUTO_EXIT_STATUS_KEY = "pi-subagent-auto-exit";
 
 	if (autoExit) {
@@ -316,6 +240,7 @@ export default function (pi: ExtensionAPI) {
 		let autoExitDisabledByOperator = false;
 		let autoExitReArmed = false;
 		let agentStarted = false;
+		let successPending = false;
 		let consecutiveToolBoundaryEnds = 0;
 		let toolExecutionsThisTurn = 0;
 		let terminatingToolExecutionsThisTurn = 0;
@@ -363,6 +288,7 @@ export default function (pi: ExtensionAPI) {
 
 		pi.on("agent_start", () => {
 			agentStarted = true;
+			successPending = false;
 			operatorInputHoldCount = 0;
 		});
 
@@ -411,7 +337,7 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			providerErrorRecovery.cancelPendingRecovery(true);
-			cancelPendingPiRecovery();
+			piNativeRecovery.cancel();
 		});
 
 		pi.on("agent_end", (event, ctx) => {
@@ -432,7 +358,7 @@ export default function (pi: ExtensionAPI) {
 				}
 
 				providerErrorRecovery.cancelPendingRecovery(operatorInputHoldCount > 0);
-				cancelPendingPiRecovery();
+				piNativeRecovery.cancel();
 
 				return;
 			}
@@ -450,7 +376,7 @@ export default function (pi: ExtensionAPI) {
 			if (endedAtToolUseBoundary(messages) && coordinatorOnlyTurnStop) {
 				pendingProviderError = null;
 				providerErrorRecovery.cancelPendingRecovery();
-				cancelPendingPiRecovery();
+				piNativeRecovery.cancel();
 				consecutiveToolBoundaryEnds = 0;
 
 				return;
@@ -459,7 +385,7 @@ export default function (pi: ExtensionAPI) {
 			if (endedAtToolUseBoundary(messages) && !intentionallyTerminatedToolBatch) {
 				pendingProviderError = null;
 				providerErrorRecovery.cancelPendingRecovery();
-				cancelPendingPiRecovery();
+				piNativeRecovery.cancel();
 				consecutiveToolBoundaryEnds += 1;
 
 				if (consecutiveToolBoundaryEnds < MAX_CONSECUTIVE_TOOL_BOUNDARY_ENDS) {
@@ -502,14 +428,14 @@ export default function (pi: ExtensionAPI) {
 					// If Pi does not start or finish that native path, fail explicitly so
 					// interactive auto-exit children do not stay open forever.
 					providerErrorRecovery.cancelPendingRecovery();
-					deferToPiNativeRecovery(errorInfo, ctx);
+					piNativeRecovery.defer(errorInfo, ctx);
 
 					return;
 				}
 
 				if (errorInfo.recoveryKind === "none") {
 					providerErrorRecovery.cancelPendingRecovery();
-					cancelPendingPiRecovery();
+					piNativeRecovery.cancel();
 					// Defer stamping the failure while Pi's in-flight retry may still
 					// recover. If the child really dies, session_shutdown reports it
 					// from pendingProviderError.
@@ -518,22 +444,45 @@ export default function (pi: ExtensionAPI) {
 					return;
 				}
 
-				cancelPendingPiRecovery();
+				piNativeRecovery.cancel();
 				providerErrorRecovery.handleProviderError(errorInfo, ctx);
 
 				return;
 			}
 
+			// A successful assistant turn supersedes earlier errors and their recovery, whether or not the run can close yet.
+			pendingProviderError = null;
+			consecutiveToolBoundaryEnds = 0;
+			providerErrorRecovery.cancelPendingRecovery(true);
+			piNativeRecovery.cancel();
+
 			if (ctx.hasPendingMessages?.()) return;
 
 			// Keep the coordinator alive until every live child and background job (ADR 0007) has reported back.
 			if (getPublishedRunningSubagentCount() > 0 || runningJobCount() > 0) return;
-			pendingProviderError = null;
-			consecutiveToolBoundaryEnds = 0;
-			providerErrorRecovery.cancelPendingRecovery(true);
-			cancelPendingPiRecovery();
 
 			if (autoExitDisabledByOperator || answerHold.holdsAtEnd(ctx)) return;
+			successPending = true;
+		});
+
+		pi.on("agent_settled", (event, ctx) => {
+			// agent_end precedes queued work and before-settle continuations.
+			if (event.aborted) {
+				// An abort with no later agent_end (Escape during before-settle) belongs to the operator or the caller:
+				// recovery armed at the earlier agent_end must not nudge, fail or close the run.
+				successPending = false;
+				providerErrorRecovery.cancelPendingRecovery();
+				piNativeRecovery.cancel();
+
+				if (isInteractive) disableAutoExitByOperator(ctx);
+
+				return;
+			}
+
+			if (!successPending || autoExitDisabledByOperator) return;
+
+			if (getPublishedRunningSubagentCount() > 0 || runningJobCount() > 0) return;
+			successPending = false;
 			endRun(ctx);
 		});
 

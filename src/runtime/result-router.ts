@@ -42,6 +42,7 @@ type CompletedMessageDetails = Pick<
 	| "deliveryId"
 	| "timeoutWrapUp"
 	| "errorMessage"
+	| "summarySource"
 > &
 	ReturnType<typeof getTimeoutResultDetails>;
 
@@ -143,6 +144,8 @@ function getCompletedContextReference(completed: CompletedSubagentResult): strin
 /** Optional fields are attached only when present, so a clean completion
  * message carries no undefined-valued keys. */
 function applyCompletedDetailExtras(details: CompletedMessageDetails, completed: CompletedSubagentResult): void {
+	if (completed.summarySource === "watcher-reaped") details.summarySource = completed.summarySource;
+
 	if (completed.deliveryId) details.deliveryId = completed.deliveryId;
 
 	if (completed.timeoutWrapUp) details.timeoutWrapUp = completed.timeoutWrapUp;
