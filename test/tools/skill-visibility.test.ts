@@ -1,6 +1,7 @@
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
 import { assert, describe, extensionContext, it, subagentDoneExtension, ExtensionRecorder } from "../support/index.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent } from "./extension-events.ts";
+import { SUBAGENT_ROLE_NOTE } from "../../src/tools/child-system-prompt.ts";
 
 function skill(name: string, disableModelInvocation = false): Skill {
 	return {
@@ -57,6 +58,11 @@ function run(
 	return withEnv(env, () =>
 		recorder.emitAndCollect(legacyBeforeAgentStartEvent(systemPrompt, { skills, selectedTools }), extensionContext()),
 	);
+}
+
+/** A Pi < 0.86 result whose skills block stayed as it was: the prompt changes only by the role note at its end. */
+function withRoleNote(systemPrompt: string) {
+	return [{ systemPrompt: `${systemPrompt}\n\n${SUBAGENT_ROLE_NOTE}` }];
 }
 
 /** The rewritten system prompt the recorder's `before_agent_start` run produced. */
@@ -145,7 +151,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		assert.ok(promptOf(result)?.includes("<name>context7</name>"), "context7 is advertised");
 	});
 
-	void it("leaves the prompt untouched without annotations or no-op annotations", async () => {
+	void it("changes nothing but the role note without annotations or with no-op annotations", async () => {
 		const skills = [skill("tdd")];
 		const systemPrompt = `Base prompt.\n${formatSkillsForPrompt(skills)}`;
 
@@ -158,12 +164,13 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 
 		assert.deepEqual(untouched, [undefined]);
 
-		assert.deepEqual(await run(recorder, systemPrompt, skills, { PI_SUBAGENT_SKILL_VISIBILITY: "tdd=auto" }), [
-			undefined,
-		]);
+		assert.deepEqual(
+			await run(recorder, systemPrompt, skills, { PI_SUBAGENT_SKILL_VISIBILITY: "tdd=auto" }),
+			withRoleNote(systemPrompt),
+		);
 	});
 
-	void it("leaves the prompt untouched when Pi passes no prompt options at all", async () => {
+	void it("only adds the role note when Pi passes no prompt options at all", async () => {
 		const recorder = loadRecorder();
 		const event = legacyBeforeAgentStartEvent("Base prompt.");
 		// The extension reads the options defensively because very old Pi omits them.
@@ -173,7 +180,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 			recorder.emitAndCollect(event, extensionContext()),
 		);
 
-		assert.deepEqual(result, [undefined]);
+		assert.deepEqual(result, withRoleNote("Base prompt."));
 	});
 
 	void it("ignores annotations for skills that are not loaded", async () => {
@@ -214,7 +221,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 			PI_SUBAGENT_SKILL_VISIBILITY: "malformed, =auto, bad=banana",
 		});
 
-		assert.deepEqual(result, [undefined]);
+		assert.deepEqual(result, withRoleNote("Base prompt."));
 		assert.equal(skills[0]?.disableModelInvocation, true);
 	});
 
@@ -255,7 +262,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		assert.equal(promptOf(result)?.match(/<name>tdd<\/name>/g)?.length, 2);
 	});
 
-	void it("applies the rewrite before the append-system prompt", async () => {
+	void it("applies the rewrite before the append-system prompt and the role note", async () => {
 		const skills = [skill("context7", true)];
 		const systemPrompt = `Base prompt.\n${formatSkillsForPrompt(skills)}`;
 		const recorder = loadRecorder();
@@ -266,7 +273,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		});
 
 		assert.ok(promptOf(result)?.includes("<name>context7</name>"));
-		assert.ok(promptOf(result)?.endsWith("Extra instructions."));
+		assert.ok(promptOf(result)?.endsWith(`Extra instructions.\n\n${SUBAGENT_ROLE_NOTE}`));
 	});
 
 	void it("inserts a bash-worded block for a bash-only child", async () => {
@@ -331,7 +338,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 			"exec_command",
 		]);
 
-		assert.deepEqual(result, [undefined]);
+		assert.deepEqual(result, withRoleNote("Base prompt."));
 		assert.equal(skills.find((s) => s.name === "torpathy")?.disableModelInvocation, true);
 		assert.equal(skills.find((s) => s.name === "tdd")?.disableModelInvocation, false);
 	});
@@ -379,7 +386,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		for (const turn of [await run(recorder, basePrompt, skills, env), await run(recorder, basePrompt, skills, env)]) {
 			assert.ok(!promptOf(turn)?.includes("<name>torpathy</name>"), "torpathy must stay hidden");
 			assert.ok(promptOf(turn)?.includes("<name>tdd</name>"));
-			assert.ok(promptOf(turn)?.endsWith("Extra instructions."));
+			assert.ok(promptOf(turn)?.endsWith(`Extra instructions.\n\n${SUBAGENT_ROLE_NOTE}`));
 		}
 	});
 
@@ -417,7 +424,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 			"bash",
 		]);
 
-		assert.deepEqual(result, [undefined]);
+		assert.deepEqual(result, withRoleNote("Base prompt."));
 		assert.equal(skills[0]?.disableModelInvocation, true);
 	});
 
@@ -438,6 +445,6 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 
 		assert.ok(promptOf(result)?.includes("<name>context7</name>"));
 		assert.ok(promptOf(result)?.includes("Use bash to load a skill's file"));
-		assert.ok(promptOf(result)?.endsWith("Extra instructions."));
+		assert.ok(promptOf(result)?.endsWith(`Extra instructions.\n\n${SUBAGENT_ROLE_NOTE}`));
 	});
 });

@@ -551,9 +551,9 @@ The note contains agents with `description` fields and describes each one by how
 - `context: copy_of_this_chat` means the child sees the parent transcript. The parent can rely on context already in the chat.
 - `workspace: own_worktree` means the child edits its own [child worktree](#child-worktrees) and its changes reach the parent checkout only through the handoff. It appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents. It states the agent's setting, not the folder's state: the launch result says when a launch fell back.
 
-Pi sends ambient awareness once when a top-level session first needs it, then sends a fresh copy after reload if the agent list changed.
+Pi sends ambient awareness once when a session first needs it, then sends a fresh copy after reload if the agent list changed.
 
-Normal child sessions do not receive ambient awareness, even with `spawning: true`. They sit under a parent that made the first routing decision. A `standalone` child can receive its own ambient awareness because Pi treats it as a root session.
+A child receives ambient awareness only when it may launch subagents of its own (`spawning`), in every session mode. Its note lists only the agents it may launch, and of those only the agents whose `visible-to` is `all` or names the child's agent, so an agent with `visible-to: root` never appears there. A fork does not inherit the parent's note: the copied transcript leaves it out.
 
 Agents without descriptions remain launchable, but they do not appear in ambient awareness.
 
@@ -621,7 +621,7 @@ A child session has two questions:
 
 `fork` attaches the child to the tree and copies parent context. Use it when the child needs decisions, files, or prior results already in the parent transcript.
 
-The `isolated context` and `forked context` labels from ambient awareness describe model memory. They do not describe where Pi stores the child in the session tree. A `lineage-only` child is still a child of the parent session even though its model starts clean.
+The `context` labels from ambient awareness (`fresh_chat_needs_full_brief` and `copy_of_this_chat`) describe model memory. They do not describe where Pi stores the child in the session tree. A `lineage-only` child is still a child of the parent session even though its model starts clean.
 
 For nested launches, `parent` means the session that spawned the child:
 
@@ -630,6 +630,14 @@ top-level session
 └── child session
     └── grandchild session
 ```
+
+Every child, in every session mode, gets the same role note as a `subagent_role` section of its system prompt:
+
+```text
+You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.
+```
+
+The note names no tool, because children get different tools. A child that can message its parent learns it from the `subagent_message` tool, which carries its own rules.
 
 ### Forked sessions
 
@@ -1715,6 +1723,13 @@ The job leftovers check runs two scenarios with a real `pi -p` parent: `leftover
 
 ```bash
 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] OUT=leftovers.jsonl npm run test:e2e-live-job-leftovers
+```
+
+The child-role benchmark measures how a child handles an open decision, an approval its parent passes on, and its final report, so a change to what children are told can be compared before and after. A real `pi -p` parent launches the agent `role-probe` once with a fixed task and answers its messages. `CELL` selects cells (default all: `decision`, `decision-no-messaging`, `approval`, `approval-no-messaging`, `report`, `decision-fork`), `RUNS` the runs per cell, and `PI_SUBAGENT_LIVE_REPO` and `OUT` work as for the busy-parent benchmark. Each line names the run's `outcome`; a run that did not measure its cell, for example because the parent changed the task, has `ok: false` and its reasons in `invalid`. To spread provider drift over both arms, alternate them run by run with `RUNS=1`:
+
+```bash
+PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] PI_SUBAGENT_LIVE_REPO=<baseline checkout> RUNS=5 OUT=before.jsonl npm run test:e2e-live-child-role
+PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] RUNS=5 OUT=after.jsonl npm run test:e2e-live-child-role
 ```
 
 Herdr live smoke tests are guarded and bounded:

@@ -40,6 +40,13 @@ const CHILD_ENV = [
 
 const LATER_SECTION_TEXT = "Section added by an extension that loads after the child helper.";
 
+/**
+ * The role note of every child, as the design settled it: it states only facts that hold for every child, so it
+ * names no tool the child may lack (messaging rules stay with the `subagent_message` tool).
+ */
+const ROLE_NOTE =
+	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.";
+
 async function writeSkill(dir: string, name: string, manual: boolean): Promise<string> {
 	const skillDir = join(dir, "skills", name);
 	await mkdir(skillDir, { recursive: true });
@@ -201,6 +208,15 @@ void test("skill annotations, inherited text, and the time contract reach the re
 	assert.match(request, /<name>beta<\/name>/, "beta=auto advertises a manual skill");
 	assert.match(request, /Child boundary instructions\./);
 	assert.match(request, /Time-budget contract for this child sub-agent invocation/);
+	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
+});
+
+void test("every child request carries the role note once, in its own section, beside later sections", async (t) => {
+	const request = await childRequest(t, {});
+
+	assert.equal(count(request, ROLE_NOTE), 1, "one role note");
+	// The request is JSON text, so the section's line breaks appear as \n escapes.
+	assert.ok(request.includes(`<subagent_role>\\n${ROLE_NOTE}\\n</subagent_role>`), "the note is its own section");
 	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
 });
 

@@ -33,6 +33,7 @@ import { assistantMessage, toolResultMessage, userMessage } from "./agent-loop-m
 import { FixtureTui } from "../support/tui-stub.ts";
 import { rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "./overlay-harness.ts";
+import { SUBAGENT_ROLE_NOTE } from "../../src/tools/child-system-prompt.ts";
 
 /** The real child extension loaded against a recorder. */
 function loadChild(): ExtensionRecorder {
@@ -539,7 +540,7 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("appends pi-subagents child prompt text to a pre-assembled Pi < 0.86 prompt", async () => {
+		void it("appends pi-subagents child prompt text, then the role note, to a pre-assembled Pi < 0.86 prompt", async () => {
 			const original = process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT;
 			process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "Reviewer identity.\n\nChild boundary instructions.";
 
@@ -557,7 +558,7 @@ void describe("subagent-done.ts", () => {
 
 				assert.equal(
 					result && "systemPrompt" in result ? result.systemPrompt : undefined,
-					"Pi default.\n\nNative APPEND_SYSTEM.\n\nReviewer identity.\n\nChild boundary instructions.",
+					`Pi default.\n\nNative APPEND_SYSTEM.\n\nReviewer identity.\n\nChild boundary instructions.\n\n${SUBAGENT_ROLE_NOTE}`,
 				);
 			} finally {
 				restoreEnv({ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: original });
