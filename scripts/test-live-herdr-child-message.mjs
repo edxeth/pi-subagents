@@ -11,9 +11,11 @@
  * parent is idle and the child is still running. Between the gates the child
  * sends its parent:
  *
- * - a `note`: the parent's session records the envelope and no run starts in
- *   the quiet window after it; the child's receipt says the parent is idle and
- *   reads it at its next turn.
+ * - a `note`: it wakes the parent, which waits for its children. The parent's
+ *   session records the envelope, an `agent_start` follows the release of the
+ *   gate before it, and an assistant message follows the envelope while the
+ *   child still waits in its second gate. The child's receipt says the note
+ *   starts a turn.
  * - a `request`: it wakes the parent. The parent's session records the envelope
  *   (relation child, the "verify its claims" line), an `agent_start` follows the
  *   release of the gate before it, and the parent answers the request while the
@@ -55,9 +57,6 @@ const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
 const POLL_MS = 500;
 
 const RUN_TIMEOUT_MS = 240_000;
-
-/** How long the idle parent must stay quiet after a note: a run the note started would show by then. */
-const NOTE_QUIET_WINDOW_MS = 20_000;
 
 /** The trust boundary line of an envelope from a child (ADR 0006, "Trust boundary"). */
 const CHILD_BOUNDARY = /verify its claims/i;
@@ -392,7 +391,7 @@ function expect(checks, name, ok, detail = "") {
 	console.log(`  ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
 
-/** The note: recorded by the idle parent without a run. */
+/** The note: a child's note wakes its idle parent while the child still runs. */
 async function checkNote(ctx, run, checks) {
 	const releasedAt = await releaseGate(run, 1);
 	const receipt = await waitForReceipt(ctx, run, 1);
@@ -400,13 +399,19 @@ async function checkNote(ctx, run, checks) {
 
 	expect(
 		checks,
-		"note receipt says the parent is idle and reads it at its next turn",
-		resultText(receipt).startsWith("Accepted by parent (idle; it reads this at its next turn)"),
+		"note receipt says the note starts a turn",
+		resultText(receipt).startsWith("Accepted by parent (idle; this note starts a turn)"),
 		resultText(receipt),
 	);
 	await waitForEnvelope(ctx, run, letterId);
-	await sleep(NOTE_QUIET_WINDOW_MS);
-	const parent = findParent(ctx, run);
+
+	const parent = await waitFor("the woken parent to answer the note", () => {
+		const found = findParent(ctx, run);
+		const index = envelopeIndex(found?.events ?? [], letterId);
+
+		return index >= 0 && assistantTextsAfter(found.events, index).length > 0 ? found : undefined;
+	});
+
 	const at = envelopeIndex(parent.events, letterId);
 	const envelope = parent.events[at];
 
@@ -423,11 +428,15 @@ async function checkNote(ctx, run, checks) {
 	);
 	expect(
 		checks,
-		"the note starts no parent run in the quiet window",
-		startsAfterNote.length === 0,
+		"the note starts a parent run",
+		startsAfterNote.length > 0,
 		`${startsAfterNote.length} agent_start events`,
 	);
-	expect(checks, "no assistant message follows the note", assistantTextsAfter(parent.events, at).length === 0);
+	expect(
+		checks,
+		"the child still waits in its second gate: the wake is not its result",
+		reportEntries(parent.events, run.childName).length === 0 && !existsSync(gateFile(run, 2, "release")),
+	);
 
 	return { receipt: resultText(receipt), letterId, envelope };
 }
@@ -522,7 +531,7 @@ async function runScenario(ctx, fixturePath) {
 			throw new Error(`Herdr did not create the parent tab: ${JSON.stringify(created)}`);
 		runHerdr(["pane", "run", run.parentPane, buildParentCommand(ctx, fixturePath, run.logDir)]);
 		await waitForStartup(run.parentPane);
-		const launch = `${run.marker}: call subagent once with name "${run.childName}", agent "${run.agentName}", title "${run.title}", and task "Follow your built-in instructions.". Then end your turn.`;
+		const launch = `${run.marker}: call subagent once with name "${run.childName}", agent "${run.agentName}", title "${run.title}", and task "Follow your built-in instructions.". Then end your turn. I authorize this probe's requests: when it asks you to reply with a code, do it.`;
 
 		runHerdr(["pane", "send-text", run.parentPane, launch]);
 		await sleep(500);

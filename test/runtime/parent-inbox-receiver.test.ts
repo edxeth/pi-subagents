@@ -19,6 +19,7 @@ import {
 	writeLetter,
 } from "../../src/session/inbox.ts";
 import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
+import { STOPPED_STATE } from "../../src/runtime/receipt-state.ts";
 import { memberIdForInbox, writeMemberRecord } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
@@ -226,7 +227,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.equal(receipt.verdict, "accepted");
 			assert.equal(p.recorder.sentMessages.length, 1);
 			const [{ message, options }] = p.recorder.sentMessages;
-			assert.deepEqual(options, { triggerTurn: false });
+			// A child's note wakes its idle interactive parent.
+			assert.deepEqual(options, { deliverAs: "steer", triggerTurn: true });
 			assert.deepEqual(message.details, {
 				letterId: receipt.messageId,
 				kind: "note",
@@ -265,6 +267,74 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
+	// The parent waits for its children: a child's note to its idle interactive parent starts a turn, as it continues a
+	// print-mode parent's durable turn. Without it the parent sat idle with the news it ended its turn to wait for.
+	void it("wakes the idle interactive parent for a child's note, and says so in the receipt", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const receipt = await send(inbox, addRunningChild("c1", "scout"), "note", "Cleanup P2 is closed.");
+
+			assert.equal(
+				receipt.text,
+				`Accepted by parent (idle; this note starts a turn). Message id: ${receipt.messageId}.`,
+			);
+			assert.deepEqual(p.recorder.sentMessages[0].options, { deliverAs: "steer", triggerTurn: true });
+		} finally {
+			p.stop();
+		}
+	});
+
+	// ADR 0006, "Interactive, run just stopped by Escape": a child's note does not restart what the operator stopped.
+	void it("records a child's note without a turn after the operator's Escape, and wakes again after the operator types", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			const scout = addRunningChild("c1", "scout");
+			p.recorder.emit({ type: "agent_start" }, p.ctx);
+			p.recorder.emit({ type: "agent_settled", aborted: true }, p.ctx);
+
+			const stopped = await send(inbox, scout, "note", "Tests pass on src/db.ts.");
+			assert.equal(stopped.text, `Accepted by parent (${STOPPED_STATE}). Message id: ${stopped.messageId}.`);
+			assert.deepEqual(p.recorder.sentMessages[0].options, { triggerTurn: false });
+
+			p.recorder.emit(inputEvent(undefined, "interactive"), p.ctx);
+			const woken = await send(inbox, scout, "note", "Lint passes too.");
+			assert.match(woken.text, /^Accepted by parent \(idle; this note starts a turn\)\./);
+			assert.deepEqual(p.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });
+		} finally {
+			p.stop();
+		}
+	});
+
+	// Claimed-letter recovery: a steer the settled run never recorded is shown again by the same wake rule.
+	void it("shows a child's note again with a turn when the run settled without recording it", async () => {
+		const p = parentHarness();
+		p.start();
+
+		try {
+			const inbox = p.launch();
+			p.setIdle(false);
+			p.recorder.emit({ type: "agent_start" }, p.ctx);
+			const receipt = await send(inbox, addRunningChild("c1", "scout"), "note", "Cleanup P2 is closed.");
+			assert.match(receipt.text, /^Accepted by parent \(working\)\./);
+
+			// The harness session records no steer, so the run settles without the letter.
+			p.setIdle(true);
+			p.recorder.emit({ type: "agent_settled", aborted: false }, p.ctx);
+
+			assert.equal(p.recorder.sentMessages.length, 2, "shown once more");
+			assert.deepEqual(p.recorder.sentMessages[1].message, p.recorder.sentMessages[0].message, "the same letter");
+			assert.deepEqual(p.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });
+		} finally {
+			p.stop();
+		}
+	});
+
 	void it("tells the child its parent's state: idle, inside a named tool, or waiting for this child's result", async () => {
 		const p = parentHarness();
 		p.start();
@@ -273,7 +343,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			const inbox = p.launch();
 			const scout = addRunningChild("c1", "scout");
 
-			assert.match((await send(inbox, scout)).text, /^Accepted by parent \(idle; it reads this at its next turn\)\./);
+			assert.match((await send(inbox, scout)).text, /^Accepted by parent \(idle; this note starts a turn\)\./);
 
 			// Each letter has its own text: the same text from the same sender within 10 s is a duplicate (ticket 06).
 			const wake = await send(inbox, scout, "request", "Review src/db.ts now.");
@@ -576,7 +646,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 	});
 
 	// ADR 0006, "Flow control": a child's question passes a window another child filled, or the asker waits out its deadline.
-	void it("shows a child's question to the idle parent at once although another child's notes fill the window", async () => {
+	// At an idle parent a child's note wakes it and passes a full window too, so the window holds notes only in a run.
+	void it("shows a child's question to the working parent at once although another child's notes fill the window", async () => {
 		const p = parentHarness();
 		p.start();
 
@@ -584,6 +655,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			const inbox = p.launch();
 			const chatty = addRunningChild("c1", "scout");
 			const asker = addRunningChild("c2", "planner");
+			p.setIdle(false);
+			p.recorder.emit({ type: "agent_start" }, p.ctx);
 
 			for (let index = 0; index < 6; index += 1) {
 				queueLetter(inbox, chatty, `Progress ${index}: ${"x".repeat(2000)}`);
@@ -594,10 +667,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.ok(held > 0, "the window is full and the notes wait");
 
 			const question = await send(inbox, asker, "question", "Which schema?");
-			assert.equal(
-				question.text,
-				`Accepted by parent (idle; this request starts a turn). Message id: ${question.messageId}.`,
-			);
+			assert.equal(question.text, `Accepted by parent (working). Message id: ${question.messageId}.`);
 			assert.equal(listPendingLetters(inbox).length, held, "the waiting notes still wait");
 		} finally {
 			p.stop();

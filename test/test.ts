@@ -66,6 +66,8 @@ await import("./runtime/message-envelope.test.ts");
 
 await import("./runtime/message-receiver.test.ts");
 
+await import("./runtime/receiver-wake-rule.test.ts");
+
 await import("./runtime/message-receiver-identity.test.ts");
 
 await import("./runtime/message-receiver-delivery-state.test.ts");

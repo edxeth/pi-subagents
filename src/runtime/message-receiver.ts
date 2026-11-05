@@ -173,7 +173,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		pi,
 		runs: () => delivery.runs(),
 		wakes: (message, current) =>
-			wouldWake(message.details.kind, "live", delivery.activity(current), current, delivery.stopped()),
+			wouldWake(
+				message.details.kind,
+				message.details.relation,
+				"live",
+				delivery.activity(current),
+				current,
+				delivery.stopped(),
+			),
 	});
 
 	const openTools = new Map<string, { name: string; startedAt: number }>();
@@ -196,7 +203,13 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	const consumer = { close: stopWatching };
 
 	/** Show one accepted letter and return the receiver state its receipt names. */
-	function show(message: IncomingMessage, state: ClaimState, drafts: CustomMessageEntryDraft[], wakes: boolean) {
+	function show(
+		message: IncomingMessage,
+		state: ClaimState,
+		drafts: CustomMessageEntryDraft[],
+		wakes: boolean,
+		kind: IncomingMessageDetails["kind"],
+	) {
 		if (state === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
 
@@ -215,10 +228,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (wakes) {
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 
-			return "idle; this request starts a turn";
+			return kind === "note" ? "idle; this note starts a turn" : "idle; this request starts a turn";
 		}
 
-		// A note, a print-mode session, session start, or a stopped session: recorded without a turn, read at the next one.
+		// A note from anyone but a child, a print-mode session, session start, or a stopped session: recorded without a
+		// turn, read at the next one.
 		pi.sendMessage(message, { triggerTurn: false });
 
 		return delivery.stopped() ? STOPPED_STATE : "idle; it reads this at its next turn";
@@ -269,7 +283,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		// The answer an idle child stays open for wakes it whatever its kind (ticket 14).
 		const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
-		const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
+		const wakes = wouldWake(kind, sender.relation, phase, activity, current, delivery.stopped());
 		const duplicate = duplicateRefusal(slot, letter);
 
 		if (duplicate) {
@@ -282,7 +296,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		// Read before the letter is shown: the answer settles the question, and with it the wait.
 		const awaited = awaitedQuestionId();
 		const answers = answersOpenQuestion(letter, sender.relation);
-		let state = show(message, activity, drafts, wakes);
+		let state = show(message, activity, drafts, wakes, kind);
 
 		if (awaited !== undefined) state = waitingState(awaited, sender.relation, letter, answers);
 		noteShownLetter({ ...letter, from: message.details.from }, sender.relation);
@@ -317,7 +331,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 			if (!letter || !sender) return undefined;
 			const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
-			const wakes = wouldWake(kind, phase, activity, current, delivery.stopped());
+			const wakes = wouldWake(kind, sender.relation, phase, activity, current, delivery.stopped());
 			// The answer, and a letter that ends a wait for it, must reach the waiter: both pass a full window.
 			const endsWait = answersOpenQuestion(letter, sender.relation) || wakesAnswerWait(letter, sender.relation);
 

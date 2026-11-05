@@ -3,6 +3,7 @@ import type { Letter } from "../session/inbox.ts";
 import { durableTurnEnabled } from "./durable-turn.ts";
 import type { ReceiverTurns } from "./question-intake.ts";
 import type { ReceiverActivity } from "./receiver-delivery-state.ts";
+import type { EnvelopeRelation } from "./tree-view.ts";
 
 /**
  * When a shown letter starts a turn, and how a session takes turns (ADR 0006,
@@ -28,15 +29,22 @@ export function receiverTurns(ctx: ExtensionContext): ReceiverTurns {
 }
 
 /**
- * Whether showing a letter starts a turn: a request or a question that arrives
- * while an interactive receiver is idle and the operator has not just stopped it.
+ * Whether showing a letter starts a turn: a request, a question, or a note from
+ * the receiver's own child that arrives while an interactive receiver is idle
+ * and the operator has not just stopped it. A parent waits for its children,
+ * so a child's note gets the parent's turn, as it continues a print-mode
+ * parent's durable turn (`durable-turn.ts`); a note from anyone else is read
+ * at the receiver's next turn.
  */
 export function wouldWake(
 	kind: Letter["kind"],
+	relation: EnvelopeRelation,
 	phase: DrainPhase,
 	state: "cutoff" | ReceiverActivity,
 	current: ExtensionContext,
 	stopped: boolean,
 ): boolean {
-	return phase === "live" && kind !== "note" && state === "idle" && !stopped && !isOneShot(current);
+	const wakingKind = kind !== "note" || relation === "child";
+
+	return phase === "live" && wakingKind && state === "idle" && !stopped && !isOneShot(current);
 }
