@@ -12,6 +12,8 @@ import {
 	until,
 } from "../support/steer-escape-parent.ts";
 import { createDeferred } from "../support/fixtures.ts";
+import { coordinatorChild, OUTPUT_TOKENS_PER_REPLY } from "../support/coordinator-child-session.ts";
+import { getPublishedRunningSubagentCount } from "../../src/runtime/nested-lifecycle.ts";
 
 /**
  * A child's final report reaches a parent that is mid-run as a queued steer.
@@ -120,6 +122,43 @@ void test("a report that arrives while an asynchronous settle boundary waits rea
 	assert.equal(reportEntries(h.session, "boundary").length, 1);
 	assert.equal(h.answered, 2, "the model answered after reading the report");
 	assert.ok(h.lastRequest.includes("report boundary"));
+});
+
+/**
+ * The same hold in an auto-exit coordinator child (ticket 18): a tracked child still counted at the run's `agent_end`
+ * keeps the coordinator from staging its `done` verdict, so the report the adapter holds across the settle boundary,
+ * sent after the router took the child out of the count, starts the next agent loop before any verdict exists. That
+ * loop's own `agent_end` stages the verdict, and it covers the reply to the report.
+ */
+void test("an auto-exit coordinator child writes done only after the model answered a report held across its settle boundary", async (t) => {
+	const c = await coordinatorChild(t);
+	const child = c.trackChild("held");
+	const run = c.session.prompt("Coordinate.");
+	await c.settleBoundary.started;
+
+	assert.equal(getPublishedRunningSubagentCount(), 1, "the child was still counted when the first run ended");
+	child.finish("report held");
+	assert.ok(await until(() => getPublishedRunningSubagentCount() === 0), "the router took the child out of the count");
+	assert.equal(reportEntries(c.session, "held").length, 0, "the adapter holds the report while the boundary waits");
+	assert.equal(c.sidecar(), undefined);
+
+	c.settleBoundary.release();
+	await run;
+	assert.ok(await until(() => c.sidecar() !== undefined && c.shutdowns > 0), "the coordinator ends after the report");
+	await settle(c.session);
+
+	assert.equal(c.agentStarts, 2, "the held report started its own agent loop after the first run settled");
+	assert.equal(c.requests.length, 2);
+	assert.ok(c.requests[1]?.messages.includes("report held"), "the second request carries the report");
+	assert.equal(c.requests[1]?.sidecarAtStart, undefined, "no verdict existed when the response to the report started");
+	assert.partialDeepStrictEqual(
+		c.sidecar(),
+		{ type: "done", outputTokens: 2 * OUTPUT_TOKENS_PER_REPLY },
+		"the verdict counts the reply to the report",
+	);
+	assert.equal(reportEntries(c.session, "held").length, 1, "the report reached the transcript once");
+	assert.equal(c.shutdowns, 1, "one shutdown request");
+	assert.deepEqual(c.errors, []);
 });
 
 /**

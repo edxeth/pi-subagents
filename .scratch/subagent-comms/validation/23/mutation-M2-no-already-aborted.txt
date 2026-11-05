@@ -1,0 +1,129 @@
+## mutation diff (against the final source; reverted after the run)
+--- a/src/tools/pi-native-recovery.ts
++++ b/src/tools/pi-native-recovery.ts
+@@ -102,8 +102,7 @@
+ 
+ 		// Pi emits compaction_start, where the TUI binds Escape to the abort, before awaiting each extension's
+ 		// session_before_compact in turn, so the signal can be aborted before this handler runs.
+-		if (event.signal.aborted) onCompactionAbort(current, ctx);
+-		else event.signal.addEventListener("abort", () => onCompactionAbort(current, ctx), { once: true });
++		event.signal.addEventListener("abort", () => onCompactionAbort(current, ctx), { once: true });
+ 	});
+ 
+ 	pi.on("session_compact", (event) => {
+## focused run
+▶ subagent-done.ts aborted overflow compaction (ticket 23)
+  ▶ interactive pane: operator takeover
+    ✔ stays open with auto-exit disabled, past both recovery windows (38.049756ms)
+    ✖ takes over a signal that is already aborted when the compaction reaches the child (8.141421ms)
+    ✔ reports the unrecovered overflow when the operator quits without a successful turn (6.664611ms)
+    ✔ reports done when the operator quits after a successful turn (5.987492ms)
+    ✔ closes with done at the next normal completion after /auto-exit re-arms it (6.207285ms)
+  ✖ interactive pane: operator takeover (68.659165ms)
+  ▶ interactive pane: not a takeover
+    ✔ keeps the error the shutdown wrote when the abort comes after session_shutdown (quit, signal) (4.269376ms)
+    ✔ fails at the compaction window when an extension cancels the compaction without aborting its signal (4.785231ms)
+  ✔ interactive pane: not a takeover (9.71238ms)
+  ▶ background child (pi -p): the abort fails the run
+    ✖ fails at once on a signal that is already aborted when the compaction reaches the child (4.238227ms)
+  ✖ background child (pi -p): the abort fails the run (4.912971ms)
+✖ subagent-done.ts aborted overflow compaction (ticket 23) (85.496276ms)
+▶ subagent-done.ts recovery ownership
+  ▶ aborted settlement after an armed recovery (ticket 20)
+    ✔ cancels provider-error recovery and stays open until /auto-exit (interactive pane) (43.543604ms)
+    ✔ cancels Pi-native overflow recovery (interactive pane) (8.144355ms)
+    ✔ cancels recovery and reports the unrecovered error at shutdown (pi -p) (7.817913ms)
+  ✔ aborted settlement after an armed recovery (ticket 20) (62.523609ms)
+  ▶ successful turn while the run stays open (ticket 21)
+    ✔ supersedes the error while a live child holds the run (interactive pane) (5.826995ms)
+    ✔ supersedes the error while a background job holds the run (pi -p) (173.813124ms)
+    ✔ supersedes the error when queued input continues the run (38.155917ms)
+    ✔ restarts the tool-use boundary chain after a held successful turn (4.230196ms)
+  ✔ successful turn while the run stays open (ticket 21) (223.040896ms)
+  ▶ continuation after staged success
+    ✔ reports a permanent provider error from the continuation, not the staged success (8.54455ms)
+  ✔ continuation after staged success (9.302547ms)
+✔ subagent-done.ts recovery ownership (296.829823ms)
+▶ subagent-done.ts
+  ▶ provider-error recovery wiring (integration)
+    ✔ does not loop when the agent makes intermittent progress before each error (42.114915ms)
+    ✔ resets and exits cleanly when a nudge leads to a successful completion (6.512286ms)
+    ✔ nudges after an unfamiliar HTTP 400 provider failure (5.321617ms)
+    ✔ nudges an auto-exit child that ends at a tool-use boundary (4.75464ms)
+    ✔ preserves an intentional tool-result termination (7.473941ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested launch stops its turn (4.918558ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested resume stops its turn (4.862336ms)
+    ✔ auto-exits normally after the nested child result produces a final response (5.439022ms)
+    ✔ does not carry a nested launch stop into the next turn (5.699393ms)
+    ✔ uses tool-boundary recovery when a nested launch did not stop the whole batch (4.369111ms)
+    ✔ stays alive after an intermediate child result while a sibling is still running (3.474225ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (interactive pane) (175.845878ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (pi -p) (142.222084ms)
+    ✔ honors /auto-exit re-arm across multiple extension-delivered child results (7.31044ms)
+    ✔ fails instead of looping after repeated tool-use boundary endings (3.534359ms)
+    ✔ bounds recovery when provider errors alternate with tool-use endings (5.246398ms)
+    ✔ reports permanent provider errors on shutdown without recovery nudges (23.982235ms)
+    ✔ cancels an armed recovery timer when a later permanent error requests shutdown (3.547978ms)
+    ✔ defers context-overflow errors to active Pi compaction without extension nudges (3.603362ms)
+    ✔ gives an overflow compaction its own full window instead of the time already spent waiting for it (2.715949ms)
+    ✔ ignores a compaction that starts when no overflow recovery is pending (1.852003ms)
+    ✔ keeps the no-compaction grace for a compaction that is not a retried overflow (6.491123ms)
+    ✔ fails context-overflow errors when Pi compaction does not start (2.528074ms)
+    ✔ fails context-overflow errors when active Pi compaction aborts (pi -p) (2.620964ms)
+    ✔ ignores stale compaction aborts after Pi recovery is superseded (2.719581ms)
+    ✔ shows the recovery countdown in an interactive pane and clears it when the nudge fires (2.971431ms)
+    ✔ never touches the status bar of a background child (2.606367ms)
+    ✔ writes background provider errors on shutdown and cancels pending retry timers (3.274825ms)
+  ✔ provider-error recovery wiring (integration) (494.684966ms)
+✔ subagent-done.ts (495.985914ms)
+ℹ tests 44
+ℹ suites 10
+ℹ pass 42
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4109.312292
+
+✖ failing tests:
+
+test at test/tools/subagent-done-compaction-takeover.test.ts:103:8
+✖ takes over a signal that is already aborted when the compaction reaches the child (8.141421ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + undefined
+  - 'Auto-exit disabled — close manually or /auto-exit to re-enable'
+  
+      at assertTakenOver (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-compaction-takeover.test.ts:83:9)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-compaction-takeover.test.ts:111:5
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-compaction-takeover.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'Auto-exit disabled — close manually or /auto-exit to re-enable',
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/tools/subagent-done-compaction-takeover.test.ts:206:8
+✖ fails at once on a signal that is already aborted when the compaction reaches the child (4.238227ms)
+  Error: ENOENT: no such file or directory, open '/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tmp/subagents-test-Jl0nej/child.jsonl.exit'
+      at readFileSync (node:fs:624:20)
+      at readExit (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/support/recovery-child.ts:87:20)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-compaction-takeover.test.ts:214:18
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-compaction-takeover.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tmp/subagents-test-Jl0nej/child.jsonl.exit'
+  }
+exit=1

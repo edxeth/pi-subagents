@@ -1,0 +1,120 @@
+## mutation diff (against the final source; reverted after the run)
+--- a/src/tools/subagent-done.ts
++++ b/src/tools/subagent-done.ts
+@@ -289,7 +289,6 @@
+ 		// Escape during Pi's overflow compaction aborts only that compaction (ticket 23). In a pane it is the
+ 		// operator's takeover like any other Escape; a background child has no operator, so the abort fails it.
+ 		const takeOverAbortedCompaction: CompactionAbortTakeover = (ctx) => {
+-			if (!isInteractive) return false;
+ 			providerErrorRecovery.cancelPendingRecovery();
+ 			disableAutoExitByOperator(ctx);
+ 
+## focused run
+▶ subagent-done.ts aborted overflow compaction (ticket 23)
+  ▶ interactive pane: operator takeover
+    ✔ stays open with auto-exit disabled, past both recovery windows (41.570635ms)
+    ✔ takes over a signal that is already aborted when the compaction reaches the child (9.029533ms)
+    ✔ reports the unrecovered overflow when the operator quits without a successful turn (8.938669ms)
+    ✔ reports done when the operator quits after a successful turn (7.538615ms)
+    ✔ closes with done at the next normal completion after /auto-exit re-arms it (7.055936ms)
+  ✔ interactive pane: operator takeover (77.7239ms)
+  ▶ interactive pane: not a takeover
+    ✔ keeps the error the shutdown wrote when the abort comes after session_shutdown (quit, signal) (5.745699ms)
+    ✔ fails at the compaction window when an extension cancels the compaction without aborting its signal (5.734804ms)
+  ✔ interactive pane: not a takeover (12.289412ms)
+  ▶ background child (pi -p): the abort fails the run
+    ✖ fails at once on a signal that is already aborted when the compaction reaches the child (4.48023ms)
+  ✖ background child (pi -p): the abort fails the run (5.086599ms)
+✖ subagent-done.ts aborted overflow compaction (ticket 23) (97.379068ms)
+▶ subagent-done.ts recovery ownership
+  ▶ aborted settlement after an armed recovery (ticket 20)
+    ✔ cancels provider-error recovery and stays open until /auto-exit (interactive pane) (41.680287ms)
+    ✔ cancels Pi-native overflow recovery (interactive pane) (7.081498ms)
+    ✔ cancels recovery and reports the unrecovered error at shutdown (pi -p) (11.867217ms)
+  ✔ aborted settlement after an armed recovery (ticket 20) (63.958026ms)
+  ▶ successful turn while the run stays open (ticket 21)
+    ✔ supersedes the error while a live child holds the run (interactive pane) (8.717479ms)
+    ✔ supersedes the error while a background job holds the run (pi -p) (183.481853ms)
+    ✔ supersedes the error when queued input continues the run (9.337048ms)
+    ✔ restarts the tool-use boundary chain after a held successful turn (3.742209ms)
+  ✔ successful turn while the run stays open (ticket 21) (206.693589ms)
+  ▶ continuation after staged success
+    ✔ reports a permanent provider error from the continuation, not the staged success (6.454386ms)
+  ✔ continuation after staged success (6.969961ms)
+✔ subagent-done.ts recovery ownership (280.384038ms)
+▶ subagent-done.ts
+  ▶ provider-error recovery wiring (integration)
+    ✔ does not loop when the agent makes intermittent progress before each error (46.598636ms)
+    ✔ resets and exits cleanly when a nudge leads to a successful completion (8.587852ms)
+    ✔ nudges after an unfamiliar HTTP 400 provider failure (7.141911ms)
+    ✔ nudges an auto-exit child that ends at a tool-use boundary (7.391108ms)
+    ✔ preserves an intentional tool-result termination (6.919814ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested launch stops its turn (5.811629ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested resume stops its turn (5.241508ms)
+    ✔ auto-exits normally after the nested child result produces a final response (6.000412ms)
+    ✔ does not carry a nested launch stop into the next turn (6.265602ms)
+    ✔ uses tool-boundary recovery when a nested launch did not stop the whole batch (6.005511ms)
+    ✔ stays alive after an intermediate child result while a sibling is still running (5.071163ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (interactive pane) (178.454479ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (pi -p) (137.711054ms)
+    ✔ honors /auto-exit re-arm across multiple extension-delivered child results (5.932386ms)
+    ✔ fails instead of looping after repeated tool-use boundary endings (2.973876ms)
+    ✔ bounds recovery when provider errors alternate with tool-use endings (4.053145ms)
+    ✔ reports permanent provider errors on shutdown without recovery nudges (24.140915ms)
+    ✔ cancels an armed recovery timer when a later permanent error requests shutdown (3.412903ms)
+    ✔ defers context-overflow errors to active Pi compaction without extension nudges (4.116353ms)
+    ✔ gives an overflow compaction its own full window instead of the time already spent waiting for it (2.787537ms)
+    ✔ ignores a compaction that starts when no overflow recovery is pending (2.00356ms)
+    ✔ keeps the no-compaction grace for a compaction that is not a retried overflow (6.892227ms)
+    ✔ fails context-overflow errors when Pi compaction does not start (2.526119ms)
+    ✖ fails context-overflow errors when active Pi compaction aborts (pi -p) (2.599872ms)
+    ✔ ignores stale compaction aborts after Pi recovery is superseded (2.117333ms)
+    ✔ shows the recovery countdown in an interactive pane and clears it when the nudge fires (2.075706ms)
+    ✔ never touches the status bar of a background child (1.933369ms)
+    ✔ writes background provider errors on shutdown and cancels pending retry timers (2.951596ms)
+  ✖ provider-error recovery wiring (integration) (504.96593ms)
+✖ subagent-done.ts (506.519567ms)
+ℹ tests 44
+ℹ suites 10
+ℹ pass 42
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3807.697308
+
+✖ failing tests:
+
+test at test/tools/subagent-done-compaction-takeover.test.ts:206:8
+✖ fails at once on a signal that is already aborted when the compaction reaches the child (4.48023ms)
+  Error: ENOENT: no such file or directory, open '/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tmp/subagents-test-1e7n9x/child.jsonl.exit'
+      at readFileSync (node:fs:624:20)
+      at readExit (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/support/recovery-child.ts:87:20)
+      at file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-compaction-takeover.test.ts:214:18
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-compaction-takeover.test.ts:40:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tmp/subagents-test-1e7n9x/child.jsonl.exit'
+  }
+
+test at test/tools/subagent-done-recovery.test.ts:657:8
+✖ fails context-overflow errors when active Pi compaction aborts (pi -p) (2.599872ms)
+  Error: ENOENT: no such file or directory, open '/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tmp/subagents-test-hCwGHt/child.jsonl.exit'
+      at readFileSync (node:fs:624:20)
+      at readExit (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/support/recovery-child.ts:87:20)
+      at TestContext.<anonymous> (file:///home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e/test/tools/subagent-done-recovery.test.ts:669:18)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tmp/subagents-test-hCwGHt/child.jsonl.exit'
+  }
+exit=1

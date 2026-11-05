@@ -1,0 +1,35 @@
+2c2,7
+< // env: CASE=escape|fail|ok|hold  KEY=Escape|none  SRC=<checkout whose src/tools/subagent-done.ts is loaded>  WAIT_MS=<observe window after the key>
+---
+> // Copied from ../../compaction-escape/run-tui.mjs (validator harness, left unchanged). Changes: REPO and SRC are
+> // required env, output lives under this folder, FOLLOWUP=0 skips the operator follow-up (FINAL_KEY then comes
+> // right after the observe window), the meaningless keyOffsetMs is gone, and the screen after the final key is kept.
+> // env: CASE=escape|fail|ok|hold  KEY=Escape|C-d|none (tmux key names only; no signal)  REPO=<checkout whose
+> // node_modules runs Pi>  SRC=<checkout whose src/tools/subagent-done.ts is loaded>  WAIT_MS=<observe window after
+> // the key>  FOLLOWUP=1|0  FINAL_KEY=<tmux key sent at the end, e.g. C-d>
+7,8c12,15
+< const REPO = "/home/devkit/.herdr/worktrees/pi-subagents/settlement-boundaries";
+< const SRC = process.env.SRC || REPO;
+---
+> const REPO = process.env.REPO, SRC = process.env.SRC;
+> if (!REPO || !SRC) throw new Error("run-tui.mjs: set REPO and SRC");
+> const FOLLOWUP = process.env.FOLLOWUP ?? "1";
+> if (FOLLOWUP !== "0" && FOLLOWUP !== "1") throw new Error("run-tui.mjs: FOLLOWUP must be 0 or 1, got " + FOLLOWUP);
+10c17
+< const ROOT = "/home/devkit/.cache/pi-settlement-boundaries/compaction-escape";
+---
+> const ROOT = "/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tui";
+38c45
+< const res = { label, CASE, KEY, SRC, WAIT };
+---
+> const res = { label, CASE, KEY, REPO, SRC, WAIT, FOLLOWUP, FINAL_KEY: process.env.FINAL_KEY ?? null };
+55c62
+<   if (alive()) {
+---
+>   if (alive() && FOLLOWUP === "1") {
+60d66
+<     if (process.env.FINAL_KEY && alive()) { T("send-keys", "-t", "s", process.env.FINAL_KEY); await sleep(3000); res.afterFinalKey = { sidecar: sidecar(), paneAlive: alive() }; }
+61a68
+>   if (process.env.FINAL_KEY && alive()) { T("send-keys", "-t", "s", process.env.FINAL_KEY); await sleep(3000); res.afterFinalKey = { sidecar: sidecar(), paneAlive: alive() }; cap("screen-after-final-key.txt"); }
+65d71
+<   res.keyOffsetMs = res.keyAt - (ex[0] ? Date.now() - ex.at(-1).t - 0 : 0);

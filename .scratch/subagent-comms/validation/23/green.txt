@@ -1,0 +1,73 @@
+▶ subagent-done.ts aborted overflow compaction (ticket 23)
+  ▶ interactive pane: operator takeover
+    ✔ stays open with auto-exit disabled, past both recovery windows (30.87914ms)
+    ✔ takes over a signal that is already aborted when the compaction reaches the child (5.100008ms)
+    ✔ reports the unrecovered overflow when the operator quits without a successful turn (6.298219ms)
+    ✔ reports done when the operator quits after a successful turn (7.396905ms)
+    ✔ closes with done at the next normal completion after /auto-exit re-arms it (5.647221ms)
+  ✔ interactive pane: operator takeover (58.190397ms)
+  ▶ interactive pane: not a takeover
+    ✔ keeps the error the shutdown wrote when the abort comes after session_shutdown (quit, signal) (5.360938ms)
+    ✔ fails at the compaction window when an extension cancels the compaction without aborting its signal (4.120473ms)
+  ✔ interactive pane: not a takeover (10.20295ms)
+  ▶ background child (pi -p): the abort fails the run
+    ✔ fails at once on a signal that is already aborted when the compaction reaches the child (3.924287ms)
+  ✔ background child (pi -p): the abort fails the run (4.280342ms)
+✔ subagent-done.ts aborted overflow compaction (ticket 23) (74.303104ms)
+▶ subagent-done.ts recovery ownership
+  ▶ aborted settlement after an armed recovery (ticket 20)
+    ✔ cancels provider-error recovery and stays open until /auto-exit (interactive pane) (35.952398ms)
+    ✔ cancels Pi-native overflow recovery (interactive pane) (4.78537ms)
+    ✔ cancels recovery and reports the unrecovered error at shutdown (pi -p) (6.037359ms)
+  ✔ aborted settlement after an armed recovery (ticket 20) (49.548975ms)
+  ▶ successful turn while the run stays open (ticket 21)
+    ✔ supersedes the error while a live child holds the run (interactive pane) (6.866385ms)
+    ✔ supersedes the error while a background job holds the run (pi -p) (175.784906ms)
+    ✔ supersedes the error when queued input continues the run (6.265953ms)
+    ✔ restarts the tool-use boundary chain after a held successful turn (6.21811ms)
+  ✔ successful turn while the run stays open (ticket 21) (196.243537ms)
+  ▶ continuation after staged success
+    ✔ reports a permanent provider error from the continuation, not the staged success (10.491607ms)
+  ✔ continuation after staged success (11.405631ms)
+✔ subagent-done.ts recovery ownership (259.353471ms)
+▶ subagent-done.ts
+  ▶ provider-error recovery wiring (integration)
+    ✔ does not loop when the agent makes intermittent progress before each error (43.721493ms)
+    ✔ resets and exits cleanly when a nudge leads to a successful completion (5.773146ms)
+    ✔ nudges after an unfamiliar HTTP 400 provider failure (4.220208ms)
+    ✔ nudges an auto-exit child that ends at a tool-use boundary (4.522554ms)
+    ✔ preserves an intentional tool-result termination (5.047487ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested launch stops its turn (2.96347ms)
+    ✔ keeps an auto-exit coordinator alive after an async nested resume stops its turn (2.79934ms)
+    ✔ auto-exits normally after the nested child result produces a final response (2.906548ms)
+    ✔ does not carry a nested launch stop into the next turn (4.211268ms)
+    ✔ uses tool-boundary recovery when a nested launch did not stop the whole batch (4.372044ms)
+    ✔ stays alive after an intermediate child result while a sibling is still running (3.805905ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (interactive pane) (183.659601ms)
+    ✔ stays alive while its background job runs, and ends at the first normal end after it (pi -p) (136.062502ms)
+    ✔ honors /auto-exit re-arm across multiple extension-delivered child results (5.439441ms)
+    ✔ fails instead of looping after repeated tool-use boundary endings (2.723004ms)
+    ✔ bounds recovery when provider errors alternate with tool-use endings (3.198069ms)
+    ✔ reports permanent provider errors on shutdown without recovery nudges (23.580712ms)
+    ✔ cancels an armed recovery timer when a later permanent error requests shutdown (3.709732ms)
+    ✔ defers context-overflow errors to active Pi compaction without extension nudges (3.273917ms)
+    ✔ gives an overflow compaction its own full window instead of the time already spent waiting for it (2.810375ms)
+    ✔ ignores a compaction that starts when no overflow recovery is pending (2.001394ms)
+    ✔ keeps the no-compaction grace for a compaction that is not a retried overflow (6.79354ms)
+    ✔ fails context-overflow errors when Pi compaction does not start (1.759671ms)
+    ✔ fails context-overflow errors when active Pi compaction aborts (pi -p) (1.952715ms)
+    ✔ ignores stale compaction aborts after Pi recovery is superseded (1.812821ms)
+    ✔ shows the recovery countdown in an interactive pane and clears it when the nudge fires (1.833215ms)
+    ✔ never touches the status bar of a background child (1.673556ms)
+    ✔ writes background provider errors on shutdown and cancels pending retry timers (2.067745ms)
+  ✔ provider-error recovery wiring (integration) (474.448295ms)
+✔ subagent-done.ts (475.715789ms)
+ℹ tests 44
+ℹ suites 10
+ℹ pass 44
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3403.490748
+exit=0

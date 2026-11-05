@@ -1,0 +1,35 @@
+// Scratch offline provider (no network, no model calls). CASE decides how the summarization request behaves.
+//  request kind "turn"       : 1st = context-overflow error; later = text "OPERATOR-TURN-OK"/"RETRY-OK"
+//  request kind "compaction" : escape -> hang until signal abort; fail -> provider error; ok -> summary; hold -> hang (ignores abort)
+import { appendFileSync } from "node:fs";
+import { AssistantMessageEventStream } from "__PIAI__";
+export default function (pi) {
+	const CASE = process.env.SCRATCH_CASE;
+	const REQ = process.env.SCRATCH_REQLOG;
+	let turns = 0, all = 0;
+	const model = { id: "offline", name: "offline", api: "anthropic-messages", provider: "offline", baseUrl: "https://invalid.example", reasoning: false, input: ["text"], contextWindow: 200000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+	const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+	const msg = (over) => ({ role: "assistant", api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), content: [], stopReason: "stop", usage, ...over });
+	pi.registerProvider("offline", { api: model.api, baseUrl: model.baseUrl, apiKey: "offline", models: [model], streamSimple(_m, context, options) {
+		const n = ++all;
+		const kind = /context summarization assistant/i.test(JSON.stringify(context.messages[0] ?? "")) ? "compaction" : "turn";
+		appendFileSync(REQ, JSON.stringify({ n, kind, t: Date.now(), msgs: context.messages.length }) + "\n");
+		const stream = new AssistantMessageEventStream();
+		const finish = (m, type) => setTimeout(() => { stream.push(type === "error" ? { type: "error", reason: m.stopReason, error: m } : { type: "done", reason: "stop", message: m }); stream.end(m); }, 10);
+		if (kind === "turn") {
+			turns++;
+			if (turns === 1) finish(msg({ stopReason: "error", errorMessage: "prompt is too long: 250000 tokens > 200000 maximum" }), "error");
+			else finish(msg({ content: [{ type: "text", text: turns === 2 && CASE === "ok" ? "RETRY-OK" : "OPERATOR-TURN-OK" }] }), "done");
+			return stream;
+		}
+		if (CASE === "escape") {
+			const onAbort = () => { appendFileSync(REQ, JSON.stringify({ n, kind, event: "request-aborted", t: Date.now() }) + "\n"); finish(msg({ stopReason: "aborted", errorMessage: "Request was aborted" }), "error"); };
+			if (options?.signal?.aborted) onAbort(); else options?.signal?.addEventListener("abort", onAbort, { once: true });
+		} else if (CASE === "fail") {
+			setTimeout(() => finish(msg({ stopReason: "error", errorMessage: "summarizer backend exploded (scratch)" }), "error"), 1500);
+		} else if (CASE === "ok") {
+			finish(msg({ content: [{ type: "text", text: "## Goal\nscratch summary\n" }] }), "done");
+		} // "hold": never answers
+		return stream;
+	} });
+}

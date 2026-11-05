@@ -24,7 +24,7 @@ import {
 	type ModuleResolutionFailure,
 } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
-import { installPiNativeRecovery } from "./pi-native-recovery.ts";
+import { type CompactionAbortTakeover, installPiNativeRecovery } from "./pi-native-recovery.ts";
 import { registerSetTabTitleTool, shouldRegisterSetTabTitleTool } from "./set-tab-title.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
@@ -286,6 +286,16 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.notify(AUTO_EXIT_DISABLED_MSG, "warning");
 		};
 
+		// Escape during Pi's overflow compaction aborts only that compaction (ticket 23). In a pane it is the
+		// operator's takeover like any other Escape; a background child has no operator, so the abort fails it.
+		const takeOverAbortedCompaction: CompactionAbortTakeover = (ctx) => {
+			if (!isInteractive) return false;
+			providerErrorRecovery.cancelPendingRecovery();
+			disableAutoExitByOperator(ctx);
+
+			return true;
+		};
+
 		pi.on("agent_start", () => {
 			agentStarted = true;
 			successPending = false;
@@ -428,7 +438,7 @@ export default function (pi: ExtensionAPI) {
 					// If Pi does not start or finish that native path, fail explicitly so
 					// interactive auto-exit children do not stay open forever.
 					providerErrorRecovery.cancelPendingRecovery();
-					piNativeRecovery.defer(errorInfo, ctx);
+					piNativeRecovery.defer(errorInfo, ctx, takeOverAbortedCompaction);
 
 					return;
 				}

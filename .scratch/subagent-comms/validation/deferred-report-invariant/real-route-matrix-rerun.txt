@@ -1,0 +1,26 @@
+$ bash rerun-matrix.sh  (validator probe.mjs unchanged, SB_ROOT=<worktree>, env -i)
+#!/usr/bin/env bash
+# Re-runs the validator's deferred-report matrix (probe.mjs, unchanged) against this worker's worktree (tree fb3c01cf = cc0b3ac).
+set -u
+B=~/.cache/pi-settlement-boundaries/deferred-report
+list=inject-P3,inproc-P3,text-P0,text-P1,text-P1e,text-P3,text-P4,text-none,text-print,term-P1,term-P3,term-P4,term-none,term-print,job-P3
+cd $B
+env -i HOME=$HOME PATH=$PATH SB_ROOT=<worktree> SB_SCENARIOS=$list timeout 900 node probe.mjs 2>/dev/null | node -e '
+const lines=require("fs").readFileSync(0,"utf8").trim().split("\n").map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);
+for(const r of lines) console.log(r.scenario.padEnd(11), r.VERDICT.padEnd(70), "requests="+r.requests, "finalOutputTokens="+r.finalSidecar?.outputTokens, "shutdownRequests="+r.shutdowns);'
+
+inject-P3   PREMATURE-DONE (done sidecar existed before the report's response)     requests=2 finalOutputTokens=1 shutdownRequests=2
+inproc-P3   OK                                                                     requests=2 finalOutputTokens=2 shutdownRequests=1
+text-P0     OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1
+text-P1     OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1
+text-P1e    OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1
+text-P3     OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1
+text-P4     OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1
+text-none   OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1
+text-print  OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1
+term-P1     OK                                                                     requests=2 finalOutputTokens=2 shutdownRequests=1
+term-P3     OK                                                                     requests=2 finalOutputTokens=2 shutdownRequests=1
+term-P4     OK                                                                     requests=2 finalOutputTokens=2 shutdownRequests=1
+term-none   OK                                                                     requests=2 finalOutputTokens=2 shutdownRequests=1
+term-print  OK                                                                     requests=2 finalOutputTokens=2 shutdownRequests=1
+job-P3      OK                                                                     requests=3 finalOutputTokens=3 shutdownRequests=1

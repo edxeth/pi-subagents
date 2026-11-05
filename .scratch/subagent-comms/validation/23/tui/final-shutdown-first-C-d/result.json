@@ -1,0 +1,36 @@
+{
+  "label": "final-shutdown-first-C-d",
+  "CASE": "escape",
+  "KEY": "C-d",
+  "REPO": "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e",
+  "SRC": "/home/devkit/.pi/agent/worktrees/pi-subagents-819412b02c1b/065a11fa0c5e",
+  "WAIT": 6000,
+  "FOLLOWUP": "0",
+  "FINAL_KEY": null,
+  "keyAt": 1793872662070,
+  "afterWait": {
+    "sidecar": {
+      "type": "error",
+      "errorMessage": "prompt is too long: 250000 tokens > 200000 maximum",
+      "stopReason": "error",
+      "outputTokens": 1,
+      "contextTokens": 700,
+      "contextWindow": 200000
+    },
+    "paneAlive": false
+  },
+  "events": [
+    "135 | session_start |  | {}",
+    "1695 | input |  | {\"source\":\"interactive\",\"text\":\"Reply exactly INITIAL, no tools.\"}",
+    "1700 | agent_start |  | {}",
+    "1755 | agent_end |  | {\"lastRole\":\"assistant\",\"stopReason\":\"error\",\"err\":\"prompt is too long: 250000 tokens > 200000 maximum\"}",
+    "1760 | session_before_compact |  | {\"reason\":\"overflow\",\"willRetry\":true,\"signalAborted\":false}",
+    "2556 | session_shutdown | error | {\"reason\":\"quit\"}",
+    "2559 | compaction_signal_abort | error | {\"reason\":\"AbortError\"}"
+  ],
+  "requests": [
+    "1 turn msgs=2",
+    "2 compaction msgs=2",
+    "2 request-aborted"
+  ]
+}

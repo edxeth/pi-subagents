@@ -43,6 +43,11 @@ function beginOverflowCompaction(h: RecoveryChild, signal = new AbortController(
 	h.emit(sessionBeforeCompactEvent(signal), h.ctx);
 }
 
+/** The pane's "Auto-exit disabled" status, which an operator takeover sets (ticket 23). */
+function takeoverStatusShown(h: RecoveryChild) {
+	return h.statusUpdates.some((update) => update.key === "pi-subagent-auto-exit" && update.text);
+}
+
 void describe("subagent-done.ts", () => {
 	void describe("provider-error recovery wiring (integration)", () => {
 		// These drive the REAL subagent-done extension with a realistic flaky-provider
@@ -612,6 +617,10 @@ void describe("subagent-done.ts", () => {
 					mock.timers.tick(80_001);
 					assert.equal(readExit(h).type, "error", `${compaction.reason} compaction extended the recovery window`);
 					assert.equal(h.shutdowns, 1);
+					assert.ok(
+						!takeoverStatusShown(h),
+						`the ${compaction.reason} compaction's abort read as an operator takeover`,
+					);
 				} finally {
 					cleanup(h.dir);
 					mock.timers.reset();
@@ -644,9 +653,10 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("fails context-overflow errors when active Pi compaction aborts", () => {
+		// In a pane the same abort is an operator takeover: test/tools/subagent-done-compaction-takeover.test.ts (ticket 23).
+		void it("fails context-overflow errors when active Pi compaction aborts (pi -p)", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-			const h = loadRecoveryChild();
+			const h = loadRecoveryChild({ interactive: false });
 			const abortController = new AbortController();
 
 			try {
@@ -685,6 +695,7 @@ void describe("subagent-done.ts", () => {
 				assert.deepEqual(h.sentMessages, []);
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
+				assert.ok(!takeoverStatusShown(h), "a stale abort read as an operator takeover");
 			} finally {
 				cleanup(h.dir);
 				mock.timers.reset();
