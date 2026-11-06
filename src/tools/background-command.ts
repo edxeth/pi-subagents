@@ -57,9 +57,11 @@ import { BACKGROUND_COMMAND_TOOL_NAME } from "./tool-names.ts";
  *
  * A start runs as this session's bash call (ADR 0008, `session-bash.ts`): the session's tool_call handlers (a
  * permission gate) see it and may block it, a session without bash refuses it, and a bash another extension
- * replaced runs it itself (`replaced-bash-jobs.ts`, an adopted job with less process control). The tool is meant for
- * pi-subagents' intercomms: its guidance names a long command while another agent can message the session, as a
- * hint that an explicit request for a job overrides.
+ * replaced runs it itself (`replaced-bash-jobs.ts`, an adopted job with less process control). Its guidance names the
+ * uses a job serves (ADR 0008): a long command while another agent can message the session or while the model does other
+ * work, a command the model acts on while it runs, and a wake-up; bash and a wait otherwise. It is a hint that an explicit
+ * request for a job overrides. A codemode script receives the start's structured result, never its text, so the
+ * description carries the guidance and the start text repeats it for direct calls.
  *
  * Registered with the spawning tools and denied like any tool. Its exposure
  * is Pi's default: a codemode script may start a job too (no turn contract).
@@ -193,7 +195,7 @@ function startedText(job: BackgroundJob): string {
 
 	return (
 		`Started job ${job.id}${process}: ${job.command}. Log: ${job.logPath}. ` +
-		"When it ends, its exit status and the end of its log arrive as a message; until then, action status shows the log so far." +
+		"When it ends, its exit status and the end of its log arrive as a message by themselves and start your next turn if you are idle: keep working, or end your turn. Use action status only for a job that seems stuck." +
 		(job.recordError === undefined
 			? ""
 			: ` Warning: ${job.recordError}; a crash of this session would not find the job.`)
@@ -465,13 +467,14 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		name: BACKGROUND_COMMAND_TOOL_NAME,
 		label: "Background Command",
 		description:
-			"Run a shell command in the background, so your tool calls stay short while another agent can message you: a subagent you launched that still runs, or your parent when you are a subagent. " +
-			"With no agent to hear from, use bash unless you are asked for a background job: a job then only adds a wake-up turn. " +
-			"action start: runs command as this session's bash call (its permission rules apply), with its output in a log file, and returns a job id at once; when the command ends, its exit status and the end of its log arrive as a message. " +
-			"action status: the state and the last tail lines of a job's log (omit id to list all jobs). " +
-			"action stop: stops a running job. Jobs end with this session.",
+			"Run a shell command as a background job; the call returns at once. Use it for:\n" +
+			"- a command that may run over a minute while another agent can message you (a subagent you launched that still runs, or your parent) or while you do other independent work;\n" +
+			"- a command you act on while it runs: one that waits for your input in a GUI, or a server or watcher you probe;\n" +
+			"- a wake-up when another process ends.\n" +
+			"Otherwise use bash and wait, even for minutes: a job you only wait for adds a turn. When asked for a background job, start one.\n" +
+			"A start runs as this session's bash call (its permission rules apply) and logs its output. Its exit status and log tail arrive as a message when it ends; use status only for a job that seems stuck. Jobs end with this session.",
 		promptSnippet:
-			"While a subagent you launched, or your parent, can message you, run a command that may take more than a minute in the background so its messages reach you; otherwise use bash, unless you are asked for a background job.",
+			"Run a command as a background job when it may run over a minute while another agent can message you or you do other independent work, when you act on it while it runs, for a wake-up when another process ends, or when asked for one; otherwise use bash and wait.",
 		parameters: Params,
 		outputSchema: OutputSchema,
 		async execute(toolCallId, params, signal, _onUpdate, ctx) {

@@ -346,17 +346,32 @@ void describe("background_command policy: a job starts as the session's bash cal
 		}
 	});
 
-	void it("tells the model it is for long commands while another agent can message it, bash otherwise, and a job whenever it is asked for one", () => {
+	void it("tells the model the uses a job serves, bash and a wait otherwise, a job whenever it is asked for one, and that the exit arrives by itself", () => {
 		const { tool } = session("builtin");
 
-		// A hint, never a limit of the tool: a text that opened with the condition made a model refuse an explicit request (ADR 0008).
+		// The uses the user accepted on 2026-11-06 (ADR 0008). A hint, never a limit of the tool: a text that opened with
+		// the condition made a model refuse an explicit request.
+		assert.match(tool.description, /^Run a shell command as a background job; the call returns at once\./);
+		assert.doesNotMatch(tool.description, /stay short/, "no benefit that holds for every command");
 		assert.match(
 			tool.description,
-			/^Run a shell command in the background, so your tool calls stay short while another agent can message you/,
+			/may run over a minute while another agent can message you \(a subagent you launched that still runs, or your parent\) or while you do other independent work/,
 		);
-		assert.match(tool.description, /use bash unless you are asked for a background job/);
-		assert.match(tool.promptSnippet ?? "", /subagent|parent/);
-		assert.match(tool.promptSnippet ?? "", /otherwise use bash, unless you are asked for a background job/);
+		assert.match(
+			tool.description,
+			/a command you act on while it runs: one that waits for your input in a GUI, or a server or watcher you probe/,
+		);
+		assert.match(tool.description, /a wake-up when another process ends/);
+		assert.match(tool.description, /Otherwise use bash and wait, even for minutes/);
+		assert.match(tool.description, /When asked for a background job, start one\./);
+		// A codemode script receives the start's structured result, not its text: the description says it too.
+		assert.match(tool.description, /arrive as a message when it ends; use status only for a job that seems stuck/);
+		assert.match(tool.promptSnippet ?? "", /another agent can message you or you do other independent work/);
+		assert.match(
+			tool.promptSnippet ?? "",
+			/when you act on it while it runs, for a wake-up when another process ends, or when asked for one/,
+		);
+		assert.match(tool.promptSnippet ?? "", /otherwise use bash and wait\.$/);
 	});
 });
 

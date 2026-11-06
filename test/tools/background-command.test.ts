@@ -159,7 +159,12 @@ void describe("background_command", () => {
 
 		assert.ok(Date.now() - startedAt < 1000, "the start call does not wait for the command");
 		assert.match(text(result), /Log: .*background-command.*\.log/);
-		assert.match(text(result), /arrive as a message/);
+		assert.match(
+			text(result),
+			/arrive as a message by themselves and start your next turn if you are idle: keep working, or end your turn\./,
+		);
+		assert.match(text(result), /Use action status only for a job that seems stuck\.$/);
+		assert.doesNotMatch(text(result), /until then/, "the start invites no status calls while the job runs");
 		assert.equal(findJob(id)?.cwd, cwd);
 		const message = await exitMessage(recorder);
 
