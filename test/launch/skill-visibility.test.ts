@@ -36,6 +36,7 @@ void describe("skill visibility annotations", () => {
 
 	void it("keeps all and none free of annotations", async () => {
 		const dir = createTestDir();
+		writeSkill(dir, "tdd");
 		assert.equal((await buildSkillLaunchPlanForTest("all", undefined, dir, dir)).visibilitySpec, "");
 		assert.equal((await buildSkillLaunchPlanForTest(undefined, undefined, dir, dir)).visibilitySpec, "");
 		assert.equal((await buildSkillLaunchPlanForTest("none", undefined, dir, dir)).visibilitySpec, "");
