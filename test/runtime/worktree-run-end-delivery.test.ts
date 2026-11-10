@@ -27,7 +27,7 @@ import {
 } from "../../src/tools/message-renderers.ts";
 import { buildBatchToolResult } from "../../src/tools/subagent-batch-launch.ts";
 import { assert, ExtensionRecorder, resetSubagentStateForTest } from "../support/index.ts";
-import { rendererTheme } from "../support/theme.ts";
+import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../tools/overlay-harness.ts";
 import { killFixtureGroups } from "../support/process-fixtures.ts";
 import { type Fixture, launchContext, params } from "../support/worktree-launch.ts";
@@ -252,12 +252,19 @@ void describe("delivering the end of a worktree child's run", () => {
 
 		const waited = await waitForSubagentForTest({ id: running.id });
 
-		const expanded = stripAnsi(formatSubagentCompletionLines(waited, { expanded: true }, theme).join("\n"));
+		const expanded = stripAnsi(
+			formatSubagentCompletionLines(waited, { expanded: true, ...RENDER_KEY_HINTS }, theme).join("\n"),
+		);
+
 		assert.match(expanded, /## Worktree handoff/);
 		assert.match(expanded, /git -C '.*' diff --no-ext-diff/, "the view shows the integration command");
 		assert.match(expanded, /Done\./, "the view still shows the child's report");
 		const batch = buildBatchToolResult([waited], [], true, "");
-		const batchView = stripAnsi(formatSubagentBatchLines(batch, undefined, { expanded: true }, theme).join("\n"));
+
+		const batchView = stripAnsi(
+			formatSubagentBatchLines(batch, undefined, { expanded: true, ...RENDER_KEY_HINTS }, theme).join("\n"),
+		);
+
 		assert.match(batchView, /## Worktree handoff/);
 	});
 
@@ -281,7 +288,7 @@ void describe("delivering the end of a worktree child's run", () => {
 		};
 
 		const lines = recorder
-			.renderCustomMessage("subagent_ping", message, { expanded: true, outputPad: 1 }, theme)
+			.renderCustomMessage("subagent_ping", message, { expanded: true, outputPad: 1, ...RENDER_KEY_HINTS }, theme)
 			?.render(400);
 
 		assert.ok(lines, "the ping renderer renders the message");

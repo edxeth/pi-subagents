@@ -9,7 +9,12 @@ import {
 import { ExtensionRecorder, type CustomMessageLike } from "../support/index.ts";
 import { assert, describe, it } from "../support/index.ts";
 import { stripAnsi } from "./overlay-harness.ts";
-import { rendererTheme, RENDERER_THEME_BACKGROUND, RENDERER_THEME_FOREGROUND } from "../support/theme.ts";
+import {
+	RENDER_KEY_HINTS,
+	rendererTheme,
+	RENDERER_THEME_BACKGROUND,
+	RENDERER_THEME_FOREGROUND,
+} from "../support/theme.ts";
 
 const theme = rendererTheme();
 
@@ -50,7 +55,7 @@ void describe("subagent message renderers", () => {
 			const component = recorder.renderCustomMessage(
 				type,
 				customMessage(type, { name: "child", elapsed: 1 }, "Unicode 界 👩🏽‍💻 e\u0301 and \x1b[31mANSI\x1b[0m ".repeat(20)),
-				{ expanded: true, outputPad: 1 },
+				{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
 				theme,
 			);
 
@@ -106,8 +111,14 @@ void describe("subagent message renderers", () => {
 			const renderer = recorder.messageRenderers.get(type);
 			assert.ok(renderer, `${type} renderer must be registered`);
 
-			const unpadded = recorder.renderCustomMessage(type, message, { expanded: true, outputPad: 0 }, theme)?.render(40);
-			const padded = recorder.renderCustomMessage(type, message, { expanded: true, outputPad: 1 }, theme)?.render(40);
+			const unpadded = recorder
+				.renderCustomMessage(type, message, { expanded: true, outputPad: 0, ...RENDER_KEY_HINTS }, theme)
+				?.render(40);
+
+			const padded = recorder
+				.renderCustomMessage(type, message, { expanded: true, outputPad: 1, ...RENDER_KEY_HINTS }, theme)
+				?.render(40);
+
 			assert.ok(unpadded);
 			assert.ok(padded);
 
@@ -129,7 +140,7 @@ void describe("subagent message renderers", () => {
 		for (const type of ["subagent_result", "subagent_ping"]) {
 			for (const outputPad of [0, 1]) {
 				const message = customMessage(type, { name: "child" }, "界 👩🏽‍💻 e\u0301 \x1b[31mred\x1b[0m\n".repeat(12));
-				const options = { expanded: false, outputPad };
+				const options = { expanded: false, outputPad, ...RENDER_KEY_HINTS };
 				const component = recorder.renderCustomMessage(type, message, options, theme);
 				assert.ok(component);
 				const original = component.render(107);
@@ -153,7 +164,7 @@ void describe("subagent message renderers", () => {
 		for (const type of ["subagent_result", "subagent_ping"]) {
 			const details: RendererDetails = { name: "child", elapsed: 1, sessionFile: "/tmp/child.jsonl" };
 			const message = customMessage(type, details, Array.from({ length: 12 }, (_, i) => `row-${i}`).join("\n"));
-			const options = { expanded: false, outputPad: 1 };
+			const options = { expanded: false, outputPad: 1, ...RENDER_KEY_HINTS };
 			const component = recorder.renderCustomMessage(type, message, options, theme);
 			assert.ok(component);
 			const collapsed = component.render(100).map(stripAnsi).join("\n");
@@ -214,7 +225,7 @@ void describe("subagent message renderers", () => {
 		const component = recorder.renderCustomMessage(
 			"subagent_result",
 			customMessage("subagent_result", details),
-			{ expanded: true, outputPad: 1 },
+			{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
 			statusTheme,
 		);
 
@@ -251,7 +262,7 @@ void describe("subagent message renderers", () => {
 			const component = recorder.renderCustomMessage(
 				type,
 				customMessage(type, { name: "child" }),
-				{ expanded: true, outputPad: 1 },
+				{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
 				liveTheme,
 			);
 
@@ -291,9 +302,10 @@ void describe("subagent message renderers", () => {
 
 			let currentTheme = theme;
 
-			// Supply the test palette without changing Pi's process-global theme.
+			// Supply the test palette and key hints without changing Pi's process-global theme, which Pi's own
+			// injected key formatter reads.
 			const component = new CustomMessageComponent(message, (incoming, options) =>
-				recorder.renderCustomMessage(type, incoming, options, currentTheme),
+				recorder.renderCustomMessage(type, incoming, { ...options, ...RENDER_KEY_HINTS }, currentTheme),
 			);
 
 			assert.doesNotMatch(component.render(100).map(stripAnsi).join("\n"), /row-11/);
@@ -337,23 +349,28 @@ void describe("subagent message renderers", () => {
 		}
 	});
 
-	void it("renders expandable task previews with the native tool expand hint", () => {
+	void it("renders expandable task previews with the host's configured expand key", () => {
+		// Pi injects the formatter that knows the user's keybindings (Pi 1.5.0); a rebound key must show.
 		const preview = stripAnsi(
 			formatTaskPreview(
 				Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join("\n"),
-				{ expanded: false },
+				{
+					expanded: false,
+					keyHint: (keybinding, description) =>
+						keybinding === "app.tools.expand" ? `alt+e ${description}` : description,
+				},
 				theme,
 			),
 		);
 
 		assert.match(preview, /line 1\nline 2/);
-		assert.match(preview, /\.\.\. \(2 more lines,.*to expand\)/);
+		assert.match(preview, /\.\.\. \(2 more lines, alt\+e to expand\)/);
 		assert.doesNotMatch(preview, /line 11/);
 	});
 
 	void it("does not character-truncate long single-line tasks", () => {
 		const task = `${"a".repeat(220)} final words`;
-		const preview = stripAnsi(formatTaskPreview(task, { expanded: false }, theme));
+		const preview = stripAnsi(formatTaskPreview(task, { expanded: false, ...RENDER_KEY_HINTS }, theme));
 
 		assert.match(preview, /final words/);
 		assert.doesNotMatch(preview, /more chars/);
@@ -386,7 +403,7 @@ void describe("subagent message renderers", () => {
 					},
 				],
 			},
-			{ expanded: false },
+			{ expanded: false, ...RENDER_KEY_HINTS },
 			theme,
 		).map(stripAnsi);
 
@@ -425,7 +442,7 @@ void describe("subagent message renderers", () => {
 					summary: ["result", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n"),
 				},
 			},
-			{ expanded: false },
+			{ expanded: false, ...RENDER_KEY_HINTS },
 			theme,
 		).map(stripAnsi);
 
@@ -452,7 +469,7 @@ void describe("subagent message renderers", () => {
 					elapsed: 7,
 				},
 			},
-			{ expanded: true },
+			{ expanded: true, ...RENDER_KEY_HINTS },
 			theme,
 		).map(stripAnsi);
 
@@ -472,7 +489,7 @@ void describe("subagent message renderers", () => {
 				},
 			},
 			{ children: [{ name: "first-arg" }, { name: "second-arg", agent: "scout" }] },
-			{ expanded: false },
+			{ expanded: false, ...RENDER_KEY_HINTS },
 			theme,
 		).map(stripAnsi);
 
@@ -483,7 +500,7 @@ void describe("subagent message renderers", () => {
 	void it("reads details of the wrong type as absent for a single completion result", () => {
 		const lines = formatSubagentCompletionLines(
 			{ content: [{ type: "text", text: "raw body" }], details: { name: 7, exitCode: "0" } },
-			{ expanded: false },
+			{ expanded: false, ...RENDER_KEY_HINTS },
 			theme,
 		).map(stripAnsi);
 
@@ -512,7 +529,7 @@ void describe("subagent message renderers", () => {
 
 		const render = (expanded: boolean) =>
 			recorder
-				.renderCustomMessage("subagent_attention", message, { expanded, outputPad: 0 }, theme)
+				.renderCustomMessage("subagent_attention", message, { expanded, outputPad: 0, ...RENDER_KEY_HINTS }, theme)
 				?.render(200)
 				.map(stripAnsi)
 				.map((line) => line.trimEnd())
@@ -528,7 +545,7 @@ void describe("subagent message renderers", () => {
 			recorder.renderCustomMessage(
 				"subagent_attention",
 				{ ...message, details: undefined },
-				{ expanded: true, outputPad: 0 },
+				{ expanded: true, outputPad: 0, ...RENDER_KEY_HINTS },
 				theme,
 			),
 			undefined,

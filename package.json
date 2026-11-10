@@ -87,15 +87,15 @@
 		"test:e2e-live-child-role": "node scripts/test-e2e-live-child-role.mjs"
 	},
 	"peerDependencies": {
-		"@earendil-works/pi-ai": ">=0.79.0",
-		"@earendil-works/pi-coding-agent": ">=0.85.0",
-		"@earendil-works/pi-tui": ">=0.79.0",
+		"@earendil-works/pi-ai": ">=1.5.1",
+		"@earendil-works/pi-coding-agent": ">=1.5.1",
+		"@earendil-works/pi-tui": ">=1.5.1",
 		"typebox": "*"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-ai": "^1.4.0",
-		"@earendil-works/pi-coding-agent": "^1.4.0",
-		"@earendil-works/pi-tui": "^1.4.0",
+		"@earendil-works/pi-ai": "^1.5.1",
+		"@earendil-works/pi-coding-agent": "^1.5.1",
+		"@earendil-works/pi-tui": "^1.5.1",
 		"@oxlint/plugins": "1.86.0",
 		"@types/node": "^25.9.1",
 		"fallow": "3.31.0",

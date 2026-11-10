@@ -252,6 +252,8 @@ export interface ParentRunOptions {
 	durableTurn: boolean;
 	/** The child's `timeout:` in whole seconds; unset for none. */
 	childTimeoutSeconds?: number;
+	/** The child's `parent-close-policy:`; unset keeps the default, `terminate`. */
+	childClosePolicy?: "continue";
 	/**
 	 * Run the parent as a watched background child of the test: its session file is `PI_SUBAGENT_SESSION`, as
 	 * a launch sets it, so the test can watch it with the caller's watcher (`ParentRun.sessionFile`).
@@ -326,7 +328,12 @@ function sessionFiles(dir: string): string[] {
 	return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".jsonl")) : [];
 }
 
-function writeScoutAgent(agentsDir: string, childProvider: string, timeoutSeconds: number | undefined): void {
+function writeScoutAgent(
+	agentsDir: string,
+	childProvider: string,
+	timeoutSeconds: number | undefined,
+	closePolicy: ParentRunOptions["childClosePolicy"],
+): void {
 	const lines = [
 		"---",
 		"name: scout",
@@ -336,6 +343,7 @@ function writeScoutAgent(agentsDir: string, childProvider: string, timeoutSecond
 		`extensions: ${childProvider}`,
 		"skills: none",
 		...(timeoutSeconds === undefined ? [] : [`timeout: ${timeoutSeconds}`]),
+		...(closePolicy === undefined ? [] : [`parent-close-policy: ${closePolicy}`]),
 		"---",
 		"",
 		"Map what you are asked to map.",
@@ -366,7 +374,7 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 			: parentProviderSource(parentLog),
 	);
 	writeFileSync(childProvider, childProviderSource(childLog, childPidFile, options.child));
-	writeScoutAgent(join(agentDir, "agents"), childProvider, options.childTimeoutSeconds);
+	writeScoutAgent(join(agentDir, "agents"), childProvider, options.childTimeoutSeconds, options.childClosePolicy);
 
 	const env: NodeJS.ProcessEnv = { ...process.env };
 

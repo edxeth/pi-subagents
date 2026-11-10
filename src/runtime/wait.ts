@@ -24,6 +24,11 @@ export interface WaitRuntime {
 	): CompletedSubagentResult;
 	stopRunningSubagent(running: RunningSubagent): Promise<void>;
 	closeSurface(surface: string): void;
+	/**
+	 * Aborted when the parent session ends (its exit work, before the parent-close policy applies). A wait then
+	 * returns without stopping the child: the policy decides whether it keeps running.
+	 */
+	parentExitSignal: AbortSignal;
 }
 
 export { waitForSubagentResult } from "./wait-result.ts";

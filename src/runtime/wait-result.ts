@@ -64,12 +64,17 @@ interface WaitInterruptedRace {
 	kind: "interrupted";
 }
 
-type WaitRaceOutcome = WaitCompletedRace | WaitTimeoutRace | WaitInterruptedRace;
+interface WaitParentExitRace {
+	kind: "parent-exit";
+}
+
+type WaitRaceOutcome = WaitCompletedRace | WaitTimeoutRace | WaitInterruptedRace | WaitParentExitRace;
 
 /** Handles the race arms register so the finally block can clear them. */
 interface WaitRaceHandles {
 	timeout?: ReturnType<typeof setTimeout>;
 	abortCleanup?: () => void;
+	parentExitCleanup?: () => void;
 }
 
 /** A wait without a positive timeout never races a deadline. */
@@ -329,6 +334,33 @@ function releaseSubagentWaitOwnership(runtime: WaitRuntime, running: RunningSuba
 	runtime.updateWidget();
 }
 
+/**
+ * The parent's session ends while it waits, for example on SIGTERM to a print-mode parent: Pi waits until the run
+ * is idle before the session ends, so the wait must end first. The child is not stopped here; the parent's exit
+ * work applies its parent-close policy.
+ */
+function pushParentExitRace(
+	races: Array<Promise<WaitRaceOutcome>>,
+	handles: WaitRaceHandles,
+	signal: AbortSignal,
+): void {
+	races.push(
+		new Promise((resolve) => {
+			const onExit = () => resolve({ kind: "parent-exit" as const });
+			signal.addEventListener("abort", onExit, { once: true });
+			handles.parentExitCleanup = () => signal.removeEventListener("abort", onExit);
+		}),
+	);
+}
+
+function parentExitWaitResult(running: RunningSubagent): SubagentToolResult {
+	return getSubagentWaitErrorResult(
+		`Waiting for sub-agent "${running.name}" ended because this session is ending; its parent-close-policy decides whether it keeps running.`,
+		"interrupted",
+		{ id: running.id },
+	);
+}
+
 function interruptedWaitResult(running: RunningSubagent): SubagentToolResult {
 	return getSubagentWaitErrorResult(`Waiting for sub-agent "${running.name}" was interrupted.`, "interrupted", {
 		id: running.id,
@@ -374,6 +406,14 @@ async function raceSubagentCompletion(
 
 	pushWaitTimeoutRace(races, params.timeout, handles);
 
+	if (runtime.parentExitSignal.aborted) {
+		releaseSubagentWaitOwnership(runtime, running, ownerId);
+
+		return parentExitWaitResult(running);
+	}
+
+	pushParentExitRace(races, handles, runtime.parentExitSignal);
+
 	if (signal) {
 		// The abort listener must register before this first await: an abort that
 		// lands between the call and here has to win the race, not skip it.
@@ -393,6 +433,8 @@ async function raceSubagentCompletion(
 	}
 
 	releaseSubagentWaitOwnership(runtime, running, ownerId);
+
+	if (outcome.kind === "parent-exit") return parentExitWaitResult(running);
 
 	if (outcome.kind === "interrupted") {
 		await stopInterruptedWait(runtime, running);
@@ -438,5 +480,6 @@ export async function waitForSubagentResult(
 	} finally {
 		if (handles.timeout) clearTimeout(handles.timeout);
 		handles.abortCleanup?.();
+		handles.parentExitCleanup?.();
 	}
 }

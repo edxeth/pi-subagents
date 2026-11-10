@@ -4,7 +4,7 @@ import { assert, describe, ExtensionRecorder, it } from "../support/index.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { SubagentResult } from "../../src/types.ts";
 import { stripAnsi } from "./overlay-harness.ts";
-import { rendererTheme } from "../support/theme.ts";
+import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 
 const theme = rendererTheme();
 
@@ -80,6 +80,7 @@ function renderResult(
 		isError: false,
 		durationMs: undefined,
 		outputPad: 1,
+		...RENDER_KEY_HINTS,
 	};
 
 	const component = render(result, options, theme, context);
@@ -113,6 +114,7 @@ function renderCall(args: SpawnRenderArgs): string {
 		isError: false,
 		durationMs: undefined,
 		outputPad: 1,
+		...RENDER_KEY_HINTS,
 	};
 
 	const component = render(args, theme, context);
@@ -151,6 +153,7 @@ void describe("subagent spawn renderCall", () => {
 			isError: false,
 			durationMs: undefined,
 			outputPad: 1,
+			...RENDER_KEY_HINTS,
 		};
 
 		const component = render(context.args, theme, context);
@@ -290,6 +293,7 @@ void describe("subagent spawn renderResult", () => {
 			isError: false,
 			durationMs: undefined,
 			outputPad: 1,
+			...RENDER_KEY_HINTS,
 		};
 
 		const returned = render(

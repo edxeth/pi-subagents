@@ -1,5 +1,4 @@
-import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { keyHint } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, KeybindingHints } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
@@ -8,7 +7,16 @@ import { formatFinalContextUsage } from "../runtime/final-context-usage.ts";
 
 type ThemeLike = Parameters<Parameters<ExtensionAPI["registerMessageRenderer"]>[1]>[2];
 
-type RenderOptions = { expanded: boolean; outputPad?: number };
+/** Pi's render options and contexts carry the host's keybinding formatter; an imported one may not see them. */
+type RenderOptions = { expanded: boolean; outputPad?: number } & Pick<KeybindingHints, "keyHint">;
+
+/** A tool result's render options with the host's keybinding formatter from its tool render context. */
+export function toolResultRenderOptions(
+	options: { expanded: boolean },
+	context: Pick<KeybindingHints, "keyHint">,
+): RenderOptions {
+	return { expanded: options.expanded, keyHint: (keybinding, description) => context.keyHint(keybinding, description) };
+}
 
 type BatchChildArgs = {
 	name?: string;
@@ -84,14 +92,6 @@ export function getToolResultKind(result: AgentToolResult<unknown>): ToolResultK
 	if (!Value.Check(RESULT_KIND_SCHEMA, result.details)) return { status: undefined, isBatch: false };
 
 	return { status: result.details.status, isBatch: result.details.children !== undefined };
-}
-
-function expandHint(): string {
-	try {
-		return keyHint("app.tools.expand", "to expand");
-	} catch {
-		return "ctrl+o to expand";
-	}
 }
 
 function stripSessionRef(text: string): string {
@@ -196,7 +196,11 @@ function appendExpandableLines(
 	const remaining = bodyLines.length - visibleLines.length;
 
 	if (!options.expanded && remaining > 0) {
-		lines.push(theme.fg("muted", `... (${remaining} more lines,`) + ` ${expandHint()}` + theme.fg("muted", ")"));
+		lines.push(
+			theme.fg("muted", `... (${remaining} more lines,`) +
+				` ${options.keyHint("app.tools.expand", "to expand")}` +
+				theme.fg("muted", ")"),
+		);
 	}
 }
 

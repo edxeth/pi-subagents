@@ -149,6 +149,26 @@ export function asSubagentToolResult(result: SubagentToolResult): SubagentToolRe
 
 export let moduleAbortController = initializeModuleReloadState();
 
+/**
+ * Aborted when this session's parent exit starts (`endParentSession`, also from an exit signal): every subagent wait
+ * then ends without stopping its child (`wait-result.ts`). Unlike `moduleAbortController`, a replacement session
+ * (/new, /resume, /fork) that reuses this module gets a fresh one (`renewParentExit`).
+ */
+let parentExitController = new AbortController();
+
+export function parentExitSignal(): AbortSignal {
+	return parentExitController.signal;
+}
+
+export function startParentExit(): void {
+	parentExitController.abort();
+}
+
+/** A live controller is kept: a wait that still listens to it must be released by this session's exit. */
+export function renewParentExit(): void {
+	if (parentExitController.signal.aborted) parentExitController = new AbortController();
+}
+
 export let stopAfterCurrentSubagentBatch = false;
 
 let currentSubagentBatchHasBlocking = false;
@@ -211,6 +231,7 @@ export function resetRuntimeStateForTest(resetAmbient: () => void): void {
 	resetAmbient();
 	// A test may abort the module controller; the next test needs a live one.
 	moduleAbortController = initializeModuleReloadState();
+	renewParentExit();
 
 	for (const agent of runningSubagents.values()) {
 		clearSubagentShutdownTimer(agent);

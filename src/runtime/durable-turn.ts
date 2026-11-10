@@ -25,10 +25,12 @@ import { outstandingWork } from "./outstanding-work.ts";
  * 2. no child that reports to this session, and no background job it started,
  *    is left (`reportingWork`): the run settles, print mode disposes the
  *    session, and the process exits;
- * 3. the session shuts down (`session_shutdown`): Pi's print mode handles
- *    SIGTERM and SIGHUP by disposing the session, which emits it, and then
- *    exits; the parent's close policy stops or keeps the children as at any
- *    other parent exit.
+ * 3. the process gets SIGTERM or SIGHUP, or the session shuts down
+ *    (`session_shutdown`): Pi's print mode handles the signals by aborting the
+ *    run, waiting until it is idle, emitting `session_shutdown` and exiting,
+ *    so the parent's exit work starts at the signal itself
+ *    (`src/runtime/exit-signals.ts`); the parent's close policy stops or keeps
+ *    the children as at any other parent exit.
  *
  * ADR 0006 rejected a long `agent_before_settle` hold because the handler
  * gets no abort signal, so it would swallow Escape. A print-mode session has

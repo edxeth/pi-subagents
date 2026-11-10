@@ -16,7 +16,7 @@ import {
 	writeExecutable,
 	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
-import { rendererTheme } from "../support/theme.ts";
+import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
@@ -107,6 +107,7 @@ function renderContext(args: ResumeRenderArgs, lastComponent?: Text) {
 		isError: false,
 		durationMs: undefined,
 		outputPad: 1,
+		...RENDER_KEY_HINTS,
 	};
 }
 

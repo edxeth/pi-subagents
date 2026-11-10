@@ -23,7 +23,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { childStateFixture, OBSERVATION_T0, ObservationSession, textBlock } from "../support/observation-sessions.ts";
-import { rendererTheme } from "../support/theme.ts";
+import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "./overlay-harness.ts";
 
 const executeContext = toolContext({ hasUI: false, cwd: process.cwd() });
@@ -521,6 +521,7 @@ void describe("subagent_status", () => {
 			isError: false,
 			durationMs: undefined,
 			outputPad: 1,
+			...RENDER_KEY_HINTS,
 		};
 
 		if (!tool.renderCall || !tool.renderResult) throw new Error("subagent_status must register renderers");

@@ -30,7 +30,8 @@ export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 import { isMuxAvailable, muxSetupHint } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
-import { durableTurnEnabled, installDurableTurn } from "./runtime/durable-turn.ts";
+import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./runtime/durable-turn.ts";
+import { onExitSignal } from "./runtime/exit-signals.ts";
 import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
 import { scheduleLeftoverJobSweep } from "./runtime/background-job-leftover-sweep.ts";
 import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./runtime/worktree-leftover-sweep.ts";
@@ -46,8 +47,10 @@ import {
 	launchBackgroundSubagent,
 	launchSubagent,
 	moduleAbortController,
+	renewParentExit,
 	runningSubagents,
 	shutdownSubagentsForParentExit,
+	startParentExit,
 	startWidgetRefresh,
 	stopRunningSubagent,
 	watchBackgroundSubagent,
@@ -333,6 +336,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	// Pi can reuse this factory after /new or /resume without reloading the
 	// module. The old module controller can already be aborted at that point.
 	const cacheWarmingLifetime = new AbortController();
+	renewParentExit();
 	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, () => stopAfterCurrentSubagentBatch);
 
 	const orchestrator = createOrchestratorController(pi, {
@@ -446,6 +450,39 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		markInitialPromptLaunchComplete();
 	});
 
+	/** The parent's exit work when an exit signal started it (`exit-signals.ts`), before `session_shutdown`. */
+	let parentExit: Promise<void> | undefined;
+	let removeExitSignal: (() => void) | undefined;
+
+	async function endParentSession(ctx: ExtensionContext): Promise<void> {
+		// Synchronously first: on an exit signal, every subagent wait must end as a parent exit (`wait-result.ts`)
+		// before Pi's signal handler aborts the running tool call.
+		startParentExit();
+		cacheWarmingLifetime.abort();
+		await workReporting.stop();
+		orchestrator.handleSessionShutdown(ctx);
+		moduleAbortController.abort();
+		widgetManager.reset();
+		resetSubagentBatchStopRequest();
+		// A held print-mode run ends here, not only at `session_shutdown`, which Pi emits after the run ends.
+		wakeDurableTurn();
+		// Children and background jobs end with the session (ADR 0007); both stops are bounded.
+		await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
+
+		if (ctx.hasUI) {
+			ctx.ui.setWidget("subagent-status", undefined);
+		}
+	}
+
+	pi.on("session_start", (_event, ctx) => {
+		parentExit = undefined;
+		renewParentExit();
+		removeExitSignal?.();
+		removeExitSignal = onExitSignal(ctx.mode, () => {
+			parentExit ??= endParentSession(ctx);
+		});
+	});
+
 	// Clean up on real session shutdown. Pi also emits this event for the
 	// coordinator-only turn stop after async launches; that must not kill the
 	// children that the stop was created to leave running. A /reload keeps the
@@ -463,25 +500,26 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 			return;
 		}
 
-		cacheWarmingLifetime.abort();
-		await workReporting.stop();
-		orchestrator.handleSessionShutdown(ctx);
-
-		moduleAbortController.abort();
+		removeExitSignal?.();
+		removeExitSignal = undefined;
 
 		if (event.reason === "reload") {
+			cacheWarmingLifetime.abort();
+			await workReporting.stop();
+			orchestrator.handleSessionShutdown(ctx);
+			moduleAbortController.abort();
 			resetSubagentBatchStopRequest();
 			keepSubagentsAcrossReload(pi);
-		} else {
-			widgetManager.reset();
-			resetSubagentBatchStopRequest();
-			// Children and background jobs end with the session (ADR 0007); both stops are bounded.
-			await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
+
+			if (ctx.hasUI) ctx.ui.setWidget("subagent-status", undefined);
+
+			return;
 		}
 
-		if (ctx.hasUI) {
-			ctx.ui.setWidget("subagent-status", undefined);
-		}
+		// An exit signal already started the exit work; any other shutdown runs it now.
+		const started = parentExit;
+		parentExit = undefined;
+		await (started ?? endParentSession(ctx));
 	});
 
 	// Tools denied via PI_DENY_TOOLS env var (set by parent agent based on frontmatter)

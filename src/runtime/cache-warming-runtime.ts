@@ -1,14 +1,17 @@
 import * as nodeModule from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type {
-	Api,
-	AssistantMessage,
-	Context,
-	Model,
-	ModelsSimpleStreamOptions,
-	SimpleStreamOptions,
-	Usage,
+import {
+	type Api,
+	type AssistantMessage,
+	type Context,
+	getCacheWarmingDelayMs,
+	getPromptCacheTtlMs,
+	isCacheWarmingReplayable,
+	type Model,
+	type ModelsSimpleStreamOptions,
+	type SimpleStreamOptions,
+	type Usage,
 } from "@earendil-works/pi-ai";
 import {
 	type ExtensionAPI,
@@ -27,7 +30,7 @@ const BRIDGES = Symbol.for("pi-subagents/cache-runtime-bridges/v1");
 
 type Settings = ReturnType<ExtensionAPI["getSettings"]>;
 
-/** Native pure helpers, kept in Pi rather than copied into this extension. */
+/** Pi's public cache policy helpers from pi-ai, kept in Pi rather than copied into this extension. */
 export interface NativeCachePolicy {
 	getCacheWarmingDelayMs: (ttlMs: number) => number | undefined;
 	getPromptCacheTtlMs: (model: Model<Api>, options: SimpleStreamOptions) => number | undefined;
@@ -58,11 +61,9 @@ const CALLABLE_SCHEMA = Type.Function([], Type.Unknown());
 
 const OPTIONAL_NUMBER_SCHEMA = Type.Union([Type.Number(), Type.Undefined()]);
 
+/** Pi's transcript formatter: the total cost of one or more consecutive warms, and an optional note. */
 const CACHE_MODULE_SCHEMA = Type.Object({
-	getCacheWarmingDelayMs: Type.Function([Type.Number()], OPTIONAL_NUMBER_SCHEMA),
-	getPromptCacheTtlMs: Type.Function([Type.Unknown(), Type.Unknown()], OPTIONAL_NUMBER_SCHEMA),
-	isReplayable: Type.Function([Type.Unknown(), Type.Unknown()], Type.Boolean()),
-	formatCacheWarmingUsage: Type.Function([Type.Unknown()], Type.String()),
+	formatCacheWarmingUsage: Type.Function([Type.Number(), Type.Unknown()], Type.String()),
 });
 
 const THEMED_TEXT_MODULE_SCHEMA = Type.Object({
@@ -119,12 +120,9 @@ function unavailable(reason: string): HelperModuleFailure {
 	return { kind: "unavailable", reason };
 }
 
-/** The cache-helper members the warmer calls; schema checks run before any call. */
+/** The installed cache-warmer member the usage renderer calls; schema checks run before any call. */
 interface CacheHelperModule {
-	getCacheWarmingDelayMs: (ttlMs: number) => number | undefined;
-	getPromptCacheTtlMs: (model: Model<Api>, options: SimpleStreamOptions) => number | undefined;
-	isReplayable: (model: Model<Api>, options: SimpleStreamOptions) => boolean;
-	formatCacheWarmingUsage: (entry: { usage: Usage; note?: string }) => string;
+	formatCacheWarmingUsage: (totalCost: number, note?: string) => string;
 }
 
 interface CacheHelperModules {
@@ -226,10 +224,10 @@ export function loadNativeCacheSupport(): NativeCacheCompatibility {
 		// The bounded probes below check the data contracts before anything can
 		// schedule a provider call.
 		const native: NativeCacheSupport = {
-			getCacheWarmingDelayMs: modules.value.cache.getCacheWarmingDelayMs,
-			getPromptCacheTtlMs: modules.value.cache.getPromptCacheTtlMs,
-			isReplayable: modules.value.cache.isReplayable,
-			formatCacheWarmingUsage: modules.value.cache.formatCacheWarmingUsage,
+			getCacheWarmingDelayMs,
+			getPromptCacheTtlMs,
+			isReplayable: isCacheWarmingReplayable,
+			formatCacheWarmingUsage: ({ usage, note }) => modules.value.cache.formatCacheWarmingUsage(usage.cost.total, note),
 			ThemedText: modules.value.ui.ThemedText,
 			getProviderEnvValue: envHelper.value.getProviderEnvValue,
 			...settings.value,

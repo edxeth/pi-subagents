@@ -151,7 +151,8 @@ void test("Pi reload restores saved normal tools and keeps newly activated exten
 	assert.deepEqual(harness.reasons, ["startup", "reload"]);
 	assert.deepEqual(harness.controller().getSnapshot().normalActiveTools, startupTools);
 	assert.equal(harness.controller().setMode(false).ok, true);
-	assert.deepEqual(harness.session.getActiveToolNames(), startupTools);
+	// Since Pi 1.5.0, tools that stay active keep their place and re-activated ones are appended, so compare members.
+	assert.deepEqual(harness.session.getActiveToolNames().toSorted(), startupTools.toSorted());
 });
 
 void test("fresh restricted startup does not restore registered but unselected built-ins", async (t) => {

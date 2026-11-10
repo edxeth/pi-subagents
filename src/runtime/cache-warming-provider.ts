@@ -1,13 +1,19 @@
-import type {
-	Api,
-	AssistantMessage,
-	CacheRetention,
-	Context,
-	Model,
-	ModelsSimpleStreamOptions,
-	ProviderHeaders,
+import {
+	type Api,
+	type AssistantMessage,
+	type CacheRetention,
+	type Context,
+	getCacheWarmingRequestOptions,
+	type Model,
+	type ModelsSimpleStreamOptions,
+	type ProviderHeaders,
 } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext, ExtensionRunner } from "@earendil-works/pi-coding-agent";
+import {
+	type ExtensionAPI,
+	type ExtensionContext,
+	type ExtensionRunner,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { registerCacheWarmingLifecycle } from "./cache-warming-lifecycle.ts";
@@ -119,6 +125,9 @@ export function registerDelegatedCacheWarming(
 
 	const mode = () => loadedNative()?.getCacheWarmingMode(pi.getSettings()) ?? "off";
 
+	/** The mode Pi itself runs in, read without loading the native helpers; unset settings use Pi's own default. */
+	const configuredMode = () => SettingsManager.inMemory(pi.getSettings()).getCacheWarmingMode();
+
 	const warmer = new DelegatedCacheWarmer({
 		getMode: mode,
 		isIdle: () => ctx?.isIdle() ?? false,
@@ -205,7 +214,8 @@ export function registerDelegatedCacheWarming(
 		bridge?.dispose();
 		traceSubagentLaunch("cache-warming.fallback-to-native", { reason });
 
-		if (!warned && ctx?.hasUI && !["off", "idle"].includes(pi.getSettings().cacheWarming ?? "streaming")) {
+		// Only streaming mode has a delegated supplement to disable; Pi's default since 1.5.1 is "idle".
+		if (!warned && ctx?.hasUI && configuredMode() === "streaming") {
 			warned = true;
 			ctx.ui.notify(
 				`Delegated cache warming is disabled. ${reason} Pi's native cache warming behavior is unchanged.`,
@@ -299,31 +309,36 @@ export function registerDelegatedCacheWarming(
 
 				if (!transformHeaders || !current(capture)) throw new Error("Cache warming request is no longer current");
 
-				const replayOptions = {
-					...options,
-					...limits,
-					[REPLAY]: true,
-					transformHeaders: async (headers: ProviderHeaders) => {
-						const transformed = await transformHeaders(headers);
+				// Pi's refresh options: a one-token cap, no retries, and no continuation of the session's provider
+				// thread (Anthropic message threads), so the replay cannot replace the real conversation's thread.
+				const replayOptions = getCacheWarmingRequestOptions(
+					{
+						...options,
+						...limits,
+						[REPLAY]: true,
+						transformHeaders: async (headers: ProviderHeaders) => {
+							const transformed = await transformHeaders(headers);
 
-						if (!current(capture) || hasResponsesLiteHeader(transformed))
-							throw new Error("Cache warming header policy changed");
+							if (!current(capture) || hasResponsesLiteHeader(transformed))
+								throw new Error("Cache warming header policy changed");
 
-						return transformed;
+							return transformed;
+						},
+						onPayload: async (payload: HookPayload, model: Model<Api>) => {
+							const transformed = await options.onPayload?.(payload, model);
+
+							if (
+								!current(capture) ||
+								retentionForOutgoingPayload(warmNative, model, options, transformed ?? payload) !== capture.retention
+							) {
+								throw new Error("Cache warming retention or hook policy changed");
+							}
+
+							return transformed;
+						},
 					},
-					onPayload: async (payload: HookPayload, model: Model<Api>) => {
-						const transformed = await options.onPayload?.(payload, model);
-
-						if (
-							!current(capture) ||
-							retentionForOutgoingPayload(warmNative, model, options, transformed ?? payload) !== capture.retention
-						) {
-							throw new Error("Cache warming retention or hook policy changed");
-						}
-
-						return transformed;
-					},
-				};
+					limits.signal,
+				);
 
 				return owner.modelRegistry
 					.streamSimple(capture.model, structuredClone(capture.context), replayOptions)
@@ -350,8 +365,10 @@ export function registerDelegatedCacheWarming(
 		// The unavailable guard above proved the context is present for this synchronous section.
 		const host = ctx;
 
-		// Requests from other sessions never load the native helpers.
+		// Requests from other sessions, and every request outside streaming mode, never load the native helpers.
 		if (!host || request.options.sessionId !== host.sessionManager.getSessionId()) return undefined;
+
+		if (configuredMode() !== "streaming") return undefined;
 
 		const warmNative = loadedNative();
 

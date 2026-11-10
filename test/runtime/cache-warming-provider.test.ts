@@ -25,6 +25,16 @@ void test("the production adapter reruns dynamic headers and payload hooks with 
 	assert.equal(h.state.vetoCalls, 1, "the real existing veto chain was invoked");
 });
 
+void test("a delegated refresh neither continues nor replaces the session's provider thread", async (t) => {
+	// Pi 1.5.1 keeps server-side continuation state per session (Anthropic message threads); a refresh that
+	// recorded its one-token reply there would make the next real request continue from the refresh.
+	const h = await cacheWarmingSession(t);
+	assert.equal(h.calls[0].options.disableContinuation, undefined, "the real request uses the thread");
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 2);
+	assert.equal(h.calls[1].options.disableContinuation, true);
+});
+
 void test("the decision event reports the active-run probability that the planner priced", async (t) => {
 	const h = await cacheWarmingSession(t);
 	await h.tick(270_000);

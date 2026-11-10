@@ -1,4 +1,4 @@
-import type { AgentToolResult, ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
@@ -12,7 +12,12 @@ import {
 import { getSubagentBatchStopMetadata, markSubagentBatchBlocking, requestSubagentBatchStop } from "../runtime/state.ts";
 import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
-import { formatTaskPreview, getToolResultKind, renderSubagentCompletionText } from "./message-renderers.ts";
+import {
+	formatTaskPreview,
+	getToolResultKind,
+	renderSubagentCompletionText,
+	toolResultRenderOptions,
+} from "./message-renderers.ts";
 import { type LaunchSession, shouldForceSynchronousLaunch } from "./startup-invocation.ts";
 import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
@@ -127,7 +132,7 @@ function firstResultText(result: AgentToolResult<unknown>): string {
 /** The resume result: empty while starting, the completion block when finished, dimmed text otherwise. */
 function renderResumeResult(
 	result: AgentToolResult<unknown>,
-	opts: Parameters<typeof renderSubagentCompletionText>[1],
+	opts: ToolRenderResultOptions,
 	theme: Theme,
 	context: ResumeRenderContext,
 ) {
@@ -138,7 +143,7 @@ function renderResumeResult(
 	if (isTerminalResumeStatus(status)) {
 		return renderSubagentCompletionText(
 			result,
-			opts,
+			toolResultRenderOptions(opts, context),
 			theme,
 			context.lastComponent instanceof Text ? context.lastComponent : undefined,
 			true,

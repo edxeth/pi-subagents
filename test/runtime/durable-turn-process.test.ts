@@ -103,8 +103,17 @@ function start(
 	childTimeoutSeconds?: number,
 	watched = false,
 	streamPastReport?: StreamPastReport,
+	childClosePolicy?: "continue",
 ): ParentRun {
-	const run = startBackgroundParent({ child, durableTurn, childTimeoutSeconds, watched, streamPastReport });
+	const run = startBackgroundParent({
+		child,
+		durableTurn,
+		childTimeoutSeconds,
+		watched,
+		streamPastReport,
+		childClosePolicy,
+	});
+
 	t.after(() => {
 		run.process.kill("SIGKILL");
 		const pid = run.childPid();
@@ -262,6 +271,30 @@ void describe("a real pi -p parent with background children (ticket 15)", () => 
 			assert.equal(exit.code, SIGTERM_EXIT_CODE, run.stderr());
 			await waitUntil(() => !isLive(childPid), CHILD_STOP_MS, "the child's stop (parent-close-policy: terminate)");
 			assert.equal(run.parentRequests().length, 1, "the parent's model was not asked again");
+		});
+
+		void it(`exits promptly on SIGTERM while it waits for a parent-close-policy: continue child, which keeps running (${label})`, async (t) => {
+			const run = start(t, "stall", durableTurn, undefined, false, undefined, "continue");
+			await waitUntil(() => run.childRequests().length > 0, RUN_MS, "the child's model request");
+
+			if (durableTurn)
+				await waitUntil(
+					() => run.parentEntries().some((entry) => entry.role === "toolResult"),
+					RUN_MS,
+					"the launch result",
+				);
+
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			const childPid = run.childPid();
+			assert.ok(childPid !== undefined && isLive(childPid), "the child runs");
+			const signalledAt = Date.now();
+			run.process.kill("SIGTERM");
+			const exit = await exitOf(run);
+
+			assert.ok(exit.at - signalledAt < PROMPT_EXIT_MS, `exited ${exit.at - signalledAt} ms after SIGTERM`);
+			assert.equal(exit.code, SIGTERM_EXIT_CODE, run.stderr());
+			await new Promise((resolve) => setTimeout(resolve, CHILD_STOP_MS));
+			assert.ok(isLive(childPid), "the child keeps running (parent-close-policy: continue)");
 		});
 
 		void it(`gets the time-limit result of a child that ran out of time, then exits (${label})`, async (t) => {

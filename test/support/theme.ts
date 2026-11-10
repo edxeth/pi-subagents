@@ -1,4 +1,4 @@
-import { Theme, type ThemeBg, type ThemeColor } from "@earendil-works/pi-coding-agent";
+import { type KeybindingHints, Theme, type ThemeBg, type ThemeColor } from "@earendil-works/pi-coding-agent";
 
 /**
  * The foreground colors a real Theme requires, given one flat gray so rendered
@@ -63,6 +63,15 @@ export const RENDERER_THEME_BACKGROUND: Record<Exclude<ThemeBg, "searchMatchBg">
 	toolPendingBg: "#333333",
 	toolSuccessBg: "#333333",
 	toolErrorBg: "#333333",
+};
+
+/**
+ * The keybinding formatters Pi injects into render options and tool render contexts, unstyled and with Pi's
+ * default expand key. Pi's exported `keyHint` needs an initialized global theme, which tests do not have.
+ */
+export const RENDER_KEY_HINTS: KeybindingHints = {
+	keyText: (keybinding) => (keybinding === "app.tools.expand" ? "ctrl+o" : ""),
+	keyHint: (keybinding, description) => `${RENDER_KEY_HINTS.keyText(keybinding)} ${description}`,
 };
 
 /**

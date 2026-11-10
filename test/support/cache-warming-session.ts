@@ -71,6 +71,8 @@ export async function cacheWarmingSession(
 		 * job registry (adopted, so no process or timer runs), or nothing.
 		 */
 		leaves?: "child" | "job" | "nothing";
+		/** The global `cacheWarming` setting; "unset" leaves Pi's own default ("idle" since Pi 1.5.1). */
+		cacheWarming?: "streaming" | "idle" | "off" | "unset";
 	} = {},
 ) {
 	t.mock.method(globalThis, "fetch", () => {
@@ -95,11 +97,14 @@ export async function cacheWarmingSession(
 	}
 
 	const settings = SettingsManager.inMemory({
-		cacheWarming: "streaming",
 		compaction: { enabled: false },
 		retry: { enabled: false },
 		defaultTools: [],
 	});
+
+	const cacheWarming = options.cacheWarming ?? "streaming";
+
+	if (cacheWarming !== "unset") settings.setCacheWarmingMode(cacheWarming);
 
 	const model: Model<Api> = {
 		id: "offline",

@@ -1,5 +1,6 @@
 import {
 	type Api,
+	CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS,
 	type CacheRetention,
 	calculateCost,
 	type Model,
@@ -16,7 +17,8 @@ import type { NativeCachePolicy } from "./cache-warming-runtime.ts";
  */
 export const DELEGATED_WAIT_CONTINUATION_PROBABILITY = 1;
 
-const MINIMUM_EXPECTED_SAVINGS_USD = 0.05;
+/** Pi's own warming threshold: a refresh must be expected to save at least this many dollars. */
+const MINIMUM_EXPECTED_SAVINGS_USD = CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS;
 
 /** Effective outgoing policy, resolved by the provider adapter after retention overrides. */
 interface CacheWarmRequestPolicy {

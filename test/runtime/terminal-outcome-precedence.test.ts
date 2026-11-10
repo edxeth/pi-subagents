@@ -108,6 +108,7 @@ async function deliveredTexts(
 			deliverCompletedSubagentResultViaSteer: () => assert.fail("a wait does not steer"),
 			stopRunningSubagent: () => assert.fail("a wait for a finished child stops nothing"),
 			closeSurface() {},
+			parentExitSignal: new AbortController().signal,
 		},
 	);
 

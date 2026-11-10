@@ -76,6 +76,8 @@ await import("./runtime/durable-turn.test.ts");
 
 await import("./runtime/durable-turn-process.test.ts");
 
+await import("./runtime/exit-signals.test.ts");
+
 await import("./runtime/background-jobs.test.ts");
 
 await import("./runtime/background-job-log.test.ts");
@@ -508,6 +510,8 @@ await import("./runtime/interactive-watch-declared-wait.test.ts");
 
 await import("./runtime/terminal-outcome-precedence.test.ts");
 
+await import("./runtime/wait-parent-exit.test.ts");
+
 await import("./runtime/interactive-watch-sentinel-cleanup.test.ts");
 
 await import("./runtime/resume-grant.test.ts");
@@ -561,6 +565,8 @@ await import("./runtime/delegated-wait-budget.test.ts");
 await import("./runtime/cache-warming-lifecycle.test.ts");
 
 await import("./runtime/cache-warming-provider.test.ts");
+
+await import("./runtime/cache-warming-idle-mode.test.ts");
 
 await import("./runtime/cache-warming-usage.test.ts");
 

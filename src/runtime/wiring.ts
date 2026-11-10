@@ -35,6 +35,7 @@ import {
 	cacheCompletedSubagentResult,
 	completedSubagentResults,
 	moduleAbortController,
+	parentExitSignal,
 	resetRuntimeStateForTest,
 	runningSubagents,
 	widgetManager,
@@ -45,7 +46,14 @@ import { restartSubagentForTimeoutWrapUp } from "./timeout-wrap-up.ts";
 import { watchWorktreeRun } from "./worktree-run-end.ts";
 import { requestVerifiedRunCancel } from "../vf/run/client.ts";
 
-export { getWatcherSignal, moduleAbortController, runningSubagents, widgetManager } from "./state.ts";
+export {
+	getWatcherSignal,
+	moduleAbortController,
+	renewParentExit,
+	runningSubagents,
+	startParentExit,
+	widgetManager,
+} from "./state.ts";
 
 export function getShellReadyDelayMs(): number {
 	const raw = process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
@@ -184,6 +192,7 @@ function getWaitRuntime(): WaitRuntime {
 		deliverCompletedSubagentResultViaSteer,
 		stopRunningSubagent: (running) => stopRunningSubagentWithDeps(running, closeRunningSurface),
 		closeSurface,
+		parentExitSignal: parentExitSignal(),
 	};
 }
 

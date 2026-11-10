@@ -14,6 +14,7 @@ import {
 	recordingUi,
 	RENDERER_THEME_BACKGROUND,
 	RENDERER_THEME_FOREGROUND,
+	RENDER_KEY_HINTS,
 	rendererTheme,
 } from "../support/index.ts";
 
@@ -113,7 +114,7 @@ void test("persisted all-zero usage reports unknown cache status and cost withou
 				parentId: null,
 				timestamp: new Date(0).toISOString(),
 			},
-			{ expanded: false },
+			{ expanded: false, ...RENDER_KEY_HINTS },
 			theme,
 		);
 
@@ -150,7 +151,7 @@ void test("any reported token counter preserves native success formatting even w
 				parentId: null,
 				timestamp: new Date(0).toISOString(),
 			},
-			{ expanded: false },
+			{ expanded: false, ...RENDER_KEY_HINTS },
 			theme,
 		);
 
@@ -186,7 +187,7 @@ void test("supplemental usage is persisted outside context and rendered visibly"
 			parentId: null,
 			timestamp: new Date(0).toISOString(),
 		},
-		{ expanded: false },
+		{ expanded: false, ...RENDER_KEY_HINTS },
 		rendererTheme(),
 	);
 
@@ -266,7 +267,7 @@ void test("the notice uses Pi's formatter, ThemedText, dim color, padding and th
 			timestamp: new Date(0).toISOString(),
 		};
 
-		const actual = renderer(entry, { expanded: false }, theme);
+		const actual = renderer(entry, { expanded: false, ...RENDER_KEY_HINTS }, theme);
 		assert.ok(actual instanceof native.ThemedText, "use the imported component, not a lookalike");
 
 		const reference = new native.ThemedText(() => theme.fg("dim", `Cache warmed: $${expected}`), 1, 0);
@@ -300,14 +301,24 @@ void test("notice visibility follows Pi's preference and never reports failed or
 			timestamp: new Date(0).toISOString(),
 		};
 
-		assert.equal(renderer(entry, { expanded: false }, theme), undefined, "native default is hidden");
+		assert.equal(
+			renderer(entry, { expanded: false, ...RENDER_KEY_HINTS }, theme),
+			undefined,
+			"native default is hidden",
+		);
 		enabled = true;
-		assert.ok(renderer(entry, { expanded: false }, theme));
+		assert.ok(renderer(entry, { expanded: false, ...RENDER_KEY_HINTS }, theme));
 		enabled = false;
-		assert.equal(renderer(entry, { expanded: false }, theme), undefined);
+		assert.equal(renderer(entry, { expanded: false, ...RENDER_KEY_HINTS }, theme), undefined);
 		enabled = true;
-		assert.equal(renderer({ ...entry, data: { ...data, cancelled: true } }, { expanded: false }, theme), undefined);
-		assert.equal(renderer({ ...entry, data: { ...data, failed: true } }, { expanded: false }, theme), undefined);
+		assert.equal(
+			renderer({ ...entry, data: { ...data, cancelled: true } }, { expanded: false, ...RENDER_KEY_HINTS }, theme),
+			undefined,
+		);
+		assert.equal(
+			renderer({ ...entry, data: { ...data, failed: true } }, { expanded: false, ...RENDER_KEY_HINTS }, theme),
+			undefined,
+		);
 		enabled = undefined;
 	}
 });

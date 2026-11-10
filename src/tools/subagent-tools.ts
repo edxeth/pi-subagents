@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, KeybindingHints, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { AgentDefaults } from "../agents/definitions.ts";
@@ -21,6 +21,7 @@ import {
 	formatTaskPreview,
 	getToolResultKind,
 	renderSubagentCompletionText,
+	toolResultRenderOptions,
 } from "./message-renderers.ts";
 import {
 	buildBatchToolResult,
@@ -67,10 +68,11 @@ function renderSubagentBatchResult(
 	args: Parameters<typeof formatSubagentBatchLines>[1],
 	options: ToolRenderResultOptions,
 	theme: Parameters<typeof formatSubagentBatchLines>[3],
-	context: { lastComponent: Component | undefined },
+	context: { lastComponent: Component | undefined } & Pick<KeybindingHints, "keyHint">,
 ): Component {
 	const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
-	component.setText(`\n${formatSubagentBatchLines(result, args, options, theme).join("\n")}`);
+	const lines = formatSubagentBatchLines(result, args, toolResultRenderOptions(options, context), theme);
+	component.setText(`\n${lines.join("\n")}`);
 
 	return component;
 }
@@ -475,7 +477,7 @@ export function registerSubagentCoreTools(
 
 				return renderSubagentCompletionText(
 					result,
-					options,
+					toolResultRenderOptions(options, context),
 					theme,
 					context.lastComponent instanceof Text ? context.lastComponent : undefined,
 					true,

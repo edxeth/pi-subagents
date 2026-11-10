@@ -62,6 +62,33 @@ void test("an unavailable runtime interception surface leaves normal Pi requests
 	}
 });
 
+void test("under Pi's default idle mode, broken helpers are neither loaded nor reported", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-cache-idle-"));
+	const previous = process.env.PI_PACKAGE_DIR;
+	const loads = Symbol.for("pi-subagents/test/cache-warmer-idle-loads");
+	const loadCount = () => Object.getOwnPropertyDescriptor(globalThis, loads)?.value ?? 0;
+
+	// A matching manifest whose helper records each load and exposes no interfaces.
+	mkdirSync(join(dir, "dist/core"), { recursive: true });
+	writeFileSync(join(dir, "package.json"), JSON.stringify({ version: VERSION }));
+	writeFileSync(
+		join(dir, "dist/core/cache-warmer.js"),
+		`const key = Symbol.for("pi-subagents/test/cache-warmer-idle-loads");\nglobalThis[key] = (globalThis[key] ?? 0) + 1;\nmodule.exports = {};\n`,
+	);
+
+	try {
+		process.env.PI_PACKAGE_DIR = dir;
+		const h = await cacheWarmingSession(t, { cacheWarming: "unset" });
+		await h.tick(270_000);
+		assert.equal(loadCount(), 0, "idle mode has no delegated supplement to load helpers for");
+		assert.deepEqual(h.notices, []);
+	} finally {
+		if (previous === undefined) delete process.env.PI_PACKAGE_DIR;
+		else process.env.PI_PACKAGE_DIR = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 void test("native cache helpers load on the first parent request, not at extension startup", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-cache-lazy-"));
 	const previous = process.env.PI_PACKAGE_DIR;
