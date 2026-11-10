@@ -28,6 +28,13 @@ case "$1" in
     ;;
   keys|rm)
     ;;
+  label)
+    if [ -n "$FAKE_HC_LABEL_EXIT" ]; then
+      printf '{"error":{"kind":"not_found","message":"no terminal %s","hint":"x"}}\n' "$2" >&2
+      exit "$FAKE_HC_LABEL_EXIT"
+    fi
+    printf '{"address":"%s","state":"live","labels":{}}\n' "$2"
+    ;;
   read)
     if [ -n "$FAKE_HC_READ_EXIT" ]; then
       printf '%s\n' '{"error":{"kind":"not_found","message":"no terminal t7","hint":"x"}}' >&2

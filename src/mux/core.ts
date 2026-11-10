@@ -124,6 +124,30 @@ export function getMuxBackend(): MuxBackend | null {
 	return null;
 }
 
+/**
+ * Whether getMuxBackend() chooses herdr-core, decided without probing the Herdr TUI CLI, which runs `herdr` with no
+ * timeout. In a herdr-core terminal Herdr TUI competes only when HERDR_PANE_ID is set; that case answers false and
+ * leaves Herdr TUI's own bounded checks to the caller.
+ */
+export function isHerdrCoreBackendSelected(): boolean {
+	const pref = muxPreference();
+
+	if (pref) return pref === "herdr-core" && isHerdrCoreRuntimeAvailable();
+
+	if (!isHerdrCoreRuntimeAvailable()) return false;
+
+	if (!hasOtherMuxRuntimeEnv()) return true;
+
+	if (process.env.HERDR_PANE_ID) return false;
+
+	return !(
+		isCmuxRuntimeAvailable() ||
+		isTmuxRuntimeAvailable() ||
+		isZellijRuntimeAvailable() ||
+		isWezTermRuntimeAvailable()
+	);
+}
+
 export function isMuxAvailable(): boolean {
 	return getMuxBackend() !== null;
 }

@@ -532,6 +532,8 @@ await import("./mux/herdr.test.ts");
 
 await import("./mux/herdr-core.test.ts");
 
+await import("./mux/herdr-core-work.test.ts");
+
 await import("./mux/herdr-placement.test.ts");
 
 await import("./mux/runtime-probe.test.ts");

@@ -126,5 +126,20 @@ declare global {
 	var piSubagentsOutstandingWorkV1: OutstandingWork | undefined;
 }
 
+/**
+ * The part of `count` that runs headless, with no terminal or pane in which a multiplexer can show it. A function over
+ * the registry, not a member: after an upgrade and `/reload`, the registry object can come from the older evaluation,
+ * whose prototype lacks members added since (see `piSubagentsOutstandingWorkV1`).
+ */
+export function backgroundWorkCount(work: { running: ReadonlyMap<string, RunningSubagent> } = outstandingWork): number {
+	let count = 0;
+
+	for (const running of work.running.values()) {
+		if (!running.verifiedRunCancelDenied && running.mode === "background") count++;
+	}
+
+	return count;
+}
+
 /** The same registry is shared by every launch, watcher and resume path, and by every evaluation of this module. */
 export const outstandingWork = (globalThis.piSubagentsOutstandingWorkV1 ??= new OutstandingWork());

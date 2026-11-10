@@ -1,17 +1,31 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { createHerdrWorkReporter } from "../mux/herdr-work.ts";
-import { outstandingWork } from "./outstanding-work.ts";
+import { isHerdrCoreBackendSelected } from "../mux/core.ts";
+import { createHerdrCoreWorkReporter } from "../mux/herdr-core-work.ts";
+import { createHerdrWorkReporter, type SessionContext } from "../mux/herdr-work.ts";
+import { backgroundWorkCount, outstandingWork } from "./outstanding-work.ts";
 
 /** Optional transport for session-scoped delegated-work facts, never native agent status. */
 export interface WorkReporter {
-	publish(count: number): Promise<void>;
+	/** `count`: every running owned child; `background`: those of them without a terminal or pane of their own. */
+	publish(count: number, background: number): Promise<void>;
 	stop(): Promise<void>;
+}
+
+/**
+ * Report where the children show: as a label on the herdr-core terminal when herdr-core is the backend, else as Herdr
+ * TUI pane metadata, which reports nothing outside a Herdr pane. Both report only in TUI mode, and choosing between
+ * them starts no multiplexer CLI.
+ */
+export function connectWorkReporter(ctx: SessionContext): Promise<WorkReporter | undefined> {
+	if (ctx.mode !== "tui") return Promise.resolve(undefined);
+
+	return isHerdrCoreBackendSelected() ? createHerdrCoreWorkReporter(ctx) : createHerdrWorkReporter(ctx);
 }
 
 /** Bind reporting to Pi lifecycle without creating resources in the extension factory. */
 export function registerOutstandingWorkReporting(
 	pi: ExtensionAPI,
-	connect: (ctx: ExtensionContext) => Promise<WorkReporter | undefined> = (ctx) => createHerdrWorkReporter(ctx),
+	connect: (ctx: ExtensionContext) => Promise<WorkReporter | undefined> = (ctx) => connectWorkReporter(ctx),
 ) {
 	let ready: Promise<void> = Promise.resolve();
 	let reporter: WorkReporter | undefined;
@@ -92,7 +106,7 @@ export function registerOutstandingWorkReporting(
 				// arms the one-shot reconnect; the attempt itself never runs here.
 				if (!stopped && !reporter && startCtx) scheduleReconnect();
 
-				return stopped ? undefined : reporter?.publish(outstandingWork.count);
+				return stopped ? undefined : reporter?.publish(outstandingWork.count, backgroundWorkCount());
 			})
 			.catch(() => {});
 

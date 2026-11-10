@@ -31,7 +31,7 @@ void test("Herdr metadata is namespaced, session-bound, expiring and cleared aft
 
 	const reporter = await createHerdrWorkReporter(context, environment, run);
 	assert.ok(reporter);
-	await reporter.publish(2);
+	await reporter.publish(2, 0);
 	const write = writes.at(-1);
 	assert.ok(write);
 	assert.deepEqual(write.slice(0, 5), ["pane", "report-metadata", "pane-owned", "--source", "pi-subagents:work-v1"]);
@@ -45,7 +45,7 @@ void test("Herdr metadata is namespaced, session-bound, expiring and cleared aft
 	await reporter.stop();
 	assert.deepEqual(writes.at(-1)?.slice(-2), ["--clear-token", "pi_subagents_work_v1"]);
 	const size = writes.length;
-	await reporter.publish(7);
+	await reporter.publish(7, 0);
 	await reporter.stop();
 	assert.equal(writes.length, size);
 });
@@ -128,14 +128,14 @@ void test("heartbeat retries an outage, renews only positive work and cannot ove
 	});
 
 	assert.ok(reporter);
-	await reporter.publish(1);
+	await reporter.publish(1, 0);
 	assert.equal(writes.length, 1);
 	fail = false;
 	t.mock.timers.tick(10_000);
 	await new Promise<void>((resolve) => setImmediate(resolve));
 	assert.equal(writes.length, 2);
 	assert.match(writes[1].at(-1) ?? "", /:1:41000$/);
-	await reporter.publish(0);
+	await reporter.publish(0, 0);
 	const size = writes.length;
 	t.mock.timers.tick(60_000);
 	await new Promise<void>((resolve) => setImmediate(resolve));
@@ -163,7 +163,7 @@ void test("stop drains an in-flight positive write then clears, with no late hea
 	});
 
 	assert.ok(reporter);
-	const publishing = reporter.publish(1);
+	const publishing = reporter.publish(1, 0);
 	await Promise.resolve();
 	assert.ok(release);
 	const stopping = reporter.stop();
@@ -262,7 +262,7 @@ void test("long session paths survive Herdr's 80-character token limit with coun
 	assert.ok(reporter);
 
 	try {
-		await reporter.publish(Number.MAX_SAFE_INTEGER);
+		await reporter.publish(Number.MAX_SAFE_INTEGER, 0);
 		assert.equal(stored, sent, "Herdr must not truncate lifecycle facts");
 		assert.match(stored, /^[A-Za-z0-9_-]{43}:9007199254740991:\d+$/);
 		assert.ok(Number(stored.split(":")[2]) > Date.now());

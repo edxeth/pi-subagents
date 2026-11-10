@@ -170,18 +170,16 @@ export function readHerdrCoreScreen(terminal: string, lines: number): string {
 	return lastLines(runCli(HERDR_CORE_BIN, `read ${terminal}`, ["read", terminal, "--lines", String(count)]), count);
 }
 
-export async function readHerdrCoreScreenAsync(terminal: string, lines: number): Promise<string> {
-	const count = Math.max(1, lines);
-	const operation = `read ${terminal}`;
-
+/** Run herdr-core without blocking the event loop; failures carry the exit code and herdr-core's own message. */
+async function runHerdrCoreAsync(operation: string, args: string[]): Promise<string> {
 	try {
-		const { stdout } = await execFileAsync(HERDR_CORE_BIN, ["read", terminal, "--lines", String(count)], {
+		const { stdout } = await execFileAsync(HERDR_CORE_BIN, args, {
 			encoding: "utf8",
 			timeout: CLI_TIMEOUT_MS,
 			killSignal: "SIGKILL",
 		});
 
-		return lastLines(stdout, count);
+		return stdout;
 	} catch (error) {
 		if (!Value.Check(EXEC_FAILURE_SCHEMA, error)) {
 			throw new HerdrCoreCommandError(HERDR_CORE_BIN, operation, undefined, String(error));
@@ -191,6 +189,17 @@ export async function readHerdrCoreScreenAsync(terminal: string, lines: number):
 
 		throw new HerdrCoreCommandError(HERDR_CORE_BIN, operation, exit, cliErrorDetail(error.stderr ?? "", error.message));
 	}
+}
+
+export async function readHerdrCoreScreenAsync(terminal: string, lines: number): Promise<string> {
+	const count = Math.max(1, lines);
+
+	return lastLines(await runHerdrCoreAsync(`read ${terminal}`, ["read", terminal, "--lines", String(count)]), count);
+}
+
+/** Set labels on a terminal: each assignment is `key=value`, and `key=` removes that label. */
+export async function labelHerdrCoreTerminalAsync(terminal: string, assignments: string[]): Promise<void> {
+	await runHerdrCoreAsync(`label ${terminal}`, ["label", terminal, ...assignments]);
 }
 
 /** Run a herdr-core command, treating the listed exit codes as success: the terminal is already in the wanted state. */

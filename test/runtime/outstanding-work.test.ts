@@ -444,6 +444,73 @@ for (const outcome of ["completed", "cancelled", "ping", "watcher-error"] as con
 	});
 }
 
+// The members the shared registry's class had at e68a13ccc, the release before the background count existed.
+const RELEASED_REGISTRY_MEMBERS = [
+	"subscribe",
+	"subscribeRunning",
+	"watchCancellation",
+	"delegatedRunningCount",
+	"count",
+];
+
+void test("after an upgrade and /reload, reporting reads a registry kept from the older evaluation", async () => {
+	// /reload re-evaluates this package but keeps the registry object an older version created
+	// (globalThis.piSubagentsOutstandingWorkV1): its prototype has only the members that version had.
+	const current: object = Object.getPrototypeOf(outstandingWork);
+
+	const older = Object.create(
+		Object.prototype,
+		Object.fromEntries(
+			RELEASED_REGISTRY_MEMBERS.map((name) => [name, Object.getOwnPropertyDescriptor(current, name) ?? {}]),
+		),
+	);
+
+	const published: Array<[number, number]> = [];
+
+	Object.setPrototypeOf(outstandingWork, older);
+
+	const h = await harness(async () => ({
+		publish: async (count, background) => {
+			published.push([count, background]);
+		},
+		stop: async () => {},
+	}));
+
+	try {
+		runningSubagents.set("headless", child("headless"));
+		runningSubagents.set("pane", { ...child("pane"), mode: "interactive" });
+		await h.emitToolResult();
+		assert.deepEqual(published.at(-1), [2, 1]);
+	} finally {
+		await h.stop();
+		Object.setPrototypeOf(outstandingWork, current);
+	}
+});
+
+void test("the background part leaves out interactive children and foreign observations", async () => {
+	const published: Array<[number, number]> = [];
+
+	const h = await harness(async () => ({
+		publish: async (count, background) => {
+			published.push([count, background]);
+		},
+		stop: async () => {},
+	}));
+
+	try {
+		runningSubagents.set("headless", child("headless"));
+		runningSubagents.set("pane", { ...child("pane"), mode: "interactive" });
+		runningSubagents.set("foreign", { ...child("foreign"), verifiedRunCancelDenied: true });
+		await h.emitToolResult();
+		assert.deepEqual(published.at(-1), [2, 1]);
+		runningSubagents.delete("headless");
+		await h.emitToolResult();
+		assert.deepEqual(published.at(-1), [1, 0]);
+	} finally {
+		await h.stop();
+	}
+});
+
 void test("awaited children and manual-close children count, foreign adopted observations do not", async () => {
 	const h = await harness();
 
