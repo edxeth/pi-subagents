@@ -62,7 +62,11 @@ function interactivePlacement(launch: Awaited<ReturnType<typeof coordinateSubage
 				}
 			: undefined;
 
-	return { herdrContext: { policy: launch.launchMetadata.herdrPlacementPolicy }, zellijContext };
+	return {
+		herdrContext: { policy: launch.launchMetadata.herdrPlacementPolicy },
+		herdrCoreContext: { parentClosePolicy: launch.launchMetadata.parentClosePolicy },
+		zellijContext,
+	};
 }
 
 /** The tab-title instruction, empty when the title tool is unavailable or denied for this child. */
@@ -292,6 +296,7 @@ async function resolveSurfacePair(
 	options: { surface?: string },
 	surfaceName: string,
 	herdrContext: { policy: PersistedSubagentLaunchMetadata["herdrPlacementPolicy"] },
+	herdrCoreContext: ReturnType<typeof interactivePlacement>["herdrCoreContext"],
 	zellijContext: ReturnType<typeof interactivePlacement>["zellijContext"],
 ): Promise<{
 	surfacePreCreated: boolean;
@@ -306,6 +311,7 @@ async function resolveSurfacePair(
 		: (options?.surface ??
 			(await createSurface(surfaceName, {
 				herdr: herdrContext,
+				herdrCore: herdrCoreContext,
 				zellij: zellijContext,
 			})));
 
@@ -414,7 +420,7 @@ async function startInteractiveChild(
 		injectSkills: prepared.effectiveInjectSkills,
 	});
 	const surfaceName = prepared.sessionTitle ?? params.name;
-	const { herdrContext, zellijContext } = interactivePlacement(launch);
+	const { herdrContext, herdrCoreContext, zellijContext } = interactivePlacement(launch);
 	const doneSentinelFile = getDoneSentinelFile(prepared.subagentSessionFile, id);
 	const fullTask = await interactiveTask(params, prepared, ctx, directTask, launch.envVars);
 	const piArgs = interactivePiArgs(prepared, params, ctx, launch);
@@ -424,6 +430,7 @@ async function startInteractiveChild(
 		options ?? {},
 		surfaceName,
 		herdrContext,
+		herdrCoreContext,
 		zellijContext,
 	);
 

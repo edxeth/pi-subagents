@@ -23,12 +23,14 @@ import {
 	assert,
 	createTestDir,
 	describe,
+	herdrCoreCalls,
 	it,
 	join,
 	mkdirSync,
 	readFileSync,
 	readNonEmptyFileEventually,
 	writeExecutable,
+	useOnlyFakeHerdrCore,
 	writeFileSync,
 	writeResumeTaskArtifactForTest,
 	writeSubagentLaunchMetadataEntryForTest,
@@ -173,6 +175,45 @@ esac
 			if (originalShell === undefined) delete process.env.SHELL;
 			else process.env.SHELL = originalShell;
 		}
+	});
+
+	void it("resumes a continue child in a herdr-core terminal that outlives its parent", async () => {
+		const dir = createTestDir();
+		const logFile = useOnlyFakeHerdrCore(dir);
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
+		const sessionFile = join(dir, "child.jsonl");
+		writeFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "session", version: 3, id: "child-session", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+		);
+		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			version: 1,
+			timestamp: new Date().toISOString(),
+			name: "resume-child",
+			agent: "scout",
+			mode: "interactive",
+			sessionMode: "fork",
+			autoExit: true,
+			parentClosePolicy: "continue",
+			blocking: false,
+			async: true,
+			denyTools: [],
+			noContextFiles: false,
+			noSession: false,
+			agentConfigDir: dir,
+			cwd: dir,
+			boundarySystemPrompt: false,
+		});
+
+		const running = await resumeSubagentSession({ sessionFile, task: "resume outlive check" }, createResumeRuntime());
+
+		assert.equal(running.surface, "t7");
+		const calls = herdrCoreCalls(logFile);
+		assert.ok(calls.includes("run --bg --json --no-notify --parent t1 --outlive-parent"), calls.join("\n"));
+		assert.ok(
+			calls.some((call) => call.startsWith("send t7 ")),
+			calls.join("\n"),
+		);
 	});
 
 	void it("writes follow-up text to a resume artifact without trimming user content", () => {

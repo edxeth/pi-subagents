@@ -18,6 +18,12 @@ import {
 	runHerdrPaneCommand,
 	sendHerdrPaneEnter,
 } from "./herdr.ts";
+import {
+	closeHerdrCoreTerminal,
+	readHerdrCoreScreen,
+	readHerdrCoreScreenAsync,
+	sendHerdrCoreCommand,
+} from "./herdr-core.ts";
 import { closeZellijSurface } from "./zellij-runtime.ts";
 
 export function sendCommand(surface: string, command: string): void {
@@ -73,6 +79,12 @@ export function sendCommand(surface: string, command: string): void {
 		return;
 	}
 
+	if (backend === "herdr-core") {
+		sendHerdrCoreCommand(surface, command);
+
+		return;
+	}
+
 	throw new Error("Unsupported mux backend");
 }
 
@@ -93,7 +105,7 @@ function buildStagedShellCommand(scriptPath: string): string {
 export function sendShellCommand(surface: string, command: string): void {
 	const backend = requireMuxBackend();
 
-	if (backend !== "cmux" && backend !== "herdr") {
+	if (backend !== "cmux" && backend !== "herdr" && backend !== "herdr-core") {
 		sendCommand(surface, command);
 
 		return;
@@ -142,6 +154,8 @@ export function readScreen(surface: string, lines = 50): string {
 	}
 
 	if (backend === "herdr") return readHerdrPaneScreen(surface, lines);
+
+	if (backend === "herdr-core") return readHerdrCoreScreen(surface, lines);
 	throw new Error("Unsupported mux backend");
 }
 
@@ -181,6 +195,8 @@ export async function readScreenAsync(surface: string, lines = 50): Promise<stri
 	}
 
 	if (backend === "herdr") return readHerdrPaneScreenAsync(surface, lines);
+
+	if (backend === "herdr-core") return readHerdrCoreScreenAsync(surface, lines);
 	throw new Error("Unsupported mux backend");
 }
 
@@ -230,6 +246,12 @@ export function closeSurface(surface: string): void {
 
 	if (backend === "herdr") {
 		closeHerdrPane(surface);
+
+		return;
+	}
+
+	if (backend === "herdr-core") {
+		closeHerdrCoreTerminal(surface);
 
 		return;
 	}

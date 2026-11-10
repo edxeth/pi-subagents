@@ -9,11 +9,13 @@ import {
 	createTestDir,
 	describe,
 	existsSync,
+	herdrCoreCalls,
 	it,
 	join,
 	rmSync,
 	readFileSync,
 	writeExecutable,
+	useOnlyFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
 
@@ -214,6 +216,37 @@ echo "warning on stderr" >&2
 		assert.equal(running.childProcess.stdout, null);
 		assert.equal(running.childProcess.stderr, null);
 		assert.equal(running.stdoutTail, undefined);
+	});
+
+	void it("restarts a continue child in a herdr-core terminal that outlives its parent", async () => {
+		const dir = createTestDir();
+		const logFile = useOnlyFakeHerdrCore(dir);
+		// A refused send ends the restart right after the surface exists, which is all this test needs.
+		process.env.FAKE_HC_SEND_EXIT = "9";
+		const sessionFile = join(dir, "interactive-child.jsonl");
+		writeFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+		);
+
+		const running = {
+			...makeRunning(dir, sessionFile),
+			mode: "interactive" as const,
+			parentClosePolicy: "continue" as const,
+		};
+
+		const metadata = running.launchMetadata;
+		assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
+		running.launchMetadata = { ...metadata, mode: "interactive" };
+
+		await assert.rejects(
+			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
+			/herdr-core send t7 failed: send refused/,
+		);
+
+		const calls = herdrCoreCalls(logFile);
+		assert.ok(calls.includes("run --bg --json --no-notify --parent t1 --outlive-parent"), calls.join("\n"));
+		assert.deepEqual(calls.slice(-2), ["kill t7", "rm t7"], "the partially started child terminal must be closed");
 	});
 
 	void it("closes an interactive pane when restart fails after surface creation", async () => {

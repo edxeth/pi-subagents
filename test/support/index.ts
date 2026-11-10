@@ -31,3 +31,5 @@ export * from "./extension-context.ts";
 export * from "./theme.ts";
 
 export * from "./tui-stub.ts";
+
+export * from "./herdr-core-fake.ts";

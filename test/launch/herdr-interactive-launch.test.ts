@@ -14,6 +14,7 @@ import {
 	enforceAgentFrontmatterForTest,
 	existsSync,
 	extensionContext,
+	herdrCoreCalls,
 	it,
 	join,
 	loadAgentDefaultsForTest,
@@ -25,6 +26,7 @@ import {
 	SESSION_HEADER,
 	USER_MSG,
 	writeExecutable,
+	useOnlyFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
 
@@ -800,6 +802,49 @@ void describe("Herdr interactive launch parity", () => {
 		assert.match(taskArtifact, /Complete your task autonomously\./);
 		assert.match(taskArtifact, /FINAL assistant message should summarize what you accomplished\./);
 		assert.doesNotMatch(taskArtifact, /set_tab_title/);
+	});
+
+	void it("starts a herdr-core child that outlives its parent when its parent-close-policy is continue", async () => {
+		clearMuxRuntimeEnv();
+		const logFile = useOnlyFakeHerdrCore(createTestDir());
+		const cwd = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_CODING_AGENT_DIR = join(cwd, "agent-config");
+		mkdirSync(join(cwd, "agent-config", "agents"), { recursive: true });
+		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".pi", "agents", "keeps-running.md"),
+			["---", "name: keeps-running", "auto-exit: true", "parent-close-policy: continue", "---", "Keep running."].join(
+				"\n",
+			),
+		);
+		const parentSession = writeParentSession(cwd);
+		const agentDefs = loadAgentDefaultsForTest("keeps-running", undefined, cwd);
+
+		const running = await launchInteractiveSubagent(
+			enforceAgentFrontmatterForTest(
+				{ name: "kept-child", title: "Kept child", task: "Keep running.", agent: "keeps-running" },
+				agentDefs,
+			),
+			{
+				cwd,
+				parentModelRef: "parent/provider-model",
+				parentThinking: "medium",
+				sessionManager: {
+					getSessionFile: () => parentSession,
+					getSessionId: () => "parent-session-id",
+					getLeafId: () => "asst-001",
+				},
+			},
+			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+		);
+
+		assert.equal(running.surface, "t7");
+		assert.equal(running.parentClosePolicy, "continue");
+		assert.ok(
+			herdrCoreCalls(logFile).includes("run --bg --json --no-notify --parent t1 --outlive-parent"),
+			herdrCoreCalls(logFile).join("\n"),
+		);
 	});
 
 	void it("keeps background launches independent of Herdr mux availability", async () => {

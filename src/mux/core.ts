@@ -6,7 +6,7 @@ import { defaultMuxRuntimeProbe } from "./runtime-probe.ts";
 
 export const execFileAsync = promisify(execFile);
 
-export type MuxBackend = "cmux" | "tmux" | "zellij" | "wezterm" | "herdr";
+export type MuxBackend = "cmux" | "tmux" | "zellij" | "wezterm" | "herdr" | "herdr-core";
 
 function hasCommand(command: string): boolean {
 	return defaultMuxRuntimeProbe.hasCommand(command);
@@ -15,7 +15,14 @@ function hasCommand(command: string): boolean {
 function muxPreference(): MuxBackend | null {
 	const pref = (process.env.PI_SUBAGENT_MUX ?? "").trim().toLowerCase();
 
-	if (pref === "cmux" || pref === "tmux" || pref === "zellij" || pref === "wezterm" || pref === "herdr") {
+	if (
+		pref === "cmux" ||
+		pref === "tmux" ||
+		pref === "zellij" ||
+		pref === "wezterm" ||
+		pref === "herdr" ||
+		pref === "herdr-core"
+	) {
 		return pref;
 	}
 
@@ -40,6 +47,28 @@ function isWezTermRuntimeAvailable(): boolean {
 
 function isHerdrMuxRuntimeAvailable(): boolean {
 	return isHerdrRuntimeAvailable(hasCommand);
+}
+
+/** A herdr-core terminal sets HC_TERMINAL_ID. The backend calls `herdr-core`: some window managers ship another `hc`. */
+function isHerdrCoreRuntimeAvailable(): boolean {
+	return !!process.env.HC_TERMINAL_ID?.trim() && hasCommand("herdr-core");
+}
+
+/**
+ * Each other backend's runtime variable. Set inside a herdr-core terminal, it means Pi runs in that multiplexer, which
+ * is nearer to Pi than herdr-core, so that backend keeps priority.
+ */
+const OTHER_MUX_RUNTIME_ENV_KEYS = [
+	"HERDR_PANE_ID",
+	"CMUX_SOCKET_PATH",
+	"TMUX",
+	"ZELLIJ",
+	"ZELLIJ_SESSION_NAME",
+	"WEZTERM_UNIX_SOCKET",
+] as const;
+
+function hasOtherMuxRuntimeEnv(): boolean {
+	return OTHER_MUX_RUNTIME_ENV_KEYS.some((key) => !!process.env[key]);
 }
 
 export function isCmuxAvailable(): boolean {
@@ -71,7 +100,16 @@ export function getMuxBackend(): MuxBackend | null {
 
 	if (pref === "herdr") return isHerdrMuxRuntimeAvailable() ? "herdr" : null;
 
-	if (isHerdrMuxRuntimeAvailable()) return "herdr";
+	if (pref === "herdr-core") return isHerdrCoreRuntimeAvailable() ? "herdr-core" : null;
+
+	// Outside a Herdr pane, `herdr pane current --current` still answers with the TUI's focused pane, so the Herdr check
+	// passes anywhere on a machine that runs a Herdr TUI server. In a herdr-core terminal, Herdr TUI therefore counts only
+	// when its own pane variable says Pi runs in one.
+	const inHerdrCore = isHerdrCoreRuntimeAvailable();
+
+	if (inHerdrCore && !hasOtherMuxRuntimeEnv()) return "herdr-core";
+
+	if ((!inHerdrCore || !!process.env.HERDR_PANE_ID) && isHerdrMuxRuntimeAvailable()) return "herdr";
 
 	if (isCmuxRuntimeAvailable()) return "cmux";
 
@@ -80,6 +118,8 @@ export function getMuxBackend(): MuxBackend | null {
 	if (isZellijRuntimeAvailable()) return "zellij";
 
 	if (isWezTermRuntimeAvailable()) return "wezterm";
+
+	if (inHerdrCore) return "herdr-core";
 
 	return null;
 }
@@ -105,7 +145,9 @@ export function muxSetupHint(): string {
 
 	if (pref === "herdr") return "Start pi inside Herdr (`herdr`, then run `pi`).";
 
-	return "Start pi inside Herdr (`herdr`, then run `pi`), cmux (`cmux pi`), tmux (`tmux new -A -s pi 'pi'`), zellij (`zellij --session pi`, then run `pi`), or WezTerm.";
+	if (pref === "herdr-core") return "Start pi in a herdr-core terminal (a Herdr app pane, or `hc run pi`).";
+
+	return "Start pi inside Herdr (`herdr`, then run `pi`), a herdr-core terminal (a Herdr app pane, or `hc run pi`), cmux (`cmux pi`), tmux (`tmux new -A -s pi 'pi'`), zellij (`zellij --session pi`, then run `pi`), or WezTerm.";
 }
 
 export function requireMuxBackend(): MuxBackend {

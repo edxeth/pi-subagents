@@ -8,6 +8,12 @@ import {
 	renameHerdrCurrentTab,
 	renameHerdrCurrentWorkspace,
 } from "./herdr-surfaces.ts";
+import {
+	createHerdrCoreSurface,
+	type HerdrCoreSurfaceOptions,
+	renameHerdrCoreSpace,
+	renameHerdrCoreTab,
+} from "./herdr-core.ts";
 import { createZellijSurface, type ZellijPlacementContext } from "./zellij-placement.ts";
 
 const DEFAULT_INTERACTIVE_MIN_COLUMNS = 50;
@@ -24,6 +30,7 @@ function positiveNumber(value: string | undefined): number | undefined {
 
 export interface SurfaceCreationOptions {
 	herdr?: HerdrPlacementContext;
+	herdrCore?: HerdrCoreSurfaceOptions;
 	zellij?: ZellijPlacementContext;
 }
 
@@ -49,6 +56,9 @@ export async function createSurface(name: string, options?: SurfaceCreationOptio
 	if (backend === "herdr") {
 		return createHerdrSurface(name, options?.herdr);
 	}
+
+	// Without a policy from the caller, the child ends with its parent: the default parent-close-policy.
+	if (backend === "herdr-core") return createHerdrCoreSurface(options?.herdrCore ?? { parentClosePolicy: "terminate" });
 
 	return createSurfaceSplit(name, "right");
 }
@@ -299,6 +309,9 @@ export function createSurfaceSplit(
 
 	if (backend === "zellij") return createZellijSplit(name, direction, fromSurface);
 
+	// The Herdr app places a labeled child terminal itself; herdr-core takes no direction or source pane.
+	if (backend === "herdr-core") return createHerdrCoreSurface({ parentClosePolicy: "terminate" });
+
 	return createHerdrSplit(name, direction, fromSurface);
 }
 
@@ -359,6 +372,12 @@ export function renameCurrentTab(title: string): void {
 		return;
 	}
 
+	if (backend === "herdr-core") {
+		renameHerdrCoreTab(title);
+
+		return;
+	}
+
 	throw new Error("Unsupported mux backend");
 }
 
@@ -406,6 +425,12 @@ export function renameWorkspace(title: string): void {
 
 	if (backend === "herdr") {
 		renameHerdrCurrentWorkspace(title);
+
+		return;
+	}
+
+	if (backend === "herdr-core") {
+		renameHerdrCoreSpace(title);
 
 		return;
 	}

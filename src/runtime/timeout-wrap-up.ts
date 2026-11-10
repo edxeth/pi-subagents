@@ -346,6 +346,7 @@ async function openPlainWrapUpSurface(
 ): Promise<string> {
 	const surface = await createSurface(metadata.sessionTitle ?? running.title ?? running.name, {
 		herdr: { policy: metadata.herdrPlacementPolicy },
+		herdrCore: { parentClosePolicy: running.parentClosePolicy },
 		zellij: zellijContext,
 	});
 

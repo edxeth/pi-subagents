@@ -67,6 +67,32 @@ void describe("run-child launcher", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
+	void it("takes the herdr-core terminal identity from the child's own terminal", () => {
+		const outFile = join(createTestDir(), "env.json");
+
+		const { result, root } = runLauncher(
+			{
+				...envDumpCommand(outFile),
+				parentEnv: { HC_TERMINAL_ID: "t1", HC_SCOPE: "parent-scope", HC_TERMINAL_SOCKET: "/run/hc.sock" },
+				overrides: {},
+				paneIdentityKeys: [...PANE_IDENTITY_ENV_PATTERNS],
+			},
+			{
+				HC_TERMINAL_ID: "t7",
+				HC_SCOPE: "child-scope",
+				HC_TERMINAL_SOCKET: "/run/hc.sock",
+				PATH: process.env.PATH ?? "/usr/bin",
+			},
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
+		// A parent's id here would make the child's own subagents children of the parent's terminal.
+		assert.equal(childEnv.HC_TERMINAL_ID, "t7");
+		assert.equal(childEnv.HC_SCOPE, "child-scope");
+		rmSync(root, { recursive: true, force: true });
+	});
+
 	void it("keeps surface derivation off when the pane carries no usable ZELLIJ pane id", () => {
 		for (const zellijPaneId of [undefined, ""]) {
 			const dir = createTestDir();

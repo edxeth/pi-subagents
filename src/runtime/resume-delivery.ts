@@ -200,6 +200,7 @@ async function resolveResumeInteractiveSurface(input: ResumeInteractiveDeliveryI
 		? undefined
 		: await createSurface(surfaceName, {
 				herdr: resolveResumeHerdrContext(input.invocationMetadata, backend),
+				herdrCore: { parentClosePolicy: input.running.parentClosePolicy },
 				zellij: zellijContext,
 			});
 
