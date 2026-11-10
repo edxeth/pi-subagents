@@ -30,6 +30,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { rosterField } from "../support/roster-field.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
@@ -595,10 +596,10 @@ void describe("subagent launch result delivery", () => {
 
 		const content = rosterContentOf(rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("hi"), ctx)));
 
-		assert.match(content, /`reviewer`: Review changes for regressions\n {2}tool_return: later_message/);
-		assert.match(content, /`checker`: Check one claim\n {2}tool_return: wait_here/);
+		assert.equal(rosterField(content, "reviewer", "tool_return"), "later_message");
+		assert.equal(rosterField(content, "checker", "tool_return"), "wait_here");
 		// An `llm-as-a-verifier` launch still waits in the tool call under the durable turn (`subagent-batch-launch.ts`).
-		assert.match(content, /`verifier`: Verify one fix\n {2}tool_return: wait_here/);
+		assert.equal(rosterField(content, "verifier", "tool_return"), "wait_here");
 		assert.match(content, /tool_return=later_message: the call returns before the work is done/);
 		assert.doesNotMatch(content, /In this session every launch waits/);
 	});
@@ -635,10 +636,11 @@ void describe("subagent launch result delivery", () => {
 
 		const reloaded = rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("continue"), ctx));
 		assert.equal(reloaded.details.supersedes, true);
-		assert.match(
-			rosterContentOf(reloaded),
-			/`researcher`: Investigate open-ended questions[\s\S]*?tool_return: wait_here[\s\S]*?runs_as: hidden_process[\s\S]*?context: fresh_chat_needs_full_brief[\s\S]*?completion: exits_automatically/,
-		);
+		assert.match(rosterContentOf(reloaded), /`researcher`: Investigate open-ended questions/);
+		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "tool_return"), "wait_here");
+		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "runs_as"), "hidden_process");
+		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "context"), "fresh_chat_needs_full_brief");
+		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "completion"), "exits_automatically");
 
 		recorder.emit(reload, ctx);
 		assert.deepEqual(

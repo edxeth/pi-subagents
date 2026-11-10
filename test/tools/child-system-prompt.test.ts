@@ -21,6 +21,7 @@ import {
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 } from "../../src/tools/timeout-reminders.ts";
+import { stripRootOnlyBlocks } from "../../src/tools/child-system-prompt.ts";
 import { subagentDoneExtension } from "../support/index.ts";
 
 /**
@@ -60,8 +61,17 @@ async function writeSkill(dir: string, name: string, manual: boolean): Promise<s
 	return file;
 }
 
-/** Run one prompt in a child-shaped session and return the request the provider received. */
-async function childRequest(t: TestContext, env: Record<string, string>): Promise<string> {
+/**
+ * Run one prompt in a child-shaped session and return the request the provider received. With `contextFile`, the
+ * session loads that text as its `AGENTS.md`. With `olderPi`, the prompt options reach the child helper without
+ * `sections`, as Pi before 0.86 passes them, so the helper takes its pre-rendered prompt path.
+ */
+async function childRequest(
+	t: TestContext,
+	env: Record<string, string>,
+	contextFile?: string,
+	olderPi = false,
+): Promise<string> {
 	const saved = new Map(CHILD_ENV.map((name) => [name, process.env[name]]));
 
 	for (const name of CHILD_ENV) delete process.env[name];
@@ -80,6 +90,8 @@ async function childRequest(t: TestContext, env: Record<string, string>): Promis
 	});
 
 	const skillPaths = [await writeSkill(dir, "alpha", false), await writeSkill(dir, "beta", true)];
+
+	if (contextFile !== undefined) await writeFile(join(dir, "AGENTS.md"), contextFile);
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",
@@ -111,12 +123,17 @@ async function childRequest(t: TestContext, env: Record<string, string>): Promis
 		additionalSkillPaths: skillPaths,
 		noPromptTemplates: true,
 		noThemes: true,
-		noContextFiles: true,
+		noContextFiles: contextFile === undefined,
 		extensionFactories: [
+			(pi) => {
+				pi.on("before_agent_start", (event) => {
+					if (olderPi) Reflect.deleteProperty(event.systemPromptOptions, "sections");
+				});
+			},
 			subagentDoneExtension,
 			(pi) => {
 				pi.on("before_agent_start", (event) => {
-					event.systemPromptOptions.sections.later_extension = LATER_SECTION_TEXT;
+					if (!olderPi) event.systemPromptOptions.sections.later_extension = LATER_SECTION_TEXT;
 				});
 				pi.registerProvider("offline", {
 					api: model.api,
@@ -231,4 +248,84 @@ void test("wrap-up mode adds its notice to the time contract without dropping la
 	assert.match(request, /Time-limit wrap-up mode is active/);
 	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
 	assert.equal(count(request, "Time-budget contract for this child sub-agent invocation"), 1);
+});
+
+const ROOT_ONLY_OPEN = "<!-- pi-subagents:root-only -->";
+
+const ROOT_ONLY_CLOSE = "<!-- /pi-subagents:root-only -->";
+
+void test("a child request leaves out the root-only blocks of a context file and keeps the rest", async (t) => {
+	const contextFile = [
+		"Shared rule for every session.",
+		ROOT_ONLY_OPEN,
+		"## Parent procedure",
+		"Only the root session follows this.",
+		ROOT_ONLY_CLOSE,
+		"Tail rule for every session.",
+		"",
+	].join("\n");
+
+	const request = await childRequest(t, {}, contextFile);
+
+	assert.ok(request.includes("Shared rule for every session."), "text before the block stays");
+	assert.ok(request.includes("Tail rule for every session."), "text after the block stays");
+	assert.equal(count(request, "Only the root session follows this."), 0, "the block is gone");
+	assert.equal(count(request, "pi-subagents:root-only"), 0, "the markers are gone");
+});
+
+void test("a block whose marker has no partner stays, and a background child reports it on standard error", async (t) => {
+	const reported = t.mock.method(console, "error", () => {});
+	const request = await childRequest(t, {}, `Shared rule.\n${ROOT_ONLY_OPEN}\nKept because the block never closes.\n`);
+
+	assert.ok(request.includes("Kept because the block never closes."));
+	const messages = reported.mock.calls.map((call) => String(call.arguments[0]));
+
+	assert.equal(messages.filter((message) => message.includes("pi-subagents:root-only")).length, 1);
+	assert.match(messages.join("\n"), /AGENTS\.md has a pi-subagents:root-only marker without its partner/);
+});
+
+void test("stripRootOnlyBlocks removes each closed block and reports a marker without its partner", () => {
+	assert.deepEqual(
+		stripRootOnlyBlocks(
+			`a\n${ROOT_ONLY_OPEN}\nb\n${ROOT_ONLY_CLOSE}\nc\n  ${ROOT_ONLY_OPEN}  \nd\n${ROOT_ONLY_CLOSE}\ne`,
+		),
+		{ text: "a\nc\ne", unmatched: false },
+	);
+	assert.deepEqual(stripRootOnlyBlocks(`a\n${ROOT_ONLY_CLOSE}\nb`), {
+		text: `a\n${ROOT_ONLY_CLOSE}\nb`,
+		unmatched: true,
+	});
+	assert.deepEqual(stripRootOnlyBlocks(`a\n${ROOT_ONLY_OPEN}\nb`), {
+		text: `a\n${ROOT_ONLY_OPEN}\nb`,
+		unmatched: true,
+	});
+	assert.deepEqual(stripRootOnlyBlocks("no markers"), { text: "no markers", unmatched: false });
+	// Blocks nest: the outermost pair decides, so text after an inner close is still inside the block.
+	assert.deepEqual(
+		stripRootOnlyBlocks(`a\n${ROOT_ONLY_OPEN}\nb\n${ROOT_ONLY_OPEN}\nc\n${ROOT_ONLY_CLOSE}\nd\n${ROOT_ONLY_CLOSE}\ne`),
+		{ text: "a\ne", unmatched: false },
+	);
+	// An outer block that never closes keeps all of its text, the closed inner block included.
+	const unclosedOuter = `a\n${ROOT_ONLY_OPEN}\nb\n${ROOT_ONLY_OPEN}\nc\n${ROOT_ONLY_CLOSE}\nd`;
+
+	assert.deepEqual(stripRootOnlyBlocks(unclosedOuter), { text: unclosedOuter, unmatched: true });
+});
+
+void test("the pre-rendered prompt path of Pi before 0.86 keeps a root-only block and the text around it", async (t) => {
+	const contextFile = [
+		"Shared rule for every session.",
+		ROOT_ONLY_OPEN,
+		"Only the root session follows this.",
+		ROOT_ONLY_CLOSE,
+		"Tail rule for every session.",
+		"",
+	].join("\n");
+
+	const request = await childRequest(t, {}, contextFile, true);
+
+	// That prompt does not mark where a context file ends, so the helper filters nothing on this path.
+	assert.ok(request.includes("Shared rule for every session."));
+	assert.ok(request.includes("Only the root session follows this."), "the block stays");
+	assert.ok(request.includes("Tail rule for every session."));
+	assert.ok(request.includes(ROLE_NOTE), "the helper still ran on this path");
 });

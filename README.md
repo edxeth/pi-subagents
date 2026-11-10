@@ -458,6 +458,26 @@ allowed-models: openai/gpt-5.5:low, nahcrof/glm-5.1:off, anthropic/claude-opus-4
 
 `model` is the default and is always allowed. `allowed-models` lists the other models Pi may use for this agent, so you do not need to repeat `model`. The `:thinking` suffix is optional: `provider/model:low` allows only that thinking level, while `provider/model` allows the model with whatever thinking level Pi resolves. Entries name exact models: a model ID with a colon tag is a different model, so `ollama/qwen3` does not allow `ollama/qwen3:32b`. List `ollama/qwen3:32b` or `ollama/qwen3:32b:high` for the tagged model. If `allow-model-override: false`, Pi ignores launch-time and resume-time model choices as usual.
 
+### Root-only blocks in context files
+
+A context file such as the global `AGENTS.md` can hold text that only the session that receives the user's task needs, for example the order in which that session launches agents. Wrap that text in two marker lines:
+
+```markdown
+<!-- pi-subagents:root-only -->
+## How this session delegates
+
+...
+<!-- /pi-subagents:root-only -->
+```
+
+Every child drops the two marker lines and the text between them from each context file that it loads, before its model sees the file. The root session keeps the text. Blocks can nest; the outermost pair decides. A block whose marker has no partner stays, and the child reports the file: as a warning in an interactive child, on standard error in a background child. The parent shows the standard error of a background child only when the child fails without a report, and a child with `parent-close-policy: continue` has no standard error, so this warning is usually not visible. When a block seems to stay in a child, check that each marker in the file has its partner.
+
+Limits:
+
+- The filter needs Pi 0.86 or later, where Pi renders the prompt from structured options. On older Pi the text stays.
+- A child that starts from a copy of the parent's transcript keeps the parent's system message in that copy unchanged, so a provider that keeps earlier system messages still sends the block. Such a child is one with `session-mode: fork`, and one with `no-session: true` in any session mode but `standalone`.
+- An `AGENTS.md` that another extension adds to a tool result is not a context file in this sense and stays as it is.
+
 ## LLM-as-a-verifier
 
 This implements the [LLM-as-a-Verifier](https://github.com/llm-as-a-verifier/llm-as-a-verifier) technique ([paper](https://arxiv.org/abs/2607.05391), [Python library](https://pypi.org/project/llm-verifier/)): the agent runs several attempts at the task in parallel, and a second LLM picks the best one.
@@ -550,6 +570,8 @@ The note contains agents with `description` fields and describes each one by how
 - `context: fresh_chat_needs_full_brief` means the child starts clean. The parent must write a self-contained task.
 - `context: copy_of_this_chat` means the child sees the parent transcript. The parent can rely on context already in the chat.
 - `workspace: own_worktree` means the child edits its own [child worktree](#child-worktrees) and its changes reach the parent checkout only through the handoff. It appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents. It states the agent's setting, not the folder's state: the launch result says when a launch fell back.
+
+When the note lists two or more agents, its first line states once the value that most of them share for `tool_return`, `runs_as`, `context` and `completion` (`Unless an entry has its own line for a field: ...`). An entry then has its own line for one of these fields only where it differs. A note with one agent keeps all four lines in the entry.
 
 Pi sends ambient awareness once when a session first needs it, then sends a fresh copy after reload if the agent list changed.
 

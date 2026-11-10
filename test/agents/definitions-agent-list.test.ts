@@ -23,6 +23,7 @@ import {
 	SubagentsExtensionHost,
 	writeFileSync,
 } from "../support/index.ts";
+import { rosterField } from "../support/roster-field.ts";
 
 void describe("agent definitions and catalog", () => {
 	afterEach(() => {
@@ -384,7 +385,8 @@ void describe("agent definitions and catalog", () => {
 		const reminder = renderAgentListReminderForTest(entries);
 		assert.match(reminder, /default_model: zai-messages\/glm-5\.1:high/);
 		assert.match(reminder, /models: zai-messages\/glm-5\.1:high \| openai-ws\/gpt-5\.5:low \| nahcrof\/glm-5\.1:off/);
-		assert.match(reminder, /- `scout`: Inspect files\n(?: {2}.+\n){4,5} {2}models: any model ref/);
+		// Both agents behave alike, so the roster states the behavior once and the model line follows the description.
+		assert.match(reminder, /- `scout`: Inspect files\n {2}models: any model ref/);
 		assert.match(reminder, /`models:` lists accepted overrides/);
 
 		const firstSignature = getAgentListSignatureForTest(entries);
@@ -460,23 +462,19 @@ void describe("agent definitions and catalog", () => {
 
 		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir));
 
-		// Bound each assertion to one agent block. Unbounded `[\s\S]*?` regexes
-		// matched across the blank-line block boundary into the next agent's
-		// completion line, so they passed even against the old renderer.
-		const blockFor = (name: string) =>
-			reminder.match(new RegExp(`^- \`${name}\`:[\\s\\S]*?(?=\\n\\n|\\n</subagent-roster>)`, "m"))?.[0] ?? "";
-
+		// `rosterField` reads one agent's own block, then the line the roster states once for the other entries, so
+		// an assertion cannot pass on the next agent's completion line.
 		// Interactive children without `auto-exit` are told to stay open for the
 		// operator and never receive `subagent_done`, so their results only
 		// arrive after the pane is closed. The roster must not promise otherwise.
 		// An omitted `mode` takes the interactive launch path as well.
-		assert.match(blockFor("pairing"), /completion: human_or_agent_must_finish/);
-		assert.match(blockFor("no-mode"), /completion: human_or_agent_must_finish/);
-		assert.match(blockFor("fire-and-forget"), /completion: exits_automatically/);
+		assert.equal(rosterField(reminder, "pairing", "completion"), "human_or_agent_must_finish");
+		assert.equal(rosterField(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
+		assert.equal(rosterField(reminder, "fire-and-forget", "completion"), "exits_automatically");
 		// Background children must call `subagent_done` themselves, so the
 		// default contract stays exits_automatically for them.
-		assert.match(blockFor("runner"), /completion: exits_automatically/);
-		assert.match(blockFor("pinned-open"), /completion: human_or_agent_must_finish/);
+		assert.equal(rosterField(reminder, "runner", "completion"), "exits_automatically");
+		assert.equal(rosterField(reminder, "pinned-open", "completion"), "human_or_agent_must_finish");
 	});
 
 	void it("defaults spawning to false for named agent definitions", () => {

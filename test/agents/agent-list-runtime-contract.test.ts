@@ -11,6 +11,7 @@ import {
 	resetSubagentStateForTest,
 	writeFileSync,
 } from "../support/index.ts";
+import { rosterBlock, rosterField } from "../support/roster-field.ts";
 
 function createAgentRoot() {
 	const baseCwd = createTestDir();
@@ -41,7 +42,7 @@ function writeAgent(agentsDir: string, name: string, frontmatter: string): void 
 }
 
 function blockFor(reminder: string, name: string): string {
-	return reminder.match(new RegExp("^- `" + name + "`:[\\s\\S]*?(?=\\n\\n|\\n</subagent-roster>)", "m"))?.[0] ?? "";
+	return rosterBlock(reminder, name) ?? "";
 }
 
 void describe("agent-list runtime contract", () => {
@@ -56,15 +57,39 @@ void describe("agent-list runtime contract", () => {
 		withAgentRoot(agentsDir, () => {
 			const entries = getAgentListEntriesForTest(baseCwd);
 			const reminder = renderAgentListReminderForTest(entries);
-			assert.match(blockFor(reminder, "sync-worker"), /tool_return: wait_here/);
-			assert.match(blockFor(reminder, "async-worker"), /tool_return: later_message/);
-			assert.match(blockFor(reminder, "default-worker"), /tool_return: later_message/);
+			assert.equal(rosterField(reminder, "sync-worker", "tool_return"), "wait_here");
+			assert.equal(rosterField(reminder, "async-worker", "tool_return"), "later_message");
+			assert.equal(rosterField(reminder, "default-worker", "tool_return"), "later_message");
+			// The shared line alone answers for no agent: a name the roster does not hold has no value.
+			assert.equal(rosterField(reminder, "absent-worker", "tool_return"), undefined);
+			// A name is compared literally: "s.nc-worker" is absent, although as a pattern its dot matches "sync-worker".
+			assert.equal(rosterField(reminder, "s.nc-worker", "tool_return"), undefined);
+			// Two of the three entries report later, so the roster states that once and only the exception has a line.
+			assert.match(reminder, /^Unless an entry has its own line for a field: tool_return: later_message, /m);
+			assert.match(blockFor(reminder, "sync-worker"), /^ {2}tool_return: wait_here$/m);
+			assert.doesNotMatch(blockFor(reminder, "async-worker"), /tool_return:/);
+			assert.doesNotMatch(blockFor(reminder, "default-worker"), /tool_return:/);
 
 			const awaitedReminder = renderAgentListReminderForTest(entries, { awaitAllLaunches: true });
 
 			for (const name of ["sync-worker", "async-worker", "default-worker"]) {
-				assert.match(blockFor(awaitedReminder, name), /tool_return: wait_here/);
+				assert.equal(rosterField(awaitedReminder, name, "tool_return"), "wait_here");
 			}
+		});
+	});
+
+	void it("keeps every behavior line in the entry of a roster with one agent", () => {
+		const { baseCwd, agentsDir } = createAgentRoot();
+		writeAgent(agentsDir, "only-worker", "mode: background");
+
+		withAgentRoot(agentsDir, () => {
+			const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(baseCwd));
+
+			assert.doesNotMatch(reminder, /Unless an entry has its own line/);
+			assert.match(
+				blockFor(reminder, "only-worker"),
+				/\n {2}tool_return: later_message\n {2}runs_as: hidden_process\n {2}context: fresh_chat_needs_full_brief\n {2}completion: exits_automatically/,
+			);
 		});
 	});
 

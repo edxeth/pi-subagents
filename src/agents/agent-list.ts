@@ -318,13 +318,60 @@ function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentList
 	};
 }
 
-function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOptions): string {
+/** The fields that say how a launched subagent behaves. Every entry has a value for each. */
+const BEHAVIOR_FIELDS = ["tool_return", "runs_as", "context", "completion"] as const;
+
+type BehaviorField = (typeof BEHAVIOR_FIELDS)[number];
+
+type SharedBehavior = Partial<Record<BehaviorField, string>>;
+
+function getBehavior(entry: AgentListEntry, options: AgentListRenderOptions): Record<BehaviorField, string> {
+	return {
+		tool_return: getToolReturn(entry, options),
+		runs_as: getRunsAs(entry),
+		context: getContext(entry),
+		completion: getCompletion(entry),
+	};
+}
+
+/**
+ * The value that most entries have for each behavior field, so that the roster states it once. A tie goes to the
+ * earlier entry. A roster of one entry shares nothing: its entry carries every field.
+ */
+function getSharedBehavior(entries: AgentListEntry[], options: AgentListRenderOptions): SharedBehavior {
+	if (entries.length < 2) return {};
+	const behaviors = entries.map((entry) => getBehavior(entry, options));
+	const shared: SharedBehavior = {};
+
+	for (const field of BEHAVIOR_FIELDS) {
+		const counts = new Map<string, number>();
+
+		for (const behavior of behaviors) counts.set(behavior[field], (counts.get(behavior[field]) ?? 0) + 1);
+		// A Map iterates in insertion order and `>` keeps the first maximum, so the earlier entry wins a tie.
+		let most: [string, number] | undefined;
+
+		for (const count of counts) if (!most || count[1] > most[1]) most = count;
+
+		if (most) shared[field] = most[0];
+	}
+
+	return shared;
+}
+
+function renderSharedBehaviorLine(shared: SharedBehavior): string | undefined {
+	const values = BEHAVIOR_FIELDS.flatMap((field) => (shared[field] ? [`${field}: ${shared[field]}`] : []));
+
+	return values.length > 0 ? `Unless an entry has its own line for a field: ${values.join(", ")}.` : undefined;
+}
+
+function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOptions, shared: SharedBehavior): string {
+	const behavior = getBehavior(entry, options);
+
 	return [
 		`- \`${entry.name}\`: ${entry.description}`,
-		`  tool_return: ${getToolReturn(entry, options)}`,
-		`  runs_as: ${getRunsAs(entry)}`,
-		`  context: ${getContext(entry)}`,
-		`  completion: ${getCompletion(entry)}`,
+		...BEHAVIOR_FIELDS.flatMap((field) =>
+			behavior[field] === shared[field] ? [] : [`  ${field}: ${behavior[field]}`],
+		),
 		renderDefaultModelLine(entry, options.isKnownModel),
 		renderModelsLine(entry, options.isKnownModel),
 		...renderSpawningLines(entry),
@@ -339,7 +386,10 @@ function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOpt
 function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRenderOptions): string[] {
 	if (entries.length === 0) return ["No agents are spawnable in this session."];
 
-	return entries.map((entry) => renderAgentListEntry(entry, options));
+	const shared = getSharedBehavior(entries, options);
+	const sharedLine = renderSharedBehaviorLine(shared);
+
+	return [...(sharedLine ? [sharedLine] : []), ...entries.map((entry) => renderAgentListEntry(entry, options, shared))];
 }
 
 function renderToolReturnRules(awaitAllLaunches: boolean): string[] {

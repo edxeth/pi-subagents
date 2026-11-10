@@ -189,10 +189,14 @@ export default function (pi: ExtensionAPI) {
 		);
 	});
 
-	pi.on("before_agent_start", (event) => {
+	pi.on("before_agent_start", (event, ctx) => {
 		enforceDeniedTools();
 
-		return applyChildSystemPromptOverrides(event);
+		// A background child has no UI and its `notify` does nothing, so it reports on standard error.
+		return applyChildSystemPromptOverrides(event, (message) => {
+			if (ctx.hasUI) ctx.ui.notify(message, "warning");
+			else console.error(`[pi-subagents] ${message}`);
+		});
 	});
 
 	pi.on("message_end", (event, ctx) => {
