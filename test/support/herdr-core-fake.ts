@@ -9,7 +9,7 @@ export const HERDR_CORE_APP_LABELS = '{"herdr.space":"spa1","herdr.tab":"tb1","h
  * Fake herdr-core CLI: logs each call as one line of arguments and answers like hc 0.1.19 (errors as JSON on stderr).
  * With FAKE_HC_TERMINALS set to a folder, `get <t>` prints `<folder>/<t>.json` (exit 3 when missing), `run`
  * allocates t7, t8, ... and records each child's labels and parent there, at hc's default 200x120 size, and
- * `ls --label herdr.tab=<id>` lists the live terminals whose labels name that tab. FAKE_HC_RUN_NAME_TAKEN makes the
+ * `ls --label <key>=<value>` lists the live terminals that carry that label, and finished ones too with `--all`. FAKE_HC_RUN_NAME_TAKEN makes the
  * first `run` fail with hc's `name_taken` error, and FAKE_HC_SEND_RUNS runs a sent command before `send` answers.
  */
 export function writeFakeHerdrCore(dir: string): string {
@@ -67,19 +67,23 @@ case "$1" in
     fi
     ;;
   ls)
-    tab=""
+    label=""
+    all=""
     while [ $# -gt 0 ]; do
       case "$1" in
-        --label) tab="\${2#herdr.tab=}"; shift 2 ;;
+        --label) label="$2"; shift 2 ;;
+        --all) all=1; shift ;;
         *) shift ;;
       esac
     done
     found=""
     for file in "$FAKE_HC_TERMINALS"/t*.json; do
       [ -f "$file" ] || continue
-      grep -q '"state":"finished"' "$file" && continue
-      grep -q '"herdr.tab":"'"$tab"'"' "$file" || continue
-      found="$found$(printf '{"address":"%s"},' "$(basename "$file" .json)")"
+      state=live
+      grep -q '"state":"finished"' "$file" && state=finished
+      [ "$state" = finished ] && [ -z "$all" ] && continue
+      grep -q '"'"\${label%%=*}"'":"'"\${label#*=}"'"' "$file" || continue
+      found="$found$(printf '{"address":"%s","state":"%s"},' "$(basename "$file" .json)" "$state")"
     done
     printf '{"terminals":[%s]}\n' "\${found%,}"
     ;;

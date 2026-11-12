@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { traceSubagentLaunch } from "../launch/trace.ts";
 
 /**
  * Program status for a background child that a herdr-core terminal hosts (README "herdr-core children"). Pi reports
@@ -35,7 +36,22 @@ function firstLine(text: string | undefined): string {
 	return text?.split(/\r?\n/, 1)[0]?.trim() || "Error";
 }
 
-export function registerHostedTerminalStatus(pi: ExtensionAPI, output: TerminalOutput = process.stdout): void {
+/** Loaded only in a hosted child whose session ends, so the child's startup import graph does not grow. */
+async function handOffWhenOwnerGone(terminal: string): Promise<void> {
+	const { handOffHostedTerminal } = await import("../mux/herdr-core-cleanup.ts");
+
+	await handOffHostedTerminal(terminal);
+}
+
+/**
+ * `handOff`: at the session's end, starts the removal of the child's terminal when the Pi process that would collect
+ * its output is gone (`src/mux/herdr-core-cleanup.ts`).
+ */
+export function registerHostedTerminalStatus(
+	pi: ExtensionAPI,
+	output: TerminalOutput = process.stdout,
+	handOff: (terminal: string) => Promise<void> = handOffWhenOwnerGone,
+): void {
 	let hosted = false;
 	let runResult: HostedStatus = { state: "done" };
 	// Loaded on first use, only in a hosted child; reports wait for it in order.
@@ -80,5 +96,21 @@ export function registerHostedTerminalStatus(pi: ExtensionAPI, output: TerminalO
 
 		if (event.aborted) report({ state: "idle" });
 		else report(runResult.state === "done" ? { state: "done", message: pi.getSessionName() } : runResult);
+	});
+
+	pi.on("session_shutdown", async () => {
+		const terminal = process.env.HC_TERMINAL_ID?.trim();
+
+		if (!hosted || !terminal) return;
+
+		try {
+			await handOff(terminal);
+		} catch (error) {
+			// The terminal stays until a sweep finds its owner gone.
+			traceSubagentLaunch("herdr-core.handoff-failed", {
+				terminal,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	});
 }

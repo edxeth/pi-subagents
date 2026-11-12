@@ -5,6 +5,7 @@
 	"ignorePatterns": ["tools/oxlint/anti-slop/effect/**"],
 	"dynamicallyLoaded": [
 		"src/launch/run-child.mjs",
+		"src/mux/herdr-core-reaper.mjs",
 		"scripts/live-vf-candidate-router.mjs",
 		"scripts/live-slow-check-fixture.mjs",
 		"test/support/background-jobs-exiting-parent.ts",

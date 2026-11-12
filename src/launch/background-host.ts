@@ -2,12 +2,19 @@ import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostsBackgroundChildren } from "../mux/core.ts";
-import { closeHerdrCoreTerminal, getHerdrCoreTerminal, startHerdrCoreChild } from "../mux/herdr-core.ts";
+import {
+	closeHerdrCoreTerminal,
+	getHerdrCoreTerminal,
+	hostedOwnerLabels,
+	startHerdrCoreChild,
+} from "../mux/herdr-core.ts";
 import { HerdrCoreTerminalProcess, type StartMarkers } from "../mux/herdr-core-process.ts";
+import { sweepHostedTerminalsInBackground } from "../runtime/hosted-terminal-sweep.ts";
 import type { ParentClosePolicy } from "../types.ts";
 import type { PiInvocation } from "./child-command.ts";
 import { buildParentEnvSnapshot } from "./child-env.ts";
 import { disposeEnvCapsule, type EnvCapsule, writeEnvCapsule } from "./env-capsule.ts";
+import { nodeScriptArgv } from "./script-argv.ts";
 import { getRunChildLauncherPath } from "./shell-command.ts";
 import { SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "./trace.ts";
@@ -59,13 +66,6 @@ export interface HostedBackgroundStart {
 export type HostedBackgroundOutcome =
 	| { kind: "hosted"; terminal: string; child: HerdrCoreTerminalProcess }
 	| { kind: "fallback"; reason: string };
-
-/** The launcher argv; compiled Bun apps need runtime mode to run a script instead of their bundled entrypoint. */
-function launcherArgv(capsulePath: string): string[] {
-	const launcher = [process.execPath, getRunChildLauncherPath(), capsulePath];
-
-	return process.versions.bun ? ["env", "BUN_BE_BUN=1", ...launcher] : launcher;
-}
 
 function hostedCapsule(start: HostedBackgroundStart, startGateFile: string, markers: StartMarkers): EnvCapsule {
 	const capsule: EnvCapsule = {
@@ -163,7 +163,7 @@ export function startHostedBackgroundChild(start: HostedBackgroundStart): Hosted
 
 	writeFileSync(readyFile, "");
 	const capsulePath = writeEnvCapsule(hostedCapsule(start, gateFile, markers));
-	const argv = launcherArgv(capsulePath);
+	const argv = nodeScriptArgv(getRunChildLauncherPath(), [capsulePath]);
 	const parts: HostedStartParts = { gateFolder, markerFolder, capsulePath, terminal: undefined };
 	let child: HerdrCoreTerminalProcess;
 
@@ -174,6 +174,7 @@ export function startHostedBackgroundChild(start: HostedBackgroundStart): Hosted
 			appTab: undefined,
 			argv,
 			cwd: start.cwd,
+			labels: hostedOwnerLabels(),
 		});
 
 		parts.terminal = terminal;
@@ -194,7 +195,13 @@ export function startHostedBackgroundChild(start: HostedBackgroundStart): Hosted
 
 	const shut = openStartGate(readyFile, gateFile);
 
-	if (shut === undefined) return { kind: "hosted", terminal: child.terminal, child };
+	if (shut === undefined) {
+		// Each hosted start also removes the terminals that owners who are gone left behind.
+		sweepHostedTerminalsInBackground();
+
+		return { kind: "hosted", terminal: child.terminal, child };
+	}
+
 	child.stopWatching();
 
 	return fallBack(start.name, shut.message, parts);

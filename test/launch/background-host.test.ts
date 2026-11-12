@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
+import { hostname } from "node:os";
 import fs, { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
@@ -21,6 +22,7 @@ import {
 	readFileSync,
 	useOnlyExecutingFakeHerdrCore,
 	useOnlyFakeHerdrCore,
+	waitUntil,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
@@ -140,10 +142,13 @@ void describe("background children in herdr-core terminals", () => {
 
 			assert.equal(code, 3);
 			const run = herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
-			// No app labels: the app lists the child under its parent without opening a pane.
+			// No app labels: the app lists the child under its parent without opening a pane. The ownership labels name
+			// this process, which collects the terminal's output, as its owner.
 			assert.match(
 				run,
-				/^run --bg --json --no-notify --parent t1 --name pi-worker-background-task-[0-9a-f]{6} --cwd \S+ -- /,
+				new RegExp(
+					`^run --bg --json --no-notify --parent t1 --name pi-worker-background-task-[0-9a-f]{6} --label pi-subagents\\.background\\.v1=1 --label pi-subagents\\.owner\\.v1=${process.pid}@${hostname().replace(/[.]/g, "\\.")} --cwd \\S+ -- `,
+				),
 			);
 			assert.match(run, /run-child\.mjs /);
 			assert.equal(outcome.child.spawnargs.at(-2)?.endsWith("run-child.mjs"), true);
@@ -179,6 +184,31 @@ void describe("background children in herdr-core terminals", () => {
 		assert.ok(outcome?.kind === "hosted");
 		await exitOf(outcome.child);
 		assert.equal(readCaptured(outFile).stdin, "Follow-up task\n");
+	});
+
+	void it("sweeps the terminals that gone owners left behind after each hosted start", async () => {
+		const { dir, logFile } = useHostedFakes();
+		const { invocation } = captureInvocation(dir, 0);
+
+		const outcome = startHostedBackgroundChild({
+			name: "sweeping child",
+			invocation,
+			cwd: dir,
+			envOverrides: {},
+			denyPatterns: [],
+			parentClosePolicy: "terminate",
+			onOutput: () => {},
+		});
+
+		assert.equal(outcome?.kind, "hosted");
+		assert.ok(outcome?.kind === "hosted");
+		await exitOf(outcome.child);
+		// The sweep runs in the background.
+		await waitUntil(
+			() => herdrCoreCalls(logFile).includes("ls --all --json --label pi-subagents.background.v1=1"),
+			"the sweep's listing of hosted terminals",
+			3000,
+		);
 	});
 
 	void it("lets a continue child outlive the parent's terminal", async () => {

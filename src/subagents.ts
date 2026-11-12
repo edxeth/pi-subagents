@@ -34,6 +34,7 @@ import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./runti
 import { onExitSignal } from "./runtime/exit-signals.ts";
 import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
 import { scheduleLeftoverJobSweep } from "./runtime/background-job-leftover-sweep.ts";
+import { scheduleHostedTerminalSweep } from "./runtime/hosted-terminal-sweep.ts";
 import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./runtime/worktree-leftover-sweep.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { registerBackgroundCommandTool } from "./tools/background-command.ts";
@@ -356,6 +357,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "background-job-sweep");
 			else console.warn(`[pi-subagents] ${message}`);
 		});
+		scheduleHostedTerminalSweep();
 
 		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
 

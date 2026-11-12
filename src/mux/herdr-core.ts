@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { hostname } from "node:os";
 import { promisify } from "node:util";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -22,6 +23,16 @@ const CLI_TIMEOUT_MS = 10_000;
 const APP_SPACE_LABEL = "herdr.space";
 
 const APP_TAB_LABEL = "herdr.tab";
+
+/** Marks a terminal that hosts a background child, so `hc ls --label` finds every such terminal. */
+export const HOSTED_BACKGROUND_LABEL = "pi-subagents.background.v1";
+
+/**
+ * The owner of a hosted terminal, `<pid>@<hostname>`: the Pi process that reads its output for the result and then
+ * removes it. Set when the terminal starts and never changed; `src/mux/herdr-core-cleanup.ts` removes the terminals of
+ * owners that are gone.
+ */
+export const HOSTED_OWNER_LABEL = "pi-subagents.owner.v1";
 
 // hc exit codes for a terminal that no longer exists or has already exited.
 const EXIT_NOT_FOUND = 3;
@@ -109,6 +120,13 @@ export interface HerdrCoreChildStart {
 	/** Program and arguments; none starts the machine's shell. */
 	argv?: string[];
 	cwd?: string;
+	/** Labels besides the app's placement labels, as `key` to `value`. */
+	labels?: Readonly<Record<string, string>>;
+}
+
+/** The labels a hosted terminal starts with, naming this process as its owner. */
+export function hostedOwnerLabels() {
+	return { [HOSTED_BACKGROUND_LABEL]: "1", [HOSTED_OWNER_LABEL]: `${process.pid}@${hostname()}` };
 }
 
 /** The terminal this Pi runs in, as herdr-core names it. */
@@ -276,6 +294,8 @@ function runHerdrCoreChild(start: HerdrCoreChildStart, name: string): string {
 		args.push("--label", `${APP_SPACE_LABEL}=${start.appTab.space}`, "--label", `${APP_TAB_LABEL}=${start.appTab.tab}`);
 	}
 
+	for (const [key, value] of Object.entries(start.labels ?? {})) args.push("--label", `${key}=${value}`);
+
 	if (start.cwd) args.push("--cwd", start.cwd);
 
 	if (start.argv?.length) args.push("--", ...start.argv);
@@ -362,6 +382,11 @@ export async function getHerdrCoreExitAsync(terminal: string): Promise<HerdrCore
 		exitCode: numberField(reply, "exit_code") ?? null,
 		signal: numberField(reply, "signal") ?? null,
 	};
+}
+
+/** Run herdr-core without blocking the event loop and parse its JSON reply. */
+export async function runHerdrCoreJsonAsync(operation: string, args: string[]): Promise<CliJsonObject> {
+	return parseHerdrCoreJsonReply(operation, await runHerdrCoreAsync(operation, args));
 }
 
 /** Whether a failed herdr-core call says the terminal does not exist (removed, or never there). */

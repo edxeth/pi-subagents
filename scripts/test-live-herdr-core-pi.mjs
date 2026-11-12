@@ -4,7 +4,8 @@
  *
  * Opens a test space in the running Herdr app window, starts this checkout's Pi (TUI) in its shell terminal the way a
  * person would, and submits prompts that launch interactive children (placement and overflow), a background child
- * (hosted terminal and status), its resume, a timeout wrap-up, and a nested launch. While each prompt runs it
+ * (hosted terminal and status), its resume, a timeout wrap-up, a nested launch, and a continue child whose parent Pi
+ * quits first, whose finished terminal the child's reaper removes. While each prompt runs it
  * records every descendant terminal from hc and the space's tabs from the app, then checks them against the README
  * contract. It closes the space and restores the window's focus at the end.
  *
@@ -26,6 +27,9 @@ const CLI_TIMEOUT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 60_000;
 
 const PROMPT_TIMEOUT_MS = 300_000;
+
+/** How long the continue child of scenario 6 stays busy, so its parent quits first. */
+const LINGER_MS = 20_000;
 
 const POLL_INTERVAL_MS = 500;
 
@@ -248,7 +252,8 @@ function followChildStatuses(parentTerminal, observation) {
 	return () => events.kill();
 }
 
-async function runPrompt(ctx, state, prompt, doneText) {
+/** `childrenClose: false`: the prompt leaves a child running, so the run does not wait for the children to close. */
+async function runPrompt(ctx, state, prompt, doneText, { childrenClose = true } = {}) {
 	const observation = newObservation();
 	const stopFollowing = followChildStatuses(state.parentTerminal, observation);
 	run("herdr-core", ["send", state.parentTerminal, prompt]);
@@ -265,16 +270,20 @@ async function runPrompt(ctx, state, prompt, doneText) {
 		PROMPT_TIMEOUT_MS,
 		`the parent's ${doneText}`,
 	);
-	// The children's terminals close after the parent has its results.
-	await waitFor(
-		() => {
-			observe(observation, state.parentTerminal, state.space);
 
-			return descendants(state.parentTerminal).length === 0;
-		},
-		30_000,
-		"the child terminals to close",
-	).catch((error) => observation.leftovers ?? (observation.leftovers = String(error)));
+	// The children's terminals close after the parent has its results.
+	if (childrenClose) {
+		await waitFor(
+			() => {
+				observe(observation, state.parentTerminal, state.space);
+
+				return descendants(state.parentTerminal).length === 0;
+			},
+			30_000,
+			"the child terminals to close",
+		).catch((error) => observation.leftovers ?? (observation.leftovers = String(error)));
+	}
+
 	stopFollowing();
 
 	return observation;
@@ -301,6 +310,64 @@ const checks = [];
 function check(name, ok, detail) {
 	checks.push({ name, ok: Boolean(ok), detail });
 	console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail === undefined ? "" : `: ${JSON.stringify(detail)}`}`);
+}
+
+/** Whether a process with this pid exists (a signal-0 check). */
+function processExists(pid) {
+	try {
+		process.kill(pid, 0);
+
+		return true;
+	} catch (error) {
+		return error.code === "EPERM";
+	}
+}
+
+/** Scenario 6: a continue child whose parent Pi quits first leaves no terminal behind. */
+async function checkParentQuitsFirst(ctx, state) {
+	await runPrompt(
+		ctx,
+		state,
+		`${state.marker} Launch one subagent: name linger-one, agent hc-linger, title "Linger one", task "Reply LINGER-OK". Do not wait for its result: reply exactly LINGER-STARTED right after the launch.`,
+		"LINGER-STARTED",
+		{ childrenClose: false },
+	);
+
+	const child = descendants(state.parentTerminal)
+		.map((address) => hcJson(["get", address]))
+		.find((facts) => facts.labels?.["pi-subagents.background.v1"] === "1");
+
+	const owner = child?.labels?.["pi-subagents.owner.v1"] ?? "";
+	const ownerPid = Number(owner.split("@")[0]);
+	console.log(JSON.stringify({ scenario: "parent quits first", child: child?.address, owner }, null, 1));
+	check(
+		"the continue child's terminal names the parent Pi as its owner",
+		ownerPid > 0 && processExists(ownerPid),
+		owner,
+	);
+	run("herdr-core", ["send", state.parentTerminal, "/quit"]);
+	const quit = await waitFor(() => !processExists(ownerPid), 30_000, "the parent Pi to quit").catch(() => false);
+	check(
+		"the parent Pi quit while its child ran, and its shell kept the parent's terminal alive",
+		quit && hcJson(["get", state.parentTerminal]).state === "live" && child !== undefined,
+	);
+
+	const removed = child
+		? await waitFor(
+				() => tryRun("herdr-core", ["get", child.address, "--json"]).includes("not_found"),
+				LINGER_MS + PROMPT_TIMEOUT_MS,
+				"the reaper to remove the child's terminal",
+			).catch(() => false)
+		: false;
+
+	const parentFile = findParentSession(ctx.sessionDir, state.marker)?.file;
+
+	const childReplied = listJsonlFiles(ctx.sessionDir).some(
+		(file) => file !== parentFile && getAssistantTexts(parseJsonl(file)).some((text) => text.includes("LINGER-OK")),
+	);
+
+	check("the continue child finished its task after its parent quit", childReplied);
+	check("the child's finished terminal was removed, though its parent's shell still runs", removed, child?.address);
 }
 
 async function main() {
@@ -367,6 +434,36 @@ async function main() {
 			"Immediately call block_until_killed once. Do not write any assistant text before that call.",
 			"If a later instruction puts you in report-only mode, obey it and report what happened without tools.",
 		].join(" "),
+	);
+	// Keeps the continue child busy long enough for its parent to quit first (scripts/AGENTS.md: a stalling fixture).
+	writeFileSync(
+		join(ctx.extensionsDir, "linger.ts"),
+		[
+			"export default function (pi) {",
+			'  pi.on("before_agent_start", async (_event, ctx) => {',
+			'    if (process.env.PI_SUBAGENT_NAME !== "linger-one") return;',
+			"    await new Promise((resolve) => {",
+			`      const timer = setTimeout(resolve, ${LINGER_MS});`,
+			'      ctx.signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); });',
+			"    });",
+			"  });",
+			"}",
+			"",
+		].join("\n"),
+		"utf8",
+	);
+	writeChildAgent(
+		ctx,
+		"hc-linger",
+		{
+			mode: "background",
+			"auto-exit": "true",
+			async: "true",
+			"parent-close-policy": "continue",
+			tools: "bash",
+			extensions: "all",
+		},
+		"Reply with exactly the code your task names, and nothing else.",
 	);
 	writeChildAgent(
 		ctx,
@@ -575,6 +672,11 @@ async function main() {
 			nestReply.includes("GRAND-ONE-OK") && nestReply.includes("GRAND-TWO-OK"),
 			nestReply.slice(0, 200),
 		);
+
+		// 6. The parent Pi quits back to its shell while a continue child runs: the shell keeps the parent's terminal
+		// alive, so only the owner label tells that nobody will read the child's output. The child's reaper removes its
+		// finished terminal. Last, because the parent Pi is gone afterwards.
+		await checkParentQuitsFirst(ctx, state);
 	} finally {
 		if (state.parentTerminal) {
 			for (const address of [...descendants(state.parentTerminal), state.parentTerminal]) {

@@ -1,7 +1,7 @@
 import { registerHostedTerminalStatus } from "../../src/tools/hosted-terminal-status.ts";
 import { assert, describe, ExtensionRecorder, extensionContext, it } from "../support/index.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
-import { agentStartEvent, messageEndEvent, sessionStartEvent } from "./extension-events.ts";
+import { agentStartEvent, messageEndEvent, sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 // OSC 7501 program status (https://www.superlogical.com/rex/docs/build/program-status), as Pi's interactive mode
 // reports it: ESC ] 7501 ; state=<s>:app=pi[:msg=<base64 of one line>] ESC \. Titles are OSC 0: ESC ] 0 ; <t> BEL.
@@ -54,10 +54,14 @@ function settle(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 50));
 }
 
-function startedChild(mode: "print" | "tui", output: RecordingTerminal) {
+function startedChild(
+	mode: "print" | "tui",
+	output: RecordingTerminal,
+	handOff: (terminal: string) => Promise<void> = async () => {},
+) {
 	const pi = new ExtensionRecorder();
 	pi.setSessionName(SESSION_NAME);
-	registerHostedTerminalStatus(pi, output);
+	registerHostedTerminalStatus(pi, output, handOff);
 	const ctx = extensionContext({ mode });
 	pi.emit(sessionStartEvent(), ctx);
 
@@ -104,6 +108,35 @@ void describe("hosted background child status", () => {
 			await settle();
 
 			assert.equal(written.at(-1), status("idle"));
+		});
+	});
+
+	void it("hands its terminal to the cleanup when its session ends, whatever the hand-off reports", async () => {
+		await withTerminal(true, "t7", async (output) => {
+			const handedOff: string[] = [];
+
+			const { pi, ctx } = startedChild("print", output, async (terminal) => {
+				handedOff.push(terminal);
+				throw new Error("herdr-core is gone");
+			});
+
+			await pi.emitAndCollect(sessionShutdownEvent(), ctx);
+
+			assert.deepEqual(handedOff, ["t7"]);
+		});
+	});
+
+	void it("hands nothing off from a child that no herdr-core terminal hosts", async () => {
+		await withTerminal(false, "t7", async (output) => {
+			const handedOff: string[] = [];
+
+			const { pi, ctx } = startedChild("print", output, async (terminal) => {
+				handedOff.push(terminal);
+			});
+
+			await pi.emitAndCollect(sessionShutdownEvent(), ctx);
+
+			assert.deepEqual(handedOff, []);
 		});
 	});
 

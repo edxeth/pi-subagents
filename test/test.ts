@@ -544,6 +544,14 @@ await import("./tools/hosted-terminal-status.test.ts");
 
 await import("./mux/herdr-core-work.test.ts");
 
+await import("./mux/herdr-core-ownership.test.ts");
+
+await import("./mux/herdr-core-cleanup.test.ts");
+
+await import("./mux/herdr-core-reaper.test.ts");
+
+await import("./runtime/hosted-terminal-sweep.test.ts");
+
 await import("./mux/herdr-placement.test.ts");
 
 await import("./mux/runtime-probe.test.ts");
