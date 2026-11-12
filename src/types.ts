@@ -1,8 +1,28 @@
-import type { ChildProcess } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
 import type { Claim, WorktreeRecord } from "./worktree/record.ts";
 
 export type DeliveryState = "detached" | "awaited";
+
+/**
+ * What the runtime uses of a background child's process: a spawned `ChildProcess`, or the program of the herdr-core
+ * terminal that hosts the child. `pid` leads the child's process group, which the runtime signals and probes.
+ */
+export interface BackgroundChildProcess extends NodeJS.EventEmitter {
+	readonly pid?: number | undefined;
+	/** Null until the child exits, and after an exit by signal. */
+	readonly exitCode: number | null;
+	/** The signal that ended the child, once it ended by one. */
+	readonly signalCode: NodeJS.Signals | null;
+	/** The program and arguments that started the process. */
+	readonly spawnargs: string[];
+	readonly stdin: Writable | null;
+	readonly stdout: Readable | null;
+	readonly stderr: Readable | null;
+	kill(signal?: NodeJS.Signals): boolean;
+	ref(): void;
+	unref(): void;
+}
 
 export type ParentClosePolicy = "terminate" | "continue";
 
@@ -113,6 +133,8 @@ export interface SubagentResult {
 	ping?: SubagentPing;
 	/** What the end of a worktree child's run tells the parent; rendered after the report in every outcome. */
 	worktreeRunEnd?: WorktreeRunEndReport;
+	/** Why the last run of a background child ran as a plain process instead of in a herdr-core terminal. */
+	backgroundHostFallback?: string;
 }
 
 /**
@@ -192,7 +214,11 @@ export interface RunningSubagent {
 	completionPromise?: Promise<SubagentResult>;
 	spawnWidthSlotAcquired?: boolean;
 	surface?: string;
-	childProcess?: ChildProcess;
+	childProcess?: BackgroundChildProcess;
+	/** The herdr-core terminal a background child runs in, when one hosts it (README "herdr-core children"). */
+	hostedTerminal?: string;
+	/** Why a background child that a herdr-core terminal should host runs as a plain process instead. */
+	backgroundHostFallback?: string;
 	stderrTail?: string;
 	stdoutTail?: string;
 	startTime: number;

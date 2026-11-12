@@ -55,11 +55,10 @@ function isHerdrCoreRuntimeAvailable(): boolean {
 }
 
 /**
- * Each other backend's runtime variable. Set inside a herdr-core terminal, it means Pi runs in that multiplexer, which
- * is nearer to Pi than herdr-core, so that backend keeps priority.
+ * Each other backend's runtime variable, Herdr TUI's apart (see herdrPaneIsNearest). Set inside a herdr-core terminal,
+ * it means Pi runs in that multiplexer, which is nearer to Pi than herdr-core, so that backend keeps priority.
  */
 const OTHER_MUX_RUNTIME_ENV_KEYS = [
-	"HERDR_PANE_ID",
 	"CMUX_SOCKET_PATH",
 	"TMUX",
 	"ZELLIJ",
@@ -67,8 +66,18 @@ const OTHER_MUX_RUNTIME_ENV_KEYS = [
 	"WEZTERM_UNIX_SOCKET",
 ] as const;
 
+/**
+ * Whether a Herdr TUI pane is nearer to Pi than the herdr-core terminal. A herdr-core terminal gets the environment its
+ * server started with, so a server started from a Herdr TUI pane hands that pane's HERDR_PANE_ID to every terminal.
+ * Each terminal names its own emulator in TERM_PROGRAM (herdr-core sets `ghostty`), and a Herdr TUI pane sets `herdr`,
+ * so only a HERDR_PANE_ID that comes with TERM_PROGRAM=herdr belongs to the pane Pi runs in.
+ */
+function herdrPaneIsNearest(): boolean {
+	return !!process.env.HERDR_PANE_ID?.trim() && process.env.TERM_PROGRAM === "herdr";
+}
+
 function hasOtherMuxRuntimeEnv(): boolean {
-	return OTHER_MUX_RUNTIME_ENV_KEYS.some((key) => !!process.env[key]);
+	return herdrPaneIsNearest() || OTHER_MUX_RUNTIME_ENV_KEYS.some((key) => !!process.env[key]);
 }
 
 export function isCmuxAvailable(): boolean {
@@ -102,14 +111,12 @@ export function getMuxBackend(): MuxBackend | null {
 
 	if (pref === "herdr-core") return isHerdrCoreRuntimeAvailable() ? "herdr-core" : null;
 
-	// Outside a Herdr pane, `herdr pane current --current` still answers with the TUI's focused pane, so the Herdr check
-	// passes anywhere on a machine that runs a Herdr TUI server. In a herdr-core terminal, Herdr TUI therefore counts only
-	// when its own pane variable says Pi runs in one.
+	// In a herdr-core terminal, Herdr TUI counts only when its pane is nearer to Pi than the terminal.
 	const inHerdrCore = isHerdrCoreRuntimeAvailable();
 
 	if (inHerdrCore && !hasOtherMuxRuntimeEnv()) return "herdr-core";
 
-	if ((!inHerdrCore || !!process.env.HERDR_PANE_ID) && isHerdrMuxRuntimeAvailable()) return "herdr";
+	if ((!inHerdrCore || herdrPaneIsNearest()) && isHerdrMuxRuntimeAvailable()) return "herdr";
 
 	if (isCmuxRuntimeAvailable()) return "cmux";
 
@@ -126,7 +133,7 @@ export function getMuxBackend(): MuxBackend | null {
 
 /**
  * Whether getMuxBackend() chooses herdr-core, decided without probing the Herdr TUI CLI, which runs `herdr` with no
- * timeout. In a herdr-core terminal Herdr TUI competes only when HERDR_PANE_ID is set; that case answers false and
+ * timeout. In a herdr-core terminal Herdr TUI competes only when its pane is nearer to Pi; that case answers false and
  * leaves Herdr TUI's own bounded checks to the caller.
  */
 export function isHerdrCoreBackendSelected(): boolean {
@@ -138,7 +145,7 @@ export function isHerdrCoreBackendSelected(): boolean {
 
 	if (!hasOtherMuxRuntimeEnv()) return true;
 
-	if (process.env.HERDR_PANE_ID) return false;
+	if (herdrPaneIsNearest()) return false;
 
 	return !(
 		isCmuxRuntimeAvailable() ||
@@ -146,6 +153,19 @@ export function isHerdrCoreBackendSelected(): boolean {
 		isZellijRuntimeAvailable() ||
 		isWezTermRuntimeAvailable()
 	);
+}
+
+/**
+ * Whether background children run in herdr-core terminals: herdr-core is the backend getMuxBackend() chooses. Decided
+ * from the environment as isHerdrCoreBackendSelected() decides it, except where a Herdr TUI pane says it is nearer to
+ * Pi: only there, at launch and never at session start, the Herdr TUI CLI decides, as it does for getMuxBackend().
+ */
+export function hostsBackgroundChildren(): boolean {
+	if (isHerdrCoreBackendSelected()) return true;
+
+	if (muxPreference() || !isHerdrCoreRuntimeAvailable() || !herdrPaneIsNearest()) return false;
+
+	return getMuxBackend() === "herdr-core";
 }
 
 export function isMuxAvailable(): boolean {

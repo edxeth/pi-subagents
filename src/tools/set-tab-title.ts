@@ -1,5 +1,6 @@
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isSetTabTitleToolEnabled } from "../agents/titles.ts";
+import { isHostedTerminalChild, type TerminalOutput, writeHostedTerminalTitle } from "./hosted-terminal-status.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { SET_TAB_TITLE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
@@ -60,7 +61,8 @@ export function shouldRegisterSetTabTitleTool(deniedTools: ReadonlySet<string>):
  * and workspace. Safe to call from both parent and child (mandatory)
  * extension entry points.
  */
-export function registerSetTabTitleTool(pi: ExtensionAPI): void {
+/** `output`: where a hosted print-mode child writes its own terminal title (its standard output). */
+export function registerSetTabTitleTool(pi: ExtensionAPI, output: TerminalOutput = process.stdout): void {
 	if (!isSetTabTitleToolEnabled()) return;
 	pi.registerTool({
 		name: SET_TAB_TITLE_TOOL_NAME,
@@ -69,7 +71,7 @@ export function registerSetTabTitleTool(pi: ExtensionAPI): void {
 		description: SET_TAB_TITLE_DESCRIPTION,
 		promptSnippet: SET_TAB_TITLE_DESCRIPTION,
 		parameters: buildSetTabTitleParams(),
-		execute: async (_toolCallId, params): Promise<AgentToolResult> => {
+		execute: async (_toolCallId, params, _signal, _onUpdate, ctx): Promise<AgentToolResult> => {
 			// Pi validates against the registered schema; the plain-JSON fallback
 			// path delivers untyped params, so narrow before use.
 			if (!isSetTabTitleParams(params)) throw new Error("set_tab_title requires a string title.");
@@ -78,7 +80,8 @@ export function registerSetTabTitleTool(pi: ExtensionAPI): void {
 			// graph, so it must not load before the optional-loader fallback has
 			// registered this tool. Nothing here may touch runtime state (see the
 			// module comment above).
-			const { isMuxAvailable, muxSetupHint, renameCurrentTab, renameWorkspace } = await import("../mux.ts");
+			const { isMuxAvailable, muxSetupHint, renameCurrentTab, renameWorkspace, titlesOwnTerminal } =
+				await import("../mux.ts");
 
 			if (!isMuxAvailable()) {
 				return {
@@ -93,8 +96,14 @@ export function registerSetTabTitleTool(pi: ExtensionAPI): void {
 			}
 
 			try {
-				renameCurrentTab(params.title);
-				renameWorkspace(params.title);
+				if (titlesOwnTerminal()) {
+					// Print mode has no UI to set it: a hosted background child writes to its terminal itself.
+					if (ctx.hasUI) ctx.ui.setTitle(params.title);
+					else if (isHostedTerminalChild(ctx.mode, output)) writeHostedTerminalTitle(params.title, output);
+				} else {
+					renameCurrentTab(params.title);
+					renameWorkspace(params.title);
+				}
 
 				return {
 					content: [{ type: "text" as const, text: `Title set to: ${params.title}` }],

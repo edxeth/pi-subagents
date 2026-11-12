@@ -313,7 +313,14 @@ async function discardLaunchedWorktree(worktree: LaunchedChildWorktree): Promise
 	await removeRecordsFolder(worktree.claim.folder);
 }
 
-/** Run a launch step after the worktree exists; when it fails, the child never starts, so its worktree is discarded. */
+/** A launch step that failed after its child may have started: nothing proves the child never ran. */
+export class ChildMayHaveStartedError extends Error {}
+
+/**
+ * Run a launch step after the worktree exists. When it fails, the child never started, so its worktree is discarded;
+ * a step that fails with ChildMayHaveStartedError keeps the worktree, branch, records and claim, as an unconfirmed
+ * start does, and its error says so.
+ */
 export async function runDiscardingOnFailure<T>(
 	worktree: LaunchedChildWorktree | undefined,
 	step: () => Promise<T>,
@@ -323,6 +330,13 @@ export async function runDiscardingOnFailure<T>(
 	try {
 		return await step();
 	} catch (error) {
+		if (error instanceof ChildMayHaveStartedError) {
+			throw new Error(
+				`${error.message}; the child may have started, so its child worktree ${worktree.created.worktreePath}, branch ${worktree.created.branch}, records, and claim are kept`,
+				{ cause: error },
+			);
+		}
+
 		return failAfterCleanup(error instanceof Error ? error : new Error(String(error)), () =>
 			discardLaunchedWorktree(worktree),
 		);

@@ -12,7 +12,9 @@ import {
 	it,
 	rmSync,
 	toolContext,
+	useOnlyFakeHerdrCore,
 	writeExecutable,
+	writeFakeHerdrApp,
 } from "../support/index.ts";
 
 const executeContext = toolContext({ hasUI: false, cwd: process.cwd() });
@@ -153,6 +155,62 @@ void describe("set_tab_title tool registration and identity results", () => {
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
+		});
+	});
+
+	void it("sets only the terminal title of a herdr-core child, never its parent's shared app tab or space", async () => {
+		await withOptIn("1", async () => {
+			const dir = createTestDir();
+			useOnlyFakeHerdrCore(dir);
+			const appLog = writeFakeHerdrApp(dir);
+			process.env.FAKE_HC_LABELS = '{"herdr.space":"spa1","herdr.tab":"tb1"}';
+			process.env.PI_SUBAGENT_NAME = "worker";
+			const context = toolContext({ hasUI: true, cwd: dir });
+
+			const recorder = new ExtensionRecorder();
+			registerSetTabTitleTool(recorder.api);
+			const tool = recorder.tools.get(SET_TAB_TITLE_TOOL_NAME);
+			assert.ok(tool);
+
+			const result = await tool.execute("title-core", { title: "Phase 2" }, undefined, undefined, context);
+
+			assert.equal(textOf(result), "Title set to: Phase 2");
+			assert.deepEqual(context.ui.titles, ["Phase 2"]);
+			assert.throws(() => readFileSync(appLog, "utf8"), /ENOENT/, "no herdr-app call renames the shared tab");
+		});
+	});
+
+	void it("writes the terminal title itself in a herdr-core background child, which has no UI in print mode", async () => {
+		await withOptIn("1", async () => {
+			const dir = createTestDir();
+			useOnlyFakeHerdrCore(dir);
+			const appLog = writeFakeHerdrApp(dir);
+			process.env.PI_SUBAGENT_NAME = "worker";
+			const written: string[] = [];
+
+			// The child's standard output is the terminal of its hosted herdr-core terminal.
+			const terminal = {
+				isTTY: true,
+				write: (text: string) => {
+					written.push(text);
+
+					return true;
+				},
+			};
+
+			const context = toolContext({ hasUI: false, mode: "print", cwd: dir });
+
+			const recorder = new ExtensionRecorder();
+			registerSetTabTitleTool(recorder.api, terminal);
+			const tool = recorder.tools.get(SET_TAB_TITLE_TOOL_NAME);
+			assert.ok(tool);
+
+			const result = await tool.execute("title-hosted", { title: "Phase 3" }, undefined, undefined, context);
+
+			assert.equal(textOf(result), "Title set to: Phase 3");
+			// OSC 0: ESC ] 0 ; <title> BEL.
+			assert.deepEqual(written, ["\x1b]0;Phase 3\x07"]);
+			assert.throws(() => readFileSync(appLog, "utf8"), /ENOENT/, "no herdr-app call renames the shared tab");
 		});
 	});
 

@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { once } from "node:events";
-import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
+import { startHostedBackgroundChild } from "../launch/background-host.ts";
+import { getPiInvocation, getSubagentChildProcessEnv, type PiInvocation } from "../launch/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs } from "../launch/resume.ts";
@@ -8,11 +9,11 @@ import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "../
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
 import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
 import { getZellijShellCommand, resolveZellijTarget } from "../mux/zellij-runtime.ts";
-import { createSurface, getMuxBackend, sendShellCommand } from "../mux.ts";
+import { createSurface, getMuxBackend, sendShellCommandToNewSurface } from "../mux.ts";
 import { resolveResumeHerdrPlacementPolicy, resolveResumeZellijPlacementPolicy } from "./resume-invocation.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
-import type { RunningSubagent } from "../types.ts";
+import type { BackgroundChildProcess, RunningSubagent } from "../types.ts";
 
 export interface ResumeDeliveryInput {
 	running: RunningSubagent;
@@ -54,11 +55,13 @@ export interface ResumeInteractiveDeliveryInput extends ResumeDeliveryInput {
  * running record.
  */
 export async function deliverResumedBackground(input: ResumeDeliveryInput): Promise<void> {
-	let child: ReturnType<typeof spawn>;
+	let child: BackgroundChildProcess;
 
 	try {
-		// Building the invocation (a malformed PI_SUBAGENT_PI_COMMAND) and a spawn that Node refuses at once both fail before any process exists.
-		child = spawnResumedBackground(input);
+		// Building the invocation (a malformed PI_SUBAGENT_PI_COMMAND) and a spawn that Node refuses at once both fail before any
+		// process exists. A hosted start fails only before its launcher may start the child (src/launch/background-host.ts).
+		const invocation = resumedBackgroundInvocation(input);
+		child = hostResumedBackground(input, invocation) ?? spawnResumedBackground(input, invocation);
 	} catch (error) {
 		throw notStarted(error instanceof Error ? error : new Error(String(error)));
 	}
@@ -88,13 +91,41 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput): Prom
 	}
 }
 
-function spawnResumedBackground(input: ResumeDeliveryInput): ReturnType<typeof spawn> {
-	const invocation = getPiInvocation([
+function resumedBackgroundInvocation(input: ResumeDeliveryInput) {
+	return getPiInvocation([
 		...buildResumePiArgs(input.sessionFile, "background"),
 		...input.extensionArgs,
 		...input.parityArgs,
 	]);
+}
 
+/** The resumed run in a herdr-core terminal of its own, when herdr-core is the backend (src/launch/background-host.ts). */
+function hostResumedBackground(
+	input: ResumeDeliveryInput,
+	invocation: PiInvocation,
+): BackgroundChildProcess | undefined {
+	const outcome = startHostedBackgroundChild({
+		name: input.name,
+		invocation,
+		cwd: input.resumeCwd,
+		envOverrides: input.resumeEnvVars,
+		denyPatterns: resolveDenyEnvPatterns(input.invocationMetadata?.denyEnv),
+		parentClosePolicy: input.running.parentClosePolicy,
+		stdinText: input.expandedTask,
+		// A terminal merges stdout and stderr, so its output stands for both tails.
+		onOutput: (tail) => {
+			input.running.stdoutTail = tail;
+			input.running.stderrTail = tail;
+		},
+	});
+
+	input.running.hostedTerminal = outcome?.kind === "hosted" ? outcome.terminal : undefined;
+	input.running.backgroundHostFallback = outcome?.kind === "fallback" ? outcome.reason : undefined;
+
+	return outcome?.kind === "hosted" ? outcome.child : undefined;
+}
+
+function spawnResumedBackground(input: ResumeDeliveryInput, invocation: PiInvocation): ReturnType<typeof spawn> {
 	const spawnOptions: SpawnOptions = {
 		detached: true,
 		stdio: input.running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
@@ -258,7 +289,7 @@ async function deliverResumeShellCommand(
 			const deliveredSurface = requireCreatedResumeSurface(surface);
 
 			await new Promise<void>((settle) => setTimeout(settle, input.runtime.getShellReadyDelayMs()));
-			sendShellCommand(deliveredSurface, command);
+			sendShellCommandToNewSurface(deliveredSurface, command);
 		}
 
 		input.running.surface = surface;
@@ -275,7 +306,7 @@ function resolveResumeHerdrContext(
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
 	backend: ReturnType<typeof getMuxBackend>,
 ): { policy: ReturnType<typeof resolveResumeHerdrPlacementPolicy> } | undefined {
-	return backend === "herdr"
+	return backend === "herdr" || backend === "herdr-core"
 		? {
 				policy: resolveResumeHerdrPlacementPolicy(invocationMetadata, process.env.PI_SUBAGENT_HERDR_PLACEMENT),
 			}

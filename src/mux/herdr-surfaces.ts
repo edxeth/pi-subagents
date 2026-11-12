@@ -63,7 +63,7 @@ function numberedHerdrTabTitle(title: string, tabNumber: number | undefined): st
 	return `${tabNumber}: ${cleanTitle}`;
 }
 
-function isSubagentProcess(): boolean {
+export function isSubagentProcess(): boolean {
 	return !!(process.env.PI_SUBAGENT_NAME || process.env.PI_SUBAGENT_SESSION);
 }
 
@@ -106,7 +106,7 @@ export function resolveHerdrPlacementPolicy(value = process.env.PI_SUBAGENT_HERD
 	);
 }
 
-function canSplitHerdrPane(pane: HerdrPaneRect, direction: HerdrSplitDirection, ratio: number): boolean {
+export function canSplitHerdrPane(pane: HerdrPaneRect, direction: HerdrSplitDirection, ratio: number): boolean {
 	// Both halves must clear the minimum. Herdr spends ~1 cell on the split
 	// border, so this is one cell optimistic; harmless at the 50-col floor.
 	const minimums = herdrMinimums();

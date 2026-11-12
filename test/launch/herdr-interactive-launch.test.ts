@@ -39,6 +39,7 @@ function clearMuxRuntimeEnv(): void {
 	delete process.env.WEZTERM_UNIX_SOCKET;
 	delete process.env.ZELLIJ;
 	delete process.env.ZELLIJ_SESSION_NAME;
+	delete process.env.HERDR_ENV;
 	delete process.env.HERDR_PANE_ID;
 	delete process.env.HERDR_TAB_ID;
 	delete process.env.HERDR_WORKSPACE_ID;
@@ -140,6 +141,8 @@ function useFakeHerdr(): FakeHerdr {
 	const dir = createTestDir();
 	const logFile = writeFakeHerdr(dir);
 	clearMuxRuntimeEnv();
+	process.env.HERDR_ENV = "1";
+	process.env.HERDR_PANE_ID = "w1:p1";
 	process.env.PATH = dir;
 
 	return { dir, logFile };
@@ -842,9 +845,43 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(running.surface, "t7");
 		assert.equal(running.parentClosePolicy, "continue");
 		assert.ok(
-			herdrCoreCalls(logFile).includes("run --bg --json --no-notify --parent t1 --outlive-parent"),
+			herdrCoreCalls(logFile).some((line) =>
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+ --outlive-parent$/.test(line),
+			),
 			herdrCoreCalls(logFile).join("\n"),
 		);
+	});
+
+	void it("closes the herdr-core child terminal it started when the launch command never arrives", async () => {
+		clearMuxRuntimeEnv();
+		const logFile = useOnlyFakeHerdrCore(createTestDir());
+		process.env.FAKE_HC_SEND_EXIT = "9";
+		const cwd = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_CODING_AGENT_DIR = join(cwd, "agent-config");
+		mkdirSync(join(cwd, "agent-config", "agents"), { recursive: true });
+		const parentSession = writeParentSession(cwd);
+
+		await assert.rejects(
+			launchInteractiveSubagent(
+				{ name: "unsent-child", title: "Unsent child", task: "Never runs.", agent: "general" },
+				{
+					cwd,
+					parentModelRef: "parent/provider-model",
+					parentThinking: "medium",
+					sessionManager: {
+						getSessionFile: () => parentSession,
+						getSessionId: () => "parent-session-id",
+						getLeafId: () => "asst-001",
+					},
+				},
+				{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+			),
+			/herdr-core send t7 failed: send refused/,
+		);
+
+		const calls = herdrCoreCalls(logFile);
+		assert.deepEqual(calls.slice(-2), ["kill t7", "rm t7"], calls.join("\n"));
 	});
 
 	void it("keeps background launches independent of Herdr mux availability", async () => {

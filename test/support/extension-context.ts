@@ -44,6 +44,9 @@ export interface RecordingUi extends ExtensionUIContext {
 
 	/** Custom-component requests: the factory plus the options it was given. */
 	customRequests: Array<{ factory: CustomFactory; options?: CustomOptions }>;
+
+	/** Terminal titles set via `setTitle`, in order. */
+	titles: string[];
 }
 
 /** Method overrides for the recording UI; every other member keeps its neutral behavior. */
@@ -71,6 +74,8 @@ class RecordingUiController implements RecordingUi {
 	readonly widgets: Array<{ key: string; content: WidgetContent; options?: WidgetOptions }> = [];
 
 	readonly customRequests: Array<{ factory: CustomFactory; options?: CustomOptions }> = [];
+
+	readonly titles: string[] = [];
 
 	private readonly overrides: RecordingUiOverrides;
 
@@ -141,7 +146,9 @@ class RecordingUiController implements RecordingUi {
 
 	setHeader(_factory: Parameters<ExtensionUIContext["setHeader"]>[0]): void {}
 
-	setTitle(_title: string): void {}
+	setTitle(title: string): void {
+		this.titles.push(title);
+	}
 
 	custom<T>(factory: CustomFactoryOf<T>, options?: CustomOptions): Promise<T> {
 		this.customRequests.push({ factory, options });

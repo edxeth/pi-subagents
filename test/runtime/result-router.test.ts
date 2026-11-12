@@ -501,6 +501,31 @@ void describe("result router", () => {
 		);
 	});
 
+	void it("warns in a help request that the child's last run was a plain process instead of a herdr-core terminal", () => {
+		const { pi, sent } = recordingParent();
+		const running = makeRunning();
+		setRunningSubagentForTest(running);
+
+		routeSubagentOutcome({
+			pi,
+			running,
+			result: makeResult({
+				ping: { name: "Result child", message: "Need parent input." },
+				backgroundHostFallback: "herdr-core terminal t7 reports no program pid",
+			}),
+			formatElapsed: (seconds) => `${seconds}s`,
+			updateWidget: () => {},
+		});
+
+		assert.equal(sent[0].customType, "subagent_ping");
+		assert.match(
+			sent[0].content,
+			new RegExp(
+				`\\n\\nWarning: background sub-agent "${running.name}" runs as a plain process, not in a herdr-core terminal: herdr-core terminal t7 reports no program pid\\.`,
+			),
+		);
+	});
+
 	void it("keeps a ping whose child could not be confirmed stopped, and warns before any resume", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();

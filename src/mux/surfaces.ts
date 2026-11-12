@@ -5,15 +5,12 @@ import {
 	createHerdrSplit,
 	createHerdrSurface,
 	type HerdrPlacementContext,
+	isSubagentProcess,
 	renameHerdrCurrentTab,
 	renameHerdrCurrentWorkspace,
 } from "./herdr-surfaces.ts";
-import {
-	createHerdrCoreSurface,
-	type HerdrCoreSurfaceOptions,
-	renameHerdrCoreSpace,
-	renameHerdrCoreTab,
-} from "./herdr-core.ts";
+import { renameHerdrCoreSpace, renameHerdrCoreTab } from "./herdr-core.ts";
+import { createHerdrCoreChildSurface, type HerdrCoreSurfaceOptions } from "./herdr-core-placement.ts";
 import { createZellijSurface, type ZellijPlacementContext } from "./zellij-placement.ts";
 
 const DEFAULT_INTERACTIVE_MIN_COLUMNS = 50;
@@ -29,8 +26,9 @@ function positiveNumber(value: string | undefined): number | undefined {
 // ── Surface creation ───────────────────────────────────────────────────────
 
 export interface SurfaceCreationOptions {
+	/** Herdr placement, read by both Herdr backends. */
 	herdr?: HerdrPlacementContext;
-	herdrCore?: HerdrCoreSurfaceOptions;
+	herdrCore?: Pick<HerdrCoreSurfaceOptions, "parentClosePolicy">;
 	zellij?: ZellijPlacementContext;
 }
 
@@ -57,8 +55,13 @@ export async function createSurface(name: string, options?: SurfaceCreationOptio
 		return createHerdrSurface(name, options?.herdr);
 	}
 
-	// Without a policy from the caller, the child ends with its parent: the default parent-close-policy.
-	if (backend === "herdr-core") return createHerdrCoreSurface(options?.herdrCore ?? { parentClosePolicy: "terminate" });
+	if (backend === "herdr-core") {
+		return createHerdrCoreChildSurface(name, {
+			// Without a policy from the caller, the child ends with its parent: the default parent-close-policy.
+			parentClosePolicy: options?.herdrCore?.parentClosePolicy ?? "terminate",
+			policy: options?.herdr?.policy,
+		});
+	}
 
 	return createSurfaceSplit(name, "right");
 }
@@ -309,10 +312,19 @@ export function createSurfaceSplit(
 
 	if (backend === "zellij") return createZellijSplit(name, direction, fromSurface);
 
-	// The Herdr app places a labeled child terminal itself; herdr-core takes no direction or source pane.
-	if (backend === "herdr-core") return createHerdrCoreSurface({ parentClosePolicy: "terminate" });
+	// Labels pick the tab, never a direction or source pane: an explicit split stays in the parent's tab.
+	if (backend === "herdr-core")
+		return createHerdrCoreChildSurface(name, { parentClosePolicy: "terminate", policy: "right" });
 
 	return createHerdrSplit(name, direction, fromSurface);
+}
+
+/**
+ * Whether set_tab_title names only this Pi's own terminal: a herdr-core child shares its parent's app tab, and the
+ * app shows each pane's terminal title as its header (Herdr TUI renames the child's pane instead).
+ */
+export function titlesOwnTerminal(): boolean {
+	return getMuxBackend() === "herdr-core" && isSubagentProcess();
 }
 
 export function renameCurrentTab(title: string): void {
@@ -372,8 +384,9 @@ export function renameCurrentTab(title: string): void {
 		return;
 	}
 
+	// A child shares its parent's tab and names only its own terminal (set_tab_title sets the terminal title).
 	if (backend === "herdr-core") {
-		renameHerdrCoreTab(title);
+		if (!isSubagentProcess()) renameHerdrCoreTab(title);
 
 		return;
 	}
@@ -430,7 +443,7 @@ export function renameWorkspace(title: string): void {
 	}
 
 	if (backend === "herdr-core") {
-		renameHerdrCoreSpace(title);
+		if (!isSubagentProcess()) renameHerdrCoreSpace(title);
 
 		return;
 	}

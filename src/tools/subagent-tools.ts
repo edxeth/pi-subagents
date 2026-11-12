@@ -47,6 +47,7 @@ import {
 	SUBAGENT_TOOL_EXPOSURE,
 	SUBAGENT_TOOL_NAME,
 } from "./tool-names.ts";
+import { backgroundHostFallbackWarning } from "../runtime/background-host-note.ts";
 import { worktreeFallbackWarning } from "./worktree-fallback-warning.ts";
 
 // getSubagentNameError enforces the name syntax, so the description states it in words only.
@@ -413,6 +414,7 @@ export function registerSubagentCoreTools(
 				const warnings = prepared.flatMap((entry, index) => [
 					entry.warning?.message ?? "",
 					worktreeFallbackWarning(launched[index]) ?? "",
+					backgroundHostFallbackWarning(launched[index]) ?? "",
 				]);
 
 				const warningPrefix = warnings.filter(Boolean).join("\n\n");

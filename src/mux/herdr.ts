@@ -401,18 +401,25 @@ export function renameHerdrWorkspace(workspaceId: string, title: string): void {
 	runHerdrApi("workspace rename", ["workspace", "rename", workspaceId, title]);
 }
 
+/**
+ * Whether Pi runs in a Herdr TUI pane. A reachable server is not enough: outside every Herdr pane, `herdr pane
+ * current --current` still answers with the TUI's focused pane, so a stray server would capture children into a pane
+ * Pi does not run in. Herdr marks its own panes with HERDR_ENV=1 and HERDR_PANE_ID, and the server must confirm that
+ * pane as current (the predicate the work reporter in herdr-work.ts already uses).
+ */
 export function isHerdrRuntimeAvailable(
 	hasCommand: (command: string) => boolean = (command) => defaultMuxRuntimeProbe.hasCommand(command),
 ): boolean {
-	if (!hasCommand("herdr")) return false;
+	const paneId = process.env.HERDR_PANE_ID?.trim();
+
+	if (process.env.HERDR_ENV !== "1" || !paneId || !hasCommand("herdr")) return false;
 
 	try {
 		const status = getHerdrServerStatus();
 
 		if (!status.running || !status.compatible) return false;
-		getHerdrCurrentPane();
 
-		return true;
+		return getHerdrCurrentPane().paneId === paneId;
 	} catch {
 		return false;
 	}

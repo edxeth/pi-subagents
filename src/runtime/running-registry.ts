@@ -3,6 +3,7 @@ import { inboxPathForSession } from "../session/inbox.ts";
 import type { CompletedSubagentResult, RunningSubagent, StartedSubagentToolDetails, SubagentResult } from "../types.ts";
 import type { SubagentToolResult } from "./state.ts";
 import type { TrackedSubagentMatch } from "./wait.ts";
+import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import { deliverCompletedSubagentResult, routeSubagentOutcome } from "./result-router.ts";
 import {
 	clearSubagentShutdownTimer,
@@ -188,10 +189,12 @@ function worktreeSentence(running: Pick<RunningSubagent, "worktree">): string {
 }
 
 /** The text of an async `subagent_resume` result. */
-export function formatResumedSubagentText(running: Pick<RunningSubagent, "name" | "worktree">): string {
+export function formatResumedSubagentText(
+	running: Pick<RunningSubagent, "name" | "worktree" | "backgroundHostFallback">,
+): string {
 	const sentence = worktreeSentence(running);
 
-	return `Session "${running.name}" resumed.${sentence ? ` ${sentence}` : ""}`;
+	return `Session "${running.name}" resumed.${sentence ? ` ${sentence}` : ""}${formatBackgroundHostFallbackNote(running)}`;
 }
 
 function getStartedSubagentResult(running: RunningSubagent) {

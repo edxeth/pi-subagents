@@ -46,6 +46,7 @@ function clearMuxRuntimeEnv(): void {
 	delete process.env.WEZTERM_UNIX_SOCKET;
 	delete process.env.ZELLIJ;
 	delete process.env.ZELLIJ_SESSION_NAME;
+	delete process.env.HERDR_ENV;
 	delete process.env.HERDR_PANE_ID;
 	delete process.env.HERDR_TAB_ID;
 	delete process.env.HERDR_WORKSPACE_ID;
@@ -309,6 +310,9 @@ function useFakeHerdr(mode = "available") {
 	const screenFile = join(dir, "herdr-screen.txt");
 	writeFileSync(screenFile, "herdr line 1\nherdr line 2\n");
 	clearMuxRuntimeEnv();
+	// Pi runs in the pane the fake server reports as current.
+	process.env.HERDR_ENV = "1";
+	process.env.HERDR_PANE_ID = "w1:p1";
 	process.env.PATH = dir;
 	process.env.FAKE_HERDR_LOG = logFile;
 	process.env.FAKE_HERDR_MODE = mode;
@@ -329,6 +333,26 @@ void describe("Herdr mux backend", async () => {
 			assert.equal(isHerdrAvailable(), true);
 			assert.equal(isMuxAvailable(), true);
 			assert.equal(getMuxBackend(), "herdr");
+		});
+
+		void it("does not select Herdr outside a Herdr pane, though the server answers with its focused pane", async () => {
+			useFakeHerdr();
+			delete process.env.HERDR_ENV;
+
+			assert.equal(isHerdrAvailable(), false, "no HERDR_ENV");
+
+			process.env.HERDR_ENV = "1";
+			delete process.env.HERDR_PANE_ID;
+
+			assert.equal(isHerdrAvailable(), false, "no HERDR_PANE_ID");
+			assert.equal(getMuxBackend(), null);
+		});
+
+		void it("does not select Herdr when the server's current pane is not the pane Pi runs in", async () => {
+			useFakeHerdr();
+			process.env.HERDR_PANE_ID = "w1:p9";
+
+			assert.equal(isHerdrAvailable(), false);
 		});
 
 		void it("does not select Herdr when the herdr command is missing", async () => {

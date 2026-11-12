@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawn } from "node:child_process";
 
@@ -13,6 +13,9 @@ import { spawn } from "node:child_process";
 // parent used, in whatever shell the mux pane provided.
 
 const capsulePath = process.argv[2];
+
+/** How often a launcher held by a start gate looks for the gate file. */
+const START_GATE_POLL_MS = 25;
 
 if (!capsulePath) {
 	process.stderr.write("run-child: missing capsule path\n");
@@ -144,40 +147,100 @@ function writeMarker(path, text) {
 
 let started = false;
 
-const child = spawn(capsule.command, capsule.args, {
-	cwd: capsule.cwd || undefined,
-	env,
-	stdio: "inherit",
-});
+const stdinText = isString(capsule.stdinText) ? capsule.stdinText : undefined;
 
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-	process.on(signal, () => child.kill(signal));
+let stdin = "inherit";
+
+if (stdinText !== undefined) stdin = "pipe";
+else if (capsule.stdinIgnore === true) stdin = "ignore";
+
+// Forwarded by default. Without forwarding, the launcher still handles each signal, so it lives until the child exits
+// and the terminal is not hung up under a child that is still shutting down.
+const forwardSignals = capsule.forwardSignals !== false;
+
+let child;
+
+for (const [signal, number] of [
+	["SIGINT", 2],
+	["SIGTERM", 15],
+	["SIGHUP", 1],
+]) {
+	process.on(signal, () => {
+		// Before the child exists there is nothing to forward to or wait for.
+		if (!child) process.exit(128 + number);
+
+		if (forwardSignals) child.kill(signal);
+	});
 }
 
-child.on("spawn", () => {
-	started = true;
-	writeMarker(capsule.spawnedFile, `${child.pid}\n`);
-});
+function startChild() {
+	child = spawn(capsule.command, capsule.args, {
+		cwd: capsule.cwd || undefined,
+		env,
+		stdio: [stdin, "inherit", "inherit"],
+	});
 
-child.on("error", (error) => {
-	clearProcessId();
-	const message = error?.message ?? String(error);
-
-	// An error after the spawn event (a failed kill) does not mean the child never ran.
-	if (!started) writeMarker(capsule.spawnFailedFile, `${message}\n`);
-	process.stderr.write(`run-child: ${message}\n`);
-	process.exit(1);
-});
-
-child.on("exit", (code, signal) => {
-	clearProcessId();
-
-	if (signal) {
-		// Re-raise with default handlers so the launcher dies by the same signal;
-		// our forwarders would otherwise swallow the self-kill and exit 0.
-		for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.removeAllListeners(name);
-		process.kill(process.pid, signal);
-	} else {
-		process.exit(code ?? 1);
+	if (stdinText !== undefined) {
+		// A child that exits before reading its input closes the pipe; that says nothing about how the child ran.
+		child.stdin.on("error", (error) => process.stderr.write(`run-child: stdin: ${error?.message ?? error}\n`));
+		child.stdin.end(stdinText);
 	}
-});
+
+	child.on("spawn", () => {
+		started = true;
+		writeMarker(capsule.spawnedFile, `${child.pid}\n`);
+	});
+
+	child.on("error", (error) => {
+		clearProcessId();
+		const message = error?.message ?? String(error);
+
+		// An error after the spawn event (a failed kill) does not mean the child never ran.
+		if (!started) writeMarker(capsule.spawnFailedFile, `${message}\n`);
+		process.stderr.write(`run-child: ${message}\n`);
+		process.exit(1);
+	});
+
+	child.on("exit", (code, signal) => {
+		clearProcessId();
+
+		if (signal) {
+			// Re-raise with default handlers so the launcher dies by the same signal;
+			// our forwarders would otherwise swallow the self-kill and exit 0.
+			for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.removeAllListeners(name);
+			process.kill(process.pid, signal);
+		} else {
+			process.exit(code ?? 1);
+		}
+	});
+}
+
+// A start gate holds the child until the parent writes the gate file: the parent opens it only once it tracks this
+// launcher's process, so a launcher the parent lost never starts the child, and the parent can start it elsewhere.
+const startGateFile = isString(capsule.startGateFile) ? capsule.startGateFile : "";
+
+if (startGateFile) {
+	const deadline = Date.now() + (Number.isFinite(capsule.startGateTimeoutMs) ? capsule.startGateTimeoutMs : 0);
+
+	const gateCheck = setInterval(() => {
+		if (existsSync(startGateFile)) {
+			clearInterval(gateCheck);
+
+			try {
+				unlinkSync(startGateFile);
+				rmdirSync(dirname(startGateFile));
+			} catch {
+				// The gate opened; leftover gate files are the parent's to remove.
+			}
+
+			startChild();
+		} else if (Date.now() >= deadline) {
+			clearInterval(gateCheck);
+			clearProcessId();
+			process.stderr.write("run-child: the parent did not open the start gate in time; the child was not started\n");
+			process.exit(3);
+		}
+	}, START_GATE_POLL_MS);
+} else {
+	startChild();
+}

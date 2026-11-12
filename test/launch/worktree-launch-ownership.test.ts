@@ -5,7 +5,7 @@ import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background
 import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "../../src/launch/interactive.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { gitOut, isolateGitForSuite } from "../support/git-repository.ts";
-import { assert, join, writeExecutable } from "../support/index.ts";
+import { assert, join, useOnlyFakeHerdrCore, writeExecutable } from "../support/index.ts";
 import {
 	assertNoChildWorktreeLeft,
 	coordinate,
@@ -71,6 +71,14 @@ function launchInteractive(fixture: Fixture, agent: string, spawnAcknowledgement
 	}
 
 	return launchInteractiveSubagent(params(agent), launchContext(fixture.repo, fixture.parentSession), runtime);
+}
+
+/** Make herdr-core the backend, with a fake that starts child terminals but refuses to send them a command. */
+function useHerdrCoreRefusingSends(fixture: Fixture): void {
+	const bin = join(fixture.outer, "herdr-core-bin");
+	mkdirSync(bin, { recursive: true });
+	useOnlyFakeHerdrCore(bin);
+	process.env.FAKE_HC_SEND_EXIT = "9";
 }
 
 /** The pane launcher's acknowledgement markers next to the done sentinel. */
@@ -141,6 +149,89 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		await assert.rejects(launchInteractive(fixture, "pane"), /ENOENT/);
 
 		assertNoChildWorktreeLeft(fixture);
+	});
+
+	void it("removes everything when the first send fails and the new surface closes before the child could start", async () => {
+		const fixture = startFixture();
+		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
+		useHerdrCoreRefusingSends(fixture);
+
+		await assert.rejects(launchInteractive(fixture, "pane"), /herdr-core send t7 failed: send refused$/);
+
+		assertNoChildWorktreeLeft(fixture);
+	});
+
+	void it("removes everything when the first send fails and the surface stays open, once the capsule is taken back", async () => {
+		const fixture = startFixture();
+		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
+		useHerdrCoreRefusingSends(fixture);
+		// The surface stays open, but no launcher can start the child without the capsule the launch took back.
+		process.env.FAKE_HC_KILL_EXIT = "1";
+		process.env.FAKE_HC_KILL_KIND = "internal";
+
+		await assert.rejects(
+			launchInteractive(fixture, "pane"),
+			/herdr-core send t7 failed: send refused; closing the new surface t7 also failed: herdr-core kill t7 failed: kill refused$/,
+		);
+
+		assertNoChildWorktreeLeft(fixture);
+	});
+
+	void it("reports the send failure, and a withdrawn capsule it could not remove, and still removes everything", async () => {
+		const fixture = startFixture();
+		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
+		useHerdrCoreRefusingSends(fixture);
+		const { rmSync } = fs;
+
+		// Removing the withdrawn copy fails; the withdrawal itself still proves the child cannot start.
+		const denied = mock.method(fs, "rmSync", (path: fs.PathLike, options?: fs.RmOptions) => {
+			if (String(path).endsWith(".withdrawn")) throw accessDenied("unlink", String(path));
+			rmSync(path, options);
+		});
+
+		syncBuiltinESMExports();
+
+		try {
+			await assert.rejects(
+				launchInteractive(fixture, "pane"),
+				/^Error: herdr-core send t7 failed: send refused; removing the withdrawn launch capsule .*\.withdrawn also failed: EACCES/,
+			);
+		} finally {
+			denied.mock.restore();
+			syncBuiltinESMExports();
+		}
+
+		assertNoChildWorktreeLeft(fixture);
+	});
+
+	void it("keeps the worktree, branch, records and claim when a failed send had already started the child", async () => {
+		const fixture = startFixture();
+		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
+		useHerdrCoreRefusingSends(fixture);
+		// The command arrives and its launcher consumes the capsule and runs the child, then the send reports a failure.
+		process.env.FAKE_HC_SEND_RUNS = "1";
+		const ranFile = join(fixture.outer, "child-ran");
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			fixture.outer,
+			"fake-pi",
+			`#!/bin/sh\n: > ${JSON.stringify(ranFile)}\n`,
+		);
+
+		await assert.rejects(
+			launchInteractive(fixture, "pane"),
+			/herdr-core send t7 failed: send refused; the child may have started, so its child worktree .*, branch .*, records, and claim are kept$/,
+		);
+
+		assert.ok(existsSync(ranFile), "the child ran");
+		const records = onlyRecordsFolder(fixture);
+		const record = await readRecord(records);
+		assert.ok(existsSync(record.worktreePath), "the worktree stays");
+		assert.equal(
+			gitOut(fixture.repo, ["branch", "--list", "--format=%(refname:short)", record.branch]).trim(),
+			record.branch,
+			"the branch stays",
+		);
+		assert.ok(existsSync(join(records, "claim", "owner.json")), "the claim stays");
 	});
 
 	void it("returns a running child that holds its claim once the pane started it", async () => {

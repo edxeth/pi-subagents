@@ -1,9 +1,10 @@
+import { renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle, isSetTabTitleToolEnabled } from "../agents/titles.ts";
 import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
 import { getZellijShellCommand, resolveZellijTarget, type ZellijTarget } from "../mux/zellij-runtime.ts";
-import { createSurface, getMuxBackend, sendShellCommand } from "../mux.ts";
+import { createSurface, getMuxBackend, sendShellCommand, sendShellCommandToNewSurface } from "../mux.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { buildPiPromptArgs, getDoneSentinelFile } from "../session/session-files.ts";
 import type { PersistedSubagentLaunchMetadata } from "../session/session-files.ts";
@@ -40,7 +41,12 @@ import { siblingRosterLine } from "./sibling-roster.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
 import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "./trace.ts";
-import { type LaunchedChildWorktree, runDiscardingOnFailure, runningChildWorktree } from "./worktree-launch.ts";
+import {
+	ChildMayHaveStartedError,
+	type LaunchedChildWorktree,
+	runDiscardingOnFailure,
+	runningChildWorktree,
+} from "./worktree-launch.ts";
 
 export interface InteractiveLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
@@ -208,6 +214,66 @@ function interactiveEnvVars(
 	return envVars;
 }
 
+/** A capsule taken back from the pane, and why its copy stayed on disk when removing it failed. */
+type CapsuleWithdrawal = { withdrawn: false } | { withdrawn: true; leftover: string | undefined };
+
+/**
+ * Take the launch capsule back from the pane. Once this rename succeeds no launcher can start the child: one that has
+ * not read the capsule finds none, and one that read it cannot remove it, which makes the launcher exit before it
+ * starts the child (run-child.mjs). A failed rename means a launcher consumed the capsule: the child may have started.
+ */
+function withdrawCapsule(capsulePath: string): CapsuleWithdrawal {
+	const withdrawn = `${capsulePath}.withdrawn`;
+
+	try {
+		renameSync(capsulePath, withdrawn);
+	} catch {
+		// Consumed (or never readable): only a successful rename proves the child cannot start.
+		return { withdrawn: false };
+	}
+
+	// The capsule holds the child's environment; it is the parent's again, so it goes.
+	try {
+		rmSync(withdrawn, { force: true });
+	} catch (error) {
+		return {
+			withdrawn: true,
+			leftover: `removing the withdrawn launch capsule ${withdrawn} also failed: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
+
+	return { withdrawn: true, leftover: undefined };
+}
+
+/**
+ * Send the launch command. A worktree launch discards its worktree when the launch fails, which is safe only when the
+ * child cannot have run: after a failed send, that holds only when the capsule could be withdrawn. A send that may have
+ * arrived (a timed-out send, a surface left open) with its capsule consumed keeps the worktree instead. The send error
+ * stays the reported failure; a capsule copy that could not be removed is added to it.
+ */
+function sendLaunchCommand(
+	surface: string,
+	command: string,
+	surfacePreCreated: boolean,
+	options: { worktreeLaunch: boolean; capsulePath: string },
+): void {
+	try {
+		if (surfacePreCreated) sendShellCommand(surface, command);
+		else sendShellCommandToNewSurface(surface, command);
+	} catch (error) {
+		const sendFailure = error instanceof Error ? error.message : String(error);
+		const withdrawal = withdrawCapsule(options.capsulePath);
+
+		if (withdrawal.withdrawn && withdrawal.leftover !== undefined) {
+			throw new Error(`${sendFailure}; ${withdrawal.leftover}`, { cause: error });
+		}
+
+		if (withdrawal.withdrawn || !options.worktreeLaunch) throw error;
+
+		throw new ChildMayHaveStartedError(sendFailure, { cause: error });
+	}
+}
+
 /** Create the pane, trace it, wait for the shell, and send the command. */
 async function openInteractiveSurface(options: {
 	surfaceName: string;
@@ -225,6 +291,8 @@ async function openInteractiveSurface(options: {
 	capsulePath: string;
 	envKeys: string[];
 	dispose: () => void;
+	/** A worktree launch: a failed send may keep the worktree (sendLaunchCommand). */
+	worktreeLaunch: boolean;
 }): Promise<string> {
 	const { surfaceName, zellijTarget, zellijContext, ordinarySurface, command, surfacePreCreated, runtime } = options;
 	let surface: string;
@@ -266,7 +334,7 @@ async function openInteractiveSurface(options: {
 			envKeys: options.envKeys,
 		});
 
-		if (!zellijTarget) sendShellCommand(surface, command);
+		if (!zellijTarget) sendLaunchCommand(surface, command, surfacePreCreated, options);
 
 		return surface;
 	} catch (error) {
@@ -476,6 +544,7 @@ async function startInteractiveChild(
 		capsulePath,
 		envKeys: Object.keys(envVars).toSorted(),
 		dispose,
+		worktreeLaunch: launch.worktree !== undefined,
 	});
 
 	if (launch.worktree) await confirmWorktreeChildStarted(launch.worktree, params, doneSentinelFile, runtime);

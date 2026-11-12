@@ -40,10 +40,19 @@ export interface BackgroundWatchRuntime {
 export interface BackgroundWatchOptions {
 	/** Grace before a timeout kill escalates to SIGKILL. Injectable for tests. */
 	timeoutKillEscalationMs?: number;
+	/** How long a hosted child's exit report may follow the end of its group. Injectable for tests. */
+	hostedExitReportGraceMs?: number;
 	processProbe?: ProcessProbe;
 	/** Reads the process table with `ps`. Injectable for tests. */
 	readProcessTable?: ProcessTableReader;
 }
+
+/**
+ * A background child that a herdr-core terminal hosts reports its exit through hc a moment after its process group
+ * ends (src/mux/herdr-core-process.ts): the exit code and the output tail come with that report. A group seen gone
+ * waits this long for it before the watch ends without them.
+ */
+const HOSTED_EXIT_REPORT_GRACE_MS = 5000;
 
 const UNCONFIRMED_GROUP_STOP_MESSAGE =
 	"the interrupted child's process group could not be confirmed stopped, so no replacement was started.";
@@ -134,13 +143,18 @@ function createTerminalSummaryReaper(
  * Watch a background subagent until it exits. Listens for the child process
  * exit event, polls the session file for widget updates, and handles abort.
  */
-export function watchBackgroundSubagentWithRuntime(
+export async function watchBackgroundSubagentWithRuntime(
 	running: RunningSubagent,
 	runtime: BackgroundWatchRuntime,
 	signal: AbortSignal,
 	options: BackgroundWatchOptions = {},
 ): Promise<SubagentResult> {
-	return watchBackgroundSubagentUntilFinal(running, runtime, signal, options);
+	const result = await watchBackgroundSubagentUntilFinal(running, runtime, signal, options);
+
+	// The last generation (a launch, resume or wrap-up run) tells the parent it had no herdr-core terminal.
+	if (running.backgroundHostFallback) result.backgroundHostFallback = running.backgroundHostFallback;
+
+	return result;
 }
 
 async function watchBackgroundSubagentUntilFinal(
@@ -390,11 +404,23 @@ function watchBackgroundGeneration(
 		// the child finished writing its report but never exited; reap it.
 		const reapTerminalSummary = createTerminalSummaryReaper(running, runtime, terminalGraceMs, generationEntryCount);
 
+		let deadGroupSeenAt: number | undefined;
+
+		// A spawned child reports its exit as its group ends; a hosted child's report from hc follows shortly after.
+		const awaitingHostedExitReport = (now: number): boolean => {
+			if (!running.hostedTerminal || child.exitCode !== null || child.signalCode !== null) return false;
+			deadGroupSeenAt ??= now;
+
+			return now - deadGroupSeenAt < (options.hostedExitReportGraceMs ?? HOSTED_EXIT_REPORT_GRACE_MS);
+		};
+
 		const pollSawDeadGroup = (): boolean => {
 			if (processGroupPid && !groupInspector.groupExists(processGroupPid)) {
 				// The exit handler already consumed the sidecar; let its group waiter
 				// finalize the captured result instead of consuming it a second time.
 				if (exited) return true;
+
+				if (awaitingHostedExitReport(Date.now())) return true;
 				finalizeExit(child.exitCode, consumeSubagentExitSignal(running.sessionFile));
 
 				return true;

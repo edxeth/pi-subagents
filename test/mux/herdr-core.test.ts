@@ -18,10 +18,14 @@ import {
 	renameWorkspace,
 	sendCommand,
 	sendShellCommand,
+	sendShellCommandToNewSurface,
+	titlesOwnTerminal,
 	writeExecutable,
+	writeFakeHerdrApp,
 	writeFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
+import { hostsBackgroundChildren } from "../../src/mux/core.ts";
 
 function clearMuxRuntimeEnv(): void {
 	for (const key of [
@@ -33,11 +37,13 @@ function clearMuxRuntimeEnv(): void {
 		"WEZTERM_UNIX_SOCKET",
 		"ZELLIJ",
 		"ZELLIJ_SESSION_NAME",
+		"HERDR_ENV",
 		"HERDR_PANE_ID",
 		"HERDR_TAB_ID",
 		"HERDR_WORKSPACE_ID",
 		"HC_TERMINAL_ID",
 		"PI_SUBAGENT_MUX",
+		"TERM_PROGRAM",
 	]) {
 		delete process.env[key];
 	}
@@ -56,20 +62,6 @@ fi
 printf '%s\n' '{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"wGY:p1","workspace_id":"wGY","tab_id":"wGY:t1","focused":true}}}'
 `,
 	);
-}
-
-function writeFakeHerdrApp(dir: string): string {
-	const logFile = join(dir, "herdr-app.log");
-	writeExecutable(
-		dir,
-		"herdr-app",
-		`#!/bin/sh
-printf '%s\n' "$*" >> "${logFile}"
-printf '%s\n' '{"ok":true}'
-`,
-	);
-
-	return logFile;
 }
 
 function useFakeHerdrCore(options: { labels?: string } = {}) {
@@ -106,9 +98,23 @@ void describe("herdr-core mux backend", async () => {
 		void it("keeps Herdr TUI when Pi runs in a Herdr pane inside a herdr-core terminal", async () => {
 			const { dir } = useFakeHerdrCore();
 			writeFakeHerdrTui(dir);
+			// What a Herdr TUI pane sets for the programs it runs.
+			process.env.HERDR_ENV = "1";
 			process.env.HERDR_PANE_ID = "wGY:p1";
+			process.env.TERM_PROGRAM = "herdr";
 
 			assert.equal(getMuxBackend(), "herdr");
+		});
+
+		void it("ignores Herdr pane variables the herdr-core server passed down from where it started", async () => {
+			const { dir } = useFakeHerdrCore();
+			writeFakeHerdrTui(dir);
+			// A server started from a Herdr TUI pane hands that pane's variables to every terminal, which names itself.
+			process.env.HERDR_ENV = "1";
+			process.env.HERDR_PANE_ID = "wGY:p1";
+			process.env.TERM_PROGRAM = "ghostty";
+
+			assert.equal(getMuxBackend(), "herdr-core");
 		});
 
 		for (const { backend, command, envKey } of [
@@ -131,9 +137,27 @@ void describe("herdr-core mux backend", async () => {
 
 		void it("falls back to herdr-core when the other multiplexer is not reachable", async () => {
 			useFakeHerdrCore();
+			process.env.HERDR_ENV = "1";
 			process.env.HERDR_PANE_ID = "wGY:p1";
+			process.env.TERM_PROGRAM = "herdr";
 
 			assert.equal(getMuxBackend(), "herdr-core");
+		});
+
+		void it("hosts background children exactly where it picks herdr-core, also beside a stale Herdr pane variable", async () => {
+			const { dir } = useFakeHerdrCore();
+			// A Herdr pane variable without HERDR_ENV and without a reachable Herdr TUI: herdr-core stays the backend.
+			process.env.HERDR_PANE_ID = "wGY:p1";
+			process.env.TERM_PROGRAM = "herdr";
+
+			assert.equal(getMuxBackend(), "herdr-core");
+			assert.equal(hostsBackgroundChildren(), true);
+
+			writeFakeHerdrTui(dir);
+			process.env.HERDR_ENV = "1";
+
+			assert.equal(getMuxBackend(), "herdr");
+			assert.equal(hostsBackgroundChildren(), false);
 		});
 
 		void it("needs the herdr-core binary and a terminal id", async () => {
@@ -163,15 +187,20 @@ void describe("herdr-core mux backend", async () => {
 	});
 
 	void describe("surfaces", async () => {
-		void it("starts a child terminal of the caller in the caller's Herdr app tab", async () => {
+		void it("starts a named child terminal of the caller in the caller's Herdr app tab", async () => {
 			const { logFile } = useFakeHerdrCore();
+			// Placement policies have their own suite (herdr-core-placement.test.ts); this one shares the parent's tab.
+			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "right";
 
 			const surface = await createSurface("worker");
 
 			assert.equal(surface, "t7");
 			const log = calls(logFile);
 			assert.equal(log[0], "get t1 --json");
-			assert.equal(log[1], "run --bg --json --no-notify --parent t1 --label herdr.space=spa1 --label herdr.tab=tb1");
+			assert.match(
+				log[1],
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --label herdr\.space=spa1 --label herdr\.tab=tb1$/,
+			);
 		});
 
 		void it("lets a child outlive its parent only for parent-close-policy continue", async () => {
@@ -181,17 +210,34 @@ void describe("herdr-core mux backend", async () => {
 			await createSurface("ended", { herdrCore: { parentClosePolicy: "terminate" } });
 
 			const runs = calls(logFile).filter((line) => line.startsWith("run "));
-			assert.deepEqual(runs, [
-				"run --bg --json --no-notify --parent t1 --outlive-parent",
-				"run --bg --json --no-notify --parent t1",
-			]);
+			assert.equal(runs.length, 2);
+			assert.match(
+				runs[0],
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --outlive-parent$/,
+			);
+			assert.match(runs[1], /^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6}$/);
 		});
 
 		void it("starts a child without app labels when the caller is not shown in the Herdr app", async () => {
 			const { logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
 
 			assert.equal(await createSurface("worker"), "t7");
-			assert.equal(calls(logFile)[1], "run --bg --json --no-notify --parent t1");
+			assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6}$/);
+		});
+
+		void it("draws a new name when another live terminal holds the one it asked for", async () => {
+			const { logFile } = useFakeHerdrCore();
+			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "right";
+			process.env.FAKE_HC_RUN_NAME_TAKEN = "1";
+
+			assert.equal(await createSurface("worker"), "t7");
+
+			const names = calls(logFile)
+				.filter((line) => line.startsWith("run "))
+				.map((line) => /--name (\S+)/.exec(line)?.[1]);
+
+			assert.equal(names.length, 2);
+			assert.notEqual(names[0], names[1]);
 		});
 
 		void it("routes splits to herdr-core, not to Herdr TUI", async () => {
@@ -297,6 +343,29 @@ void describe("herdr-core mux backend", async () => {
 			});
 		}
 
+		void it("closes a new surface whose launch command could not be sent, and reports the send error", async () => {
+			const { logFile } = useFakeHerdrCore();
+			process.env.FAKE_HC_SEND_EXIT = "9";
+
+			assert.throws(
+				() => sendShellCommandToNewSurface("t7", "pi --session x"),
+				/herdr-core send t7 failed: send refused/,
+			);
+			assert.deepEqual(calls(logFile).slice(-2), ["kill t7", "rm t7"]);
+		});
+
+		void it("adds a failed close of the new surface to the send error", async () => {
+			useFakeHerdrCore();
+			process.env.FAKE_HC_SEND_EXIT = "9";
+			process.env.FAKE_HC_KILL_EXIT = "1";
+			process.env.FAKE_HC_KILL_KIND = "internal";
+
+			assert.throws(
+				() => sendShellCommandToNewSurface("t7", "pi --session x"),
+				/herdr-core send t7 failed: send refused; closing the new surface t7 also failed: herdr-core kill t7 failed: kill refused/,
+			);
+		});
+
 		void it("reports any other close failure", async () => {
 			useFakeHerdrCore();
 			process.env.FAKE_HC_KILL_EXIT = "1";
@@ -318,6 +387,18 @@ void describe("herdr-core mux backend", async () => {
 				"do tab.rename --id tb1 --name fix login",
 				"do space.rename --id spa1 --name fix login",
 			]);
+		});
+
+		void it("leaves the shared tab and space alone in a child, which shares its parent's tab", async () => {
+			const { dir } = useFakeHerdrCore();
+			const appLog = writeFakeHerdrApp(dir);
+			process.env.PI_SUBAGENT_NAME = "worker";
+
+			renameCurrentTab("child phase");
+			renameWorkspace("child phase");
+
+			assert.throws(() => calls(appLog), /ENOENT/, "no herdr-app call");
+			assert.equal(titlesOwnTerminal(), true);
 		});
 
 		void it("refuses to rename when the caller is not shown in the Herdr app", async () => {

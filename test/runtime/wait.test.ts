@@ -297,6 +297,24 @@ void describe("subagent wait behavior", () => {
 		assert.equal(detailsOf(waited).message, "Which API version should I use?");
 	});
 
+	void it("warns in an awaited help request that the child's last run was a plain process", async () => {
+		const waited = await waitForResult({
+			name: "Ping child",
+			task: "Investigate",
+			summary: "",
+			sessionFile: "/tmp/ping-child.jsonl",
+			exitCode: 0,
+			elapsed: 1,
+			ping: { name: "Ping child", message: "Which API version should I use?" },
+			backgroundHostFallback: "herdr-core terminal t7 reports no program pid",
+		});
+
+		assert.match(
+			textOf(waited),
+			/Which API version should I use\?\n\nWarning: background sub-agent ".*" runs as a plain process, not in a herdr-core terminal: herdr-core terminal t7 reports no program pid\./,
+		);
+	});
+
 	void it("adds no cleanup warning to an ordinary awaited ping", async () => {
 		const waited = await waitForResult({
 			name: "Ping child",

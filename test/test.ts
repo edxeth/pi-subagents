@@ -532,6 +532,18 @@ await import("./mux/herdr.test.ts");
 
 await import("./mux/herdr-core.test.ts");
 
+await import("./mux/herdr-core-placement.test.ts");
+
+await import("./mux/herdr-core-process.test.ts");
+
+await import("./launch/background-host.test.ts");
+
+await import("./runtime/background-watch-hosted.test.ts");
+
+await import("./runtime/resume-hosted.test.ts");
+
+await import("./tools/hosted-terminal-status.test.ts");
+
 await import("./mux/herdr-core-work.test.ts");
 
 await import("./mux/herdr-placement.test.ts");

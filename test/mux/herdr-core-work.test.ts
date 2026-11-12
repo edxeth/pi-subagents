@@ -268,6 +268,11 @@ void test("the herdr-core choice matches getMuxBackend wherever no Herdr TUI pan
 		["wezterm inside herdr-core", { WEZTERM_UNIX_SOCKET: "/tmp/wezterm-1/gui-sock" }, true],
 		["wezterm variable without wezterm", { WEZTERM_UNIX_SOCKET: "/tmp/wezterm-1/gui-sock" }, false],
 		["no herdr-core terminal", { HC_TERMINAL_ID: "" }, false],
+		[
+			"Herdr pane variables passed down by the server",
+			{ HERDR_ENV: "1", HERDR_PANE_ID: "wGY:p1", TERM_PROGRAM: "ghostty" },
+			false,
+		],
 	] as const) {
 		// Only the fakes on PATH: a tmux or wezterm installed on the machine would turn a "without" case into a "with" one.
 		process.env.PATH = installed ? `${toolsDir}:${dir}` : dir;
@@ -275,6 +280,9 @@ void test("the herdr-core choice matches getMuxBackend wherever no Herdr TUI pan
 		delete process.env.PI_SUBAGENT_MUX;
 		delete process.env.TMUX;
 		delete process.env.WEZTERM_UNIX_SOCKET;
+		delete process.env.HERDR_ENV;
+		delete process.env.HERDR_PANE_ID;
+		delete process.env.TERM_PROGRAM;
 		Object.assign(process.env, patch);
 		// The command probe caches per PATH, so each case's PATH is probed afresh.
 		assert.equal(isHerdrCoreBackendSelected(), getMuxBackend() === "herdr-core", name);
@@ -283,4 +291,7 @@ void test("the herdr-core choice matches getMuxBackend wherever no Herdr TUI pan
 	process.env.PATH = basePath;
 	delete process.env.TMUX;
 	delete process.env.WEZTERM_UNIX_SOCKET;
+	delete process.env.HERDR_ENV;
+	delete process.env.HERDR_PANE_ID;
+	delete process.env.TERM_PROGRAM;
 });

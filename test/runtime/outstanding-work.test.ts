@@ -511,6 +511,27 @@ void test("the background part leaves out interactive children and foreign obser
 	}
 });
 
+void test("the background part leaves out a background child that a herdr-core terminal hosts", async () => {
+	const published: Array<[number, number]> = [];
+
+	const h = await harness(async () => ({
+		publish: async (count, background) => {
+			published.push([count, background]);
+		},
+		stop: async () => {},
+	}));
+
+	try {
+		runningSubagents.set("headless", child("headless"));
+		runningSubagents.set("hosted", { ...child("hosted"), hostedTerminal: "t9" });
+		await h.emitToolResult();
+		// Both are running work; only the headless one has no terminal of its own.
+		assert.deepEqual(published.at(-1), [2, 1]);
+	} finally {
+		await h.stop();
+	}
+});
+
 void test("awaited children and manual-close children count, foreign adopted observations do not", async () => {
 	const h = await harness();
 

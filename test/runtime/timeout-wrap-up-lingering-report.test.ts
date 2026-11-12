@@ -4,7 +4,7 @@ import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background
 import type { ProcessProbe } from "../../src/runtime/process-group-liveness.ts";
 import { terminateBackgroundChildProcess } from "../../src/runtime/shutdown.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
-import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
+import type { BackgroundChildProcess, RunningSubagent, SubagentResult } from "../../src/types.ts";
 import {
 	assert,
 	createSessionFile,
@@ -130,7 +130,7 @@ async function waitUntil(condition: () => boolean, what: string): Promise<void> 
 
 /** What a wrap-up watch observed of its continuation. */
 interface WrapUpWatchState {
-	replacement?: ChildProcess;
+	replacement?: BackgroundChildProcess;
 	replacementClosed?: Promise<unknown>;
 	restarts: number;
 	/** The watcher's liveness probes of the continuation's group: one per poll. */

@@ -6,8 +6,9 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { buildPiPromptArgs, type PersistedVerifierRunLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
+import type { BackgroundChildProcess, RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
+import { type HostedBackgroundOutcome, startHostedBackgroundChild } from "./background-host.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "./child-command.ts";
 import { resolveDenyEnvPatterns } from "./child-env.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
@@ -193,7 +194,7 @@ function buildBackgroundRunningRecord(
 	launch: CoordinatedSubagentLaunch,
 	id: string,
 	startTime: number,
-	child: ChildProcess,
+	child: BackgroundChildProcess,
 	runtime: BackgroundLaunchRuntime,
 ): RunningSubagent {
 	return {
@@ -264,26 +265,52 @@ export async function launchBackgroundSubagentWithRuntime(
 
 	clearSubagentExitSidecar(prepared.subagentSessionFile);
 
-	const child = await runDiscardingOnFailure(launch.worktree, async () => {
-		const started = spawn(invocation.command, invocation.args, {
-			cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
-			detached: true,
-			stdio:
-				resolveSubagentParentClosePolicy(prepared.agentDefs) === "continue"
-					? ["ignore", "ignore", "ignore"]
-					: ["ignore", "pipe", "pipe"],
-			env: getSubagentChildProcessEnv(invocation, launch.envVars, denyPatterns),
-		});
+	const cwd = launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
+	const parentClosePolicy = resolveSubagentParentClosePolicy(prepared.agentDefs);
+	// The hosted terminal's output arrives after the record exists.
+	let outputSink: ((tail: string) => void) | undefined;
 
-		// A worktree launch still owns its provisional worktree until the process exists.
-		if (launch.worktree) await confirmSpawned(started);
+	const { child, hosted } = await runDiscardingOnFailure(
+		launch.worktree,
+		async (): Promise<{ child: BackgroundChildProcess; hosted: HostedBackgroundOutcome | undefined }> => {
+			const outcome = startHostedBackgroundChild({
+				name: prepared.sessionTitle ?? params.name,
+				invocation,
+				cwd,
+				envOverrides: launch.envVars,
+				denyPatterns,
+				parentClosePolicy,
+				onOutput: (tail) => outputSink?.(tail),
+			});
 
-		return started;
-	});
+			if (outcome?.kind === "hosted") return { child: outcome.child, hosted: outcome };
+
+			const started = spawn(invocation.command, invocation.args, {
+				cwd,
+				detached: true,
+				stdio: parentClosePolicy === "continue" ? ["ignore", "ignore", "ignore"] : ["ignore", "pipe", "pipe"],
+				env: getSubagentChildProcessEnv(invocation, launch.envVars, denyPatterns),
+			});
+
+			// A worktree launch still owns its provisional worktree until the process exists.
+			if (launch.worktree) await confirmSpawned(started);
+
+			return { child: started, hosted: outcome };
+		},
+	);
 
 	child.unref();
 
 	const running = buildBackgroundRunningRecord(params, prepared, launch, id, startTime, child, runtime);
+
+	if (hosted?.kind === "hosted") running.hostedTerminal = hosted.terminal;
+
+	if (hosted?.kind === "fallback") running.backgroundHostFallback = hosted.reason;
+	// A terminal merges stdout and stderr, so its output stands for both tails.
+	outputSink = (tail) => {
+		running.stdoutTail = tail;
+		running.stderrTail = tail;
+	};
 
 	child.stdout?.on("data", (chunk) => {
 		running.stdoutTail = rememberTail(running.stdoutTail, chunk);

@@ -135,7 +135,8 @@ export function backgroundWorkCount(work: { running: ReadonlyMap<string, Running
 	let count = 0;
 
 	for (const running of work.running.values()) {
-		if (!running.verifiedRunCancelDenied && running.mode === "background") count++;
+		// A background child that a herdr-core terminal hosts shows under its parent in the app by itself.
+		if (!running.verifiedRunCancelDenied && running.mode === "background" && !running.hostedTerminal) count++;
 	}
 
 	return count;

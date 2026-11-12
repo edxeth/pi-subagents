@@ -17,6 +17,7 @@ import {
 	getTimeoutResultDetails,
 	getUnconfirmedStopDetails,
 } from "./timeout-budget.ts";
+import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import { deliverWorktreeNote, withWorktreeNote } from "./worktree-delivery.ts";
 
 type ParentMessageSink = Pick<ExtensionAPI, "sendMessage">;
@@ -121,7 +122,8 @@ export function deliverCompletedSubagentResult(
 			customType: "subagent_result",
 			content:
 				getCompletedSubagentContent(completed, formatElapsed, `${worktreeNote}${sessionRef}${contextRef}`) +
-				formatUnconfirmedStopWarning(completed),
+				formatUnconfirmedStopWarning(completed) +
+				formatBackgroundHostFallbackNote(completed),
 			display: true,
 			details: getCompletedResultDetails(completed),
 		},
@@ -216,7 +218,8 @@ function deliverSubagentPing(
 			content:
 				`Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n${ping.message}${worktreeNote}${sessionRef}` +
 				formatUnconfirmedStopWarning(result) +
-				formatUnconfirmedResumeCaution(result),
+				formatUnconfirmedResumeCaution(result) +
+				formatBackgroundHostFallbackNote({ name: running.name, backgroundHostFallback: result.backgroundHostFallback }),
 			display: true,
 			details,
 		},

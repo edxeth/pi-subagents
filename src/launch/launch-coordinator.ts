@@ -84,9 +84,13 @@ function resolveRuntimeOverrides(params: SubagentParamsInput): LaunchRuntimeOver
 	return runtimeOverrides;
 }
 
-/** Herdr placement is resolved for interactive launches inside a Herdr-managed parent. */
+/** Herdr placement is resolved for interactive launches inside a Herdr TUI pane or a herdr-core terminal. */
 function resolveHerdrPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
-	if (mode !== "interactive" || getMuxBackend() !== "herdr") return undefined;
+	// A background launch needs no placement, so it never probes a multiplexer.
+	if (mode !== "interactive") return undefined;
+	const backend = getMuxBackend();
+
+	if (backend !== "herdr" && backend !== "herdr-core") return undefined;
 
 	return resolveHerdrPlacementPolicy(agentEnv.PI_SUBAGENT_HERDR_PLACEMENT ?? process.env.PI_SUBAGENT_HERDR_PLACEMENT);
 }

@@ -46,6 +46,7 @@
 		"test:frontmatter-on-timeout": "node scripts/test-frontmatter-on-timeout.mjs",
 		"test:live-herdr-mux": "node scripts/test-live-herdr-mux.mjs",
 		"test:live-herdr-pi": "node scripts/test-live-herdr-pi.mjs",
+		"test:live-herdr-core-pi": "node scripts/test-live-herdr-core-pi.mjs",
 		"test:live-herdr-observe-child": "node scripts/test-live-herdr-observe-child.mjs",
 		"test:live-herdr-stuck-alert": "node scripts/test-live-herdr-stuck-alert.mjs",
 		"test:live-herdr-transcript-export": "node scripts/test-live-herdr-transcript-export.mjs",

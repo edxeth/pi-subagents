@@ -35,6 +35,7 @@ import { launchedParentGone } from "../runtime/parent-presence.ts";
 import { createAnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
 import { requestShutdown } from "./child-shutdown.ts";
+import { registerHostedTerminalStatus } from "./hosted-terminal-status.ts";
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
 
@@ -78,6 +79,7 @@ export default function (pi: ExtensionAPI) {
 	let finalContextUsage: FinalContextSnapshot | undefined;
 	const contextReminders = installSubagentContextReminders(pi);
 	installSubagentTimeoutReminders(pi);
+	registerHostedTerminalStatus(pi);
 	installChildProgressStamp(pi);
 	installChildStateRecorder(pi);
 	installRunOpenMarker(pi);

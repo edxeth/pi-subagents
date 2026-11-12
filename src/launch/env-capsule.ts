@@ -30,6 +30,22 @@ export interface EnvCapsule {
 	spawnFailedFile?: string;
 	/** Derive PI_SUBAGENT_SURFACE as `pane:$ZELLIJ_PANE_ID` in the child pane. */
 	deriveZellijPaneSurface?: boolean;
+	/** The child's standard input: this text, piped and closed (a resumed background run's prompt). */
+	stdinText?: string;
+	/** Give the child no standard input (/dev/null), as a spawned background child has; ignored with `stdinText`. */
+	stdinIgnore?: boolean;
+	/**
+	 * False when every signal that reaches the launcher also reaches the child, because both are in one process group
+	 * that the parent signals (a background child in a herdr-core terminal). The launcher then only outlives the
+	 * signal: Pi's print mode exits at once, without its shutdown, on a second SIGTERM or SIGHUP.
+	 */
+	forwardSignals?: boolean;
+	/**
+	 * Hold the child until this file exists (the parent writes it once it tracks the launcher), for at most
+	 * `startGateTimeoutMs`; at the deadline the launcher exits without starting the child.
+	 */
+	startGateFile?: string;
+	startGateTimeoutMs?: number;
 }
 
 export const ENV_CAPSULE_DIR_PREFIX = "pi-subagent-env-";

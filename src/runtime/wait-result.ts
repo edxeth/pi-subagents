@@ -20,6 +20,7 @@ import {
 import { formatElapsed } from "./elapsed-format.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { unansweredChildQuestion } from "./unanswered-child-questions.ts";
+import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import { deliverWorktreeNote, withWorktreeNote } from "./worktree-delivery.ts";
 
 type CompletedWaitDetails = Pick<
@@ -124,7 +125,11 @@ function getSubagentWaitPingResult(
 					formatUnconfirmedResumeCaution(result) +
 					`\n\nMessage from the subagent:\n${result.ping?.message ?? ""}` +
 					worktreeNote +
-					formatUnconfirmedStopWarning(result),
+					formatUnconfirmedStopWarning(result) +
+					formatBackgroundHostFallbackNote({
+						name: running.name,
+						backgroundHostFallback: result.backgroundHostFallback,
+					}),
 			},
 		],
 		details,
@@ -153,7 +158,11 @@ function formatWaitPlainOutcome(cached: CompletedSubagentResult, refs: string): 
 function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): SubagentToolResult {
 	// Rendered once: the delivery is recorded once, and the model and the expanded view show the same note.
 	const worktreeNote = deliverWorktreeNote(cached);
-	const text = formatWaitSuccessText(cached, worktreeNote) + formatUnconfirmedStopWarning(cached);
+
+	const text =
+		formatWaitSuccessText(cached, worktreeNote) +
+		formatUnconfirmedStopWarning(cached) +
+		formatBackgroundHostFallbackNote(cached);
 
 	const details: CompletedWaitDetails = {
 		id: cached.id,

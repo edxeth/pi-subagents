@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
 import { buildAppendSystemInheritancePlan } from "../launch/append-system.ts";
+import { startHostedBackgroundChild } from "../launch/background-host.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary.ts";
@@ -286,6 +287,31 @@ async function restartBackgroundWrapUpProcess(
 
 	throwIfAborted(signal);
 
+	const hosted = startHostedBackgroundChild({
+		name: running.launchMetadata?.sessionTitle ?? running.title ?? running.name,
+		invocation,
+		cwd: launch.cwd,
+		envOverrides: launch.env,
+		denyPatterns: resolveDenyEnvPatterns(running.launchMetadata?.denyEnv),
+		parentClosePolicy: running.parentClosePolicy,
+		stdinText: launch.prompt,
+		// A terminal merges stdout and stderr, so its output stands for both tails.
+		onOutput: (tail) => {
+			running.stdoutTail = tail;
+			running.stderrTail = tail;
+		},
+	});
+
+	running.hostedTerminal = hosted?.kind === "hosted" ? hosted.terminal : undefined;
+	running.backgroundHostFallback = hosted?.kind === "fallback" ? hosted.reason : undefined;
+
+	if (hosted?.kind === "hosted") {
+		running.childProcess = hosted.child;
+		await once(hosted.child, "spawn");
+
+		return;
+	}
+
 	const spawnOptions: SpawnOptions = {
 		detached: true,
 		stdio: running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
@@ -427,21 +453,25 @@ async function dispatchWrapUpShell(
 }
 
 /** Close a half-started wrap-up launch so no pane or credential capsule
- * outlives the failure. */
+ * outlives the failure. Returns why the close failed, when it did. */
 async function disposeFailedWrapUpLaunch(
 	running: RunningSubagent,
 	surface: string | undefined,
 	zellijTarget: ZellijTarget | undefined,
-): Promise<void> {
-	if (!surface) return;
+): Promise<string | undefined> {
+	if (!surface) return undefined;
+	let closeFailure: string | undefined;
 
 	try {
 		await closeSurfaceAsync(surface, zellijTarget);
-	} catch {
+	} catch (error) {
 		running.timeoutKillFailed = true;
+		closeFailure = error instanceof Error ? error.message : String(error);
 	}
 
 	if (running.surface === surface) running.surface = undefined;
+
+	return closeFailure;
 }
 
 async function restartInteractiveWrapUpSurface(
@@ -492,10 +522,20 @@ async function restartInteractiveWrapUpSurface(
 	} catch (error) {
 		// Nothing consumed the capsule; do not leave credentials behind.
 		disposeCapsule?.();
-		await disposeFailedWrapUpLaunch(running, surface, zellijTarget);
+		const closeFailure = await disposeFailedWrapUpLaunch(running, surface, zellijTarget);
 
 		running.doneSentinelFile = undefined;
 		running.zellijTarget = undefined;
+
+		// A surface that stays open may still run the report-only child, so the parent must hear of it.
+		if (closeFailure !== undefined) {
+			const failure = error instanceof Error ? error.message : String(error);
+
+			throw new Error(`${failure}; closing the wrap-up surface ${surface} also failed: ${closeFailure}`, {
+				cause: error,
+			});
+		}
+
 		throw error;
 	}
 }

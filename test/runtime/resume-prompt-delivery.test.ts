@@ -209,7 +209,12 @@ esac
 
 		assert.equal(running.surface, "t7");
 		const calls = herdrCoreCalls(logFile);
-		assert.ok(calls.includes("run --bg --json --no-notify --parent t1 --outlive-parent"), calls.join("\n"));
+		assert.ok(
+			calls.some((line) =>
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+ --outlive-parent$/.test(line),
+			),
+			calls.join("\n"),
+		);
 		assert.ok(
 			calls.some((call) => call.startsWith("send t7 ")),
 			calls.join("\n"),

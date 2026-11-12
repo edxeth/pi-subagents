@@ -12,6 +12,7 @@ import {
 	mkdirSync,
 	SESSION_HEADER,
 	USER_MSG,
+	useOnlyFakeHerdrCore,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
@@ -368,6 +369,8 @@ exit 1
 		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
 		process.env.PI_SUBAGENT_MUX = "herdr";
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
+		process.env.HERDR_ENV = "1";
+		process.env.HERDR_PANE_ID = "w1:p1";
 
 		try {
 			const launch = await coordinateSubagentLaunch(
@@ -394,7 +397,41 @@ exit 1
 			else process.env.PATH = originalPath;
 			delete process.env.PI_SUBAGENT_MUX;
 			delete process.env.PI_SUBAGENT_HERDR_PLACEMENT;
+			delete process.env.HERDR_ENV;
+			delete process.env.HERDR_PANE_ID;
 		}
+	});
+
+	void it("resolves an agent's Herdr placement policy for a herdr-core parent too", async () => {
+		const cwd = createTestDir();
+		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".pi", "agents", "reviewer.md"),
+			["---", "name: reviewer", "mode: interactive", "env: PI_SUBAGENT_HERDR_PLACEMENT=tab", "---", "Review."].join(
+				"\n",
+			),
+		);
+		const parentSession = join(cwd, "parent-agent-herdr-core.jsonl");
+		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
+		const coreBin = join(cwd, "bin-core");
+		mkdirSync(coreBin);
+		useOnlyFakeHerdrCore(coreBin);
+		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
+
+		const launch = await coordinateSubagentLaunch(
+			{ name: "agent-core-reviewer", title: "Agent core reviewer", task: "Review", agent: "reviewer" },
+			{
+				cwd,
+				sessionManager: {
+					getSessionFile: () => parentSession,
+					getSessionId: () => "parent-session-id",
+					getLeafId: () => null,
+				},
+			},
+			{ mode: "interactive" },
+		);
+
+		assert.equal(launch.launchMetadata.herdrPlacementPolicy, "tab");
 	});
 
 	void it("does not parse Herdr placement when tmux is forced inside Herdr", async () => {

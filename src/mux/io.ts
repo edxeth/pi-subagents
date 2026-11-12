@@ -124,6 +124,31 @@ export function sendShellCommand(surface: string, command: string): void {
 	}
 }
 
+/**
+ * Send the launch command to a surface this launch created. A failed send means nothing will ever run there, so the
+ * surface is closed instead of staying open and empty; a close that fails too is added to the send error.
+ */
+export function sendShellCommandToNewSurface(surface: string, command: string): void {
+	try {
+		sendShellCommand(surface, command);
+	} catch (sendError) {
+		let closeFailure: string | undefined;
+
+		try {
+			closeSurface(surface);
+		} catch (closeError) {
+			closeFailure = closeError instanceof Error ? closeError.message : String(closeError);
+		}
+
+		if (closeFailure === undefined) throw sendError;
+		const sendFailure = sendError instanceof Error ? sendError.message : String(sendError);
+
+		throw new Error(`${sendFailure}; closing the new surface ${surface} also failed: ${closeFailure}`, {
+			cause: sendError,
+		});
+	}
+}
+
 export function readScreen(surface: string, lines = 50): string {
 	const backend = requireMuxBackend();
 
