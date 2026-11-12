@@ -192,8 +192,13 @@ function deliverSubagentPing(
 		? `\n\nSession: ${result.sessionFile}\nResume: pi --session ${result.sessionFile}`
 		: "";
 
-	// Rendered once: the TUI shows `details.message`, so it carries the same note as the content.
+	// Rendered once: the TUI shows `details.message`, so it carries the same notes as the content.
 	const worktreeNote = deliverWorktreeNote(result);
+
+	const fallbackNote = formatBackgroundHostFallbackNote({
+		name: running.name,
+		backgroundHostFallback: result.backgroundHostFallback,
+	});
 
 	const details: SubagentPingMessageDetails = {
 		id: running.id,
@@ -208,7 +213,7 @@ function deliverSubagentPing(
 		elapsed: result.elapsed,
 		outputTokens: result.outputTokens,
 		sessionFile: result.sessionFile,
-		message: withWorktreeNote(ping.message, worktreeNote),
+		message: withWorktreeNote(ping.message, worktreeNote) + fallbackNote,
 		...getUnconfirmedStopDetails(result),
 	};
 
@@ -219,7 +224,7 @@ function deliverSubagentPing(
 				`Sub-agent "${ping.name}" needs help (${formatElapsed(result.elapsed)}).\n\n${ping.message}${worktreeNote}${sessionRef}` +
 				formatUnconfirmedStopWarning(result) +
 				formatUnconfirmedResumeCaution(result) +
-				formatBackgroundHostFallbackNote({ name: running.name, backgroundHostFallback: result.backgroundHostFallback }),
+				fallbackNote,
 			display: true,
 			details,
 		},

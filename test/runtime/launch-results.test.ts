@@ -440,7 +440,6 @@ void describe("subagent launch result delivery", () => {
 			startWidgetRefresh: () => {},
 			getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResultForTest(running, signal),
 			stopRunningSubagent: async () => {},
-			muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux" }], details: {} }),
 		};
 
 		const recorder = new ExtensionRecorder();

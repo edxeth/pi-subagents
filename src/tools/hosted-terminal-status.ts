@@ -21,12 +21,12 @@ export interface TerminalOutput {
 }
 
 /** Whether this Pi is a hosted background child: print mode, its output on a terminal, in a herdr-core terminal. */
-export function isHostedTerminalChild(mode: string, output: TerminalOutput = process.stdout): boolean {
+function isHostedTerminalChild(mode: string, output: TerminalOutput = process.stdout): boolean {
 	return mode === "print" && output.isTTY && !!process.env.HC_TERMINAL_ID?.trim();
 }
 
 /** Set the terminal's title (OSC 0); terminals drop a title with control characters, so they become spaces. */
-export function writeHostedTerminalTitle(title: string, output: TerminalOutput = process.stdout): void {
+function writeHostedTerminalTitle(title: string, output: TerminalOutput = process.stdout): void {
 	// oxlint-disable-next-line no-control-regex -- the control characters are what this removes.
 	output.write(`\x1b]0;${title.replace(/[\u0000-\u001f\u007f]/g, " ")}\x07`);
 }

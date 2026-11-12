@@ -313,6 +313,8 @@ void describe("subagent wait behavior", () => {
 			textOf(waited),
 			/Which API version should I use\?\n\nWarning: background sub-agent ".*" runs as a plain process, not in a herdr-core terminal: herdr-core terminal t7 reports no program pid\./,
 		);
+		// The details carry the message as the parent's terminal shows it, with the same warning.
+		assert.match(detailsOf(waited).message ?? "", /runs as a plain process, not in a herdr-core terminal/);
 	});
 
 	void it("adds no cleanup warning to an ordinary awaited ping", async () => {

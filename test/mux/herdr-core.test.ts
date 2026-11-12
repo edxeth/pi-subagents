@@ -14,14 +14,10 @@ import {
 	muxSetupHint,
 	readScreen,
 	readScreenAsync,
-	renameCurrentTab,
-	renameWorkspace,
 	sendCommand,
 	sendShellCommand,
 	sendShellCommandToNewSurface,
-	titlesOwnTerminal,
 	writeExecutable,
-	writeFakeHerdrApp,
 	writeFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
@@ -372,40 +368,6 @@ void describe("herdr-core mux backend", async () => {
 			process.env.FAKE_HC_KILL_KIND = "internal";
 
 			assert.throws(() => closeSurface("t7"), /herdr-core kill t7 failed: kill refused/);
-		});
-	});
-
-	void describe("titles", async () => {
-		void it("renames the caller's Herdr app tab and space", async () => {
-			const { dir } = useFakeHerdrCore();
-			const appLog = writeFakeHerdrApp(dir);
-
-			renameCurrentTab("fix login");
-			renameWorkspace("fix login");
-
-			assert.deepEqual(calls(appLog), [
-				"do tab.rename --id tb1 --name fix login",
-				"do space.rename --id spa1 --name fix login",
-			]);
-		});
-
-		void it("leaves the shared tab and space alone in a child, which shares its parent's tab", async () => {
-			const { dir } = useFakeHerdrCore();
-			const appLog = writeFakeHerdrApp(dir);
-			process.env.PI_SUBAGENT_NAME = "worker";
-
-			renameCurrentTab("child phase");
-			renameWorkspace("child phase");
-
-			assert.throws(() => calls(appLog), /ENOENT/, "no herdr-app call");
-			assert.equal(titlesOwnTerminal(), true);
-		});
-
-		void it("refuses to rename when the caller is not shown in the Herdr app", async () => {
-			const { dir } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
-			writeFakeHerdrApp(dir);
-
-			assert.throws(() => renameCurrentTab("x"), /herdr-core terminal t1 is not shown in a Herdr app tab/);
 		});
 	});
 });

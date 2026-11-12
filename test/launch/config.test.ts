@@ -620,36 +620,28 @@ void describe("agent launch configuration", () => {
 		);
 	});
 
-	void it("adds native exclude-tools for the resolved deny set", async () => {
-		const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-
-		try {
-			delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			assert.deepEqual(getSubagentToolLaunchArgsForTest("all", ["subagent", "bash"]), [
-				"--exclude-tools",
-				"subagent,bash",
-			]);
-			assert.deepEqual(getSubagentToolLaunchArgsForTest("none", ["read", "bash", "subagent"]), [
-				"--no-builtin-tools",
-				"--exclude-tools",
-				"read,bash,subagent",
-			]);
-			assert.deepEqual(getSubagentToolLaunchArgsForTest("read,grep", ["grep", "subagent"]), [
-				"--tools",
-				"read,grep,subagent_done,subagent_message,subagent_wait_answer",
-				"--exclude-tools",
-				"grep,subagent",
-			]);
-			assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", ["bash"]), [
-				"--tools",
-				"bash,subagent_done,subagent_message,subagent_wait_answer",
-				"--exclude-tools",
-				"bash",
-			]);
-		} finally {
-			if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-		}
+	void it("adds native exclude-tools for the resolved deny set", () => {
+		assert.deepEqual(getSubagentToolLaunchArgsForTest("all", ["subagent", "bash"]), [
+			"--exclude-tools",
+			"subagent,bash",
+		]);
+		assert.deepEqual(getSubagentToolLaunchArgsForTest("none", ["read", "bash", "subagent"]), [
+			"--no-builtin-tools",
+			"--exclude-tools",
+			"read,bash,subagent",
+		]);
+		assert.deepEqual(getSubagentToolLaunchArgsForTest("read,grep", ["grep", "subagent"]), [
+			"--tools",
+			"read,grep,subagent_done,subagent_message,subagent_wait_answer",
+			"--exclude-tools",
+			"grep,subagent",
+		]);
+		assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", ["bash"]), [
+			"--tools",
+			"bash,subagent_done,subagent_message,subagent_wait_answer",
+			"--exclude-tools",
+			"bash",
+		]);
 	});
 
 	void it("parses flags frontmatter and makes it available on AgentDefaults", () => {

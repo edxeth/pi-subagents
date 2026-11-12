@@ -1,10 +1,8 @@
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { isSetTabTitleToolEnabled } from "../agents/titles.ts";
 import { markSubagentBatchBlocking } from "../runtime/state.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
 	BACKGROUND_COMMAND_TOOL_NAME,
-	SET_TAB_TITLE_TOOL_NAME,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
@@ -22,7 +20,6 @@ const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write
 const KNOWN_TOOL_NAMES = new Set<string>([
 	...BUILTIN_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
-	SET_TAB_TITLE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
 	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 ]);
@@ -273,10 +270,6 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 	// Its companion in a background child (ticket 14), under the same rule.
 	if (!deniedTools.has(SUBAGENT_WAIT_ANSWER_TOOL_NAME)) protocolTools.push(SUBAGENT_WAIT_ANSWER_TOOL_NAME);
 
-	if (isSetTabTitleToolEnabled() && !deniedTools.has(SET_TAB_TITLE_TOOL_NAME)) {
-		protocolTools.push(SET_TAB_TITLE_TOOL_NAME);
-	}
-
 	// `spawning:` is the switch that grants subagent tools; `tools:` narrows the
 	// child's work tools. A narrowed `tools:` list must not silently revoke a
 	// grant the agent file made, so the spawning tools ride along like the other
@@ -303,9 +296,7 @@ export function getSubagentToolAllowlist(
 ): string[] {
 	if (normalizeToolMode(tools) !== "list" || !tools) return [];
 
-	const allowlist = parseToolNames(tools).filter(
-		(tool) => tool !== SET_TAB_TITLE_TOOL_NAME || isSetTabTitleToolEnabled(),
-	);
+	const allowlist = parseToolNames(tools);
 
 	allowlist.push(...getChildProtocolToolNames(deniedTools, spawningAllowed));
 

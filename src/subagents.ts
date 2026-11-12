@@ -27,7 +27,7 @@ import { parseSpawnEnv } from "./spawn/policy.ts";
 
 export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 
-import { isMuxAvailable, muxSetupHint } from "./mux.ts";
+import { isMuxAvailable } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
 import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./runtime/durable-turn.ts";
@@ -156,18 +156,6 @@ function buildAmbientRosterResult(roster: PendingAmbientRoster) {
 			display: false,
 			details,
 		},
-	};
-}
-
-function muxUnavailableResult(kind: "subagents" | "tab-title" = "subagents") {
-	const text =
-		kind === "tab-title"
-			? `Terminal multiplexer not available. ${muxSetupHint()}`
-			: `Subagents require a supported terminal multiplexer. ${muxSetupHint()}`;
-
-	return {
-		content: [{ type: "text" as const, text }],
-		details: { error: "mux not available" },
 	};
 }
 
@@ -545,7 +533,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		startWidgetRefresh,
 		getLaunchedSubagentResult,
 		stopRunningSubagent,
-		muxUnavailableResult: () => muxUnavailableResult("tab-title"),
 	});
 
 	// A resumed worktree child's claim is taken with the id of the session that resumes it.

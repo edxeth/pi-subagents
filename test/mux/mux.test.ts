@@ -23,8 +23,6 @@ import {
 	readFileSync,
 	readScreen,
 	readScreenAsync,
-	renameCurrentTab,
-	renameWorkspace,
 	rmSync,
 	sendCommand,
 	sendShellCommand,
@@ -33,14 +31,6 @@ import {
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
-
-/** The pane the operator's tmux session exposed when the process started. */
-function tmuxPaneId(): string {
-	const paneId = ORIGINAL_ENV.TMUX_PANE;
-	assert.ok(paneId, "tmux integration tests require TMUX_PANE");
-
-	return paneId;
-}
 
 void describe("mux.ts", async () => {
 	void describe("shellEscape", async () => {
@@ -219,49 +209,6 @@ void describe("mux.ts", async () => {
 			if (splitSurface) assert.ok(!panes.includes(splitSurface));
 		});
 
-		void maybeIt("renames the current tmux window and session", async () => {
-			const paneId = tmuxPaneId();
-
-			const windowId = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{window_id}"], {
-				encoding: "utf8",
-			}).trim();
-
-			const sessionId = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{session_id}"], {
-				encoding: "utf8",
-			}).trim();
-
-			const originalWindowName = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{window_name}"], {
-				encoding: "utf8",
-			}).trim();
-
-			const originalSessionName = execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{session_name}"], {
-				encoding: "utf8",
-			}).trim();
-
-			try {
-				process.env.PI_SUBAGENT_RENAME_TMUX_WINDOW = "1";
-				renameCurrentTab("Pi Test Window");
-				assert.equal(
-					execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{window_name}"], {
-						encoding: "utf8",
-					}).trim(),
-					"Pi Test Window",
-				);
-
-				process.env.PI_SUBAGENT_RENAME_TMUX_SESSION = "1";
-				renameWorkspace("Pi Test Session");
-				assert.equal(
-					execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{session_name}"], {
-						encoding: "utf8",
-					}).trim(),
-					"Pi Test Session",
-				);
-			} finally {
-				execFileSync("tmux", ["rename-window", "-t", windowId, originalWindowName], { encoding: "utf8" });
-				execFileSync("tmux", ["rename-session", "-t", sessionId, originalSessionName], { encoding: "utf8" });
-			}
-		});
-
 		void maybeIt("polls until the subagent completion sentinel appears", async () => {
 			const surface = await createSurface("Pi Test Poll");
 
@@ -305,39 +252,6 @@ void describe("mux.ts", async () => {
 	});
 
 	void describe("fake backend integration", async () => {
-		void it("gates tmux window renaming behind PI_SUBAGENT_RENAME_TMUX_WINDOW", async () => {
-			const dir = createTestDir();
-			const logFile = join(dir, "tmux.log");
-			writeFileSync(logFile, "");
-			writeExecutable(
-				dir,
-				"tmux",
-				`#!/bin/sh
-printf '%s\n' "$*" >> "$FAKE_TMUX_LOG"
-if [ "$1" = "display-message" ]; then
-  if [ "$5" = '#{window_id}' ]; then printf '@1\n';
-  elif [ "$5" = '#{session_id}' ]; then printf '$1\n';
-  fi
-fi
-`,
-			);
-
-			process.env.PATH = `${dir}:${ORIGINAL_ENV.PATH}`;
-			process.env.PI_SUBAGENT_MUX = "tmux";
-			process.env.TMUX = "fake-tmux-socket";
-			process.env.TMUX_PANE = "%1";
-			process.env.FAKE_TMUX_LOG = logFile;
-
-			renameCurrentTab("Ignored by default");
-			let log = readFileSync(logFile, "utf8");
-			assert.doesNotMatch(log, /rename-window/);
-
-			process.env.PI_SUBAGENT_RENAME_TMUX_WINDOW = "1";
-			renameCurrentTab("Enabled rename");
-			log = readFileSync(logFile, "utf8");
-			assert.match(log, /rename-window/);
-		});
-
 		void it("splits tmux surfaces only when measured geometry is safe", async () => {
 			const dir = createTestDir();
 			const logFile = join(dir, "tmux-surface.log");
@@ -438,8 +352,6 @@ esac
 			const secondSurface = await createSurface("Fake Cmux 2");
 			assert.equal(surface, "surface:42");
 			assert.equal(secondSurface, "surface:42");
-			renameCurrentTab("Cmux Tab");
-			renameWorkspace("Cmux Workspace");
 			sendCommand(surface, "echo cmux");
 			assert.match(readScreen(surface, 10), /cmux line 1/);
 			assert.match(await readScreenAsync(surface, 10), /cmux line 2/);
@@ -451,7 +363,6 @@ esac
 			assert.doesNotMatch(log, /--focus/);
 			assert.doesNotMatch(log, /new-split/);
 			assert.match(log, /rename-tab/);
-			assert.match(log, /workspace-action/);
 			assert.match(log, /send/);
 			assert.match(log, /read-screen/);
 			assert.match(log, /close-surface/);
@@ -530,8 +441,6 @@ fi
 
 			const surface = createSurfaceSplit("Fake WezTerm", "up", "42");
 			assert.equal(surface, "77");
-			renameCurrentTab("WezTerm Tab");
-			renameWorkspace("WezTerm Window");
 			sendCommand(surface, "echo wezterm");
 			assert.match(readScreen(surface, 10), /wez line 1/);
 			assert.match(await readScreenAsync(surface, 10), /wez line 2/);
@@ -540,7 +449,6 @@ fi
 			const log = readFileSync(logFile, "utf8");
 			assert.match(log, /split-pane --top --cwd/);
 			assert.match(log, /set-tab-title/);
-			assert.match(log, /set-window-title/);
 			assert.match(log, /send-text/);
 			assert.match(log, /get-text/);
 			assert.match(log, /kill-pane/);
@@ -593,19 +501,16 @@ fi
 			assert.equal(isZellijAvailable(), true);
 			const surface = createSurfaceSplit("Fake Zellij", "up", "pane:3");
 			assert.equal(surface, "pane:7");
-			renameCurrentTab("Zellij Tab");
-			renameWorkspace("Ignored for zellij");
 			sendCommand(surface, "echo zellij");
 			assert.match(readScreen(surface, 1), /echo zellij/);
 			assert.match(await readScreenAsync(surface, 1), /echo zellij/);
 			await closeSurfaceAsync(surface);
 
 			const log = readFileSync(logFile, "utf8");
-			assert.match(log, /new-pane/);
-			assert.match(log, /--pane-id 3/);
+			// The split starts from the source pane: zellij runs new-pane in pane 3.
+			assert.match(log, /action new-pane .* \| pane=3\n/);
 			assert.match(log, /move-pane --pane-id 7/);
 			assert.match(log, /rename-pane --pane-id 7/);
-			assert.match(log, /rename-pane --pane-id 3 Zellij Tab/);
 			assert.doesNotMatch(log, /write-chars.*echo "\$ZELLIJ_PANE_ID"/);
 			assert.doesNotMatch(log, /rename-tab/);
 			assert.match(log, /dump-screen --pane-id 7/);

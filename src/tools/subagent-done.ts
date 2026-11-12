@@ -25,7 +25,6 @@ import {
 } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { type CompactionAbortTakeover, installPiNativeRecovery } from "./pi-native-recovery.ts";
-import { registerSetTabTitleTool, shouldRegisterSetTabTitleTool } from "./set-tab-title.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
@@ -559,13 +558,5 @@ export default function (pi: ExtensionAPI) {
 				};
 			},
 		});
-	}
-
-	// set_tab_title is a child-side protocol tool.
-	// The mandatory child extension registers it under the same opt-in as the
-	// parent so the declared contract holds even when `extensions: none` strips
-	// the main pi-subagents extension from the child.
-	if (shouldRegisterSetTabTitleTool(new Set(denied))) {
-		registerSetTabTitleTool(pi);
 	}
 }

@@ -29,8 +29,6 @@ import {
 	readFileSync,
 	readScreen,
 	readScreenAsync,
-	renameCurrentTab,
-	renameWorkspace,
 	sendCommand,
 	sendShellCommand,
 	writeExecutable,
@@ -546,39 +544,6 @@ void describe("Herdr mux backend", async () => {
 				assert.doesNotMatch(log, /pane send-keys w1:p2 Enter/);
 			});
 		}
-
-		void it("renames Herdr tab and workspace labels from environment or current pane metadata", async () => {
-			const { logFile } = useFakeHerdr();
-			process.env.PI_SUBAGENT_MUX = "herdr";
-			process.env.HERDR_TAB_ID = "w1:t-env";
-			process.env.HERDR_WORKSPACE_ID = "w1-env";
-
-			renameCurrentTab("Env Tab");
-			renameWorkspace("Env Workspace");
-			delete process.env.HERDR_TAB_ID;
-			delete process.env.HERDR_WORKSPACE_ID;
-			renameCurrentTab("Current Tab");
-			renameWorkspace("Current Workspace");
-
-			const log = readFileSync(logFile, "utf8");
-			assert.match(log, /tab rename w1:t-env Env Tab/);
-			assert.match(log, /workspace rename w1-env Env Workspace/);
-			assert.match(log, /tab rename w1:t1 Current Tab/);
-			assert.match(log, /workspace rename w1 Current Workspace/);
-		});
-
-		void it("does not prefix Herdr child agent tab labels with the positional tab index", async () => {
-			const { logFile } = useFakeHerdr();
-			process.env.PI_SUBAGENT_MUX = "herdr";
-			process.env.PI_SUBAGENT_NAME = "scout-child";
-
-			renameCurrentTab("[scout] Exploring auth implementation");
-			delete process.env.PI_SUBAGENT_NAME;
-
-			const log = readFileSync(logFile, "utf8");
-			assert.doesNotMatch(log, /tab list --workspace w1/);
-			assert.match(log, /tab rename w1:t1 \[scout\] Exploring auth implementation/);
-		});
 
 		void it("ignores already-closed Herdr panes but propagates cleanup failures", async () => {
 			const { logFile } = useFakeHerdr();

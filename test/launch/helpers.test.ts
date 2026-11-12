@@ -1,16 +1,4 @@
-import {
-	assert,
-	buildPiPromptArgsForTest,
-	createTestDir,
-	describe,
-	getShellReadyDelayMs,
-	it,
-	join,
-	loadRegisteredToolNames,
-	mkdirSync,
-	subagentsExtension,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, buildPiPromptArgsForTest, describe, getShellReadyDelayMs, it } from "../support/index.ts";
 
 void describe("launch helpers", () => {
 	void it("uses a configurable shell-ready delay", () => {
@@ -38,26 +26,5 @@ void describe("launch helpers", () => {
 			"@/tmp/fork-task.md",
 		]);
 		assert.deepEqual(buildPiPromptArgsForTest([], "@/tmp/task.md", true), ["", "@/tmp/task.md"]);
-	});
-
-	void it("registers set_tab_title only when explicitly enabled", async () => {
-		const dir = createTestDir();
-		const configDir = join(dir, "agent-root");
-		const agentsDir = join(configDir, "agents");
-		mkdirSync(agentsDir, { recursive: true });
-		writeFileSync(join(agentsDir, "worker.md"), "---\nname: worker\ndescription: Worker\n---\n\nWorker body.");
-		process.env.PI_CODING_AGENT_DIR = configDir;
-		const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-		delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-
-		try {
-			assert.equal((await loadRegisteredToolNames(subagentsExtension, dir)).has("set_tab_title"), false);
-
-			process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-			assert.equal((await loadRegisteredToolNames(subagentsExtension, dir)).has("set_tab_title"), true);
-		} finally {
-			if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-		}
 	});
 });

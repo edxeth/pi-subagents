@@ -1,7 +1,7 @@
 import { renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getSubagentDisplayTitle, isSetTabTitleToolEnabled } from "../agents/titles.ts";
+import { getSubagentDisplayTitle } from "../agents/titles.ts";
 import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
 import { getZellijShellCommand, resolveZellijTarget, type ZellijTarget } from "../mux/zellij-runtime.ts";
 import { createSurface, getMuxBackend, sendShellCommand, sendShellCommandToNewSurface } from "../mux.ts";
@@ -9,7 +9,6 @@ import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { buildPiPromptArgs, getDoneSentinelFile } from "../session/session-files.ts";
 import type { PersistedSubagentLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
-import { SET_TAB_TITLE_TOOL_NAME } from "../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { buildAppendSystemInheritancePlan, type AppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
@@ -75,19 +74,6 @@ function interactivePlacement(launch: Awaited<ReturnType<typeof coordinateSubage
 	};
 }
 
-/** The tab-title instruction, empty when the title tool is unavailable or denied for this child. */
-function tabTitleInstruction(params: SubagentParamsInput, prepared: PreparedSubagentLaunch): string {
-	if (!isSetTabTitleToolEnabled() || prepared.denySet.has(SET_TAB_TITLE_TOOL_NAME)) return "";
-
-	const agentType = params.agent ?? params.name;
-
-	return (
-		`As your FIRST action, set the tab title using set_tab_title. ` +
-		`The title MUST start with [${agentType}] followed by a short description of your current task. ` +
-		`Example: "[${agentType}] Analyzing auth module". Keep it concise.`
-	);
-}
-
 /** Lifecycle instructions the pane prompt opens and closes with. */
 interface PanePromptInstructions {
 	modeHint: string;
@@ -131,7 +117,7 @@ async function interactiveTask(
 	// A fork's task comes straight after the inherited transcript; it carries the roster too.
 	let fullTask = directTask
 		? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)
-		: `${roleBlock}\n\n${modeHint}\n\n${tabTitleInstruction(params, prepared)}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
+		: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
 
 	const skillInjection = getPreparedSkillInjection(prepared);
 

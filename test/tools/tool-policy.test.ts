@@ -32,20 +32,6 @@ function toolInfo(name: string): ToolInfo {
 	};
 }
 
-function withSetTabTitleEnv<T>(value: string | undefined, run: () => T): T {
-	const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-
-	try {
-		if (value === undefined) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-		else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = value;
-
-		return run();
-	} finally {
-		if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-		else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-	}
-}
-
 void describe("tool policy", () => {
 	void describe("deny-tools enforcement", () => {
 		void it("adds subagent_done to denied tools for auto-exit agents", () => {
@@ -60,146 +46,113 @@ void describe("tool policy", () => {
 		});
 
 		void it("keeps required subagent protocol tools available when built-in tools are narrowed", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), [
-					"bash",
-					"subagent_done",
-					"subagent_message",
-					"subagent_wait_answer",
-				]);
-			});
+			assert.deepEqual(getSubagentToolAllowlistForTest("bash"), [
+				"bash",
+				"subagent_done",
+				"subagent_message",
+				"subagent_wait_answer",
+			]);
 		});
 
-		void it("adds set_tab_title to narrowed child launch allowlists only when opted in", () => {
-			withSetTabTitleEnv("1", () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("bash"), [
-					"bash",
-					"subagent_done",
-					"subagent_message",
-					"subagent_wait_answer",
-					"set_tab_title",
-				]);
-			});
-		});
-
-		void it("does not let disabled set_tab_title-only allowlists fall back to default tools", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("set_tab_title", []), [
-					"--tools",
-					"subagent_done,subagent_message,subagent_wait_answer",
-				]);
-				// A removed tool name in deny-tools (caller_ping, removed in 3.0.0) only passes through; it has no effect.
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("set_tab_title", ["caller_ping", "subagent_done"]), [
-					"--tools",
-					"subagent_message,subagent_wait_answer",
-					"--exclude-tools",
-					"caller_ping,subagent_done",
-				]);
-			});
+		void it("does not let an allowlist of only unknown names fall back to default tools", () => {
+			// Pi drops a name nothing registers, so the child gets the protocol tools and no default work tool.
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("removed_tool", []), [
+				"--tools",
+				"removed_tool,subagent_done,subagent_message,subagent_wait_answer",
+			]);
+			// A removed tool name in deny-tools (caller_ping, removed in 3.0.0) only passes through; it has no effect.
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("removed_tool", ["caller_ping", "subagent_done"]), [
+				"--tools",
+				"removed_tool,subagent_message,subagent_wait_answer",
+				"--exclude-tools",
+				"caller_ping,subagent_done",
+			]);
 		});
 
 		void it("removes denied subagent protocol tools from the launch allowlist", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("bash,read", ["subagent_done"]), [
-					"bash",
-					"read",
-					"subagent_message",
-					"subagent_wait_answer",
-				]);
-			});
+			assert.deepEqual(getSubagentToolAllowlistForTest("bash,read", ["subagent_done"]), [
+				"bash",
+				"read",
+				"subagent_message",
+				"subagent_wait_answer",
+			]);
 		});
 
 		void it("keeps spawning tools available to a narrowed tools list when the agent has a spawn grant", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", [], true), [
-					"exec_command",
-					"subagent_done",
-					"subagent_message",
-					"subagent_wait_answer",
-					"subagent",
-					"subagent_resume",
-					"subagent_kill",
-					"subagent_status",
-					"background_command",
-				]);
-			});
+			assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", [], true), [
+				"exec_command",
+				"subagent_done",
+				"subagent_message",
+				"subagent_wait_answer",
+				"subagent",
+				"subagent_resume",
+				"subagent_kill",
+				"subagent_status",
+				"background_command",
+			]);
 		});
 
 		void it("lets deny-tools remove subagent_message from a spawning child's narrowed allowlist", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.equal(
-					getSubagentToolAllowlistForTest("exec_command", ["subagent_message"], true).includes("subagent_message"),
-					false,
-				);
-			});
+			assert.equal(
+				getSubagentToolAllowlistForTest("exec_command", ["subagent_message"], true).includes("subagent_message"),
+				false,
+			);
 		});
 
 		void it("keeps spawning tools out of a narrowed tools list without a spawn grant", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent", "subagent_resume"], false), [
-					"exec_command",
-					"subagent_done",
-					"subagent_message",
-					"subagent_wait_answer",
-				]);
-			});
+			assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent", "subagent_resume"], false), [
+				"exec_command",
+				"subagent_done",
+				"subagent_message",
+				"subagent_wait_answer",
+			]);
 		});
 
 		void it("lets deny-tools remove a granted spawning tool from the narrowed allowlist", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent_resume"], true), [
-					"exec_command",
-					"subagent_done",
-					"subagent_message",
-					"subagent_wait_answer",
-					"subagent",
-					"subagent_kill",
-					"subagent_status",
-					"background_command",
-				]);
-			});
+			assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent_resume"], true), [
+				"exec_command",
+				"subagent_done",
+				"subagent_message",
+				"subagent_wait_answer",
+				"subagent",
+				"subagent_kill",
+				"subagent_status",
+				"background_command",
+			]);
 		});
 
 		void it("passes granted spawning tools into narrowed --tools launch args", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
-					"--tools",
-					"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,background_command",
-				]);
-			});
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
+				"--tools",
+				"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,background_command",
+			]);
 		});
 
 		void it("keeps background_command with the spawning tools, so a spawning child can keep its tool calls short for its children (ADR 0007)", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("background_command"), true);
-				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("background_command"), false);
-				assert.equal(
-					getSubagentToolAllowlistForTest("exec_command", ["background_command"], true).includes("background_command"),
-					false,
-				);
-			});
+			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("background_command"), true);
+			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("background_command"), false);
+			assert.equal(
+				getSubagentToolAllowlistForTest("exec_command", ["background_command"], true).includes("background_command"),
+				false,
+			);
 		});
 
 		void it("keeps subagent_status with the spawning tools so a spawning child can observe its own runs", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_status"), true);
-				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_status"), false);
-				assert.equal(
-					getSubagentToolAllowlistForTest("exec_command", ["subagent_status"], true).includes("subagent_status"),
-					false,
-				);
-			});
+			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_status"), true);
+			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_status"), false);
+			assert.equal(
+				getSubagentToolAllowlistForTest("exec_command", ["subagent_status"], true).includes("subagent_status"),
+				false,
+			);
 		});
 
 		void it("keeps subagent_kill available so a spawning child can stop its own runs", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_kill"), true);
-				assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_kill"), false);
-				assert.equal(
-					getSubagentToolAllowlistForTest("exec_command", ["subagent_kill"], true).includes("subagent_kill"),
-					false,
-				);
-			});
+			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_kill"), true);
+			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_kill"), false);
+			assert.equal(
+				getSubagentToolAllowlistForTest("exec_command", ["subagent_kill"], true).includes("subagent_kill"),
+				false,
+			);
 		});
 
 		void it("keeps non-requested built-ins out of narrowed child launch allowlists", () => {
@@ -209,12 +162,10 @@ void describe("tool policy", () => {
 		});
 
 		void it("treats a tools value without any tool name as an empty allowlist, not as modifiers", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest(" , ", []), [
-					"--tools",
-					"subagent_done,subagent_message,subagent_wait_answer",
-				]);
-			});
+			assert.deepEqual(getSubagentToolLaunchArgsForTest(" , ", []), [
+				"--tools",
+				"subagent_done,subagent_message,subagent_wait_answer",
+			]);
 		});
 
 		void it("maps omitted and all tools to default launch behavior", () => {
@@ -245,76 +196,66 @@ void describe("tool policy", () => {
 		});
 
 		void it("maps narrowed built-in tools to a tool allowlist with protocol tools", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", []), [
-					"--tools",
-					"bash,subagent_done,subagent_message,subagent_wait_answer",
-				]);
-			});
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", []), [
+				"--tools",
+				"bash,subagent_done,subagent_message,subagent_wait_answer",
+			]);
 		});
 
 		void it("passes extension and custom tool names through narrowed child launch allowlists", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", []), [
-					"--tools",
-					"bash,mcp,subagent_done,subagent_message,subagent_wait_answer",
-				]);
-			});
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", []), [
+				"--tools",
+				"bash,mcp,subagent_done,subagent_message,subagent_wait_answer",
+			]);
 		});
 
 		void it("keeps a denied custom tool in --exclude-tools even when it appears in the allowlist", () => {
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", ["mcp"]), [
-					"--tools",
-					"bash,mcp,subagent_done,subagent_message,subagent_wait_answer",
-					"--exclude-tools",
-					"mcp",
-				]);
-			});
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("bash,mcp", ["mcp"]), [
+				"--tools",
+				"bash,mcp,subagent_done,subagent_message,subagent_wait_answer",
+				"--exclude-tools",
+				"mcp",
+			]);
 		});
 
 		void it("passes +name/-name lists to Pi as written, without appending protocol tools", () => {
 			// Pi applies these entries to the child's default selection and keeps
 			// extension tools such as subagent_message registered and active, while it
 			// rejects a list that mixes them with plain names (docs/cli.md#tools).
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode, -write"), ["--tools", "+codemode,-write"]);
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode", ["subagent"]), [
-					"--tools",
-					"+codemode",
-					"--exclude-tools",
-					"subagent",
-				]);
-			});
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode, -write"), ["--tools", "+codemode,-write"]);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode", ["subagent"]), [
+				"--tools",
+				"+codemode",
+				"--exclude-tools",
+				"subagent",
+			]);
 		});
 
 		void it("AC4/AC7: leaves tool arguments for codemode and MCP lists as written and never adds --no-mcp", () => {
 			// A narrowed list does not stop MCP servers: a custom tool can call MCP tools
 			// without codemode, so only an explicit `flags: --no-mcp` may turn MCP off.
-			withSetTabTitleEnv(undefined, () => {
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode", []), [
-					"--tools",
-					"read,codemode,subagent_done,subagent_message,subagent_wait_answer",
-				]);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode", []), [
+				"--tools",
+				"read,codemode,subagent_done,subagent_message,subagent_wait_answer",
+			]);
 
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode,mcp__*", []), [
-					"--tools",
-					"read,codemode,mcp__*,subagent_done,subagent_message,subagent_wait_answer",
-				]);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode,mcp__*", []), [
+				"--tools",
+				"read,codemode,mcp__*,subagent_done,subagent_message,subagent_wait_answer",
+			]);
 
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("read,bridge", []), [
-					"--tools",
-					"read,bridge,subagent_done,subagent_message,subagent_wait_answer",
-				]);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("read,bridge", []), [
+				"--tools",
+				"read,bridge,subagent_done,subagent_message,subagent_wait_answer",
+			]);
 
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("read", []), [
-					"--tools",
-					"read,subagent_done,subagent_message,subagent_wait_answer",
-				]);
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("all", []), []);
-				assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined, []), []);
-				assert.deepEqual(getSubagentToolLaunchArgsForTest("none", []), ["--no-builtin-tools"]);
-			});
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("read", []), [
+				"--tools",
+				"read,subagent_done,subagent_message,subagent_wait_answer",
+			]);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("all", []), []);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined, []), []);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("none", []), ["--no-builtin-tools"]);
 		});
 
 		void it("rejects tools lists that Pi's --tools refuses", () => {

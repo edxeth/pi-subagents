@@ -70,7 +70,6 @@ function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> 
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),
 		stopRunningSubagent: async () => {},
-		muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux" }], details: {} }),
 		...runtimeOverrides,
 	};
 

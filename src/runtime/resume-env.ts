@@ -72,7 +72,7 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 	applyResumeGrantEnv(envVars, input.resumeSpawnEnv);
 	applyResumeExtensionEnv(envVars, input.savedExtensions);
 	envVars[PI_SUBAGENT_SKILL_VISIBILITY] = getSkillVisibilitySpec(input.invocationMetadata?.skills);
-	applyResumeContextAndTitleEnv(envVars, input.invocationMetadata);
+	applyResumeContextEnv(envVars, input.invocationMetadata);
 
 	const budget = applyResumeBudgetEnv(envVars, input.invocationMetadata, input.previousTimeout);
 
@@ -196,16 +196,11 @@ function applyResumeExtensionEnv(envVars: Record<string, string>, savedExtension
 	}
 }
 
-// The tab-title toggle travels with the context vars: both are per-invocation
-// presentation settings restored for the resumed child.
-function applyResumeContextAndTitleEnv(
+// The context-warning settings are per-invocation, restored for the resumed child.
+function applyResumeContextEnv(
 	envVars: Record<string, string>,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
 ): void {
-	if (process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE === "1") {
-		envVars.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-	}
-
 	envVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = invocationMetadata?.contextWarnThreshold ?? "";
 	envVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = invocationMetadata?.contextWarnStep ?? "";
 }

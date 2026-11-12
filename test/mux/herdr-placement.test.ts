@@ -7,8 +7,6 @@ import {
 	it,
 	join,
 	readFileSync,
-	renameCurrentTab,
-	renameWorkspace,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
@@ -270,18 +268,4 @@ void describe("Herdr owned placement", () => {
 			assert.doesNotMatch(log, /tab create/);
 		});
 	}
-
-	void it("routes child title updates to the Herdr pane without renaming the workspace", () => {
-		const logFile = useFakeHerdr();
-		process.env.PI_SUBAGENT_NAME = "reviewer";
-		process.env.PI_SUBAGENT_SURFACE = "w1:p2";
-
-		renameCurrentTab("Reviewing tests");
-		renameWorkspace("Reviewing tests");
-
-		const log = readFileSync(logFile, "utf8");
-		assert.match(log, /pane rename w1:p2 Reviewing tests/);
-		assert.doesNotMatch(log, /tab rename/);
-		assert.doesNotMatch(log, /workspace rename/);
-	});
 });

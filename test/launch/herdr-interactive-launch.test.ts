@@ -680,7 +680,7 @@ void describe("Herdr interactive launch parity", () => {
 				"async: false",
 				"parent-close-policy: continue",
 				"tools: read,grep",
-				"deny-tools: grep,set_tab_title",
+				"deny-tools: grep,find",
 				"extensions: none",
 				"skills: review",
 				"inject-skills: review",
@@ -753,7 +753,7 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(metadata?.skills, "review");
 		assert.equal(metadata?.injectSkills, "review");
 		assert.deepEqual(metadata?.extensions, []);
-		assert.deepEqual(metadata?.denyTools, ["subagent", "subagent_resume", "subagent_kill", "grep", "set_tab_title"]);
+		assert.deepEqual(metadata?.denyTools, ["subagent", "subagent_resume", "subagent_kill", "grep", "find"]);
 		assert.equal(metadata?.noContextFiles, true);
 		assert.equal(metadata?.inheritAppendSystem, false);
 
@@ -766,7 +766,7 @@ void describe("Herdr interactive launch parity", () => {
 		const launchScript = readHerdrRunScript(log);
 		const capsule = readLaunchCapsule(launchScript);
 		assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "1");
-		assert.equal(capsule.overrides.PI_DENY_TOOLS, "subagent,subagent_resume,subagent_kill,grep,set_tab_title");
+		assert.equal(capsule.overrides.PI_DENY_TOOLS, "subagent,subagent_resume,subagent_kill,grep,find");
 		assert.equal(capsule.overrides.PI_SUBAGENT_EXTENSIONS, "");
 		const modelIndex = capsule.args.indexOf("--model");
 		assert.notEqual(modelIndex, -1);
@@ -790,7 +790,7 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(capsule.args[toolsIndex + 1], "read,grep,subagent_done,subagent_message,subagent_wait_answer");
 		const excludeIndex = capsule.args.indexOf("--exclude-tools");
 		assert.notEqual(excludeIndex, -1);
-		assert.equal(capsule.args[excludeIndex + 1], "subagent,subagent_resume,subagent_kill,grep,set_tab_title");
+		assert.equal(capsule.args[excludeIndex + 1], "subagent,subagent_resume,subagent_kill,grep,find");
 		const skillIndex = capsule.args.indexOf("--skill");
 		assert.notEqual(skillIndex, -1);
 		assert.equal(capsule.args[skillIndex + 1], skillFile);
@@ -804,7 +804,6 @@ void describe("Herdr interactive launch parity", () => {
 		assert.match(taskArtifact, /Review skill body token\./);
 		assert.match(taskArtifact, /Complete your task autonomously\./);
 		assert.match(taskArtifact, /FINAL assistant message should summarize what you accomplished\./);
-		assert.doesNotMatch(taskArtifact, /set_tab_title/);
 	});
 
 	void it("starts a herdr-core child that outlives its parent when its parent-close-policy is continue", async () => {

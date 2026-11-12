@@ -487,7 +487,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			["PI_SUBAGENT_CONTEXT_WARN_STEP", process.env.PI_SUBAGENT_CONTEXT_WARN_STEP],
 			["PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD", process.env.PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD],
 			["PI_SUBAGENT_AGENT", process.env.PI_SUBAGENT_AGENT],
-			["PI_SUBAGENT_ENABLE_SET_TAB_TITLE", process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE],
 			["PI_SUBAGENT_TIMEOUT", process.env.PI_SUBAGENT_TIMEOUT],
 		];
 
@@ -497,7 +496,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 		process.env.PI_SUBAGENT_CONTEXT_WARN_STEP = "888";
 		process.env.PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD = "777";
 		process.env.PI_SUBAGENT_AGENT = "stale-parent-agent";
-		process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
 
 		try {
 			const sessionFile = join(dir, "child.jsonl");
@@ -562,8 +560,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			// A budget-only timeout arms the started-at stamp even without an idle budget.
 			assert.equal(line("PI_SUBAGENT_TIMEOUT"), "PI_SUBAGENT_TIMEOUT=30");
 			assert.match(env, /^PI_SUBAGENT_TIMEOUT_STARTED_AT=/m);
-			// The tab-title toggle travels with the context vars when the parent opted in.
-			assert.equal(line("PI_SUBAGENT_ENABLE_SET_TAB_TITLE"), "PI_SUBAGENT_ENABLE_SET_TAB_TITLE=1");
 		} finally {
 			for (const [name, value] of saved) {
 				if (value === undefined) delete process.env[name];
@@ -594,7 +590,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			["PI_SUBAGENT_TIMEOUT", process.env.PI_SUBAGENT_TIMEOUT],
 			["PI_SUBAGENT_IDLE_TIMEOUT", process.env.PI_SUBAGENT_IDLE_TIMEOUT],
 			["PI_SUBAGENT_AGENT", process.env.PI_SUBAGENT_AGENT],
-			["PI_SUBAGENT_ENABLE_SET_TAB_TITLE", process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE],
 			["PI_DENY_TOOLS", process.env.PI_DENY_TOOLS],
 		];
 
@@ -605,7 +600,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 		process.env.PI_SUBAGENT_TIMEOUT = "999";
 		process.env.PI_SUBAGENT_IDLE_TIMEOUT = "888";
 		process.env.PI_SUBAGENT_AGENT = "stale-parent-agent";
-		delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
 		process.env.PI_DENY_TOOLS = "legacytool";
 
 		try {
@@ -652,8 +646,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			assert.equal(line("PI_SUBAGENT_AGENT"), "PI_SUBAGENT_AGENT=");
 			// No budget: no started-at stamp.
 			assert.ok(!line("PI_SUBAGENT_TIMEOUT_STARTED_AT"), "no STARTED_AT without a budget");
-			// The tab-title toggle stays absent when the parent never opted in.
-			assert.ok(!line("PI_SUBAGENT_ENABLE_SET_TAB_TITLE"), "no tab-title toggle without opt-in");
 			// An ungranted resume re-arms the spawning deny tools on top of the fallback.
 			assert.match(line("PI_DENY_TOOLS") ?? "", /(,|^)subagent(,|$)/);
 		} finally {

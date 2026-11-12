@@ -397,10 +397,6 @@ export function renameHerdrTab(tabId: string, title: string): void {
 	runHerdrApi("tab rename", ["tab", "rename", tabId, title]);
 }
 
-export function renameHerdrWorkspace(workspaceId: string, title: string): void {
-	runHerdrApi("workspace rename", ["workspace", "rename", workspaceId, title]);
-}
-
 /**
  * Whether Pi runs in a Herdr TUI pane. A reachable server is not enough: outside every Herdr pane, `herdr pane
  * current --current` still answers with the TUI's focused pane, so a stray server would capture children into a pane

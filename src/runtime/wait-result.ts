@@ -100,6 +100,11 @@ function getSubagentWaitPingResult(
 ): SubagentToolResult {
 	const worktreeNote = deliverWorktreeNote(result);
 
+	const fallbackNote = formatBackgroundHostFallbackNote({
+		name: running.name,
+		backgroundHostFallback: result.backgroundHostFallback,
+	});
+
 	const details: SubagentPingMessageDetails & { status: "pinged" } = {
 		id: running.id,
 		name: running.name,
@@ -110,7 +115,7 @@ function getSubagentWaitPingResult(
 		elapsed: result.elapsed,
 		outputTokens: result.outputTokens,
 		sessionFile: result.sessionFile,
-		message: withWorktreeNote(result.ping?.message ?? "", worktreeNote),
+		message: withWorktreeNote(result.ping?.message ?? "", worktreeNote) + fallbackNote,
 	};
 
 	if (result.timeoutKillFailed) details.timeoutKillFailed = true;
@@ -126,10 +131,7 @@ function getSubagentWaitPingResult(
 					`\n\nMessage from the subagent:\n${result.ping?.message ?? ""}` +
 					worktreeNote +
 					formatUnconfirmedStopWarning(result) +
-					formatBackgroundHostFallbackNote({
-						name: running.name,
-						backgroundHostFallback: result.backgroundHostFallback,
-					}),
+					fallbackNote,
 			},
 		],
 		details,
@@ -156,13 +158,11 @@ function formatWaitPlainOutcome(cached: CompletedSubagentResult, refs: string): 
 }
 
 function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): SubagentToolResult {
-	// Rendered once: the delivery is recorded once, and the model and the expanded view show the same note.
+	// Rendered once: the delivery is recorded once, and the model and the expanded view show the same notes.
 	const worktreeNote = deliverWorktreeNote(cached);
+	const fallbackNote = formatBackgroundHostFallbackNote(cached);
 
-	const text =
-		formatWaitSuccessText(cached, worktreeNote) +
-		formatUnconfirmedStopWarning(cached) +
-		formatBackgroundHostFallbackNote(cached);
+	const text = formatWaitSuccessText(cached, worktreeNote) + formatUnconfirmedStopWarning(cached) + fallbackNote;
 
 	const details: CompletedWaitDetails = {
 		id: cached.id,
@@ -179,7 +179,7 @@ function getSubagentWaitSuccessResult(cached: CompletedSubagentResult): Subagent
 		outputTokens: cached.outputTokens,
 		contextTokens: cached.contextTokens,
 		contextWindow: cached.contextWindow,
-		summary: withWorktreeNote(cached.summary, worktreeNote),
+		summary: withWorktreeNote(cached.summary, worktreeNote) + fallbackNote,
 		sessionFile: cached.sessionFile,
 		...getTimeoutResultDetails(cached),
 	};

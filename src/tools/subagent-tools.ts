@@ -40,13 +40,7 @@ import {
 	type SubagentToolsWarning,
 } from "./policy.ts";
 import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "./startup-invocation.ts";
-import { registerSetTabTitleTool } from "./set-tab-title.ts";
-import {
-	SET_TAB_TITLE_TOOL_NAME,
-	SUBAGENT_KILL_TOOL_NAME,
-	SUBAGENT_TOOL_EXPOSURE,
-	SUBAGENT_TOOL_NAME,
-} from "./tool-names.ts";
+import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 import { backgroundHostFallbackWarning } from "../runtime/background-host-note.ts";
 import { worktreeFallbackWarning } from "./worktree-fallback-warning.ts";
 
@@ -129,7 +123,6 @@ export interface SubagentToolRuntime {
 	startWidgetRefresh(): void;
 	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<ToolResult>;
 	stopRunningSubagent(running: RunningSubagent): Promise<void>;
-	muxUnavailableResult(action: string): ToolResult;
 }
 
 function getSpawnWidthError(text: string): ToolResult {
@@ -524,6 +517,4 @@ export function registerSubagentCoreTools(
 			});
 		},
 	});
-
-	if (shouldRegister(SET_TAB_TITLE_TOOL_NAME)) registerSetTabTitleTool(pi);
 }

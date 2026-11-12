@@ -21,7 +21,7 @@ import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/t
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../../src/runtime/spawn-width.ts";
 
-const deniedTools = new Set(["subagent", "set_tab_title"]);
+const deniedTools = new Set(["subagent"]);
 
 function parameterDescriptions(): Record<string, { description?: string }> {
 	const recorder = new ExtensionRecorder();
@@ -82,7 +82,6 @@ function harnessRuntime() {
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),
 		stopRunningSubagent: async () => {},
-		muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux" }], details: {} }),
 	};
 
 	return { launched, runtime };
@@ -377,7 +376,6 @@ void describe("subagent tool input boundary", () => {
 		registerSubagentCoreTools(recorder.api, (name) => !deniedTools.has(name), harnessRuntime().runtime);
 
 		assert.equal(recorder.tools.has("subagent"), false, "a denied spawn tool must not register");
-		assert.equal(recorder.tools.has("set_tab_title"), false, "a denied set_tab_title must not register");
 		assert.equal(
 			recorder.tools.has("subagent_kill"),
 			true,

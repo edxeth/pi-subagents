@@ -4,7 +4,7 @@
  *
  * Opens a test space in the running Herdr app window, starts this checkout's Pi (TUI) in its shell terminal the way a
  * person would, and submits prompts that launch interactive children (placement and overflow), a background child
- * (hosted terminal and status), its resume, and a child that sets its terminal title. While each prompt runs it
+ * (hosted terminal and status), its resume, a timeout wrap-up, and a nested launch. While each prompt runs it
  * records every descendant terminal from hc and the space's tabs from the app, then checks them against the README
  * contract. It closes the space and restores the window's focus at the end.
  *
@@ -100,7 +100,6 @@ function newObservation() {
 		terminals: new Map(),
 		tabs: [],
 		tabNames: new Map(),
-		tabNameHistory: new Map(),
 		reportedStatuses: new Map(),
 	};
 }
@@ -129,13 +128,7 @@ function observe(observation, parentTerminal, space) {
 
 	observation.tabs = spaceTabs(space);
 
-	for (const tab of observation.tabs) {
-		observation.tabNames.set(tab.id, tab.name);
-		const history = observation.tabNameHistory.get(tab.id) ?? [];
-
-		if (history.at(-1) !== tab.name) history.push(tab.name);
-		observation.tabNameHistory.set(tab.id, history);
-	}
+	for (const tab of observation.tabs) observation.tabNames.set(tab.id, tab.name);
 }
 
 function findParentSession(sessionDir, marker) {
@@ -187,7 +180,6 @@ function parentCommand(ctx, piBin) {
 		"PI_PACKAGE_DIR=",
 		"PI_SUBAGENT_EXTENSIONS=",
 		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
-		"PI_SUBAGENT_ENABLE_SET_TAB_TITLE=1",
 		`PI_SUBAGENT_PI_COMMAND=${shellQuote(piBin)}`,
 		`PI_CODING_AGENT_DIR=${shellQuote(ctx.configDir)}`,
 		`PI_ARTIFACT_PROJECT_ROOT=${shellQuote(join(ctx.tmpRoot, "artifacts"))}`,
@@ -367,8 +359,6 @@ async function main() {
 			mode: "background",
 			"auto-exit": "true",
 			extensions: "all",
-			// The full extension and the child extension both register set_tab_title when it is enabled.
-			"deny-tools": "set_tab_title",
 			tools: "block_until_killed",
 			timeout: "60",
 			"timeout-warn-threshold": "50%",
@@ -381,14 +371,8 @@ async function main() {
 	writeChildAgent(
 		ctx,
 		"hc-nest",
-		{ mode: "interactive", "auto-exit": "true", spawning: "true", "deny-tools": "set_tab_title" },
+		{ mode: "interactive", "auto-exit": "true", spawning: "true" },
 		'Launch two subagents in one subagent call with children: name grand-one, agent hc-pane, title "Grand one", task "Reply GRAND-ONE-OK"; and name grand-two, agent hc-bg, title "Grand two", task "Reply GRAND-TWO-OK". Wait for both results, then reply with exactly both results and nothing else.',
-	);
-	writeChildAgent(
-		ctx,
-		"hc-title",
-		{ mode: "interactive", "auto-exit": "true", tools: "bash, set_tab_title", extensions: "none" },
-		"First call set_tab_title with the title your task names. Then reply with exactly the code your task names, and nothing else.",
 	);
 
 	try {
@@ -517,36 +501,7 @@ async function main() {
 			),
 		);
 
-		// 4. A child's set_tab_title names its own terminal, not the shared tab. A tab nobody named is called by its
-		// position, which may change while tabs come and go, so the check is that the shared tab never shows the title.
-		const title = await runPrompt(
-			ctx,
-			state,
-			`${marker} Launch one subagent: name title-one, agent hc-title, title "Title one", task "Set the title LIVE-TITLE-OK, then reply TITLE-ONE-OK". Wait for its result, then reply exactly TITLE-DONE.`,
-			"TITLE-DONE",
-		);
-
-		const titleTerminals = summarize(title);
-		console.log(
-			JSON.stringify(
-				{ scenario: "title", terminals: titleTerminals, parentTabNames: title.tabNameHistory.get(space.tab) },
-				null,
-				1,
-			),
-		);
-		check(
-			"the child set its own terminal title",
-			titleTerminals[0]?.titles.some((t) => t.includes("LIVE-TITLE-OK")),
-			titleTerminals[0]?.titles,
-		);
-		const parentTabNames = title.tabNameHistory.get(space.tab) ?? [];
-		check(
-			"the parent's shared tab never took the child's title",
-			!parentTabNames.some((name) => name.includes("LIVE-TITLE-OK")),
-			parentTabNames,
-		);
-
-		// 5. A timeout wrap-up: the report-only run of a hosted background child gets a hidden terminal of its own.
+		// 4. A timeout wrap-up: the report-only run of a hosted background child gets a hidden terminal of its own.
 		const slow = await runPrompt(
 			ctx,
 			state,
@@ -584,7 +539,7 @@ async function main() {
 			existsSync(blockCount) ? readFileSync(blockCount, "utf8") : "never",
 		);
 
-		// 6. Nesting: an interactive child's own children are child terminals of its terminal; an interactive one opens in
+		// 5. Nesting: an interactive child's own children are child terminals of its terminal; an interactive one opens in
 		// the root's space (its nearest shown ancestor is the child), a background one stays hidden.
 		const nest = await runPrompt(
 			ctx,

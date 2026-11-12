@@ -24,12 +24,6 @@ export {
 
 export { consumeSubagentExitSignal, pollForExit } from "./mux/poll.ts";
 
-export {
-	createSurface,
-	createSurfaceSplit,
-	renameCurrentTab,
-	renameWorkspace,
-	titlesOwnTerminal,
-} from "./mux/surfaces.ts";
+export { createSurface, createSurfaceSplit } from "./mux/surfaces.ts";
 
 export { resolveZellijPlacementPolicy } from "./mux/zellij-placement.ts";

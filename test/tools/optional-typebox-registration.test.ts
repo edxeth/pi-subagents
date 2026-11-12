@@ -202,14 +202,13 @@ async function runRegistrationProbe({ preload, mode }: ProbeOptions) {
 	writeFileSync(probePath, REGISTRATION_PROBE);
 
 	// Child-side registration gating is the background-child shape: no surface,
-	// auto-exit off, no denied tools, no set_tab_title opt-in. TYPEBOX_BLOCK_ROOT
+	// auto-exit off, no denied tools. TYPEBOX_BLOCK_ROOT
 	// scopes the resolution block to this package's own imports.
 	const childEnv: NodeJS.ProcessEnv = { ...process.env, TYPEBOX_BLOCK_ROOT: REPO_ROOT.pathname };
 	delete childEnv.PI_SUBAGENT_AUTO_EXIT;
 	delete childEnv.PI_SUBAGENT_SURFACE;
 	delete childEnv.PI_SUBAGENT_SESSION;
 	delete childEnv.PI_DENY_TOOLS;
-	delete childEnv.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
 
 	return run(process.execPath, ["--import", preloadPath, probePath, mode, REPO_ROOT.href], {
 		env: childEnv,

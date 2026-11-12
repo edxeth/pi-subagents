@@ -402,27 +402,6 @@ export function closeHerdrCoreTerminal(terminal: string): void {
 	runHerdrCoreTolerating(`rm ${terminal}`, ["rm", terminal], [EXIT_NOT_FOUND]);
 }
 
-function requireCallerAppTab(): AppTab {
-	const terminal = requireCallerTerminal();
-	const { appTab } = getHerdrCoreTerminal(terminal);
-
-	if (!appTab) throw new Error(`herdr-core terminal ${terminal} is not shown in a Herdr app tab`);
-
-	return appTab;
-}
-
-export function renameHerdrCoreTab(title: string): void {
-	const { tab } = requireCallerAppTab();
-
-	runCli(HERDR_APP_BIN, "tab.rename", ["do", "tab.rename", "--id", tab, "--name", title]);
-}
-
-export function renameHerdrCoreSpace(title: string): void {
-	const { space } = requireCallerAppTab();
-
-	runCli(HERDR_APP_BIN, "space.rename", ["do", "space.rename", "--id", space, "--name", title]);
-}
-
 function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms).unref());
 }

@@ -137,7 +137,6 @@ void describe("worktree child: guard through the child extension", () => {
 		const parentFile = join(child.parent, "src", "app.ts");
 
 		assert.deepEqual([...PI_SUBAGENTS_TOOL_NAMES].toSorted(), [
-			"set_tab_title",
 			"subagent",
 			"subagent_done",
 			"subagent_kill",

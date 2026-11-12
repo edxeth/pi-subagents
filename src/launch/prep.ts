@@ -515,10 +515,6 @@ export function getBaseSubagentEnvVars(
 	// single source of truth for what the child receives.
 	envVars[PI_SUBAGENT_SKILL_VISIBILITY] = prepared.skillLaunchPlan.visibilitySpec;
 
-	if (process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE === "1") {
-		envVars.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-	}
-
 	applyTimeoutEnvVars(envVars, prepared.agentDefs);
 	envVars.PI_SUBAGENT_NAME = params.name;
 	envVars.PI_SUBAGENT_AGENT = params.agent ?? "";

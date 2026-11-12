@@ -142,11 +142,9 @@ await import("./tools/optional-dependency.test.ts");
 
 await import("./tools/optional-typebox-registration.test.ts");
 
-await import("./tools/title-tool-registration-order.test.ts");
+await import("./tools/child-extension-coexistence.test.ts");
 
-await import("./tools/title-tool-execute.test.ts");
-
-await import("./tools/set-tab-title-fallback.test.ts");
+await import("./runtime/background-host-note-view.test.ts");
 
 await import("./tools/subagent-tool-input.test.ts");
 

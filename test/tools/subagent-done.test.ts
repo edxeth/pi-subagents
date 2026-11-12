@@ -48,24 +48,6 @@ function toolContextFixture(counter: { shutdowns: number }) {
 	return toolContext({ hasUI: false, cwd: process.cwd(), shutdown: () => counter.shutdowns++ });
 }
 
-/** Load the child extension with the set_tab_title env pinned to the given values. */
-function loadChildTools(env: { setTabTitle?: string; denyTools?: string }): ExtensionRecorder {
-	const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-	const originalDeny = process.env.PI_DENY_TOOLS;
-
-	if (env.setTabTitle === undefined) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-	else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = env.setTabTitle;
-
-	if (env.denyTools === undefined) delete process.env.PI_DENY_TOOLS;
-	else process.env.PI_DENY_TOOLS = env.denyTools;
-
-	try {
-		return loadChild();
-	} finally {
-		restoreEnv({ PI_SUBAGENT_ENABLE_SET_TAB_TITLE: original, PI_DENY_TOOLS: originalDeny });
-	}
-}
-
 /** A context whose `shutdown` calls the test can count. */
 function contextCountingShutdown(counter: { shutdowns: number }, ui?: Parameters<typeof recordingUi>[0]) {
 	return extensionContext({
@@ -566,37 +548,18 @@ void describe("subagent-done.ts", () => {
 		});
 	});
 
-	void describe("set_tab_title registration", () => {
-		void it("registers every child protocol tool as model-only", () => {
-			const original = process.env.PI_SUBAGENT_AUTO_EXIT;
-			delete process.env.PI_SUBAGENT_AUTO_EXIT;
+	void it("registers every child protocol tool as model-only", () => {
+		const original = process.env.PI_SUBAGENT_AUTO_EXIT;
+		delete process.env.PI_SUBAGENT_AUTO_EXIT;
 
-			try {
-				const tools = loadChildTools({ setTabTitle: "1" }).tools;
-				assert.deepEqual([...tools.keys()].toSorted(), ["set_tab_title", "subagent_done"]);
+		try {
+			const tools = loadChild().tools;
+			assert.deepEqual([...tools.keys()].toSorted(), ["subagent_done"]);
 
-				for (const [name, tool] of tools) assert.equal(tool.exposure, "model-only", `${name} exposure`);
-			} finally {
-				restoreEnv({ PI_SUBAGENT_AUTO_EXIT: original });
-			}
-		});
-
-		void it("registers set_tab_title when PI_SUBAGENT_ENABLE_SET_TAB_TITLE is enabled", () => {
-			const tools = loadChildTools({ setTabTitle: "1" }).tools;
-			assert.ok(tools.has("set_tab_title"), "child extension should register set_tab_title");
-			const tool = tools.get("set_tab_title");
-			assert.equal(tool?.label, "Set Tab Title");
-		});
-
-		void it("does not register set_tab_title when the opt-in is disabled", () => {
-			const tools = loadChildTools({}).tools;
-			assert.equal(tools.has("set_tab_title"), false);
-		});
-
-		void it("does not register set_tab_title when the agent denies it", () => {
-			const tools = loadChildTools({ setTabTitle: "1", denyTools: "set_tab_title" }).tools;
-			assert.equal(tools.has("set_tab_title"), false);
-		});
+			for (const [name, tool] of tools) assert.equal(tool.exposure, "model-only", `${name} exposure`);
+		} finally {
+			restoreEnv({ PI_SUBAGENT_AUTO_EXIT: original });
+		}
 	});
 });
 

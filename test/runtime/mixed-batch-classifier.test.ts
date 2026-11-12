@@ -126,7 +126,6 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 			"mcp__test__probe",
 			"codemode",
 			"subagent_kill",
-			"set_tab_title",
 		]) {
 			for (const launch of ["subagent", "subagent_resume"]) {
 				for (const first of [true, false]) {

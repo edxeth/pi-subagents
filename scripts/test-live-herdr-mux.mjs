@@ -236,13 +236,11 @@ async function loadMuxApi() {
 		createSurfaceSplit,
 		readScreen,
 		readScreenAsync,
-		renameCurrentTab,
-		renameWorkspace,
 		sendCommand,
 		sendShellCommand,
 	} = await import("../src/mux.ts");
 
-	const { getHerdrCurrentPane, getHerdrTab, getHerdrWorkspace } = await import("../src/mux/herdr.ts");
+	const { getHerdrCurrentPane } = await import("../src/mux/herdr.ts");
 
 	return {
 		closeSurface,
@@ -250,18 +248,14 @@ async function loadMuxApi() {
 		createSurfaceSplit,
 		readScreen,
 		readScreenAsync,
-		renameCurrentTab,
-		renameWorkspace,
 		sendCommand,
 		sendShellCommand,
 		getHerdrCurrentPane,
-		getHerdrTab,
-		getHerdrWorkspace,
 	};
 }
 
 function resolveParentContext(api, surfaces) {
-	const { getHerdrCurrentPane, getHerdrWorkspace } = api;
+	const { getHerdrCurrentPane } = api;
 
 	if (process.env.PI_SUBAGENT_MUX !== "herdr") {
 		throw new Error("PI_SUBAGENT_MUX was not forced to herdr in the inner smoke pane");
@@ -274,48 +268,8 @@ function resolveParentContext(api, surfaces) {
 	}
 
 	surfaces.workspaceId = parentPane.workspaceId;
-	const workspaceBefore = getHerdrWorkspace(parentPane.workspaceId);
-	surfaces.originalWorkspaceLabel = workspaceBefore.label ?? "";
 
 	return parentPane;
-}
-
-function verifyParentTabRename(api, parentPane, marker) {
-	const { renameCurrentTab, getHerdrTab } = api;
-	const renamedTabLabel = `${marker} parent renamed`;
-	renameCurrentTab(renamedTabLabel);
-	const parentTabAfterRename = getHerdrTab(parentPane.tabId);
-
-	if (parentTabAfterRename.label !== renamedTabLabel) {
-		throw new Error(`Expected parent tab label ${renamedTabLabel}, got ${parentTabAfterRename.label ?? "(missing)"}`);
-	}
-}
-
-function verifyWorkspaceRenameCycle(api, surfaces, marker) {
-	const { renameWorkspace, getHerdrWorkspace } = api;
-
-	if (!surfaces.originalWorkspaceLabel) return false;
-
-	const renamedWorkspaceLabel = `${marker} workspace renamed`;
-	renameWorkspace(renamedWorkspaceLabel);
-	const workspaceAfterRename = getHerdrWorkspace(surfaces.workspaceId);
-
-	if (workspaceAfterRename.label !== renamedWorkspaceLabel) {
-		throw new Error(
-			`Expected workspace label ${renamedWorkspaceLabel}, got ${workspaceAfterRename.label ?? "(missing)"}`,
-		);
-	}
-
-	renameWorkspace(surfaces.originalWorkspaceLabel);
-	const workspaceAfterRestore = getHerdrWorkspace(surfaces.workspaceId);
-
-	if (workspaceAfterRestore.label !== surfaces.originalWorkspaceLabel) {
-		throw new Error(
-			`Expected restored workspace label ${surfaces.originalWorkspaceLabel}, got ${workspaceAfterRestore.label ?? "(missing)"}`,
-		);
-	}
-
-	return true;
 }
 
 function childPaneTitle(childPane) {
@@ -423,7 +377,6 @@ function closeCreatedSplitAndChild(api, surfaces) {
 }
 
 function reportInnerFailure(surfaces, marker, error) {
-	if (surfaces.originalWorkspaceLabel) restoreWorkspaceQuiet(surfaces.workspaceId, surfaces.originalWorkspaceLabel);
 	delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
 
 	if (surfaces.overflowPaneId) closePaneQuiet(surfaces.overflowPaneId);
@@ -453,14 +406,11 @@ async function runInner() {
 		overflowPaneId: "",
 		overflowTabId: "",
 		workspaceId: "",
-		originalWorkspaceLabel: "",
 	};
 
 	try {
 		const api = await loadMuxApi();
 		const parentPane = resolveParentContext(api, surfaces);
-		verifyParentTabRename(api, parentPane, marker);
-		const workspaceRenameVerified = verifyWorkspaceRenameCycle(api, surfaces, marker);
 		await verifyChildPlacement(api, surfaces, marker, parentPane);
 		verifySplitPlacement(api, surfaces, marker);
 		await verifyOverflowFallback(api, surfaces, marker, parentPane);
@@ -480,8 +430,6 @@ async function runInner() {
 			smallWindowFallbackVerified: surfaces.overflowTabId !== parentPane.tabId,
 			commandReadVerified: commandReads.syncScreen.includes(commandReads.commandNeedle),
 			asyncReadVerified: commandReads.asyncScreen.includes(commandReads.shellNeedle),
-			titleRenameVerified: true,
-			workspaceRenameVerified,
 			closeCleanupVerified: true,
 		});
 	} catch (error) {
@@ -543,7 +491,6 @@ function assertInnerResultFlags(result) {
 		!result.smallWindowFallbackVerified ||
 		!result.commandReadVerified ||
 		!result.asyncReadVerified ||
-		!result.titleRenameVerified ||
 		!result.closeCleanupVerified ||
 		!result.splitPaneVerified
 	) {
@@ -587,8 +534,6 @@ function printOuterSummary(status, result) {
 				splitPaneVerified: result.splitPaneVerified,
 				commandReadVerified: result.commandReadVerified,
 				asyncReadVerified: result.asyncReadVerified,
-				titleRenameVerified: result.titleRenameVerified,
-				workspaceRenameVerified: result.workspaceRenameVerified,
 				closeCleanupVerified: result.closeCleanupVerified,
 			},
 			null,

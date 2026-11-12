@@ -51,9 +51,13 @@ export async function stopSession(session: AgentSession): Promise<void> {
 	session.dispose();
 }
 
-/** Start an in-memory SDK session with one extension and return the names of every tool the session knows. */
-export async function loadRegisteredToolNames(factory: ExtensionFactory, dir: string): Promise<Set<string>> {
-	const session = await createSession([factory], dir, {});
+/**
+ * Load these extensions, in this order, into an in-memory SDK session that never starts, and return the name of every
+ * tool the session knows. Fails on any extension load error, such as one tool name that two extensions register. No
+ * `session_start` runs, so no extension hands this session's context to process-wide state that outlives the test.
+ */
+export async function loadRegisteredToolNames(factories: ExtensionFactory[], dir: string): Promise<Set<string>> {
+	const session = await createSession(factories, dir, {});
 
 	try {
 		return new Set(session.getAllTools().map((tool) => tool.name));

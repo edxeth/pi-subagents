@@ -60,7 +60,6 @@ function registerKillTool() {
 		stopRunningSubagent: async (running) => {
 			stopped.push(running);
 		},
-		muxUnavailableResult: () => ({ content: [{ type: "text", text: "mux" }], details: {} }),
 	};
 
 	registerSubagentCoreTools(recorder.api, () => true, runtime);

@@ -174,30 +174,4 @@ void describe("env frontmatter field", () => {
 		assert.equal(env.PI_SUBAGENT_CONTEXT_WARN_THRESHOLD, "");
 		assert.equal(env.PI_SUBAGENT_CONTEXT_WARN_STEP, "");
 	});
-
-	void it("propagates PI_SUBAGENT_ENABLE_SET_TAB_TITLE to children when opted in", () => {
-		const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-		process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = "1";
-
-		try {
-			const env = getBaseSubagentEnvVarsForTest(null);
-			assert.equal(env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE, "1");
-		} finally {
-			if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-		}
-	});
-
-	void it("does not propagate PI_SUBAGENT_ENABLE_SET_TAB_TITLE when unset", () => {
-		const original = process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-		delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-
-		try {
-			const env = getBaseSubagentEnvVarsForTest(null);
-			assert.equal(env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE, undefined);
-		} finally {
-			if (original == null) delete process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE;
-			else process.env.PI_SUBAGENT_ENABLE_SET_TAB_TITLE = original;
-		}
-	});
 });

@@ -25,13 +25,10 @@ export {
 	pollForExit,
 	readScreen,
 	readScreenAsync,
-	renameCurrentTab,
-	renameWorkspace,
 	sendCommand,
 	sendShellCommand,
 	sendShellCommandToNewSurface,
 	shellEscape,
-	titlesOwnTerminal,
 } from "../../src/mux.ts";
 
 export { getFlagsLaunchArgs } from "../../src/launch/prep.ts";

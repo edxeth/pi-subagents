@@ -7,7 +7,6 @@ import {
 	listHerdrTabs,
 	renameHerdrPane,
 	renameHerdrTab,
-	renameHerdrWorkspace,
 	splitHerdrPane,
 } from "./herdr.ts";
 import type { HerdrPane, HerdrPaneRect } from "./herdr-records.ts";
@@ -61,10 +60,6 @@ function numberedHerdrTabTitle(title: string, tabNumber: number | undefined): st
 	if (tabNumber === undefined) return title;
 
 	return `${tabNumber}: ${cleanTitle}`;
-}
-
-export function isSubagentProcess(): boolean {
-	return !!(process.env.PI_SUBAGENT_NAME || process.env.PI_SUBAGENT_SESSION);
 }
 
 function herdrTabPosition(workspaceId: string, tabId: string): number | undefined {
@@ -304,60 +299,4 @@ export function createHerdrSplit(name: string, direction: SurfaceSplitDirection,
 	}
 
 	return pane.paneId;
-}
-
-function currentHerdrTabId(): string {
-	const envTabId = process.env.HERDR_TAB_ID?.trim();
-
-	if (envTabId) return envTabId;
-	const tabId = getHerdrCurrentPane().tabId;
-
-	if (!tabId) throw new Error("Herdr current pane did not report a tab id");
-
-	return tabId;
-}
-
-function currentHerdrWorkspaceId(): string {
-	const envWorkspaceId = process.env.HERDR_WORKSPACE_ID?.trim();
-
-	if (envWorkspaceId) return envWorkspaceId;
-	const workspaceId = getHerdrCurrentPane().workspaceId;
-
-	if (!workspaceId) {
-		throw new Error("Herdr current pane did not report a workspace id");
-	}
-
-	return workspaceId;
-}
-
-export function renameHerdrCurrentTab(title: string): void {
-	const childSurface = process.env.PI_SUBAGENT_SURFACE?.trim();
-
-	if (isSubagentProcess() && childSurface) {
-		renameHerdrPane(childSurface, title);
-
-		return;
-	}
-
-	const tabId = currentHerdrTabId();
-
-	if (!isSubagentProcess()) {
-		renameHerdrTab(tabId, title);
-
-		return;
-	}
-
-	if (isAgentTabTitle(title)) {
-		renameHerdrTab(tabId, cleanNumberedHerdrTabTitle(title));
-
-		return;
-	}
-
-	const workspaceId = currentHerdrWorkspaceId();
-	renameHerdrTab(tabId, numberedHerdrTabTitle(title, herdrTabPosition(workspaceId, tabId)));
-}
-
-export function renameHerdrCurrentWorkspace(title: string): void {
-	if (isSubagentProcess()) return;
-	renameHerdrWorkspace(currentHerdrWorkspaceId(), title);
 }
