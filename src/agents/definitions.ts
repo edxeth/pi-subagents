@@ -105,6 +105,18 @@ function oneOf<T extends string>(raw: string | undefined, allowed: readonly T[])
 	return allowed.find((value) => value === raw);
 }
 
+/**
+ * Resolve the `description` field. One pair of matching surrounding quotes is
+ * removed, so a description quoted for YAML highlighting reaches the roster
+ * without them. Inner text is kept as written: there is no escape handling.
+ */
+function parseDescription(raw: string | undefined): string | undefined {
+	if (raw === undefined || raw.length < 2) return raw;
+	const quote = raw[0];
+
+	return (quote === '"' || quote === "'") && raw.at(-1) === quote ? raw.slice(1, -1) : raw;
+}
+
 /** Resolve an optional boolean frontmatter flag; only the literal "true" enables. */
 function parseOptionalBoolean(raw: string | undefined): boolean | undefined {
 	if (raw === undefined) return undefined;
@@ -240,7 +252,7 @@ function parseAgentDefinition(
 
 	const definition: ResolvedAgentDefinition = {
 		name,
-		description: get("description"),
+		description: parseDescription(get("description")),
 		source,
 		path,
 		// Only the literal "false" disables; unrecognized values stay enabled.

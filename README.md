@@ -162,7 +162,7 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | Field | Default | What it controls |
 | --- | --- | --- |
 | `name` | filename | Stable agent name used by `agent: "..."` |
-| `description` | unset | One-line routing hint for ambient awareness |
+| `description` | unset | One-line routing hint for ambient awareness. One pair of matching surrounding quotes (`"..."` or `'...'`) is removed, so quoting for YAML highlighting adds nothing to the roster; inner text is kept as written, without escape handling |
 | `enabled` | `true` | Set `false` to hide and block the agent. `Space` on the `/subagents` Agents tab flips this value in the agent file |
 | `model` | Pi default | Child default model, including optional thinking suffix. A colon suffix is a thinking level only when it is a Pi thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and the whole ref is not a registered model ID; other tags such as `qwen3:32b`, `:latest`, or `:free` stay part of the model ID. When unset, the child inherits the parent's model. |
 | `thinking` | model default | Child thinking level. When unset, the child inherits the parent's thinking level. |

@@ -234,6 +234,42 @@ void describe("agent definitions and catalog", () => {
 		assert.equal(defs?.cwdBase, configDir);
 	});
 
+	void it("removes one pair of matching quotes around a description", () => {
+		const dir = createTestDir();
+		const configDir = join(dir, "agent-root");
+		const agentsDir = join(configDir, "agents");
+		mkdirSync(agentsDir, { recursive: true });
+		process.env.PI_CODING_AGENT_DIR = configDir;
+
+		const cases = {
+			double: '"Reviews changes: a diff or a plan"',
+			single: "'Finds files and flows'",
+			inner: "\"Says 'not for' and keeps it\"",
+			mixed: "\"Starts with one quote and ends with another'",
+			open: '"Has only an opening quote',
+			plain: "Has no quotes",
+			lone: '"',
+		};
+
+		for (const [name, description] of Object.entries(cases)) {
+			writeFileSync(join(agentsDir, `${name}.md`), `---\nname: ${name}\ndescription: ${description}\n---\n\nBody.`);
+		}
+
+		const descriptions = Object.fromEntries(
+			getEffectiveAgentDefinitionsForTest(dir).map((entry) => [entry.name, entry.description]),
+		);
+
+		assert.deepEqual(descriptions, {
+			double: "Reviews changes: a diff or a plan",
+			single: "Finds files and flows",
+			inner: "Says 'not for' and keeps it",
+			mixed: "\"Starts with one quote and ends with another'",
+			open: '"Has only an opening quote',
+			plain: "Has no quotes",
+			lone: '"',
+		});
+	});
+
 	void it("discovers project-scoped agents only from .pi/agents in cwd", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
