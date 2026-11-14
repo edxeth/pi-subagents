@@ -447,9 +447,12 @@ async function startPi(ctx, { terminal, waitForStartup = true, ...commandOptions
 function cleanupSpace({ spaceId, roots, focusBefore, releaseLock }) {
 	const failures = [];
 
+	// Each step runs even when an earlier one fails, so a failed terminal listing never keeps the space open.
+	let owned = roots;
+
 	try {
 		const known = hcJson(["ls", "--all"]).terminals;
-		const owned = [...descendantsIn(known, roots).toReversed(), ...roots];
+		owned = [...descendantsIn(known, roots).toReversed(), ...roots];
 
 		for (const address of owned) {
 			if (known.find((terminal) => terminal.address === address)?.state === "live") {
@@ -458,7 +461,11 @@ function cleanupSpace({ spaceId, roots, focusBefore, releaseLock }) {
 		}
 
 		for (const address of owned) attempt(`hc rm ${address}`, () => run("herdr-core", ["rm", address]));
+	} catch (error) {
+		failures.push(`removing terminals failed: ${error instanceof Error ? error.message : String(error)}`);
+	}
 
+	try {
 		if (spaceId && appJson(["ls"]).spaces.some((candidate) => candidate.id === spaceId)) {
 			const failure = attempt(`closing space ${spaceId}`, () =>
 				run("herdr-app", ["do", "space.close", "--id", spaceId, "--confirmed", "true"]),
@@ -466,18 +473,22 @@ function cleanupSpace({ spaceId, roots, focusBefore, releaseLock }) {
 
 			if (failure) failures.push(failure);
 		}
+	} catch (error) {
+		failures.push(`listing spaces failed: ${error instanceof Error ? error.message : String(error)}`);
+	}
 
-		for (const [command, flag, value] of [
-			["space.select", "--id", focusBefore.space],
-			["tab.select", "--id", focusBefore.tab],
-			["pane.focus", "--pane", focusBefore.focused_pane],
-		]) {
-			if (value) attempt(command, () => run("herdr-app", ["do", command, flag, value]));
-		}
+	for (const [command, flag, value] of [
+		["space.select", "--id", focusBefore?.space],
+		["tab.select", "--id", focusBefore?.tab],
+		["pane.focus", "--pane", focusBefore?.focused_pane],
+	]) {
+		if (value) attempt(command, () => run("herdr-app", ["do", command, flag, value]));
+	}
 
+	try {
 		failures.push(...waitForNothingLeft(spaceId, owned));
 	} catch (error) {
-		failures.push(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+		failures.push(`cleanup check failed: ${error instanceof Error ? error.message : String(error)}`);
 	} finally {
 		releaseLock();
 	}
