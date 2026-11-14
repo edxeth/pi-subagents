@@ -68,6 +68,9 @@ export function liveThinkingLine(ref) {
  *   text when it is true, and herdr/TUI readiness gates match on that text, so
  *   a copied true value makes those gates time out no matter how long they
  *   wait (verified live 2026-10-05: TUI fully rendered, zero markers at 60s).
+ * - `theme` is dropped: it names a theme in the user's themes folder, which
+ *   the live config root does not carry, so the TUI would print "Failed to
+ *   load theme". The default theme renders the same text the harness reads.
  *
  * Everything else is preserved. An unparseable file is copied raw so setup
  * behaves as it did before this normalization existed.
@@ -81,6 +84,7 @@ function normalizeLiveSettings(raw) {
 
 		if (!isJsonObject(settings)) return raw;
 		delete settings.packages;
+		delete settings.theme;
 		settings.quietStartup = false;
 
 		return JSON.stringify(settings, null, "\t");
@@ -111,7 +115,7 @@ export function copyLiveConfig(sourceDir, configDir, names) {
 			const target = join(configDir, name);
 
 			// settings.json is written normalized; see normalizeLiveSettings for
-			// why a live test must not inherit the caller's packages or
+			// why a live test must not inherit the caller's packages, theme or
 			// quietStartup value.
 			if (name === "settings.json") {
 				writeFileSync(target, normalizeLiveSettings(readFileSync(source, "utf8")));

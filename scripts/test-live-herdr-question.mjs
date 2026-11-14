@@ -43,11 +43,10 @@
  * PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-question.mjs [live-background] [live-interactive] [off-background]
  * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { isProcessAlive } from "../src/runtime/tree-members.ts";
-import { isJsonObject } from "../src/session/session-json.ts";
 import {
 	agentFrontmatter,
 	childToolNames,
@@ -602,22 +601,6 @@ async function runScenario(ctx, space, name) {
 	return { scenario: name, outcome, failed: failed.map((entry) => entry.name) };
 }
 
-/**
- * The copied settings name the user's theme, but the config root carries no
- * themes folder, so the TUI would print "Failed to load theme". Drop the key:
- * the default theme renders the same text the harness reads.
- */
-function dropCopiedTheme(ctx) {
-	const settings = join(ctx.configDir, "settings.json");
-
-	if (!existsSync(settings)) return;
-	const value = JSON.parse(readFileSync(settings, "utf8"));
-
-	if (!isJsonObject(value) || !("theme" in value)) return;
-	delete value.theme;
-	writeFileSync(settings, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-}
-
 async function main() {
 	if (process.env.PI_SUBAGENT_ALLOW_LIVE_WINDOWS !== "1" || !process.env.PI_SUBAGENT_LIVE_MODEL) {
 		console.log(
@@ -640,7 +623,6 @@ async function main() {
 
 	try {
 		prepareMatrixRoot(ctx);
-		dropCopiedTheme(ctx);
 		writeScenarioAgents(ctx);
 		await withHerdrAppSpace(
 			{ script: SCRIPT_NAME, name: `pi-subagents-question-${Date.now().toString(36)}`, folder: ctx.tmpRoot, ctx },

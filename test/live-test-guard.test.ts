@@ -262,7 +262,7 @@ void describe("live script model contract", () => {
 		}
 	});
 
-	void it("copies settings.json normalized: no inherited packages and quiet startup off", () => {
+	void it("copies settings.json normalized: no inherited packages or theme and quiet startup off", () => {
 		const root = mkdtempSync(join(tmpdir(), "live-config-settings-"));
 
 		try {
@@ -270,7 +270,12 @@ void describe("live script model contract", () => {
 			mkdirSync(source);
 			writeFileSync(
 				join(source, "settings.json"),
-				JSON.stringify({ packages: ["npm:some-user-pkg"], quietStartup: true, theme: "dark" }),
+				JSON.stringify({
+					packages: ["npm:some-user-pkg"],
+					quietStartup: true,
+					theme: "dark",
+					defaultProvider: "vendor",
+				}),
 			);
 
 			const target = join(root, "agent");
@@ -281,10 +286,12 @@ void describe("live script model contract", () => {
 
 			// quietStartup: true suppresses pi's startup header, which is what
 			// herdr/TUI readiness gates match on; copied packages add
-			// network-dependent install time to every fresh-config start.
+			// network-dependent install time to every fresh-config start; a copied
+			// theme names a themes folder the config root does not carry.
 			assert.equal(written.quietStartup, false);
 			assert.equal("packages" in written, false);
-			assert.equal(written.theme, "dark");
+			assert.equal("theme" in written, false);
+			assert.equal(written.defaultProvider, "vendor");
 			assert.equal(statSync(join(target, "settings.json")).mode & 0o777, 0o600);
 		} finally {
 			rmSync(root, { recursive: true, force: true });

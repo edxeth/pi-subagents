@@ -2,8 +2,10 @@
  * Drives the running Herdr app and herdr-core for live scripts (README "herdr-core children").
  *
  * `withHerdrAppSpace` opens a test space in the Herdr app window, hands the scenario a space handle, and in every case
- * (success, throw, SIGINT, SIGTERM) kills and removes every terminal below the terminals it opened, closes the space,
- * restores the window's focus, releases the live window lock, and fails when anything it created is still listed.
+ * (success, throw, SIGINT, SIGTERM, SIGHUP, an uncaught exception or unhandled rejection) kills and removes every
+ * terminal below the terminals it opened, closes the space, restores the window's focus, releases the live window lock,
+ * and fails when anything it created is still listed. After a SIGHUP or a crash the process still ends as it would
+ * have: killed by SIGHUP, or with Node's uncaught-error exit.
  *
  * `space.startPi(ctx, options)` types this checkout's Pi into a shell terminal of the space, because `hc run` passes no
  * caller environment: the typed command carries the root isolation of `live-test-common.mjs` (lineage variables
@@ -372,6 +374,26 @@ export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario)
 		return left;
 	});
 
+	// A crash or a hangup ends the process without unwinding the scenario, so clean up from the event itself.
+	const cleanupBeforeDeath = () => {
+		for (const leftover of cleanup()) console.error(`cleanup: ${leftover}`);
+		ctx?.cleanup();
+	};
+
+	// Node's monitor runs before its default handling of an uncaught exception, and of an unhandled rejection, which
+	// Node raises as one; the process then still crashes with its error.
+	process.on("uncaughtExceptionMonitor", cleanupBeforeDeath);
+
+	const onHangup = () => {
+		process.off("SIGHUP", onHangup);
+		cleanupBeforeDeath();
+
+		// A listener replaces SIGHUP's default; with no other listener left, end the way SIGHUP alone would have.
+		if (process.listenerCount("SIGHUP") === 0) process.kill(process.pid, "SIGHUP");
+	};
+
+	process.on("SIGHUP", onHangup);
+
 	try {
 		state.focusBefore = appJson(["status"]);
 		const created = appJson(["do", "space.new", "--name", name, "--folder", folder]);
@@ -413,6 +435,8 @@ export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario)
 		throw error;
 	} finally {
 		unregister();
+		process.off("uncaughtExceptionMonitor", cleanupBeforeDeath);
+		process.off("SIGHUP", onHangup);
 	}
 }
 
