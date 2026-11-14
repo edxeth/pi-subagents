@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import {
 	acquireVerifiedRunDeliveryLease,
@@ -9,22 +8,25 @@ import {
 	verifiedRunFilePaths,
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
-import { defaultVerifierCachePath, runVerifierProbe, runVerifierSelect } from "../../src/vf/verifier/bridge.ts";
-import { VerifierBridgeError } from "../../src/vf/verifier/bridge-contract.ts";
+import { defaultVerifierCachePath } from "../../src/vf/verifier/bridge.ts";
+import { fakeVerifierRuntimeRoot } from "../support/fake-verifier-runtime.ts";
 import { assert, createTestDir, sleep } from "../support/index.ts";
+import { describeVerifierCapabilityContract } from "../support/verifier-runtime-contract.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
 	setupVerifiedRunFixture as setupFixture,
 } from "../support/verified-runs.ts";
+import { isolateGitForSuite } from "../support/git-repository.ts";
 
 /**
  * Ticket 06 — capability gate, degenerate-score halt, equivalence, retry.
  *
- * Bridge-level tests drive the REAL runner.py inside the managed venv with
- * the mock backend (no live API key). Supervisor-level tests run the REAL
- * detached supervisor over REAL git worktrees. The real-DeepSeek canary runs
- * only when DEEPSEEK_API_KEY is present.
+ * Bridge-level tests run the shared runner contract with the mock backend on
+ * the fake verifier runtime (no Python, no network); the same contract, and
+ * the real-DeepSeek canary (only when DEEPSEEK_API_KEY is present), run on the
+ * real runtime in `npm run test:live-verifier-runtime`. Supervisor-level tests
+ * run the REAL detached supervisor over REAL git worktrees.
  */
 
 const RUN_TIMEOUT = 120_000;
@@ -38,86 +40,12 @@ afterEach(() => {
 	}
 });
 
-void describe("verifier capability probe (bridge)", () => {
-	const criteriaPath = join(getPackagedCriteriaDir(), "generic.md");
-
-	void it("passes a discriminating logprob-capable backend and reports coverage + canary", async () => {
-		const probe = await runVerifierProbe({
-			model: "deepseek-v4-flash",
-			thinking: null,
-			criteriaPath,
-			mockVerifier: { goodMarker: "CANARY-GOOD" },
-		});
-
-		assert.equal(probe.kind, "probe");
-		assert.equal(probe.model, "deepseek-v4-flash", "model echo");
-		assert.ok(probe.coverage.scoreA.length >= 3, `score_A covers ${probe.coverage.scoreA.length} A-T letters`);
-		assert.ok(probe.coverage.scoreB.length >= 3, `score_B covers ${probe.coverage.scoreB.length} A-T letters`);
-		assert.ok(probe.canary.goodScore > probe.canary.badScore, "good trace outranks bad trace");
-		assert.ok(probe.canary.margin > 0.5);
-		assert.equal(probe.usage.calls, 1, "exactly one backend call");
-	});
-
-	void it("fails a logprob-less backend before any candidate launches", async () => {
-		await assert.rejects(
-			runVerifierProbe({
-				model: "deepseek-v4-flash",
-				criteriaPath,
-				mockVerifier: { goodMarker: "CANARY-GOOD", stripLogprobs: true },
-			}),
-			(error: VerifierBridgeError) => {
-				assert.equal(error.kind, "capability");
-				assert.match(error.message, /no A-T score-token logprobs/);
-				assert.equal(error.exitCode, 6);
-
-				return true;
-			},
-		);
-	});
-
-	void it("fails a flat backend: the canary cannot rank good over bad", async () => {
-		await assert.rejects(
-			runVerifierProbe({ model: "deepseek-v4-flash", criteriaPath, mockVerifier: { flatScores: true } }),
-			(error: VerifierBridgeError) => {
-				assert.equal(error.kind, "capability");
-				assert.match(error.message, /canary failed/);
-
-				return true;
-			},
-		);
-	});
-
-	void it("halts selection on a flat score distribution without a winner", async () => {
-		const dir = createTestDir();
-		await assert.rejects(
-			runVerifierSelect({
-				problem: "probe problem",
-				candidates: ["[Command] echo VF-GOOD\n[Output] VF-GOOD", "[Command] echo mid\n[Output] mid"],
-				criteriaPath,
-				model: "deepseek-v4-flash",
-				cachePath: join(dir, "cache.json"),
-				mockVerifier: { goodMarker: "VF-GOOD", flatScores: true },
-			}),
-			(error: VerifierBridgeError) => {
-				assert.equal(error.kind, "degenerate-scores");
-				assert.match(error.message, /flat score distribution/);
-
-				return true;
-			},
-		);
-	});
-
-	const maybeLiveIt = process.env.DEEPSEEK_API_KEY ? it : it.skip;
-	void maybeLiveIt("probes the real DeepSeek backend: A-T coverage + canary pass (live)", async () => {
-		const probe = await runVerifierProbe({ model: "deepseek-v4-flash", criteriaPath, env: {} });
-		assert.ok(probe.coverage.scoreA.length >= 3, `score_A covers ${probe.coverage.scoreA.length} A-T letters`);
-		assert.ok(probe.coverage.scoreB.length >= 3);
-		assert.ok(probe.canary.goodScore > probe.canary.badScore, "obviously-good outranks obviously-bad");
-		assert.equal(probe.usage.calls, 1);
-	});
-});
+describeVerifierCapabilityContract("fake runtime", fakeVerifierRuntimeRoot);
 
 void describe("capability gate + degenerate halt (live supervisor)", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("fails the run before any candidate launches when the backend is logprob-less", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;

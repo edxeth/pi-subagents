@@ -27,6 +27,7 @@ import {
 	waitForVerifiedRunState as waitForState,
 	type VerifiedRunRepoFixture,
 } from "../support/verified-runs.ts";
+import { isolateGitForSuite } from "../support/git-repository.ts";
 
 /**
  * Ticket 07 — VerifiedRun orchestration as one logical child.
@@ -98,6 +99,9 @@ afterEach(() => {
 });
 
 void describe("verified fan-out supervisor (live processes)", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("spawns N candidates, ranks traces, and records the winner", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
@@ -214,10 +218,14 @@ void describe("verified fan-out supervisor (live processes)", () => {
 });
 
 void describe("verified fan-out orchestrator (one logical child)", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("returns one logical child with byte-identical candidate prompts and a single outcome", async () => {
 		// task-expansion: shell must expand ONCE in the source tree and freeze;
 		// a per-candidate re-expansion would produce a different prompt each
-		// time and trip the prompt-drift guard.
+		// time (`$$` is the expanding shell's pid, new on every expansion, on
+		// any POSIX sh) and trip the prompt-drift guard.
 		const { repo, parent, ctx } = setupProject(
 			"description: vf test agent\nllm-as-a-verifier: true\ntask-expansion: shell\n",
 		);
@@ -228,7 +236,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
 		const { running, runDir, runId } = await launchVerifiedFanOut(
-			{ name: "vf-run", title: "VF run", task: "do the thing now !`date +%s%N`", agent: "vf-worker" },
+			{ name: "vf-run", title: "VF run", task: "do the thing now !`echo $$`", agent: "vf-worker" },
 			agentDefs,
 			ctx,
 		);
@@ -244,6 +252,11 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const taskArtifactArg = taskArgs[0];
 		assert.ok(taskArtifactArg, "task artifact arg present on every candidate");
 		assert.equal(existsSync(taskArtifactArg.slice(1)), true, "frozen task artifact exists once");
+		assert.match(
+			readFileSync(taskArtifactArg.slice(1), "utf8"),
+			/do the thing now \d+/,
+			"the frozen task holds the expanded value",
+		);
 
 		const sessionArgs = manifest.request.candidates.map(
 			(candidate) => candidate.args[candidate.args.indexOf("--session") + 1],

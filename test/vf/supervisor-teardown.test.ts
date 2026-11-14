@@ -335,8 +335,8 @@ setTimeout(function(){}, 8000);`),
 			baseDir,
 			// A real owned run provides the first-party marker; the leader state
 			// and argv inputs below are the controlled boundary (they stand in
-			// for /proc reads that cannot be produced natively, like missing
-			// /proc or a reused leader pid mid-grace).
+			// for ps reads that cannot be produced natively, like missing
+			// ps output or a reused leader pid mid-grace).
 			request: ownedBodyRequest(processRequest(INDEFINITE_BODY), { markerPath, token }),
 		});
 		const marker = await waitForOwnedBodyMarker(markerPath);
@@ -359,7 +359,7 @@ setTimeout(function(){}, 8000);`),
 		const tokened = decideOwnedBodyIdentity(identity({ state: "S", pgrp: marker.pid }, [NODE, marker.token]));
 		assert.equal(tokened.holds, true);
 		assert.equal(tokened.usedCapturedMarkerFallback, false);
-		// Unavailable /proc reads fall back to the captured first-party marker
+		// Unavailable ps reads fall back to the captured first-party marker
 		// instead of silently skipping cleanup; the decision flags the fallback
 		// so every gate that relies on it records the captured-marker warning.
 		const fallback = decideOwnedBodyIdentity(identity({ state: "S", pgrp: marker.pid }, null));
@@ -388,17 +388,16 @@ const descendant = spawn(process.execPath, ["-e", ${JSON.stringify(INDEFINITE_BO
 descendant.unref();
 fs.writeFileSync(process.env.VF_OWNED_BODY_MARKER, JSON.stringify({ pid: process.pid, token }));`;
 
-		const holderScript = `import os, subprocess, sys, time
-node = os.environ["VF_OWNED_NODE"]
-script = os.environ["VF_OWNED_LEADER_SCRIPT"]
-token = sys.argv[1]
-subprocess.Popen([node, "-e", script, token], env=dict(os.environ), start_new_session=True)
-time.sleep(60)`;
+		// The holder starts the leader in its own session and then blocks its
+		// event loop: Node reaps children only from the loop, so the exited
+		// leader stays an unreaped zombie for as long as the holder lives.
+		const holderScript = `const { spawn } = require("node:child_process");
+spawn(process.execPath, ["-e", process.env.VF_OWNED_LEADER_SCRIPT, process.argv[process.argv.length - 1]], { detached: true, stdio: "ignore" });
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);`;
 
-		const holder = spawn("python3", ["-c", holderScript, token], {
+		const holder = spawn(NODE, ["-e", holderScript, token], {
 			env: {
 				...process.env,
-				VF_OWNED_NODE: NODE,
 				VF_OWNED_LEADER_SCRIPT: leaderScript,
 				[OWNED_BODY_MARKER_ENV]: markerPath,
 			},

@@ -6,6 +6,7 @@ import { waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import { resolveSupervisorRuntime } from "../../src/vf/supervisor/spawn.ts";
 import { assert, createTestDir } from "../support/index.ts";
 import { buildSupervisedRun, gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
+import { isolateGitForSuite } from "../support/git-repository.ts";
 
 /**
  * Supervisor runtime resolution: the env override, the generic node/bun
@@ -177,6 +178,9 @@ async function runUnderOverride(override: string, runtimeName: string): Promise<
 }
 
 void describe("verified supervisor under a runtime override (live processes)", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("runs the supervisor with the override's command and its arguments before the entry", async () => {
 		// The preload records which script the supervisor runtime started:
 		// proof that the override's arguments reached the command line.

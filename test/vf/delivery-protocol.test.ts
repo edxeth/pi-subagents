@@ -29,6 +29,7 @@ import {
 	waitForVerifiedRunState as waitForState,
 	writeStoredVerifiedRun,
 } from "../support/verified-runs.ts";
+import { isolateGitForSuite } from "../support/git-repository.ts";
 
 /**
  * Delivery protocol for verified fan-outs: origin-gated recipients, the
@@ -75,6 +76,9 @@ function captureSink(): CapturedSink {
 }
 
 void describe("verified fan-out reattach", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("delivers a finished run exactly once to a reattaching parent", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;

@@ -13,6 +13,7 @@ import { recordingParent } from "../runtime/parent-messages.ts";
 import { assert, createTestDir } from "../support/index.ts";
 import { type ParentRuntime, reloadParentRuntime, startParentRuntime } from "../support/pi-parent-runtime.ts";
 import { reapedIdentity } from "../support/process-fixtures.ts";
+import { writeAgent } from "../support/worktree-launch.ts";
 import { storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
 
 /**
@@ -182,6 +183,10 @@ void describe("legacy (version 2 and 3) runs under version-4 code", () => {
 		const { repo } = await storeOrphanedLegacyRun();
 		const sessionManager = SessionManager.inMemory(repo);
 		const agentDir = createTestDir();
+		// The extension registers nothing without a named agent: give it one in this test's own config root,
+		// so the result does not depend on the agents in the developer's ~/.pi/agent (test/support/env.ts restores the variable).
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		writeAgent(join(agentDir, "agents"), "worker", "description: Works");
 
 		const first = await startParentRuntime(repo, agentDir, sessionManager, "startup");
 		assert.equal(refusals(first).length, 1, "the first load shows the refusal");

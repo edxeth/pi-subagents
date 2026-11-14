@@ -84,7 +84,8 @@
 		"test:e2e-live-busy-parent": "node scripts/test-e2e-live-busy-parent.mjs",
 		"test:e2e-live-report-mid-stream": "node scripts/test-e2e-live-report-mid-stream.mjs",
 		"test:e2e-live-job-leftovers": "node scripts/test-e2e-live-job-leftovers.mjs",
-		"test:e2e-live-child-role": "node scripts/test-e2e-live-child-role.mjs"
+		"test:e2e-live-child-role": "node scripts/test-e2e-live-child-role.mjs",
+		"test:live-verifier-runtime": "node scripts/test-live-verifier-runtime.mjs"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": ">=1.5.1",

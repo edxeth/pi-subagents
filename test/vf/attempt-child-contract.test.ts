@@ -21,6 +21,7 @@ import {
 	subagentDoneExtension,
 } from "../support/index.ts";
 import { gitRun as run, setupVerifiedRunFixture } from "../support/verified-runs.ts";
+import { isolateGitForSuite } from "../support/git-repository.ts";
 import { beforeAgentStartEvent } from "../tools/extension-events.ts";
 
 /**
@@ -152,6 +153,9 @@ function setupProject() {
 }
 
 void describe("verified fan-out attempts get the worktree child contract", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("gives every attempt its worktree env, the repository root, and the source skills, and the attempt's child extension guards the parent", async () => {
 		const { repo, parent, fakePi, captureDir, probe, ctx } = setupProject();
 		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);

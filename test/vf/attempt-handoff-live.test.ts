@@ -25,7 +25,6 @@ import {
 } from "../../src/vf/run/types.ts";
 import { releaseAttemptClaims } from "../../src/vf/supervisor/attempt-worktrees.ts";
 import { isPidAlive } from "../../src/vf/supervisor/manifest.ts";
-import { ensureVerifierRuntime } from "../../src/vf/verifier/venv.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
 import { assert, createTestDir, sleep } from "../support/index.ts";
 import { provisionAttemptRun } from "../support/attempt-runs.ts";
@@ -36,6 +35,7 @@ import {
 	setupVerifiedRunFixture,
 	waitForVerifiedRunState,
 } from "../support/verified-runs.ts";
+import { isolateGitForSuite } from "../support/git-repository.ts";
 import { liveClaimant } from "../support/worktree-records.ts";
 
 /**
@@ -183,47 +183,68 @@ interface SupervisorStop {
 
 /**
  * A `git` wrapper for PATH that stops the supervisor at one deterministic,
- * logged step: right after its first successful `git worktree remove`, it
- * SIGKILLs the supervisor that called it. Before the kill, it leaves the
- * supervisor's process group. The kill orphans the wrapper, and a test runner
- * that is a child subreaper and reaps only at its end (the quality gate's
- * coverage runner) keeps it as a zombie; a zombie in that group would keep the
- * dead supervisor's claims from ever being proven released (proof of stop counts
- * zombies), and the replacement could never own them. Python, from the
- * verifier's own runtime, because a shell has no portable `setpgid`.
+ * logged step: right after its first successful `git worktree remove`, the
+ * supervisor that called it is SIGKILLed. No process of the supervisor's
+ * process group may outlive it: a test runner that is a child subreaper and
+ * reaps only at its end (the quality gate's coverage runner) would keep an
+ * orphaned wrapper as a zombie in that group, which keeps the dead
+ * supervisor's claims from ever being proven released (proof of stop counts
+ * zombies), and the replacement could never own them. Node has no `setpgid`,
+ * so the wrapper exits normally and leaves the kill to a detached stopper (its
+ * own process group) that holds the wrapper's stdout and stderr: the
+ * supervisor reaps the wrapper but its Git call, which ends on `close`, stays
+ * pending until the stopper has seen the wrapper reaped (`ps` prints nothing
+ * for it) and killed the supervisor, so the supervisor takes no further step.
  */
 function installSupervisorStop(parent: string): SupervisorStop {
 	const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
 	const binDir = join(parent, "bin");
 	const marker = join(parent, "stopped-after-removal");
 	const log = join(parent, "supervisor-stop.log");
-	const script = join(parent, "stop-supervisor.py");
+	const script = join(parent, "stop-supervisor.mjs");
 
 	assert.ok(realGit, "git is on PATH");
 	mkdirSync(binDir);
 	writeFileSync(
 		script,
 		[
-			"import os, signal, subprocess, sys",
-			"args = sys.argv[1:]",
-			`status = subprocess.call([${JSON.stringify(realGit)}, *args])`,
-			'if status == 0 and " worktree remove " in " " + " ".join(args) + " ":',
-			"    try:",
-			`        os.close(os.open(${JSON.stringify(marker)}, os.O_CREAT | os.O_EXCL | os.O_WRONLY))`,
-			"    except FileExistsError:",
-			"        sys.exit(status)",
-			"    supervisor = os.getppid()",
-			"    os.setpgid(0, 0)",
-			`    with open(${JSON.stringify(log)}, "a") as stops:`,
-			"        stops.write(f\"stopped supervisor {supervisor} after: git {' '.join(args)}\\n\")",
-			"    os.kill(supervisor, signal.SIGKILL)",
-			"sys.exit(status)",
+			'import { spawn, spawnSync } from "node:child_process";',
+			'import { appendFileSync, closeSync, openSync } from "node:fs";',
+			'const STOPPER = "--test-supervisor-stopper";',
+			"const args = process.argv.slice(2);",
+			"if (args[0] === STOPPER) {",
+			"	const [, supervisor, wrapper, command] = args;",
+			"	const deadline = Date.now() + 10_000;",
+			'	while (spawnSync("ps", ["-o", "stat=", "-p", wrapper], { encoding: "utf8" }).stdout.trim() !== "") {',
+			"		if (Date.now() > deadline) {",
+			`\t\t\tappendFileSync(${JSON.stringify(log)}, \`wrapper \${wrapper} was never reaped\\n\`);`,
+			"			process.exit(1);",
+			"		}",
+			"		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);",
+			"	}",
+			`\tappendFileSync(${JSON.stringify(log)}, \`stopped supervisor \${supervisor} after: git \${command}\\n\`);`,
+			'	process.kill(Number(supervisor), "SIGKILL");',
+			"	process.exit(0);",
+			"}",
+			`const status = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" }).status ?? 1;`,
+			'if (status === 0 && ` ${args.join(" ")} `.includes(" worktree remove ")) {',
+			"	try {",
+			`\t\tcloseSync(openSync(${JSON.stringify(marker)}, "wx"));`,
+			"	} catch {",
+			"		process.exit(status);",
+			"	}",
+			'	spawn(process.execPath, [process.argv[1], STOPPER, String(process.ppid), String(process.pid), args.join(" ")], {',
+			"		detached: true,",
+			'		stdio: ["ignore", "inherit", "inherit"],',
+			"	}).unref();",
+			"}",
+			"process.exit(status);",
 			"",
 		].join("\n"),
 	);
 	writeFileSync(
 		join(binDir, "git"),
-		`#!/bin/sh\nexec ${JSON.stringify(ensureVerifierRuntime().python)} ${JSON.stringify(script)} "$@"\n`,
+		`#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`,
 	);
 	chmodSync(join(binDir, "git"), 0o755);
 
@@ -276,6 +297,9 @@ function scriptAttempts(manifest: VerifiedRunManifest, fakePi: string, captureDi
 }
 
 void describe("verified fan-out handoff on attempt worktrees (live processes)", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("captures mixed successful and failed attempts, hands back the winner's branch, and removes folders only when final", async () => {
 		const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
 		fixtureRoot = parent;

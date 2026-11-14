@@ -20,6 +20,7 @@ import {
 	setupVerifiedRunFixture,
 	writeStoredVerifiedRun,
 } from "../support/verified-runs.ts";
+import { isolateGitForSuite } from "../support/git-repository.ts";
 
 /**
  * Attempt sessions of an llm-as-a-verifier run are not
@@ -180,6 +181,9 @@ async function waitForSupervisorExit(runDir: string): Promise<void> {
 }
 
 void describe("verifier attempt sessions are not resumable", () => {
+	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
+	isolateGitForSuite();
+
 	void it("refuses a standalone attempt from another project after its run folder is gone", async () => {
 		const { repo, fakePi, captureDir, ctx } = setupProject("session-mode: standalone\n");
 		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);

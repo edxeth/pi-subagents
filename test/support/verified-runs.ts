@@ -19,6 +19,7 @@ import {
 	type VerifiedCandidateSpec,
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
+import { pointAtFakeVerifierRuntime } from "./fake-verifier-runtime.ts";
 import { createTestDir, sleep, writeExecutable } from "./fixtures.ts";
 
 /**
@@ -27,7 +28,8 @@ import { createTestDir, sleep, writeExecutable } from "./fixtures.ts";
  * builder that provisions the attempt worktrees the way the launch does
  * (`src/vf/run/attempt-provision.ts`) and talks to the REAL detached
  * supervisor and the REAL ticket-05 bridge (mock verifier backend; no live
- * API key).
+ * API key) over the fake verifier runtime of `fake-verifier-runtime.ts`, so
+ * no run needs Python, network, or the developer's managed venv.
  */
 
 const FAKE_PI = `
@@ -102,8 +104,23 @@ if (after > 0) await new Promise((resolve) => setTimeout(resolve, after));
 process.exit(Number(process.env.TEST_EXIT_CODE ?? "0"));
 `;
 
+/** An empty config home, so a fixture `git` never reads the developer's `~/.config/git` (excludes, attributes, config). */
+let fixtureConfigHome: string | undefined;
+
+/** Run a fixture `git` command without the developer's global or system configuration (signing, hooks, excludes). */
 export function gitRun(cwd: string, ...args: string[]): string {
-	const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+	fixtureConfigHome ??= createTestDir();
+
+	const result = spawnSync("git", args, {
+		cwd,
+		encoding: "utf8",
+		env: {
+			...process.env,
+			GIT_CONFIG_GLOBAL: "/dev/null",
+			GIT_CONFIG_NOSYSTEM: "1",
+			XDG_CONFIG_HOME: fixtureConfigHome,
+		},
+	});
 
 	if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
 
@@ -121,7 +138,7 @@ export function setupVerifiedRunFixture(): VerifiedRunRepoFixture {
 	const parent = createTestDir();
 	const repo = join(parent, "repo");
 	mkdirSync(repo, { recursive: true });
-	gitRun(repo, "init", "-q");
+	gitRun(repo, "init", "-q", "-b", "main");
 	gitRun(repo, "config", "user.email", "test@localhost");
 	gitRun(repo, "config", "user.name", "Test");
 	writeFileSync(join(repo, "README.md"), "# test repo\n", "utf8");
@@ -133,6 +150,8 @@ export function setupVerifiedRunFixture(): VerifiedRunRepoFixture {
 	chmodSync(fakePi, 0o755);
 	// Attempt worktrees go next to the repository, never under the developer's agent dir; test/support/env.ts restores the variable.
 	process.env.PI_SUBAGENT_WORKTREE_DIR = join(parent, "worktrees");
+	// The supervisor this fixture's runs spawn inherits the fake verifier runtime; test/support/env.ts restores the variable.
+	pointAtFakeVerifierRuntime();
 
 	return { repo, parent, fakePi, captureDir };
 }

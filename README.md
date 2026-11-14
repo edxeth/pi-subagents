@@ -1689,6 +1689,8 @@ npm run typecheck
 npm test
 ```
 
+The verified fan-out suites need no Python and no network: they run the verifier bridge against a fake runtime (`test/support/fake-verifier-runtime.ts`) that answers the runner protocol. `npm run test:live-verifier-runtime` is the opt-in check of the real runtime: it installs the pinned `llm-verifier` from PyPI into temp dirs (network, `python3`, and `uv` or the `venv` module) and runs the same runner contract on it, with no model call (the real DeepSeek probe runs only when `DEEPSEEK_API_KEY` is set).
+
 Static checks use local dev-dependency binaries (install with `bun install`):
 
 | Script | Tool | Purpose |

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { after, before, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
 import {
 	BUILTIN_VERIFIER_CRITERIA_NAMES,
@@ -12,24 +12,9 @@ import {
 	resolveVerifierCriteria,
 	resolveVerifiedFanOutLaunch,
 } from "../../src/vf/criteria.ts";
-import { ensureVerifierRuntime } from "../../src/vf/verifier/venv.ts";
-import { previewVerifierCriteria } from "../../src/vf/verifier/bridge.ts";
 
 void describe("verifier criteria resolution (ticket 10)", () => {
 	const dir = createTestDir();
-	let python: string | undefined;
-	const savedVenvRoot = process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
-
-	before(async () => {
-		// One private venv for the real-library preview checks below.
-		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(dir, "venv");
-		python = ensureVerifierRuntime().python;
-	});
-
-	after(() => {
-		if (savedVenvRoot === undefined) delete process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
-		else process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = savedVenvRoot;
-	});
 
 	void it("resolves each built-in name to a real packaged rubric at an absolute path", () => {
 		for (const name of BUILTIN_VERIFIER_CRITERIA_NAMES) {
@@ -177,33 +162,6 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 			() => resolveVerifiedFanOutLaunch({ llmAsVerifierCandidates: 1 }, dir, {}),
 			/must be an integer >= 2/,
 		);
-	});
-
-	void it("packaged rubrics pass the real library criteria preview (no API key)", async () => {
-		assert.ok(python, "venv must be provisioned before previewing");
-		// A clean cwd: other tests in this suite legitimately shadow built-in names
-		// with project criteria files, which must not reroute this preview check.
-		const cleanCwd = join(dir, "no-project-files");
-		mkdirSync(cleanCwd, { recursive: true });
-
-		for (const name of BUILTIN_VERIFIER_CRITERIA_NAMES) {
-			const { path } = resolveVerifierCriteria(name, cleanCwd);
-
-			// oxlint-disable-next-line no-await-in-loop -- sequential: each preview spawns the verifier interpreter.
-			const preview = await previewVerifierCriteria(path, {
-				python,
-				cwd: dir,
-				baseEnv: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "C.UTF-8" },
-			});
-
-			assert.strictEqual(preview.kind, "preview");
-			assert.match(preview.groundTruthNote, /Do NOT trust the agent's self-assessment or claims of success/);
-			assert.ok(preview.criteria.length >= 2, `${name} must carry at least two narrow criteria`);
-			assert.ok(
-				preview.criteria.every((criterion) => criterion.id && criterion.description),
-				`${name} criteria must all parse with ids and instructions`,
-			);
-		}
 	});
 });
 

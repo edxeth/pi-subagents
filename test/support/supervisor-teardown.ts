@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -25,8 +26,9 @@ import { isJsonObject, parseJson, readJsonNumber, readJsonString } from "../../s
  *   whose marker never arrives is retained as a pending record with an
  *   explicit warning instead of being declared clean.
  *
- * All liveness/group probes here are built-in (`kill(pid | -pgid, 0)`,
- * `/proc/<pid>/stat`): cleanup must stay independent of the manifest module
+ * All liveness/group probes here are built-in (`kill(pid | -pgid, 0)`, and
+ * `ps -o stat= -o pgid=` / `ps -o command=` for state, group and argv, the same
+ * on Linux and macOS): cleanup must stay independent of the manifest module
  * so that a mutation of `isPidAlive` cannot disable teardown.
  */
 
@@ -223,38 +225,58 @@ export function isProcessGroupAlive(pgid: number): boolean {
 	}
 }
 
-/** Exact argv of a pid from /proc, or null when it cannot be read. */
+/**
+ * One `ps` read of a pid's columns (procps and BSD `ps` both take
+ * `-ww -o <col>= -p <pid>`), or null when the pid is gone or `ps` fails.
+ * Linux and macOS take the same path: no `/proc` read.
+ */
+function psColumns(pid: number, columns: readonly string[]): string | null {
+	if (!Number.isInteger(pid) || pid <= 0) return null;
+
+	const result = spawnSync("ps", ["-ww", ...columns.flatMap((column) => ["-o", `${column}=`]), "-p", String(pid)], {
+		encoding: "utf8",
+	});
+
+	if (result.status !== 0) return null;
+
+	const output = result.stdout.trim();
+
+	return output || null;
+}
+
+/**
+ * The argv of a pid from `ps -o command=`, split at whitespace, or null when
+ * it cannot be read. `ps` joins argv with spaces, so an element that holds
+ * whitespace comes back as several: an exact comparison then fails, which
+ * refuses ownership (never signals) rather than granting it. A zombie has no
+ * argv (`ps` shows a placeholder such as `[node] <defunct>`): empty.
+ */
 function procArgv(pid: number): string[] | null {
-	try {
-		return readFileSync(`/proc/${pid}/cmdline`, "utf8")
-			.split("\0")
-			.filter((entry) => entry.length > 0);
-	} catch {
-		return null;
-	}
+	const columns = psColumns(pid, ["stat", "command"]);
+
+	if (columns === null) return null;
+
+	const [stat = "", ...argv] = columns.split(/\s+/);
+
+	return stat.startsWith("Z") ? [] : argv;
 }
 
 export interface ProcStat {
+	/** First letter of the `ps` state column (`Z` for a zombie). */
 	state: string;
+	/** Process group id; 0 when unreadable. */
 	pgrp: number;
 }
 
 function readProcStat(pid: number): ProcStat | null {
-	try {
-		const raw = readFileSync(`/proc/${pid}/stat`, "utf8");
+	const columns = psColumns(pid, ["stat", "pgid"]);
 
-		// comm can contain spaces and parentheses: parse after its last ")".
-		const rest = raw
-			.slice(raw.lastIndexOf(")") + 1)
-			.trim()
-			.split(" ");
+	if (columns === null) return null;
 
-		const pgrp = Number(rest[2]);
+	const [stat = "", pgid = ""] = columns.split(/\s+/);
+	const pgrp = Number(pgid);
 
-		return { state: rest[0] ?? "", pgrp: Number.isInteger(pgrp) && pgrp > 0 ? pgrp : 0 };
-	} catch {
-		return null;
-	}
+	return { state: stat.charAt(0), pgrp: Number.isInteger(pgrp) && pgrp > 0 ? pgrp : 0 };
 }
 
 /** True when the kernel holds the pid as a zombie (exited, not yet reaped). */
@@ -336,9 +358,9 @@ export function readOwnedBodyMarker(markerPath: string): OwnedBodyMarker | null 
 export interface OwnedBodyIdentity {
 	/** First-party capture: the body's own marker. */
 	marker: OwnedBodyMarker;
-	/** Current /proc/<pid>/stat of the recorded leader; null once absent. */
+	/** Current `ps` state and group of the recorded leader; null once absent. */
 	leaderStat: ProcStat | null;
-	/** Current /proc/<pid>/cmdline of the leader; null when the read is unavailable. */
+	/** Current `ps` argv of the leader; null when the read is unavailable. */
 	leaderArgv: string[] | null;
 }
 
@@ -348,7 +370,7 @@ export interface OwnedBodyIdentity {
  *
  * - A live leader must carry the token in readable argv. An AVAILABLE
  *   mismatching argv is never acceptable ownership.
- * - An unavailable /proc read (no readable cmdline) falls back to the
+ * - An unavailable ps read (no readable cmdline) falls back to the
  *   captured first-party marker: capture stays safe, cleanup is never a
  *   silent skip.
  * - An absent leader cannot mismatch: no live process leads the recorded
@@ -361,7 +383,7 @@ export interface OwnedBodyIdentityDecision {
 	holds: boolean;
 	/**
 	 * True when this decision relied on the captured first-party marker
-	 * because readable /proc evidence was unavailable at this gate. Every
+	 * because readable ps evidence was unavailable at this gate. Every
 	 * fallback decision must surface the captured-marker warning — including
 	 * decisions taken at the escalation gate, not only the initial one.
 	 */
@@ -561,7 +583,7 @@ async function teardownBody(run: OwnedSupervisedRun, warnings: string[]): Promis
 
 	// Fresh reads at every gate, fed through the one ownership decision: a
 	// live leader must match its token, an absent or validated-zombie leader
-	// cannot mismatch, and an unavailable /proc read falls back to the
+	// cannot mismatch, and an unavailable ps read falls back to the
 	// captured marker. Every fallback decision — at the initial gate or at an
 	// escalation gate — records the captured-marker warning.
 	const currentDecision = (): OwnedBodyIdentityDecision =>
@@ -575,14 +597,14 @@ async function teardownBody(run: OwnedSupervisedRun, warnings: string[]): Promis
 		const decision = currentDecision();
 
 		if (decision.usedCapturedMarkerFallback) {
-			warnings.push(`body identity for ${run.runDir} verified from the captured marker; /proc evidence unavailable`);
+			warnings.push(`body identity for ${run.runDir} verified from the captured marker; ps evidence unavailable`);
 		}
 
 		return decision.holds;
 	};
 
 	if (!isProcessAlive(pgid)) {
-		// The leader fully exited (reaped): no /proc entry, no argv to check.
+		// The leader fully exited (reaped): no process entry, no argv to check.
 		// The group identity comes from the captured marker; terminate the
 		// group the leader owned, gated by the same decision as the live path
 		// (a reused leader pid would surface as a live mismatch and refuse
@@ -648,9 +670,9 @@ async function teardownBody(run: OwnedSupervisedRun, warnings: string[]): Promis
 	}
 
 	if (argv === null) {
-		// Unavailable /proc reads fall back to the captured first-party marker:
+		// Unavailable ps reads fall back to the captured first-party marker:
 		// capture stays safe, cleanup is never a silent skip.
-		warnings.push(`body identity for ${run.runDir} verified from the captured marker; /proc argv unavailable`);
+		warnings.push(`body identity for ${run.runDir} verified from the captured marker; ps argv unavailable`);
 	}
 
 	if (!isProcessGroupAlive(pgid)) return "already-dead";
