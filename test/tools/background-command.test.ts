@@ -102,6 +102,13 @@ function registeredTool() {
 	return { recorder, cwd, ctx, tool };
 }
 
+/** Runs until the test calls `release` on the job's folder: the job is still running wherever the test looks first. */
+const UNTIL_RELEASED = "until [ -e release ]; do sleep 0.01; done";
+
+function release(cwd: string): void {
+	writeFileSync(join(cwd, "release"), "");
+}
+
 function text(result: { content: Array<{ type: string; text?: string }> }): string {
 	return result.content.map((block) => block.text ?? "").join("\n");
 }
@@ -186,7 +193,12 @@ void describe("background_command", () => {
 			text(await tool.execute("c2", { action: "start", command: "echo bye; exit 4" }, undefined, undefined, ctx)),
 		);
 
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await waitUntil(() => findJob(second)?.state === "exited", "the second job's end", WAIT_MS);
+		await waitUntil(
+			() => readFileSync(findJob(first)?.logPath ?? "", "utf8") === "hello\n",
+			"the first job's output",
+			WAIT_MS,
+		);
 		const running = text(await tool.execute("c3", { action: "status", id: first, tail: 5 }, undefined, undefined, ctx));
 
 		assert.match(
@@ -357,7 +369,7 @@ void describe("background_command", () => {
 		const logPath = findJob(id)?.logPath ?? "";
 
 		assert.ok(logPath.includes(join("background-command", `${id}.log`)), logPath);
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		await waitUntil(() => findJob(id)?.state === "exited", "the job's end", WAIT_MS);
 		assert.ok(existsSync(logPath));
 		assert.equal(readFileSync(logPath, "utf8"), "logged\n");
 	});
@@ -427,7 +439,15 @@ void describe("background_command", () => {
 		const { recorder, ctx, tool } = registeredTool();
 
 		const id = idOf(
-			text(await tool.execute("c1", { action: "start", command: "sleep 0.5; echo done" }, undefined, undefined, ctx)),
+			text(
+				await tool.execute(
+					"c1",
+					{ action: "start", command: `${UNTIL_RELEASED}; echo done` },
+					undefined,
+					undefined,
+					ctx,
+				),
+			),
 		);
 
 		const job = findJob(id);
@@ -438,6 +458,7 @@ void describe("background_command", () => {
 		const status = text(await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx));
 
 		assert.match(status, /Log: .*\(empty; cut 3 times at 64 MiB\)$/);
+		release(ctx.cwd);
 		const message = await exitMessage(recorder);
 
 		assert.match(String(message.content), /Log: .*\(last 1 line; cut 3 times at 64 MiB\):\ndone$/);
@@ -449,7 +470,7 @@ void describe("background_command", () => {
 		const startedAt = Date.now();
 
 		const id = idOf(
-			text(await tool.execute("c1", { action: "start", command: "sleep 0.3" }, undefined, undefined, ctx)),
+			text(await tool.execute("c1", { action: "start", command: UNTIL_RELEASED }, undefined, undefined, ctx)),
 		);
 
 		const records = readJobRecords(jobRecordsDir(cwd));
@@ -460,7 +481,7 @@ void describe("background_command", () => {
 
 		assert.equal(record.jobId, id);
 		assert.equal(record.sessionId, ctx.sessionManager.getSessionId());
-		assert.equal(record.command, "sleep 0.3");
+		assert.equal(record.command, UNTIL_RELEASED);
 		assert.equal(record.cwd, cwd);
 		assert.equal(record.logPath, findJob(id)?.logPath);
 		assert.equal(record.job.pid, findJob(id)?.pid);
@@ -470,6 +491,7 @@ void describe("background_command", () => {
 			Math.abs(record.owner.startedAt - (await readProcessStart(process.pid))) <= 2000,
 			"the owner's birth as ps sees it",
 		);
+		release(ctx.cwd);
 		await exitMessage(recorder);
 		assert.deepEqual(readJobRecords(jobRecordsDir(cwd)), [], "gone with the job");
 	});
@@ -629,7 +651,15 @@ void describe("background_command", () => {
 		const eightDaysAgo = (Date.now() - 8 * 24 * 60 * 60 * 1000) / 1000;
 
 		const id = idOf(
-			text(await tool.execute("c1", { action: "start", command: "echo early; sleep 0.6" }, undefined, undefined, ctx)),
+			text(
+				await tool.execute(
+					"c1",
+					{ action: "start", command: `echo early; ${UNTIL_RELEASED}` },
+					undefined,
+					undefined,
+					ctx,
+				),
+			),
 		);
 
 		const job = findJob(id);
@@ -640,6 +670,7 @@ void describe("background_command", () => {
 
 		for (const entry of readJobRecords(jobRecordsDir(cwd))) if ("record" in entry) rmSync(entry.path);
 		utimesSync(job.logPath, eightDaysAgo, eightDaysAgo);
+		release(ctx.cwd);
 		const message = await exitMessage(recorder);
 
 		assert.match(String(message.content), /Log: .*\(last 1 line\):\nearly$/);

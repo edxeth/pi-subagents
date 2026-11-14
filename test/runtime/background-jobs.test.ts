@@ -189,6 +189,62 @@ function recordStore(dir: string) {
 /** A command that leaves a `sleep` in the job's group and exits by itself, with the sleeper's pid in child.pid. */
 const LEAVES_SLEEPER = `${LONG_COMMAND} & echo $! > child.pid; exit 0`;
 
+/**
+ * A command that leaves a process in the job's group and exits by itself, with that process's pid in child.pid: the
+ * process lives until the test calls `releaseLeftover`, so it is alive at the exit scan however loaded the machine is.
+ */
+const LEAVES_HELD = "(until [ -e release ]; do sleep 0.01; done) & echo $! > child.pid; exit 0";
+
+/** Lets the leftover of `LEAVES_HELD` end by itself. */
+function releaseLeftover(dir: string): void {
+	writeFileSync(join(dir, "release"), "");
+}
+
+/**
+ * The time limit of the job that `start` starts, fired by the test instead of the clock: `fireIfArmed` runs it now
+ * unless the job has cleared it, as the clock reaching the limit would. Only the timer of `limitMs` is taken; the
+ * job's other timers run as usual.
+ */
+function testFiredTimeLimit<T>(limitMs: number, start: () => T) {
+	const realSetTimeout = globalThis.setTimeout;
+	const realClearTimeout = globalThis.clearTimeout;
+	const armed = new Set<unknown>();
+	let fire: (() => void) | undefined;
+
+	const clears = mock.method(globalThis, "clearTimeout", (handle?: Parameters<typeof clearTimeout>[0]) => {
+		armed.delete(handle);
+		realClearTimeout(handle);
+	});
+
+	const sets = mock.method(globalThis, "setTimeout", (callback: () => void, ms?: number) => {
+		// Far past any test: the real timer never fires; `fireIfArmed` stands for it.
+		const handle = realSetTimeout(callback, ms === limitMs ? 2 ** 31 - 1 : ms);
+
+		if (ms === limitMs) {
+			fire = callback;
+			armed.add(handle);
+		}
+
+		return handle;
+	});
+
+	let result: T;
+
+	try {
+		result = start();
+	} finally {
+		sets.mock.restore();
+	}
+
+	return {
+		started: result,
+		fireIfArmed: () => {
+			if (fire !== undefined && armed.size > 0) fire();
+		},
+		restore: () => clears.mock.restore(),
+	};
+}
+
 async function grandchildPid(dir: string): Promise<number> {
 	await waitUntil(() => existsSync(join(dir, "child.pid")), "the grandchild's pid file", WAIT_MS);
 
@@ -461,12 +517,13 @@ void describe("background jobs", () => {
 	});
 
 	void it("a leftover that ended by itself is found gone at the next stop, without a signal to its reused group id", async () => {
-		const { dir, job, ended } = started("sleep 0.3 & echo $! > child.pid; exit 0");
+		const { dir, job, ended } = started(LEAVES_HELD);
 		const end = await ended;
-		const sleeper = await grandchildPid(dir);
+		const leftover = await grandchildPid(dir);
 
 		assert.equal(end.leftovers?.kind, "processes");
-		await waitUntil(() => !isLive(sleeper), "the short leftover to end", WAIT_MS);
+		releaseLeftover(dir);
+		await waitUntil(() => !isLive(leftover), "the released leftover to end", WAIT_MS);
 		assert.equal(await stopLeftovers(job.id), "gone");
 		assert.equal(findJob(job.id)?.leftovers, undefined);
 		assert.equal(await refreshLeftovers(job.id), undefined);
@@ -477,11 +534,13 @@ void describe("background jobs", () => {
 
 		assert.equal(plain.leftovers, undefined);
 		// perl forks a child that exits at once, leaves the job's group itself, then waits long enough for the child to
-		// be a zombie before it lets the shell exit: the job's group then holds only that zombie, which never runs again.
+		// be a zombie (ps says so) before it lets the shell exit: the job's group then holds only that zombie, which never
+		// runs again.
 
 		const zombieOnly = started(
 			"perl -e 'my $c = fork; if ($c == 0) { select(undef, undef, undef, 0.05); exit 0 } setpgrp(0, 0); " +
-				'select(undef, undef, undef, 0.3); open(my $f, ">", "ready"); close $f; sleep 30\' & echo $! > perl.pid; ' +
+				"select(undef, undef, undef, 0.01) until `ps -o stat= -p $c` =~ /Z/; " +
+				'open(my $f, ">", "ready"); close $f; sleep 30\' & echo $! > perl.pid; ' +
 				"until [ -e ready ]; do sleep 0.01; done; exit 0",
 		);
 
@@ -510,17 +569,31 @@ void describe("background jobs", () => {
 	});
 
 	void it("the time limit does not fire during the exit scan: the command's own exit is its end", async () => {
-		const { dir, job, ended } = started(LEAVES_SLEEPER, { timeoutMs: 300, processTools: slowTools(600) });
+		const held = heldTools();
+		const limitMs = 300;
+
+		const limit = testFiredTimeLimit(limitMs, () =>
+			started(LEAVES_SLEEPER, { timeoutMs: limitMs, processTools: held.loader }),
+		);
+
+		const { dir, job, ended } = limit.started;
 		const sleeper = await grandchildPid(dir);
 
 		try {
+			await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+			// The clock reaches the time limit while the exit scan runs.
+			limit.fireIfArmed();
+			await held.release();
 			const end = await ended;
 
 			assert.equal(end.state, "exited");
 			assert.equal(end.exitCode, 0);
-			assert.ok(isLive(sleeper), "the time limit of the command did not reach what it left behind");
 			assert.equal(end.leftovers?.kind, "processes");
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.equal(held.pending.length, 0, "no stop of what the command left behind was started");
+			assert.ok(isLive(sleeper), "the time limit of the command did not reach what it left behind");
 		} finally {
+			limit.restore();
 			process.kill(sleeper, "SIGKILL");
 		}
 
@@ -589,13 +662,14 @@ void describe("background jobs", () => {
 			if (isLive(sleeper)) process.kill(sleeper, "SIGKILL");
 		}
 
-		const brief = started("sleep 0.3 & echo $! > child.pid; exit 0", { dir, records: store });
+		const brief = started(LEAVES_HELD, { dir, records: store });
 
 		await brief.ended;
 		assert.equal(existsSync(written[3]), true);
+		releaseLeftover(dir);
 		await waitUntil(
 			() => !isLive(Number(readFileSync(join(dir, "child.pid"), "utf8").trim())),
-			"the short leftover",
+			"the released leftover to end",
 			WAIT_MS,
 		);
 		assert.equal(await refreshLeftovers(brief.job.id), undefined);
@@ -684,9 +758,9 @@ void describe("background jobs", () => {
 	});
 
 	void it("a leftover that starts a successor in the group and exits leaves the group unconfirmed: kept, never signaled", async () => {
-		// A, the recorded leftover, starts B after the exit scan and exits; B runs on in the job's group.
+		// A, the recorded leftover, starts B once the test says go, after the exit scan, and exits; B runs on in the job's group.
 		const { dir, job, ended } = started(
-			"bash -c 'sleep 0.5; sleep 30 & echo $! > successor.pid; exec sleep 0.2' & echo $! > child.pid; exit 0",
+			"bash -c 'until [ -e go ]; do sleep 0.01; done; sleep 30 & echo $! > successor.pid' & echo $! > child.pid; exit 0",
 		);
 
 		const end = await ended;
@@ -694,6 +768,7 @@ void describe("background jobs", () => {
 		const recorded = end.leftovers?.kind === "processes" ? end.leftovers.members.map((member) => member.pid) : [];
 
 		assert.ok(recorded.includes(a), `A among the recorded leftovers: ${recorded.join(", ")}`);
+		writeFileSync(join(dir, "go"), "");
 		await waitUntil(() => existsSync(join(dir, "successor.pid")), "the successor", WAIT_MS);
 		const b = Number(readFileSync(join(dir, "successor.pid"), "utf8").trim());
 
