@@ -117,13 +117,18 @@ void describe("pollForExit", () => {
 		configureFakeHerdrCore(dir, "clean pane output\n");
 		const controller = new AbortController();
 		const tickTimes: number[] = [];
-		const publish = setTimeout(() => writeFileSync(doneSentinelFile, "__SUBAGENT_DONE_5__\n"), 400);
 
 		try {
 			const result = await pollForExit("surface:long-wait", controller.signal, {
 				interval: 60,
 				doneSentinelFile,
-				onTick: () => tickTimes.push(Date.now()),
+				onTick: () => {
+					tickTimes.push(Date.now());
+
+					// Publish after a tick count, not a wall-clock delay: under CPU load a fake read can take longer than the
+					// whole delay, and the watch would see the sentinel after too few ticks.
+					if (tickTimes.length === 3) writeFileSync(doneSentinelFile, "__SUBAGENT_DONE_5__\n");
+				},
 			});
 
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 5 });
@@ -136,7 +141,6 @@ void describe("pollForExit", () => {
 
 			assert.equal(getEventListeners(controller.signal, "abort").length, 0);
 		} finally {
-			clearTimeout(publish);
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
