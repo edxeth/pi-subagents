@@ -157,7 +157,7 @@ try {
 	const marker = "LIVE_TERMINAL_STOP_MARKER";
 
 	const stdout = execFileSync(
-		"pi",
+		process.env.PI_E2E_PI_BIN ?? "pi",
 		[
 			"-p",
 			"--model",

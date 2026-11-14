@@ -1729,6 +1729,8 @@ npm run test:e2e-live-stop-after-turn
 npm run test:e2e-live-parent-message
 ```
 
+`test:e2e-live-verified-fanout` builds its verifier Python environment under its temp root on every run, which needs network access, unless `PI_SUBAGENT_LLM_VERIFIER_VENV` names one.
+
 The live window tests require an explicit opt-in (`PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1`) because they open a test space in the running Herdr app. `test:e2e-live-blocking` runs a blocking interactive child of a TUI parent and checks its pane, `test:e2e-live-mix-blocking` a batch of one blocking interactive child and two async background children (one pane, two hidden terminals), and `test:frontmatter-mode-interactive` a `mode: interactive` child of a `pi -p` parent, which must run as a background child in a hidden terminal and open no pane.
 
 The busy-parent benchmark measures how long a child's question waits for its parent's answer while the parent runs a long command (`scripts/live-slow-check-fixture.mjs`, `SLOW_CHECK_SECONDS`, default 90). `PI_SUBAGENT_LIVE_REPO` names the checkout whose `src/index.ts` the parent loads (default: this checkout), `RUNS` the number of runs (default 1), and `OUT` a JSONL file that gets one line per run:

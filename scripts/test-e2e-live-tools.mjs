@@ -218,8 +218,15 @@ function activeBuiltins(snapshot) {
 function assertToolSnapshot(agent, snapshot) {
 	const active = snapshot.active ?? [];
 
-	if (!active.includes("subagent_done")) {
-		throw new Error(`${agent} lost subagent_done extension tool. Snapshot: ${JSON.stringify(snapshot)}`);
+	// Every case is `auto-exit: true`, so Pi hides `subagent_done` (README
+	// "subagent_done"), while `subagent_message` stays in a narrowed `tools:`
+	// list because every child can message its parent (README "tools").
+	if (active.includes("subagent_done")) {
+		throw new Error(`${agent}: auto-exit child kept subagent_done. Snapshot: ${JSON.stringify(snapshot)}`);
+	}
+
+	if (!active.includes("subagent_message")) {
+		throw new Error(`${agent} lost subagent_message extension tool. Snapshot: ${JSON.stringify(snapshot)}`);
 	}
 
 	if (agent === "live-e2e-tools-none" && !active.includes("e2e_snapshot_probe")) {
@@ -286,8 +293,7 @@ try {
 		if (details.status !== "completed")
 			throw new Error(`${agent}: expected completed status, got ${details.status ?? "missing"}.`);
 
-		if (details.async !== false)
-			throw new Error(`${agent}: expected blocking true, got ${details.blocking ?? "missing"}.`);
+		if (details.async !== false) throw new Error(`${agent}: expected async false, got ${details.async ?? "missing"}.`);
 
 		if (!details.sessionFile || !existsSync(details.sessionFile))
 			throw new Error(`${agent}: missing child sessionFile.`);

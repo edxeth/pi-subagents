@@ -166,7 +166,8 @@ try {
 
 			if (d.status !== "completed") throw new Error(`${d.name ?? "child"}: expected completed, got ${d.status}.`);
 
-			if (d.blocking !== true) throw new Error(`${d.name}: expected blocking true.`);
+			// `blocking` is no longer written to result details; `async: false` replaced it.
+			if (d.async !== false) throw new Error(`${d.name}: expected async false, got ${d.async ?? "missing"}.`);
 
 			if (!d.sessionFile || !existsSync(d.sessionFile)) throw new Error(`${d.name}: missing sessionFile.`);
 

@@ -75,7 +75,7 @@ async function runCase(ctx, label, observationOff) {
 	const startTime = Date.now();
 
 	const child = spawn(
-		"pi",
+		process.env.PI_E2E_PI_BIN ?? "pi",
 		[
 			"-p",
 			"--model",

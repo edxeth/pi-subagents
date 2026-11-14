@@ -296,7 +296,8 @@ export function buildRootPiEnv(configDir, baseEnv, extraEnv = {}) {
 }
 
 /**
- * Run a pi -p (headless) session with the given setup and prompt.
+ * Run a pi -p (headless) session with the given setup and prompt. The `pi`
+ * it starts is PI_E2E_PI_BIN, else the `pi` on PATH.
  *
  * @param {object} ctx - The context from setup()
  * @param {string} prompt - The user prompt text
@@ -305,7 +306,7 @@ export function buildRootPiEnv(configDir, baseEnv, extraEnv = {}) {
  */
 export function runPi(ctx, prompt, extraEnv = {}) {
 	return execFileSync(
-		"pi",
+		process.env.PI_E2E_PI_BIN ?? "pi",
 		["-p", "--model", ctx.model, "--no-extensions", "-e", extensionSource, "--session-dir", ctx.sessionDir, prompt],
 		{
 			cwd: repoRoot,

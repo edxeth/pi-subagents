@@ -270,7 +270,7 @@ async function runMode(ctx, mode) {
 
 	if (off) env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 
-	const run = startProcess(registry, "pi", args, { cwd: files.workDir, env });
+	const run = startProcess(registry, process.env.PI_E2E_PI_BIN ?? "pi", args, { cwd: files.workDir, env });
 	const released = await driveRelease(files, marker, run, off);
 	checks.record("noter released because", released);
 	const exit = await waitForExit(run, LIVE_PI_RUN_TIMEOUT_MS);
@@ -478,7 +478,10 @@ async function runNested(ctx) {
 		PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
 	});
 
-	const run = startProcess(registry, "pi", [...args, nestedPrompt(marker, checkpoint)], { cwd: files.workDir, env });
+	const run = startProcess(registry, process.env.PI_E2E_PI_BIN ?? "pi", [...args, nestedPrompt(marker, checkpoint)], {
+		cwd: files.workDir,
+		env,
+	});
 
 	// The coordinator answered the noter's note: an assistant message after the note's envelope, while the noter holds.
 	const answered = await waitUntil(

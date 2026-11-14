@@ -38,9 +38,10 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { constants, homedir, tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeVerifierModelRef } from "../src/vf/model-ref.ts";
+import { liveCredentialSourceDir } from "./live-test-common.mjs";
 import { copyLiveConfig, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
 import { GIT_ISOLATION_ENV } from "./live-worktree-fixture.mjs";
 
@@ -146,12 +147,12 @@ console.error(`[vf-e2e] candidate model: ${CANDIDATE_MODEL} (broken fixture in s
 // endpoint only there (models.json may not list it), and the endpoint
 // resolver reads the store from this config dir. copyLiveConfig keeps the
 // copies owner-only and removes the dir if a copy fails.
-const sourceConfigDir =
-	process.env.PI_CODING_AGENT_DIR && existsSync(join(process.env.PI_CODING_AGENT_DIR, "auth.json"))
-		? process.env.PI_CODING_AGENT_DIR
-		: join(homedir(), ".pi", "agent");
-
-copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "models-store.json"]);
+copyLiveConfig(liveCredentialSourceDir(), configDir, [
+	"auth.json",
+	"settings.json",
+	"models.json",
+	"models-store.json",
+]);
 
 // The verifier runtime is the caller's explicit venv, else a fresh one under
 // this run's temp root: the venv of the caller's own Pi config would make the

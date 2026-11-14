@@ -197,7 +197,7 @@ function runOnce(variant, index) {
 
 		try {
 			execFileSync(
-				"pi",
+				process.env.PI_E2E_PI_BIN ?? "pi",
 				[
 					"-p",
 					"--model",

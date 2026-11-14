@@ -1,8 +1,14 @@
 #!/usr/bin/env node
-// MANUAL diagnostic: attempt to drive a live child past pi-core's compaction
-// threshold. NOT part of the automated suite — model compliance is unreliable
-// (some models refuse "useless padding" tasks, others cache aggressively),
-// so this script is best-effort.
+// MANUAL diagnostic: drive a live forked child past pi-core's compaction
+// threshold and check that pi-core compacts the child's session. NOT part of
+// the automated suite.
+//
+// Compaction is made deterministic on any model by fixtures in the temp config
+// root: models.json gives the live model a small `contextWindow` (Pi's
+// documented `modelOverrides` for a built-in or extension model, or the
+// model's own entry when models.json defines it), and settings.json pins the
+// `compaction` settings. A few large bash results then cross
+// `contextWindow - reserveTokens` whatever the model's real window is.
 //
 // The PRIMARY verification of compaction-handler integration lives in
 // test/runtime/compaction-integration.test.ts, which imports pi-core's
@@ -13,12 +19,12 @@
 // regression. Most diagnostic value lives in the integration test.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { readJsonString } from "../src/session/session-json.ts";
+import { readJsonNumber, readJsonString } from "../src/session/session-json.ts";
 import { buildRootPiEnv, setup, writeAgent } from "./live-test-common.mjs";
-import { requireLiveTestModel } from "./live-test-config.mjs";
+import { requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
 
 const PARENT_MODEL = process.env.FORK_LIVE_PARENT_MODEL ?? requireLiveTestModel();
 
@@ -35,6 +41,77 @@ const { tmpRoot, sessionDir } = ctx;
 // The root holds copied credentials: remove it however the script ends.
 process.on("exit", ctx.cleanup);
 
+/** The context window the fixture gives the live model, far below any real one. */
+const FIXTURE_CONTEXT_WINDOW = 48_000;
+
+/** Pi's compaction settings for the run: compaction starts above window - reserve tokens. */
+const FIXTURE_COMPACTION = { enabled: true, reserveTokens: 16_384, keepRecentTokens: 8_000 };
+
+const COMPACTION_THRESHOLD = FIXTURE_CONTEXT_WINDOW - FIXTURE_COMPACTION.reserveTokens;
+
+/**
+ * Read a JSON object file of the temp config root, or an empty object when the
+ * developer's config had none to copy.
+ *
+ * @param {string} path
+ * @returns {Record<string, any>}
+ */
+function readConfigJson(path) {
+	return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+}
+
+/**
+ * Give `modelRef` (`provider/modelId`) a small context window in the temp
+ * models.json: a model that models.json defines gets the value on its entry,
+ * any other model through the provider's `modelOverrides` (models.md).
+ *
+ * @param {string} configDir
+ * @param {string} modelRef
+ */
+function writeSmallContextWindow(configDir, modelRef) {
+	const slash = modelRef.indexOf("/");
+
+	if (slash <= 0) throw new Error(`Live model ref must be provider/model, got ${JSON.stringify(modelRef)}.`);
+	const provider = modelRef.slice(0, slash);
+	const modelId = modelRef.slice(slash + 1);
+	const path = join(configDir, "models.json");
+	const config = readConfigJson(path);
+	config.providers ??= {};
+	const providerConfig = (config.providers[provider] ??= {});
+	const ownEntry = providerConfig.models?.find((entry) => entry.id === modelId);
+
+	if (ownEntry) {
+		ownEntry.contextWindow = FIXTURE_CONTEXT_WINDOW;
+	} else {
+		providerConfig.modelOverrides ??= {};
+		providerConfig.modelOverrides[modelId] = {
+			...providerConfig.modelOverrides[modelId],
+			contextWindow: FIXTURE_CONTEXT_WINDOW,
+		};
+	}
+
+	writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+}
+
+/**
+ * Pin Pi's compaction settings in the temp settings.json, replacing any
+ * per-model overrides the developer's settings carried.
+ *
+ * @param {string} configDir
+ */
+function writeCompactionSettings(configDir) {
+	const path = join(configDir, "settings.json");
+	const settings = readConfigJson(path);
+	settings.compaction = { ...FIXTURE_COMPACTION };
+	writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+}
+
+const { model: PARENT_MODEL_ID, thinking: PARENT_THINKING } = splitLiveTestModel(PARENT_MODEL);
+
+writeSmallContextWindow(ctx.configDir, PARENT_MODEL_ID);
+
+writeCompactionSettings(ctx.configDir);
+
 // The probe forks the parent's context (so its session header names the
 // parent) and runs only bash, so its own context grows until pi-core compacts.
 writeAgent(
@@ -43,6 +120,9 @@ writeAgent(
 	{
 		name: CHILD_AGENT,
 		description: "Live fork compaction probe: runs the bash sequence its task names.",
+		// The child runs the model whose context window the fixture shrank.
+		model: PARENT_MODEL_ID,
+		thinking: PARENT_THINKING,
 		"session-mode": "fork",
 		"auto-exit": "true",
 		spawning: "false",
@@ -54,7 +134,9 @@ writeAgent(
 const padCmd =
 	'yes "padding line one padding line two padding line three padding line four padding line five padding line six padding line seven padding line eight" | head -3000';
 
-const turnCount = 60;
+// About 12k tokens per bash result (Pi truncates it to 50KB): the fixture's
+// threshold falls after about three calls, so eight leave a wide margin.
+const turnCount = 8;
 
 const sequenceLines = [];
 
@@ -92,12 +174,14 @@ console.log("[live-fork-compact] tmp:", tmpRoot);
 
 console.log("[live-fork-compact] parent model:", PARENT_MODEL);
 
+console.log(
+	`[live-fork-compact] fixture: contextWindow ${FIXTURE_CONTEXT_WINDOW}, reserveTokens ${FIXTURE_COMPACTION.reserveTokens}, threshold ${COMPACTION_THRESHOLD}`,
+);
+
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const env = buildRootPiEnv(ctx.configDir, process.env, {
 	PI_CODING_AGENT_SESSION_DIR: sessionDir,
-	PI_SUBAGENT_FORK_TRIM_DEBUG: "1",
-	PI_SUBAGENT_FORK_TRIM_DEBUG_LOG: join(tmpRoot, "fork-trim.log"),
 });
 
 const args = [
@@ -185,12 +269,23 @@ if (!childSession) {
 
 	const compactions = entries.filter((e) => e?.type === "compaction");
 	const assistants = entries.filter((e) => e?.type === "message" && e?.message?.role === "assistant");
-	const usages = assistants.map((e) => e.message.usage?.input ?? 0).filter((v) => v > 0);
-	const maxUsage = usages.length > 0 ? Math.max(...usages) : 0;
+
+	// The prompt a response read: uncached input plus cache reads and writes.
+	// `usage.input` alone stays near zero once prompt caching is on.
+	const promptTokens = assistants.map((e) => {
+		const usage = e.message.usage ?? {};
+
+		return (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+	});
+
+	const maxPromptTokens = promptTokens.length > 0 ? Math.max(...promptTokens) : 0;
 
 	console.log(`[live-fork-compact] assistants: ${assistants.length}`);
-	console.log(`[live-fork-compact] max assistant usage.input: ${maxUsage}`);
+	console.log(`[live-fork-compact] max assistant prompt tokens (input + cache): ${maxPromptTokens}`);
 	console.log(`[live-fork-compact] compaction entries: ${compactions.length}`);
+	console.log(
+		`[live-fork-compact] compaction tokensBefore: ${compactions.map((e) => e.tokensBefore ?? "missing").join(", ")}`,
+	);
 	console.log(`[live-fork-compact] child session bytes: ${readFileSync(childSession).byteLength}`);
 
 	if (compactions.length === 0) {
@@ -200,20 +295,20 @@ if (!childSession) {
 		console.log(`  OK   ${compactions.length} compaction entries (pi-core compaction fired in child)`);
 	}
 
-	// The compaction trigger requires the child to have actually crossed the
-	// threshold. If usage stayed below ~150K we have not really tested anything.
-	if (maxUsage < 150_000) {
+	// Each compaction must have replaced a context above the fixture's
+	// threshold. Pi compacts on its projection of the next prompt, which holds
+	// tool results no response has read yet, so the measure is the entry's
+	// `tokensBefore`, not the largest prompt a response reported.
+	const belowThreshold = compactions.filter((e) => (readJsonNumber(e.tokensBefore) ?? 0) <= COMPACTION_THRESHOLD);
+
+	if (compactions.length > 0 && belowThreshold.length > 0) {
 		console.log(
-			`  WARN max usage ${maxUsage} stayed below 150K; the test may not have actually exercised the threshold`,
+			`  FAIL ${belowThreshold.length} compaction entries without tokensBefore above the threshold ${COMPACTION_THRESHOLD}`,
 		);
+		pass = false;
+	} else if (compactions.length > 0) {
+		console.log(`  OK   every compaction replaced more than ${COMPACTION_THRESHOLD} tokens`);
 	}
-}
-
-const debugPath = join(tmpRoot, "fork-trim.log");
-
-if (existsSync(debugPath)) {
-	console.log("[live-fork-compact] trim debug log:");
-	console.log(readFileSync(debugPath, "utf8"));
 }
 
 process.exit(pass ? 0 : 1);

@@ -179,7 +179,7 @@ function startTopLevel(ctx, files, prompt, off, sessionFile) {
 		prompt,
 	];
 
-	return startProcess(registry, "pi", args, {
+	return startProcess(registry, process.env.PI_E2E_PI_BIN ?? "pi", args, {
 		cwd: files.workDir,
 		env: buildRootPiEnv(ctx.configDir, process.env, scenarioEnv(ctx, files, off)),
 	});
