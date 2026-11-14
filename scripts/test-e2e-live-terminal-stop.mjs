@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { buildRootPiEnv } from "./live-test-common.mjs";
+import { buildRootPiEnv, liveCredentialSourceDir } from "./live-test-common.mjs";
 import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel } from "./live-test-config.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -26,7 +26,7 @@ const agentsDir = join(workDir, ".pi", "agents");
 
 const fakePi = join(tmpRoot, "fake-pi.mjs");
 
-const sourceConfigDir = join(homedir(), ".pi", "agent");
+const sourceConfigDir = liveCredentialSourceDir();
 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 

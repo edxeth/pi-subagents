@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, liveThinkingLine, requireLiveTestModel } from "./live-test-config.mjs";
+import { liveCredentialSourceDir } from "./live-test-common.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -26,7 +27,7 @@ const agentsDir = join(workDir, ".pi", "agents");
 const optOutSingleSessionDir = join(tmpRoot, "opt-out-single-sessions");
 
 // Always source from the real user config.
-const sourceConfigDir = join(homedir(), ".pi", "agent");
+const sourceConfigDir = liveCredentialSourceDir();
 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 

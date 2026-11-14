@@ -12,7 +12,6 @@
  *   - Parent validates the marker appeared in the expected dir
  */
 
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -39,6 +38,9 @@ mkdirSync(workDir, { recursive: true });
 
 const markerFile = join(workDir, "fm-cwd-marker.txt");
 
+// Outside the child's cwd, so only the reported `pwd` output can show where it started.
+const pwdResultFile = join(ctx.tmpRoot, "fm-cwd-pwd-result.txt");
+
 // Write a snapshot extension
 const extFile = join(ctx.extensionsDir, "cwd-snapshot.ts");
 
@@ -61,7 +63,7 @@ writeAgent(
 	},
 	[
 		"First run: `pwd`",
-		"Then write the pwd output to a file at this path: /tmp/fm-cwd-pwd-result.txt",
+		"Then write the pwd output to a file at this path: " + pwdResultFile,
 		"Then use bash to write a marker to the path: echo 'fm-cwd-ok' > " + markerFile,
 		"Then reply with exactly `FM_CWD_OK`.",
 	].join("\n"),
@@ -95,8 +97,9 @@ try {
 		throw new Error(`Expected completed status, got ${details.status ?? "missing"}.`);
 	}
 
-	if (details.blocking !== true) {
-		throw new Error(`Expected blocking true, got ${details.blocking ?? "missing"}.`);
+	// `blocking` is no longer written to result details; `async: false` replaced it.
+	if (details.async !== false) {
+		throw new Error(`Expected async false, got ${details.async ?? "missing"}.`);
 	}
 
 	if (!details.sessionFile || !existsSync(details.sessionFile)) {
@@ -124,20 +127,16 @@ try {
 		throw new Error(`Marker file content mismatch. Expected "fm-cwd-ok", got "${markerContent}".`);
 	}
 
-	// Check pwd result was written (optional secondary check)
-	const pwdResultFile = "/tmp/fm-cwd-pwd-result.txt";
+	// The child's own `pwd` must name the configured cwd.
+	if (!existsSync(pwdResultFile)) {
+		throw new Error(`Expected the child's pwd output at ${pwdResultFile} but it was not found.`);
+	}
 
-	if (existsSync(pwdResultFile)) {
-		const pwdResult = readFileSync(pwdResultFile, "utf8").trim();
-		const resolvedWorkDir = realpathSync(workDir);
+	const pwdResult = readFileSync(pwdResultFile, "utf8").trim();
+	const resolvedWorkDir = realpathSync(workDir);
 
-		if (pwdResult !== resolvedWorkDir && !pwdResult.endsWith("/target-cwd")) {
-			console.log(`pwd result: "${pwdResult}", expected to find "${resolvedWorkDir}"`);
-		}
-
-		try {
-			execFileSync("rm", ["-f", pwdResultFile]);
-		} catch {}
+	if (pwdResult !== resolvedWorkDir && pwdResult !== workDir) {
+		throw new Error(`Child pwd was "${pwdResult}", expected "${resolvedWorkDir}".`);
 	}
 
 	// Verify child session header mentions the cwd
@@ -153,11 +152,6 @@ try {
 	verified = true;
 	console.log(`frontmatter \`cwd\` ok: child started in ${workDir} (${details.id})`);
 } finally {
-	// Clean up /tmp artifacts from child
-	try {
-		execFileSync("rm", ["-f", "/tmp/fm-cwd-pwd-result.txt"]);
-	} catch {}
-
 	ctx.cleanup();
 }
 

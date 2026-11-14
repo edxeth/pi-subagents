@@ -13,12 +13,11 @@
 // regression. Most diagnostic value lives in the integration test.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { readJsonString } from "../src/session/session-json.ts";
-import { buildRootPiEnv } from "./live-test-common.mjs";
+import { buildRootPiEnv, setup, writeAgent } from "./live-test-common.mjs";
 import { requireLiveTestModel } from "./live-test-config.mjs";
 
 const PARENT_MODEL = process.env.FORK_LIVE_PARENT_MODEL ?? requireLiveTestModel();
@@ -29,21 +28,28 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-const tmpRoot = mkdtempSync(join(tmpdir(), "pi-fork-compact-"));
+const ctx = setup("fork-compact", { modelOverride: PARENT_MODEL });
 
-const sessionDir = join(tmpRoot, "sessions");
+const { tmpRoot, sessionDir } = ctx;
 
-mkdirSync(sessionDir, { recursive: true });
+// The root holds copied credentials: remove it however the script ends.
+process.on("exit", ctx.cleanup);
 
-// The child agent file must already be installed in ~/.pi/agent/agents/.
-const userAgentsDir = join(homedir(), ".pi", "agent", "agents");
-
-const installedAgentPath = join(userAgentsDir, `${CHILD_AGENT}.md`);
-
-if (!existsSync(installedAgentPath)) {
-	console.error(`[live-fork-compact] missing agent at ${installedAgentPath}`);
-	process.exit(2);
-}
+// The probe forks the parent's context (so its session header names the
+// parent) and runs only bash, so its own context grows until pi-core compacts.
+writeAgent(
+	ctx.agentsDir,
+	CHILD_AGENT,
+	{
+		name: CHILD_AGENT,
+		description: "Live fork compaction probe: runs the bash sequence its task names.",
+		"session-mode": "fork",
+		"auto-exit": "true",
+		spawning: "false",
+		tools: "bash",
+	},
+	"You are a test fixture. Follow the task exactly and do nothing else.",
+);
 
 const padCmd =
 	'yes "padding line one padding line two padding line three padding line four padding line five padding line six padding line seven padding line eight" | head -3000';
@@ -88,15 +94,11 @@ console.log("[live-fork-compact] parent model:", PARENT_MODEL);
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
-const env = buildRootPiEnv("", process.env, {
+const env = buildRootPiEnv(ctx.configDir, process.env, {
 	PI_CODING_AGENT_SESSION_DIR: sessionDir,
 	PI_SUBAGENT_FORK_TRIM_DEBUG: "1",
 	PI_SUBAGENT_FORK_TRIM_DEBUG_LOG: join(tmpRoot, "fork-trim.log"),
 });
-
-// This script drives the parent through PI_CODING_AGENT_SESSION_DIR instead of
-// a full agent dir, so the default PI_CODING_AGENT_DIR must stay absent.
-delete env.PI_CODING_AGENT_DIR;
 
 const args = [
 	"-p",
@@ -212,12 +214,6 @@ const debugPath = join(tmpRoot, "fork-trim.log");
 if (existsSync(debugPath)) {
 	console.log("[live-fork-compact] trim debug log:");
 	console.log(readFileSync(debugPath, "utf8"));
-}
-
-if (process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1") {
-	console.log("[live-fork-compact] keeping tmp:", tmpRoot);
-} else {
-	rmSync(tmpRoot, { recursive: true, force: true });
 }
 
 process.exit(pass ? 0 : 1);

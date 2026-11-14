@@ -10,12 +10,14 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 import { readJsonString } from "../src/session/session-json.ts";
-import { buildRootPiEnv } from "./live-test-common.mjs";
+import { buildRootPiEnv, liveCredentialSourceDir } from "./live-test-common.mjs";
 import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, liveThinkingLine, requireLiveTestModel } from "./live-test-config.mjs";
+import { GIT_ISOLATION_ENV, git } from "./live-worktree-fixture.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -46,14 +48,33 @@ const managedPackageRoot = join(configDir, "npm", "node_modules", managedPackage
 
 const managedExtensionFile = join(managedPackageRoot, "src", "index.ts");
 
-const managedGitSource = "git:github.com/nicobailon/visual-explainer";
+// A managed Git package served from a local repository. Pi accepts only
+// remote URL forms as Git sources (a local path or file:// URL loads as a
+// local package, without a clone), so the source names a host that never
+// resolves (.invalid, RFC 2606) and Git's url.<base>.insteadOf, passed to the
+// Pi run through GIT_CONFIG_* variables, sends the clone to the local remote.
+const managedGitHostPrefix = "https://git.example.invalid/pi-subagents-live/";
 
-const managedGitRoot = join(configDir, "git", "github.com", "nicobailon", "visual-explainer");
+const managedGitSource = "git:git.example.invalid/pi-subagents-live/managed-git-extension";
+
+const managedGitRoot = join(configDir, "git", "git.example.invalid", "pi-subagents-live", "managed-git-extension");
+
+const managedGitRemotesDir = join(tmpRoot, "git-remotes");
+
+const managedGitRemote = join(managedGitRemotesDir, "managed-git-extension");
+
+const managedGitEnv = {
+	...GIT_ISOLATION_ENV,
+	GIT_TERMINAL_PROMPT: "0",
+	GIT_CONFIG_COUNT: "1",
+	GIT_CONFIG_KEY_0: `url.${pathToFileURL(managedGitRemotesDir).href}/.insteadOf`,
+	GIT_CONFIG_VALUE_0: managedGitHostPrefix,
+};
 
 const snapshotsDir = join(tmpRoot, "snapshots");
 
-// Always source from the real user config.
-const sourceConfigDir = join(homedir(), ".pi", "agent");
+// Credentials only; the run's config root is configDir.
+const sourceConfigDir = liveCredentialSourceDir();
 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
@@ -126,9 +147,50 @@ writeFileSync(
 
 writeFileSync(
 	join(agentsDir, "live-e2e-ext-git.md"),
-	`---\nname: live-e2e-ext-git\ndescription: Live managed Git extension reuse smoke test agent.\n${liveThinkingLine(LIVE_TEST_MODEL)}auto-exit: true\nmode: background\nasync: false\nspawning: false\nextensions: ${managedGitSource}\ntools: visual_explainer\n---\n\nCall \`visual_explainer\` exactly once with action \`prepare\`, topic \`Managed Git extension smoke\`, and goal \`Prove the configured Git extension loaded\`. Then reply with exactly \`LIVE_EXT_GIT_OK\`.`,
+	`---\nname: live-e2e-ext-git\ndescription: Live managed Git extension reuse smoke test agent.\n${liveThinkingLine(LIVE_TEST_MODEL)}auto-exit: true\nmode: background\nasync: false\nspawning: false\nextensions: ${managedGitSource}\ntools: git_probe_tool\n---\n\nCall \`git_probe_tool\` exactly once.\nThen reply with exactly \`LIVE_EXT_GIT_OK\`.`,
 	"utf8",
 );
+
+mkdirSync(join(managedGitRemote, "extensions"), { recursive: true });
+
+writeFileSync(
+	join(managedGitRemote, "extensions", "index.ts"),
+	`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "git_probe_tool",
+    label: "Git Probe Tool",
+    description: "Proves the configured managed Git package was reused",
+    parameters: Type.Object({}),
+    async execute() {
+      return {
+        content: [{ type: "text", text: "MANAGED_GIT_EXTENSION_OK" }],
+        details: {},
+      };
+    },
+  });
+}
+`,
+	"utf8",
+);
+
+git(managedGitRemote, ["init", "-q", "-b", "main"]);
+
+git(managedGitRemote, ["add", "-A"]);
+
+git(managedGitRemote, [
+	"-c",
+	"user.name=Live Fixture",
+	"-c",
+	"user.email=live-fixture@example.invalid",
+	"-c",
+	"commit.gpgsign=false",
+	"commit",
+	"-q",
+	"-m",
+	"managed git extension fixture",
+]);
 
 writeFileSync(
 	managedExtensionFile,
@@ -314,6 +376,7 @@ try {
 			timeout: LIVE_PI_RUN_TIMEOUT_MS,
 			killSignal: "SIGKILL",
 			env: buildRootPiEnv(configDir, process.env, {
+				...managedGitEnv,
 				PI_E2E_EXT_SNAPSHOT_DIR: snapshotsDir,
 				PI_SUBAGENT_PI_COMMAND: piBin,
 			}),
@@ -398,8 +461,19 @@ try {
 		throw new Error("Git child did not produce LIVE_EXT_GIT_OK.");
 	}
 
-	if (!getToolResults(gitEvents, "visual_explainer").some((message) => message.isError !== true)) {
-		throw new Error("Git child did not successfully execute visual_explainer from the managed checkout.");
+	if (
+		!getToolResults(gitEvents, "git_probe_tool").some(
+			(message) =>
+				message.isError !== true &&
+				message.content?.some((part) => part.type === "text" && part.text.includes("MANAGED_GIT_EXTENSION_OK")),
+		)
+	) {
+		throw new Error("Git child did not successfully execute git_probe_tool from the managed checkout.");
+	}
+
+	// Pi cloned the source into its managed Git root (a local source would load in place, with no clone).
+	if (!existsSync(join(managedGitRoot, ".git"))) {
+		throw new Error(`Pi did not clone the configured Git source into ${managedGitRoot}.`);
 	}
 
 	const gitExtensionEntry = JSON.parse(readFileSync(`${gitDetails.sessionFile}.ext`, "utf8").trim());

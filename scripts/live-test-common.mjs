@@ -27,6 +27,19 @@ const repoRoot = resolve(import.meta.dirname, "..");
 const extensionSource = join(repoRoot, "src", "index.ts");
 
 /**
+ * The config dir a live run copies the developer's credentials from:
+ * `PI_CODING_AGENT_DIR` when it holds `auth.json`, else `~/.pi/agent`.
+ * Only `copyLiveConfig()` reads it; a live run never uses it as its config root.
+ *
+ * @returns {string}
+ */
+export function liveCredentialSourceDir() {
+	const envConfigDir = process.env.PI_CODING_AGENT_DIR;
+
+	return envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
+}
+
+/**
  * Create a temp test context with config dir, sessions dir, agents dir, extensions dir.
  * Copies auth/settings/models from the user's real config.
  *
@@ -54,11 +67,7 @@ export function setup(label, options = {}) {
 	const extensionsDir = join(configDir, "extensions");
 	const sessionDir = join(tmpRoot, "sessions");
 	const snapshotsDir = join(tmpRoot, "snapshots");
-	const envConfigDir = process.env.PI_CODING_AGENT_DIR;
-
-	const sourceConfigDir =
-		envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
-
+	const sourceConfigDir = liveCredentialSourceDir();
 	const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
 
 	try {
