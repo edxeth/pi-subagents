@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { footerOf, rootPiCommand } from "../scripts/live-test-herdr-app.mjs";
 import { isJsonObject, parseJson } from "../src/session/session-json.ts";
 
 let releases: Array<() => void> = [];
@@ -162,7 +163,7 @@ interface ScriptRun {
 
 /**
  * Run a live script with no model ref and nothing that can reach a provider:
- * an empty PATH hides `pi`, `tmux`, and `herdr`, and HOME/TMPDIR point at a
+ * an empty PATH hides `pi`, `herdr-core`, and `herdr-app`, and HOME/TMPDIR point at a
  * scratch dir. `leftovers` lists what the script created in that TMPDIR.
  */
 function runLiveScriptWithoutModel(script: string, extraEnv: Record<string, string> = {}): ScriptRun {
@@ -331,7 +332,11 @@ void describe("live script model contract", () => {
 	});
 
 	void it("keeps the window opt-in refusal first, then the model check, before any lock or temp dir", () => {
-		for (const script of ["test-e2e-live-blocking.mjs", "test-e2e-live-mix-blocking.mjs"]) {
+		for (const script of [
+			"test-e2e-live-blocking.mjs",
+			"test-e2e-live-mix-blocking.mjs",
+			"test-frontmatter-mode-interactive.mjs",
+		]) {
 			const noOptIn = runLiveScriptWithoutModel(script);
 
 			assert.notEqual(noOptIn.status, 0, script);
@@ -434,47 +439,45 @@ void describe("live script model contract", () => {
 		}
 	});
 
-	void it("delivers a root-sanitized env to the pi process launched through the tmux shell boundary", () => {
-		// Executes the actual launch path of test-frontmatter-mode-interactive.mjs
-		// with no network and no real pi/tmux: fake tmux runs the pane command in
-		// its own environment exactly as a fresh tmux server would, fake pi
-		// records the PI_* env it receives (marker keys only, no secrets) and
-		// writes the session files the script polls for, and fake pkill keeps the
-		// script's cleanup from signaling anything outside the scratch dir.
-		const scratch = mkdtempSync(join(tmpdir(), "fm-shell-probe-"));
+	void it("delivers a root-sanitized env to the pi process that the Herdr app harness types into a shell", () => {
+		// Runs the command rootPiCommand builds (live-test-herdr-app.mjs types it into a Herdr app terminal) through
+		// /bin/sh under a poisoned caller env, as the terminal's shell would, with a fake pi that records the PI_*
+		// environment and the arguments it receives (marker keys only, no secrets, no network).
+		const scratch = mkdtempSync(join(tmpdir(), "herdr-app-shell-probe-"));
 
 		try {
-			const bin = join(scratch, "bin");
-			const scratchTmp = join(scratch, "tmp");
-			const sourceConfig = join(scratch, "source-config");
-			mkdirSync(bin);
-			mkdirSync(scratchTmp);
-			mkdirSync(sourceConfig);
-			writeFileSync(join(bin, "tmux"), FAKE_TMUX_SH, { mode: 0o755 });
-			writeFileSync(join(bin, "pi"), FAKE_PI_SH, { mode: 0o755 });
-			writeFileSync(join(bin, "pkill"), FAKE_PKILL_SH, { mode: 0o755 });
-			// The script composes its pane command with env(1); provide the real
-			// one inside the isolated bin so nothing else on PATH is reachable.
-			symlinkSync("/usr/bin/env", join(bin, "env"));
-			writeFileSync(join(sourceConfig, "auth.json"), "{}");
-			writeFileSync(join(sourceConfig, "models.json"), "{}");
-			writeFileSync(join(sourceConfig, "settings.json"), "{}");
+			const fakePi = join(scratch, "pi");
+			const capture = join(scratch, "pi-env.txt");
+			const argsCapture = join(scratch, "pi-args.txt");
+			writeFileSync(
+				fakePi,
+				`#!/bin/sh\n/usr/bin/env | /usr/bin/grep '^PI_' | /usr/bin/sort > "$PI_TEST_ENV_CAPTURE"\nfor a in "$@"; do printf '%s\\n' "$a"; done > "$PI_TEST_ARGS_CAPTURE"\n`,
+				{ mode: 0o755 },
+			);
 
-			const capture = join(scratch, "child-pi-env.txt");
+			const ctx = {
+				tmpRoot: scratch,
+				configDir: join(scratch, "agent"),
+				sessionDir: join(scratch, "sessions"),
+				model: "fake/model-x",
+			};
 
-			const result = spawnSync(process.execPath, [join(scriptsDir, "test-frontmatter-mode-interactive.mjs")], {
+			const command = rootPiCommand(ctx, {
+				piBin: fakePi,
+				env: { PI_SUBAGENT_HERDR_PLACEMENT: "tab", PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS: "0" },
+				print: "it's a prompt with 'quotes' and $HOME",
+			});
+
+			const result = spawnSync("/bin/sh", ["-c", command], {
 				encoding: "utf8",
 				timeout: SPAWN_TIMEOUT_MS,
 				env: {
-					PATH: bin,
+					PATH: "/usr/bin:/bin",
 					HOME: scratch,
-					TMPDIR: scratchTmp,
-					PI_SUBAGENT_LIVE_MODEL: "fake/model-x",
-					PI_CODING_AGENT_DIR: sourceConfig,
 					PI_TEST_ENV_CAPTURE: capture,
-					// Poisoned caller env: a non-spawning subagent exports tool
-					// denials that include subagent plus its caller identity;
-					// the spawned root parent must not inherit either.
+					PI_TEST_ARGS_CAPTURE: argsCapture,
+					// Poisoned caller env: a non-spawning subagent exports tool denials that include subagent plus its
+					// caller identity; the root parent must not inherit either.
 					PI_DENY_TOOLS: "subagent,subagent_resume",
 					PI_SUBAGENT_AGENT: "outer-child",
 					PI_SUBAGENT_NAME: "outer",
@@ -506,13 +509,11 @@ void describe("live script model contract", () => {
 				"PI_SUBAGENT_AUTO_EXIT",
 				"PI_SUBAGENT_EXTENSIONS",
 				"PI_DENY_TOOLS",
-				"PI_ARTIFACT_PROJECT_ROOT",
 			]) {
 				assert.equal(delivered[key], "", `${key} must be blank for a root parent`);
 			}
 
-			// Lineage and grant keys must be absent, not blank: an empty
-			// PI_SUBAGENT_SPAWNABLE is a deny-all grant.
+			// Lineage and grant keys must be absent, not blank: an empty PI_SUBAGENT_SPAWNABLE is a deny-all grant.
 			for (const key of [
 				"PI_SUBAGENT_SPAWNABLE",
 				"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
@@ -522,60 +523,45 @@ void describe("live script model contract", () => {
 				assert.equal(key in delivered, false, `${key} must be absent for a root parent`);
 			}
 
-			// The script's own explicit assignments still win over the blanks.
-			assert.equal(delivered.PI_SUBAGENT_MUX, "tmux");
-			assert.equal(delivered.PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS, "1");
-			assert.ok(delivered.PI_CODING_AGENT_DIR?.startsWith(scratchTmp), "config dir must stay in the scratch TMPDIR");
+			// The run's own root, then the caller's explicit env, win over the blanks and the defaults.
+			assert.equal(delivered.PI_CODING_AGENT_DIR, ctx.configDir);
+			assert.equal(delivered.PI_ARTIFACT_PROJECT_ROOT, join(scratch, "artifacts"));
+			assert.equal(delivered.PI_SUBAGENT_HERDR_PLACEMENT, "tab");
+			assert.equal(delivered.PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS, "0");
+
+			// Every argument arrives as one word, the prompt unexpanded.
+			const args = readFileSync(argsCapture, "utf8").split("\n").slice(0, -1);
+			assert.deepEqual(args.slice(0, 2), ["--model", "fake/model-x"]);
+			assert.deepEqual(args.slice(-2), ["-p", "it's a prompt with 'quotes' and $HOME"]);
+			assert.equal(args[args.indexOf("--session-dir") + 1], ctx.sessionDir);
 		} finally {
 			rmSync(scratch, { recursive: true, force: true });
 		}
 	});
 });
 
-/**
- * No-network fake tmux: `-V` must succeed for the availability probe, and
- * new-session runs the pane command in this process's environment, matching a
- * fresh tmux server (which inherits the launching client's environment).
- */
-const FAKE_TMUX_SH = `#!/bin/sh
-# execTmux always passes -S <socket> first; drop it before dispatching.
-[ "$1" = "-S" ] && shift 2
-case "$1" in
--V) echo "tmux fake" ;;
-has-session) exit 0 ;;
-new-session)
-	prev=""
-	cmd=""
-	for a in "$@"; do
-		[ "$prev" = "-c" ] && cmd="$a"
-		prev="$a"
-	done
-	[ -n "$cmd" ] || exit 1
-	/bin/sh -c "$cmd"
-	;;
-list-panes) echo "%0" ;;
-kill-session) exit 0 ;;
-*) exit 0 ;;
-esac
-`;
+void describe("live Herdr app harness screen reading", () => {
+	// A Pi TUI screen as herdr-core's `read` returned it in a live run: transcript, a rule, the editor, a rule, the
+	// footer (cwd, then usage and the model). Statuses that live scripts assert show in that footer.
+	const screen = [
+		" Thinking...",
+		" I can't quit the session from here. ─── not a rule",
+		"",
+		"─".repeat(60),
+		"",
+		"─".repeat(60),
+		"/tmp/pi-fm-lhp-smoke-6LKZZ0",
+		"↑2 ↓200 R1.7k W5.7k 0.8%/1.0M (auto)            (anthropic) claude-haiku-5-5 • medium",
+	].join("\n");
 
-/**
- * No-network fake pi: records the PI_* environment actually delivered to the
- * launched process and writes the session files the live script polls for.
- */
-const FAKE_PI_SH = `#!/bin/sh
-prev=""
-for a in "$@"; do
-	[ "$prev" = "--session-dir" ] && dir="$a"
-	prev="$a"
-done
-[ -n "$PI_TEST_ENV_CAPTURE" ] && /usr/bin/env | /usr/bin/grep '^PI_' | /usr/bin/sort > "$PI_TEST_ENV_CAPTURE"
-echo '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"TEST_INTERACTIVE_DONE"}]}}' > "$dir/parent-fake.jsonl"
-echo '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"FM_INTERACTIVE_OK background degradation output"}]}}' > "$dir/child-fake.jsonl"
-`;
-
-/** No-op pkill so the script's cleanup cannot signal real processes. */
-const FAKE_PKILL_SH = "#!/bin/sh\nexit 0\n";
+	void it("returns the lines below the last rule of a Pi screen, and nothing for a screen without one", () => {
+		assert.equal(
+			footerOf(screen),
+			"/tmp/pi-fm-lhp-smoke-6LKZZ0\n↑2 ↓200 R1.7k W5.7k 0.8%/1.0M (auto)            (anthropic) claude-haiku-5-5 • medium",
+		);
+		assert.equal(footerOf("$ ls\nfile.txt\n$ "), "");
+	});
+});
 
 void describe("live script launch names", () => {
 	void it("uses lower-kebab 2-4 word machine handles in every scripted subagent launch", () => {

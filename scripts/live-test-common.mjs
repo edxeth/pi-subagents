@@ -238,7 +238,8 @@ const ROOT_PI_IDENTITY_ENV_KEYS = [
 
 /**
  * `env -u` flags for ROOT_PI_LINEAGE_ENV_KEYS, for scripts that launch a root
- * parent through a shell command string (`pane run`, tmux send-keys).
+ * parent through a shell command string, such as the command typed into a
+ * Herdr app terminal (`rootPiCommand` in live-test-herdr-app.mjs).
  *
  * @returns {string}
  */

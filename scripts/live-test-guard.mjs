@@ -9,7 +9,7 @@ export function requireLiveWindowOptIn(script) {
 	if (process.env.PI_SUBAGENT_ALLOW_LIVE_WINDOWS === "1") return;
 	throw new Error(
 		`Refusing to run ${script} without PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1. ` +
-			"This live test spawns a real terminal window and tmux session.",
+			"This live test opens a test space in the running Herdr app.",
 	);
 }
 

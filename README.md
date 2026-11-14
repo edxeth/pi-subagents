@@ -1720,6 +1720,7 @@ Live tests:
 PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 PI_SUBAGENT_LIVE_MODEL=provider/model:high PI_SUBAGENT_VF_E2E_VERIFIER_MODEL=provider/model npm run test:e2e-live-verified-fanout
 PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:e2e-live-blocking
 PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:e2e-live-mix-blocking
+PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:frontmatter-mode-interactive
 npm run test:e2e-live-deny-tools
 npm run test:e2e-live-tools
 npm run test:e2e-live-extensions
@@ -1728,7 +1729,7 @@ npm run test:e2e-live-stop-after-turn
 npm run test:e2e-live-parent-message
 ```
 
-The live window tests require an explicit opt-in because they open real terminal windows.
+The live window tests require an explicit opt-in (`PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1`) because they open a test space in the running Herdr app. `test:e2e-live-blocking` runs a blocking interactive child of a TUI parent and checks its pane, `test:e2e-live-mix-blocking` a batch of one blocking interactive child and two async background children (one pane, two hidden terminals), and `test:frontmatter-mode-interactive` a `mode: interactive` child of a `pi -p` parent, which must run as a background child in a hidden terminal and open no pane.
 
 The busy-parent benchmark measures how long a child's question waits for its parent's answer while the parent runs a long command (`scripts/live-slow-check-fixture.mjs`, `SLOW_CHECK_SECONDS`, default 90). `PI_SUBAGENT_LIVE_REPO` names the checkout whose `src/index.ts` the parent loads (default: this checkout), `RUNS` the number of runs (default 1), and `OUT` a JSONL file that gets one line per run:
 
@@ -1767,7 +1768,7 @@ npm run test:live-herdr-parent-message
 
 Without opt-in variables, each Herdr smoke prints a `SKIP` line and exits before creating Herdr surfaces. Use the skip output as guard evidence only. It is not a real live smoke run.
 
-Run the real Pi Herdr smoke with both live opt-ins and a model. This script starts an interactive parent Pi session inside a Herdr-managed pane. It does not use `pi -p` as proof of interactive child behavior.
+Run the real Pi Herdr smoke with both live opt-ins and a model. For each scenario it starts a TUI parent Pi in a new tab of a test space and launches one blocking child whose agent sets `cwd` and `env`: an interactive child under the default placement, one under `PI_SUBAGENT_HERDR_PLACEMENT=tab`, an interactive child without auto-exit that stays open until the operator closes its pane, and two background children in hidden terminals. It checks the parent's result, the child's session, cwd and env, where the child's terminal was, and that it closed. It does not use `pi -p` as proof of interactive child behavior. `npm run test:live-herdr-core-pi` covers placement overflow, background status, resume, timeout wrap-up, nesting, and a `continue` child whose parent quits first.
 
 ```bash
 PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 \
@@ -1783,7 +1784,7 @@ PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] \
 npm run test:live-herdr-timeout-wrap-up
 ```
 
-All Herdr smoke scripts check the `herdr` command, server running status, and protocol compatibility before mutating panes. They label created tabs and panes with a unique marker, then close marked surfaces during cleanup.
+`test:live-herdr-pi`, `test:live-herdr-core-pi`, and the live window tests above run on `scripts/live-test-herdr-app.mjs`: they hold the live window lock, open one test space, start Pi by typing its command into the space's shell terminal, and afterwards kill and remove every terminal below the ones they opened, close the space, and restore the window's focus, also when a scenario fails or the run gets SIGINT or SIGTERM. A run fails when herdr-core still lists one of those terminals or the app still shows the space. The other `test:live-herdr-*` scripts still drive the Herdr TUI (`herdr`) and are not ported yet.
 
 Herdr validation record for this release:
 

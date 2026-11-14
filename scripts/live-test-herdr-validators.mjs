@@ -3,7 +3,7 @@
  * Importable contract validators for the live Herdr Pi smoke
  * (test-live-herdr-pi.mjs). Pure over the parent tool result and the child
  * session events, so the scenario contracts stay unit-testable without
- * Herdr, tmux, or a live model. Every error message is byte-identical to the
+ * herdr-core or a live model. Every error message is byte-identical to the
  * original inline checks the live gate matches on.
  */
 import { existsSync, readFileSync } from "node:fs";

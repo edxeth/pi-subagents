@@ -11,8 +11,9 @@
  *   - Verify the launch metadata and result details reflect the correct policy
  *   - Verify the child session files are persisted (not cleaned up) for continue policy
  *
- * Note: Full OS-level process survival verification requires tmux/ghostty
- * window sessions and is tested separately. This test validates that
+ * Note: Process survival after the parent exits needs a parent in a herdr-core
+ * terminal; test-live-herdr-core-pi.mjs covers it (a `continue` child whose
+ * parent Pi quits first). This test validates that
  * the frontmatter is parsed, applied in launch metadata, and the correct
  * environment/args are generated.
  */

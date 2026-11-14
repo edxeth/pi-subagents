@@ -1,49 +1,37 @@
 #!/usr/bin/env node
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import process from "node:process";
-import { installLiveTestCleanup } from "./live-test-cleanup.mjs";
-import { copyLiveConfig, liveThinkingLine, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
-import { acquireLiveWindowLock, requireLiveWindowOptIn } from "./live-test-guard.mjs";
+/**
+ * Live smoke for a mixed batch in the real Herdr app: a TUI parent Pi in a test space launches two async background
+ * children and one blocking interactive child in one tool-call batch. The batch is a barrier (README "Mixed sync and
+ * async batches"): every child's result comes back as a tool result, the parent does no assistant work while the
+ * blocking child runs and replies only after all three. The blocking child opens a pane, the background children run in
+ * hidden terminals, and every child terminal closes afterwards.
+ *
+ * Opt in with PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and name a model with PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
+ */
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { getAssistantTexts, getUserText, listJsonlFiles, parseJsonl, setup } from "./live-test-common.mjs";
+import { liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
+import { requireLiveWindowOptIn } from "./live-test-guard.mjs";
+import {
+	createDescendantLog,
+	isShownPane,
+	readScreen,
+	submit,
+	waitFor,
+	withHerdrAppSpace,
+} from "./live-test-herdr-app.mjs";
 import { pollUntil } from "./live-test-poll.mjs";
 
-const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+const SCRIPT_NAME = "test-e2e-live-mix-blocking";
 
-requireLiveWindowOptIn("test-e2e-live-mix-blocking");
+const RUN_TIMEOUT_MS = 240_000;
 
-const LIVE_TEST_MODEL = requireLiveTestModel();
+requireLiveWindowOptIn(SCRIPT_NAME);
 
-const releaseLiveWindowLock = acquireLiveWindowLock("test-e2e-live-mix-blocking");
+const ctx = setup("live-mix");
 
-const repoRoot = resolve(import.meta.dirname, "..");
-
-const extensionSource = join(repoRoot, "src", "index.ts");
-
-const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-mix-"));
-
-const tmuxSocket = join(tmpRoot, "tmux.sock");
-
-const tmuxConfig = join(tmpRoot, "tmux.conf");
-
-const sessionDir = join(tmpRoot, "sessions");
-
-const configDir = join(tmpRoot, "agent");
-
-const workDir = join(tmpRoot, "work");
-
-const sourceConfigDir = join(homedir(), ".pi", "agent");
-
-const tmuxSession = `pi-live-mix-${process.pid}`;
-
-const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
-
-const deadline = Date.now() + 240_000;
-
-const liveAgentModel = splitLiveTestModel(LIVE_TEST_MODEL).model;
-
-const liveThinking = liveThinkingLine(LIVE_TEST_MODEL);
+const workDir = join(ctx.tmpRoot, "work");
 
 const parentSystemPrompt = [
 	"You are running an automated live test.",
@@ -62,102 +50,27 @@ const prompt = [
 	"Do not call any other tools.",
 ].join(" ");
 
-mkdirSync(sessionDir, { recursive: true });
+function writeAgents() {
+	const agentsDir = join(workDir, ".pi", "agents");
+	const model = splitLiveTestModel(ctx.model).model;
+	const thinking = liveThinkingLine(ctx.model);
+	mkdirSync(agentsDir, { recursive: true });
 
-mkdirSync(configDir, { recursive: true });
-
-mkdirSync(join(workDir, ".pi", "agents"), { recursive: true });
-
-writeFileSync(tmuxConfig, "set -g extended-keys on\n", "utf8");
-
-copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
-
-writeFileSync(
-	join(workDir, ".pi", "agents", "live-mix-async-a.md"),
-	`---\nname: live-mix-async-a\ndescription: Live async mix smoke test agent A.\nmodel: ${liveAgentModel}\n${liveThinking}system-prompt: replace\nauto-exit: true\nmode: background\nspawning: false\nextensions: none\ntools: bash\n---\n\nFirst run a bash command exactly \`sleep 2\`.\nThen reply with exactly \`LIVE_MIX_ASYNC_A_OK\`.`,
-	"utf8",
-);
-
-writeFileSync(
-	join(workDir, ".pi", "agents", "live-mix-async-b.md"),
-	`---\nname: live-mix-async-b\ndescription: Live async mix smoke test agent B.\nmodel: ${liveAgentModel}\n${liveThinking}system-prompt: replace\nauto-exit: true\nmode: background\nspawning: false\nextensions: none\ntools: bash\n---\n\nFirst run a bash command exactly \`sleep 6\`.\nThen reply with exactly \`LIVE_MIX_ASYNC_B_OK\`.`,
-	"utf8",
-);
-
-writeFileSync(
-	join(workDir, ".pi", "agents", "live-e2e-mix-blocking.md"),
-	`---\nname: live-e2e-mix-blocking\ndescription: Live blocking mix smoke test agent.\nmodel: ${liveAgentModel}\n${liveThinking}system-prompt: replace\nauto-exit: true\nmode: interactive\nasync: false\nspawning: false\nextensions: none\ntools: bash\n---\n\nFirst run a bash command exactly \`sleep 4\`. Do not call read_artifact or any other tool.\nThen reply with exactly \`LIVE_MIX_BLOCKING_OK\`.`,
-	"utf8",
-);
-
-function shellQuote(value) {
-	return `'${String(value).replace(/'/g, `'\\''`)}'`;
-}
-
-function execTmux(args, options = {}) {
-	return execFileSync("tmux", ["-S", tmuxSocket, ...args], {
-		encoding: "utf8",
-		stdio: ["ignore", "pipe", "pipe"],
-		...options,
-	}).trim();
-}
-
-function hasTmuxSession() {
-	try {
-		execTmux(["has-session", "-t", tmuxSession]);
-
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-function listJsonlFiles(dir) {
-	const files = [];
-
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = join(dir, entry.name);
-
-		if (entry.isDirectory()) {
-			files.push(...listJsonlFiles(fullPath));
-			continue;
-		}
-
-		if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
-	}
-
-	return files;
-}
-
-function parseJsonl(file) {
-	const events = [];
-
-	for (const line of readFileSync(file, "utf8").split("\n")) {
-		if (!line) continue;
-
-		try {
-			events.push(JSON.parse(line));
-		} catch {}
-	}
-
-	return events;
-}
-
-function getUserText(events) {
-	return events
-		.filter((event) => event.type === "message" && event.message?.role === "user")
-		.flatMap((event) => event.message.content ?? [])
-		.filter((part) => part.type === "text")
-		.map((part) => part.text)
-		.join("\n");
-}
-
-function getAssistantTexts(events) {
-	return events
-		.filter((event) => event.type === "message" && event.message?.role === "assistant")
-		.flatMap((event) => event.message.content ?? [])
-		.filter((part) => part.type === "text")
-		.map((part) => part.text.trim());
+	writeFileSync(
+		join(agentsDir, "live-mix-async-a.md"),
+		`---\nname: live-mix-async-a\ndescription: Live async mix smoke test agent A.\nmodel: ${model}\n${thinking}system-prompt: replace\nauto-exit: true\nmode: background\nspawning: false\nextensions: none\ntools: bash\n---\n\nFirst run a bash command exactly \`sleep 2\`.\nThen reply with exactly \`LIVE_MIX_ASYNC_A_OK\`.`,
+		"utf8",
+	);
+	writeFileSync(
+		join(agentsDir, "live-mix-async-b.md"),
+		`---\nname: live-mix-async-b\ndescription: Live async mix smoke test agent B.\nmodel: ${model}\n${thinking}system-prompt: replace\nauto-exit: true\nmode: background\nspawning: false\nextensions: none\ntools: bash\n---\n\nFirst run a bash command exactly \`sleep 6\`.\nThen reply with exactly \`LIVE_MIX_ASYNC_B_OK\`.`,
+		"utf8",
+	);
+	writeFileSync(
+		join(agentsDir, "live-e2e-mix-blocking.md"),
+		`---\nname: live-e2e-mix-blocking\ndescription: Live blocking mix smoke test agent.\nmodel: ${model}\n${thinking}system-prompt: replace\nauto-exit: true\nmode: interactive\nasync: false\nspawning: false\nextensions: none\ntools: bash\n---\n\nFirst run a bash command exactly \`sleep 4\`. Do not call read_artifact or any other tool.\nThen reply with exactly \`LIVE_MIX_BLOCKING_OK\`.`,
+		"utf8",
+	);
 }
 
 function findAssistantTextEvent(events, text) {
@@ -192,77 +105,19 @@ function getSubagentResults(events) {
 }
 
 function getParentEvents() {
-	for (const file of listJsonlFiles(sessionDir)) {
+	for (const file of listJsonlFiles(ctx.sessionDir)) {
 		const events = parseJsonl(file);
 
-		if (getUserText(events).includes("LIVE_E2E_MIX_OK")) {
-			return { file, events };
-		}
+		if (getUserText(events).includes("LIVE_E2E_MIX_OK")) return { file, events };
 	}
 
-	return null;
-}
-
-function getPaneSnapshot() {
-	try {
-		return execTmux([
-			"list-panes",
-			"-a",
-			"-F",
-			"#{session_name} #{window_index}.#{pane_index} #{pane_current_command}",
-		]);
-	} catch {
-		return "";
-	}
-}
-
-function getCapture() {
-	try {
-		return execTmux(["capture-pane", "-pt", `${tmuxSession}:0.0`]);
-	} catch {
-		return "";
-	}
-}
-
-async function waitForPaneCountAtMost(expectedMax, timeoutMs = 15_000) {
-	const reached = await pollUntil(
-		() => {
-			if (!hasTmuxSession()) return true;
-
-			try {
-				const paneCount = execTmux(["list-panes", "-t", tmuxSession, "-F", "#{pane_id}"])
-					.split("\n")
-					.filter(Boolean).length;
-
-				if (paneCount <= expectedMax) return true;
-			} catch {
-				if (!hasTmuxSession()) return true;
-			}
-
-			return undefined;
-		},
-		{ timeoutMs, intervalMs: 250 },
-	);
-
-	return reached === true;
+	return undefined;
 }
 
 async function waitForPath(path, timeoutMs = 15_000) {
 	await pollUntil(() => (path && existsSync(path) ? true : undefined), { timeoutMs, intervalMs: 250 });
 
 	return !!path && existsSync(path);
-}
-
-function observeBlockingPane() {
-	if (!hasTmuxSession()) return;
-
-	try {
-		const paneCount = execTmux(["list-panes", "-t", tmuxSession, "-F", "#{pane_id}"])
-			.split("\n")
-			.filter(Boolean).length;
-
-		if (paneCount >= 2) sawBlockingPane = true;
-	} catch {}
 }
 
 function resolvedDetails(resultMessage) {
@@ -370,7 +225,7 @@ function assertAsyncChildFinished(finalEvent, label) {
 	}
 }
 
-async function assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blockingDetails, mixDeadline) {
+async function assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blockingDetails, mixDeadline, terminalsClosed) {
 	const blockingEvents = parseJsonl(blockingDetails.sessionFile);
 
 	if (!getAssistantTexts(blockingEvents).some((text) => text.includes("LIVE_MIX_BLOCKING_OK"))) {
@@ -395,80 +250,50 @@ async function assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blocking
 		"Async child B",
 	);
 
-	if (!(await waitForPaneCountAtMost(1))) {
-		throw new Error("Async mix panes did not auto-close.");
+	if (!(await terminalsClosed())) {
+		throw new Error("The mixed batch's child terminals did not close.");
 	}
 }
 
-const piCommand = [
-	"PI_PACKAGE_DIR=",
-	`PI_SUBAGENT_PI_COMMAND=${shellQuote(piBin)}`,
-	`PI_CODING_AGENT_DIR=${shellQuote(configDir)}`,
-	piBin,
-	`--model ${LIVE_TEST_MODEL}`,
-	"--append-system-prompt",
-	shellQuote(parentSystemPrompt),
-	"--no-extensions",
-	`-e ${shellQuote(extensionSource)}`,
-	`--session-dir ${shellQuote(sessionDir)}`,
-	shellQuote(prompt),
-].join(" ");
+/** The interactive child must be a pane; the background children must be hidden terminals. */
+function assertChildPlacement(log, blockingDetails) {
+	const seen = [...log.entries.values()].map((entry) => ({ name: entry.first.name, shown: isShownPane(entry.first) }));
+	const panes = seen.filter((entry) => entry.shown);
+	const hidden = seen.filter((entry) => !entry.shown);
 
-const launchCommand = [
-	`cd ${shellQuote(repoRoot)}`,
-	`exec tmux -S ${shellQuote(tmuxSocket)} -f ${shellQuote(tmuxConfig)} new-session -A -s ${shellQuote(tmuxSession)} ${shellQuote(`cd ${workDir} && env -u PI_SUBAGENT_AGENT -u PI_SUBAGENT_NAME -u PI_SUBAGENT_AUTO_EXIT -u PI_DENY_TOOLS -u PI_PACKAGE_DIR -u PI_ARTIFACT_PROJECT_ROOT PI_SUBAGENT_MUX=tmux ${piCommand}`)}`,
-].join(" && ");
+	if (panes.length !== 1 || hidden.length !== 2) {
+		throw new Error(
+			`Expected one pane (the blocking child) and two hidden terminals (the async children), saw ${JSON.stringify(seen)} for blocking child ${blockingDetails.id}.`,
+		);
+	}
+}
 
-const ghostty = spawn("ghostty", ["-e", "bash", "-lc", launchCommand], {
-	cwd: repoRoot,
-	stdio: "ignore",
-	env: (() => {
-		const env = { ...process.env };
+async function main() {
+	writeAgents();
+	const deadline = Date.now() + RUN_TIMEOUT_MS;
 
-		for (const key of Object.keys(env)) {
-			if (key.startsWith("PI_SUBAGENT_") || key === "PI_DENY_TOOLS" || key === "PI_ARTIFACT_PROJECT_ROOT") {
-				delete env[key];
-			}
-		}
+	await withHerdrAppSpace({ script: SCRIPT_NAME, name: "live-mix", folder: workDir, ctx }, async (space) => {
+		const pi = await space.startPi(ctx, { cwd: workDir, args: ["--append-system-prompt", parentSystemPrompt] });
+		const log = createDescendantLog(pi.terminal);
+		submit(pi.terminal, prompt);
 
-		return env;
-	})(),
-});
+		const terminalsClosed = () =>
+			pollUntil(() => (log.update().length === 0 ? true : undefined), { timeoutMs: 15_000, intervalMs: 250 });
 
-ghostty.unref();
-
-const cleanup = installLiveTestCleanup({
-	hasTmuxSession,
-	execTmux,
-	tmuxSession,
-	ghostty,
-	releaseLiveWindowLock,
-	keepTmp,
-	tmpRoot,
-	keepLabel: "kept live mix temp dir",
-});
-
-let sawBlockingPane = false;
-
-let verified = false;
-
-try {
-	verified =
-		(await pollUntil(
+		const blockingId = await waitFor(
 			async () => {
-				observeBlockingPane();
-
+				log.update();
 				const parent = getParentEvents();
 
 				if (!parent) return undefined;
-
-				const assistantTexts = getAssistantTexts(parent.events);
 				const subagentResults = getSubagentResults(parent.events);
 				const asyncA = subagentResults.find((message) => message.details?.name === "mix-async-a");
 				const asyncB = subagentResults.find((message) => message.details?.name === "mix-async-b");
 				const blocking = subagentResults.find((message) => message.details?.name === "mix-blocking-child");
 
-				if (!asyncA || !asyncB || !blocking || !assistantTexts.includes("LIVE_E2E_MIX_OK")) return undefined;
+				if (!asyncA || !asyncB || !blocking || !getAssistantTexts(parent.events).includes("LIVE_E2E_MIX_OK")) {
+					return undefined;
+				}
 
 				const asyncADetails = resolvedDetails(asyncA);
 				const asyncBDetails = resolvedDetails(asyncB);
@@ -481,35 +306,39 @@ try {
 				await assertSessionFileReady(blockingDetails, "Blocking child");
 				await assertSessionFileReady(asyncADetails, "Async child A");
 				await assertSessionFileReady(asyncBDetails, "Async child B");
-
-				if (!sawBlockingPane) {
-					throw new Error("Did not observe the interactive blocking child pane.");
-				}
+				assertChildPlacement(log, blockingDetails);
 
 				const protocol = findMixedProtocolEvents(parent.events);
 
 				assertMixedProtocolComplete(protocol);
 				assertParentIdleDuringBlocking(parent.events, protocol);
 
-				await assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blockingDetails, deadline);
+				await assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blockingDetails, deadline, terminalsClosed);
+				console.log(
+					`parent ${parent.file}; children ${[blockingDetails, asyncADetails, asyncBDetails].map((details) => details.sessionFile).join(", ")}`,
+				);
 
-				console.log(`live mix ok: ${blockingDetails.id}`);
-
-				return true;
+				return blockingDetails.id;
 			},
-			{ timeoutMs: Math.max(0, deadline - Date.now()), intervalMs: 500 },
-		)) === true;
+			Math.max(0, deadline - Date.now()),
+			"the mixed batch's LIVE_E2E_MIX_OK",
+		).catch((error) => {
+			throw new Error(
+				`${error.message}\nPrompt: ${prompt}\nParent screen:\n${readScreen(pi.terminal, { history: 60 })}`,
+				{
+					cause: error,
+				},
+			);
+		});
 
-	if (!verified) {
-		throw new Error(
-			[
-				"Timed out waiting for live mixed blocking verification.",
-				`Prompt: ${prompt}`,
-				`Panes:\n${getPaneSnapshot()}`,
-				`Capture:\n${getCapture()}`,
-			].join("\n\n"),
-		);
-	}
+		submit(pi.terminal, "/quit");
+		await pi.exited(30_000);
+		console.log(`live mix ok: ${blockingId}`);
+	});
+}
+
+try {
+	await main();
 } finally {
-	cleanup();
+	ctx.cleanup();
 }

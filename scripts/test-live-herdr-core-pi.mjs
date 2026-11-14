@@ -11,128 +11,36 @@
  *
  * Opt in with PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and name a model with PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
  */
-import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getAssistantTexts, listJsonlFiles, parseJsonl, rootIsolationUnsetFlags, setup } from "./live-test-common.mjs";
+import { getAssistantTexts, listJsonlFiles, parseJsonl, setup } from "./live-test-common.mjs";
 import { liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
+import {
+	createDescendantLog,
+	descendantTerminals,
+	followChildStatuses,
+	submit,
+	terminalFacts,
+	terminalStatus,
+	waitFor,
+	withHerdrAppSpace,
+} from "./live-test-herdr-app.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-core-pi";
 
 const OPT_IN_ENV = "PI_SUBAGENT_ALLOW_LIVE_WINDOWS";
-
-const CLI_TIMEOUT_MS = 10_000;
-
-const STARTUP_TIMEOUT_MS = 60_000;
 
 const PROMPT_TIMEOUT_MS = 300_000;
 
 /** How long the continue child of scenario 6 stays busy, so its parent quits first. */
 const LINGER_MS = 20_000;
 
-const POLL_INTERVAL_MS = 500;
-
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-
-const extensionSource = join(repoRoot, "src", "index.ts");
 
 if (process.env[OPT_IN_ENV] !== "1") {
 	console.log(`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 to open a test space in the running Herdr app.`);
 	process.exit(0);
-}
-
-function sleep(ms) {
-	return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function shellQuote(value) {
-	return `'${String(value).replace(/'/g, "'\\''")}'`;
-}
-
-function run(bin, args) {
-	return execFileSync(bin, args, { encoding: "utf8", timeout: CLI_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] });
-}
-
-function hcJson(args) {
-	return JSON.parse(run("herdr-core", [...args, "--json"]));
-}
-
-function appJson(args) {
-	return JSON.parse(run("herdr-app", args));
-}
-
-function tryRun(bin, args) {
-	try {
-		return run(bin, args);
-	} catch (error) {
-		return `failed: ${error instanceof Error ? error.message : String(error)}`;
-	}
-}
-
-/** Every live descendant of a terminal, from hc's parent links. */
-function descendants(root) {
-	const terminals = hcJson(["ls"]).terminals;
-	const found = [];
-	const queue = [root];
-
-	while (queue.length > 0) {
-		const parent = queue.shift();
-
-		for (const terminal of terminals) {
-			if (terminal.parent === parent && !found.includes(terminal.address)) {
-				found.push(terminal.address);
-				queue.push(terminal.address);
-			}
-		}
-	}
-
-	return found;
-}
-
-function spaceTabs(space) {
-	const entry = appJson(["ls"]).spaces.find((candidate) => candidate.id === space);
-
-	return entry
-		? entry.tabs.map((tab) => ({ id: tab.id, name: tab.name, terminals: tab.terminals.map((t) => t.terminal) }))
-		: [];
-}
-
-/** What a run of one prompt showed: each descendant terminal as first and last seen, and the statuses it reported. */
-function newObservation() {
-	return {
-		terminals: new Map(),
-		tabs: [],
-		tabNames: new Map(),
-		reportedStatuses: new Map(),
-	};
-}
-
-function observe(observation, parentTerminal, space) {
-	for (const address of descendants(parentTerminal)) {
-		let facts;
-
-		try {
-			facts = hcJson(["get", address]);
-		} catch {
-			continue;
-		}
-
-		const seen = observation.terminals.get(address) ?? { first: facts, statuses: [], titles: [] };
-		seen.last = facts;
-
-		// hc reports a program's status as an object: {app, state, message}.
-		const state = facts.status?.state;
-
-		if (state && seen.statuses.at(-1) !== state) seen.statuses.push(state);
-
-		if (facts.title && !seen.titles.includes(facts.title)) seen.titles.push(facts.title);
-		observation.terminals.set(address, seen);
-	}
-
-	observation.tabs = spaceTabs(space);
-
-	for (const tab of observation.tabs) observation.tabNames.set(tab.id, tab.name);
 }
 
 function findParentSession(sessionDir, marker) {
@@ -174,117 +82,51 @@ function writeChildAgent(ctx, name, frontmatter, body) {
 	writeFileSync(join(ctx.agentsDir, `${name}.md`), lines.join("\n"), "utf8");
 }
 
-function parentCommand(ctx, piBin) {
-	const unset = [
-		rootIsolationUnsetFlags(),
-		"-u PI_SUBAGENT_MUX -u PI_SUBAGENT_SURFACE -u PI_SUBAGENT_NAME -u PI_SUBAGENT_AGENT",
-	].join(" ");
-
-	const assignments = [
-		"PI_PACKAGE_DIR=",
-		"PI_SUBAGENT_EXTENSIONS=",
-		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
-		`PI_SUBAGENT_PI_COMMAND=${shellQuote(piBin)}`,
-		`PI_CODING_AGENT_DIR=${shellQuote(ctx.configDir)}`,
-		`PI_ARTIFACT_PROJECT_ROOT=${shellQuote(join(ctx.tmpRoot, "artifacts"))}`,
-		`PI_SUBAGENT_TRACE_LOG=${shellQuote(join(ctx.tmpRoot, "subagent-trace.log"))}`,
-	].join(" ");
-
-	const args = [
-		shellQuote(piBin),
-		"--model",
-		shellQuote(ctx.model),
-		"--no-approve",
-		"--no-extensions",
-		"-e",
-		shellQuote(extensionSource),
-		"--session-dir",
-		shellQuote(ctx.sessionDir),
-		"--no-context-files",
-	].join(" ");
-
-	return `cd ${shellQuote(ctx.workDir)} && env ${unset} ${assignments} ${args}`;
-}
-
-async function waitFor(probe, timeoutMs, what) {
-	const deadline = Date.now() + timeoutMs;
-
-	while (Date.now() < deadline) {
-		const value = probe();
-
-		if (value) return value;
-		// oxlint-disable-next-line no-await-in-loop -- the poll interval itself.
-		await sleep(POLL_INTERVAL_MS);
-	}
-
-	throw new Error(`timed out waiting for ${what}`);
-}
-
 /**
- * Follow hc's events for the parent's children while a prompt runs: every status a child reports, in order. Polling
- * misses a status that lasts less than a poll interval, such as the done a print-mode child reports just before it exits.
+ * Submit a prompt to the parent Pi and wait until its turn ends with `doneText`. While it runs, record every descendant
+ * terminal, the statuses hc reports for the parent's children, and the space's tabs. `childrenClose: false`: the prompt
+ * leaves a child running, so the run does not wait for the children to close.
  */
-function followChildStatuses(parentTerminal, observation) {
-	const events = spawn("herdr-core", ["events", "--children-of", parentTerminal, "--json"], {
-		stdio: ["ignore", "pipe", "ignore"],
-	});
-
-	let pending = "";
-
-	events.stdout.on("data", (chunk) => {
-		pending += chunk.toString();
-		const lines = pending.split("\n");
-		pending = lines.pop() ?? "";
-
-		for (const line of lines) {
-			if (!line.trim()) continue;
-			const event = JSON.parse(line).params;
-			const state = event?.type === "status" ? event.data?.status?.state : undefined;
-
-			if (!state) continue;
-			const states = observation.reportedStatuses.get(event.terminal) ?? [];
-
-			if (states.at(-1) !== state) states.push(state);
-			observation.reportedStatuses.set(event.terminal, states);
-		}
-	});
-
-	return () => events.kill();
-}
-
-/** `childrenClose: false`: the prompt leaves a child running, so the run does not wait for the children to close. */
 async function runPrompt(ctx, state, prompt, doneText, { childrenClose = true } = {}) {
-	const observation = newObservation();
-	const stopFollowing = followChildStatuses(state.parentTerminal, observation);
-	run("herdr-core", ["send", state.parentTerminal, prompt]);
-	await waitFor(
-		() => {
-			observe(observation, state.parentTerminal, state.space);
-			const parent = findParentSession(ctx.sessionDir, state.marker);
-			const last = parent ? (getAssistantTexts(parent.events).at(-1)?.trim() ?? "") : "";
-			// The parent's turn has ended with the code: an earlier message may only announce it.
-			const settled = ["idle", "done"].includes(hcJson(["get", state.parentTerminal]).status?.state);
+	const log = createDescendantLog(state.parentTerminal);
+	const follower = followChildStatuses(state.parentTerminal);
+	const observation = { terminals: log.entries, reportedStatuses: follower.statuses, tabs: [], tabNames: new Map() };
 
-			return parent && settled && last.startsWith(doneText) ? parent : undefined;
-		},
-		PROMPT_TIMEOUT_MS,
-		`the parent's ${doneText}`,
-	);
+	const observe = () => {
+		const current = log.update();
+		observation.tabs = state.app.tabs();
 
-	// The children's terminals close after the parent has its results.
-	if (childrenClose) {
+		for (const tab of observation.tabs) observation.tabNames.set(tab.id, tab.name);
+
+		return current;
+	};
+
+	submit(state.parentTerminal, prompt);
+
+	try {
 		await waitFor(
 			() => {
-				observe(observation, state.parentTerminal, state.space);
+				observe();
+				const parent = findParentSession(ctx.sessionDir, state.marker);
+				const last = parent ? (getAssistantTexts(parent.events).at(-1)?.trim() ?? "") : "";
+				// The parent's turn has ended with the code: an earlier message may only announce it.
+				const settled = ["idle", "done"].includes(terminalStatus(state.parentTerminal));
 
-				return descendants(state.parentTerminal).length === 0;
+				return parent && settled && last.startsWith(doneText) ? parent : undefined;
 			},
-			30_000,
-			"the child terminals to close",
-		).catch((error) => observation.leftovers ?? (observation.leftovers = String(error)));
-	}
+			PROMPT_TIMEOUT_MS,
+			`the parent's ${doneText}`,
+		);
 
-	stopFollowing();
+		// The children's terminals close after the parent has its results.
+		if (childrenClose) {
+			await waitFor(() => observe().length === 0, 30_000, "the child terminals to close").catch((error) => {
+				observation.leftovers = String(error);
+			});
+		}
+	} finally {
+		follower.stop();
+	}
 
 	return observation;
 }
@@ -333,9 +175,9 @@ async function checkParentQuitsFirst(ctx, state) {
 		{ childrenClose: false },
 	);
 
-	const child = descendants(state.parentTerminal)
-		.map((address) => hcJson(["get", address]))
-		.find((facts) => facts.labels?.["pi-subagents.background.v1"] === "1");
+	const child = descendantTerminals(state.parentTerminal)
+		.map((address) => terminalFacts(address))
+		.find((facts) => facts?.labels?.["pi-subagents.background.v1"] === "1");
 
 	const owner = child?.labels?.["pi-subagents.owner.v1"] ?? "";
 	const ownerPid = Number(owner.split("@")[0]);
@@ -345,19 +187,23 @@ async function checkParentQuitsFirst(ctx, state) {
 		ownerPid > 0 && processExists(ownerPid),
 		owner,
 	);
-	run("herdr-core", ["send", state.parentTerminal, "/quit"]);
+	submit(state.parentTerminal, "/quit");
 	const quit = await waitFor(() => !processExists(ownerPid), 30_000, "the parent Pi to quit").catch(() => false);
 	check(
 		"the parent Pi quit while its child ran, and its shell kept the parent's terminal alive",
-		quit && hcJson(["get", state.parentTerminal]).state === "live" && child !== undefined,
+		quit && terminalFacts(state.parentTerminal)?.state === "live" && child !== undefined,
 	);
 
 	const removed = child
 		? await waitFor(
-				() => tryRun("herdr-core", ["get", child.address, "--json"]).includes("not_found"),
+				() => terminalFacts(child.address) === undefined,
 				LINGER_MS + PROMPT_TIMEOUT_MS,
 				"the reaper to remove the child's terminal",
-			).catch(() => false)
+			).catch((error) => {
+				console.log(`the reaper check stopped: ${error.message}`);
+
+				return false;
+			})
 		: false;
 
 	const parentFile = findParentSession(ctx.sessionDir, state.marker)?.file;
@@ -374,10 +220,8 @@ async function main() {
 	const ctx = setup("herdr-core");
 	ctx.workDir = join(ctx.tmpRoot, "work");
 	mkdirSync(ctx.workDir, { recursive: true });
-	const piBin = run("sh", ["-c", "command -v pi"]).trim();
 	const marker = `LIVE-HC-${Date.now().toString(36)}`;
-	const focusBefore = appJson(["status"]);
-	const state = { marker, parentTerminal: undefined, space: undefined };
+	const state = { marker, parentTerminal: undefined, space: undefined, app: undefined };
 
 	writeChildAgent(
 		ctx,
@@ -473,228 +317,215 @@ async function main() {
 	);
 
 	try {
-		const space = appJson(["do", "space.new", "--name", marker, "--folder", ctx.workDir]);
-		state.space = space.space;
-		state.parentTerminal = space.terminal;
-		console.log(`space ${state.space}, parent terminal ${state.parentTerminal}, model ${ctx.model}`);
-		await sleep(1500);
-		run("herdr-core", ["send", state.parentTerminal, parentCommand(ctx, piBin)]);
-		await waitFor(
-			() => hcJson(["get", state.parentTerminal]).status?.state === "idle",
-			STARTUP_TIMEOUT_MS,
-			"Pi to start (status idle)",
-		);
-		const parentFacts = hcJson(["get", state.parentTerminal]);
-		console.log(`parent pane ${parentFacts.cols}x${parentFacts.rows}`);
+		await withHerdrAppSpace({ script: SCRIPT_NAME, name: marker, folder: ctx.workDir, ctx }, async (space) => {
+			state.app = space;
+			state.space = space.id;
+			const pi = await space.startPi(ctx, { cwd: ctx.workDir });
+			state.parentTerminal = pi.terminal;
+			console.log(`space ${state.space}, parent terminal ${state.parentTerminal}, model ${ctx.model}`);
+			const parentFacts = terminalFacts(state.parentTerminal);
+			console.log(`parent pane ${parentFacts.cols}x${parentFacts.rows}`);
 
-		// 1. Three interactive children at once: placement in the parent's tab, then tabs of their own.
-		const panes = await runPrompt(
-			ctx,
-			state,
-			`${marker} Launch three subagents in one subagent call with children: names pane-one, pane-two, pane-three; agent hc-pane; titles "Pane one", "Pane two", "Pane three"; tasks "Reply PANE-ONE-OK", "Reply PANE-TWO-OK", "Reply PANE-THREE-OK". Wait for all three results, then reply exactly PANES-DONE.`,
-			"PANES-DONE",
-		);
+			// 1. Three interactive children at once: placement in the parent's tab, then tabs of their own.
+			const panes = await runPrompt(
+				ctx,
+				state,
+				`${marker} Launch three subagents in one subagent call with children: names pane-one, pane-two, pane-three; agent hc-pane; titles "Pane one", "Pane two", "Pane three"; tasks "Reply PANE-ONE-OK", "Reply PANE-TWO-OK", "Reply PANE-THREE-OK". Wait for all three results, then reply exactly PANES-DONE.`,
+				"PANES-DONE",
+			);
 
-		const paneTerminals = summarize(panes);
-		console.log(JSON.stringify({ scenario: "interactive", terminals: paneTerminals, tabs: panes.tabs }, null, 1));
-		check(
-			"three interactive children, each a child terminal of the parent's",
-			paneTerminals.length === 3 && paneTerminals.every((t) => t.parent === state.parentTerminal),
-			paneTerminals.map((t) => t.parent),
-		);
-		check(
-			"every interactive child has app labels in the parent's space",
-			paneTerminals.every((t) => t.labels["herdr.space"] === state.space),
-			paneTerminals.map((t) => t.labels),
-		);
-		const sharedTab = paneTerminals.filter((t) => t.labels["herdr.tab"] === space.tab).length;
-		const halves = [];
+			const paneTerminals = summarize(panes);
+			console.log(JSON.stringify({ scenario: "interactive", terminals: paneTerminals, tabs: panes.tabs }, null, 1));
+			check(
+				"three interactive children, each a child terminal of the parent's",
+				paneTerminals.length === 3 && paneTerminals.every((t) => t.parent === state.parentTerminal),
+				paneTerminals.map((t) => t.parent),
+			);
+			check(
+				"every interactive child has app labels in the parent's space",
+				paneTerminals.every((t) => t.labels["herdr.space"] === state.space),
+				paneTerminals.map((t) => t.labels),
+			);
+			const sharedTab = paneTerminals.filter((t) => t.labels["herdr.tab"] === space.tab).length;
+			const halves = [];
 
-		for (let cols = parentFacts.cols; Math.floor(cols / 2) >= 50 && parentFacts.rows >= 12; cols = Math.ceil(cols / 2))
-			halves.push(cols);
-		check(
-			"auto shares the parent's tab as long as the halved pane keeps 50 columns",
-			sharedTab === Math.min(3, halves.length),
-			{ sharedTab, parentCols: parentFacts.cols },
-		);
-		const ownTabs = paneTerminals.filter((t) => t.labels["herdr.tab"]?.startsWith("pi-subagents-"));
-		check(
-			"the other children got tabs of their own",
-			ownTabs.length === 3 - sharedTab,
-			ownTabs.map((t) => t.labels["herdr.tab"]),
-		);
-		const ownTabNames = ownTabs.map((t) => panes.tabNames.get(t.labels["herdr.tab"]));
-		check(
-			"each tab of its own is named after its child's session",
-			ownTabNames.every((name) => /^\[hc-pane\] Pane (one|two|three)$/.test(name ?? "")),
-			ownTabNames,
-		);
-		check("child terminals closed after their results", !panes.leftovers, panes.leftovers);
+			for (
+				let cols = parentFacts.cols;
+				Math.floor(cols / 2) >= 50 && parentFacts.rows >= 12;
+				cols = Math.ceil(cols / 2)
+			)
+				halves.push(cols);
+			check(
+				"auto shares the parent's tab as long as the halved pane keeps 50 columns",
+				sharedTab === Math.min(3, halves.length),
+				{ sharedTab, parentCols: parentFacts.cols },
+			);
+			const ownTabs = paneTerminals.filter((t) => t.labels["herdr.tab"]?.startsWith("pi-subagents-"));
+			check(
+				"the other children got tabs of their own",
+				ownTabs.length === 3 - sharedTab,
+				ownTabs.map((t) => t.labels["herdr.tab"]),
+			);
+			const ownTabNames = ownTabs.map((t) => panes.tabNames.get(t.labels["herdr.tab"]));
+			check(
+				"each tab of its own is named after its child's session",
+				ownTabNames.every((name) => /^\[hc-pane\] Pane (one|two|three)$/.test(name ?? "")),
+				ownTabNames,
+			);
+			check("child terminals closed after their results", !panes.leftovers, panes.leftovers);
 
-		// 2. A background child in a hidden terminal of its own, reporting status.
-		const background = await runPrompt(
-			ctx,
-			state,
-			`${marker} Launch one subagent: name bg-one, agent hc-bg, title "Background one", task "Reply BG-ONE-OK". Wait for its result, then reply exactly BG-DONE followed by the child's reply.`,
-			"BG-DONE",
-		);
+			// 2. A background child in a hidden terminal of its own, reporting status.
+			const background = await runPrompt(
+				ctx,
+				state,
+				`${marker} Launch one subagent: name bg-one, agent hc-bg, title "Background one", task "Reply BG-ONE-OK". Wait for its result, then reply exactly BG-DONE followed by the child's reply.`,
+				"BG-DONE",
+			);
 
-		const bgTerminals = summarize(background);
-		console.log(JSON.stringify({ scenario: "background", terminals: bgTerminals }, null, 1));
-		check(
-			"the background child ran in a child terminal of the parent's",
-			bgTerminals.length === 1 && bgTerminals[0].parent === state.parentTerminal,
-			bgTerminals,
-		);
-		check(
-			"the background terminal has no app labels (no pane)",
-			bgTerminals.length === 1 && Object.keys(bgTerminals[0].labels).length === 0,
-			bgTerminals[0]?.labels,
-		);
-		check(
-			"the background terminal runs the child launcher",
-			bgTerminals[0]?.argv0?.includes("run-child") ||
-				JSON.stringify(background.terminals.get(bgTerminals[0]?.address)?.first.argv ?? []).includes("run-child.mjs"),
-			bgTerminals[0]?.argv0,
-		);
-		check(
-			"the background child reported working, then done (hc's status events)",
-			JSON.stringify(
-				bgTerminals[0]?.reported.filter((reported) => reported === "working" || reported === "done").slice(-2),
-			) === JSON.stringify(["working", "done"]),
-			bgTerminals[0]?.reported,
-		);
-		check(
-			"the background child named its terminal after its session",
-			bgTerminals[0]?.titles.some((title) => title.includes("Background one")),
-			bgTerminals[0]?.titles,
-		);
-		const parent = findParentSession(ctx.sessionDir, marker);
-		check(
-			"the parent received the background child's reply",
-			getAssistantTexts(parent.events).some((text) => text.includes("BG-DONE") && text.includes("BG-ONE-OK")),
-		);
-		check("the finished background terminal was removed", !background.leftovers, background.leftovers);
+			const bgTerminals = summarize(background);
+			console.log(JSON.stringify({ scenario: "background", terminals: bgTerminals }, null, 1));
+			check(
+				"the background child ran in a child terminal of the parent's",
+				bgTerminals.length === 1 && bgTerminals[0].parent === state.parentTerminal,
+				bgTerminals,
+			);
+			check(
+				"the background terminal has no app labels (no pane)",
+				bgTerminals.length === 1 && Object.keys(bgTerminals[0].labels).length === 0,
+				bgTerminals[0]?.labels,
+			);
+			check(
+				"the background terminal runs the child launcher",
+				bgTerminals[0]?.argv0?.includes("run-child") ||
+					JSON.stringify(background.terminals.get(bgTerminals[0]?.address)?.first.argv ?? []).includes("run-child.mjs"),
+				bgTerminals[0]?.argv0,
+			);
+			check(
+				"the background child reported working, then done (hc's status events)",
+				JSON.stringify(
+					bgTerminals[0]?.reported.filter((reported) => reported === "working" || reported === "done").slice(-2),
+				) === JSON.stringify(["working", "done"]),
+				bgTerminals[0]?.reported,
+			);
+			check(
+				"the background child named its terminal after its session",
+				bgTerminals[0]?.titles.some((title) => title.includes("Background one")),
+				bgTerminals[0]?.titles,
+			);
+			const parent = findParentSession(ctx.sessionDir, marker);
+			check(
+				"the parent received the background child's reply",
+				getAssistantTexts(parent.events).some((text) => text.includes("BG-DONE") && text.includes("BG-ONE-OK")),
+			);
+			check("the finished background terminal was removed", !background.leftovers, background.leftovers);
 
-		// 3. Its resume runs in a hidden terminal again.
-		const resume = await runPrompt(
-			ctx,
-			state,
-			`${marker} Resume the subagent bg-one with subagent_resume and the task "Reply BG-RESUMED-OK". Wait for its result, then reply exactly RESUME-DONE followed by its reply.`,
-			"RESUME-DONE",
-		);
+			// 3. Its resume runs in a hidden terminal again.
+			const resume = await runPrompt(
+				ctx,
+				state,
+				`${marker} Resume the subagent bg-one with subagent_resume and the task "Reply BG-RESUMED-OK". Wait for its result, then reply exactly RESUME-DONE followed by its reply.`,
+				"RESUME-DONE",
+			);
 
-		const resumeTerminals = summarize(resume);
-		console.log(JSON.stringify({ scenario: "resume", terminals: resumeTerminals }, null, 1));
-		check(
-			"the resumed background run had a hidden terminal of its own",
-			resumeTerminals.length === 1 && Object.keys(resumeTerminals[0].labels).length === 0,
-			resumeTerminals,
-		);
-		check(
-			"the parent received the resumed reply",
-			getAssistantTexts(findParentSession(ctx.sessionDir, marker).events).some(
-				(text) => text.includes("RESUME-DONE") && text.includes("BG-RESUMED-OK"),
-			),
-		);
+			const resumeTerminals = summarize(resume);
+			console.log(JSON.stringify({ scenario: "resume", terminals: resumeTerminals }, null, 1));
+			check(
+				"the resumed background run had a hidden terminal of its own",
+				resumeTerminals.length === 1 && Object.keys(resumeTerminals[0].labels).length === 0,
+				resumeTerminals,
+			);
+			check(
+				"the parent received the resumed reply",
+				getAssistantTexts(findParentSession(ctx.sessionDir, marker).events).some(
+					(text) => text.includes("RESUME-DONE") && text.includes("BG-RESUMED-OK"),
+				),
+			);
 
-		// 4. A timeout wrap-up: the report-only run of a hosted background child gets a hidden terminal of its own.
-		const slow = await runPrompt(
-			ctx,
-			state,
-			`${marker} Launch one subagent: name slow-one, agent hc-slow, title "Slow one", task "Follow your built-in instructions.". Wait for its result, then reply exactly SLOW-DONE.`,
-			"SLOW-DONE",
-		);
+			// 4. A timeout wrap-up: the report-only run of a hosted background child gets a hidden terminal of its own.
+			const slow = await runPrompt(
+				ctx,
+				state,
+				`${marker} Launch one subagent: name slow-one, agent hc-slow, title "Slow one", task "Follow your built-in instructions.". Wait for its result, then reply exactly SLOW-DONE.`,
+				"SLOW-DONE",
+			);
 
-		const slowTerminals = summarize(slow);
-		console.log(JSON.stringify({ scenario: "timeout wrap-up", terminals: slowTerminals }, null, 1));
-		const slowResult = deliveredResult(findParentSession(ctx.sessionDir, marker).events, "slow-one");
-		console.log(
-			JSON.stringify({ slowResult: { ...slowResult, summary: String(slowResult?.summary ?? "").slice(0, 300) } }),
-		);
-		check(
-			"the interrupted run and its wrap-up each ran in a hidden terminal of the parent's",
-			slowTerminals.length === 2 &&
-				slowTerminals.every((t) => t.parent === state.parentTerminal && Object.keys(t.labels).length === 0),
-			slowTerminals.map((t) => [t.address, t.parent, t.labels]),
-		);
-		check(
-			"the child reported through its wrap-up inside its original clock",
-			slowResult?.status === "completed" &&
-				slowResult?.timeoutWrapUp?.kind === "timeout" &&
-				slowResult?.timedOut === undefined,
-			{
-				status: slowResult?.status,
-				wrapUp: slowResult?.timeoutWrapUp,
-				timedOut: slowResult?.timedOut,
-				elapsed: slowResult?.elapsed,
-			},
-		);
-		check(
-			"the blocking tool ran once (the wrap-up run did not retry it)",
-			existsSync(blockCount) && readFileSync(blockCount, "utf8") === "1",
-			existsSync(blockCount) ? readFileSync(blockCount, "utf8") : "never",
-		);
+			const slowTerminals = summarize(slow);
+			console.log(JSON.stringify({ scenario: "timeout wrap-up", terminals: slowTerminals }, null, 1));
+			const slowResult = deliveredResult(findParentSession(ctx.sessionDir, marker).events, "slow-one");
+			console.log(
+				JSON.stringify({ slowResult: { ...slowResult, summary: String(slowResult?.summary ?? "").slice(0, 300) } }),
+			);
+			check(
+				"the interrupted run and its wrap-up each ran in a hidden terminal of the parent's",
+				slowTerminals.length === 2 &&
+					slowTerminals.every((t) => t.parent === state.parentTerminal && Object.keys(t.labels).length === 0),
+				slowTerminals.map((t) => [t.address, t.parent, t.labels]),
+			);
+			check(
+				"the child reported through its wrap-up inside its original clock",
+				slowResult?.status === "completed" &&
+					slowResult?.timeoutWrapUp?.kind === "timeout" &&
+					slowResult?.timedOut === undefined,
+				{
+					status: slowResult?.status,
+					wrapUp: slowResult?.timeoutWrapUp,
+					timedOut: slowResult?.timedOut,
+					elapsed: slowResult?.elapsed,
+				},
+			);
+			check(
+				"the blocking tool ran once (the wrap-up run did not retry it)",
+				existsSync(blockCount) && readFileSync(blockCount, "utf8") === "1",
+				existsSync(blockCount) ? readFileSync(blockCount, "utf8") : "never",
+			);
 
-		// 5. Nesting: an interactive child's own children are child terminals of its terminal; an interactive one opens in
-		// the root's space (its nearest shown ancestor is the child), a background one stays hidden.
-		const nest = await runPrompt(
-			ctx,
-			state,
-			`${marker} Launch one subagent: name nest-one, agent hc-nest, title "Nest one", task "Follow your built-in instructions.". Wait for its result, then reply exactly NEST-DONE followed by its result.`,
-			"NEST-DONE",
-		);
+			// 5. Nesting: an interactive child's own children are child terminals of its terminal; an interactive one opens in
+			// the root's space (its nearest shown ancestor is the child), a background one stays hidden.
+			const nest = await runPrompt(
+				ctx,
+				state,
+				`${marker} Launch one subagent: name nest-one, agent hc-nest, title "Nest one", task "Follow your built-in instructions.". Wait for its result, then reply exactly NEST-DONE followed by its result.`,
+				"NEST-DONE",
+			);
 
-		const nestTerminals = summarize(nest);
-		console.log(JSON.stringify({ scenario: "nested", terminals: nestTerminals }, null, 1));
-		const nestChild = nestTerminals.find((t) => t.parent === state.parentTerminal);
-		const grandchildren = nestTerminals.filter((t) => nestChild && t.parent === nestChild.address);
-		const grandPane = grandchildren.find((t) => t.name?.includes("grand-one"));
-		const grandHidden = grandchildren.find((t) => t.name?.includes("grand-two"));
-		check(
-			"the interactive child has a pane in the root's space",
-			nestChild?.labels["herdr.space"] === state.space,
-			nestChild,
-		);
-		check(
-			"its interactive child is a child terminal of it, shown in the root's space",
-			grandPane !== undefined && grandPane.labels["herdr.space"] === state.space,
-			grandPane,
-		);
-		check(
-			"its background child is a hidden child terminal of it",
-			grandHidden !== undefined && Object.keys(grandHidden.labels).length === 0,
-			grandHidden,
-		);
-		const nestReply = getAssistantTexts(findParentSession(ctx.sessionDir, marker).events).at(-1) ?? "";
-		check(
-			"both grandchildren's replies reached the root parent",
-			nestReply.includes("GRAND-ONE-OK") && nestReply.includes("GRAND-TWO-OK"),
-			nestReply.slice(0, 200),
-		);
+			const nestTerminals = summarize(nest);
+			console.log(JSON.stringify({ scenario: "nested", terminals: nestTerminals }, null, 1));
+			const nestChild = nestTerminals.find((t) => t.parent === state.parentTerminal);
+			const grandchildren = nestTerminals.filter((t) => nestChild && t.parent === nestChild.address);
+			const grandPane = grandchildren.find((t) => t.name?.includes("grand-one"));
+			const grandHidden = grandchildren.find((t) => t.name?.includes("grand-two"));
+			check(
+				"the interactive child has a pane in the root's space",
+				nestChild?.labels["herdr.space"] === state.space,
+				nestChild,
+			);
+			check(
+				"its interactive child is a child terminal of it, shown in the root's space",
+				grandPane !== undefined && grandPane.labels["herdr.space"] === state.space,
+				grandPane,
+			);
+			check(
+				"its background child is a hidden child terminal of it",
+				grandHidden !== undefined && Object.keys(grandHidden.labels).length === 0,
+				grandHidden,
+			);
+			const nestReply = getAssistantTexts(findParentSession(ctx.sessionDir, marker).events).at(-1) ?? "";
+			check(
+				"both grandchildren's replies reached the root parent",
+				nestReply.includes("GRAND-ONE-OK") && nestReply.includes("GRAND-TWO-OK"),
+				nestReply.slice(0, 200),
+			);
 
-		// 6. The parent Pi quits back to its shell while a continue child runs: the shell keeps the parent's terminal
-		// alive, so only the owner label tells that nobody will read the child's output. The child's reaper removes its
-		// finished terminal. Last, because the parent Pi is gone afterwards.
-		await checkParentQuitsFirst(ctx, state);
+			// 6. The parent Pi quits back to its shell while a continue child runs: the shell keeps the parent's terminal
+			// alive, so only the owner label tells that nobody will read the child's output. The child's reaper removes its
+			// finished terminal. Last, because the parent Pi is gone afterwards.
+			await checkParentQuitsFirst(ctx, state);
+		});
 	} finally {
-		if (state.parentTerminal) {
-			for (const address of [...descendants(state.parentTerminal), state.parentTerminal]) {
-				tryRun("herdr-core", ["kill", address]);
-				tryRun("herdr-core", ["rm", address]);
-			}
-		}
-
-		if (state.space && appJson(["ls"]).spaces.some((candidate) => candidate.id === state.space)) {
-			tryRun("herdr-app", ["do", "space.close", "--id", state.space, "--confirmed", "true"]);
-		}
-
-		tryRun("herdr-app", ["do", "space.select", "--id", focusBefore.space]);
-		tryRun("herdr-app", ["do", "tab.select", "--id", focusBefore.tab]);
-		tryRun("herdr-app", ["do", "pane.focus", "--pane", focusBefore.focused_pane]);
 		const trace = join(ctx.tmpRoot, "subagent-trace.log");
+		const traceLines = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").filter(Boolean) : [];
 		console.log(
-			`trace: ${tryRun("sh", ["-c", `grep -c . ${shellQuote(trace)} || true`]).trim()} lines; host fallbacks: ${tryRun("sh", ["-c", `grep -c host-fallback ${shellQuote(trace)} || true`]).trim()}`,
+			`trace: ${traceLines.length} lines; host fallbacks: ${traceLines.filter((line) => line.includes("host-fallback")).length}`,
 		);
 		ctx.cleanup();
 	}
