@@ -1,10 +1,10 @@
 import {
 	afterEach,
 	assert,
+	createTestDir,
 	describe,
 	it,
 	join,
-	mkdirSync,
 	readSubagentLaunchMetadataForTest,
 	resetSubagentStateForTest,
 	writeFileSync,
@@ -17,8 +17,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 	});
 
 	void it("preserves auto-exit: false in persisted metadata", async () => {
-		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
-		mkdirSync(dir, { recursive: true });
+		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 
 		// Write minimal session header
@@ -51,7 +50,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			denyTools: ["subagent", "subagent_resume", "subagent_kill"],
 			noContextFiles: false,
 			noSession: false,
-			agentConfigDir: "/tmp/pi-subagent-test",
+			agentConfigDir: dir,
 			cwd: dir,
 			boundarySystemPrompt: false,
 		});
@@ -66,8 +65,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 	});
 
 	void it("keeps legacy background auto-exit: false metadata readable", async () => {
-		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
-		mkdirSync(dir, { recursive: true });
+		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 
 		// Session header
@@ -117,8 +115,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 	});
 
 	void it("handles missing auto-exit field gracefully (no agent default)", async () => {
-		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
-		mkdirSync(dir, { recursive: true });
+		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 
 		writeFileSync(
@@ -157,8 +154,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 	});
 
 	void it("round-trips auto-exit: true correctly", async () => {
-		const dir = "/tmp/pi-subagent-test-" + Math.random().toString(16).slice(2);
-		mkdirSync(dir, { recursive: true });
+		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 
 		writeFileSync(

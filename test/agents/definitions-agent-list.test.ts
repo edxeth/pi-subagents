@@ -25,6 +25,14 @@ import {
 } from "../support/index.ts";
 import { rosterField } from "../support/roster-field.ts";
 
+/** The extension registers nothing without a named agent; give it one in a private agent dir, never the developer's. */
+function useAgentDirWithOneAgent(): void {
+	const configDir = join(createTestDir(), "agent-root");
+	mkdirSync(join(configDir, "agents"), { recursive: true });
+	writeFileSync(join(configDir, "agents", "worker.md"), "---\nname: worker\ndescription: Do work\n---\n\nWorker body.");
+	process.env.PI_CODING_AGENT_DIR = configDir;
+}
+
 void describe("agent definitions and catalog", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
@@ -565,6 +573,7 @@ void describe("agent definitions and catalog", () => {
 	});
 
 	void it("registers conservative delegation guidance on the subagent tool", async () => {
+		useAgentDirWithOneAgent();
 		const host = new SubagentsExtensionHost();
 		subagentsExtension(host.api);
 
@@ -599,6 +608,7 @@ void describe("agent definitions and catalog", () => {
 	});
 
 	void it("registers opt-out delegation guidance when coordinator-only turn stop is disabled", async () => {
+		useAgentDirWithOneAgent();
 		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
 		const host = new SubagentsExtensionHost();
 		subagentsExtension(host.api);
@@ -617,6 +627,7 @@ void describe("agent definitions and catalog", () => {
 	});
 
 	void it("tells a one-shot pi -p parent without the durable turn that every launch waits and returns the report inline", async () => {
+		useAgentDirWithOneAgent();
 		const originalArgv = process.argv;
 		process.argv = ["node", "pi", "-p", "@task.md"];
 		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";

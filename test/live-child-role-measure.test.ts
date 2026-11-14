@@ -54,7 +54,7 @@ beforeEach(async () => {
 	measure = await import(`../scripts/live-child-role-measure.mjs?ts=${Date.now()}`);
 });
 
-const REPO = "/home/dev/pi-subagents";
+const REPO = "/example/repo/pi-subagents";
 
 const CHILD_FILE = "/tmp/pi-fm-child-role-x/sessions/child.jsonl";
 

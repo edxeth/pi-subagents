@@ -1,4 +1,28 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
+
+/**
+ * Prefixes of the variables that Pi, this extension, and herdr-core read. The shell that starts the suite (a
+ * developer's, or a subagent's with its whole launch environment) must not decide what a test sees, so this
+ * module drops every inherited one before any test runs. A suite that needs a value sets it itself.
+ */
+const INHERITED_ENV_PREFIXES = ["PI_", "HC_"] as const;
+
+for (const key of Object.keys(process.env)) {
+	if (INHERITED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) delete process.env[key];
+}
+
+// Artifacts (launch prompt files, job records, transcript exports) default to `~/.pi/history`; the baseline
+// files them in a private root removed when the process exits. The afterEach restore below returns every test to it.
+const artifactRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-artifacts-"));
+
+process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+
+process.on("exit", () => {
+	rmSync(artifactRoot, { recursive: true, force: true });
+});
 
 const TRACKED_ENV_KEYS = [
 	"DEEPSEEK_API_KEY",
@@ -102,6 +126,10 @@ function restoreTrackedEnv(): void {
 
 beforeEach(() => {
 	clearIsolatedSubagentEnv();
+	// A suite's own top-level afterEach runs after the restore below and can delete the root for every later
+	// test of the process; without a root, launches file artifacts under ~/.pi/history. A test that wants
+	// the default deletes the variable in its own beforeEach, which runs after this one.
+	process.env.PI_ARTIFACT_PROJECT_ROOT ??= artifactRoot;
 });
 
 afterEach(() => {

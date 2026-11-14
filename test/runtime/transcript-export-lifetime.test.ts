@@ -11,18 +11,16 @@ import {
 	transcriptExportPath,
 } from "../../src/runtime/transcript-export-lifetime.ts";
 import { writeTranscriptExport } from "../../src/session/transcript-export.ts";
-import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
+import { assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { ObservationSession } from "../support/observation-sessions.ts";
 
 const NOW = Date.parse("2026-10-26T12:00:00.000Z");
 
 const HOUR = 3_600_000;
 
-let savedRoot: string | undefined;
-
 /** A private artifact storage root for one test; returns the transcript exports root of a project in it. */
 function useArtifactRoot() {
-	savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
+	// test/support/env.ts restores the baseline artifact root after the test.
 	const storage = createTestDir();
 	process.env.PI_ARTIFACT_PROJECT_ROOT = storage;
 	const project = join(storage, "app");
@@ -30,12 +28,6 @@ function useArtifactRoot() {
 
 	return { storage, project, exportsRoot: getTranscriptExportsRoot(project) };
 }
-
-afterEach(() => {
-	if (savedRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-	else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;
-	savedRoot = undefined;
-});
 
 /** Write an export-sized file `ageMs` old. */
 function writeAged(path: string, bytes: number, ageMs: number): string {

@@ -604,4 +604,6 @@ await import("./vf/supervisor-teardown.test.ts");
 
 await import("./support/fixture-roots.test.ts");
 
+await import("./support/env-baseline.test.ts");
+
 await import("./support/ambient-spawn-grant.test.ts");

@@ -7,8 +7,9 @@ import type {
 	Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { SubagentsOverlayResult } from "../../src/tools/overlay/index.ts";
-import { ModelRegistry, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { ModelRegistry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, type Component, type TUI } from "@earendil-works/pi-tui";
+import { createIsolatedModelRuntime } from "./model-runtime.ts";
 import { FixtureTui } from "./tui-stub.ts";
 import { rendererTheme } from "./theme.ts";
 
@@ -209,8 +210,8 @@ export function recordingUi(overrides: RecordingUiOverrides = {}): RecordingUi {
 
 // A real registry keeps the context fixtures cast-free: the SDK ModelRegistry
 // class is nominal, so no structural fixture can stand in for it. Creation is
-// offline and happens once per test process.
-const sharedModelRegistry = new ModelRegistry(await ModelRuntime.create({ refreshOnCreate: false }));
+// offline, isolated from the developer's auth and models, and happens once per test process.
+const sharedModelRegistry = new ModelRegistry(await createIsolatedModelRuntime());
 
 /** Neutral `ExtensionContext` members a test can override wholesale. */
 export type ExtensionContextOverrides = Partial<Omit<ExtensionContext, "ui">> & { ui?: RecordingUi };

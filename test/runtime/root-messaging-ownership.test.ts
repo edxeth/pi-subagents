@@ -69,8 +69,6 @@ const owners: ChildProcess[] = [];
 
 const stops: Array<() => void> = [];
 
-let savedArtifactRoot: string | undefined;
-
 function childEnv(): NodeJS.ProcessEnv {
 	return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PI_SUBAGENT_")));
 }
@@ -132,7 +130,7 @@ function rootRecord(tree: string) {
 
 /** A saved top-level session whose transcript records the launch of a scout, as a session to rejoin. */
 function savedSessionWithScout() {
-	savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
+	// test/support/env.ts restores the baseline artifact root after the test.
 	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
 	const dir = createTestDir();
 	const saved = SessionManager.create(CWD, dir);
@@ -239,9 +237,6 @@ afterEach(async () => {
 
 	for (const owner of running) owner.kill("SIGKILL");
 	await Promise.all(running.map((owner) => once(owner, "exit")));
-
-	if (savedArtifactRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-	else process.env.PI_ARTIFACT_PROJECT_ROOT = savedArtifactRoot;
 });
 
 void describe("one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3)", () => {

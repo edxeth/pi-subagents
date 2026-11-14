@@ -6,10 +6,10 @@ import {
 	type ExtensionContextActions,
 	ExtensionRunner,
 	ModelRegistry,
-	ModelRuntime,
 	type SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { createIsolatedModelRuntime } from "./model-runtime.ts";
 import { rendererTheme } from "./theme.ts";
 import { assert } from "./node.ts";
 
@@ -23,7 +23,7 @@ import { assert } from "./node.ts";
 
 const EXTENSION_ENTRY = fileURLToPath(new URL("../../src/index.ts", import.meta.url));
 
-const modelRegistry = new ModelRegistry(await ModelRuntime.create({ refreshOnCreate: false }));
+const modelRegistry = new ModelRegistry(await createIsolatedModelRuntime());
 
 /** A custom message the extension sent to the parent session. */
 export interface SentParentMessage {
