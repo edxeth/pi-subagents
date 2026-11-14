@@ -11,7 +11,9 @@ export const HERDR_CORE_APP_LABELS = '{"herdr.space":"spa1","herdr.tab":"tb1","h
  * allocates t7, t8, ... and records each child's labels and parent there, at hc's default 200x120 size, and
  * `ls --label <key>=<value>` lists the live terminals that carry that label, and finished ones too with `--all`. FAKE_HC_RUN_NAME_TAKEN makes the
  * first `run` fail with hc's `name_taken` error, FAKE_HC_RUN_DELAY (seconds) makes `run` answer that much later, and
- * FAKE_HC_SEND_RUNS runs a sent command before `send` answers.
+ * FAKE_HC_SEND_RUNS runs a sent command before `send` answers. FAKE_HC_READ_EXIT makes every `read` fail with that exit
+ * code (hc's not_found error on stderr), and FAKE_HC_READ_FAILURES=<n> makes the first n reads fail with exit 1 (a
+ * read that hc could not serve, the terminal still there).
  */
 export function writeFakeHerdrCore(dir: string): string {
 	const logFile = join(dir, "herdr-core.log");
@@ -99,6 +101,14 @@ case "$1" in
     printf '{"address":"%s","state":"live","labels":{}}\n' "$2"
     ;;
   read)
+    if [ -n "$FAKE_HC_READ_FAILURES" ]; then
+      failed=$(cat "$FAKE_HC_LOG.read-failures" 2>/dev/null || echo 0)
+      if [ "$failed" -lt "$FAKE_HC_READ_FAILURES" ]; then
+        echo $((failed + 1)) > "$FAKE_HC_LOG.read-failures"
+        printf '%s\n' '{"error":{"kind":"internal","message":"read failed","hint":"x"}}' >&2
+        exit 1
+      fi
+    fi
     if [ -n "$FAKE_HC_READ_EXIT" ]; then
       printf '%s\n' '{"error":{"kind":"not_found","message":"no terminal t7","hint":"x"}}' >&2
       exit "$FAKE_HC_READ_EXIT"

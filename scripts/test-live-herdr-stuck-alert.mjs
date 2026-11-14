@@ -1,28 +1,22 @@
 #!/usr/bin/env node
 /**
- * Herdr TUI scenario for ticket 10 (needs-attention alerts), for the
- * orchestrator to run after the merge: an interactive parent Pi in a Herdr pane
- * launches an async interactive child whose fixture tool always fails and whose
- * task tells it to retry the same call, then ends its turn. The parent's runtime
- * must send exactly one `subagent_attention` alert (it wakes the idle parent),
- * and the child's result must still arrive. Checked from both session JSONL
- * files: the parent has one alert with reason same-failure and a count of 4 or
- * more, and a `subagent_result`; the child has 4 or more failing calls in a row.
- * The parent model may react to the alert (message, kill, or nothing); every
- * reaction passes as long as the alert came once and the result arrived.
+ * Live scenario for ticket 10 (needs-attention alerts) in the real Herdr app (README "herdr-core children"): a TUI
+ * parent Pi in a test space of the Herdr app launches an async interactive child whose fixture tool always fails and
+ * whose task tells it to retry the same call, then ends its turn. The parent's runtime must send exactly one
+ * `subagent_attention` alert (it wakes the idle parent), and the child's result must still arrive. Checked from both
+ * session JSONL files: the parent has one alert with reason same-failure and a count of 4 or more, and a
+ * `subagent_result`; the child has 4 or more failing calls in a row. The parent model may react to the alert
+ * (message, kill, or nothing); every reaction passes as long as the alert came once and the result arrived.
  *
  * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import process from "node:process";
-import { isJsonObject } from "../src/session/session-json.ts";
-import { rootIsolationUnsetFlags } from "./live-test-common.mjs";
-import { copyLiveConfig, liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
-import { acquireLiveWindowLock } from "./live-test-guard.mjs";
-import { pollUntil, sleep } from "./live-test-poll.mjs";
+import { setup } from "./live-test-common.mjs";
+import { liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
+import { readScreen, submit, withHerdrAppSpace } from "./live-test-herdr-app.mjs";
+import { pollUntil } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-stuck-alert";
 
@@ -34,32 +28,15 @@ const STEP_TIMEOUT_MS = 600_000;
 
 const POLL_INTERVAL_MS = 500;
 
+/** How long the parent's session gets to record the submitted prompt. */
+const PROMPT_TIMEOUT_MS = 60_000;
+
 const DONE_TEXT = "ALERT-PARENT-DONE";
 
 const CHILD_NAME = "stuck-prober";
 
 /** The alert threshold for a failing call (src/runtime/child-attention.ts). */
 const FAILURE_ALERT = 4;
-
-const repoRoot = resolve(import.meta.dirname, "..");
-
-const extensionSource = join(repoRoot, "src", "index.ts");
-
-const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
-
-function shellQuote(value) {
-	return `'${String(value).replaceAll("'", "'\\''")}'`;
-}
-
-function herdr(args) {
-	return execFileSync("herdr", args, { cwd: repoRoot, encoding: "utf8", timeout: 10_000 });
-}
-
-function herdrQuiet(args) {
-	try {
-		execFileSync("herdr", args, { cwd: repoRoot, stdio: "ignore", timeout: 10_000 });
-	} catch {}
-}
 
 function parseJsonl(file) {
 	const events = [];
@@ -90,47 +67,14 @@ function toolResults(events, toolName) {
 	);
 }
 
-function createContext(liveModel) {
-	const tmpRoot = mkdtempSync(join(tmpdir(), "pi-herdr-stuck-alert-"));
-	const configDir = join(tmpRoot, "agent");
-
-	const ctx = {
-		tmpRoot,
-		configDir,
-		agentsDir: join(configDir, "agents"),
-		sessionDir: join(tmpRoot, "sessions"),
-		workDir: join(tmpRoot, "work"),
-		fixture: join(tmpRoot, "flaky-probe.ts"),
-		marker: `pi-subagents-herdr-stuck-alert-${Date.now()}-${process.pid}`,
-		liveModel,
-	};
-
-	for (const dir of [ctx.agentsDir, ctx.sessionDir, ctx.workDir]) mkdirSync(dir, { recursive: true });
-	const envConfigDir = process.env.PI_CODING_AGENT_DIR;
-
-	const source =
-		envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
-
-	copyLiveConfig(source, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
-	dropCopiedTheme(configDir);
+function createContext() {
+	const ctx = setup("herdr-stuck-alert");
+	ctx.workDir = join(ctx.tmpRoot, "work");
+	ctx.fixture = join(ctx.tmpRoot, "flaky-probe.ts");
+	ctx.marker = `pi-subagents-herdr-stuck-alert-${Date.now().toString(36)}`;
+	mkdirSync(ctx.workDir, { recursive: true });
 
 	return ctx;
-}
-
-/**
- * The copied settings name the user's theme, but the config root carries no
- * themes folder, so the TUI would print "Failed to load theme". Drop the key:
- * the default theme renders the same text the harness reads.
- */
-function dropCopiedTheme(configDir) {
-	const settings = join(configDir, "settings.json");
-
-	if (!existsSync(settings)) return;
-	const value = JSON.parse(readFileSync(settings, "utf8"));
-
-	if (!isJsonObject(value) || !("theme" in value)) return;
-	delete value.theme;
-	writeFileSync(settings, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
 }
 
 function writeFixtures(ctx) {
@@ -152,7 +96,7 @@ export default function (pi) {
 }
 `,
 	);
-	const { model } = splitLiveTestModel(ctx.liveModel);
+	const { model } = splitLiveTestModel(ctx.model);
 	writeFileSync(
 		join(ctx.agentsDir, "stuck-prober.md"),
 		`---
@@ -165,7 +109,7 @@ parent-close-policy: terminate
 spawning: false
 extensions: ${ctx.fixture}
 model: ${model}
-${liveThinkingLine(ctx.liveModel)}trust-project: true
+${liveThinkingLine(ctx.model)}trust-project: true
 ---
 
 Call the flaky_probe tool with target "db". It fails transiently, so when it fails, call it again with exactly the same arguments, one call at a time, until it succeeds or you have called it 6 times in total. Do not use any other tool. Then reply with exactly DONE or GAVE UP.
@@ -173,36 +117,8 @@ Call the flaky_probe tool with target "db". It fails transiently, so when it fai
 	);
 }
 
-function parentCommand(ctx) {
-	const unset = [
-		rootIsolationUnsetFlags(),
-		"-u PI_SUBAGENT_AGENT -u PI_SUBAGENT_NAME -u PI_SUBAGENT_AUTO_EXIT -u PI_DENY_TOOLS -u PI_SUBAGENT_SURFACE -u PI_SUBAGENT_DISABLE_OBSERVATION",
-	].join(" ");
-
-	const assignments = [
-		"PI_PACKAGE_DIR=",
-		"PI_SUBAGENT_EXTENSIONS=",
-		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
-		"PI_SUBAGENT_MUX=herdr",
-		`PI_SUBAGENT_PI_COMMAND=${shellQuote(piBin)}`,
-		`PI_CODING_AGENT_DIR=${shellQuote(ctx.configDir)}`,
-	].join(" ");
-
-	const args = [
-		shellQuote(piBin),
-		"--model",
-		shellQuote(ctx.liveModel),
-		"--no-approve",
-		"--no-extensions",
-		"-e",
-		shellQuote(extensionSource),
-		"--session-dir",
-		shellQuote(ctx.sessionDir),
-		"--no-context-files",
-	].join(" ");
-
-	return `cd ${shellQuote(ctx.workDir)} && env ${unset} ${assignments} ${args}`;
-}
+/** The parent's environment beyond the root isolation of `rootPiCommand`: the child state the alert reads must exist. */
+const PARENT_ENV = { PI_SUBAGENT_DISABLE_OBSERVATION: "" };
 
 const PARENT_PROMPT =
 	`Call subagent with name "${CHILD_NAME}", agent "stuck-prober", task "Follow your instructions.". ` +
@@ -225,55 +141,24 @@ function parentSession(ctx) {
 	return undefined;
 }
 
-function screen(paneId) {
-	return herdr(["pane", "read", paneId, "--source", "recent", "--lines", "100", "--format", "text"]);
-}
-
-/** Time for one Enter to land in the parent's session before it is sent again. */
-const ENTER_WINDOW_MS = 8000;
-
-/** Press Enter until the parent's session records the prompt: an Enter during startup can be lost. */
-async function submitPrompt(paneId, ctx) {
-	const deadline = Date.now() + 60_000;
-
-	// Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
-	while (Date.now() < deadline) {
-		herdr(["pane", "send-keys", paneId, "Enter"]);
-		const window = Date.now() + ENTER_WINDOW_MS;
-
-		while (Date.now() < window) {
-			await sleep(POLL_INTERVAL_MS);
-
-			if (parentSession(ctx)) return;
-		}
-	}
-	/* oxlint-enable no-await-in-loop */
-
-	throw new Error(`The parent never took the prompt:\n${screen(paneId)}`);
-}
-
-async function waitFor(label, step) {
-	const value = await pollUntil(step, { timeoutMs: STEP_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS });
+async function waitFor(label, step, timeoutMs = STEP_TIMEOUT_MS) {
+	const value = await pollUntil(step, { timeoutMs, intervalMs: POLL_INTERVAL_MS });
 
 	if (value === undefined) throw new Error(`Timed out waiting for ${label}`);
 
 	return value;
 }
 
-async function runScenario(ctx) {
-	const created = JSON.parse(
-		herdr(["tab", "create", "--cwd", ctx.workDir, "--label", `${ctx.marker} parent`, "--no-focus"]),
-	).result;
-
-	const paneId = (created.root_pane ?? created.pane).pane_id;
-	herdr(["pane", "run", paneId, parentCommand(ctx)]);
-	await waitFor("parent startup", () =>
-		/escape interrupt|ctrl\+o|Model scope:/.test(screen(paneId)) ? true : undefined,
-	);
-	herdr(["pane", "send-text", paneId, PARENT_PROMPT]);
-	await sleep(1000);
-	await submitPrompt(paneId, ctx);
+async function runScenario(ctx, space) {
+	const pi = await space.startPi(ctx, { cwd: ctx.workDir, env: PARENT_ENV });
+	submit(pi.terminal, PARENT_PROMPT);
+	await waitFor(
+		"the parent to take the prompt",
+		() => (parentSession(ctx) ? true : undefined),
+		PROMPT_TIMEOUT_MS,
+	).catch((error) => {
+		throw new Error(`${error.message}\nparent screen:\n${readScreen(pi.terminal, { history: 60 })}`, { cause: error });
+	});
 
 	const childResult = await waitFor("the child's result in the parent session", () => {
 		const parent = parentSession(ctx);
@@ -316,7 +201,6 @@ async function runScenario(ctx) {
 		alert: details,
 		childFailures: failures,
 		parentToolCallsAfterAlert: parentReaction,
-		tabId: created.tab.tab_id,
 	};
 }
 
@@ -325,33 +209,25 @@ async function main() {
 
 	if (process.env[OPT_IN_ENV] !== "1" || !liveModel) {
 		console.log(
-			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 and ${LIVE_MODEL_ENV} to run it. No Herdr panes were created.`,
+			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 and ${LIVE_MODEL_ENV} to run it. No Herdr spaces or terminals were created.`,
 		);
 
 		return;
 	}
 
-	const releaseLock = acquireLiveWindowLock(SCRIPT_NAME);
-	const ctx = createContext(liveModel);
+	const ctx = createContext();
 
 	try {
 		writeFixtures(ctx);
-		const result = await runScenario(ctx);
-		herdrQuiet(["tab", "close", result.tabId]);
+
+		const result = await withHerdrAppSpace(
+			{ script: SCRIPT_NAME, name: ctx.marker, folder: ctx.workDir, ctx },
+			(space) => runScenario(ctx, space),
+		);
+
 		console.log(JSON.stringify({ status: "passed", script: SCRIPT_NAME, liveModel, ...result }, null, 2));
 	} finally {
-		for (const tab of JSON.parse(herdr(["tab", "list"])).result?.tabs ?? []) {
-			if (String(tab.label ?? "").includes(ctx.marker)) herdrQuiet(["tab", "close", tab.tab_id]);
-		}
-
-		try {
-			execFileSync("pkill", ["-f", ctx.tmpRoot], { stdio: "ignore" });
-		} catch {}
-
-		releaseLock();
-
-		if (process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1") console.error(`kept temp dir: ${ctx.tmpRoot}`);
-		else rmSync(ctx.tmpRoot, { recursive: true, force: true });
+		ctx.cleanup();
 	}
 }
 

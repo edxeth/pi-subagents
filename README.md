@@ -1784,7 +1784,7 @@ PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] \
 npm run test:live-herdr-timeout-wrap-up
 ```
 
-`test:live-herdr-pi`, `test:live-herdr-core-pi`, and the live window tests above run on `scripts/live-test-herdr-app.mjs`: they hold the live window lock, open one test space, start Pi by typing its command into the space's shell terminal, and afterwards kill and remove every terminal below the ones they opened, close the space, and restore the window's focus, also when a scenario fails or the run gets SIGINT or SIGTERM. A run fails when herdr-core still lists one of those terminals or the app still shows the space. The other `test:live-herdr-*` scripts still drive the Herdr TUI (`herdr`) and are not ported yet.
+Every `test:live-herdr-*` script and the live window tests above run on `scripts/live-test-herdr-app.mjs`: they hold the live window lock, open one test space, start Pi by typing its command into the space's shell terminal, and afterwards kill and remove every terminal below the ones they opened, close the space, and restore the window's focus, also when a scenario fails or the run gets SIGINT or SIGTERM. A run fails when herdr-core still lists one of those terminals or the app still shows the space.
 
 Herdr validation record for this release:
 

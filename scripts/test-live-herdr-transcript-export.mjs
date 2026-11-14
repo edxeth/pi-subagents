@@ -1,27 +1,22 @@
 #!/usr/bin/env node
 /**
- * Herdr TUI scenario for ticket 11 (transcript export), for the orchestrator to
- * run after the merge: an interactive parent Pi in a Herdr pane launches an
- * async interactive child. The child calls a fixture tool that fails with a long
- * error, then a long fixture command that waits for the harness. While it waits,
- * the harness submits a second prompt: the parent model calls
- * `subagent_status({ who, detail: "transcript" })`, reads the guide and the
- * export it names, and names the failing tool. The harness then releases the
- * command. Checked from both session JSONL files: the transcript result names
- * an export file and the guide, the parent read the export, its answer names
+ * Live scenario for ticket 11 (transcript export) in the real Herdr app (README "herdr-core children"): a TUI parent Pi
+ * in a test space of the Herdr app launches an async interactive child. The child calls a fixture tool that fails
+ * with a long error, then a long fixture command that waits for the harness. While it waits, the harness submits a
+ * second prompt: the parent model calls `subagent_status({ who, detail: "transcript" })`, reads the guide and the
+ * export it names, and names the failing tool. The harness then releases the command. Checked from both session JSONL
+ * files: the transcript result names an export file and the guide, the parent read the export, its answer names
  * `inventory_lookup`, and the child has both tool results.
  *
  * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import process from "node:process";
-import { rootIsolationUnsetFlags } from "./live-test-common.mjs";
-import { copyLiveConfig, liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
-import { acquireLiveWindowLock } from "./live-test-guard.mjs";
-import { pollUntil, sleep } from "./live-test-poll.mjs";
+import { setup } from "./live-test-common.mjs";
+import { liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
+import { readScreen, submit, terminalStatus, withHerdrAppSpace } from "./live-test-herdr-app.mjs";
+import { pollUntil } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-transcript-export";
 
@@ -42,26 +37,6 @@ const CHILD_NAME = "inventory-worker";
 const FAILING_TOOL = "inventory_lookup";
 
 const COMMAND = "npm test -- --grep observation";
-
-const repoRoot = resolve(import.meta.dirname, "..");
-
-const extensionSource = join(repoRoot, "src", "index.ts");
-
-const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
-
-function shellQuote(value) {
-	return `'${String(value).replaceAll("'", "'\\''")}'`;
-}
-
-function herdr(args) {
-	return execFileSync("herdr", args, { cwd: repoRoot, encoding: "utf8", timeout: 10_000 });
-}
-
-function herdrQuiet(args) {
-	try {
-		execFileSync("herdr", args, { cwd: repoRoot, stdio: "ignore", timeout: 10_000 });
-	} catch {}
-}
 
 function parseJsonl(file) {
 	const events = [];
@@ -102,31 +77,15 @@ function resultText(result) {
 	return (result.message.content ?? []).map((block) => block.text ?? "").join("");
 }
 
-function createContext(liveModel) {
-	const tmpRoot = mkdtempSync(join(tmpdir(), "pi-herdr-transcript-"));
-	const configDir = join(tmpRoot, "agent");
-
-	const ctx = {
-		tmpRoot,
-		configDir,
-		agentsDir: join(configDir, "agents"),
-		sessionDir: join(tmpRoot, "sessions"),
-		workDir: join(tmpRoot, "work"),
-		startedFile: join(tmpRoot, "long-command.started"),
-		releaseFile: join(tmpRoot, "long-command.release"),
-		fixture: join(tmpRoot, "long-command.ts"),
-		historyDir: join(tmpRoot, "history"),
-		marker: `pi-subagents-herdr-transcript-${Date.now()}-${process.pid}`,
-		liveModel,
-	};
-
-	for (const dir of [ctx.agentsDir, ctx.sessionDir, ctx.workDir]) mkdirSync(dir, { recursive: true });
-	const envConfigDir = process.env.PI_CODING_AGENT_DIR;
-
-	const source =
-		envConfigDir && existsSync(join(envConfigDir, "auth.json")) ? envConfigDir : join(homedir(), ".pi", "agent");
-
-	copyLiveConfig(source, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
+function createContext() {
+	const ctx = setup("herdr-transcript");
+	ctx.workDir = join(ctx.tmpRoot, "work");
+	ctx.startedFile = join(ctx.tmpRoot, "long-command.started");
+	ctx.releaseFile = join(ctx.tmpRoot, "long-command.release");
+	ctx.fixture = join(ctx.tmpRoot, "long-command.ts");
+	ctx.historyDir = join(ctx.tmpRoot, "history");
+	ctx.marker = `pi-subagents-herdr-transcript-${Date.now().toString(36)}`;
+	mkdirSync(ctx.workDir, { recursive: true });
 
 	return ctx;
 }
@@ -163,7 +122,7 @@ export default function (pi) {
 }
 `,
 	);
-	const { model } = splitLiveTestModel(ctx.liveModel);
+	const { model } = splitLiveTestModel(ctx.model);
 	writeFileSync(
 		join(ctx.agentsDir, "transcript-worker.md"),
 		`---
@@ -176,7 +135,7 @@ parent-close-policy: terminate
 spawning: false
 extensions: ${ctx.fixture}
 model: ${model}
-${liveThinkingLine(ctx.liveModel)}trust-project: true
+${liveThinkingLine(ctx.model)}trust-project: true
 ---
 
 Call the ${FAILING_TOOL} tool exactly once with sku "SKU-4471". It fails; do not retry it. Then call the long_command tool exactly once with command "${COMMAND}". When it returns, reply with exactly CHILD-DONE.
@@ -184,36 +143,14 @@ Call the ${FAILING_TOOL} tool exactly once with sku "SKU-4471". It fails; do not
 	);
 }
 
-function parentCommand(ctx) {
-	const unset = [
-		rootIsolationUnsetFlags(),
-		"-u PI_SUBAGENT_AGENT -u PI_SUBAGENT_NAME -u PI_SUBAGENT_AUTO_EXIT -u PI_DENY_TOOLS -u PI_SUBAGENT_SURFACE -u PI_SUBAGENT_DISABLE_OBSERVATION",
-	].join(" ");
-
-	const assignments = [
-		"PI_PACKAGE_DIR=",
-		"PI_SUBAGENT_EXTENSIONS=",
-		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
-		"PI_SUBAGENT_MUX=herdr",
-		`PI_SUBAGENT_PI_COMMAND=${shellQuote(piBin)}`,
-		`PI_CODING_AGENT_DIR=${shellQuote(ctx.configDir)}`,
-		`PI_ARTIFACT_PROJECT_ROOT=${shellQuote(ctx.historyDir)}`,
-	].join(" ");
-
-	const args = [
-		shellQuote(piBin),
-		"--model",
-		shellQuote(ctx.liveModel),
-		"--no-approve",
-		"--no-extensions",
-		"-e",
-		shellQuote(extensionSource),
-		"--session-dir",
-		shellQuote(ctx.sessionDir),
-		"--no-context-files",
-	].join(" ");
-
-	return `cd ${shellQuote(ctx.workDir)} && env ${unset} ${assignments} ${args}`;
+/** The parent's environment beyond the root isolation of `rootPiCommand`. */
+function parentEnv(ctx) {
+	return {
+		// The observation under test must be on, whatever the shell carries.
+		PI_SUBAGENT_DISABLE_OBSERVATION: "",
+		// The exports land under the artifact root.
+		PI_ARTIFACT_PROJECT_ROOT: ctx.historyDir,
+	};
 }
 
 const LAUNCH_PROMPT =
@@ -252,32 +189,21 @@ async function waitFor(label, step) {
 	return value;
 }
 
-async function runScenario(ctx) {
-	const created = JSON.parse(
-		herdr(["tab", "create", "--cwd", ctx.workDir, "--label", `${ctx.marker} parent`, "--no-focus"]),
-	).result;
-
-	const paneId = (created.root_pane ?? created.pane).pane_id;
-	herdr(["pane", "run", paneId, parentCommand(ctx)]);
-	await waitFor("parent startup", () =>
-		herdr(["pane", "read", paneId, "--source", "recent", "--lines", "100", "--format", "text"]).includes(
-			"escape interrupt",
-		)
-			? true
-			: undefined,
-	);
-	herdr(["pane", "send-text", paneId, LAUNCH_PROMPT]);
-	await sleep(1000);
-	herdr(["pane", "send-keys", paneId, "Enter"]);
+async function runScenario(ctx, space) {
+	const pi = await space.startPi(ctx, { cwd: ctx.workDir, env: parentEnv(ctx) });
+	submit(pi.terminal, LAUNCH_PROMPT);
 
 	// The child has failed in a tool and now waits in the long command; the parent's launch turn has ended.
 	await waitFor("the child's long command", () => (existsSync(ctx.startedFile) ? true : undefined));
 	await waitFor("the parent's launch reply", () =>
 		parentSession(ctx)?.events.some((e) => assistantText(e).includes(LAUNCHED_TEXT)) ? true : undefined,
 	);
-	herdr(["pane", "send-text", paneId, DIAGNOSE_PROMPT]);
-	await sleep(1000);
-	herdr(["pane", "send-keys", paneId, "Enter"]);
+	// The launch turn has ended (Pi reports `done` after a turn, `idle` before the first): the second prompt starts a
+	// new turn instead of steering the first.
+	await waitFor("the parent's launch turn to end", () =>
+		["idle", "done"].includes(terminalStatus(pi.terminal)) ? true : undefined,
+	);
+	submit(pi.terminal, DIAGNOSE_PROMPT);
 
 	const observed = await waitFor("the parent's diagnosis", () => {
 		const parent = parentSession(ctx);
@@ -285,6 +211,8 @@ async function runScenario(ctx) {
 		const answer = parent?.events.map(assistantText).find((text) => text.includes(DONE_TEXT));
 
 		return status && answer ? { parent, status, answer } : undefined;
+	}).catch((error) => {
+		throw new Error(`${error.message}\nparent screen:\n${readScreen(pi.terminal, { history: 60 })}`, { cause: error });
 	});
 
 	const exportPath = /transcript exported to (\S+)$/m.exec(resultText(observed.status))?.[1];
@@ -333,7 +261,6 @@ async function runScenario(ctx) {
 		exportPath,
 		diagnosis: observed.answer,
 		statusText,
-		tabId: created.tab.tab_id,
 	};
 }
 
@@ -342,35 +269,26 @@ async function main() {
 
 	if (process.env[OPT_IN_ENV] !== "1" || !liveModel) {
 		console.log(
-			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 and ${LIVE_MODEL_ENV} to run it. No Herdr panes were created.`,
+			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 and ${LIVE_MODEL_ENV} to run it. No Herdr spaces or terminals were created.`,
 		);
 
 		return;
 	}
 
-	const releaseLock = acquireLiveWindowLock(SCRIPT_NAME);
-	const ctx = createContext(liveModel);
+	const ctx = createContext();
 
 	try {
 		writeFixtures(ctx);
-		const result = await runScenario(ctx);
-		herdrQuiet(["tab", "close", result.tabId]);
+
+		const result = await withHerdrAppSpace(
+			{ script: SCRIPT_NAME, name: ctx.marker, folder: ctx.workDir, ctx },
+			(space) => runScenario(ctx, space),
+		);
+
 		console.log(JSON.stringify({ status: "passed", script: SCRIPT_NAME, liveModel, ...result }, null, 2));
 	} finally {
 		writeFileSync(ctx.releaseFile, "go");
-
-		for (const tab of JSON.parse(herdr(["tab", "list"])).result?.tabs ?? []) {
-			if (String(tab.label ?? "").includes(ctx.marker)) herdrQuiet(["tab", "close", tab.tab_id]);
-		}
-
-		try {
-			execFileSync("pkill", ["-f", ctx.tmpRoot], { stdio: "ignore" });
-		} catch {}
-
-		releaseLock();
-
-		if (process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1") console.error(`kept temp dir: ${ctx.tmpRoot}`);
-		else rmSync(ctx.tmpRoot, { recursive: true, force: true });
+		ctx.cleanup();
 	}
 }
 

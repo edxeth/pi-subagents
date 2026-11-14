@@ -8,20 +8,21 @@
  * The child (mode interactive, auto-exit true) first holds in hold_step (the
  * child fixture's tool) until the parent's launch run has settled, so its
  * question finds the parent idle; it then asks once with subagent_message
- * (kind "question") and ends its turn. The parent is a TUI
- * Pi in a Herdr tab; the question wakes it, and it calls parent_hold (a
- * fixture tool that holds until the harness releases it) before it answers,
- * so the harness can watch the child wait.
+ * (kind "question") and ends its turn. The parent is a TUI Pi in a tab of a
+ * Herdr app test space (PI_SUBAGENT_HERDR_PLACEMENT=tab, so the child's
+ * terminal is shown in a tab of its own); the question wakes it, and it calls
+ * parent_hold (a fixture tool that holds until the harness releases it) before
+ * it answers, so the harness can watch the child wait.
  *
- * - answer: the child is idle, its tab is open, its footer shows the wait,
+ * - answer: the child is idle, its terminal is shown, its footer shows the wait,
  *   and no exit sidecar exists while the question is open. The harness then
  *   releases the parent, whose reply wakes the child; the child reports the
- *   code word and its tab closes. Asserted: the question accepted (idle
+ *   code word and Pi removes its terminal. Asserted: the question accepted (idle
  *   parent), one parent run between the question and the release (the wake),
  *   the wait (pane open, no sidecar, no subagent_done, no shutdown), the reply
  *   receipt "waiting for your answer to m-…; this reply ends its wait", one
  *   reply envelope that the child's model saw, a child run after the reply, the parent's result
- *   "completed" with no "needs input", the tab closed.
+ *   "completed" with no "needs input", the child's terminal removed.
  * - takeover: the same start; the harness presses Escape in the child's pane
  *   during the wait (operator takeover). Asserted: the footer says auto-exit
  *   is disabled and no outcome follows in a 15 s window. The harness types
@@ -34,7 +35,7 @@
  *   ignore questions. Asserted: no reply, the child's run ends about 20 s
  *   after it asked, the parent gets one "needs input" (subagent_ping) with
  *   the question and no completed or failed result (never a timeout), and
- *   the child's tab closes.
+ *   the child's terminal is removed.
  * - parent-gone: the answer start; while the child waits, the harness
  *   SIGKILLs the parent's Pi process (a SIGKILL skips the parent's shutdown
  *   policy, so the child outlives it). Asserted: the child's run ends within
@@ -42,8 +43,8 @@
  *   parent-presence watch, README "Waiting for the answer"); its exit sidecar
  *   is a "needs input" ping whose message starts with the question; no
  *   subagent_done and no completed result; its Pi process exits within 10 s.
- *   Its tab stays open (only the parent closes a child's tab), so the harness
- *   closes it and kills what is left. Recorded: the time from the kill to the
+ *   Its terminal stays listed (only the parent removes a child's terminal), so
+ *   the space's cleanup removes it, and the harness kills what is left. Recorded: the time from the kill to the
  *   sidecar write.
  * - reload-answer: the answer start; the harness types /reload in the
  *   waiting child's pane. Asserted: one reload shutdown and a reload session
@@ -57,32 +58,35 @@
  *   reload go on, so the new runtime's start finds the answer waiting in the
  *   inbox. Asserted: the receipt "waiting for your answer to m-…; this reply
  *   ends its wait", one envelope the model saw, a child run, a completed
- *   result with no "needs input", the tab closed.
+ *   result with no "needs input", the child's terminal removed.
  * - off: the control with PI_SUBAGENT_DISABLE_MESSAGING=1 for the parent and
  *   so for the child: no subagent_message tool, no question, a completed
- *   result, the tab closes.
+ *   result, the child's terminal removed.
  * - idle-answer: the answer start with an agent file that sets idle-timeout:
  *   20; the harness holds the parent for longer than that budget. Asserted:
  *   every sample across the budget shows the wait and the child's declared
  *   wait beside its session (<session>.wait; README "Waiting for the answer"),
  *   so the parent's interactive clock never stops the pane child; then the
  *   answer checks, and the declaration is gone after the child's report. A
- *   checkout before the declared wait closes the child's tab at the budget
- *   with a time-limit result.
+ *   checkout before the declared wait closes the child at the budget with a
+ *   time-limit result.
  *
  * Every agent file is written before the parent starts (the parent reads its
  * agent catalog at session start); the config root drops the copied theme
  * setting; prompts are submitted after startup, with Enter re-sent until the
  * session records them. Built like test-live-herdr-question.mjs, with
- * live-comms-matrix-common.mjs (child fixture, session readers, evidence).
+ * live-comms-matrix-common.mjs (child fixture, session readers, evidence) and
+ * live-test-herdr-app.mjs (one test space in the running Herdr app; each
+ * scenario starts its TUI parent in a new tab of that space, and the space and
+ * every terminal below it are removed afterwards).
  * PI_SUBAGENT_LIVE_EVIDENCE_DIR receives a summary, the sessions and the
  * fixture logs per scenario.
  *
- * Needs Herdr and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-wait-answer.mjs [answer] [takeover] [deadline] [parent-gone] [reload-answer] [reload-window] [off]
+ * Needs the running Herdr app (herdr-core and herdr-app on PATH) and a model:
+ * PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]
+ * node scripts/test-live-herdr-wait-answer.mjs [answer] [takeover] [deadline] [parent-gone] [reload-answer] [reload-window] [off] [idle-answer]
  * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -97,7 +101,6 @@ import {
 	classifyPair,
 	createChecks,
 	envelopeEntries,
-	extensionSource,
 	holdReload,
 	lastAssistantText,
 	prepareMatrixRoot,
@@ -115,23 +118,24 @@ import {
 	toolResults,
 	waitUntil,
 } from "./live-comms-matrix-common.mjs";
+import { getUserText, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import {
-	getUserText,
-	listJsonlFiles,
-	parseJsonl,
-	rootIsolationBlankAssignments,
-	rootIsolationUnsetFlags,
-	setup,
-	writeAgent,
-} from "./live-test-common.mjs";
-import { acquireLiveWindowLock } from "./live-test-guard.mjs";
+	descendantTerminals,
+	footerOf,
+	isShownPane,
+	pressKeys,
+	readScreen,
+	submit,
+	terminalFacts,
+	withHerdrAppSpace,
+} from "./live-test-herdr-app.mjs";
 import { sleep } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-wait-answer";
 
 const STEP_TIMEOUT_MS = 240_000;
 
-/** How long an auto-exit interactive child's tab may stay open after the parent recorded its result. */
+/** How long an auto-exit interactive child's terminal may stay listed after the parent recorded its result. */
 const PANE_CLOSE_TIMEOUT_MS = 60_000;
 
 /** How long the harness watches a waiting child before it lets the parent answer. */
@@ -174,9 +178,6 @@ const QUESTION = "What is the code word?";
 const WAIT_STATUS = "Waiting for your parent's answer to";
 
 const TAKEOVER_STATUS = "Auto-exit disabled";
-
-/** The rule line above the Pi TUI footer. */
-const FOOTER_RULE = "────";
 
 /** How often the harness looks for the reload shutdown. */
 const RELOAD_POLL_MS = 20;
@@ -223,61 +224,59 @@ const SCENARIOS = {
 	"idle-answer": { agent: IDLE_AGENT, name: "wait-idl", code: "CURLEW-" + process.pid, messaging: true, answers: true },
 };
 
-function shellQuote(value) {
-	return "'" + String(value).replaceAll("'", "'\\''") + "'";
+/** The child terminals below the parent's terminal that the scenario has seen so far, with the facts they were first seen with. */
+function recordChildTerminals(run) {
+	for (const address of descendantTerminals(run.parentTerminal)) {
+		if (run.childTerminals.has(address)) continue;
+		const facts = terminalFacts(address);
+
+		if (facts) run.childTerminals.set(address, facts);
+	}
 }
 
-function runHerdr(args) {
-	return execFileSync("herdr", args, { encoding: "utf8", timeout: 10_000 });
+/** The seen child terminals that herdr-core still lists (live or finished). */
+function listedChildTerminals(run) {
+	return [...run.childTerminals.keys()].filter((address) => terminalFacts(address) !== undefined);
 }
 
-function herdrResult(operation, args) {
-	const envelope = JSON.parse(runHerdr(args));
+/** The child's live terminal that the app shows as a pane, or undefined once it is gone. */
+function childPane(run) {
+	recordChildTerminals(run);
 
-	if (envelope?.error) throw new Error("herdr " + operation + " failed: " + JSON.stringify(envelope.error));
+	return [...run.childTerminals.keys()].find((address) => {
+		const facts = terminalFacts(address);
 
-	if (!isJsonObject(envelope?.result)) throw new Error("herdr " + operation + " returned no result");
-
-	return envelope.result;
+		return facts?.state === "live" && isShownPane(facts);
+	});
 }
 
-function closeQuiet(kind, id) {
-	if (!id) return;
+/** Whether the child's terminal opened and Pi has removed it since. */
+function childRemoved(run) {
+	recordChildTerminals(run);
+
+	return run.childTerminals.size > 0 && listedChildTerminals(run).length === 0;
+}
+
+/** Whether every child terminal seen was shown as a pane in a tab other than the parent's (placement tab). */
+function childShownInOwnTab(run) {
+	const seen = [...run.childTerminals.values()];
+
+	return seen.length > 0 && seen.every((facts) => isShownPane(facts) && facts.labels["herdr.tab"] !== run.parentTab);
+}
+
+function childTerminalsDetail(run) {
+	return JSON.stringify({
+		seen: [...run.childTerminals].map(([address, facts]) => ({ address, labels: facts.labels })),
+		listed: listedChildTerminals(run),
+		parentTab: run.parentTab,
+	});
+}
+
+function getScreen(terminal) {
+	if (!terminal) return "(no terminal)";
 
 	try {
-		execFileSync("herdr", [kind, "close", id], { stdio: "ignore", timeout: 10_000 });
-	} catch {}
-}
-
-function listTabs() {
-	const result = herdrResult("tab list", ["tab", "list"]);
-
-	return Array.isArray(result.tabs) ? result.tabs : [];
-}
-
-/** The ids of the Herdr tabs whose label names the child (its launch name or its agent). */
-function childTabIds(scenario) {
-	return listTabs()
-		.filter((tab) =>
-			[scenario.name, scenario.agent].some((needle) => (readJsonString(tab?.label) ?? "").includes(needle)),
-		)
-		.map((tab) => readJsonString(tab.tab_id))
-		.filter(Boolean);
-}
-
-/** The pane of the child's tab, or undefined once the tab is gone. */
-function childPane(scenario) {
-	const tabs = childTabIds(scenario);
-	const panes = herdrResult("pane list", ["pane", "list"]).panes;
-
-	return (Array.isArray(panes) ? panes : [])
-		.map((pane) => (tabs.includes(pane?.tab_id) ? readJsonString(pane.pane_id) : undefined))
-		.find(Boolean);
-}
-
-function getScreen(paneId, source = "recent") {
-	try {
-		return runHerdr(["pane", "read", paneId, "--source", source, "--lines", "100", "--format", "text"]);
+		return readScreen(terminal, { history: 100 });
 	} catch (error) {
 		return error instanceof Error ? error.message : String(error);
 	}
@@ -337,40 +336,27 @@ function isIdle(events) {
 	return events.length === 0 || events.at(-1)?.event === "agent_settled" || events.at(-1)?.event === "session_start";
 }
 
-function buildParentCommand(ctx, run, messaging) {
-	const env = [
-		rootIsolationBlankAssignments(),
-		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
-		"PI_SUBAGENT_MUX=herdr",
-		"PI_SUBAGENT_HERDR_PLACEMENT=tab",
-		"PI_SUBAGENT_DISABLE_MESSAGING=" + (messaging ? "" : "1"),
-		"PI_CODING_AGENT_DIR=" + shellQuote(ctx.configDir),
-		"PI_ARTIFACT_PROJECT_ROOT=" + shellQuote(join(ctx.tmpRoot, "artifacts")),
-		"PI_SUBAGENT_LIVE_MARKERS=" + shellQuote(run.markers),
-	].join(" ");
-
-	const args = [
-		"pi",
-		"--model",
-		shellQuote(ctx.model),
-		"--no-approve",
-		"--no-extensions",
-		"-e",
-		shellQuote(extensionSource),
-		"-e",
-		shellQuote(run.parentFixture),
-		"--session-dir",
-		shellQuote(run.sessionDir),
-		"--no-context-files",
-	];
-
-	return "cd " + shellQuote(run.workDir) + " && env " + rootIsolationUnsetFlags() + " " + env + " " + args.join(" ");
+/** Start the parent's TUI Pi in the scenario's tab; resolves once it reports idle. */
+function startParent(ctx, space, run, messaging) {
+	return space.startPi(
+		{ ...ctx, sessionDir: run.sessionDir },
+		{
+			terminal: run.parentTerminal,
+			cwd: run.workDir,
+			args: ["-e", run.parentFixture],
+			env: {
+				PI_SUBAGENT_HERDR_PLACEMENT: "tab",
+				PI_SUBAGENT_DISABLE_MESSAGING: messaging ? "" : "1",
+				PI_SUBAGENT_LIVE_MARKERS: run.markers,
+			},
+		},
+	);
 }
 
 async function waitFor(what, step, run, timeoutMs = STEP_TIMEOUT_MS) {
 	const value = await waitUntil(step, undefined, timeoutMs);
 
-	if (value === undefined) throw new Error("Timed out waiting for " + what + ".\n" + getScreen(run.parentPane));
+	if (value === undefined) throw new Error("Timed out waiting for " + what + ".\n" + getScreen(run.parentTerminal));
 
 	return value;
 }
@@ -385,16 +371,17 @@ function findParent(run) {
 	return { file: undefined, events: [] };
 }
 
-/** Type text into a pane and press Enter until recorded() says the session took it. */
-async function submit(pane, text, recorded) {
-	runHerdr(["pane", "send-text", pane, text]);
-	await sleep(500);
+/** Submit text to a terminal and press Enter again until recorded() says the session took it. */
+async function submitUntil(terminal, text, recorded) {
+	submit(terminal, text);
 	const deadline = Date.now() + 60_000;
+	let first = true;
 
 	// Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land.
 	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
 	while (Date.now() < deadline) {
-		runHerdr(["pane", "send-keys", pane, "Enter"]);
+		if (!first) pressKeys(terminal, "enter");
+		first = false;
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
@@ -405,13 +392,13 @@ async function submit(pane, text, recorded) {
 	}
 	/* oxlint-enable no-await-in-loop */
 
-	throw new Error("The pane never took " + JSON.stringify(text) + ":\n" + getScreen(pane));
+	throw new Error("The terminal never took " + JSON.stringify(text) + ":\n" + getScreen(terminal));
 }
 
 /** Type a prompt into the idle parent. */
 async function prompt(run, text) {
 	await waitFor("the parent to be idle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
-	await submit(run.parentPane, text, () => getUserText(findParent(run).events).includes(text));
+	await submitUntil(run.parentTerminal, text, () => getUserText(findParent(run).events).includes(text));
 }
 
 /** The parent's only prompt: launch the child, answer (or ignore) its question, never resume or relaunch it. */
@@ -493,29 +480,17 @@ function childEventsAfter(run, agent, name, after) {
 }
 
 /**
- * The footer of a Pi TUI screen: the lines below its last rule. Statuses show
- * there; the conversation above can still quote a status text in a
- * notification after the status is gone.
- */
-function footerOf(screen) {
-	const lines = screen.split("\n");
-	const rule = lines.findLastIndex((line) => line.startsWith(FOOTER_RULE));
-
-	return rule === -1 ? "" : lines.slice(rule + 1).join("\n");
-}
-
-/**
- * What the harness sees of a child that should wait: its tab, its pane's
+ * What the harness sees of a child that should wait: its shown terminal, its
  * footer, its exit sidecar, and its fixture log since an instant.
  */
 function waitFacts(run, scenario, since) {
 	const child = childSession(run, scenario.agent);
-	const pane = childPane(scenario);
-	const footer = pane ? footerOf(getScreen(pane, "visible")) : "";
+	const pane = childPane(run);
+	const footer = pane ? footerOf(readScreen(pane)) : "";
 	const events = readAgentEvents(run.markers, scenario.agent).filter((event) => event.at > since);
 
 	return {
-		tabOpen: childTabIds(scenario).length > 0,
+		tabOpen: pane !== undefined,
 		pane,
 		footer,
 		footerWaits: footer.includes(WAIT_STATUS),
@@ -621,11 +596,7 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 
 	await waitFor("the parent to record the child's result", () => outcomeRecorded(run), run);
 
-	const paneClosed = await waitUntil(
-		() => (childTabIds(scenario).length === 0 ? true : undefined),
-		undefined,
-		PANE_CLOSE_TIMEOUT_MS,
-	);
+	const paneClosed = await waitUntil(() => (childRemoved(run) ? true : undefined), undefined, PANE_CLOSE_TIMEOUT_MS);
 
 	await waitFor("the parent to settle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	const parent = findParent(run);
@@ -692,9 +663,9 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 	);
 	checks.check("the child's report quotes the code word", report.includes(code), report);
 	checks.check(
-		"the child's tab closed after its report",
-		run.childTabs.length > 0 && paneClosed === true,
-		"tabs " + run.childTabs.join(","),
+		"the child's terminal was shown in a tab of its own and removed after its report",
+		childShownInOwnTab(run) && paneClosed === true,
+		childTerminalsDetail(run),
 	);
 	checks.check(
 		"no letter stays in the parent's inbox",
@@ -792,11 +763,11 @@ async function scenarioTakeover(_ctx, run, checks, scenario) {
 		run,
 		30_000,
 	);
-	const pane = childPane(scenario);
+	const pane = childPane(run);
 
 	if (!pane) throw new Error("The child's pane is gone before the takeover.");
 	const escapedAt = Date.now();
-	runHerdr(["pane", "send-keys", pane, "esc"]);
+	pressKeys(pane, "esc");
 	await waitFor(
 		"the child's footer to show the takeover",
 		() => (waitFacts(run, scenario, escapedAt).footerTakeover ? true : undefined),
@@ -824,14 +795,14 @@ async function scenarioTakeover(_ctx, run, checks, scenario) {
 		JSON.stringify(samples.at(-1)),
 	);
 
-	await submit(pane, "/auto-exit", () => (waitFacts(run, scenario, escapedAt).footerTakeover ? undefined : true));
+	await submitUntil(pane, "/auto-exit", () => (waitFacts(run, scenario, escapedAt).footerTakeover ? undefined : true));
 	checks.check(
 		"/auto-exit re-armed the normal-end rules (the takeover footer is gone)",
 		!waitFacts(run, scenario, escapedAt).footerTakeover,
 	);
 
 	const promptedAt = Date.now();
-	await submit(pane, OPERATOR_PROMPT, () =>
+	await submitUntil(pane, OPERATOR_PROMPT, () =>
 		getUserText(childSession(run, scenario.agent).events).includes(OPERATOR_PROMPT),
 	);
 
@@ -889,11 +860,7 @@ async function scenarioDeadline(_ctx, run, checks, scenario) {
 	const waiting = waitFacts(run, scenario, start.settled.at);
 	await waitFor("the parent to record the child's outcome", () => outcomeRecorded(run), run);
 
-	const paneClosed = await waitUntil(
-		() => (childTabIds(scenario).length === 0 ? true : undefined),
-		undefined,
-		PANE_CLOSE_TIMEOUT_MS,
-	);
+	const paneClosed = await waitUntil(() => (childRemoved(run) ? true : undefined), undefined, PANE_CLOSE_TIMEOUT_MS);
 
 	await waitFor("the parent to settle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	const parent = findParent(run);
@@ -931,9 +898,9 @@ async function scenarioDeadline(_ctx, run, checks, scenario) {
 		content,
 	);
 	checks.check(
-		"the child's tab closed",
-		run.childTabs.length > 0 && paneClosed === true,
-		"tabs " + run.childTabs.join(","),
+		"the child's terminal was shown in a tab of its own and removed",
+		childShownInOwnTab(run) && paneClosed === true,
+		childTerminalsDetail(run),
 	);
 	checks.record(
 		"pair",
@@ -1009,9 +976,9 @@ async function scenarioParentGone(_ctx, run, checks, scenario) {
 	);
 
 	const killToExitMs = Date.now() - killedAt;
-	// The parent closes an interactive child's tab when it records the outcome (src/runtime/interactive-watch.ts);
-	// a dead parent never does, so the pane's shell outlives the child's Pi, and the harness closes the tab.
-	const tabOpenAfterExit = childTabIds(scenario).length > 0;
+	// The parent removes an interactive child's terminal when it records the outcome (src/runtime/interactive-watch.ts);
+	// a dead parent never does, so the terminal stays listed after the child's Pi exits; the space's cleanup removes it.
+	const tabOpenAfterExit = listedChildTerminals(run).length > 0;
 
 	const parent = findParent(run);
 	const child = childSession(run, agent);
@@ -1061,7 +1028,7 @@ async function scenarioParentGone(_ctx, run, checks, scenario) {
 		killToExitMs + " ms from the kill to the exit, as polled; pids " + childPids.join(","),
 	);
 	checks.record("kill to sidecar write (ms)", killToSidecarMs);
-	checks.record("child tab still open after its Pi exited (only a live parent closes it)", tabOpenAfterExit);
+	checks.record("child terminal still listed after its Pi exited (only a live parent removes it)", tabOpenAfterExit);
 	checks.record(
 		"pair",
 		classifyPair(withoutParentHold(parent.events), childToolNames(run.markers, agent), CHILD_TOOLS),
@@ -1099,15 +1066,14 @@ async function typeReload(run, scenario, pane) {
 			(event) => event.event === "shutdown" && event.reason === "reload" && event.at >= since,
 		);
 
-	runHerdr(["pane", "send-text", pane, "/reload"]);
-	await sleep(500);
+	submit(pane, "/reload");
 	const deadline = Date.now() + 30_000;
 	let enters = 0;
 
 	// Sequential on purpose: Enter again when the command menu took the first one; poll fast to catch the reload window.
 	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
 	while (Date.now() < deadline) {
-		runHerdr(["pane", "send-keys", pane, "Enter"]);
+		if (enters > 0) pressKeys(pane, "enter");
 		enters += 1;
 		const settle = Date.now() + 4000;
 
@@ -1150,7 +1116,7 @@ async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 		run,
 		30_000,
 	);
-	const pane = childPane(scenario);
+	const pane = childPane(run);
 
 	if (!pane) throw new Error("The child's pane is gone before the reload.");
 	const reloadedAt = Date.now();
@@ -1211,7 +1177,7 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 		30_000,
 	);
 	await waitFor("the parent to settle after the question", () => (isIdle(parentEvents(run)) ? true : undefined), run);
-	const pane = childPane(scenario);
+	const pane = childPane(run);
 
 	if (!pane) throw new Error("The child's pane is gone before the reload.");
 	const marker = childSession(run, agent).marker;
@@ -1257,11 +1223,7 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 
 	await waitFor("the parent to record the child's result", () => outcomeRecorded(run), run);
 
-	const paneClosed = await waitUntil(
-		() => (childTabIds(scenario).length === 0 ? true : undefined),
-		undefined,
-		PANE_CLOSE_TIMEOUT_MS,
-	);
+	const paneClosed = await waitUntil(() => (childRemoved(run) ? true : undefined), undefined, PANE_CLOSE_TIMEOUT_MS);
 
 	await waitFor("the parent to settle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	const parent = findParent(run);
@@ -1325,9 +1287,9 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 	);
 	checks.check("the child's report quotes the code word", report.includes(code), report);
 	checks.check(
-		"the child's tab closed after its report",
-		run.childTabs.length > 0 && paneClosed === true,
-		"tabs " + run.childTabs.join(","),
+		"the child's terminal was shown in a tab of its own and removed after its report",
+		childShownInOwnTab(run) && paneClosed === true,
+		childTerminalsDetail(run),
 	);
 	checks.record(
 		"pair",
@@ -1360,11 +1322,7 @@ async function scenarioOff(_ctx, run, checks, scenario) {
 	await prompt(run, launchPrompt(run, scenario));
 	await waitFor("the parent to record the child's result", () => outcomeRecorded(run), run);
 
-	const paneClosed = await waitUntil(
-		() => (childTabIds(scenario).length === 0 ? true : undefined),
-		undefined,
-		PANE_CLOSE_TIMEOUT_MS,
-	);
+	const paneClosed = await waitUntil(() => (childRemoved(run) ? true : undefined), undefined, PANE_CLOSE_TIMEOUT_MS);
 
 	await waitFor("the parent to settle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	const parent = findParent(run);
@@ -1391,9 +1349,9 @@ async function scenarioOff(_ctx, run, checks, scenario) {
 	);
 	checks.check("the child ended with a report", report.trim().length > 0, report);
 	checks.check(
-		"the child's tab closed after its report",
-		run.childTabs.length > 0 && paneClosed === true,
-		"tabs " + run.childTabs.join(","),
+		"the child's terminal was shown in a tab of its own and removed after its report",
+		childShownInOwnTab(run) && paneClosed === true,
+		childTerminalsDetail(run),
 	);
 	checks.record(
 		"pair",
@@ -1481,7 +1439,7 @@ function killIfRunning(pid) {
 }
 
 /**
- * After the tabs closed: SIGKILL every scenario process still running (the
+ * After the scenario: SIGKILL every scenario process still running (the
  * parent's Pi, every process of the child's agent) and wait until none runs.
  * A SIGKILLed parent never ran its shutdown policy, so nothing else ends the
  * child.
@@ -1503,15 +1461,12 @@ async function killScenarioProcesses(run, scenario) {
 	return { pids, killed, surviving: pids.filter((pid) => isProcessAlive(pid)) };
 }
 
-/** Remember the child's tab as soon as it opens, so the close can be checked against it. */
-async function watchChildTabs(run, scenario, stop) {
+/** Remember the child's terminal as soon as it opens, so its removal can be checked against it. */
+async function watchChildTerminals(run, stop) {
 	// Polling is sequential by nature.
 	/* oxlint-disable no-await-in-loop -- intentional polling */
 	while (!stop.done) {
-		for (const id of childTabIds(scenario)) {
-			if (!run.childTabs.includes(id)) run.childTabs.push(id);
-		}
-
+		if (run.parentTerminal) recordChildTerminals(run);
 		await sleep(POLL_MS);
 	}
 	/* oxlint-enable no-await-in-loop */
@@ -1528,7 +1483,7 @@ const RUNNERS = {
 	"idle-answer": scenarioIdleAnswer,
 };
 
-async function runScenario(ctx, name) {
+async function runScenario(ctx, space, name) {
 	const scenario = SCENARIOS[name];
 
 	const run = {
@@ -1538,44 +1493,26 @@ async function runScenario(ctx, name) {
 		markers: join(ctx.tmpRoot, "markers", name),
 		logDir: join(ctx.tmpRoot, "logs", name),
 		parentFixture: join(ctx.tmpRoot, "parent-fixture-" + name + ".ts"),
-		parentPane: "",
+		parentTerminal: "",
 		parentTab: "",
-		childTabs: [],
+		childTerminals: new Map(),
 	};
 
 	for (const dir of [run.workDir, run.sessionDir, run.markers, run.logDir]) mkdirSync(dir, { recursive: true });
 	writeParentFixture(run.parentFixture, run.logDir);
 	const checks = createChecks(name);
 	const stop = { done: false };
-	const watcher = watchChildTabs(run, scenario, stop);
+	const watcher = watchChildTerminals(run, stop);
 	const startedAt = Date.now();
 	let result = { parent: undefined, child: undefined, summary: {} };
 
 	console.log("\n== " + name + " (" + ctx.model + ") ==");
 
 	try {
-		const created = herdrResult("tab create", [
-			"tab",
-			"create",
-			"--cwd",
-			run.workDir,
-			"--label",
-			run.marker,
-			"--no-focus",
-		]);
-
-		run.parentPane = created.root_pane?.pane_id ?? created.pane?.pane_id ?? "";
-		run.parentTab = created.tab?.tab_id ?? "";
-
-		if (!run.parentPane || !run.parentTab)
-			throw new Error("Herdr did not create the parent tab: " + JSON.stringify(created));
-		runHerdr(["pane", "run", run.parentPane, buildParentCommand(ctx, run, scenario.messaging)]);
-		await waitFor(
-			"the parent Pi to start",
-			() => (/escape interrupt|ctrl\+o|Model scope:/.test(getScreen(run.parentPane)) ? true : undefined),
-			run,
-			30_000,
-		);
+		const { tab, terminal } = await space.newTab(name);
+		run.parentTab = tab;
+		run.parentTerminal = terminal;
+		await startParent(ctx, space, run, scenario.messaging);
 		result = await RUNNERS[name](ctx, run, checks, scenario);
 	} catch (error) {
 		checks.check("scenario ran to the end", false, error instanceof Error ? error.message : String(error));
@@ -1584,10 +1521,7 @@ async function runScenario(ctx, name) {
 		await watcher;
 		releaseParent(run);
 		releaseAll(run.markers);
-
-		for (const id of childTabIds(scenario)) closeQuiet("tab", id);
-		closeQuiet("tab", run.parentTab);
-		closeQuiet("pane", run.parentPane);
+		// The space's cleanup removes this tab's terminals once every scenario has run.
 		const leftovers = await killScenarioProcesses(run, scenario);
 
 		checks.check(
@@ -1609,6 +1543,8 @@ async function runScenario(ctx, name) {
 			child: result.child?.file ?? childSession(run, scenario.agent).file,
 			"child-exit": result.summary.sidecarPath,
 			"parent-events": join(run.logDir, "parent-events.jsonl"),
+			// The trace log of every Pi of the run (rootPiCommand), up to the end of this scenario.
+			"subagent-trace": join(ctx.tmpRoot, "subagent-trace.log"),
 		},
 		run.markers,
 	);
@@ -1637,7 +1573,7 @@ async function main() {
 		console.log(
 			"SKIP " +
 				SCRIPT_NAME +
-				": set PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]. No Herdr surfaces were created.",
+				": set PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]. No Herdr spaces or terminals were created.",
 		);
 
 		return;
@@ -1651,11 +1587,6 @@ async function main() {
 			throw new Error("Unknown scenario " + JSON.stringify(name) + "; choose from " + known.join(", ") + ".");
 	}
 
-	const status = JSON.parse(runHerdr(["status", "server", "--json"]));
-
-	if (status.running !== true || status.compatible !== true)
-		throw new Error("Herdr server is not ready: " + JSON.stringify(status));
-	const releaseLock = acquireLiveWindowLock(SCRIPT_NAME);
 	const ctx = setup("herdr-wait-answer");
 	const rows = [];
 
@@ -1663,14 +1594,17 @@ async function main() {
 		prepareMatrixRoot(ctx);
 		dropCopiedTheme(ctx);
 		writeScenarioAgents(ctx);
-
-		for (const name of names.length > 0 ? names : known) {
-			// Scenarios share one Herdr server and one config root; they run one after another.
-			// oxlint-disable-next-line no-await-in-loop
-			rows.push(await runScenario(ctx, name));
-		}
+		await withHerdrAppSpace(
+			{ script: SCRIPT_NAME, name: "pi-subagents-wait-answer-" + Date.now().toString(36), folder: ctx.tmpRoot, ctx },
+			async (space) => {
+				for (const name of names.length > 0 ? names : known) {
+					// Scenarios share one test space and one config root; they run one after another.
+					// oxlint-disable-next-line no-await-in-loop
+					rows.push(await runScenario(ctx, space, name));
+				}
+			},
+		);
 	} finally {
-		releaseLock();
 		ctx.cleanup();
 	}
 

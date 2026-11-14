@@ -10,7 +10,15 @@ import {
 	readJsonObject,
 	readJsonString,
 } from "../session/session-json.ts";
+import { isHerdrCoreTerminalMissing } from "./herdr-core.ts";
 import { readScreenAsync } from "./io.ts";
+
+/**
+ * How many screen reads in a row may fail before the watch gives the child up. A read of a terminal that is still
+ * there can fail once, as an `hc read` that hit its CLI timeout while a child Pi started; a read that says the
+ * terminal is gone ends the watch at once.
+ */
+const MAX_CONSECUTIVE_READ_FAILURES = 3;
 
 export interface PollResult {
 	reason: "done" | "ping" | "sentinel" | "error";
@@ -210,6 +218,7 @@ export async function pollForExit(
 	},
 ): Promise<PollResult> {
 	const start = Date.now();
+	let readFailures = 0;
 
 	while (true) {
 		if (signal.aborted) {
@@ -242,7 +251,8 @@ export async function pollForExit(
 			const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
 
 			if (match) return { reason: "sentinel", exitCode: parseInt(match[1], 10) };
-		} catch {
+			readFailures = 0;
+		} catch (error) {
 			if (options.sessionFile) {
 				const exitSignal = consumeSubagentExitSignal(options.sessionFile);
 
@@ -255,7 +265,12 @@ export async function pollForExit(
 				if (sentinel) return sentinel;
 			}
 
-			throw new Error("Failed to read subagent surface while polling for exit");
+			readFailures += 1;
+			const gone = error instanceof Error && isHerdrCoreTerminalMissing(error);
+
+			if (gone || readFailures >= MAX_CONSECUTIVE_READ_FAILURES) {
+				throw new Error("Failed to read subagent surface while polling for exit", { cause: error });
+			}
 		}
 
 		const elapsed = Math.floor((Date.now() - start) / 1000);

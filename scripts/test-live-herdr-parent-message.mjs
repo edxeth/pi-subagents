@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 /**
  * Live TUI scenarios for ticket 03 (ADR 0006): a TUI parent messages its
- * running children with `subagent_message`.
+ * running children with `subagent_message`. Each scenario's parent runs in a
+ * shell terminal of its own tab in a test space that live-test-herdr-app.mjs
+ * opens in the Herdr app; a background child runs in a hidden herdr-core
+ * terminal and an interactive child in a tab of its own (README "herdr-core
+ * children", placement `tab`).
  *
  * - background-note: the parent launches an async background child that parks
  *   in a fixture tool (`slow_step`). While the tool runs, the parent calls
@@ -20,28 +24,34 @@
  * the parent and the child; every verdict is read from the parent and the
  * child session JSONL plus those logs.
  *
- * Needs Herdr and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
+ * Needs the running Herdr app and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
  * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]. Optional arguments select
  * scenarios (default: both). PI_SUBAGENT_LIVE_EVIDENCE_DIR, when set, receives
  * the parent and child session JSONL, the event logs and a summary per scenario.
  */
-import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { isJsonObject, readJsonString } from "../src/session/session-json.ts";
+import { join } from "node:path";
 import {
 	getAssistantTexts,
 	getToolResults,
 	getUserText,
 	listJsonlFiles,
 	parseJsonl,
-	rootIsolationBlankAssignments,
-	rootIsolationUnsetFlags,
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
 import { splitLiveTestModel } from "./live-test-config.mjs";
-import { acquireLiveWindowLock } from "./live-test-guard.mjs";
+import {
+	closePaneOf,
+	descendantTerminals,
+	isShownPane,
+	pressKeys,
+	readScreen,
+	submit,
+	terminalFacts,
+	terminalStatus,
+	withHerdrAppSpace,
+} from "./live-test-herdr-app.mjs";
 import { pollUntil, sleep } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-parent-message";
@@ -64,63 +74,6 @@ const NOTE_QUIET_WINDOW_MS = 20_000;
 
 /** Let the child's open tool age past zero seconds before the parent sends, so the receipt names a tool with an age. */
 const TOOL_AGE_BEFORE_SEND_MS = 2000;
-
-const repoRoot = resolve(import.meta.dirname, "..");
-
-const extensionSource = join(repoRoot, "src", "index.ts");
-
-function shellQuote(value) {
-	return `'${String(value).replaceAll("'", "'\\''")}'`;
-}
-
-function runHerdr(args) {
-	return execFileSync("herdr", args, { cwd: repoRoot, encoding: "utf8", timeout: 10_000 });
-}
-
-function herdrResult(operation, args) {
-	const envelope = JSON.parse(runHerdr(args));
-
-	if (envelope?.error) throw new Error(`herdr ${operation} failed: ${JSON.stringify(envelope.error)}`);
-
-	if (!isJsonObject(envelope?.result)) throw new Error(`herdr ${operation} returned no result`);
-
-	return envelope.result;
-}
-
-function closeQuiet(kind, id) {
-	if (!id) return;
-
-	try {
-		execFileSync("herdr", [kind, "close", id], { stdio: "ignore", timeout: 10_000 });
-	} catch {}
-}
-
-/** Close the child surfaces: interactive children open their own Herdr tab, labelled with their title or agent. */
-function closeTabsLabelled(needles) {
-	const result = herdrResult("tab list", ["tab", "list"]);
-
-	for (const tab of Array.isArray(result.tabs) ? result.tabs : []) {
-		const label = readJsonString(tab?.label) ?? "";
-
-		if (needles.some((needle) => label.includes(needle))) closeQuiet("tab", readJsonString(tab.tab_id));
-	}
-}
-
-function requireHerdr() {
-	const status = JSON.parse(runHerdr(["status", "server", "--json"]));
-
-	if (status.running !== true || status.compatible !== true) {
-		throw new Error(`Herdr server is not ready: ${JSON.stringify(status)}`);
-	}
-}
-
-function getScreen(paneId) {
-	try {
-		return runHerdr(["pane", "read", paneId, "--source", "recent", "--lines", "100", "--format", "text"]);
-	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
-	}
-}
 
 /**
  * One fixture for the parent and the child: it logs run events to
@@ -172,37 +125,6 @@ function readEvents(logDir, role) {
 
 function isIdle(events) {
 	return events.at(-1)?.event === "agent_settled";
-}
-
-function buildParentCommand(ctx, fixturePath, logDir) {
-	const env = [
-		rootIsolationBlankAssignments(),
-		"PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS=1",
-		"PI_SUBAGENT_MUX=herdr",
-		"PI_SUBAGENT_HERDR_PLACEMENT=tab",
-		"PI_SUBAGENT_DISABLE_MESSAGING=",
-		`PI_CODING_AGENT_DIR=${shellQuote(ctx.configDir)}`,
-		`PI_ARTIFACT_PROJECT_ROOT=${shellQuote(join(ctx.tmpRoot, "artifacts"))}`,
-		`PI_SUBAGENT_LIVE_LOG_DIR=${shellQuote(logDir)}`,
-		`PI_SUBAGENT_LIVE_SLOW_STEP_MS=${SLOW_STEP_MS}`,
-	].join(" ");
-
-	const args = [
-		"pi",
-		"--model",
-		shellQuote(ctx.model),
-		"--no-approve",
-		"--no-extensions",
-		"-e",
-		shellQuote(extensionSource),
-		"-e",
-		shellQuote(fixturePath),
-		"--session-dir",
-		shellQuote(ctx.sessionDir),
-		"--no-context-files",
-	].join(" ");
-
-	return `cd ${shellQuote(ctx.workDir)} && env ${rootIsolationUnsetFlags()} ${env} ${args}`;
 }
 
 function writeChildAgent(ctx, scenario, fixturePath) {
@@ -293,13 +215,17 @@ function assistantTextsAfter(events, index) {
 	return getAssistantTexts(index < 0 ? [] : events.slice(index + 1));
 }
 
-async function submit(parentPane, isSubmitted) {
+/**
+ * Submit a prompt to the parent's terminal, then press Enter again every few seconds until `isSubmitted` holds: the
+ * first Enter can land before the editor has taken the pasted text.
+ */
+async function submitPrompt(parentTerminal, text, isSubmitted) {
+	submit(parentTerminal, text);
 	const deadline = Date.now() + 60_000;
 
-	// Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land.
+	// Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter.
 	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
 	while (Date.now() < deadline) {
-		runHerdr(["pane", "send-keys", parentPane, "Enter"]);
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
@@ -307,10 +233,12 @@ async function submit(parentPane, isSubmitted) {
 
 			if (isSubmitted()) return;
 		}
+
+		pressKeys(parentTerminal, "enter");
 	}
 	/* oxlint-enable no-await-in-loop */
 
-	throw new Error(`The parent never took the prompt:\n${getScreen(parentPane)}`);
+	throw new Error(`The parent never took the prompt:\n${readScreen(parentTerminal, { history: 100 })}`);
 }
 
 async function waitFor(what, step, timeoutMs = RUN_TIMEOUT_MS) {
@@ -321,22 +249,14 @@ async function waitFor(what, step, timeoutMs = RUN_TIMEOUT_MS) {
 	return value;
 }
 
-async function waitForStartup(parentPane) {
-	await waitFor(
-		`the parent Pi to start:\n${getScreen(parentPane)}`,
-		() => (/escape interrupt|ctrl\+o|Model scope:/.test(getScreen(parentPane)) ? true : undefined),
-		30_000,
-	);
-}
-
 /** Submit one parent step once the parent is idle; resolves when its session records the prompt. */
 async function prompt(ctx, run, text) {
 	await waitFor("the parent to be idle before the next step", () =>
 		isIdle(readEvents(run.logDir, "parent")) || readEvents(run.logDir, "parent").length === 0 ? true : undefined,
 	);
-	runHerdr(["pane", "send-text", run.parentPane, text]);
-	await sleep(500);
-	await submit(run.parentPane, () => getUserText(findParent(ctx, run.marker)?.events ?? []).includes(text));
+	await submitPrompt(run.parentTerminal, text, () =>
+		getUserText(findParent(ctx, run.marker)?.events ?? []).includes(text),
+	);
 }
 
 /** Ask the parent to send one message and return its tool result once recorded. */
@@ -564,7 +484,30 @@ async function interactiveWake(ctx, run, checks) {
 
 const RUNNERS = { "background-note": backgroundNote, "interactive-wake": interactiveWake };
 
-async function runScenario(ctx, fixturePath, name) {
+/**
+ * End a scenario: the operator closes the panes of the parent's interactive children, then quits the parent Pi (stopping a run first). Its `parent-close-policy: terminate` children end with
+ * it; the space's cleanup removes whatever terminal is left.
+ */
+async function endParent(pi) {
+	for (const address of descendantTerminals(pi.terminal)) {
+		if (isShownPane(terminalFacts(address))) closePaneOf(address);
+	}
+
+	if (terminalStatus(pi.terminal) !== "idle") {
+		pressKeys(pi.terminal, "esc");
+		await pollUntil(() => (terminalStatus(pi.terminal) === "idle" ? true : undefined), {
+			timeoutMs: 30_000,
+			intervalMs: POLL_MS,
+		});
+	}
+
+	submit(pi.terminal, "/quit");
+	const exitCode = await pi.exited(30_000);
+
+	if (exitCode !== 0) console.log(`  the parent Pi exited with ${exitCode}`);
+}
+
+async function runScenario(ctx, space, fixturePath, name) {
 	const token = `${Date.now()}-${process.pid}`;
 
 	const scenario = {
@@ -580,8 +523,7 @@ async function runScenario(ctx, fixturePath, name) {
 		scenario,
 		marker: `LIVE_PARENT_MESSAGE_${name}_${token}`,
 		logDir: join(ctx.tmpRoot, `logs-${name}`),
-		parentPane: "",
-		parentTab: "",
+		parentTerminal: "",
 	};
 
 	const checks = [];
@@ -589,25 +531,23 @@ async function runScenario(ctx, fixturePath, name) {
 	mkdirSync(run.logDir, { recursive: true });
 	writeChildAgent(ctx, scenario, fixturePath);
 	console.log(`\n== scenario ${name} (${ctx.model}) ==`);
+	let pi;
 
 	try {
-		const created = herdrResult("tab create", [
-			"tab",
-			"create",
-			"--cwd",
-			ctx.workDir,
-			"--label",
-			run.marker,
-			"--no-focus",
-		]);
+		const { terminal } = await space.newTab(name);
 
-		run.parentPane = created.root_pane?.pane_id ?? created.pane?.pane_id ?? "";
-		run.parentTab = created.tab?.tab_id ?? "";
-
-		if (!run.parentPane || !run.parentTab)
-			throw new Error(`Herdr did not create the parent tab: ${JSON.stringify(created)}`);
-		runHerdr(["pane", "run", run.parentPane, buildParentCommand(ctx, fixturePath, run.logDir)]);
-		await waitForStartup(run.parentPane);
+		pi = await space.startPi(ctx, {
+			terminal,
+			cwd: ctx.workDir,
+			env: {
+				PI_SUBAGENT_HERDR_PLACEMENT: "tab",
+				PI_SUBAGENT_DISABLE_MESSAGING: "",
+				PI_SUBAGENT_LIVE_LOG_DIR: run.logDir,
+				PI_SUBAGENT_LIVE_SLOW_STEP_MS: String(SLOW_STEP_MS),
+			},
+			args: ["-e", fixturePath],
+		});
+		run.parentTerminal = pi.terminal;
 		const { parent, child, summary } = await RUNNERS[name](ctx, run, checks);
 
 		saveEvidence(ctx, run, parent, child, { model: ctx.model, scenario: name, checks, ...summary });
@@ -625,9 +565,11 @@ async function runScenario(ctx, fixturePath, name) {
 			checks,
 		});
 	} finally {
-		closeTabsLabelled([scenario.agentName, scenario.childName, scenario.title]);
-		closeQuiet("tab", run.parentTab);
-		closeQuiet("pane", run.parentPane);
+		if (pi) {
+			await endParent(pi).catch((error) => {
+				console.log(`  could not end the parent Pi: ${error instanceof Error ? error.message : String(error)}`);
+			});
+		}
 	}
 
 	for (const check of checks) check.scenario = name;
@@ -638,7 +580,7 @@ async function runScenario(ctx, fixturePath, name) {
 async function main() {
 	if (process.env[OPT_IN_ENV] !== "1" || !process.env[LIVE_MODEL_ENV]) {
 		console.log(
-			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 and ${LIVE_MODEL_ENV}=provider/model[:thinking]. No Herdr surfaces were created.`,
+			`SKIP ${SCRIPT_NAME}: set ${OPT_IN_ENV}=1 and ${LIVE_MODEL_ENV}=provider/model[:thinking]. No Herdr space was created.`,
 		);
 
 		return;
@@ -651,8 +593,6 @@ async function main() {
 			throw new Error(`Unknown scenario ${JSON.stringify(name)}; choose from ${SCENARIOS.join(", ")}.`);
 	}
 
-	requireHerdr();
-	const releaseLock = acquireLiveWindowLock(SCRIPT_NAME);
 	const ctx = setup("herdr-parent-message");
 	const results = [];
 
@@ -662,13 +602,18 @@ async function main() {
 	try {
 		const fixturePath = writeFixture(ctx);
 
-		for (const name of names.length > 0 ? names : SCENARIOS) {
-			// Scenarios share one Herdr server and one config root; they run one after another.
-			// oxlint-disable-next-line no-await-in-loop
-			results.push(...(await runScenario(ctx, fixturePath, name)));
-		}
+		// The space's cleanup kills and removes every terminal the scenarios left.
+		await withHerdrAppSpace(
+			{ script: SCRIPT_NAME, name: `pi-subagents-parent-message-${Date.now().toString(36)}`, folder: ctx.workDir, ctx },
+			async (space) => {
+				for (const name of names.length > 0 ? names : SCENARIOS) {
+					// Scenarios share one test space and one config root; they run one after another, each in its own tab.
+					// oxlint-disable-next-line no-await-in-loop
+					results.push(...(await runScenario(ctx, space, fixturePath, name)));
+				}
+			},
+		);
 	} finally {
-		releaseLock();
 		ctx.cleanup();
 	}
 

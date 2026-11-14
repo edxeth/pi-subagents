@@ -141,6 +141,55 @@ void describe("pollForExit", () => {
 		}
 	});
 
+	// A live run saw one `hc read` of a healthy child time out; the watch must not end the child for it.
+	void it("keeps polling through reads that fail while the terminal is still there", async () => {
+		const dir = createTestDir();
+		configureFakeHerdrCore(dir);
+		process.env.FAKE_HC_READ_FAILURES = "2";
+
+		try {
+			const result = await pollForExit("surface:transient-read", new AbortController().signal, { interval: 10 });
+
+			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("fails at once when the read says the terminal is gone", async () => {
+		const dir = createTestDir();
+		const log = join(dir, "herdr-core.log");
+		configureFakeHerdrCore(dir);
+		process.env.FAKE_HC_READ_EXIT = "3";
+
+		try {
+			await assert.rejects(
+				pollForExit("surface:gone", new AbortController().signal, { interval: 10 }),
+				/Failed to read subagent surface/,
+			);
+			assert.equal(fs.readFileSync(log, "utf8").match(/^read /gm)?.length, 1);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("fails after three reads in a row fail", async () => {
+		const dir = createTestDir();
+		const log = join(dir, "herdr-core.log");
+		configureFakeHerdrCore(dir);
+		process.env.FAKE_HC_READ_EXIT = "1";
+
+		try {
+			await assert.rejects(
+				pollForExit("surface:unreadable", new AbortController().signal, { interval: 10 }),
+				/Failed to read subagent surface/,
+			);
+			assert.equal(fs.readFileSync(log, "utf8").match(/^read /gm)?.length, 3);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	void it("aborts immediately during the interval wait and leaves no abort listener", async () => {
 		const dir = createTestDir();
 		// A clean pane forces the interval wait.
