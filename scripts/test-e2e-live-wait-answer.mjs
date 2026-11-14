@@ -46,6 +46,9 @@ import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 import { sleep } from "./live-test-poll.mjs";
 
+/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const repoRoot = resolve(import.meta.dirname, "..");
 
 const childExtension = join(repoRoot, "src", "tools", "subagent-done.ts");
@@ -116,7 +119,7 @@ function startChild(ctx, scenario) {
 
 	const args = ["-p", "--model", ctx.model, "--no-extensions", "-e", childExtension, "--session", sessionFile, task()];
 	// The watcher of "idle" probes the child's process group, so that child is its own group, as a real launch is.
-	const child = spawn("pi", args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], detached: scenario === "idle" });
+	const child = spawn(piBin, args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], detached: scenario === "idle" });
 	const run = { child, stdout: "", stderr: "", exit: undefined, startedAt, sessionFile, parentInbox };
 	startedRuns.push(run);
 	child.stdout.on("data", (chunk) => (run.stdout += chunk));

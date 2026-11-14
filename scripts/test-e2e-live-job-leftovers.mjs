@@ -45,6 +45,9 @@ import {
 } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel } from "./live-test-config.mjs";
 
+/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const repoRoot = resolve(import.meta.dirname, "..");
 
 const EXTENSION_SOURCE = join(repoRoot, "src", "index.ts");
@@ -213,7 +216,7 @@ function piArgs(ctx, prompt) {
 
 /** One `pi -p` run to its end; stdout, stderr and the exit status, whatever happened. */
 function runPiCapturing(ctx, prompt, extraEnv) {
-	const result = spawnSync("pi", piArgs(ctx, prompt), {
+	const result = spawnSync(piBin, piArgs(ctx, prompt), {
 		cwd: repoRoot,
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
@@ -355,7 +358,7 @@ async function crashRun(ctx, out, marker, seconds) {
 		SLOW_CHECK_SECONDS: String(seconds),
 	});
 
-	const parent = spawn("pi", piArgs(ctx, crashPrompt(marker, fixture)), { cwd: repoRoot, env, stdio: "ignore" });
+	const parent = spawn(piBin, piArgs(ctx, crashPrompt(marker, fixture)), { cwd: repoRoot, env, stdio: "ignore" });
 
 	// A launch that fails (no `pi` on PATH) is this run's error, not an unhandled one that skips the cleanup.
 	const launched = new Promise((resolveLaunch, rejectLaunch) => {

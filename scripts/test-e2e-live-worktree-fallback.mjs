@@ -69,6 +69,9 @@ import {
 	toolCalls,
 } from "./live-worktree-fixture.mjs";
 
+/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const CASES_ENV = "PI_SUBAGENT_LIVE_WORKTREE_FALLBACK_CASES";
 
 const RUNS_ENV = "PI_SUBAGENT_LIVE_RUNS";
@@ -225,7 +228,7 @@ function runParent(ctx, prompt, { noSession = false, env = {} } = {}) {
 	const args = ["--model", ctx.model, "--no-extensions", "-e", extensionSource, ...sessionArgs, "-p", prompt];
 
 	return new Promise((done, fail) => {
-		const child = spawn("pi", args, {
+		const child = spawn(piBin, args, {
 			cwd: ctx.folder,
 			env: buildRootPiEnv(ctx.configDir, process.env, {
 				PI_SUBAGENT_TRACE_LOG: ctx.trace,

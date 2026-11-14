@@ -274,8 +274,13 @@ function keepSessions(out, runId, files) {
 
 /** Stop what a run left behind: every process whose command line names the temp root (the probe's pi). */
 function killLeftovers(tmpRoot) {
-	// pkill exits 1 when nothing matched, the normal case after a clean run; spawnSync reports it without throwing.
-	spawnSync("pkill", ["-KILL", "-f", tmpRoot], { stdio: "ignore" });
+	const result = spawnSync("pkill", ["-KILL", "-f", tmpRoot], { stdio: "ignore" });
+
+	// 1: nothing matched, the normal case after a clean run. A missing pkill (procps) or any other failure would leave
+	// the run's pi processes running, so it fails the run.
+	if (result.status !== 0 && result.status !== 1) {
+		throw new Error(`pkill -f ${tmpRoot} failed: ${result.error?.message ?? `exit ${result.status}`}`);
+	}
 }
 
 /** Why a run did not measure its cell; empty when it did. */
@@ -325,13 +330,20 @@ function removeWorkRoot() {
 	activeWorkRoot = undefined;
 }
 
+/** End a run's processes, then its temp root with the copied config and the work root, whatever the process cleanup did. */
+function teardown(ctx) {
+	try {
+		killLeftovers(ctx.tmpRoot);
+	} finally {
+		ctx.cleanup();
+		removeWorkRoot();
+		active = undefined;
+	}
+}
+
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 	process.on(signal, () => {
-		if (active) {
-			killLeftovers(active.tmpRoot);
-			active.cleanup();
-			removeWorkRoot();
-		}
+		if (active) teardown(active);
 
 		process.exit(SIGNAL_EXIT_CODE);
 	});
@@ -405,10 +417,7 @@ function runOnce(cell, index) {
 
 		return row;
 	} finally {
-		killLeftovers(ctx.tmpRoot);
-		ctx.cleanup();
-		removeWorkRoot();
-		active = undefined;
+		teardown(ctx);
 	}
 }
 

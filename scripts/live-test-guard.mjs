@@ -1,9 +1,15 @@
 import { openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
-const LIVE_WINDOW_LOCK = process.env.PI_SUBAGENT_LIVE_LOCK_PATH ?? join(tmpdir(), "pi-subagents-live-window.lock");
+/**
+ * One lock per user: a shared name in a shared temp dir would let another user's lock file (which this user can
+ * neither read reliably nor remove) block every live run. PI_SUBAGENT_LIVE_LOCK_PATH overrides it.
+ */
+const LIVE_WINDOW_LOCK =
+	process.env.PI_SUBAGENT_LIVE_LOCK_PATH ??
+	join(tmpdir(), `pi-subagents-live-window-${process.getuid?.() ?? userInfo().username}.lock`);
 
 export function requireLiveWindowOptIn(script) {
 	if (process.env.PI_SUBAGENT_ALLOW_LIVE_WINDOWS === "1") return;

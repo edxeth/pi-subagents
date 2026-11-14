@@ -67,6 +67,9 @@ import {
 	toolCalls,
 } from "./live-worktree-fixture.mjs";
 
+/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const CASES_ENV = "PI_SUBAGENT_LIVE_WORKTREE_CASES";
 
 const EVIDENCE_ENV = "PI_SUBAGENT_LIVE_EVIDENCE_DIR";
@@ -257,7 +260,7 @@ function runParent(ctx, prompt, { session, onSpawn } = {}) {
 	const args = parentArgs(ctx, [...(session ? ["--session", session] : []), "-p", prompt]);
 
 	return new Promise((done) => {
-		const child = spawn("pi", args, {
+		const child = spawn(piBin, args, {
 			cwd: ctx.repo,
 			env: parentEnv(ctx),
 			stdio: ["ignore", "pipe", "pipe"],
@@ -745,7 +748,7 @@ function isAlive(pid) {
 /** Start a top-level RPC session in the repository and collect its notify messages until the sweep notice arrives. */
 async function collectSweepNotice(ctx) {
 	const collected = await new Promise((done) => {
-		const child = spawn("pi", parentArgs(ctx, ["--mode", "rpc"]), {
+		const child = spawn(piBin, parentArgs(ctx, ["--mode", "rpc"]), {
 			cwd: ctx.repo,
 			env: parentEnv(ctx),
 			stdio: ["pipe", "pipe", "pipe"],

@@ -34,6 +34,9 @@ import {
 import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 
+/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const repoRoot = resolve(import.meta.dirname, "..");
 
 const childExtension = join(repoRoot, "src", "tools", "subagent-done.ts");
@@ -119,7 +122,7 @@ function runFailingChild(ctx, label, extraEnv) {
 		prompt,
 	);
 
-	const run = spawnSync("pi", args, { cwd: repoRoot, env, encoding: "utf8", timeout: LIVE_PI_RUN_TIMEOUT_MS });
+	const run = spawnSync(piBin, args, { cwd: repoRoot, env, encoding: "utf8", timeout: LIVE_PI_RUN_TIMEOUT_MS });
 	check(run.status === 0, `${label}: the child did not exit cleanly (${run.status} ${run.signal})`, run.stderr);
 
 	return { sessionFile, stdout: run.stdout.trim() };
@@ -257,7 +260,7 @@ function diagnose(ctx, label, exportPath, extraEnv) {
 	const args = ["-p", "--model", ctx.model, "--no-extensions", "-e", join(repoRoot, "src", "index.ts")];
 	args.push("--skill", dirname(TRANSCRIPT_READING_GUIDE), "--session-dir", sessionDir, prompt);
 	const env = buildRootPiEnv(ctx.configDir, process.env, extraEnv);
-	const run = spawnSync("pi", args, { cwd: repoRoot, env, encoding: "utf8", timeout: LIVE_PI_RUN_TIMEOUT_MS });
+	const run = spawnSync(piBin, args, { cwd: repoRoot, env, encoding: "utf8", timeout: LIVE_PI_RUN_TIMEOUT_MS });
 	check(run.status === 0, `${label}: the parent did not exit cleanly`, run.stderr);
 
 	const sessionFile = listJsonlFiles(sessionDir)[0];

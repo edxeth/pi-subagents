@@ -48,6 +48,9 @@ import {
 import { LIVE_PI_RUN_TIMEOUT_MS, splitLiveTestModel } from "./live-test-config.mjs";
 import { sleep } from "./live-test-poll.mjs";
 
+/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionPath = join(repoRoot, "src", "index.ts");
@@ -113,7 +116,7 @@ function parentPrompt(code) {
 }
 
 function startPi(args, options) {
-	const child = spawn("pi", args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+	const child = spawn(piBin, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
 	const run = { child, stdout: "", stderr: "", exit: undefined, startedAt: Date.now() };
 
 	startedRuns.push(run);

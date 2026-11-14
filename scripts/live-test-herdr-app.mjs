@@ -28,7 +28,8 @@
  *   }
  */
 import { execFileSync, spawn } from "node:child_process";
-import { join, resolve } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import process from "node:process";
 import { rootIsolationBlankAssignments, rootIsolationUnsetFlags } from "./live-test-common.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
@@ -76,6 +77,32 @@ function run(bin, args) {
 		stdio: ["ignore", "pipe", "pipe"],
 		env: personEnv(),
 	});
+}
+
+/** Whether `bin` is an executable file in a PATH directory, the lookup `execFileSync` does. */
+function onPath(bin) {
+	return (process.env.PATH ?? "").split(delimiter).some((dir) => {
+		if (!dir) return false;
+
+		try {
+			accessSync(join(dir, bin), constants.X_OK);
+
+			return statSync(join(dir, bin)).isFile();
+		} catch {
+			return false;
+		}
+	});
+}
+
+/** Stop before any lock or Herdr call when the system under test is not installed. */
+function requireHerdrApp() {
+	const missing = ["herdr-core", "herdr-app"].filter((bin) => !onPath(bin));
+
+	if (missing.length > 0) {
+		throw new Error(
+			`This live test requires the Herdr app: herdr-core and herdr-app on PATH (missing: ${missing.join(", ")}).`,
+		);
+	}
 }
 
 /** A herdr-core command's JSON output. On failure herdr-core prints an error object on stderr and exits non-zero. */
@@ -357,6 +384,7 @@ function sleepSync(ms) {
  * - `tabs()`: the space's tabs from the app, as `{ id, name, terminals }`.
  */
 export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario) {
+	requireHerdrApp();
 	const releaseLock = acquireLiveWindowLock(script);
 	const roots = [];
 	const state = { spaceId: undefined, roots, focusBefore: {}, releaseLock };

@@ -103,7 +103,11 @@ interface SpaceRun {
 async function runSpace(
 	scenario: keyof typeof scenarios,
 	env: Record<string, string> = {},
-	{ rootTeardown = false }: { rootTeardown?: boolean } = {},
+	{
+		rootTeardown = false,
+		missing,
+		heldLock = false,
+	}: { rootTeardown?: boolean; missing?: "herdr-core" | "herdr-app"; heldLock?: boolean } = {},
 ): Promise<SpaceRun> {
 	const scratch = mkdtempSync(join(tmpdir(), "herdr-app-cleanup-"));
 	const bin = join(scratch, "bin");
@@ -118,8 +122,13 @@ async function runSpace(
 	writeFileSync(logFile, "");
 	writeFileSync(ctxLog, "");
 	writeFileSync(rootLog, "");
-	writeExecutable(bin, "herdr-core", fakeCli("herdr-core", stateFile, logFile));
-	writeExecutable(bin, "herdr-app", fakeCli("herdr-app", stateFile, logFile));
+
+	for (const cli of ["herdr-core", "herdr-app"]) {
+		if (cli !== missing) writeExecutable(bin, cli, fakeCli(cli, stateFile, logFile));
+	}
+
+	// A live holder (this test process) keeps the window lock, so a run that reaches the lock fails on it instead.
+	if (heldLock) writeFileSync(lockFile, JSON.stringify({ pid: process.pid, script: "other-live-script" }));
 	symlinkSync(findPs(), join(bin, "ps"));
 	const driver = join(scratch, "driver.mjs");
 
@@ -235,6 +244,23 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		assert.equal(run.rootRemovals, 1, run.output);
 		assert.equal(run.rootLeft, false, "the temp root with its credential copies was left behind");
 	});
+
+	// Requirement: without the Herdr app the harness stops with a clear message before it takes the lock or creates
+	// anything, even while another live script holds the lock.
+	for (const missing of ["herdr-core", "herdr-app"] as const) {
+		void it(`stops before the lock and any Herdr call when ${missing} is not on PATH`, async () => {
+			const run = await runSpace("succeed", {}, { missing, heldLock: true });
+
+			assert.equal(run.status, 1, run.output);
+			assert.match(
+				run.output,
+				new RegExp(`rejected: .*requires the Herdr app: herdr-core and herdr-app on PATH \\(missing: ${missing}\\)`),
+			);
+			assert.deepEqual(run.calls, []);
+			assert.equal(run.lockLeft, true, "the other script's lock was touched");
+			assert.equal(run.ctxCleanups, 0, run.output);
+		});
+	}
 
 	for (const [scenario, message] of [
 		["uncaught", "uncaught boom"],

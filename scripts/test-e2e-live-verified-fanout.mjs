@@ -24,6 +24,10 @@
  *     candidate model. Credentials come from the provider's usual sources
  *     (Pi config or the provider's exported API key); this script never prints them.
  * With the opt-in set, a missing model ref fails before any resource is created.
+ * Verifier runtime: the venv named by PI_SUBAGENT_LLM_VERIFIER_VENV when the
+ * caller sets it, otherwise a fresh one provisioned under the run's temp root
+ * (network access to PyPI); never the venv of the caller's own Pi config. The
+ * run log names the venv that ran.
  * This test spends real model tokens; it is never part of `npm test`.
  *
  * Usage:
@@ -38,13 +42,14 @@ import { constants, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeVerifierModelRef } from "../src/vf/model-ref.ts";
 import { copyLiveConfig, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
+import { GIT_ISOLATION_ENV } from "./live-worktree-fixture.mjs";
 
 function assert(condition, message) {
 	if (!condition) throw new Error(`assert failed: ${message}`);
 }
 
 function git(cwd, ...args) {
-	const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+	const result = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ISOLATION_ENV } });
 
 	if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
 
@@ -148,13 +153,16 @@ const sourceConfigDir =
 
 copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "models-store.json"]);
 
-// Reuse the pre-provisioned verifier venv when it exists (the temp
-// PI_CODING_AGENT_DIR would otherwise re-provision a fresh one).
-const userVenv = join(sourceConfigDir, "llm-verifier-venv");
+// The verifier runtime is the caller's explicit venv, else a fresh one under
+// this run's temp root: the venv of the caller's own Pi config would make the
+// runtime depend on the machine.
+const explicitVenv = process.env.PI_SUBAGENT_LLM_VERIFIER_VENV?.trim();
 
-if (!process.env.PI_SUBAGENT_LLM_VERIFIER_VENV && existsSync(join(userVenv, "marker.json"))) {
-	process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = userVenv;
-}
+process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = explicitVenv || join(tmpRoot, "llm-verifier-venv");
+
+console.error(
+	`[vf-e2e] verifier venv: ${process.env.PI_SUBAGENT_LLM_VERIFIER_VENV} (${explicitVenv ? "PI_SUBAGENT_LLM_VERIFIER_VENV" : "provisioned under the tmp root"})`,
+);
 
 // Root-caller hygiene (mirrors live-test-common.mjs): this script is a root
 // session, so inherited spawn-grant variables must be absent, not blank.
@@ -230,7 +238,7 @@ writeFileSync(
 	].join("\n"),
 );
 
-git(repo, "init", "-q");
+git(repo, "init", "-q", "-b", "main");
 
 git(repo, "config", "user.email", "vf-e2e@localhost");
 
@@ -256,7 +264,10 @@ process.env.VF_E2E_CAPTURE_DIR = captureDir;
 
 process.env.VF_E2E_BROKEN_SLOT = String(BROKEN_SLOT);
 
-process.env.VF_E2E_REAL_PI = process.env.VF_E2E_REAL_PI ?? "pi";
+process.env.VF_E2E_REAL_PI = process.env.VF_E2E_REAL_PI ?? process.env.PI_E2E_PI_BIN ?? "pi";
+
+// The attempt worktrees and the candidates' own git calls run without the user's or the system's git config.
+Object.assign(process.env, GIT_ISOLATION_ENV);
 
 // --- launch the fan-out through the real orchestration path ----------------
 

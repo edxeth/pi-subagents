@@ -37,6 +37,9 @@ import { readJsonString } from "../src/session/session-json.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 
+/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
+
 const repoRoot = resolve(import.meta.dirname, "..");
 
 const subagentDonePath = join(repoRoot, "src", "tools", "subagent-done.ts");
@@ -188,7 +191,7 @@ function startChild(ctx, files, scenario) {
 		CHILD_TASK,
 	];
 
-	const child = spawn("pi", args, {
+	const child = spawn(piBin, args, {
 		cwd: files.workDir,
 		env: childEnv(ctx, files, scenario),
 		stdio: ["ignore", "pipe", "pipe"],

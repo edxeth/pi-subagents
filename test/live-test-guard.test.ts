@@ -11,7 +11,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { footerOf, rootPiCommand } from "../scripts/live-test-herdr-app.mjs";
@@ -131,6 +131,34 @@ void describe("live-test-guard", () => {
 		);
 
 		assert.deepEqual(JSON.parse(readFileSync(lockFilePath(), "utf8")), holder);
+	});
+
+	// Requirement: the default lock is per user, so another user's lock in the shared temp dir never blocks this one.
+	void it("names the default lock after the current user, and PI_SUBAGENT_LIVE_LOCK_PATH overrides it", async () => {
+		const savedTmpdir = process.env.TMPDIR;
+		process.env.TMPDIR = testDir;
+		delete process.env.PI_SUBAGENT_LIVE_LOCK_PATH;
+
+		try {
+			const guard = await import(`../scripts/live-test-guard.mjs?default=${Date.now()}`);
+			const user = process.getuid?.() ?? userInfo().username;
+
+			// Another user's lock under the old shared name must not matter.
+			writeFileSync(
+				join(testDir, "pi-subagents-live-window.lock"),
+				JSON.stringify({ pid: process.pid, script: "other-user" }),
+			);
+
+			releases.push(guard.acquireLiveWindowLock("per-user"));
+
+			const lock = parseJson(readFileSync(join(testDir, `pi-subagents-live-window-${user}.lock`), "utf8"));
+
+			assert.ok(isJsonObject(lock));
+			assert.equal(lock.script, "per-user");
+		} finally {
+			if (savedTmpdir === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = savedTmpdir;
+		}
 	});
 
 	void it("surfaces non-EEXIST create failures as-is instead of treating them as contention", () => {

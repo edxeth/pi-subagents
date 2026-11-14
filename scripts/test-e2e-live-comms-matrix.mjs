@@ -118,6 +118,10 @@ import {
 } from "./live-comms-matrix-common.mjs";
 import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import { sleep } from "./live-test-poll.mjs";
+import { GIT_ISOLATION_ENV } from "./live-worktree-fixture.mjs";
+
+/** The `pi` every process of the matrix runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
+const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 /** How long a scenario waits for a child to reach its hold: two model starts and a few turns. */
 const HOLD_WAIT_MS = 4 * 60_000;
@@ -195,7 +199,7 @@ function startTopLevel(ctx, files, prompt, off, sync = false) {
 		prompt,
 	];
 
-	return startProcess(registry, "pi", args, {
+	return startProcess(registry, piBin, args, {
 		cwd: files.workDir,
 		env: buildRootPiEnv(ctx.configDir, process.env, scenarioEnv(ctx, files, off, sync)),
 	});
@@ -233,7 +237,7 @@ function startHarnessChild(ctx, files, child, off, extraEnv = {}) {
 
 	args.push("--model", ctx.model, child.task);
 
-	return startProcess(registry, "pi", args, {
+	return startProcess(registry, piBin, args, {
 		cwd: files.workDir,
 		env: buildRootPiEnv(ctx.configDir, process.env, {
 			...launchEnv,
@@ -980,7 +984,11 @@ async function scenarioVerifier(ctx, files, checks) {
 	const VF = "comms-vf";
 
 	const git = (...args) => {
-		const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+		const result = spawnSync("git", args, {
+			cwd: repo,
+			encoding: "utf8",
+			env: { ...process.env, ...GIT_ISOLATION_ENV },
+		});
 
 		if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
 	};
@@ -1001,11 +1009,16 @@ async function scenarioVerifier(ctx, files, checks) {
 		].join("\n"),
 	);
 	// The mock verifier ranks the attempts; the profile only has to load (the vf unit tests use the same pair).
+	// No provider call can happen on this path: PI_SUBAGENT_VF_MOCK_VERIFIER below is a JSON object, which the
+	// launch freezes into the run request (resolveFrozenVerifier in src/vf/run/launch.ts), and the verifier runner
+	// (src/vf/verifier/runner.py) then replaces the library's create_client with its mock for both the capability
+	// probe and the tournament and skips the credential check. The model and key here are placeholders, and the key
+	// is fake, so a real call could not authenticate either.
 	writeFileSync(
 		join(repo, ".pi", "agents", "verifiers", "default.md"),
 		"---\nmodel: deepseek/deepseek-v4-flash\nenv: |\n  DEEPSEEK_API_KEY=test-verifier-key\n---\n",
 	);
-	git("init", "-q");
+	git("init", "-q", "-b", "main");
 	git("config", "user.email", "comms-matrix@localhost");
 	git("config", "user.name", "Comms Matrix");
 	git("add", "-A");
@@ -1015,7 +1028,10 @@ async function scenarioVerifier(ctx, files, checks) {
 		...scenarioEnv(ctx, files, false),
 		PI_SUBAGENT_WORKTREE_DIR: join(files.workDir, "worktrees"),
 		// The vf launch defaults to re-running this process's own entry point as the attempt command.
-		PI_SUBAGENT_PI_COMMAND: "pi",
+		// Quoted for parseCommandWords (src/launch/child-command.ts), so a path with spaces stays one word.
+		PI_SUBAGENT_PI_COMMAND: `"${piBin.replaceAll(/["\\]/g, "\\$&")}"`,
+		// The attempt worktrees and the attempts' own git calls run without the user's or the system's git config.
+		...GIT_ISOLATION_ENV,
 		PI_SUBAGENT_VF_MOCK_VERIFIER: JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" }),
 	});
 
