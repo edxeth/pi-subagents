@@ -1,17 +1,22 @@
 #!/usr/bin/env node
+// Live check: inline skill-visibility annotations (`=auto`, `=manual`) decide
+// which skills a child lists to its model. Self-contained: the skills are
+// fixtures written into the run's private config root, so the run depends on
+// no skill installed on this machine.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { copyLiveConfig } from "./live-test-config.mjs";
-
-const liveModel = process.env.PI_SUBAGENT_LIVE_MODEL;
-
-if (!liveModel) {
-	throw new Error("Set PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] before running this live test.");
-}
+import {
+	buildRootPiEnv,
+	getAssistantTexts,
+	getUserText,
+	listJsonlFiles,
+	parseJsonl,
+	setup,
+} from "./live-test-common.mjs";
+import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -19,29 +24,20 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-const tmpRoot = join(tmpdir(), `pi-subagents-live-skill-visibility-${process.pid}`);
+// Fixture skills. The prefix keeps them from clashing with a real skill. The
+// flagged one sets `disable-model-invocation: true`, the flag that `=auto`
+// must override and that keeps a plain entry unlisted.
+const SKILL_FLAGGED = "pisv-fixture-flagged";
 
-const sessionDir = join(tmpRoot, "sessions");
+const SKILL_VISIBLE = "pisv-fixture-visible";
 
-const configDir = join(tmpRoot, "agent");
+const SKILL_HIDEABLE = "pisv-fixture-hideable";
 
-const agentsDir = join(configDir, "agents");
-
-const extensionsDir = join(configDir, "extensions");
-
-const probeExtensionFile = join(extensionsDir, "live-e2e-skill-vis-probe.ts");
-
-const snapshotsDir = join(tmpRoot, "snapshots");
-
-// Real user skills, reused so the test runs against the same materialized
-// `disable-model-invocation` flags a real child would see.
-const sourceConfigDir = join(homedir(), ".pi", "agent");
-
-const realSkillsDir = join(sourceConfigDir, "skills");
-
-const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
-
-const REAL_SKILLS = ["context7", "tdd", "codebase-design"];
+const FIXTURE_SKILLS = [
+	{ name: SKILL_FLAGGED, disableModelInvocation: true },
+	{ name: SKILL_VISIBLE, disableModelInvocation: false },
+	{ name: SKILL_HIDEABLE, disableModelInvocation: false },
+];
 
 const prompt = [
 	"The subagent tool is available in this session.",
@@ -54,22 +50,23 @@ const prompt = [
 	"Do not call any other tools.",
 ].join(" ");
 
-mkdirSync(sessionDir, { recursive: true });
+const ctx = setup("skill-visibility");
 
-mkdirSync(agentsDir, { recursive: true });
+const { configDir, agentsDir, extensionsDir, sessionDir, snapshotsDir } = ctx;
 
-mkdirSync(extensionsDir, { recursive: true });
+const skillsDir = join(configDir, "skills");
 
-mkdirSync(snapshotsDir, { recursive: true });
+const probeExtensionFile = join(extensionsDir, "live-e2e-skill-vis-probe.ts");
 
-copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
-
-symlinkSync(realSkillsDir, join(configDir, "skills"), "dir");
-
-for (const agent of REAL_SKILLS) {
-	const skillFile = join(realSkillsDir, agent, "SKILL.md");
-
-	if (!existsSync(skillFile)) throw new Error(`Missing real skill for this live test: ${skillFile}`);
+function writeFixtureSkill({ name, disableModelInvocation }) {
+	const dir = join(skillsDir, name);
+	mkdirSync(dir, { recursive: true });
+	const flag = disableModelInvocation ? "disable-model-invocation: true\n" : "";
+	writeFileSync(
+		join(dir, "SKILL.md"),
+		`---\nname: ${name}\ndescription: Live skill visibility fixture ${name}.\n${flag}---\n\nFixture skill for the pi-subagents skill visibility live test.\n`,
+		"utf8",
+	);
 }
 
 function writeAgent(name, skills) {
@@ -80,91 +77,15 @@ function writeAgent(name, skills) {
 	);
 }
 
-writeAgent("live-e2e-sv-auto", "context7=auto, tdd");
-
-writeAgent("live-e2e-sv-manual", "tdd, codebase-design=manual");
-
-writeAgent("live-e2e-sv-plain", "tdd, context7");
-
-// The probe loads after the mandatory subagent-done extension, so its
-// before_agent_start handler sees the prompt after the visibility rewrite.
-writeFileSync(
-	probeExtensionFile,
-	`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-export default function (pi: ExtensionAPI) {
-  let captured = false;
-  pi.on("before_agent_start", (event) => {
-    if (captured) return;
-    captured = true;
-    const outDir = process.env.PI_E2E_SKILL_VIS_SNAPSHOT_DIR;
-    const agent = process.env.PI_SUBAGENT_AGENT;
-    if (!outDir || !agent) return;
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, agent + ".txt"), event.systemPrompt ?? "", "utf8");
-  });
-}
-`,
-	"utf8",
-);
-
 function hashSkillFiles() {
 	const hashes = {};
 
-	for (const name of REAL_SKILLS) {
-		const file = join(realSkillsDir, name, "SKILL.md");
+	for (const { name } of FIXTURE_SKILLS) {
+		const file = join(skillsDir, name, "SKILL.md");
 		hashes[name] = createHash("sha256").update(readFileSync(file)).digest("hex");
 	}
 
 	return hashes;
-}
-
-const skillHashesBefore = hashSkillFiles();
-
-function listJsonlFiles(dir) {
-	const files = [];
-
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = join(dir, entry.name);
-
-		if (entry.isDirectory()) files.push(...listJsonlFiles(fullPath));
-		else if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
-	}
-
-	return files;
-}
-
-function parseJsonl(file) {
-	const events = [];
-
-	for (const line of readFileSync(file, "utf8").split("\n")) {
-		if (!line) continue;
-
-		try {
-			events.push(JSON.parse(line));
-		} catch {}
-	}
-
-	return events;
-}
-
-function getUserText(events) {
-	return events
-		.filter((event) => event.type === "message" && event.message?.role === "user")
-		.flatMap((event) => event.message.content ?? [])
-		.filter((part) => part.type === "text")
-		.map((part) => part.text)
-		.join("\n");
-}
-
-function getAssistantTexts(events) {
-	return events
-		.filter((event) => event.type === "message" && event.message?.role === "assistant")
-		.flatMap((event) => event.message.content ?? [])
-		.filter((part) => part.type === "text")
-		.map((part) => part.text.trim());
 }
 
 function getParentEvents() {
@@ -211,12 +132,41 @@ function assertSkill(childPrompt, name, advertised) {
 	}
 }
 
-function cleanup() {
-	if (keepTmp) return;
-	rmSync(tmpRoot, { recursive: true, force: true });
-}
-
 try {
+	for (const skill of FIXTURE_SKILLS) writeFixtureSkill(skill);
+
+	writeAgent("live-e2e-sv-auto", `${SKILL_FLAGGED}=auto, ${SKILL_VISIBLE}`);
+
+	writeAgent("live-e2e-sv-manual", `${SKILL_VISIBLE}, ${SKILL_HIDEABLE}=manual`);
+
+	writeAgent("live-e2e-sv-plain", `${SKILL_VISIBLE}, ${SKILL_FLAGGED}`);
+
+	// The probe loads after the mandatory subagent-done extension, so its
+	// before_agent_start handler sees the prompt after the visibility rewrite.
+	writeFileSync(
+		probeExtensionFile,
+		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export default function (pi: ExtensionAPI) {
+  let captured = false;
+  pi.on("before_agent_start", (event) => {
+    if (captured) return;
+    captured = true;
+    const outDir = process.env.PI_E2E_SKILL_VIS_SNAPSHOT_DIR;
+    const agent = process.env.PI_SUBAGENT_AGENT;
+    if (!outDir || !agent) return;
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, agent + ".txt"), event.systemPrompt ?? "", "utf8");
+  });
+}
+`,
+		"utf8",
+	);
+
+	const skillHashesBefore = hashSkillFiles();
+
 	// The e2e parent must behave like a top-level pi even when this script is
 	// run from inside a subagent: inherited spawn grants, timeouts, and
 	// orchestrator flags would otherwise reshape the launch under test.
@@ -233,7 +183,7 @@ try {
 		[
 			"-p",
 			"--model",
-			liveModel,
+			ctx.model,
 			// The e2e parent must only launch children: a model turn with write
 			// tools in this cwd once edited repo source mid-test.
 			"--tools",
@@ -249,19 +199,12 @@ try {
 			cwd: repoRoot,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
-			env: {
-				...parentEnv,
-				PI_PACKAGE_DIR: "",
-				PI_CODING_AGENT_DIR: configDir,
+			env: buildRootPiEnv(configDir, parentEnv, {
 				PI_E2E_SKILL_VIS_SNAPSHOT_DIR: snapshotsDir,
-				PI_SUBAGENT_AGENT: "",
-				PI_SUBAGENT_NAME: "",
-				PI_SUBAGENT_AUTO_EXIT: "",
-				PI_SUBAGENT_EXTENSIONS: "",
-				PI_DENY_TOOLS: "",
 				PI_SUBAGENT_PI_COMMAND: piBin,
-				PI_ARTIFACT_PROJECT_ROOT: "",
-			},
+			}),
+			timeout: LIVE_PI_RUN_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 		},
 	);
 
@@ -289,16 +232,16 @@ try {
 		}
 	}
 
-	assertSkill(readSnapshot("live-e2e-sv-auto"), "context7", true);
-	assertSkill(readSnapshot("live-e2e-sv-auto"), "tdd", true);
-	assertSkill(readSnapshot("live-e2e-sv-manual"), "tdd", true);
-	assertSkill(readSnapshot("live-e2e-sv-manual"), "codebase-design", false);
-	assertSkill(readSnapshot("live-e2e-sv-plain"), "tdd", true);
-	assertSkill(readSnapshot("live-e2e-sv-plain"), "context7", false);
+	assertSkill(readSnapshot("live-e2e-sv-auto"), SKILL_FLAGGED, true);
+	assertSkill(readSnapshot("live-e2e-sv-auto"), SKILL_VISIBLE, true);
+	assertSkill(readSnapshot("live-e2e-sv-manual"), SKILL_VISIBLE, true);
+	assertSkill(readSnapshot("live-e2e-sv-manual"), SKILL_HIDEABLE, false);
+	assertSkill(readSnapshot("live-e2e-sv-plain"), SKILL_VISIBLE, true);
+	assertSkill(readSnapshot("live-e2e-sv-plain"), SKILL_FLAGGED, false);
 
 	const skillHashesAfter = hashSkillFiles();
 
-	for (const name of REAL_SKILLS) {
+	for (const { name } of FIXTURE_SKILLS) {
 		if (skillHashesBefore[name] !== skillHashesAfter[name]) {
 			throw new Error(`SKILL.md for ${name} was modified during the live test.`);
 		}
@@ -306,5 +249,5 @@ try {
 
 	console.log("LIVE_E2E_SKILL_VISIBILITY_OK");
 } finally {
-	cleanup();
+	ctx.cleanup();
 }

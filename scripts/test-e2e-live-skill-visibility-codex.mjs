@@ -1,22 +1,37 @@
 #!/usr/bin/env node
 // Live check: skill-visibility annotations in a child whose tool set replaces
 // Pi's native tools (no `read`). The runtime corrects the structured skill
-// list in place, so the codex dialect extension — which rebuilds its own
-// skills block from that list and filters the manual flag itself — must
-// inherit the annotations through its own render, and the prompt must stay
-// clean (no core block leaked, no leftovers).
+// list in place, so a dialect extension — which rebuilds its own skills block
+// from that list and filters the manual flag itself — must inherit the
+// annotations through its own render, and the prompt must stay clean (no core
+// block leaked, no leftovers).
+//
+// Self-contained: the run uses a private config root with fixture skills, and
+// a fixture extension stands in for the codex dialect of
+// `@howaboua/pi-codex-conversion`. The fixture reproduces only what this check
+// depends on: it registers `exec_command` and `write_stdin` (stubs; the child
+// never needs them) so the child's tool set has neither `read` nor `bash`
+// and Pi renders no skills block of its own, and in `before_agent_start` it
+// renders a `skills_instructions` section from
+// `systemPromptOptions.skills`, dropping every skill whose
+// `disableModelInvocation` is set. The real package does the same in
+// `promptSkillsFromStructuredSkills` (dist/prompt/build-system-prompt.js);
+// version 5.0.0 names its section `skill_catalog`, older versions
+// `skills_instructions`.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
-
-const liveModel = process.env.PI_SUBAGENT_LIVE_MODEL;
-
-if (!liveModel) {
-	throw new Error("Set PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] before running this live test.");
-}
+import {
+	buildRootPiEnv,
+	getAssistantTexts,
+	getUserText,
+	listJsonlFiles,
+	parseJsonl,
+	setup,
+} from "./live-test-common.mjs";
+import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -24,50 +39,23 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-const sourceConfigDir = join(homedir(), ".pi", "agent");
+const AGENT_AUTO = "live-e2e-cx-auto";
 
-const realSkillsDir = join(sourceConfigDir, "skills");
+const AGENT_MANUAL = "live-e2e-cx-manual";
 
-const codexExtensionSpec = "npm:@howaboua/pi-codex-conversion";
+// Fixture skills. The prefix keeps them from clashing with a real skill. The
+// flagged one sets `disable-model-invocation: true`.
+const SKILL_VISIBLE = "pisv-cx-fixture-visible";
 
-const realNpmDir = join(sourceConfigDir, "npm");
+const SKILL_FLAGGED = "pisv-cx-fixture-flagged";
 
-if (!existsSync(join(realNpmDir, "node_modules", "@howaboua", "pi-codex-conversion"))) {
-	throw new Error("Missing installed codex extension under ~/.pi/agent/npm.");
-}
+const SKILL_CONTROL = "pisv-cx-fixture-control";
 
-const tmpRoot = join(tmpdir(), `pi-subagents-live-sv-codex-${process.pid}`);
-
-const sessionDir = join(tmpRoot, "sessions");
-
-// The codex package has native dependencies that break when pi re-resolves it
-// under a foreign config root (temporary install, blocked postinstalls), so
-// this test runs against the REAL config root with temporary agent files,
-// following the repo's live-test convention. cleanup() removes them again.
-const configDir = sourceConfigDir;
-
-const agentsDir = join(configDir, "agents");
-
-// The probe lives in the throwaway tmp root, never in the real config dir.
-const extensionsDir = join(tmpRoot, "extensions");
-
-const probeExtensionFile = join(extensionsDir, "live-e2e-sv-codex-probe.ts");
-
-const snapshotsDir = join(tmpRoot, "snapshots");
-
-const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
-
-// Collision-safe names: the agent files live in the real config dir for one
-// run and are removed in cleanup().
-const AGENT_AUTO = `live-e2e-cx-auto-${process.pid}`;
-
-const AGENT_MANUAL = `live-e2e-cx-manual-${process.pid}`;
-
-const REAL_SKILLS = ["agent-browser", "safari-agent", "tdd"];
-
-for (const name of REAL_SKILLS) {
-	if (!existsSync(join(realSkillsDir, name, "SKILL.md"))) throw new Error(`Missing real skill: ${name}`);
-}
+const FIXTURE_SKILLS = [
+	{ name: SKILL_VISIBLE, disableModelInvocation: false },
+	{ name: SKILL_FLAGGED, disableModelInvocation: true },
+	{ name: SKILL_CONTROL, disableModelInvocation: false },
+];
 
 const prompt = [
 	"The subagent tool is available in this session.",
@@ -79,17 +67,108 @@ const prompt = [
 	"Do not call any other tools.",
 ].join(" ");
 
-mkdirSync(sessionDir, { recursive: true });
+const ctx = setup("sv-codex");
 
-mkdirSync(extensionsDir, { recursive: true });
+const { configDir, agentsDir, extensionsDir, sessionDir, snapshotsDir } = ctx;
 
-mkdirSync(snapshotsDir, { recursive: true });
+const skillsDir = join(configDir, "skills");
 
-// Listed after the codex extension, so this handler sees the final chained
-// prompt once the dialect extension has rebuilt the skills section.
-writeFileSync(
-	probeExtensionFile,
-	`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+const dialectExtensionFile = join(extensionsDir, "live-e2e-sv-codex-dialect.ts");
+
+const probeExtensionFile = join(extensionsDir, "live-e2e-sv-codex-probe.ts");
+
+const MARKER_AGENTS = [
+	["CX_AUTO_DONE", AGENT_AUTO],
+	["CX_MANUAL_DONE", AGENT_MANUAL],
+];
+
+function writeFixtureSkill({ name, disableModelInvocation }) {
+	const dir = join(skillsDir, name);
+	mkdirSync(dir, { recursive: true });
+	const flag = disableModelInvocation ? "disable-model-invocation: true\n" : "";
+	writeFileSync(
+		join(dir, "SKILL.md"),
+		`---\nname: ${name}\ndescription: Live codex skill visibility fixture ${name}.\n${flag}---\n\nFixture skill for the pi-subagents codex skill visibility live test.\n`,
+		"utf8",
+	);
+}
+
+function writeAgent(name, skills) {
+	writeFileSync(
+		join(agentsDir, `${name}.md`),
+		`---\nname: ${name}\ndescription: Live codex skill visibility probe agent.\nauto-exit: true\nmode: background\nasync: false\nspawning: false\ntools: exec_command, write_stdin\nextensions: ${dialectExtensionFile}, ${probeExtensionFile}\nskills: ${skills}\n---\n\nReply with your marker exactly.`,
+		"utf8",
+	);
+}
+
+function hashSkillFiles() {
+	const hashes = {};
+
+	for (const { name } of FIXTURE_SKILLS) {
+		hashes[name] = createHash("sha256")
+			.update(readFileSync(join(skillsDir, name, "SKILL.md")))
+			.digest("hex");
+	}
+
+	return hashes;
+}
+
+function readSnapshot(agentName) {
+	const file = join(snapshotsDir, `${agentName}.txt`);
+
+	if (!existsSync(file)) throw new Error(`Missing snapshot for ${agentName}: ${file}`);
+
+	return readFileSync(file, "utf8");
+}
+
+try {
+	for (const skill of FIXTURE_SKILLS) writeFixtureSkill(skill);
+
+	// Stand-in for the codex dialect (see the header): native-tool replacement
+	// plus a skills block rebuilt from the structured list with its own flag
+	// filter.
+	writeFileSync(
+		dialectExtensionFile,
+		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+function fixtureTool(name: string) {
+  return {
+    name,
+    label: name,
+    description: "Live-test fixture stand-in for the codex " + name + " tool; it runs nothing.",
+    parameters: Type.Object({}),
+    async execute() {
+      return { content: [{ type: "text" as const, text: name + " is a live-test fixture and runs nothing." }], details: {} };
+    },
+  };
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.registerTool(fixtureTool("exec_command"));
+  pi.registerTool(fixtureTool("write_stdin"));
+  pi.on("before_agent_start", (event) => {
+    const options = event.systemPromptOptions;
+    const listed = options.skills.filter((skill) => !skill.disableModelInvocation);
+    if (listed.length === 0) {
+      delete options.sections.skills_instructions;
+      return;
+    }
+    options.sections.skills_instructions = [
+      "Read skills named by the user or matching the task; resolve relative paths from the skill directory and load needed references",
+      ...listed.map((skill) => "- " + skill.name + ": " + skill.description + " (file: " + skill.filePath + ")"),
+    ].join("\\n");
+  });
+}
+`,
+		"utf8",
+	);
+
+	// Listed after the dialect fixture, so this handler sees the final chained
+	// prompt once the dialect has rebuilt the skills section.
+	writeFileSync(
+		probeExtensionFile,
+		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -106,104 +185,16 @@ export default function (pi: ExtensionAPI) {
   });
 }
 `,
-	"utf8",
-);
-
-const TEMP_AGENT_NAMES = [AGENT_AUTO, AGENT_MANUAL];
-
-function writeAgent(name, skills) {
-	writeFileSync(
-		join(agentsDir, `${name}.md`),
-		`---\nname: ${name}\ndescription: Live codex skill visibility probe agent.\nauto-exit: true\nmode: background\nasync: false\nspawning: false\ntools: exec_command, write_stdin\nextensions: ${codexExtensionSpec}, ${probeExtensionFile}\nskills: ${skills}\n---\n\nReply with your marker exactly.`,
 		"utf8",
 	);
-}
 
-const MARKER_AGENTS = [
-	["CX_AUTO_DONE", AGENT_AUTO],
-	["CX_MANUAL_DONE", AGENT_MANUAL],
-];
+	writeAgent(AGENT_AUTO, `${SKILL_VISIBLE}, ${SKILL_FLAGGED}=auto`);
+	// The control skill is the positive control: visible, unannotated, must
+	// stay listed — without it an all-filtered leg passes vacuously.
+	writeAgent(AGENT_MANUAL, `${SKILL_VISIBLE}=manual, ${SKILL_FLAGGED}, ${SKILL_CONTROL}`);
 
-function hashSkillFiles() {
-	const hashes = {};
+	const before = hashSkillFiles();
 
-	for (const name of REAL_SKILLS) {
-		hashes[name] = createHash("sha256")
-			.update(readFileSync(join(realSkillsDir, name, "SKILL.md")))
-			.digest("hex");
-	}
-
-	return hashes;
-}
-
-const before = hashSkillFiles();
-
-function listJsonlFiles(dir) {
-	const files = [];
-
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = join(dir, entry.name);
-
-		if (entry.isDirectory()) files.push(...listJsonlFiles(fullPath));
-		else if (entry.isFile() && fullPath.endsWith(".jsonl")) files.push(fullPath);
-	}
-
-	return files;
-}
-
-function parseJsonl(file) {
-	const events = [];
-
-	for (const line of readFileSync(file, "utf8").split("\n")) {
-		if (!line) continue;
-
-		try {
-			events.push(JSON.parse(line));
-		} catch {}
-	}
-
-	return events;
-}
-
-function getUserText(events) {
-	return events
-		.filter((event) => event.type === "message" && event.message?.role === "user")
-		.flatMap((event) => event.message.content ?? [])
-		.filter((part) => part.type === "text")
-		.map((part) => part.text)
-		.join("\n");
-}
-
-function getAssistantTexts(events) {
-	return events
-		.filter((event) => event.type === "message" && event.message?.role === "assistant")
-		.flatMap((event) => event.message.content ?? [])
-		.filter((part) => part.type === "text")
-		.map((part) => part.text.trim());
-}
-
-function readSnapshot(agentName) {
-	const file = join(snapshotsDir, `${agentName}.txt`);
-
-	if (!existsSync(file)) throw new Error(`Missing snapshot for ${agentName}: ${file}`);
-
-	return readFileSync(file, "utf8");
-}
-
-function cleanup() {
-	for (const name of TEMP_AGENT_NAMES) {
-		rmSync(join(agentsDir, `${name}.md`), { force: true });
-	}
-
-	if (keepTmp) return;
-	rmSync(tmpRoot, { recursive: true, force: true });
-}
-
-try {
-	writeAgent(AGENT_AUTO, "agent-browser, safari-agent=auto");
-	// tdd is the positive control: visible, unannotated, must stay listed —
-	// without it an all-filtered leg passes vacuously.
-	writeAgent(AGENT_MANUAL, "agent-browser=manual, safari-agent, tdd");
 	const parentEnv = { ...process.env };
 
 	for (const key of Object.keys(parentEnv)) {
@@ -217,7 +208,7 @@ try {
 		[
 			"-p",
 			"--model",
-			liveModel,
+			ctx.model,
 			// The e2e parent must only launch children: a model turn with write
 			// tools in this cwd once edited repo source mid-test.
 			"--tools",
@@ -233,14 +224,12 @@ try {
 			cwd: repoRoot,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
-			env: {
-				...parentEnv,
-				PI_PACKAGE_DIR: "",
-				PI_CODING_AGENT_DIR: configDir,
+			env: buildRootPiEnv(configDir, parentEnv, {
 				PI_E2E_SV_CODEX_SNAPSHOT_DIR: snapshotsDir,
 				PI_SUBAGENT_PI_COMMAND: piBin,
-				PI_ARTIFACT_PROJECT_ROOT: "",
-			},
+			}),
+			timeout: LIVE_PI_RUN_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 		},
 	);
 
@@ -278,13 +267,13 @@ try {
 
 	const checks = [
 		[auto.includes("<skills_instructions>"), "cx-auto: codex skills block present"],
-		[auto.includes("agent-browser:"), "cx-auto: visible skill listed"],
-		[auto.includes("safari-agent:"), "cx-auto: =auto advertises the flagged skill through the dialect"],
+		[auto.includes(`${SKILL_VISIBLE}:`), "cx-auto: visible skill listed"],
+		[auto.includes(`${SKILL_FLAGGED}:`), "cx-auto: =auto advertises the flagged skill through the dialect"],
 		[!auto.includes("<available_skills>"), "cx-auto: no core skills block leaked"],
 		[manual.includes("<skills_instructions>"), "cx-manual: codex skills block present"],
-		[manual.includes("tdd:"), "cx-manual: positive control listed"],
-		[!manual.includes("agent-browser:"), "cx-manual: =manual hides the skill through the dialect"],
-		[!manual.includes("safari-agent:"), "cx-manual: flagged skill stays filtered"],
+		[manual.includes(`${SKILL_CONTROL}:`), "cx-manual: positive control listed"],
+		[!manual.includes(`${SKILL_VISIBLE}:`), "cx-manual: =manual hides the skill through the dialect"],
+		[!manual.includes(`${SKILL_FLAGGED}:`), "cx-manual: flagged skill stays filtered"],
 		[!manual.includes("<available_skills>"), "cx-manual: no core skills block leaked"],
 	];
 
@@ -295,11 +284,11 @@ try {
 
 	const after = hashSkillFiles();
 
-	for (const name of REAL_SKILLS) {
+	for (const { name } of FIXTURE_SKILLS) {
 		if (before[name] !== after[name]) throw new Error(`SKILL.md for ${name} was modified during the live test.`);
 	}
 
 	console.log("LIVE_E2E_SV_CODEX_OK");
 } finally {
-	cleanup();
+	ctx.cleanup();
 }
