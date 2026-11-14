@@ -1,19 +1,11 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { copyLiveConfig } from "./live-test-config.mjs";
 
 const liveModel = process.env.PI_SUBAGENT_LIVE_MODEL;
 
@@ -70,11 +62,7 @@ mkdirSync(extensionsDir, { recursive: true });
 
 mkdirSync(snapshotsDir, { recursive: true });
 
-for (const name of ["auth.json", "settings.json", "models.json", "mcp.json"]) {
-	const source = join(sourceConfigDir, name);
-
-	if (existsSync(source)) copyFileSync(source, join(configDir, name));
-}
+copyLiveConfig(sourceConfigDir, configDir, ["auth.json", "settings.json", "models.json", "mcp.json"]);
 
 symlinkSync(realSkillsDir, join(configDir, "skills"), "dir");
 

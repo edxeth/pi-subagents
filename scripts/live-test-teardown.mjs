@@ -1,7 +1,8 @@
 /**
  * Teardown for live scripts that own a temporary root holding a credentials
  * copy, detached Pi processes, and terminal surfaces (child-worktree live
- * scripts). One path serves normal completion and SIGINT/SIGTERM:
+ * scripts). One path serves normal completion and SIGINT, SIGTERM and SIGHUP
+ * (a closed terminal; see registerSignalCleanup for how each signal ends):
  *
  * 1. close the tracked surfaces through the caller's closer;
  * 2. discover every owned process BEFORE the first stop signal: members of the
@@ -35,7 +36,7 @@ const KILL_GRACE_MS = 5_000;
 const POLL_INTERVAL_MS = 200;
 
 /** Conventional exit codes for a process ended by a signal: 128 + signal number. */
-const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 };
+const SIGNAL_EXIT_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
 
 /** The files copyLiveConfig copies into a live config root; any of them can hold credentials. */
 export const CREDENTIAL_FILES = ["auth.json", "settings.json", "models.json", "mcp.json"];
@@ -242,13 +243,52 @@ function removeCredentialCopies(configDir) {
 
 const activeCleanups = new Set();
 
-let signalHandlersInstalled = false;
+/** The installed listener per signal; empty while no cleanup is registered. */
+const signalListeners = new Map();
 
 let signalled = false;
+
+function installSignalListeners() {
+	if (signalListeners.size > 0) return;
+
+	for (const signal of Object.keys(SIGNAL_EXIT_CODES)) {
+		const listener = () => void runCleanupsAndExit(signal);
+		signalListeners.set(signal, listener);
+		process.on(signal, listener);
+	}
+}
+
+function removeSignalListeners() {
+	for (const [signal, listener] of signalListeners) process.off(signal, listener);
+	signalListeners.clear();
+}
+
+/**
+ * End the process for the signal that started the cleanups. SIGHUP is raised
+ * again once no listener is left, so the process dies of it as an unhandled
+ * hangup would; it exits 129 when another module still listens for it.
+ */
+function exitForSignal(signal) {
+	removeSignalListeners();
+
+	if (signal === "SIGHUP" && process.listenerCount("SIGHUP") === 0) {
+		process.kill(process.pid, "SIGHUP");
+
+		return;
+	}
+
+	process.exit(SIGNAL_EXIT_CODES[signal]);
+}
 
 async function runCleanupsAndExit(signal) {
 	if (signalled) return;
 	signalled = true;
+
+	// A closed terminal leaves stdout and stderr unwritable: an unhandled write error would crash the teardown.
+	if (signal === "SIGHUP") {
+		for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+	}
+
 	console.error(`received ${signal}: running live-test teardown`);
 
 	// Newest first: a temporary root is torn down before the lock that guarded its creation is released.
@@ -263,25 +303,28 @@ async function runCleanupsAndExit(signal) {
 		}
 	}
 
-	process.exit(SIGNAL_EXIT_CODES[signal]);
+	exitForSignal(signal);
 }
 
 /**
- * Register a cleanup for SIGINT and SIGTERM. It may return failure texts.
- * Returns the unregister function; call it once the cleanup ran normally.
+ * Register a cleanup for SIGINT, SIGTERM and SIGHUP. It may return failure
+ * texts. Returns the unregister function; call it once the cleanup ran
+ * normally. The first signal runs every registered cleanup once, newest
+ * first, and later signals are ignored; then SIGINT exits 130, SIGTERM exits
+ * 143, and SIGHUP ends the process killed by SIGHUP (see exitForSignal). The
+ * listeners stay installed only while a cleanup is registered, so a process
+ * with none left ends on a signal by its default action.
  */
 export function registerSignalCleanup(cleanup) {
-	if (!signalHandlersInstalled) {
-		signalHandlersInstalled = true;
-
-		for (const signal of Object.keys(SIGNAL_EXIT_CODES)) {
-			process.on(signal, () => void runCleanupsAndExit(signal));
-		}
-	}
-
+	installSignalListeners();
 	activeCleanups.add(cleanup);
 
-	return () => activeCleanups.delete(cleanup);
+	return () => {
+		activeCleanups.delete(cleanup);
+
+		// During a signal's cleanups the listeners stay, so a second signal cannot cut the teardown short.
+		if (activeCleanups.size === 0 && !signalled) removeSignalListeners();
+	};
 }
 
 /**

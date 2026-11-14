@@ -1,17 +1,29 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, it } from "node:test";
 import { writeExecutable } from "./support/fixtures.ts";
 
 // withHerdrAppSpace (scripts/live-test-herdr-app.mjs) must close the test space it opened in the user's Herdr app and
 // release the live window lock on every path out of a scenario. Each case runs the harness in its own Node process
-// against fake herdr-core and herdr-app binaries: PATH holds only the fakes, so no real binary is reachable.
+// against fake herdr-core and herdr-app binaries: PATH holds only the fakes (and a link to `ps`, which the root
+// teardown reads the process table with), so no real herdr binary is reachable.
 
 const harnessUrl = pathToFileURL(resolve(import.meta.dirname, "..", "scripts", "live-test-herdr-app.mjs")).href;
+
+const teardownUrl = pathToFileURL(resolve(import.meta.dirname, "..", "scripts", "live-test-teardown.mjs")).href;
+
+/** The real `ps` from the test's own PATH. */
+function findPs(): string {
+	const dir = (process.env.PATH ?? "").split(delimiter).find((entry) => entry && existsSync(join(entry, "ps")));
+
+	if (!dir) throw new Error(`no ps on PATH ${process.env.PATH}`);
+
+	return join(dir, "ps");
+}
 
 const RUN_TIMEOUT_MS = 60_000;
 
@@ -78,28 +90,59 @@ interface SpaceRun {
 	output: string;
 	calls: string[];
 	lockLeft: boolean;
-	ctxCleaned: boolean;
+	ctxCleanups: number;
+	rootRemovals: number;
+	rootLeft: boolean;
 }
 
-/** Run withHerdrAppSpace with one scenario body in a fresh Node process on the fakes; `env` sets the fake failures. */
-async function runSpace(scenario: keyof typeof scenarios, env: Record<string, string> = {}): Promise<SpaceRun> {
+/**
+ * Run withHerdrAppSpace with one scenario body in a fresh Node process on the fakes; `env` sets the fake failures.
+ * With `rootTeardown`, the driver first creates a root teardown (createRootTeardown) for a temp root, as the worktree
+ * live scripts do before they open the space.
+ */
+async function runSpace(
+	scenario: keyof typeof scenarios,
+	env: Record<string, string> = {},
+	{ rootTeardown = false }: { rootTeardown?: boolean } = {},
+): Promise<SpaceRun> {
 	const scratch = mkdtempSync(join(tmpdir(), "herdr-app-cleanup-"));
 	const bin = join(scratch, "bin");
 	mkdirSync(bin);
 	const stateFile = join(scratch, "state.json");
 	const logFile = join(scratch, "calls.log");
 	const lockFile = join(scratch, "window.lock");
-	const ctxMark = join(scratch, "ctx-cleaned");
+	const ctxLog = join(scratch, "ctx-cleanups.log");
+	const rootLog = join(scratch, "root-removals.log");
+	const tmpRoot = join(scratch, "root");
 	writeFileSync(stateFile, JSON.stringify({ spaces: [], terminals: [] }));
 	writeFileSync(logFile, "");
+	writeFileSync(ctxLog, "");
+	writeFileSync(rootLog, "");
 	writeExecutable(bin, "herdr-core", fakeCli("herdr-core", stateFile, logFile));
 	writeExecutable(bin, "herdr-app", fakeCli("herdr-app", stateFile, logFile));
+	symlinkSync(findPs(), join(bin, "ps"));
 	const driver = join(scratch, "driver.mjs");
+
+	const rootTeardownSetup = rootTeardown
+		? `const { createRootTeardown } = await import(${JSON.stringify(teardownUrl)});
+mkdirSync(join(${JSON.stringify(tmpRoot)}, "agent"), { recursive: true });
+createRootTeardown({
+  tmpRoot: ${JSON.stringify(tmpRoot)},
+  configDir: join(${JSON.stringify(tmpRoot)}, "agent"),
+  removeRoot: () => {
+    appendFileSync(${JSON.stringify(rootLog)}, "removed\\n");
+    rmSync(${JSON.stringify(tmpRoot)}, { recursive: true, force: true });
+  },
+});`
+		: "";
+
 	writeFileSync(
 		driver,
-		`import { writeFileSync } from "node:fs";
+		`import { appendFileSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { withHerdrAppSpace } from ${JSON.stringify(harnessUrl)};
-const ctx = { cleanup: () => writeFileSync(${JSON.stringify(ctxMark)}, "") };
+${rootTeardownSetup}
+const ctx = { cleanup: () => appendFileSync(${JSON.stringify(ctxLog)}, "cleaned\\n") };
 try {
   const value = await withHerdrAppSpace({ script: "cleanup-probe", name: "probe", folder: ${JSON.stringify(scratch)}, ctx }, async () => {
     ${scenarios[scenario]}
@@ -135,12 +178,16 @@ try {
 			output,
 			calls: readFileSync(logFile, "utf8").split("\n").filter(Boolean),
 			lockLeft: existsSync(lockFile),
-			ctxCleaned: existsSync(ctxMark),
+			ctxCleanups: lineCount(ctxLog),
+			rootRemovals: lineCount(rootLog),
+			rootLeft: existsSync(tmpRoot),
 		};
 	} finally {
 		rmSync(scratch, { recursive: true, force: true });
 	}
 }
+
+const lineCount = (file: string): number => readFileSync(file, "utf8").split("\n").filter(Boolean).length;
 
 const CLOSE_CALL = "herdr-app do space.close --id spa9 --confirmed true";
 
@@ -174,7 +221,19 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		assert.equal(run.signal, "SIGHUP", run.output);
 		assert.ok(run.calls.includes(CLOSE_CALL), run.calls.join("\n"));
 		assert.equal(run.lockLeft, false, "the live window lock was not released");
-		assert.equal(run.ctxCleaned, true, "the run's temp root was not cleaned up");
+		assert.equal(run.ctxCleanups, 1, "the run's temp root was not cleaned up exactly once");
+	});
+
+	// A worktree live script holds a root teardown and a space; one hangup must run each cleanup once and still kill it.
+	void it("runs the space cleanup and the root teardown once each on one SIGHUP and still dies of SIGHUP", async () => {
+		const run = await runSpace("hangup", {}, { rootTeardown: true });
+
+		assert.equal(run.signal, "SIGHUP", `status ${run.status}: ${run.output}`);
+		assert.equal(run.calls.filter((call) => call === CLOSE_CALL).length, 1, run.calls.join("\n"));
+		assert.equal(run.lockLeft, false, "the live window lock was not released");
+		assert.equal(run.ctxCleanups, 1, run.output);
+		assert.equal(run.rootRemovals, 1, run.output);
+		assert.equal(run.rootLeft, false, "the temp root with its credential copies was left behind");
 	});
 
 	for (const [scenario, message] of [
@@ -189,7 +248,7 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 			assert.doesNotMatch(run.output, /resolved|rejected:/);
 			assert.ok(run.calls.includes(CLOSE_CALL), run.calls.join("\n"));
 			assert.equal(run.lockLeft, false, "the live window lock was not released");
-			assert.equal(run.ctxCleaned, true, "the run's temp root was not cleaned up");
+			assert.equal(run.ctxCleanups, 1, "the run's temp root was not cleaned up exactly once");
 		});
 	}
 });
