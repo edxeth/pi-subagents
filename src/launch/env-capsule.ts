@@ -28,8 +28,6 @@ export interface EnvCapsule {
 	spawnedFile?: string;
 	/** Set together with `spawnedFile`: the launcher writes the error here when the child could not start. */
 	spawnFailedFile?: string;
-	/** Derive PI_SUBAGENT_SURFACE as `pane:$ZELLIJ_PANE_ID` in the child pane. */
-	deriveZellijPaneSurface?: boolean;
 	/** The child's standard input: this text, piped and closed (a resumed background run's prompt). */
 	stdinText?: string;
 	/** Give the child no standard input (/dev/null), as a spawned background child has; ignored with `stdinText`. */

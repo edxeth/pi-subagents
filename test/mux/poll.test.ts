@@ -4,29 +4,15 @@ import { getEventListeners, once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { consumeSubagentExitSignal, pollForExit, pollForExitTestApi } from "../../src/mux/poll.ts";
-import {
-	assert,
-	createTestDir,
-	describe,
-	existsSync,
-	it,
-	ORIGINAL_ENV,
-	rmSync,
-	writeExecutable,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, existsSync, it, rmSync, writeFileSync } from "../support/index.ts";
+import { useOnlyFakeHerdrCore } from "../support/herdr-core-fake.ts";
 
-function configureFakeCmux(dir: string): void {
-	writeExecutable(
-		dir,
-		"cmux",
-		`#!/bin/sh
-if [ "$1" = "read-screen" ]; then printf '__SUBAGENT_DONE_0__\n'; fi
-`,
-	);
-	process.env.PATH = `${dir}:${ORIGINAL_ENV.PATH ?? ""}`;
-	process.env.PI_SUBAGENT_MUX = "cmux";
-	process.env.CMUX_SOCKET_PATH = "fake-cmux-socket";
+/** Run in a fake herdr-core terminal whose child terminal shows `screen`. */
+function configureFakeHerdrCore(dir: string, screen = "__SUBAGENT_DONE_0__\n"): void {
+	const screenFile = join(dir, "screen.txt");
+	writeFileSync(screenFile, screen);
+	useOnlyFakeHerdrCore(dir);
+	process.env.FAKE_HC_SCREEN = screenFile;
 }
 
 void describe("pollForExit", () => {
@@ -34,7 +20,7 @@ void describe("pollForExit", () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
 		const processIdFile = `${doneSentinelFile}.pid`;
-		configureFakeCmux(dir);
+		configureFakeHerdrCore(dir);
 		writeFileSync(processIdFile, `${process.pid}\n`);
 
 		const originalExistsSync = fs.existsSync.bind(fs);
@@ -71,7 +57,7 @@ void describe("pollForExit", () => {
 		const doneSentinelFile = join(dir, "done.txt");
 		const processIdFile = `${doneSentinelFile}.pid`;
 		const pid = 42_424_242;
-		configureFakeCmux(dir);
+		configureFakeHerdrCore(dir);
 		writeFileSync(processIdFile, `${pid}\n`);
 
 		const originalKill = process.kill.bind(process);
@@ -100,16 +86,7 @@ void describe("pollForExit", () => {
 	void it("reports a child process that died without publishing a completion signal", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
-		writeExecutable(
-			dir,
-			"cmux",
-			`#!/bin/sh
-if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
-`,
-		);
-		process.env.PATH = `${dir}:${ORIGINAL_ENV.PATH}`;
-		process.env.PI_SUBAGENT_MUX = "cmux";
-		process.env.CMUX_SOCKET_PATH = "fake-cmux-socket";
+		configureFakeHerdrCore(dir, "clean pane output\n");
 
 		const child = spawn(process.execPath, ["-e", "process.exit(23)"]);
 		await once(child, "exit");
@@ -137,16 +114,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 	void it("keeps polling at the configured interval until the sentinel appears, then removes its abort listener", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
-		writeExecutable(
-			dir,
-			"cmux",
-			`#!/bin/sh
-if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
-`,
-		);
-		process.env.PATH = `${dir}:${ORIGINAL_ENV.PATH}`;
-		process.env.PI_SUBAGENT_MUX = "cmux";
-		process.env.CMUX_SOCKET_PATH = "fake-cmux-socket";
+		configureFakeHerdrCore(dir, "clean pane output\n");
 		const controller = new AbortController();
 		const tickTimes: number[] = [];
 		const publish = setTimeout(() => writeFileSync(doneSentinelFile, "__SUBAGENT_DONE_5__\n"), 400);
@@ -175,9 +143,8 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 
 	void it("aborts immediately during the interval wait and leaves no abort listener", async () => {
 		const dir = createTestDir();
-		configureFakeCmux(dir);
-		// A clean pane forces the interval wait; override the fake that prints the sentinel.
-		writeExecutable(dir, "cmux", "#!/bin/sh\nexit 0\n");
+		// A clean pane forces the interval wait.
+		configureFakeHerdrCore(dir, "");
 		const controller = new AbortController();
 		const abortTimer = setTimeout(() => controller.abort(), 50);
 		const started = Date.now();
@@ -206,7 +173,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 	void it("keeps supervising a live process marker", async () => {
 		const dir = createTestDir();
 		const doneSentinelFile = join(dir, "done.txt");
-		configureFakeCmux(dir);
+		configureFakeHerdrCore(dir);
 		writeFileSync(`${doneSentinelFile}.pid`, `${process.pid}\n`);
 
 		try {
@@ -229,7 +196,7 @@ if [ "$1" = "read-screen" ]; then printf 'clean pane output\\n'; fi
 			const dir = createTestDir();
 			const doneSentinelFile = join(dir, "done.txt");
 			const pid = 42_424_243;
-			configureFakeCmux(dir);
+			configureFakeHerdrCore(dir);
 			writeFileSync(`${doneSentinelFile}.pid`, `${pid}\n`);
 
 			const originalKill = process.kill.bind(process);

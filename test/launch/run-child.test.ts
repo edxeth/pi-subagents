@@ -47,7 +47,7 @@ void describe("run-child launcher", () => {
 				paneIdentityKeys: [...PANE_IDENTITY_ENV_PATTERNS],
 			},
 			{
-				ZELLIJ_PANE_ID: "9",
+				HC_TERMINAL_ID: "t9",
 				TERM: "screen-256color",
 				DAEMON_VAR: "daemon",
 				PATH: process.env.PATH ?? "/usr/bin",
@@ -59,11 +59,10 @@ void describe("run-child launcher", () => {
 		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
 		assert.equal(childEnv.PARENT_VAR, "overridden", "overrides must beat the parent snapshot");
 		assert.equal(childEnv.OPENCODE_API_KEY, "sk-parent", "ambient parent env must reach the child");
-		assert.equal(childEnv.ZELLIJ_PANE_ID, "9", "pane identity must come from the pane shell env");
+		assert.equal(childEnv.HC_TERMINAL_ID, "t9", "pane identity must come from the pane shell env");
 		assert.equal(childEnv.TERM, "screen-256color");
 		assert.equal(childEnv.DAEMON_VAR, undefined, "non-identity pane env must not leak into the child");
 		assert.equal(childEnv.PI_SUBAGENT_NAME, "child");
-		assert.equal(childEnv.PI_SUBAGENT_SURFACE, undefined, "surface derivation must stay off unless asked");
 		assert.equal(existsSync(capsulePath), false, "capsule must be unlinked after read");
 		rmSync(root, { recursive: true, force: true });
 	});
@@ -92,36 +91,6 @@ void describe("run-child launcher", () => {
 		assert.equal(childEnv.HC_TERMINAL_ID, "t7");
 		assert.equal(childEnv.HC_SCOPE, "child-scope");
 		rmSync(root, { recursive: true, force: true });
-	});
-
-	void it("keeps surface derivation off when the pane carries no usable ZELLIJ pane id", () => {
-		for (const zellijPaneId of [undefined, ""]) {
-			const dir = createTestDir();
-			const outFile = join(dir, "env.json");
-			const baseEnv = { PATH: process.env.PATH ?? "/usr/bin" };
-			const paneEnv = zellijPaneId === undefined ? baseEnv : { ...baseEnv, ZELLIJ_PANE_ID: zellijPaneId };
-
-			const { result, root } = runLauncher(
-				{
-					...envDumpCommand(outFile),
-					parentEnv: {},
-					overrides: {},
-					paneIdentityKeys: [],
-					deriveZellijPaneSurface: true,
-				},
-				paneEnv,
-			);
-
-			assert.equal(result.status, 0, result.stderr);
-			const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
-			assert.equal(
-				childEnv.PI_SUBAGENT_SURFACE,
-				undefined,
-				`ZELLIJ_PANE_ID=${JSON.stringify(zellijPaneId)} must not yield a derived surface`,
-			);
-			rmSync(dir, { recursive: true, force: true });
-			rmSync(root, { recursive: true, force: true });
-		}
 	});
 
 	void it("drops env entries that cannot round-trip through execve without crashing", () => {
@@ -154,7 +123,7 @@ void describe("run-child launcher", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("derives PI_SUBAGENT_SURFACE from the child pane when asked", () => {
+	void it("writes the launcher pid to the process id file and removes it when the child ends", () => {
 		const dir = createTestDir();
 		const outFile = join(dir, "env.json");
 		const processIdFile = join(dir, "launcher.pid");
@@ -172,14 +141,12 @@ void describe("run-child launcher", () => {
 				overrides: {},
 				paneIdentityKeys: [...PANE_IDENTITY_ENV_PATTERNS],
 				processIdFile,
-				deriveZellijPaneSurface: true,
 			},
-			{ ZELLIJ_PANE_ID: "42", PATH: process.env.PATH ?? "/usr/bin" },
+			{ PATH: process.env.PATH ?? "/usr/bin" },
 		);
 
 		assert.equal(result.status, 0, result.stderr);
 		const observed = JSON.parse(readFileSync(outFile, "utf8"));
-		assert.equal(observed.env.PI_SUBAGENT_SURFACE, "pane:42");
 		assert.match(observed.launcherPid, /^\d+\n$/);
 		assert.equal(existsSync(processIdFile), false);
 		rmSync(dir, { recursive: true, force: true });
@@ -593,19 +560,19 @@ void describe("run-child launcher", () => {
 				...envDumpCommand(outFile),
 				parentEnv: {},
 				overrides: {},
-				paneIdentityKeys: "ZELLIJ*",
+				paneIdentityKeys: "HC_*",
 			}),
 		);
 
 		const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
-			env: { PATH: process.env.PATH ?? "/usr/bin", ZELLIJ_PANE_ID: "7" },
+			env: { PATH: process.env.PATH ?? "/usr/bin", HC_TERMINAL_ID: "t7" },
 			encoding: "utf8",
 			timeout: 30_000,
 		});
 
 		assert.equal(result.status, 0, result.stderr);
 		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
-		assert.equal(childEnv.ZELLIJ_PANE_ID, undefined, "a malformed pattern list must not pick pane identity");
+		assert.equal(childEnv.HC_TERMINAL_ID, undefined, "a malformed pattern list must not pick pane identity");
 		rmSync(dir, { recursive: true, force: true });
 	});
 

@@ -2,9 +2,7 @@ import { renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../agents/titles.ts";
-import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
-import { getZellijShellCommand, resolveZellijTarget, type ZellijTarget } from "../mux/zellij-runtime.ts";
-import { createSurface, getMuxBackend, sendShellCommand, sendShellCommandToNewSurface } from "../mux.ts";
+import { createSurface, sendShellCommand, sendShellCommandToNewSurface } from "../mux.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { buildPiPromptArgs, getDoneSentinelFile } from "../session/session-files.ts";
 import type { PersistedSubagentLaunchMetadata } from "../session/session-files.ts";
@@ -52,26 +50,6 @@ export interface InteractiveLaunchRuntime {
 	getShellReadyDelayMs(): number;
 	/** How long a worktree launch waits for the pane to acknowledge the child's start; defaults to {@link SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS}. */
 	getSpawnAcknowledgementTimeoutMs?(): number;
-}
-
-/** Pane-placement context the multiplexer adapters need to seat the child. */
-function interactivePlacement(launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>) {
-	const parentPaneId = Number(process.env.ZELLIJ_PANE_ID);
-
-	const zellijContext =
-		launch.launchMetadata.zellijPlacementGroupKey && Number.isInteger(parentPaneId)
-			? {
-					groupKey: launch.launchMetadata.zellijPlacementGroupKey,
-					parentPaneId,
-					policy: launch.launchMetadata.zellijPlacementPolicy,
-				}
-			: undefined;
-
-	return {
-		herdrContext: { policy: launch.launchMetadata.herdrPlacementPolicy },
-		herdrCoreContext: { parentClosePolicy: launch.launchMetadata.parentClosePolicy },
-		zellijContext,
-	};
 }
 
 /** Lifecycle instructions the pane prompt opens and closes with. */
@@ -181,15 +159,11 @@ function interactivePiArgs(
 function interactiveEnvVars(
 	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>,
 	prepared: PreparedSubagentLaunch,
-	zellijTarget: { sessionName: string } | undefined,
-	ordinarySurface: string | undefined,
+	surface: string,
 	startTime: number,
 ): InteractiveShellCommandInput["envOverrides"] {
 	const envVars = { ...launch.envVars };
-
-	if (zellijTarget) envVars.ZELLIJ_SESSION_NAME = zellijTarget.sessionName;
-
-	if (ordinarySurface) envVars.PI_SUBAGENT_SURFACE = ordinarySurface;
+	envVars.PI_SUBAGENT_SURFACE = surface;
 
 	// The child receives the parent's clock, not its own: pane startup time
 	// belongs to the same deadline the watcher enforces.
@@ -260,12 +234,9 @@ function sendLaunchCommand(
 	}
 }
 
-/** Create the pane, trace it, wait for the shell, and send the command. */
+/** Trace the pane, wait for the shell, and send the command. */
 async function openInteractiveSurface(options: {
-	surfaceName: string;
-	zellijTarget: ZellijTarget | undefined;
-	zellijContext: ReturnType<typeof interactivePlacement>["zellijContext"];
-	ordinarySurface: string | undefined;
+	surface: string;
 	command: string;
 	surfacePreCreated: boolean;
 	runtime: InteractiveLaunchRuntime;
@@ -280,24 +251,9 @@ async function openInteractiveSurface(options: {
 	/** A worktree launch: a failed send may keep the worktree (sendLaunchCommand). */
 	worktreeLaunch: boolean;
 }): Promise<string> {
-	const { surfaceName, zellijTarget, zellijContext, ordinarySurface, command, surfacePreCreated, runtime } = options;
-	let surface: string;
+	const { surface, command, surfacePreCreated, runtime } = options;
 
 	try {
-		if (ordinarySurface !== undefined) {
-			surface = ordinarySurface;
-		} else if (zellijTarget) {
-			surface = await createZellijCommandSurface(
-				surfaceName,
-				zellijTarget,
-				getZellijShellCommand(command),
-				zellijContext,
-			);
-		} else {
-			// Unreachable: no zellijTarget means createSurface produced ordinarySurface.
-			throw new Error("Interactive launch resolved neither a surface nor a Zellij target.");
-		}
-
 		traceSubagentLaunch("interactive.surface", {
 			id: options.id,
 			name: options.params.name,
@@ -305,7 +261,7 @@ async function openInteractiveSurface(options: {
 			surfacePreCreated,
 		});
 
-		if (!surfacePreCreated && !zellijTarget) {
+		if (!surfacePreCreated) {
 			await new Promise<void>((resolve) => setTimeout(resolve, runtime.getShellReadyDelayMs()));
 		}
 
@@ -320,7 +276,7 @@ async function openInteractiveSurface(options: {
 			envKeys: options.envKeys,
 		});
 
-		if (!zellijTarget) sendLaunchCommand(surface, command, surfacePreCreated, options);
+		sendLaunchCommand(surface, command, surfacePreCreated, options);
 
 		return surface;
 	} catch (error) {
@@ -345,31 +301,20 @@ function interactiveDeliveryFlags(params: SubagentParamsInput, prepared: Prepare
 	};
 }
 
-/** Where the child pane lands: an explicit pre-created surface, a Zellij command surface, or a fresh pane. */
-async function resolveSurfacePair(
+/** Where the child pane lands: an explicit pre-created surface, or a new herdr-core terminal. */
+async function resolveSurface(
 	options: { surface?: string },
 	surfaceName: string,
-	herdrContext: { policy: PersistedSubagentLaunchMetadata["herdrPlacementPolicy"] },
-	herdrCoreContext: ReturnType<typeof interactivePlacement>["herdrCoreContext"],
-	zellijContext: ReturnType<typeof interactivePlacement>["zellijContext"],
-): Promise<{
-	surfacePreCreated: boolean;
-	zellijTarget: ZellijTarget | undefined;
-	ordinarySurface: string | undefined;
-}> {
-	const surfacePreCreated = !!options?.surface;
-	const zellijTarget = !surfacePreCreated && getMuxBackend() === "zellij" ? await resolveZellijTarget() : undefined;
+	launchMetadata: PersistedSubagentLaunchMetadata,
+): Promise<{ surfacePreCreated: boolean; surface: string }> {
+	if (options.surface) return { surfacePreCreated: true, surface: options.surface };
 
-	const ordinarySurface = zellijTarget
-		? undefined
-		: (options?.surface ??
-			(await createSurface(surfaceName, {
-				herdr: herdrContext,
-				herdrCore: herdrCoreContext,
-				zellij: zellijContext,
-			})));
+	const surface = await createSurface(surfaceName, {
+		policy: launchMetadata.herdrPlacementPolicy,
+		parentClosePolicy: launchMetadata.parentClosePolicy,
+	});
 
-	return { surfacePreCreated, zellijTarget, ordinarySurface };
+	return { surfacePreCreated: false, surface };
 }
 
 /** The input that becomes the child pane's shell command and credential capsule. */
@@ -379,7 +324,6 @@ function interactiveShellCommandInput(
 	piArgs: string[],
 	envVars: Record<string, string>,
 	doneSentinelFile: string,
-	zellijTarget: ZellijTarget | undefined,
 ): InteractiveShellCommandInput {
 	const shellCommandInput: InteractiveShellCommandInput = {
 		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
@@ -388,8 +332,6 @@ function interactiveShellCommandInput(
 		denyEnv: prepared.agentDefs?.denyEnv,
 		doneSentinelFile,
 	};
-
-	if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
 
 	// Only a worktree launch waits for the start: it must remove its worktree if the child never ran.
 	if (launch.worktree) shellCommandInput.acknowledgeSpawn = true;
@@ -474,21 +416,18 @@ async function startInteractiveChild(
 		injectSkills: prepared.effectiveInjectSkills,
 	});
 	const surfaceName = prepared.sessionTitle ?? params.name;
-	const { herdrContext, herdrCoreContext, zellijContext } = interactivePlacement(launch);
 	const doneSentinelFile = getDoneSentinelFile(prepared.subagentSessionFile, id);
 	const fullTask = await interactiveTask(params, prepared, ctx, directTask, launch.envVars);
 	const piArgs = interactivePiArgs(prepared, params, ctx, launch);
 	const startTime = Date.now();
 
-	const { surfacePreCreated, zellijTarget, ordinarySurface } = await resolveSurfacePair(
+	const { surfacePreCreated, surface: resolvedSurface } = await resolveSurface(
 		options ?? {},
 		surfaceName,
-		herdrContext,
-		herdrCoreContext,
-		zellijContext,
+		launch.launchMetadata,
 	);
 
-	const envVars = interactiveEnvVars(launch, prepared, zellijTarget, ordinarySurface, startTime);
+	const envVars = interactiveEnvVars(launch, prepared, resolvedSurface, startTime);
 	const taskArg = `@${writeTaskArtifact(params.name, fullTask, ctx)}`;
 	const promptArgs = buildPiPromptArgs(getPreparedSkillList(prepared), taskArg, directTask);
 	traceSubagentLaunch("interactive.promptArgs", {
@@ -503,22 +442,12 @@ async function startInteractiveChild(
 	const { launchEntryCount } = launch;
 	clearSubagentExitSidecar(prepared.subagentSessionFile);
 
-	const shellCommandInput = interactiveShellCommandInput(
-		launch,
-		prepared,
-		piArgs,
-		envVars,
-		doneSentinelFile,
-		zellijTarget,
-	);
+	const shellCommandInput = interactiveShellCommandInput(launch, prepared, piArgs, envVars, doneSentinelFile);
 
 	const { command, capsulePath, dispose } = buildInteractiveShellCommand(shellCommandInput);
 
 	const surface = await openInteractiveSurface({
-		surfaceName,
-		zellijTarget,
-		zellijContext,
-		ordinarySurface,
+		surface: resolvedSurface,
 		command,
 		surfacePreCreated,
 		runtime,
@@ -560,7 +489,6 @@ async function startInteractiveChild(
 		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
 		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
 		doneSentinelFile,
-		zellijTarget,
 		worktree: runningChildWorktree(launch.worktree),
 		worktreeFallback: launch.worktreeFallback,
 	};

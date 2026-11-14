@@ -167,16 +167,15 @@ async function settleVerifiedSupervisors(artifactRoot: string): Promise<void> {
 	}
 }
 
-async function withFakeTmux<T>(available: boolean, run: () => Promise<T>): Promise<T> {
+/** Run inside herdr-core terminal t1, with the herdr-core binary on PATH only when `available`. */
+async function withFakeHerdrCore<T>(available: boolean, run: () => Promise<T>): Promise<T> {
 	const dir = createTestDir();
 
-	if (available) writeExecutable(dir, "tmux", "#!/bin/sh\nexit 0\n");
+	if (available) writeExecutable(dir, "herdr-core", "#!/bin/sh\nexit 0\n");
 	const savedPath = process.env.PATH;
-	const savedMux = process.env.PI_SUBAGENT_MUX;
-	const savedTmux = process.env.TMUX;
+	const savedTerminal = process.env.HC_TERMINAL_ID;
 	process.env.PATH = available ? `${dir}:${savedPath ?? ""}` : dir;
-	process.env.PI_SUBAGENT_MUX = "tmux";
-	process.env.TMUX = "fake-tmux";
+	process.env.HC_TERMINAL_ID = "t1";
 
 	try {
 		return await run();
@@ -184,11 +183,8 @@ async function withFakeTmux<T>(available: boolean, run: () => Promise<T>): Promi
 		if (savedPath === undefined) delete process.env.PATH;
 		else process.env.PATH = savedPath;
 
-		if (savedMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-		else process.env.PI_SUBAGENT_MUX = savedMux;
-
-		if (savedTmux === undefined) delete process.env.TMUX;
-		else process.env.TMUX = savedTmux;
+		if (savedTerminal === undefined) delete process.env.HC_TERMINAL_ID;
+		else process.env.HC_TERMINAL_ID = savedTerminal;
 	}
 }
 
@@ -206,7 +202,7 @@ void describe("coordinator-turn launch hardening", () => {
 	afterEach(() => resetSubagentStateForTest());
 
 	void it("separates explicit background, verifier, UI, and mux launch causes", async () => {
-		await withFakeTmux(true, async () => {
+		await withFakeHerdrCore(true, async () => {
 			assert.equal(shouldUseBackgroundLaunch({ background: false }, { mode: "background" }, true), false);
 			assert.equal(shouldUseBackgroundLaunch({ background: true }, { mode: "interactive" }, true), true);
 			assert.equal(
@@ -216,7 +212,7 @@ void describe("coordinator-turn launch hardening", () => {
 			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, true), false);
 			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, false), true);
 		});
-		await withFakeTmux(false, async () => {
+		await withFakeHerdrCore(false, async () => {
 			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, true), true);
 		});
 	});
@@ -266,7 +262,7 @@ void describe("coordinator-turn launch hardening", () => {
 			sessionManager: parentSessionManager(),
 		});
 
-		await withFakeTmux(true, async () => {
+		await withFakeHerdrCore(true, async () => {
 			const result = await tool.execute(
 				"interactive-call",
 				{ agent: "ui-child", name: "ui-child", title: "UI child", task: "Use the pane" },
@@ -289,7 +285,7 @@ void describe("coordinator-turn launch hardening", () => {
 		const unavailableRecords: LaunchRecord[] = [];
 		const unavailableWatchKinds: Array<"background" | "interactive"> = [];
 		const unavailableTool = registerCoreTool(makeLaunchRuntime(defs, unavailableRecords, unavailableWatchKinds));
-		await withFakeTmux(false, async () => {
+		await withFakeHerdrCore(false, async () => {
 			const result = await unavailableTool.execute(
 				"fallback-call",
 				{ agent: "ui-child", name: "ui-child", title: "Fallback child", task: "Use the background fallback" },

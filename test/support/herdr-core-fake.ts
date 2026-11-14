@@ -10,7 +10,8 @@ export const HERDR_CORE_APP_LABELS = '{"herdr.space":"spa1","herdr.tab":"tb1","h
  * With FAKE_HC_TERMINALS set to a folder, `get <t>` prints `<folder>/<t>.json` (exit 3 when missing), `run`
  * allocates t7, t8, ... and records each child's labels and parent there, at hc's default 200x120 size, and
  * `ls --label <key>=<value>` lists the live terminals that carry that label, and finished ones too with `--all`. FAKE_HC_RUN_NAME_TAKEN makes the
- * first `run` fail with hc's `name_taken` error, and FAKE_HC_SEND_RUNS runs a sent command before `send` answers.
+ * first `run` fail with hc's `name_taken` error, FAKE_HC_RUN_DELAY (seconds) makes `run` answer that much later, and
+ * FAKE_HC_SEND_RUNS runs a sent command before `send` answers.
  */
 export function writeFakeHerdrCore(dir: string): string {
 	const logFile = join(dir, "herdr-core.log");
@@ -32,6 +33,7 @@ case "$1" in
     printf '{"address":"%s","state":"live","labels":%s}\n' "$2" "$FAKE_HC_LABELS"
     ;;
   run)
+    if [ -n "$FAKE_HC_RUN_DELAY" ]; then sleep "$FAKE_HC_RUN_DELAY"; fi
     if [ -n "$FAKE_HC_RUN_NAME_TAKEN" ] && [ ! -f "$FAKE_HC_LOG.name-taken" ]; then
       : > "$FAKE_HC_LOG.name-taken"
       printf '%s\n' '{"error":{"kind":"name_taken","message":"name taken","hint":"x"}}' >&2
@@ -120,31 +122,13 @@ esac
 	return logFile;
 }
 
-// Each other backend's runtime variable (src/mux/core.ts). A test run from inside a real multiplexer inherits them.
-const OTHER_MUX_RUNTIME_ENV_KEYS = [
-	"HERDR_PANE_ID",
-	"HERDR_TAB_ID",
-	"HERDR_WORKSPACE_ID",
-	"CMUX_SOCKET_PATH",
-	"CMUX_SURFACE_ID",
-	"TMUX",
-	"TMUX_PANE",
-	"ZELLIJ",
-	"ZELLIJ_SESSION_NAME",
-	"WEZTERM_PANE",
-	"WEZTERM_UNIX_SOCKET",
-	"PI_SUBAGENT_MUX",
-] as const;
-
 /**
- * Make herdr-core the only reachable multiplexer: the fake in `dir` first on PATH, no user bin directories (a real
- * `herdr` or `herdr-core` there would open real panes), no other multiplexer variables, and caller terminal t1 shown
- * in no Herdr app tab. Returns the fake's call log.
+ * Use the fake herdr-core: the fake in `dir` first on PATH, no user bin directories (a real `herdr-core` there would
+ * open real terminals), and caller terminal t1 shown in no Herdr app tab. Returns the fake's call log.
  */
 export function useOnlyFakeHerdrCore(dir: string): string {
 	const logFile = writeFakeHerdrCore(dir);
 
-	for (const key of OTHER_MUX_RUNTIME_ENV_KEYS) delete process.env[key];
 	process.env.PATH = `${dir}:/usr/bin:/bin`;
 	process.env.HC_TERMINAL_ID = "t1";
 	process.env.FAKE_HC_LOG = logFile;
@@ -261,6 +245,16 @@ export function useOnlyExecutingFakeHerdrCore(dir: string, terminals: string): s
 	useOnlyFakeHerdrCore(dir);
 
 	return writeExecutingFakeHerdrCore(dir, terminals);
+}
+
+/** The shell command sent to terminal t7, read from the staged script that the first `send t7` call names. */
+export function sentHerdrCoreCommand(logFile: string): string {
+	const send = herdrCoreCalls(logFile).find((line) => line.startsWith("send t7 "));
+	const script = send?.match(/^send t7 '([^']+)'/)?.[1];
+
+	if (!script) throw new Error(`Expected a staged script sent to t7: ${herdrCoreCalls(logFile).join("\n")}`);
+
+	return readFileSync(script, "utf8").split("\n").slice(1).join("\n").trim();
 }
 
 /** The fake's calls, one argument line each, oldest first. */

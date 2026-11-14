@@ -2,17 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHerdrCoreWorkReporter, HERDR_CORE_WORK_LABEL } from "../../src/mux/herdr-core-work.ts";
 import { labelHerdrCoreTerminalAsync } from "../../src/mux/herdr-core.ts";
-import { getMuxBackend, isHerdrCoreBackendSelected } from "../../src/mux/core.ts";
 import { connectWorkReporter } from "../../src/runtime/work-reporting.ts";
-import {
-	createTestDir,
-	existsSync,
-	herdrCoreCalls,
-	join,
-	readFileSync,
-	useOnlyFakeHerdrCore,
-	writeExecutable,
-} from "../support/index.ts";
+import { createTestDir, existsSync, herdrCoreCalls, useOnlyFakeHerdrCore } from "../support/index.ts";
 
 const environment = { HC_TERMINAL_ID: "t4" };
 
@@ -192,34 +183,37 @@ void test("the label transport calls herdr-core label and names a failure", asyn
 	}
 });
 
-// A fake Herdr TUI CLI that records each start and answers only after `seconds`.
-function writeSlowHerdr(dir: string, seconds: number): string {
-	const log = join(dir, "herdr.log");
-
-	writeExecutable(dir, "herdr", `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nsleep ${seconds}\nexit 1\n`);
-
-	return log;
-}
-
-const herdrStarts = (log: string) => {
-	try {
-		return readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
-	} catch {
-		return [];
-	}
-};
-
 const session = { sessionManager: { getSessionFile: () => "parent.jsonl" } };
 
-void test("in a herdr-core terminal the default connection labels the terminal without probing Herdr TUI", async () => {
+void test("repeated shutdown callers both await the final clear", async () => {
+	let release: (() => void) | undefined;
+
+	const reporter = await createHerdrCoreWorkReporter(context, environment, async () => {
+		await new Promise<void>((resolve) => {
+			release = resolve;
+		});
+	});
+
+	assert.ok(reporter);
+	const first = reporter.stop();
+	await Promise.resolve();
+	let stopped = false;
+
+	const second = reporter.stop().then(() => (stopped = true));
+
+	await flush();
+	assert.equal(stopped, false, "a second stop must not finish before the clear");
+	assert.ok(release);
+	release();
+	await Promise.all([first, second]);
+});
+
+void test("in a herdr-core terminal the default connection labels the terminal", async () => {
 	const dir = createTestDir();
 	const logFile = useOnlyFakeHerdrCore(dir);
-	const herdrLog = writeSlowHerdr(dir, 5);
 	process.env.HC_TERMINAL_ID = "t4";
-	const started = Date.now();
 	const reporter = await connectWorkReporter({ mode: "tui", ...session });
 
-	assert.ok(Date.now() - started < 2000, "a stalled herdr CLI must not delay the connection");
 	assert.ok(reporter);
 	await reporter.publish(1, 1);
 	await reporter.stop();
@@ -227,14 +221,11 @@ void test("in a herdr-core terminal the default connection labels the terminal w
 		herdrCoreCalls(logFile).map((call) => call.replace(/=\d+:\d+:\d+$/, "=<work>")),
 		[`label t4 ${HERDR_CORE_WORK_LABEL}=<work>`, `label t4 ${HERDR_CORE_WORK_LABEL}=`],
 	);
-	assert.deepEqual(herdrStarts(herdrLog), []);
 });
 
 void test("outside herdr-core, and in any mode but TUI, the default connection starts no CLI", async () => {
 	const dir = createTestDir();
 	const logFile = useOnlyFakeHerdrCore(dir);
-	const herdrLog = writeSlowHerdr(dir, 5);
-	const started = Date.now();
 
 	assert.equal(
 		await connectWorkReporter({ mode: "print", ...session }),
@@ -242,56 +233,9 @@ void test("outside herdr-core, and in any mode but TUI, the default connection s
 		"print mode in a herdr-core terminal",
 	);
 	delete process.env.HC_TERMINAL_ID;
-	assert.equal(await connectWorkReporter({ mode: "tui", ...session }), undefined, "TUI outside any Herdr pane");
-	assert.ok(Date.now() - started < 2000);
-	assert.deepEqual(herdrStarts(herdrLog), []);
+	assert.equal(await connectWorkReporter({ mode: "tui", ...session }), undefined, "TUI outside herdr-core");
+	process.env.HC_TERMINAL_ID = "t1";
+	process.env.PATH = "/usr/bin:/bin";
+	assert.equal(await connectWorkReporter({ mode: "tui", ...session }), undefined, "no herdr-core binary");
 	assert.equal(existsSync(logFile), false, "no herdr-core call");
-});
-
-void test("the herdr-core choice matches getMuxBackend wherever no Herdr TUI pane competes", () => {
-	const dir = createTestDir();
-	useOnlyFakeHerdrCore(dir);
-	writeExecutable(dir, "herdr", "#!/bin/sh\nexit 1\n");
-	// Other multiplexers' CLIs, for the cases where one is installed.
-	const toolsDir = createTestDir();
-	writeExecutable(toolsDir, "tmux", "#!/bin/sh\nexit 0\n");
-	writeExecutable(toolsDir, "wezterm", "#!/bin/sh\nexit 0\n");
-	const basePath = process.env.PATH;
-
-	for (const [name, patch, installed] of [
-		["herdr-core terminal", {}, false],
-		["preference herdr", { PI_SUBAGENT_MUX: "herdr" }, false],
-		["preference herdr-core", { PI_SUBAGENT_MUX: "herdr-core" }, false],
-		["preference tmux", { PI_SUBAGENT_MUX: "tmux", TMUX: "/tmp/tmux-1/default,1,0" }, true],
-		["tmux inside herdr-core", { TMUX: "/tmp/tmux-1/default,1,0" }, true],
-		["tmux variable without tmux", { TMUX: "/tmp/tmux-1/default,1,0" }, false],
-		["wezterm inside herdr-core", { WEZTERM_UNIX_SOCKET: "/tmp/wezterm-1/gui-sock" }, true],
-		["wezterm variable without wezterm", { WEZTERM_UNIX_SOCKET: "/tmp/wezterm-1/gui-sock" }, false],
-		["no herdr-core terminal", { HC_TERMINAL_ID: "" }, false],
-		[
-			"Herdr pane variables passed down by the server",
-			{ HERDR_ENV: "1", HERDR_PANE_ID: "wGY:p1", TERM_PROGRAM: "ghostty" },
-			false,
-		],
-	] as const) {
-		// Only the fakes on PATH: a tmux or wezterm installed on the machine would turn a "without" case into a "with" one.
-		process.env.PATH = installed ? `${toolsDir}:${dir}` : dir;
-		process.env.HC_TERMINAL_ID = "t1";
-		delete process.env.PI_SUBAGENT_MUX;
-		delete process.env.TMUX;
-		delete process.env.WEZTERM_UNIX_SOCKET;
-		delete process.env.HERDR_ENV;
-		delete process.env.HERDR_PANE_ID;
-		delete process.env.TERM_PROGRAM;
-		Object.assign(process.env, patch);
-		// The command probe caches per PATH, so each case's PATH is probed afresh.
-		assert.equal(isHerdrCoreBackendSelected(), getMuxBackend() === "herdr-core", name);
-	}
-
-	process.env.PATH = basePath;
-	delete process.env.TMUX;
-	delete process.env.WEZTERM_UNIX_SOCKET;
-	delete process.env.HERDR_ENV;
-	delete process.env.HERDR_PANE_ID;
-	delete process.env.TERM_PROGRAM;
 });

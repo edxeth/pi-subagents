@@ -1,25 +1,23 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isHerdrCoreBackendSelected } from "../mux/core.ts";
+import { isMuxAvailable } from "../mux/core.ts";
 import { createHerdrCoreWorkReporter } from "../mux/herdr-core-work.ts";
-import { createHerdrWorkReporter, type SessionContext } from "../mux/herdr-work.ts";
 import { backgroundWorkCount, outstandingWork } from "./outstanding-work.ts";
 
 /** Optional transport for session-scoped delegated-work facts, never native agent status. */
 export interface WorkReporter {
-	/** `count`: every running owned child; `background`: those of them without a terminal or pane of their own. */
+	/** `count`: every running owned child; `background`: those of them without a terminal of their own. */
 	publish(count: number, background: number): Promise<void>;
 	stop(): Promise<void>;
 }
 
 /**
- * Report where the children show: as a label on the herdr-core terminal when herdr-core is the backend, else as Herdr
- * TUI pane metadata, which reports nothing outside a Herdr pane. Both report only in TUI mode, and choosing between
- * them starts no multiplexer CLI.
+ * Report delegated work as a label on Pi's own herdr-core terminal, in TUI mode only; outside a herdr-core terminal
+ * nothing reports. Deciding that starts no multiplexer CLI.
  */
-export function connectWorkReporter(ctx: SessionContext): Promise<WorkReporter | undefined> {
-	if (ctx.mode !== "tui") return Promise.resolve(undefined);
+export function connectWorkReporter(ctx: { mode: string }): Promise<WorkReporter | undefined> {
+	if (ctx.mode !== "tui" || !isMuxAvailable()) return Promise.resolve(undefined);
 
-	return isHerdrCoreBackendSelected() ? createHerdrCoreWorkReporter(ctx) : createHerdrWorkReporter(ctx);
+	return createHerdrCoreWorkReporter(ctx);
 }
 
 /** Bind reporting to Pi lifecycle without creating resources in the extension factory. */
@@ -40,12 +38,12 @@ export function registerOutstandingWorkReporting(
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 	let startCtx: ExtensionContext | undefined;
 	// One retry window, paced like the reporter heartbeat: an async launch that
-	// outruns a dead connect still heals within one metadata interval.
+	// outruns a dead connect still heals within one label interval.
 	const retryAfterMs = 10_000;
 	// Single-flight: exactly one connect attempt may run at a time. Without
 	// this, a registry event during a pending connect arms a 0ms timer whose
 	// attempt wins the race and orphans the first reporter — and an orphaned
-	// reporter's heartbeat keeps rewriting the pane token forever.
+	// reporter's heartbeat keeps rewriting the terminal label forever.
 	let connecting = false;
 
 	async function attempt(ctx: ExtensionContext): Promise<void> {

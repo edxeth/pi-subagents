@@ -14,7 +14,9 @@ import {
 	readFileSync,
 	writeExecutable,
 	writeFileSync,
+	useOnlyFakeHerdrCore,
 	writeSubagentLaunchMetadataEntryForTest,
+	sentHerdrCoreCommand,
 } from "../support/index.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
@@ -214,25 +216,8 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 		mkdirSync(capsuleRoot, { recursive: true });
 		const binDir = join(dir, "bin");
 		mkdirSync(binDir, { recursive: true });
-		const logFile = join(dir, "tmux.log");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
+		const logFile = useOnlyFakeHerdrCore(binDir);
 		const originalKeep = process.env.RESUME_TEST_KEEP;
-		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.FAKE_TMUX_LOG = logFile;
 		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
 		process.env.RESUME_TEST_KEEP = "kept";
@@ -283,8 +268,7 @@ esac
 				undefined,
 				"interactive resumes must not persist a synthesized auto-exit override",
 			);
-			const log = readFileSync(logFile, "utf8");
-			const capsuleMatch = log.match(/run-child\.mjs' '([^']+)'/);
+			const capsuleMatch = sentHerdrCoreCommand(logFile).match(/run-child\.mjs' '([^']+)'/);
 			assert.ok(capsuleMatch, "expected the resume command to invoke the capsule launcher");
 			const capsule = JSON.parse(readFileSync(capsuleMatch[1], "utf8"));
 			assert.equal(
@@ -295,15 +279,6 @@ esac
 			assert.equal(capsule.parentEnv.RESUME_TEST_KEEP, "kept", "non-denied env must still flow");
 			assert.equal(capsule.overrides.PI_SUBAGENT_NAME, "resume-child", "controlled overrides must survive");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
 			if (originalKeep === undefined) delete process.env.RESUME_TEST_KEEP;
 			else process.env.RESUME_TEST_KEEP = originalKeep;
 
@@ -313,7 +288,6 @@ esac
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
 
-			delete process.env.FAKE_TMUX_LOG;
 			rmSync(capsuleRoot, { recursive: true, force: true });
 		}
 	});
@@ -324,22 +298,8 @@ esac
 		mkdirSync(capsuleRoot, { recursive: true });
 		const binDir = join(dir, "bin");
 		mkdirSync(binDir, { recursive: true });
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-  send-keys) exit 9 ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
+		useOnlyFakeHerdrCore(binDir);
+		process.env.FAKE_HC_SEND_EXIT = "9";
 		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
 
@@ -375,7 +335,7 @@ esac
 
 			await assert.rejects(
 				resumeSubagentSession({ sessionFile, task: "Failure probe." }, createResumeRuntime()),
-				/send-keys|Command failed|tmux/i,
+				/herdr-core send t7 failed/,
 			);
 
 			assert.equal(
@@ -384,15 +344,6 @@ esac
 				"an unconsumed capsule must not survive a failed interactive resume delivery",
 			);
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 		}

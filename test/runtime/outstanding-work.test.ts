@@ -1,4 +1,4 @@
-import { createHerdrWorkReporter } from "../../src/mux/herdr-work.ts";
+import { createHerdrCoreWorkReporter, HERDR_CORE_WORK_LABEL } from "../../src/mux/herdr-core-work.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
@@ -64,26 +64,12 @@ void test("async launch publishes before yielding and falls to zero when the chi
 	const counts: number[] = [];
 
 	const reporting = registerOutstandingWorkReporting(pi, async (started) =>
-		createHerdrWorkReporter(
-			{ mode: started.mode, sessionManager: { getSessionFile: () => "session.jsonl" } },
-			{ HERDR_ENV: "1", HERDR_PANE_ID: "owned-parent" },
-			async (args) => {
-				if (args[0] === "status") return { running: true, compatible: true, protocol: 22 };
-
-				if (args[1] === "current") return { result: { pane: { pane_id: "owned-parent" } } };
-				const at = args.indexOf("--token");
-
-				if (at >= 0) {
-					const token = args[at + 1];
-					const stored = token.slice(token.indexOf("=") + 1).slice(0, 80);
-					const [sessionHash, count] = stored.split(":");
-					assert.equal(sessionHash, "_DeKcJt9bzqtHI0cxFnhsQumaFsupaf-ehQ9lfpvQjc");
-					counts.push(Number(count));
-				}
-
-				return { result: {} };
-			},
-		),
+		createHerdrCoreWorkReporter({ mode: started.mode }, { HC_TERMINAL_ID: "t1" }, async (terminal, assignment) => {
+			assert.equal(terminal, "t1");
+			const value = assignment.slice(`${HERDR_CORE_WORK_LABEL}=`.length);
+			// An empty value removes the label: no outstanding work.
+			counts.push(value === "" ? 0 : Number(value.split(":")[0]));
+		}),
 	);
 
 	await reporting.start(ctx);
@@ -206,7 +192,7 @@ void test("a transient connect failure heals on the retry timer with no further 
 	const h = await harness(async () => {
 		connects += 1;
 
-		if (connects === 1) throw new Error("herdr status timed out");
+		if (connects === 1) throw new Error("herdr-core timed out");
 
 		return {
 			publish: async (count: number) => {
@@ -358,7 +344,7 @@ void test("a dead connect keeps retrying every window while work is outstanding"
 	const h = await harness(async () => {
 		connects += 1;
 
-		if (connects <= 2) throw new Error("herdr down");
+		if (connects <= 2) throw new Error("herdr-core down");
 
 		return {
 			publish: async (count: number) => {

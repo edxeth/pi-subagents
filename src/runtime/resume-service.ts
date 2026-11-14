@@ -215,7 +215,7 @@ function assertResumeMuxAvailable(
 	runtime: Pick<ResumeServiceRuntime, "isMuxAvailable">,
 ): void {
 	if (metadata.mode === "interactive" && !runtime.isMuxAvailable()) {
-		throw new Error(`Subagents require a supported terminal multiplexer. ${muxSetupHint()}`);
+		throw new Error(`Interactive subagents need a herdr-core terminal. ${muxSetupHint()}`);
 	}
 }
 

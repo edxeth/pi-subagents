@@ -17,7 +17,7 @@ const FINITE_NUMBER_SCHEMA = Type.Number();
 
 const BOOLEAN_SCHEMA = Type.Boolean();
 
-/** Parse JSON printed by a multiplexer CLI (herdr, cmux). Throws `SyntaxError` on malformed text. */
+/** Parse JSON printed by a Herdr CLI (herdr-core, herdr-app). Throws `SyntaxError` on malformed text. */
 export function parseCliJson(text: string): CliJson {
 	return JSON.parse(text);
 }

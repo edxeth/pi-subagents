@@ -11,7 +11,7 @@ import { tailLines } from "./core.ts";
 import { defaultMuxRuntimeProbe } from "./runtime-probe.ts";
 
 // herdr-core is the runtime under the Herdr app and the Herdr phone app. Its CLI is `hc`, but some window
-// managers ship their own `hc`, so this backend calls the `herdr-core` binary the installer always provides.
+// managers ship their own `hc`, so Pi calls the `herdr-core` binary the installer always provides.
 const HERDR_CORE_BIN = "herdr-core";
 
 const HERDR_APP_BIN = "herdr-app";

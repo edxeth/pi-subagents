@@ -1,7 +1,4 @@
-import {
-	resolveResumeHerdrPlacementPolicy,
-	resolveResumeZellijPlacementPolicy,
-} from "../../src/runtime/resume-invocation.ts";
+import { resolveResumeHerdrPlacementPolicy } from "../../src/runtime/resume-invocation.ts";
 import {
 	assert,
 	createTestDir,
@@ -14,7 +11,7 @@ import {
 	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
 
-void describe("subagent_resume Herdr placement", () => {
+void describe("subagent_resume placement", () => {
 	void it("keeps the persisted per-agent policy over the current parent default", () => {
 		assert.equal(
 			resolveResumeHerdrPlacementPolicy(
@@ -27,7 +24,7 @@ void describe("subagent_resume Herdr placement", () => {
 
 	void it("lets the current parent default override a persisted operator policy", () => {
 		assert.equal(
-			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "down-stack" }, "tab"),
+			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "same-tab" }, "tab"),
 			"tab",
 		);
 	});
@@ -36,72 +33,19 @@ void describe("subagent_resume Herdr placement", () => {
 		assert.equal(
 			resolveResumeHerdrPlacementPolicy(
 				{ version: 1, mode: "background", env: "PI_SUBAGENT_HERDR_PLACEMENT=", herdrPlacementPolicy: "tab" },
-				"down",
+				"same-tab",
 			),
 			"auto",
 		);
 	});
 
 	void it("uses the current parent default when old metadata has no persisted policy", () => {
-		assert.equal(resolveResumeHerdrPlacementPolicy(undefined, "right-stack"), "right-stack");
+		assert.equal(resolveResumeHerdrPlacementPolicy(undefined, "same-tab"), "same-tab");
 	});
 
 	void it("treats an empty current parent value as an explicit auto override", () => {
 		assert.equal(
 			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "tab" }, ""),
-			"auto",
-		);
-	});
-});
-
-void describe("subagent_resume Zellij placement", () => {
-	void it("keeps the persisted per-agent policy over the current parent default", () => {
-		assert.equal(
-			resolveResumeZellijPlacementPolicy(
-				{
-					version: 1,
-					mode: "background",
-					env: "PI_SUBAGENT_ZELLIJ_PLACEMENT=down-stack",
-					zellijPlacementPolicy: "down-stack",
-				},
-				"floating",
-			),
-			"down-stack",
-		);
-	});
-
-	void it("lets the current parent default override a persisted operator policy", () => {
-		assert.equal(
-			resolveResumeZellijPlacementPolicy(
-				{ version: 1, mode: "background", zellijPlacementPolicy: "down-stack" },
-				"floating",
-			),
-			"floating",
-		);
-	});
-
-	void it("treats an empty persisted agent value as an explicit auto override", () => {
-		assert.equal(
-			resolveResumeZellijPlacementPolicy(
-				{
-					version: 1,
-					mode: "background",
-					env: "PI_SUBAGENT_ZELLIJ_PLACEMENT=",
-					zellijPlacementPolicy: "down-stack",
-				},
-				"floating",
-			),
-			"auto",
-		);
-	});
-
-	void it("uses the current parent default when old metadata has no persisted policy", () => {
-		assert.equal(resolveResumeZellijPlacementPolicy(undefined, "right-stack"), "right-stack");
-	});
-
-	void it("treats an empty current parent value as an explicit auto override", () => {
-		assert.equal(
-			resolveResumeZellijPlacementPolicy({ version: 1, mode: "background", zellijPlacementPolicy: "down-stack" }, ""),
 			"auto",
 		);
 	});

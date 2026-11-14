@@ -13,7 +13,7 @@ export interface InteractiveSentinelShellCommands {
  * The EXIT trap is only a forced-close fallback: interactive pane shells can stay
  * alive after the pi subprocess exits, so the direct command must run immediately
  * after pi. The direct command captures the child status before clearing the trap;
- * the trap also refuses to overwrite an existing sentinel in staged-shell backends.
+ * the trap also refuses to overwrite a sentinel that already exists.
  */
 export function buildInteractiveSentinelShellCommands(doneSentinelFile: string): InteractiveSentinelShellCommands {
 	const sentinelPath = shellEscape(doneSentinelFile);

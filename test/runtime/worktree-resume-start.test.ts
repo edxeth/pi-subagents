@@ -8,9 +8,14 @@ import { readChildIdentity, writeChildIdentity } from "../../src/worktree/record
 import { writeWorktreeSidecar } from "../../src/session/worktree-sidecar.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitOut, isolateGitForSuite } from "../support/git-repository.ts";
-import { assert, join, writeExecutable } from "../support/index.ts";
+import { assert, join } from "../support/index.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-fixtures.ts";
-import { type Fixture, registeredWorktrees, useFakeTmux } from "../support/worktree-launch.ts";
+import {
+	type Fixture,
+	registeredWorktrees,
+	useFakeHerdrCoreTerminal,
+	writeFakeHerdrCoreTerminal,
+} from "../support/worktree-launch.ts";
 import {
 	childExited,
 	launchBackground,
@@ -67,7 +72,7 @@ interface KeptChild {
 async function keptChild(mode: "background" | "interactive"): Promise<KeptChild> {
 	const fixture = startWriter(mode);
 
-	if (mode === "interactive") useFakeTmux(fixture, true);
+	if (mode === "interactive") useFakeHerdrCoreTerminal(fixture, true);
 	useFakePi(":");
 	const running = mode === "interactive" ? await launchInteractive(fixture) : await launchBackground(fixture);
 
@@ -80,14 +85,17 @@ async function keptChild(mode: "background" | "interactive"): Promise<KeptChild>
 	return { fixture, running, identity };
 }
 
-/** Replace the fake tmux (first on PATH after `useFakeTmux`) with one whose `command` fails. */
-function breakTmux(fixture: Fixture, command: "new-window" | "send-keys"): void {
-	const cases =
-		command === "new-window"
-			? "  new-window) echo 'no room for a pane' >&2; exit 1 ;;"
-			: "  new-window) printf '%%42\\n' ;;\n  send-keys) exit 1 ;;";
+/** Replace the fake herdr-core with one whose `command` fails: `run` cannot open a terminal, or `send` fails. */
+function breakHerdrCore(fixture: Fixture, command: "run" | "send"): void {
+	if (command === "run") {
+		const failure = `printf '%s\\n' '{"error":{"kind":"internal","message":"no room for a pane","hint":"x"}}' >&2; exit 1`;
 
-	writeExecutable(join(fixture.outer, "bin"), "tmux", `#!/bin/sh\ncase "$1" in\n${cases}\nesac\n`);
+		writeFakeHerdrCoreTerminal(fixture, ":", failure);
+
+		return;
+	}
+
+	writeFakeHerdrCoreTerminal(fixture, "exit 1");
 }
 
 function resume(fixture: Fixture, running: RunningSubagent): Promise<RunningSubagent> {
@@ -104,8 +112,8 @@ async function assertFailedResumeLeft(running: RunningSubagent, expected: Proces
 }
 
 /**
- * A fake tmux whose panes run their command in a process group of their own,
- * as real panes do (`useFakeTmux` must have put its folder on PATH). With
+ * A fake herdr-core whose terminals run their command in a process group of their own,
+ * as real terminals do. With
  * `failAfterIdentityIn`, the send starts the command, waits until the child
  * wrote `child.json` in that records folder, and then reports a failure.
  *
@@ -118,7 +126,7 @@ async function assertFailedResumeLeft(running: RunningSubagent, expected: Proces
  * keeps it as a zombie in the pane's group. Proof of stop counts zombies
  * (`src/worktree/liveness.ts`), so the run would never be proven stopped.
  */
-function useDetachedTmux(fixture: Fixture, failAfterIdentityIn?: string): void {
+function useDetachedHerdrCore(fixture: Fixture, failAfterIdentityIn?: string): void {
 	const reaper = join(fixture.outer, "pane-reaper.cjs");
 
 	writeFileSync(
@@ -130,13 +138,7 @@ function useDetachedTmux(fixture: Fixture, failAfterIdentityIn?: string): void {
 		? `i=0; while [ ! -e '${failAfterIdentityIn}/child.json' ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; exit 1`
 		: ":";
 
-	const send = `if [ "$4" = "-l" ]; then '${process.execPath}' '${reaper}' "$5" </dev/null >/dev/null 2>&1 & ${after}; fi`;
-
-	writeExecutable(
-		join(fixture.outer, "bin"),
-		"tmux",
-		`#!/bin/sh\ncase "$1" in\n  new-window) printf '%%42\\n' ;;\n  send-keys) ${send} ;;\nesac\n`,
-	);
+	writeFakeHerdrCoreTerminal(fixture, `'${process.execPath}' '${reaper}' "$3" </dev/null >/dev/null 2>&1 & ${after}`);
 }
 
 /** A second resume of the same session starts its child, which records its own identity, changes a file, and ends. */
@@ -149,7 +151,7 @@ async function assertResumesAgain(
 	const resumed = await resume(fixture, running);
 
 	assert.ok(resumed.completionPromise, "the resumed run is watched");
-	// The run end keeps the records either way: a changed run is captured, and the fake tmux runs the pane in
+	// The run end keeps the records either way: a changed run is captured, and the fake herdr-core runs the terminal in
 	// the test runner's process group, so an interactive child is never proven stopped here.
 	assert.ok(runEndNote(await resumed.completionPromise).length > 0, "the resumed run ended");
 	const identity = await readChildIdentity(worktreeOf(running).recordsFolder);
@@ -160,14 +162,14 @@ void describe("resuming a worktree child whose start fails", () => {
 	isolateGitForSuite();
 	afterEach(killFixtureGroups);
 
-	void it("puts the stopped child's identity back when the pane cannot be created, and resumes once the mux works", async () => {
+	void it("puts the stopped child's identity back when the pane cannot be created, and resumes once herdr-core works", async () => {
 		const { fixture, running, identity } = await keptChild("interactive");
-		breakTmux(fixture, "new-window");
+		breakHerdrCore(fixture, "run");
 
-		await assert.rejects(resume(fixture, running), /no room for a pane|new-window/);
+		await assert.rejects(resume(fixture, running), /no room for a pane/);
 		await assertFailedResumeLeft(running, identity);
 
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		await assertResumesAgain(fixture, running, identity);
 	});
 
@@ -193,7 +195,7 @@ void describe("resuming a worktree child whose start fails", () => {
 
 	void it("leaves no identity when the command may have reached the pane", async () => {
 		const { fixture, running } = await keptChild("interactive");
-		breakTmux(fixture, "send-keys");
+		breakHerdrCore(fixture, "send");
 
 		await assert.rejects(resume(fixture, running));
 		await assertFailedResumeLeft(running, null);
@@ -204,7 +206,7 @@ void describe("resuming a worktree child whose start fails", () => {
 		gitOut(fixture.repo, ["worktree", "unlock", record.worktreePath]);
 		gitOut(fixture.repo, ["worktree", "remove", record.worktreePath]);
 		const gate = join(fixture.outer, "replacement-exits");
-		useDetachedTmux(fixture, recordsFolder);
+		useDetachedHerdrCore(fixture, recordsFolder);
 		useFakePi(`${RECORD_CHILD_IDENTITY}\nwhile [ ! -e '${gate}' ]; do sleep 0.1; done`);
 
 		try {
@@ -222,10 +224,10 @@ void describe("resuming a worktree child whose start fails", () => {
 		}
 	});
 
-	void it("rolls a new launch snapshot back when the pane cannot be created, and resumes once the mux works", async () => {
+	void it("rolls a new launch snapshot back when the pane cannot be created, and resumes once herdr-core works", async () => {
 		const fixture = startWriter("interactive");
-		useFakeTmux(fixture, true);
-		useDetachedTmux(fixture);
+		useFakeHerdrCoreTerminal(fixture, true);
+		useDetachedHerdrCore(fixture);
 		useFakePi(RECORD_CHILD_IDENTITY);
 		const running = await launchInteractive(fixture);
 		const { record, recordsFolder } = worktreeOf(running);
@@ -233,7 +235,7 @@ void describe("resuming a worktree child whose start fails", () => {
 		assert.ok(!existsSync(recordsFolder), "the no-change run end removed the records");
 		assert.equal(gitOut(fixture.repo, ["branch", "--list", record.branch]).trim(), "", "and the branch");
 		writeWorktreeSidecar(running.sessionFile, { lastCaptureCommit: null, handoffWithChangesDelivered: false });
-		breakTmux(fixture, "new-window");
+		breakHerdrCore(fixture, "run");
 
 		await assert.rejects(resume(fixture, running), /no room for a pane/);
 
@@ -241,7 +243,7 @@ void describe("resuming a worktree child whose start fails", () => {
 		assert.equal(gitOut(fixture.repo, ["branch", "--list", record.branch]).trim(), "", "the new branch is gone");
 		assert.ok(!existsSync(record.worktreePath), "the new folder is gone");
 
-		useDetachedTmux(fixture);
+		useDetachedHerdrCore(fixture);
 		useFakePi(`${RECORD_CHILD_IDENTITY}\nprintf 'resumed\\n' > resumed.txt`);
 		const resumed = await resume(fixture, running);
 		assert.ok(resumed.completionPromise);

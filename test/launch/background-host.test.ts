@@ -320,8 +320,8 @@ void describe("background children in herdr-core terminals", () => {
 	void it("takes only its terminal's identity from the core's environment, never values deny-env removes", async () => {
 		const { dir } = useHostedFakes();
 		const { outFile, invocation } = captureInvocation(dir, 0);
-		// The core's environment carries values no deny-env filtered, under the pane-identity prefixes too.
-		process.env.FAKE_HC_CORE_ENV = JSON.stringify({ HERDR_TEST_SECRET: "from-core", TMUX_TEST_SECRET: "from-core" });
+		// The core's environment carries values no deny-env filtered, under the HC_* pane-identity prefix too.
+		process.env.FAKE_HC_CORE_ENV = JSON.stringify({ HERDR_TEST_SECRET: "from-core", HC_TEST_SECRET: "from-core" });
 		process.env.PI_SUBAGENT_HOST_TEST_DENIED = "from-parent";
 
 		try {
@@ -341,7 +341,7 @@ void describe("background children in herdr-core terminals", () => {
 			assert.equal(captured.HC_TERMINAL_ID, "t7");
 			assert.equal(captured.TERM_PROGRAM, "ghostty");
 			assert.equal(captured.HERDR_TEST_SECRET, undefined);
-			assert.equal(captured.TMUX_TEST_SECRET, undefined);
+			assert.equal(captured.HC_TEST_SECRET, undefined);
 			assert.equal(captured.PI_SUBAGENT_HOST_TEST_DENIED, undefined);
 		} finally {
 			delete process.env.PI_SUBAGENT_HOST_TEST_DENIED;
@@ -410,10 +410,10 @@ void describe("background children in herdr-core terminals", () => {
 		}
 	});
 
-	void it("hosts nothing when herdr-core is not the selected backend", () => {
+	void it("hosts nothing outside a herdr-core terminal, even with herdr-core on PATH", () => {
 		const dir = createTestDir();
-		useOnlyFakeHerdrCore(dir);
-		process.env.PI_SUBAGENT_MUX = "tmux";
+		const logFile = useOnlyFakeHerdrCore(dir);
+		delete process.env.HC_TERMINAL_ID;
 		const { invocation } = captureInvocation(dir, 0);
 
 		const outcome = startHostedBackgroundChild({
@@ -427,6 +427,7 @@ void describe("background children in herdr-core terminals", () => {
 		});
 
 		assert.equal(outcome, undefined);
+		assert.equal(existsSync(logFile), false, "no herdr-core call is made");
 	});
 
 	void it("launches a background subagent in a terminal and reports its result through the watcher", async () => {

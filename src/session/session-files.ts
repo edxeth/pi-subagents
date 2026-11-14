@@ -6,8 +6,7 @@ import { type SessionEntry, SessionManager } from "@earendil-works/pi-coding-age
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import type { HerdrPlacementPolicy } from "../mux/herdr-surfaces.ts";
-import type { ZellijPlacementPolicy } from "../mux/zellij-placement.ts";
+import type { HerdrPlacementPolicy } from "../mux/herdr-placement-policy.ts";
 import type { ParentClosePolicy, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "./session-json.ts";
 
@@ -78,8 +77,6 @@ export interface PersistedSubagentLaunchMetadata {
 	contextWarnStep?: string;
 	reportContextUsage?: boolean;
 	herdrPlacementPolicy?: HerdrPlacementPolicy;
-	zellijPlacementPolicy?: ZellijPlacementPolicy;
-	zellijPlacementGroupKey?: string;
 
 	flags?: string;
 	env?: string;

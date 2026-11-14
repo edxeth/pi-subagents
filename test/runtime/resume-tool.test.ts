@@ -581,7 +581,10 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 				boundarySystemPrompt: false,
 			});
 
-			await assert.rejects(() => resumeSubagentSession({ sessionFile }, unmuxed), /multiplexer/);
+			await assert.rejects(
+				() => resumeSubagentSession({ sessionFile }, unmuxed),
+				/Interactive subagents need a herdr-core terminal\. Start pi in a herdr-core terminal/,
+			);
 
 			const backgroundFile = join(dir, "background.jsonl");
 			writeFileSync(

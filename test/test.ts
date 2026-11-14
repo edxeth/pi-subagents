@@ -350,7 +350,7 @@ await import("./launch/task-expansion.test.ts");
 
 await import("./launch/resume-artifact-and-expansion.test.ts");
 
-await import("./launch/herdr-interactive-launch.test.ts");
+await import("./launch/interactive-launch.test.ts");
 
 await import("./launch/config.test.ts");
 
@@ -476,8 +476,6 @@ await import("./runtime/resume-tool.test.ts");
 
 await import("./runtime/resume-prompt-delivery.test.ts");
 
-await import("./runtime/resume-zellij-delivery.test.ts");
-
 await import("./runtime/resume-env-deny.test.ts");
 
 await import("./runtime/resume-legacy-worktree.test.ts");
@@ -526,8 +524,6 @@ await import("./mux/mux.test.ts");
 
 await import("./mux/poll.test.ts");
 
-await import("./mux/herdr.test.ts");
-
 await import("./mux/herdr-core.test.ts");
 
 await import("./mux/herdr-core-placement.test.ts");
@@ -552,19 +548,7 @@ await import("./mux/herdr-core-reaper.test.ts");
 
 await import("./runtime/hosted-terminal-sweep.test.ts");
 
-await import("./mux/herdr-placement.test.ts");
-
 await import("./mux/runtime-probe.test.ts");
-
-await import("./mux/zellij-placement.test.ts");
-
-await import("./mux/zellij-owned-placement.test.ts");
-
-await import("./mux/zellij-placement-recovery.test.ts");
-
-await import("./mux/zellij-panes.test.ts");
-
-await import("./mux/zellij-anchor-state.test.ts");
 
 await import("./mux/cli-json.test.ts");
 
@@ -605,8 +589,6 @@ await import("./runtime/steer-survives-escape.test.ts");
 await import("./subagents-escape-wiring.test.ts");
 
 await import("./runtime/cache-warming-extension-loading.test.ts");
-
-await import("./mux/herdr-work.test.ts");
 
 await import("./tooling/anti-slop-oxlint.test.ts");
 

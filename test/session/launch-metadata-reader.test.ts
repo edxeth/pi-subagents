@@ -87,9 +87,7 @@ function fullMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 		contextWarnThreshold: "70%",
 		contextWarnStep: "10%",
 		reportContextUsage: true,
-		herdrPlacementPolicy: "down-stack",
-		zellijPlacementPolicy: "floating",
-		zellijPlacementGroupKey: "group",
+		herdrPlacementPolicy: "same-tab",
 		flags: "--x",
 		env: "A=1",
 		denyEnv: "SECRET_*",
@@ -359,7 +357,6 @@ void describe("launch metadata reader", () => {
 				{ field: "ignoredModelOverride", value: 42 },
 				{ field: "ignoredThinkingOverride", value: 42 },
 				{ field: "injectSkills", value: 42 },
-				{ field: "zellijPlacementGroupKey", value: 42 },
 				{ field: "autoExit", value: "yes" },
 				{ field: "blocking", value: "yes" },
 				{ field: "async", value: "true" },
@@ -457,11 +454,7 @@ void describe("launch metadata reader", () => {
 				{ field: "systemPromptMode", values: ["append", "replace"] },
 				{ field: "taskExpansion", values: ["shell"] },
 				{ field: "onTimeout", values: ["report", "block-resume"] },
-				{ field: "herdrPlacementPolicy", values: ["auto", "right-stack", "down-stack", "right", "down", "tab"] },
-				{
-					field: "zellijPlacementPolicy",
-					values: ["auto", "right-stack", "down-stack", "floating", "tab-stack"],
-				},
+				{ field: "herdrPlacementPolicy", values: ["auto", "tab", "same-tab"] },
 			];
 
 			for (const { field, values } of enumLiterals) {
@@ -486,7 +479,6 @@ void describe("launch metadata reader", () => {
 						modelSource: "nowhere",
 						taskExpansion: "inline",
 						herdrPlacementPolicy: "diagonal",
-						zellijPlacementPolicy: "diagonal",
 						systemPromptMode: "sideways",
 						onTimeout: "ignore",
 					}),
@@ -500,8 +492,25 @@ void describe("launch metadata reader", () => {
 			assert.equal(droppedMetadata?.modelSource, undefined);
 			assert.equal(droppedMetadata?.taskExpansion, undefined);
 			assert.equal(droppedMetadata?.herdrPlacementPolicy, undefined);
-			assert.equal(droppedMetadata?.zellijPlacementPolicy, undefined);
 			assert.deepEqual(droppedMetadata?.invalidPolicyFields, ["systemPromptMode", "onTimeout"]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	// Placement values are exactly auto, tab and same-tab: a session stored before the change keeps no old value.
+	void it("drops a stored placement policy of a removed value, such as right-stack", () => {
+		const dir = createTestDir();
+
+		try {
+			for (const value of ["right", "down", "right-stack", "down-stack"]) {
+				const file = writeSessionLines(dir, [launchEntry("a", baseData({ herdrPlacementPolicy: value }))]);
+				const metadata = readSubagentLaunchMetadata(file);
+
+				// The record itself still decodes; only the old value is dropped.
+				assert.ok(metadata, value);
+				assert.equal(metadata.herdrPlacementPolicy, undefined, value);
+			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

@@ -15,7 +15,7 @@ import {
 	projectAgents,
 	registeredWorktrees,
 	startFixture,
-	useFakeTmux,
+	useFakeHerdrCoreTerminal,
 	writeAgent,
 } from "../support/worktree-launch.ts";
 import { assertChildWorktreeError } from "../support/worktree-records.ts";
@@ -73,7 +73,7 @@ function launchInteractive(fixture: Fixture, agent: string, spawnAcknowledgement
 	return launchInteractiveSubagent(params(agent), launchContext(fixture.repo, fixture.parentSession), runtime);
 }
 
-/** Make herdr-core the backend, with a fake that starts child terminals but refuses to send them a command. */
+/** Run in a herdr-core terminal, with a fake that starts child terminals but refuses to send them a command. */
 function useHerdrCoreRefusingSends(fixture: Fixture): void {
 	const bin = join(fixture.outer, "herdr-core-bin");
 	mkdirSync(bin, { recursive: true });
@@ -143,7 +143,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 	void it("removes everything it created when the pane cannot start the child command", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 
 		await assert.rejects(launchInteractive(fixture, "pane"), /ENOENT/);
@@ -237,7 +237,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 	void it("returns a running child that holds its claim once the pane started it", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(fixture.outer, "fake-pi", "#!/bin/sh\nexit 0\n");
 
 		const running = await launchInteractive(fixture, "pane");
@@ -256,7 +256,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 	void it("keeps the started child, its worktree and its claim, and warns, when its acknowledgement cannot be removed", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(fixture.outer, "fake-pi", "#!/bin/sh\nexit 0\n");
 
 		const { value: running, warnings } = await collectWarnings(() =>
@@ -279,7 +279,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 	void it("keeps the worktree and its claim, and warns, when the acknowledgement cannot be read", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		// The launcher writes the spawn-failed marker, but the parent cannot read it: that proves nothing.
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 
@@ -307,7 +307,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 	void it("still removes everything when the child never started, even if its failure report cannot be removed", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 
 		const { value: rejection, warnings } = await collectWarnings(() =>
@@ -329,7 +329,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 	void it("keeps the worktree and its claim, and warns, when the pane never acknowledges the child", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
-		useFakeTmux(fixture, false);
+		useFakeHerdrCoreTerminal(fixture, false);
 		const warn = mock.method(console, "warn", () => {});
 
 		try {

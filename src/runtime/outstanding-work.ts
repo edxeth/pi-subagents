@@ -127,7 +127,7 @@ declare global {
 }
 
 /**
- * The part of `count` that runs headless, with no terminal or pane in which a multiplexer can show it. A function over
+ * The part of `count` that runs headless, with no terminal of its own in which the Herdr app can show it. A function over
  * the registry, not a member: after an upgrade and `/reload`, the registry object can come from the older evaluation,
  * whose prototype lacks members added since (see `piSubagentsOutstandingWorkV1`).
  */

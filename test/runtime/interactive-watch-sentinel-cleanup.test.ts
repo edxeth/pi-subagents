@@ -23,19 +23,12 @@ import {
  */
 void describe("interactive watcher sentinel cleanup", () => {
 	let dir = "";
-	let savedMux: string | undefined;
 
 	beforeEach(() => {
 		dir = createTestDir();
-		savedMux = process.env.PI_SUBAGENT_MUX;
-		// Pin the backend away from zellij so the injected poll is used.
-		process.env.PI_SUBAGENT_MUX = "tmux";
 	});
 
 	afterEach(() => {
-		if (savedMux == null) delete process.env.PI_SUBAGENT_MUX;
-		else process.env.PI_SUBAGENT_MUX = savedMux;
-
 		rmSync(dir, { recursive: true, force: true });
 	});
 

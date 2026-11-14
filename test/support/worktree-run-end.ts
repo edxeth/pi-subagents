@@ -34,7 +34,7 @@ export function launchBackground(fixture: Fixture): Promise<RunningSubagent> {
 	});
 }
 
-/** Launch `writer` as an interactive child (a fake mux must be in place) without registering it as running. */
+/** Launch `writer` as an interactive child (a fake herdr-core must be in place) without registering it as running. */
 export function launchInteractive(fixture: Fixture): Promise<RunningSubagent> {
 	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 };
 

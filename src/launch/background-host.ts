@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hostsBackgroundChildren } from "../mux/core.ts";
+import { isMuxAvailable } from "../mux/core.ts";
 import {
 	closeHerdrCoreTerminal,
 	getHerdrCoreTerminal,
@@ -141,14 +141,14 @@ function openStartGate(readyFile: string, gateFile: string): Error | undefined {
 }
 
 /**
- * Start a background child in a herdr-core terminal when herdr-core is the backend; undefined otherwise. Everything
+ * Start a background child in a herdr-core terminal when Pi runs in one; undefined otherwise. Everything
  * that can fail happens while the start gate is shut: the launcher starts the child only once the gate opens, so a
  * failure before then leaves a child that has not run and never will, and the caller may spawn it as a plain process
  * instead. Opening the gate is the irreversible last step; from then on the start counts, so nothing starts the child
- * a second time. A background child never depends on a multiplexer to run.
+ * a second time. A background child never depends on herdr-core to run.
  */
 export function startHostedBackgroundChild(start: HostedBackgroundStart): HostedBackgroundOutcome | undefined {
-	if (!hostsBackgroundChildren()) return undefined;
+	if (!isMuxAvailable()) return undefined;
 
 	const gateFolder = mkdtempSync(join(tmpdir(), "pi-subagent-gate-"));
 	const readyFile = join(gateFolder, "ready");

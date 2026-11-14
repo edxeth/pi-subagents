@@ -15,7 +15,7 @@ import {
 	assertNoChildWorktreeLeft,
 	type Fixture,
 	registeredWorktrees,
-	useFakeTmux,
+	useFakeHerdrCoreTerminal,
 } from "../support/worktree-launch.ts";
 import {
 	CHANGE_FILES,
@@ -118,7 +118,7 @@ void describe("the end of a worktree child's run", () => {
 
 	void it("delivers an interactive child's report with the handoff block, removes the folder, and keeps the branch", async () => {
 		const fixture = startWriter("interactive");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		useFakePi(CHANGE_FILES);
 		const running = await launchInteractive(fixture);
 		// The child records its identity in session_start; this one has stopped.
@@ -178,7 +178,7 @@ void describe("the end of a worktree child's run", () => {
 
 	void it("keeps the folder of a child whose pane could not be closed and says so", async () => {
 		const fixture = startWriter("interactive");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		useFakePi(CHANGE_FILES);
 		const running = await launchInteractive(fixture);
 		await writeChildIdentity(worktreeOf(running).recordsFolder, await reapedIdentity());
@@ -195,7 +195,7 @@ void describe("the end of a worktree child's run", () => {
 
 		const result = await finishWorktreeRun(running, watched);
 
-		await assertKeptUncaptured(fixture, running, result, /closing its pane %42 failed: pane busy/);
+		await assertKeptUncaptured(fixture, running, result, /closing its pane t7 failed: pane busy/);
 	});
 
 	void it("keeps the folder of a child whose process group still has a member and says so", async () => {
@@ -224,7 +224,7 @@ void describe("the end of a worktree child's run", () => {
 
 	void it("keeps the folder of an interactive child that never recorded its identity and says no proof exists", async () => {
 		const fixture = startWriter("interactive");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		useFakePi(CHANGE_FILES);
 		const running = await launchInteractive(fixture);
 

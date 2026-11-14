@@ -27,7 +27,8 @@ import {
 	projectAgents,
 	registeredWorktrees,
 	startFixture,
-	useFakeTmux,
+	useFakeHerdrCoreTerminal,
+	writeFakeHerdrCoreTerminal,
 	write,
 	writeAgent,
 } from "../support/worktree-launch.ts";
@@ -256,7 +257,7 @@ void describe("launching into a child worktree", () => {
 		const fixture = startFixture("none");
 		writeAgent(projectAgents(fixture), "hidden", "mode: background\nworktree: true");
 		writeAgent(projectAgents(fixture), "pane", "mode: interactive\nworktree: true");
-		useFakeTmux(fixture, false);
+		useFakeHerdrCoreTerminal(fixture, false);
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(createTestDir(), "fake-pi", "#!/bin/sh\n:\n");
 		const fallback = { folder: fixture.repo, reason: "it is not inside a Git repository" };
 
@@ -349,24 +350,15 @@ void describe("launching into a child worktree", () => {
 	void it("removes the worktree, branch, records, and claim when the launch fails before the child starts", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "isolated", "worktree: true\nauto-exit: true");
-		const binDir = join(fixture.outer, "bin");
-		mkdirSync(binDir, { recursive: true });
-		// A fake tmux that opens the pane but fails to deliver the command: the child never starts.
-		writeExecutable(
-			binDir,
-			"tmux",
-			["#!/bin/sh", 'case "$1" in', "  new-window) printf '%%42\\n' ;;", "  send-keys) exit 7 ;;", "esac"].join("\n"),
-		);
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
+		// A fake herdr-core that opens the terminal but fails to deliver the command: the child never starts.
+		writeFakeHerdrCoreTerminal(fixture, "exit 7");
 
 		await assert.rejects(
 			launchInteractiveSubagent(params("isolated"), launchContext(fixture.repo, fixture.parentSession), {
 				getContextWindow: () => undefined,
 				getShellReadyDelayMs: () => 0,
 			}),
-			/send-keys|Command failed|tmux/i,
+			/herdr-core send t7 failed/,
 		);
 
 		assertNoChildWorktreeLeft(fixture);
@@ -504,31 +496,20 @@ void describe("skills of a child in a child worktree", () => {
 		const fixture = startFixture();
 		const { probe } = writeSkills(fixture);
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true\ntrust-project: true");
-		const binDir = join(fixture.outer, "bin");
 		const capsuleCopy = join(fixture.outer, "capsule.json");
-		mkdirSync(binDir, { recursive: true });
-		// A fake tmux that keeps the launch capsule (the child's command and args) it is asked to run, then fails to deliver it.
-		writeExecutable(
-			binDir,
-			"tmux",
-			[
-				"#!/bin/sh",
-				'case "$1" in',
-				"  new-window) printf '%%42\\n' ;;",
-				`  send-keys) cp "$(printf '%s' "$*" | grep -o "[^']*/capsule.json" | head -n 1)" '${capsuleCopy}'; exit 7 ;;`,
-				"esac",
-			].join("\n"),
+		// A fake herdr-core that keeps the launch capsule (the child's command and args) it is sent, then fails to deliver
+		// it. The send carries a staged script, which names the capsule.
+		writeFakeHerdrCoreTerminal(
+			fixture,
+			`script=$(printf '%s' "$3" | cut -d"'" -f2); cp "$(grep -o "[^']*/capsule.json" "$script" | head -n 1)" '${capsuleCopy}'; exit 7`,
 		);
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
 
 		await assert.rejects(
 			launchInteractiveSubagent(params("pane"), launchContext(fixture.repo, fixture.parentSession), {
 				getContextWindow: () => undefined,
 				getShellReadyDelayMs: () => 0,
 			}),
-			/send-keys|Command failed|tmux/i,
+			/herdr-core send t7 failed/,
 		);
 
 		const capsule: { args: string[] } = JSON.parse(readFileSync(capsuleCopy, "utf8"));

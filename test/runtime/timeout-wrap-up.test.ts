@@ -17,6 +17,7 @@ import {
 	writeExecutable,
 	useOnlyFakeHerdrCore,
 	writeFileSync,
+	sentHerdrCoreCommand,
 } from "../support/index.ts";
 
 const savedPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
@@ -85,6 +86,19 @@ function makeRunning(dir: string, sessionFile: string): RunningSubagent {
 		modelRef: "test/model:off",
 		launchMetadata: makeMetadata(dir),
 	};
+}
+
+/** An interactive child whose persisted launch metadata says interactive, with `metadata` merged in. */
+function makeInteractiveRunning(
+	dir: string,
+	sessionFile: string,
+	metadata: Partial<PersistedSubagentLaunchMetadata> = {},
+): RunningSubagent {
+	const running = makeRunning(dir, sessionFile);
+	running.mode = "interactive";
+	running.launchMetadata = { ...makeMetadata(dir), mode: "interactive", ...metadata };
+
+	return running;
 }
 
 void describe("timeout wrap-up restart", () => {
@@ -281,27 +295,8 @@ echo "warning on stderr" >&2
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
-		const binDir = dir;
-		const tmuxLog = join(dir, "tmux.log");
-		writeFileSync(tmuxLog, "");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\n' "$*" >> "${tmuxLog}"
-case "$1" in
-  new-window) printf '%%42\n' ;;
-  send-keys) exit 1 ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalShell = process.env.SHELL;
-		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
+		const logFile = useOnlyFakeHerdrCore(dir);
+		process.env.FAKE_HC_SEND_EXIT = "1";
 		process.env.SHELL = "/bin/sh";
 		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
@@ -312,39 +307,25 @@ esac
 				sessionFile,
 				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
 			);
-			const running = makeRunning(dir, sessionFile);
-			running.mode = "interactive";
-
-			const metadata = running.launchMetadata;
-			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
-			running.launchMetadata = { ...metadata, mode: "interactive" };
+			const running = makeInteractiveRunning(dir, sessionFile);
 
 			await assert.rejects(
 				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
-				/send-keys|Command failed|tmux/i,
+				/herdr-core send t7 failed/,
 			);
 
-			const log = readFileSync(tmuxLog, "utf8");
-			assert.match(log, /new-window/);
-			assert.match(log, /kill-pane -t %42/, "a partially created wrap-up pane must be closed on launch failure");
+			const calls = herdrCoreCalls(logFile);
+			assert.ok(
+				calls.some((line) => line.startsWith("run ")),
+				calls.join("\n"),
+			);
+			assert.ok(calls.includes("kill t7"), "a partially created wrap-up terminal must be closed on launch failure");
 			assert.equal(
 				existsSync(capsuleRoot) ? readdirSync(capsuleRoot).length : 0,
 				0,
 				"an unconsumed launch capsule must not survive a failed wrap-up delivery",
 			);
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalShell === undefined) delete process.env.SHELL;
-			else process.env.SHELL = originalShell;
-
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 		}
@@ -354,27 +335,7 @@ esac
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
-		const binDir = dir;
-		const tmuxLog = join(dir, "tmux.log");
-		writeFileSync(tmuxLog, "");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\n' "$*" >> "${tmuxLog}"
-case "$1" in
-  new-window) printf '%%42\n' ;;
-  send-keys) exit 0 ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalShell = process.env.SHELL;
-		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
+		const logFile = useOnlyFakeHerdrCore(dir);
 		process.env.SHELL = "/bin/sh";
 		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
@@ -385,13 +346,7 @@ esac
 				sessionFile,
 				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
 			);
-			const running = makeRunning(dir, sessionFile);
-			running.mode = "interactive";
-
-			const metadata = running.launchMetadata;
-			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
-			running.launchMetadata = { ...metadata, mode: "interactive" };
-
+			const running = makeInteractiveRunning(dir, sessionFile);
 			const aborts = new AbortController();
 
 			setTimeout(() => aborts.abort(), 100);
@@ -401,23 +356,14 @@ esac
 				/aborted/i,
 			);
 
-			const log = readFileSync(tmuxLog, "utf8");
-			assert.match(log, /new-window/, "the wrap-up pane is created before the shell-ready wait");
-			assert.match(log, /kill-pane -t %42/, "an aborted wrap-up launch must close its pane");
+			const calls = herdrCoreCalls(logFile);
+			assert.ok(
+				calls.some((line) => line.startsWith("run ")),
+				"the wrap-up terminal is created before the shell-ready wait",
+			);
+			assert.ok(calls.includes("kill t7"), "an aborted wrap-up launch must close its terminal");
 			assert.equal(running.surface, undefined, "the aborted launch must not leave the surface live");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalShell === undefined) delete process.env.SHELL;
-			else process.env.SHELL = originalShell;
-
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 		}
@@ -427,27 +373,8 @@ esac
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
-		const binDir = dir;
-		const tmuxLog = join(dir, "tmux.log");
-		writeFileSync(tmuxLog, "");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\n' "$*" >> "${tmuxLog}"
-case "$1" in
-  new-window) sleep 0.2; printf '%%42\n' ;;
-  send-keys) exit 0 ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalShell = process.env.SHELL;
-		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
+		const logFile = useOnlyFakeHerdrCore(dir);
+		process.env.FAKE_HC_RUN_DELAY = "0.2";
 		process.env.SHELL = "/bin/sh";
 		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
@@ -458,17 +385,11 @@ esac
 				sessionFile,
 				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
 			);
-			const running = makeRunning(dir, sessionFile);
-			running.mode = "interactive";
-
-			const metadata = running.launchMetadata;
-			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
-			running.launchMetadata = { ...metadata, mode: "interactive" };
-
+			const running = makeInteractiveRunning(dir, sessionFile);
 			const aborts = new AbortController();
 
-			// The abort lands during the shell-ready wait, after the pane exists:
-			// the caller owns the created surface and must close it in the catch.
+			// The abort lands while the terminal is being created: the caller owns the created surface and must close it
+			// in the catch.
 			setTimeout(() => aborts.abort(), 100);
 
 			await assert.rejects(
@@ -476,23 +397,14 @@ esac
 				/aborted/i,
 			);
 
-			const log = readFileSync(tmuxLog, "utf8");
-			assert.match(log, /new-window/, "the pane was created before the abort landed");
-			assert.match(log, /kill-pane -t %42/, "the pane created before the abort must still be closed");
+			const calls = herdrCoreCalls(logFile);
+			assert.ok(
+				calls.some((line) => line.startsWith("run ")),
+				"the terminal was created before the abort landed",
+			);
+			assert.ok(calls.includes("kill t7"), "the terminal created before the abort must still be closed");
 			assert.equal(running.surface, undefined, "the aborted launch must not leave the surface live");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalShell === undefined) delete process.env.SHELL;
-			else process.env.SHELL = originalShell;
-
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
 		}
@@ -502,27 +414,9 @@ esac
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
-		const tmuxLog = join(dir, "tmux.log");
-		writeFileSync(tmuxLog, "");
-		writeExecutable(
-			dir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "${tmuxLog}"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalShell = process.env.SHELL;
+		const logFile = useOnlyFakeHerdrCore(dir);
 		const originalKeep = process.env.WRAP_TEST_KEEP;
 		const originalDenied = process.env.WRAP_TEST_DENIED;
-		process.env.PATH = `${dir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
 		process.env.SHELL = "/bin/sh";
 		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
 		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
@@ -535,17 +429,11 @@ esac
 				sessionFile,
 				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
 			);
-			const running = makeRunning(dir, sessionFile);
-			running.mode = "interactive";
-
-			const metadata = running.launchMetadata;
-			assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
-			running.launchMetadata = { ...metadata, mode: "interactive", denyEnv: "WRAP_TEST_DENIED" };
+			const running = makeInteractiveRunning(dir, sessionFile, { denyEnv: "WRAP_TEST_DENIED" });
 
 			await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
 
-			const log = readFileSync(tmuxLog, "utf8");
-			const capsuleMatch = log.match(/run-child\.mjs' '([^']+)'/);
+			const capsuleMatch = sentHerdrCoreCommand(logFile).match(/run-child\.mjs' '([^']+)'/);
 			assert.ok(capsuleMatch, "expected the wrap-up command to invoke the capsule launcher");
 			const capsule = JSON.parse(readFileSync(capsuleMatch[1], "utf8"));
 			assert.equal(
@@ -556,18 +444,6 @@ esac
 			assert.equal(capsule.parentEnv.WRAP_TEST_KEEP, "kept", "non-denied env must still flow");
 			assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "1", "wrap-up overrides must survive");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalShell === undefined) delete process.env.SHELL;
-			else process.env.SHELL = originalShell;
-
 			if (originalKeep === undefined) delete process.env.WRAP_TEST_KEEP;
 			else process.env.WRAP_TEST_KEEP = originalKeep;
 

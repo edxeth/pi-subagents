@@ -8,17 +8,7 @@ import type { PollResult } from "../../src/mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	beforeEach,
-	createSessionFile,
-	createTestDir,
-	describe,
-	it,
-	rmSync,
-	sleep,
-} from "../support/index.ts";
+import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync, sleep } from "../support/index.ts";
 
 /**
  * Parent-side rows of ADR 0006 "Terminal outcome precedence" that the timeout
@@ -145,18 +135,7 @@ function routedKind(running: RunningSubagent, result: SubagentResult): string {
 }
 
 void describe("terminal outcome precedence on the parent side (ADR 0006)", () => {
-	let savedMux: string | undefined;
-
-	beforeEach(() => {
-		savedMux = process.env.PI_SUBAGENT_MUX;
-		// Keeps the interactive watcher off the zellij file-polling branch.
-		process.env.PI_SUBAGENT_MUX = "tmux";
-	});
-
 	afterEach(() => {
-		if (savedMux == null) delete process.env.PI_SUBAGENT_MUX;
-		else process.env.PI_SUBAGENT_MUX = savedMux;
-
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 

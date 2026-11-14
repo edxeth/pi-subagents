@@ -21,8 +21,6 @@ export interface InteractiveShellCommandInput {
 	/** Agent frontmatter `deny-env` spec; unioned with PI_SUBAGENT_ENV_DENY. */
 	denyEnv?: string;
 	doneSentinelFile: string;
-	/** Derive PI_SUBAGENT_SURFACE from the child pane's ZELLIJ_PANE_ID. */
-	deriveZellijPaneSurface?: boolean;
 	/**
 	 * Ask the launcher to acknowledge the child's start in marker files next to
 	 * the done sentinel (`.spawned`, `.spawn-failed`). Only a launch that waits
@@ -67,8 +65,6 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 	};
 
 	if (input.cwd) capsule.cwd = input.cwd;
-
-	if (input.deriveZellijPaneSurface) capsule.deriveZellijPaneSurface = true;
 
 	if (input.acknowledgeSpawn) {
 		capsule.spawnedFile = getSpawnedMarkerFile(input.doneSentinelFile);

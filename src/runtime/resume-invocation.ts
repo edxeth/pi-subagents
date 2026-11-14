@@ -9,7 +9,7 @@ import {
 import { parseEnvString } from "../launch/env.ts";
 import type { ModelRegistryLike } from "../launch/child-launch-plan.ts";
 import { normalizeModelRef, resolveAvailableModelRef } from "../launch/prep.ts";
-import { resolveHerdrPlacementPolicy, resolveZellijPlacementPolicy } from "../mux.ts";
+import { resolveHerdrPlacementPolicy } from "../mux.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 
 export function resolveResumeHerdrPlacementPolicy(
@@ -23,19 +23,6 @@ export function resolveResumeHerdrPlacementPolicy(
 	if (parentPolicy !== undefined) return resolveHerdrPlacementPolicy(parentPolicy);
 
 	return launchMetadata?.herdrPlacementPolicy;
-}
-
-export function resolveResumeZellijPlacementPolicy(
-	launchMetadata: StoredSubagentLaunchMetadata | undefined,
-	parentPolicy: string | undefined,
-): ReturnType<typeof resolveZellijPlacementPolicy> | undefined {
-	const agentPolicy = parseEnvString(launchMetadata?.env).PI_SUBAGENT_ZELLIJ_PLACEMENT;
-
-	if (agentPolicy !== undefined) return resolveZellijPlacementPolicy(agentPolicy);
-
-	if (parentPolicy !== undefined) return resolveZellijPlacementPolicy(parentPolicy);
-
-	return launchMetadata?.zellijPlacementPolicy;
 }
 
 /** An override the stored policy refuses is recorded as ignored, never applied. */

@@ -1,8 +1,7 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { PollResult } from "../mux/poll.ts";
-import { isZellijSurfaceLive } from "../mux/zellij-runtime.ts";
-import { consumeSubagentExitSignal, getMuxBackend, pollForExit } from "../mux.ts";
+import { consumeSubagentExitSignal, pollForExit } from "../mux.ts";
 import { getInteractiveProcessFile, getSpawnedMarkerFile } from "../session/interactive-process.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
@@ -393,14 +392,12 @@ function pollInteractiveGeneration(
 	surface: string,
 	onTick: () => void,
 ): Promise<PollResult> {
-	return getMuxBackend() === "zellij"
-		? pollForZellijFiles(running, signal, onTick)
-		: (runtime.pollForExit ?? pollForExit)(surface, signal, {
-				interval: 1000,
-				sessionFile: running.sessionFile,
-				doneSentinelFile: running.doneSentinelFile,
-				onTick,
-			});
+	return (runtime.pollForExit ?? pollForExit)(surface, signal, {
+		interval: 1000,
+		sessionFile: running.sessionFile,
+		doneSentinelFile: running.doneSentinelFile,
+		onTick,
+	});
 }
 
 /** A due wrap-up restart owns a plain (non-ping) outcome: close the surface
@@ -507,70 +504,6 @@ function getSummary(running: RunningSubagent, pollResult: PollResult): SubagentO
 				: "Sub-agent exited without output",
 		summarySource: "runtime",
 	};
-}
-
-/** A finished sentinel file parses to the child's declared exit code. */
-function readZellijDoneSentinel(running: RunningSubagent): PollResult | null {
-	if (!running.doneSentinelFile || !existsSync(running.doneSentinelFile)) return null;
-
-	const match = readFileSync(running.doneSentinelFile, "utf8").match(/__SUBAGENT_DONE_(\d+)__/);
-
-	return match ? { reason: "sentinel", exitCode: Number(match[1]) } : null;
-}
-
-/** True once the child's zellij pane is gone without a completion signal. */
-async function zellijSurfaceDied(running: RunningSubagent): Promise<boolean> {
-	if (!running.zellijTarget || !running.surface) return false;
-
-	// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: liveness is re-probed once per interval.
-	return !(await isZellijSurfaceLive(running.zellijTarget, running.surface));
-}
-
-async function pollForZellijFiles(
-	running: RunningSubagent,
-	signal: AbortSignal,
-	onTick: () => void,
-): Promise<PollResult> {
-	while (!signal.aborted) {
-		const exit = consumeSubagentExitSignal(running.sessionFile);
-
-		if (exit) return exit;
-
-		const sentinel = readZellijDoneSentinel(running);
-
-		if (sentinel) return sentinel;
-
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: liveness is re-probed once per interval.
-		if (await zellijSurfaceDied(running)) {
-			return {
-				reason: "error",
-				exitCode: 1,
-				errorMessage: "Zellij child pane exited without a completion signal.",
-			};
-		}
-
-		onTick();
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: each tick follows the previous interval.
-		await waitForPoll(1000, signal);
-	}
-
-	throw new Error("Aborted while waiting for subagent to finish");
-}
-
-function waitForPoll(interval: number, signal: AbortSignal): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const abort = () => {
-			clearTimeout(timer);
-			reject(new Error("Aborted"));
-		};
-
-		const timer = setTimeout(() => {
-			signal.removeEventListener("abort", abort);
-			resolve();
-		}, interval);
-
-		signal.addEventListener("abort", abort, { once: true });
-	});
 }
 
 function cleanupDoneSentinel(running: RunningSubagent): void {

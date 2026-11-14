@@ -1,17 +1,6 @@
-export {
-	exitStatusVar,
-	getMuxBackend,
-	isCmuxAvailable,
-	isFishShell,
-	isHerdrAvailable,
-	isMuxAvailable,
-	isTmuxAvailable,
-	isZellijAvailable,
-	muxSetupHint,
-	shellEscape,
-} from "./mux/core.ts";
+export { exitStatusVar, isFishShell, isMuxAvailable, muxSetupHint, shellEscape } from "./mux/core.ts";
 
-export { resolveHerdrPlacementPolicy } from "./mux/herdr-surfaces.ts";
+export { resolveHerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
 
 export {
 	closeSurface,
@@ -24,6 +13,4 @@ export {
 
 export { consumeSubagentExitSignal, pollForExit } from "./mux/poll.ts";
 
-export { createSurface, createSurfaceSplit } from "./mux/surfaces.ts";
-
-export { resolveZellijPlacementPolicy } from "./mux/zellij-placement.ts";
+export { createSurface } from "./mux/surfaces.ts";

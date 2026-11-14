@@ -1,6 +1,6 @@
 # scripts/AGENTS.md
 
-Live scripts (`test-e2e-live-*.mjs`, `test-frontmatter-*.mjs`, `test-live-herdr-*.mjs`) start real processes; a Pi run needs `PI_SUBAGENT_LIVE_MODEL` (the mux-only `test-live-herdr-mux.mjs` does not). `README.md` § Testing lists the opt-in variables.
+Live scripts (`test-e2e-live-*.mjs`, `test-frontmatter-*.mjs`, `test-live-herdr-*.mjs`) start real processes; a Pi run needs `PI_SUBAGENT_LIVE_MODEL`. `README.md` § Testing lists the opt-in variables.
 
 - A new manually run script needs a `package.json` script (`test:*`), and a fixture that only a computed path runs (a script a live run copies into its temp root, such as `live-slow-check-fixture.mjs`) needs an entry in `dynamicallyLoaded` of `.fallowrc.json`; otherwise `check:dead-code` reports it as an unused file. An imported helper module needs neither.
 - Build every live Pi run from `live-test-common.mjs` and `live-test-config.mjs`: `setup()` makes a private config root (`PI_CODING_AGENT_DIR`, filled by `copyLiveConfig()`, which drops `packages`) and `runPi()` runs `pi --no-extensions -e <this checkout>/src/index.ts --session-dir <temp dir>` under `buildRootPiEnv()`; `test-live-herdr-pi.mjs` is the TUI form. `test-live-herdr-core-pi.mjs` is the herdr-core form: `hc run` passes no caller environment, so it types the Pi command into the shell terminal of a new Herdr app space, and `hc get` reports `status` as an object (`status.state`). Plain `pi` loads the copy installed in the user's config, which may be another checkout.

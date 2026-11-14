@@ -257,7 +257,6 @@ export interface RunningSubagent {
 	/** Verified fan-out: this session observes the run but is not an
 	 * authorized recipient, so it may not cancel the run. */
 	verifiedRunCancelDenied?: boolean;
-	zellijTarget?: { sessionName: string; parentPaneId: number };
 	surfaceClosePromise?: Promise<void>;
 	/** The child worktree this child runs in, with the claim the parent holds until the run ends. */
 	worktree?: RunningChildWorktree;

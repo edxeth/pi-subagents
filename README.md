@@ -4,7 +4,7 @@
 
 It began as a fork of [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interactive-subagents), then grew into a monumental refactor: named agents, interactive panes, background workers, async parallelism, blocking agents, child-to-parent communication, forked context, a beautiful TUI widget, orchestrator mode, and much more!
 
-Use it when one agent should hand work to another agent instead of trying to do everything in one transcript. Interactive children open in Herdr, cmux, tmux, zellij, or WezTerm; background children run headlessly.
+Use it when one agent should hand work to another agent instead of trying to do everything in one transcript. Interactive children open as panes in the Herdr app; background children run headlessly.
 
 https://github.com/user-attachments/assets/e0b97493-6c9b-4710-ba26-a6c08230ba28
 
@@ -40,23 +40,25 @@ Two axes matter:
 - `interactive` or `background`: where the child runs
 - async or sync: whether the parent waits
 
-`interactive` means foreground. Pi opens a visible surface through Herdr, herdr-core, cmux, tmux, zellij, or WezTerm. Normal launches use a backend-specific surface, such as a tab, window, split, or stacked pane.
+`interactive` means foreground. Pi starts the child in a herdr-core terminal of its own, and the Herdr app shows it as a pane in the parent's tab or in a tab of its own.
 
-`background` means headless. Pi starts a `pi -p` child process without opening a pane.
+`background` means headless. Pi starts a `pi -p` child process without opening a pane. In a herdr-core terminal, that process runs in a hidden terminal of its own (see [Background children](#background-children)).
 
 Async means the parent gets a “started” result and the child answer comes back later. Sync means the parent waits for the child answer before it continues.
 
-### Interactive mux backends
+### Interactive children
 
-Interactive children open in your current terminal backend. `pi-subagents` supports Herdr, herdr-core, cmux, tmux, zellij, and WezTerm.
+Interactive children need a herdr-core terminal. herdr-core is the runtime under the Herdr app and the Herdr phone app. Start `pi` in a Herdr app pane, or with `hc run pi`. Pi uses herdr-core when `HC_TERMINAL_ID` is set and the `herdr-core` binary is on `PATH`. See [herdr-core children](#herdr-core-children).
 
-Start `pi` inside the backend you want to use. Leave `PI_SUBAGENT_MUX` unset to let Pi detect it, or set it to `herdr`, `herdr-core`, `cmux`, `tmux`, `zellij`, or `wezterm` to force one.
+Outside a herdr-core terminal, Pi has no place to show a child, so a new interactive launch runs as a background child. A `subagent_resume` of an interactive child fails with this error:
 
-The backend command must exist, and Pi must be able to see the current pane or session context. If no supported backend is active, interactive launches fail with a setup hint. Herdr TUI counts only inside one of its panes: `HERDR_ENV=1` and a `HERDR_PANE_ID` that the Herdr server confirms as the current pane. A Herdr server that runs elsewhere on the machine does not capture children.
+```text
+Interactive subagents need a herdr-core terminal. Start pi in a herdr-core terminal (a Herdr app pane, or `hc run pi`).
+```
 
-When the launch command cannot be sent to the surface a launch or resume just created, Pi closes that surface and reports the send error, so no empty pane stays open.
+When the launch command cannot be sent to the terminal a launch or resume just created, Pi closes that terminal and reports the send error, so no empty pane stays open.
 
-Normal launches use a backend-specific surface. Herdr keeps children beside the parent while the tab has room, then uses dedicated tabs for overflow. Every Herdr child pane is labeled with its session title, such as `[reviewer] Auth implementation review`. Other backends may use windows, splits, or stacked panes. See [herdr-core children](#herdr-core-children) for the Herdr app and phone app.
+By default, the first children share the parent's tab while every pane stays readable, and each further child opens in a tab of its own. See [Placement](#placement).
 
 ### Orchestrator mode
 
@@ -217,7 +219,7 @@ env: |
   SOME_VALUE=value,with,commas
 ```
 
-Pi splits `env` by line. It does not split values by comma. When you set `PI_CODING_AGENT_DIR`, the child uses that directory for its Pi config and sessions. For per-agent Herdr or Zellij placement, set `PI_SUBAGENT_HERDR_PLACEMENT` or `PI_SUBAGENT_ZELLIJ_PLACEMENT` here. The parent reads placement before the child pane exists. See [Herdr placement](#herdr-placement) and [Zellij placement](#zellij-placement).
+Pi splits `env` by line. It does not split values by comma. When you set `PI_CODING_AGENT_DIR`, the child uses that directory for its Pi config and sessions. For per-agent placement, set `PI_SUBAGENT_HERDR_PLACEMENT` here. The parent reads placement before the child terminal exists. See [Placement](#placement).
 
 Children inherit every environment variable from the parent Pi process, in every launch mode. This includes API keys and tokens that you exported before you started Pi. `deny-env` in an agent file removes names from this inheritance. You can also set `PI_SUBAGENT_ENV_DENY` in the parent environment. Both lists apply.
 
@@ -1576,7 +1578,6 @@ User-facing knobs:
 | `PI_ORCHESTRATOR_MODE` | Set `1` to turn the parent into an orchestrator (delegation-only tools, replacement system prompt) |
 | `PI_SUBAGENT_DISABLE_MESSAGING` | Set `1` to turn off messages to running children: no `subagent_message` tool, no child inbox |
 | `PI_SUBAGENT_PI_COMMAND` | Launch children through a wrapper command |
-| `PI_SUBAGENT_MUX` | Force `herdr`, `herdr-core`, `cmux`, `tmux`, `zellij`, or `wezterm` |
 | `PI_CODING_AGENT_DIR` | Use a different Pi agent config root |
 | `PI_SUBAGENT_WORKTREE` | Set `1` to run children in [child worktrees](#child-worktrees) for agents without a `worktree` field. Any other value leaves it off |
 | `PI_SUBAGENT_WORKTREE_DIR` | Folder that holds child worktrees (default: `worktrees` in the Pi agent config root, `$PI_CODING_AGENT_DIR/worktrees` or `~/.pi/agent/worktrees`). It must lie outside every checkout of the repository. The top-level session reads it; nested children use the same folder |
@@ -1588,12 +1589,9 @@ User-facing knobs:
 | `PI_SUBAGENT_DISABLE_OBSERVATION` | Set `1` to turn off [observing children](#observing-children): no `subagent_status`, no child state files |
 | `PI_ARTIFACT_PROJECT_ROOT` | Override internal artifact storage root |
 | `PI_SUBAGENT_SHELL_READY_DELAY_MS` | Change the fixed pane startup delay before Pi sends the child command (default: 500ms) |
-| `PI_SUBAGENT_HERDR_PLACEMENT` | Herdr policy for Herdr TUI and herdr-core: `auto`, `right-stack`, `down-stack`, `right`, `down`, or `tab` |
-| `PI_SUBAGENT_HERDR_MIN_COLUMNS` | Minimum columns preserved by Herdr `auto` placement, Herdr TUI and herdr-core (default: `50`) |
-| `PI_SUBAGENT_HERDR_MIN_ROWS` | Minimum rows preserved by Herdr `auto` placement, Herdr TUI and herdr-core (default: `12`) |
-| `PI_SUBAGENT_ZELLIJ_PLACEMENT` | Zellij policy: `auto`, `right-stack`, `down-stack`, `floating`, or `tab-stack` |
-| `PI_SUBAGENT_ZELLIJ_MIN_COLUMNS` | Minimum usable columns for each side of a Zellij split (default: `50`) |
-| `PI_SUBAGENT_ZELLIJ_MIN_ROWS` | Minimum usable rows for each side of a Zellij split (default: `10`) |
+| `PI_SUBAGENT_HERDR_PLACEMENT` | Where interactive children open in the Herdr app: `auto` (default), `tab`, or `same-tab` (see [Placement](#placement)) |
+| `PI_SUBAGENT_HERDR_MIN_COLUMNS` | Minimum columns that `auto` placement keeps in both halves of a split (default: `50`) |
+| `PI_SUBAGENT_HERDR_MIN_ROWS` | Minimum rows of a pane that `auto` placement splits (default: `12`) |
 | `PI_SUBAGENT_LLM_VERIFIER_CANDIDATES` | Default candidate count for `llm-as-a-verifier` agents that do not set `llm-as-a-verifier-candidates` |
 
 Runtime internals you may see while debugging:
@@ -1626,57 +1624,47 @@ Live test knobs:
 - `PI_SUBAGENT_ALLOW_VERIFIED_E2E` (llm-as-a-verifier live e2e; also needs `PI_SUBAGENT_VF_E2E_VERIFIER_MODEL=provider/model[:thinking]` for a logprobs-capable verifier, and `PI_SUBAGENT_VF_E2E_MODEL` or `PI_SUBAGENT_LIVE_MODEL` for the candidates)
 - `PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS` — override the provider-error recovery backoff windows (comma-separated ms, e.g. `10000,11000,12000`) so a live Pi process can exercise the wait → nudge → kill path without waiting the full 30/60/90s. Values below 10000ms are clamped so recovery does not race Pi's own default auto-retry backoff. Defaults to the production `30000,60000,90000`.
 
-## Herdr placement
-
-This section describes Herdr TUI. herdr-core reads the same variables and agent `env` values; [herdr-core children](#herdr-core-children) describes how it applies them in the Herdr app.
-
-Herdr uses `auto` placement by default. The first child shares the parent tab when both panes remain usable. Later children split the largest pane owned by that parent. Herdr chooses right or down from the pane geometry and opens a dedicated child tab when no safe split remains.
-
-Set `PI_SUBAGENT_HERDR_PLACEMENT` to change the policy:
-
-- `auto`: balance owned panes while preserving the configured minimum size, then use dedicated tabs for overflow.
-- `right-stack`: open the first child to the right and split later siblings downward.
-- `down-stack`: open the first child below and split later siblings to the right.
-- `right` or `down`: split the parent in that direction for every launch. These explicit policies can create small panes.
-- `tab`: always open a dedicated child tab.
-
-`auto` preserves at least `PI_SUBAGENT_HERDR_MIN_COLUMNS` columns and `PI_SUBAGENT_HERDR_MIN_ROWS` rows in both halves of a proposed split. The defaults are `50` columns and `12` rows. The check happens before Herdr creates the pane, so a small window goes straight to a tab instead of producing an unreadable terminal.
-
-Every pane-backed Herdr child receives its session title as the pane label, and a dedicated overflow tab receives it as the tab label.
-
-Placement ownership stays inside the parent Pi process. Separate Pi parents cannot overwrite each other's placement state, even when they share one Herdr socket. A failed split or pane rename must leave at most one child surface before tab fallback begins.
-
-The parent environment sets the default for all interactive subagents. An agent can override the placement policy for its own launches through the existing [`env`](#agent-definitions) frontmatter:
-
-```yaml
-env: PI_SUBAGENT_HERDR_PLACEMENT=tab
-```
-
-The parent reads this value before it creates the child surface. The agent value overrides the parent default. `PI_SUBAGENT_HERDR_MIN_COLUMNS` and `PI_SUBAGENT_HERDR_MIN_ROWS` remain parent-wide settings. On resume, a persisted per-agent `env` value wins; without one, the current parent default wins, then the originally persisted policy is the fallback.
-
 ## herdr-core children
 
 herdr-core is the runtime under the Herdr app and the Herdr phone app. It keeps terminals alive, and the apps show them. Each terminal sets `HC_TERMINAL_ID`, its address.
 
 ### Selection
 
-Pi selects this backend in a herdr-core terminal when the `herdr-core` binary is on `PATH`. The backend never calls `hc`, a name that some window managers also use. When Pi runs in Herdr TUI, cmux, tmux, zellij, or WezTerm inside a herdr-core terminal, that multiplexer is nearer to Pi and keeps priority. Its variable says so: `TMUX`, `ZELLIJ`, `ZELLIJ_SESSION_NAME`, `CMUX_SOCKET_PATH`, `WEZTERM_UNIX_SOCKET`, or, for Herdr TUI, `HERDR_PANE_ID` together with `TERM_PROGRAM=herdr`. A herdr-core terminal receives the environment that its server started with, so a server started from a Herdr TUI pane passes that pane's `HERDR_PANE_ID` to every terminal. Such a terminal sets `TERM_PROGRAM=ghostty`, and Pi stays with herdr-core. `PI_SUBAGENT_MUX=herdr-core` forces this backend.
+Pi uses herdr-core when `HC_TERMINAL_ID` is set and the `herdr-core` binary is on `PATH`. No other variable changes this choice. Pi never calls `hc`, a name that some window managers also use. Outside a herdr-core terminal, background children run as plain processes, and interactive children work as [Interactive children](#interactive-children) describes.
 
-### Interactive children
+### Child terminals
 
 Each interactive child is a herdr-core child terminal of the parent's terminal, with a readable name such as `pi-reviewer-auth-review-3f2a`. The Herdr app and the phone app list it under its parent. herdr-core ends a child when its parent terminal's program ends, except a child whose `parent-close-policy` is `continue`: it starts with `--outlive-parent`. Children start with `--no-notify`, so herdr-core types no notes of its own into the parent. Closing a child kills and removes its terminal.
 
-The app shows a terminal as a pane when the terminal carries the labels `herdr.space` and `herdr.tab`. Pi places children with these labels only, so a launch never moves your focus, and placement works when only the phone app is open. The app adds a labeled terminal to the outer split of its tab and halves the last pane there; in a tab with one pane, that is a split to the right. A `herdr.tab` id that the app does not know becomes a new tab in the space. `PI_SUBAGENT_HERDR_PLACEMENT` (or an agent's `env` value, with the precedence of [Herdr placement](#herdr-placement)) picks the tab:
+### Placement
 
-- `auto` (default): the parent's tab while the pane the app halves keeps at least `PI_SUBAGENT_HERDR_MIN_COLUMNS` columns and `PI_SUBAGENT_HERDR_MIN_ROWS` rows in both halves, then a tab of its own for each further child. The halved pane is the newest child this parent placed in the tab, else the parent's own pane. A pane that the app has not drawn yet reports herdr-core's default size, so Pi never counts a pane as larger than the halving makes it. When the parent's pane size is unknown, the child gets a tab of its own.
+The app shows a terminal as a pane when the terminal carries the labels `herdr.space` and `herdr.tab`. Pi places children with these labels only, so a launch never moves your focus, and placement works when only the phone app is open. The app adds a labeled terminal to the outer split of its tab and halves the last pane there; in a tab with one pane, that is a split to the right. A `herdr.tab` id that the app does not know becomes a new tab in the space.
+
+`PI_SUBAGENT_HERDR_PLACEMENT` picks the tab:
+
+- `auto` (default): the parent's tab while the pane the app halves keeps at least `PI_SUBAGENT_HERDR_MIN_COLUMNS` columns (default `50`) in both halves and is at least `PI_SUBAGENT_HERDR_MIN_ROWS` rows tall (default `12`), then a tab of its own for each further child. The halved pane is the newest child this parent placed in the tab, else the parent's own pane. A pane that the app has not drawn yet reports herdr-core's default size, so Pi never counts a pane as larger than the halving makes it. When the parent's pane size is unknown, the child gets a tab of its own.
 - `tab`: a tab of its own for every child.
-- `right`, `down`, `right-stack`, `down-stack`: the parent's tab for every child, with no size check. The app, not the policy, picks the direction.
+- `same-tab`: the parent's tab for every child, with no size check. The app, not the policy, picks the direction. This policy can create small panes.
+
+Any other value fails an interactive launch or resume with an error such as:
+
+```text
+Invalid PI_SUBAGENT_HERDR_PLACEMENT value "right-stack". Expected auto, tab, or same-tab.
+```
+
+The parent environment sets the default for all interactive children. An agent can override the placement policy for its own launches through the existing [`env`](#agent-definitions) frontmatter:
+
+```yaml
+env: PI_SUBAGENT_HERDR_PLACEMENT=tab
+```
+
+The parent reads this value before it creates the child terminal. The agent value overrides the parent default. `PI_SUBAGENT_HERDR_MIN_COLUMNS` and `PI_SUBAGENT_HERDR_MIN_ROWS` remain parent-wide settings. On resume, a persisted per-agent `env` value wins; without one, the current parent default wins, then the originally persisted policy is the fallback.
 
 A tab of its own gets the child's session title through `herdr-app` once the app shows the tab. Renaming needs the desktop window: from the phone alone, or without `herdr-app`, the tab keeps the app's own name, its number. A child of a terminal that the app does not show, such as a Pi that another agent started with `hc run`, opens where its nearest shown ancestor is. (A background child is a `pi -p` run, so its own children are background children too.) When no ancestor is shown, the child has no pane; open it from the agent list.
 
 ### Background children
 
-When herdr-core is the backend, each background child runs in a herdr-core terminal of its own: a child of the parent's terminal without app labels. The Herdr app and the phone app list it under its parent without opening a pane; open or peek at it from the agent list. It is the same `pi -p` run as a background child elsewhere, with the same arguments, environment, and input (a resumed run's prompt is piped to it), started through the launcher that interactive children use. From its terminal it takes only the terminal's identity (`HC_TERMINAL_ID`, `HC_SCOPE`, `HC_SESSION`, `HC_TERMINAL_SOCKET`, `TERM`, `TERM_PROGRAM`, `COLORTERM`), because the terminal's other values come from the herdr-core server, which `deny-env` never filtered. The launch, `subagent_resume`, and the report-only run after a timeout wrap-up all start their background run this way.
+When Pi runs in a herdr-core terminal, each background child runs in a herdr-core terminal of its own: a child of the parent's terminal without app labels. The Herdr app and the phone app list it under its parent without opening a pane; open or peek at it from the agent list. It is the same `pi -p` run as a plain background child, with the same arguments, environment, and input (a resumed run's prompt is piped to it), started through the launcher that interactive children use. From its terminal it takes only the terminal's identity (`HC_TERMINAL_ID`, `HC_SCOPE`, `HC_SESSION`, `HC_TERMINAL_SOCKET`, `TERM`, `TERM_PROGRAM`, `COLORTERM`), because the terminal's other values come from the herdr-core server, which `deny-env` never filtered. The launch, `subagent_resume`, and the report-only run after a timeout wrap-up all start their background run this way.
 
 The terminal's program leads its own process group, and Pi stops, times out, and kills the child by signalling that group, as for a spawned child. herdr-core reports the exit code; the terminal's output stands in for the child's stdout and stderr tails in the result, and Pi removes the finished terminal. A `continue` child starts with `--outlive-parent`.
 
@@ -1688,29 +1676,7 @@ The launcher starts the child only after Pi has found the terminal's program and
 
 ### Outstanding work label
 
-While a parent has running children, it labels its own terminal `pi-subagents.work.v1=<count>:<background>:<expiresAtMs>`, so the Herdr app can show work that has no terminal of its own. `count` is the one Herdr TUI receives as pane metadata: every running child, background or interactive, until it ends. `background` is the part of it that has no terminal: plain background processes. A background child in a terminal of its own shows under its parent by itself and is not part of `background`. The parent rewrites the label every 10 seconds with an expiry 30 seconds ahead, and removes it when the count drops to zero, on `/reload`, and when it exits. Writes are best effort: a failed rewrite is retried only by the next one, and a failed removal leaves the label until it expires, so readers ignore a label past its expiry whatever the reason. A plain background child inherits its parent's `HC_TERMINAL_ID` and reports nothing; an interactive child reports from its own terminal. In a herdr-core terminal where a Herdr TUI pane is nearer to Pi (see [Selection](#selection)), Pi reports to Herdr TUI instead.
-
-## Zellij placement
-
-Zellij groups children by their immediate parent session. The first child splits that parent; later siblings stack on the same pane. Set `PI_SUBAGENT_ZELLIJ_PLACEMENT`:
-
-- `auto` (default): split the parent pane when there is room, otherwise open a dedicated tab. Later siblings stack on the first pane owned by that parent.
-- `right-stack`: first child goes right, siblings stack there.
-- `down-stack`: first child goes below, siblings stack there.
-- `floating`: each child opens as a pinned floating pane.
-- `tab-stack`: first child opens a dedicated tab, siblings stack in that tab.
-
-`right-stack`, `down-stack`, and `auto` fall back to a dedicated tab when a split would fall below `PI_SUBAGENT_ZELLIJ_MIN_COLUMNS` or `PI_SUBAGENT_ZELLIJ_MIN_ROWS`.
-
-The parent environment sets the default for all interactive subagents. An agent can override it for its own launches through the existing [`env`](#agent-definitions) frontmatter:
-
-```yaml
-env: PI_SUBAGENT_ZELLIJ_PLACEMENT=down-stack
-```
-
-This is a parent-read exception to the usual child-environment contract because placement must be resolved before the child pane exists. The agent value overrides the parent default. Placement groups are scoped by immediate parent and resolved policy, so agents with different policies do not overwrite each other's stack anchors. On resume, a persisted per-agent `env` value still wins; without one, the current parent default wins, then the originally persisted policy is the fallback.
-
-Zellij 0.44.x needs a short focus transaction for directional and stacked placement, and stacked insertion changes client focus. Those policies require exactly one attached Zellij client. With more clients, use `floating` or detach the extras.
+While a parent has running children, it labels its own terminal `pi-subagents.work.v1=<count>:<background>:<expiresAtMs>`, so the Herdr app can show work that has no terminal of its own. `count` is every running child, background or interactive, until it ends. `background` is the part of it that has no terminal: plain background processes. A background child in a terminal of its own shows under its parent by itself and is not part of `background`. The parent rewrites the label every 10 seconds with an expiry 30 seconds ahead, and removes it when the count drops to zero, on `/reload`, and when it exits. Writes are best effort: a failed rewrite is retried only by the next one, and a failed removal leaves the label until it expires, so readers ignore a label past its expiry whatever the reason. A plain background child inherits its parent's `HC_TERMINAL_ID` and reports nothing; an interactive child reports from its own terminal. Outside a herdr-core terminal, Pi reports no outstanding work.
 
 ## Testing
 
@@ -1738,17 +1704,15 @@ Configuration lives in `.oxlintrc.json`, `.oxfmtrc.json`, and `.fallowrc.json`. 
 
 A tracked pre-commit hook (`.githooks/pre-commit`) runs `format:check`, `lint`, `check:dead-code`, and `typecheck` on every commit, in about 15 seconds. It checks a copy of the staged content, so unstaged edits cannot change the result. `bun install` and `npm install` enable it through the `prepare` script, which sets `core.hooksPath` to `.githooks` in a checkout of this repository. If `core.hooksPath` already has another value, the script leaves it unchanged and prints a warning. File sizes and tests are not in the hook because the test suite takes minutes; run `npm run verify` before you push.
 
-Herdr-focused fake tests:
+herdr-core tests run against a fake `herdr-core` binary:
 
 ```bash
-node --test test/mux/herdr.test.ts
-node --test test/mux/herdr-placement.test.ts
-node --test test/launch/herdr-interactive-launch.test.ts
+node --test test/mux/herdr-core.test.ts
+node --test test/mux/herdr-core-placement.test.ts
+node --test test/launch/interactive-launch.test.ts
 ```
 
-`node --test test/mux/herdr-core.test.ts` covers herdr-core detection and priority, child terminal creation with Herdr app labels, I/O, close, and titles against a fake `herdr-core` binary. `test/mux/herdr-core-placement.test.ts` covers the placement policies, `test/launch/background-host.test.ts` runs background children through a fake `herdr-core` that executes them, `test/runtime/background-watch-hosted.test.ts` covers the watcher's wait for a hosted exit report, and `test/tools/hosted-terminal-status.test.ts` covers the status reports.
-
-The mux tests cover Herdr detection, adapter errors, geometry-aware placement, small-window tab fallback, owned-pane isolation, pane titles, explicit policies, split limitations, I/O, and cleanup. The launch test covers Herdr parity for cwd, env, flags, trust-project approval, session settings, model and thinking resolution, tool narrowing, skills, lifecycle policy, and explicit `PI_SUBAGENT_MUX=herdr` selection.
+`test/mux/herdr-core.test.ts` covers detection, the setup hint, child terminal creation with Herdr app labels, I/O, screen polling, and close. `test/mux/herdr-core-placement.test.ts` covers the `auto`, `tab`, and `same-tab` policies and the error for any other value. `test/launch/interactive-launch.test.ts` covers launch parity for cwd, env, flags, trust-project approval, session settings, model and thinking resolution, tool narrowing, skills, lifecycle policy, forked children, and the close of a terminal whose launch command never arrives. `test/launch/background-host.test.ts` runs background children through a fake `herdr-core` that executes them, `test/runtime/background-watch-hosted.test.ts` covers the watcher's wait for a hosted exit report, and `test/tools/hosted-terminal-status.test.ts` covers the status reports. `test/mux/herdr-core-work.test.ts` covers the outstanding work label, and `test/mux/herdr-core-ownership.test.ts`, `test/mux/herdr-core-cleanup.test.ts`, and `test/mux/herdr-core-reaper.test.ts` cover the cleanup of hosted terminals.
 
 Live tests:
 
@@ -1796,19 +1760,12 @@ PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] RUNS=5 OUT=after.jsonl npm run 
 Herdr live smoke tests are guarded and bounded:
 
 ```bash
-npm run test:live-herdr-mux
 npm run test:live-herdr-pi
 npm run test:live-herdr-timeout-wrap-up
 npm run test:live-herdr-parent-message
 ```
 
 Without opt-in variables, each Herdr smoke prints a `SKIP` line and exits before creating Herdr surfaces. Use the skip output as guard evidence only. It is not a real live smoke run.
-
-Run the real Herdr mux smoke only when you are ready to create temporary Herdr surfaces:
-
-```bash
-PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:live-herdr-mux
-```
 
 Run the real Pi Herdr smoke with both live opt-ins and a model. This script starts an interactive parent Pi session inside a Herdr-managed pane. It does not use `pi -p` as proof of interactive child behavior.
 
@@ -1830,11 +1787,11 @@ All Herdr smoke scripts check the `herdr` command, server running status, and pr
 
 Herdr validation record for this release:
 
-- `node --test test/mux/herdr.test.ts` passes the fake Herdr mux contract suite.
-- `node --test test/launch/herdr-interactive-launch.test.ts` passes the fake Herdr launch parity suite.
+- `node --test test/mux/herdr-core.test.ts` passes the fake herdr-core contract suite.
+- `node --test test/launch/interactive-launch.test.ts` passes the fake herdr-core launch parity suite.
 - `npm run typecheck` passes type checking.
 - `npm test` runs the registered Herdr mux and launch suites through the repository test entrypoint.
-- `npm run test:live-herdr-mux` and `npm run test:live-herdr-pi` pass their skip guards when `PI_SUBAGENT_ALLOW_LIVE_WINDOWS` and `PI_SUBAGENT_LIVE_MODEL` are unset. A real live run requires the opt-in variables above.
+- `npm run test:live-herdr-pi` passes its skip guard when `PI_SUBAGENT_ALLOW_LIVE_WINDOWS` and `PI_SUBAGENT_LIVE_MODEL` are unset. A real live run requires the opt-in variables above.
 
 ## Credits
 

@@ -113,10 +113,6 @@ function mergeEnv(parts) {
 
 const env = mergeEnv([capsule.parentEnv, pickPaneIdentity(process.env, capsule.paneIdentityKeys), capsule.overrides]);
 
-if (capsule.deriveZellijPaneSurface && isString(process.env.ZELLIJ_PANE_ID) && process.env.ZELLIJ_PANE_ID) {
-	env.PI_SUBAGENT_SURFACE = `pane:${process.env.ZELLIJ_PANE_ID}`;
-}
-
 if (isString(capsule.processIdFile) && capsule.processIdFile) {
 	writeFileSync(capsule.processIdFile, `${process.pid}\n`, "utf8");
 }

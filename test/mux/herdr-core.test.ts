@@ -2,16 +2,15 @@ import {
 	assert,
 	closeSurface,
 	createSurface,
-	createSurfaceSplit,
 	createTestDir,
 	describe,
 	HERDR_CORE_APP_LABELS,
 	herdrCoreCalls,
-	getMuxBackend,
 	isMuxAvailable,
 	it,
 	join,
 	muxSetupHint,
+	pollForExit,
 	readScreen,
 	readScreenAsync,
 	sendCommand,
@@ -21,51 +20,13 @@ import {
 	writeFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
-import { hostsBackgroundChildren } from "../../src/mux/core.ts";
-
-function clearMuxRuntimeEnv(): void {
-	for (const key of [
-		"CMUX_SOCKET_PATH",
-		"CMUX_SURFACE_ID",
-		"TMUX",
-		"TMUX_PANE",
-		"WEZTERM_PANE",
-		"WEZTERM_UNIX_SOCKET",
-		"ZELLIJ",
-		"ZELLIJ_SESSION_NAME",
-		"HERDR_ENV",
-		"HERDR_PANE_ID",
-		"HERDR_TAB_ID",
-		"HERDR_WORKSPACE_ID",
-		"HC_TERMINAL_ID",
-		"PI_SUBAGENT_MUX",
-		"TERM_PROGRAM",
-	]) {
-		delete process.env[key];
-	}
-}
-
-/** Fake Herdr TUI CLI that reports a running server and a current pane, as the real one does outside any Herdr pane. */
-function writeFakeHerdrTui(dir: string): void {
-	writeExecutable(
-		dir,
-		"herdr",
-		`#!/bin/sh
-if [ "$1" = "status" ]; then
-  printf '%s\n' '{"status":"running","running":true,"compatible":true,"protocol":22,"version":"0.9.5"}'
-  exit 0
-fi
-printf '%s\n' '{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"wGY:p1","workspace_id":"wGY","tab_id":"wGY:t1","focused":true}}}'
-`,
-	);
-}
 
 function useFakeHerdrCore(options: { labels?: string } = {}) {
 	const dir = createTestDir();
 	const logFile = writeFakeHerdrCore(dir);
 	const screenFile = join(dir, "screen.txt");
 	writeFileSync(screenFile, "line 1\nline 2\n");
-	clearMuxRuntimeEnv();
+	delete process.env.TERM_PROGRAM;
 	process.env.PATH = `${dir}:/usr/bin:/bin`;
 	process.env.HC_TERMINAL_ID = "t1";
 	process.env.FAKE_HC_LOG = logFile;
@@ -80,105 +41,101 @@ function useFakeHerdrCore(options: { labels?: string } = {}) {
 
 const calls = herdrCoreCalls;
 
+/** A Herdr TUI CLI that reports a running server and a current pane, as the real one does. */
+const ANSWERING_HERDR_TUI = `#!/bin/sh
+if [ "$1" = "status" ]; then
+  printf '%s\\n' '{"status":"running","running":true,"compatible":true,"protocol":22,"version":"0.9.5"}'
+  exit 0
+fi
+printf '%s\\n' '{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"wGY:p1","workspace_id":"wGY","tab_id":"wGY:t1","focused":true}}}'
+`;
+
+/** Run with one variable set, then restore it: nothing in src reads these, so test/support/env.ts does not track them. */
+async function withEnv(key: string, value: string, run: () => Promise<void>): Promise<void> {
+	const previous = process.env[key];
+	process.env[key] = value;
+
+	try {
+		await run();
+	} finally {
+		if (previous === undefined) delete process.env[key];
+		else process.env[key] = previous;
+	}
+}
+
 void describe("herdr-core mux backend", async () => {
-	void describe("backend selection", async () => {
-		void it("selects herdr-core in a herdr-core terminal even when the Herdr TUI server answers", async () => {
-			const { dir } = useFakeHerdrCore();
-			// Outside a Herdr pane the TUI CLI still returns its focused pane; that must not route subagents there.
-			writeFakeHerdrTui(dir);
-
-			assert.equal(getMuxBackend(), "herdr-core");
-			assert.equal(isMuxAvailable(), true);
-		});
-
-		void it("keeps Herdr TUI when Pi runs in a Herdr pane inside a herdr-core terminal", async () => {
-			const { dir } = useFakeHerdrCore();
-			writeFakeHerdrTui(dir);
-			// What a Herdr TUI pane sets for the programs it runs.
-			process.env.HERDR_ENV = "1";
-			process.env.HERDR_PANE_ID = "wGY:p1";
-			process.env.TERM_PROGRAM = "herdr";
-
-			assert.equal(getMuxBackend(), "herdr");
-		});
-
-		void it("ignores Herdr pane variables the herdr-core server passed down from where it started", async () => {
-			const { dir } = useFakeHerdrCore();
-			writeFakeHerdrTui(dir);
-			// A server started from a Herdr TUI pane hands that pane's variables to every terminal, which names itself.
-			process.env.HERDR_ENV = "1";
-			process.env.HERDR_PANE_ID = "wGY:p1";
-			process.env.TERM_PROGRAM = "ghostty";
-
-			assert.equal(getMuxBackend(), "herdr-core");
-		});
-
-		for (const { backend, command, envKey } of [
-			{ backend: "cmux", command: "cmux", envKey: "CMUX_SOCKET_PATH" },
-			{ backend: "tmux", command: "tmux", envKey: "TMUX" },
-			{ backend: "zellij", command: "zellij", envKey: "ZELLIJ" },
-			{ backend: "zellij", command: "zellij", envKey: "ZELLIJ_SESSION_NAME" },
-			{ backend: "wezterm", command: "wezterm", envKey: "WEZTERM_UNIX_SOCKET" },
-		] as const) {
-			void it(`keeps ${backend} (${envKey}) inside a herdr-core terminal while a Herdr TUI server answers`, async () => {
-				const { dir } = useFakeHerdrCore();
-				// The TUI CLI answers from anywhere, so it must not outrank the multiplexer Pi actually runs in.
-				writeFakeHerdrTui(dir);
-				writeExecutable(dir, command, "#!/bin/sh\nexit 0\n");
-				process.env[envKey] = "fake-runtime";
-
-				assert.equal(getMuxBackend(), backend);
-			});
-		}
-
-		void it("falls back to herdr-core when the other multiplexer is not reachable", async () => {
+	void describe("detection", async () => {
+		void it("finds herdr-core in a herdr-core terminal with the herdr-core binary on PATH", async () => {
 			useFakeHerdrCore();
-			process.env.HERDR_ENV = "1";
-			process.env.HERDR_PANE_ID = "wGY:p1";
-			process.env.TERM_PROGRAM = "herdr";
 
-			assert.equal(getMuxBackend(), "herdr-core");
-		});
-
-		void it("hosts background children exactly where it picks herdr-core, also beside a stale Herdr pane variable", async () => {
-			const { dir } = useFakeHerdrCore();
-			// A Herdr pane variable without HERDR_ENV and without a reachable Herdr TUI: herdr-core stays the backend.
-			process.env.HERDR_PANE_ID = "wGY:p1";
-			process.env.TERM_PROGRAM = "herdr";
-
-			assert.equal(getMuxBackend(), "herdr-core");
-			assert.equal(hostsBackgroundChildren(), true);
-
-			writeFakeHerdrTui(dir);
-			process.env.HERDR_ENV = "1";
-
-			assert.equal(getMuxBackend(), "herdr");
-			assert.equal(hostsBackgroundChildren(), false);
+			assert.equal(isMuxAvailable(), true);
 		});
 
 		void it("needs the herdr-core binary and a terminal id", async () => {
 			const { dir } = useFakeHerdrCore();
 			delete process.env.HC_TERMINAL_ID;
-			assert.equal(getMuxBackend(), null);
+			assert.equal(isMuxAvailable(), false);
+
+			process.env.HC_TERMINAL_ID = " ";
+			assert.equal(isMuxAvailable(), false);
 
 			process.env.HC_TERMINAL_ID = "t1";
 			process.env.PATH = "/usr/bin:/bin";
-			assert.equal(getMuxBackend(), null);
+			assert.equal(isMuxAvailable(), false);
 			process.env.PATH = `${dir}:/usr/bin:/bin`;
-			assert.equal(getMuxBackend(), "herdr-core");
+			assert.equal(isMuxAvailable(), true);
 		});
 
-		void it("honors PI_SUBAGENT_MUX=herdr-core and names it in the setup hint", async () => {
-			const { dir } = useFakeHerdrCore();
-			writeExecutable(dir, "tmux", "#!/bin/sh\nexit 0\n");
-			process.env.TMUX = "fake-tmux-socket";
-			process.env.PI_SUBAGENT_MUX = "herdr-core";
+		// herdr-core is the only backend: other multiplexers' variables and binaries never route a child elsewhere.
+		for (const [envKey, command] of [
+			["TMUX", "tmux"],
+			["ZELLIJ", "zellij"],
+			["ZELLIJ_SESSION_NAME", "zellij"],
+			["HERDR_PANE_ID", "herdr"],
+			["CMUX_SOCKET_PATH", "cmux"],
+			["WEZTERM_UNIX_SOCKET", "wezterm"],
+		] as const) {
+			void it(`ignores ${envKey} and a ${command} binary: the child starts in herdr-core`, async () => {
+				const { dir, logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
+				writeExecutable(dir, command, command === "herdr" ? ANSWERING_HERDR_TUI : "#!/bin/sh\nexit 0\n");
+				// What a Herdr TUI pane sets for the programs it runs.
+				process.env.TERM_PROGRAM = command;
 
-			assert.equal(getMuxBackend(), "herdr-core");
-			assert.match(muxSetupHint(), /herdr-core/);
+				// A Herdr TUI pane also sets HERDR_ENV=1, and its pane id is the one the server reports as current.
+				await withEnv("HERDR_ENV", command === "herdr" ? "1" : "", () =>
+					withEnv(envKey, command === "herdr" ? "wGY:p1" : "fake-runtime", async () => {
+						assert.equal(await createSurface("worker"), "t7");
+					}),
+				);
+				assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1 /);
+			});
+		}
+
+		// PI_SUBAGENT_MUX is removed: a value neither picks another backend nor stands in for a herdr-core terminal.
+		void it("does not read PI_SUBAGENT_MUX", async () => {
+			const { dir, logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
+			writeExecutable(dir, "tmux", "#!/bin/sh\nexit 0\n");
+
+			await withEnv("TMUX", "fake-tmux-socket", () =>
+				withEnv("PI_SUBAGENT_MUX", "tmux", async () => {
+					assert.equal(await createSurface("worker"), "t7");
+				}),
+			);
+			assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1 /);
 
 			delete process.env.HC_TERMINAL_ID;
-			assert.equal(getMuxBackend(), null);
+			await withEnv("PI_SUBAGENT_MUX", "herdr-core", () => {
+				assert.equal(isMuxAvailable(), false);
+
+				return Promise.resolve();
+			});
+		});
+
+		void it("names only herdr-core in the setup hint", async () => {
+			useFakeHerdrCore();
+
+			assert.match(muxSetupHint(), /herdr-core terminal/);
+			assert.doesNotMatch(muxSetupHint(), /tmux|zellij|cmux|wezterm|`herdr`/i);
 		});
 	});
 
@@ -186,7 +143,7 @@ void describe("herdr-core mux backend", async () => {
 		void it("starts a named child terminal of the caller in the caller's Herdr app tab", async () => {
 			const { logFile } = useFakeHerdrCore();
 			// Placement policies have their own suite (herdr-core-placement.test.ts); this one shares the parent's tab.
-			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "right";
+			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "same-tab";
 
 			const surface = await createSurface("worker");
 
@@ -202,8 +159,8 @@ void describe("herdr-core mux backend", async () => {
 		void it("lets a child outlive its parent only for parent-close-policy continue", async () => {
 			const { logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
 
-			await createSurface("kept", { herdrCore: { parentClosePolicy: "continue" } });
-			await createSurface("ended", { herdrCore: { parentClosePolicy: "terminate" } });
+			await createSurface("kept", { parentClosePolicy: "continue" });
+			await createSurface("ended", { parentClosePolicy: "terminate" });
 
 			const runs = calls(logFile).filter((line) => line.startsWith("run "));
 			assert.equal(runs.length, 2);
@@ -223,7 +180,7 @@ void describe("herdr-core mux backend", async () => {
 
 		void it("draws a new name when another live terminal holds the one it asked for", async () => {
 			const { logFile } = useFakeHerdrCore();
-			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "right";
+			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "same-tab";
 			process.env.FAKE_HC_RUN_NAME_TAKEN = "1";
 
 			assert.equal(await createSurface("worker"), "t7");
@@ -234,14 +191,6 @@ void describe("herdr-core mux backend", async () => {
 
 			assert.equal(names.length, 2);
 			assert.notEqual(names[0], names[1]);
-		});
-
-		void it("routes splits to herdr-core, not to Herdr TUI", async () => {
-			const { dir, logFile } = useFakeHerdrCore();
-			writeFakeHerdrTui(dir);
-
-			assert.equal(createSurfaceSplit("worker", "right"), "t7");
-			assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1/);
 		});
 
 		void it("reports a failed start with the CLI's message", async () => {
@@ -266,7 +215,7 @@ void describe("herdr-core mux backend", async () => {
 			assert.deepEqual(calls(logFile), ["send t7 echo hi", "keys t7 enter"]);
 		});
 
-		void it("stages long shell commands in a script, as for Herdr TUI", async () => {
+		void it("stages long shell commands in a script", async () => {
 			const { logFile } = useFakeHerdrCore();
 
 			sendShellCommand("t7", "echo staged");
@@ -306,6 +255,25 @@ void describe("herdr-core mux backend", async () => {
 
 			assert.equal(readScreen("t7", 5), "A\nB\nC\nD\n");
 			assert.equal(await readScreenAsync("t7", 5), "A\nB\nC\nD\n");
+		});
+
+		void it("polls the screen until the done marker appears", async () => {
+			const { screenFile } = useFakeHerdrCore();
+			writeFileSync(screenFile, "working\n");
+			setTimeout(() => writeFileSync(screenFile, "working\n__SUBAGENT_DONE_7__\n"), 100);
+
+			const result = await pollForExit("t7", new AbortController().signal, { interval: 20 });
+
+			assert.deepEqual(result, { reason: "sentinel", exitCode: 7 });
+		});
+
+		void it("stops polling the screen when the caller aborts", async () => {
+			useFakeHerdrCore();
+			const controller = new AbortController();
+			const pending = pollForExit("t7", controller.signal, { interval: 200 });
+
+			setTimeout(() => controller.abort(), 50);
+			await assert.rejects(pending, /Aborted/);
 		});
 
 		void it("reports a failed screen read with the CLI's message", async () => {

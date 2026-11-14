@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { getMuxBackend, resolveHerdrPlacementPolicy, resolveZellijPlacementPolicy } from "../mux.ts";
+import { isMuxAvailable, resolveHerdrPlacementPolicy } from "../mux.ts";
 import { ChildSessionStorage } from "../session/child-session-storage.ts";
 import { getEntryCount } from "../session/session.ts";
 import { writeVerifierAttemptSidecar } from "../session/verifier-attempt-sidecar.ts";
@@ -84,45 +84,12 @@ function resolveRuntimeOverrides(params: SubagentParamsInput): LaunchRuntimeOver
 	return runtimeOverrides;
 }
 
-/** Herdr placement is resolved for interactive launches inside a Herdr TUI pane or a herdr-core terminal. */
+/** Placement is resolved for interactive launches inside a herdr-core terminal; the agent's env overrides the parent's. */
 function resolveHerdrPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
-	// A background launch needs no placement, so it never probes a multiplexer.
-	if (mode !== "interactive") return undefined;
-	const backend = getMuxBackend();
-
-	if (backend !== "herdr" && backend !== "herdr-core") return undefined;
+	// A background launch needs no placement, so it never probes for herdr-core.
+	if (mode !== "interactive" || !isMuxAvailable()) return undefined;
 
 	return resolveHerdrPlacementPolicy(agentEnv.PI_SUBAGENT_HERDR_PLACEMENT ?? process.env.PI_SUBAGENT_HERDR_PLACEMENT);
-}
-
-/** Zellij placement is resolved for interactive launches spawned by a Zellij pane. */
-function resolveZellijPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
-	if (mode !== "interactive" || !process.env.ZELLIJ_PANE_ID) return undefined;
-
-	return resolveZellijPlacementPolicy(
-		agentEnv.PI_SUBAGENT_ZELLIJ_PLACEMENT ?? process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT,
-	);
-}
-
-function buildPlacementMetadata(
-	herdrPlacementPolicy: ReturnType<typeof resolveHerdrPlacement>,
-	zellijPlacementPolicy: ReturnType<typeof resolveZellijPlacement>,
-	prepared: PreparedSubagentLaunch,
-	ctx: SubagentLaunchContext,
-): Pick<PersistedSubagentLaunchMetadata, "herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"> {
-	const placement: Pick<
-		PersistedSubagentLaunchMetadata,
-		"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
-	> = {};
-
-	if (herdrPlacementPolicy) placement.herdrPlacementPolicy = herdrPlacementPolicy;
-
-	if (zellijPlacementPolicy) {
-		placement.zellijPlacementPolicy = zellijPlacementPolicy;
-		placement.zellijPlacementGroupKey = prepared.sessionFile ?? `session:${ctx.sessionManager.getSessionId()}`;
-	}
-
-	return placement;
 }
 
 /** Write the persisted launch decision into the child session once it can receive it. */
@@ -226,12 +193,8 @@ async function finishCoordinatedLaunch(
 	const systemPrompt = getCoordinatedSystemPrompt(prepared);
 	const agentEnv = parseEnvString(prepared.agentDefs?.env);
 
-	const placement = buildPlacementMetadata(
-		resolveHerdrPlacement(options.mode, agentEnv),
-		resolveZellijPlacement(options.mode, agentEnv),
-		prepared,
-		ctx,
-	);
+	const herdrPlacementPolicy = resolveHerdrPlacement(options.mode, agentEnv);
+	const placement = herdrPlacementPolicy ? { herdrPlacementPolicy } : undefined;
 
 	const launchMetadata = buildPersistedSubagentLaunchMetadata(
 		prepared,

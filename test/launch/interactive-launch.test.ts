@@ -14,6 +14,7 @@ import {
 	enforceAgentFrontmatterForTest,
 	existsSync,
 	extensionContext,
+	HERDR_CORE_APP_LABELS,
 	herdrCoreCalls,
 	it,
 	join,
@@ -30,20 +31,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-function clearMuxRuntimeEnv(): void {
-	delete process.env.CMUX_SOCKET_PATH;
-	delete process.env.CMUX_SURFACE_ID;
-	delete process.env.TMUX;
-	delete process.env.TMUX_PANE;
-	delete process.env.WEZTERM_PANE;
-	delete process.env.WEZTERM_UNIX_SOCKET;
-	delete process.env.ZELLIJ;
-	delete process.env.ZELLIJ_SESSION_NAME;
-	delete process.env.HERDR_ENV;
-	delete process.env.HERDR_PANE_ID;
-	delete process.env.HERDR_TAB_ID;
-	delete process.env.HERDR_WORKSPACE_ID;
-	delete process.env.PI_SUBAGENT_MUX;
+function clearLaunchEnv(): void {
 	delete process.env.PI_SUBAGENT_HERDR_PLACEMENT;
 	delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
 	delete process.env.PI_SUBAGENT_HERDR_MIN_ROWS;
@@ -53,97 +41,17 @@ function clearMuxRuntimeEnv(): void {
 	delete process.env.PI_SUBAGENT_SURFACE;
 }
 
-function writeFakeHerdr(dir: string): string {
-	const logFile = join(dir, "herdr.log");
-	writeFileSync(logFile, "");
-	writeExecutable(
-		dir,
-		"herdr",
-		`#!/bin/sh
-printf '%s\n' "$*" >> "${logFile}"
-
-if [ "$*" = "status server --json" ]; then
-  printf '%s\n' '{"status":"running","running":true,"compatible":true,"protocol":17,"version":"0.7.5"}'
-  exit 0
-fi
-
-if [ "$*" = "pane current --current" ]; then
-  printf '%s\n' '{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","cwd":"/parent","foreground_cwd":"/parent","focused":true}}}'
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "layout" ]; then
-  printf '%s\n' '{"id":"cli:pane:layout","result":{"type":"pane_layout","layout":{"area":{"height":52,"width":120,"x":0,"y":0},"focused_pane_id":"w1:p1","panes":[{"focused":true,"pane_id":"w1:p1","rect":{"height":52,"width":120,"x":0,"y":0}}],"splits":[],"tab_id":"w1:t1","workspace_id":"w1","zoomed":false}}}'
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "split" ]; then
-  printf '%s\n' '{"id":"cli:pane:split","result":{"type":"pane_split","pane":{"pane_id":"w1:p2","tab_id":"w1:t1","workspace_id":"w1","cwd":"/child","focused":false}}}'
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "rename" ]; then
-  printf '%s\n' '{"id":"cli:pane:rename","result":{"type":"pane_renamed"}}'
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "close" ]; then
-  printf '%s\n' '{"id":"cli:pane:close","result":{"type":"pane_closed"}}'
-  exit 0
-fi
-
-if [ "$1" = "tab" ] && [ "$2" = "create" ]; then
-  printf '%s\n' '{"id":"cli:tab:create","result":{"type":"tab_created","tab":{"tab_id":"w1:t2","workspace_id":"w1","label":"Child","focused":false,"pane_count":1},"root_pane":{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","cwd":"/child","focused":false}}}'
-  exit 0
-fi
-
-if [ "$1" = "tab" ] && [ "$2" = "list" ]; then
-  printf '%s\n' '{"id":"cli:tab:list","result":{"type":"tab_list","tabs":[{"tab_id":"w1:t1","workspace_id":"w1","label":"Parent","focused":true,"pane_count":1},{"tab_id":"w1:t2","workspace_id":"w1","label":"Child","focused":false,"pane_count":1}]}}'
-  exit 0
-fi
-
-if [ "$1" = "tab" ] && [ "$2" = "rename" ]; then
-  printf '%s\n' '{"id":"cli:tab:rename","result":{"type":"tab_renamed"}}'
-  exit 0
-fi
-
-if [ "$1" = "tab" ] && [ "$2" = "close" ]; then
-  printf '%s\n' '{"id":"cli:tab:close","result":{"type":"tab_closed"}}'
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "run" ]; then
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "send-text" ]; then
-  exit 0
-fi
-
-if [ "$1" = "pane" ] && [ "$2" = "send-keys" ]; then
-  exit 0
-fi
-
-printf '%s\n' '{"error":{"code":"unknown_command","message":"unsupported fake herdr command"}}'
-exit 1
-`,
-	);
-
-	return logFile;
-}
-
-interface FakeHerdr {
+interface FakeHerdrCore {
 	dir: string;
 	logFile: string;
 }
 
-function useFakeHerdr(): FakeHerdr {
+/** The fake herdr-core with caller terminal t1 shown in app tab tb1 of space spa1; children start as t7, t8, ... */
+function useFakeHerdrCore(): FakeHerdrCore {
 	const dir = createTestDir();
-	const logFile = writeFakeHerdr(dir);
-	clearMuxRuntimeEnv();
-	process.env.HERDR_ENV = "1";
-	process.env.HERDR_PANE_ID = "w1:p1";
-	process.env.PATH = dir;
+	clearLaunchEnv();
+	const logFile = useOnlyFakeHerdrCore(dir);
+	process.env.FAKE_HC_LABELS = HERDR_CORE_APP_LABELS;
 
 	return { dir, logFile };
 }
@@ -155,7 +63,7 @@ function writeParentSession(dir: string): string {
 function extractCapsulePath(commandText: string): string {
 	const match = commandText.match(/run-child\.mjs' '([^']+)'/);
 
-	if (!match?.[1]) throw new Error("Expected Herdr launch command to invoke the capsule launcher");
+	if (!match?.[1]) throw new Error("Expected the launch command to invoke the capsule launcher");
 
 	return match[1];
 }
@@ -169,22 +77,30 @@ function readLaunchCapsule(launchScript: string): {
 	return JSON.parse(readFileSync(extractCapsulePath(launchScript), "utf8"));
 }
 
-function extractHerdrRunScriptPath(log: string): string {
-	const match = log.match(/pane run w1:p2 '([^']+)'/);
+/** The staged script the launch sent to child terminal t7. */
+function extractLaunchScriptPath(logFile: string): string {
+	const send = herdrCoreCalls(logFile).find((line) => line.startsWith("send t7 "));
+	const match = send?.match(/^send t7 '([^']+)'/);
 
-	if (!match?.[1]) throw new Error("Expected Herdr launch command to run a staged shell script");
+	if (!match?.[1])
+		throw new Error(`Expected the launch to send a staged shell script to t7: ${herdrCoreCalls(logFile).join("\n")}`);
 
 	return match[1];
 }
 
-function readHerdrRunScript(log: string): string {
-	return readFileSync(extractHerdrRunScriptPath(log), "utf8");
+function readLaunchScript(logFile: string): string {
+	return readFileSync(extractLaunchScriptPath(logFile), "utf8");
 }
 
-void describe("Herdr interactive launch parity", () => {
-	void it("records child exit status through a direct sentinel before staged Herdr scripts exit", async () => {
+/** The `run` call that started the child terminal. */
+function childRun(logFile: string): string {
+	return herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
+}
+
+void describe("interactive launch parity", () => {
+	void it("records child exit status through a direct sentinel before the staged script exits", async () => {
 		const originalPath = process.env.PATH;
-		const { dir, logFile } = useFakeHerdr();
+		const { dir, logFile } = useFakeHerdrCore();
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		const originalShell = process.env.SHELL;
 		process.env.PATH = `${dir}:${originalPath ?? ""}`;
@@ -227,8 +143,7 @@ void describe("Herdr interactive launch parity", () => {
 
 			const sentinelFile = running.doneSentinelFile;
 			assert.ok(sentinelFile, "interactive launch must record a done sentinel file");
-			const log = readFileSync(logFile, "utf8");
-			const launchScriptPath = extractHerdrRunScriptPath(log);
+			const launchScriptPath = extractLaunchScriptPath(logFile);
 			const launchScript = readFileSync(launchScriptPath, "utf8");
 			const command = launchScript.split("\n").slice(1).join("\n").trim();
 
@@ -262,8 +177,8 @@ void describe("Herdr interactive launch parity", () => {
 		}
 	});
 
-	void it("launches interactive Herdr children with resolved cwd, session, approval, and surface facts", async () => {
-		const { logFile } = useFakeHerdr();
+	void it("launches interactive children with resolved cwd, session, approval, and surface facts", async () => {
+		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
 		const childCwd = join(cwd, "child-workspace");
@@ -309,7 +224,7 @@ void describe("Herdr interactive launch parity", () => {
 		);
 
 		assert.equal(running.mode, "interactive");
-		assert.equal(running.surface, "w1:p2");
+		assert.equal(running.surface, "t7");
 		assert.equal(running.noSession, true);
 		assert.equal(running.modelContextWindow, 4096);
 
@@ -322,16 +237,11 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(metadata?.env, "CUSTOM_ENV=from-agent");
 		assert.equal(metadata?.flags, "--alpha 'two words'");
 
-		const log = readFileSync(logFile, "utf8");
-		assert.match(log, /status server --json/);
-		assert.match(log, /pane current --current/);
-		assert.match(log, /pane layout --pane w1:p1/);
-		assert.match(log, /pane split w1:p1 --direction right --ratio 0\.5 --cwd .* --no-focus/);
-		assert.match(log, /pane rename w1:p2 \[path-session\] Path session child/);
-		assert.doesNotMatch(log, /tab create|tab rename/);
-		assert.match(log, /pane run w1:p2 /);
-		assert.doesNotMatch(log, /pane send-keys w1:p2 Enter/);
-		const launchScript = readHerdrRunScript(log);
+		assert.match(
+			childRun(logFile),
+			/^run --bg --json --no-notify --parent t1 --name pi-path-session-path-ses[a-z0-9-]*-[0-9a-f]{6} /,
+		);
+		const launchScript = readLaunchScript(logFile);
 		assert.match(launchScript, new RegExp(`cd '${childCwd.replace(/'/g, "'\\''")}' &&`));
 		const capsule = readLaunchCapsule(launchScript);
 		assert.equal(capsule.cwd, childCwd);
@@ -341,7 +251,7 @@ void describe("Herdr interactive launch parity", () => {
 		assert.ok(capsule.args.includes("--no-session"));
 		assert.ok(capsule.args.includes("--approve"));
 		assert.equal(capsule.overrides.CUSTOM_ENV, "from-agent");
-		assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "w1:p2");
+		assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "t7");
 		const alphaIndex = capsule.args.indexOf("--alpha");
 		assert.notEqual(alphaIndex, -1);
 		assert.equal(capsule.args[alphaIndex + 1], "two words");
@@ -351,7 +261,7 @@ void describe("Herdr interactive launch parity", () => {
 	});
 
 	void it("AC2/AC6: launches an interactive child with the implied built-ins before flags: --tools", async () => {
-		const { logFile } = useFakeHerdr();
+		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
@@ -382,7 +292,7 @@ void describe("Herdr interactive launch parity", () => {
 			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
 		);
 
-		const { args } = readLaunchCapsule(readHerdrRunScript(readFileSync(logFile, "utf8")));
+		const { args } = readLaunchCapsule(readLaunchScript(logFile));
 		const extensionFlag = args.indexOf("--no-extensions");
 
 		assert.notEqual(extensionFlag, -1);
@@ -413,8 +323,8 @@ void describe("Herdr interactive launch parity", () => {
 		]);
 	});
 
-	void it("uses an agent env Herdr placement policy before creating the child surface", async () => {
-		const { logFile } = useFakeHerdr();
+	void it("uses an agent env placement policy before creating the child surface", async () => {
+		const { logFile } = useFakeHerdrCore();
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
@@ -427,7 +337,7 @@ void describe("Herdr interactive launch parity", () => {
 				"auto-exit: true",
 				"env: PI_SUBAGENT_HERDR_PLACEMENT=tab",
 				"---",
-				"Use a dedicated Herdr tab.",
+				"Use a dedicated tab.",
 			].join("\n"),
 		);
 		const parentSession = writeParentSession(cwd);
@@ -453,42 +363,40 @@ void describe("Herdr interactive launch parity", () => {
 			},
 		);
 
-		assert.equal(running.surface, "w1:p2");
+		assert.equal(running.surface, "t7");
 		assert.equal(readSubagentLaunchMetadataForTest(running.sessionFile)?.herdrPlacementPolicy, "tab");
-		const log = readFileSync(logFile, "utf8");
-		assert.doesNotMatch(log, /pane layout|pane split/);
-		assert.match(log, /tab create --workspace w1/);
+		// A tab of its own in the parent's space, not the parent's tab tb1.
+		assert.match(childRun(logFile), / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
 	});
 
-	void it("honors an explicit Herdr mux preference at the launch seam", async () => {
-		const { logFile } = useFakeHerdr();
-		process.env.PI_SUBAGENT_MUX = "herdr";
+	void it("launches a blocking auto-exit interactive child with its lifecycle facts", async () => {
+		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
-			join(cwd, ".pi", "agents", "forced-herdr.md"),
+			join(cwd, ".pi", "agents", "blocking-child.md"),
 			[
 				"---",
-				"name: forced-herdr",
+				"name: blocking-child",
 				"mode: interactive",
 				"auto-exit: true",
 				"async: false",
 				"spawning: false",
 				"---",
-				"Launch through explicitly forced Herdr.",
+				"Launch a blocking child.",
 			].join("\n"),
 		);
 		const parentSession = writeParentSession(cwd);
 
 		const baseParams = {
-			name: "forced-herdr-child",
-			title: "Forced Herdr child",
-			task: "Check forced Herdr launch parity.",
-			agent: "forced-herdr",
+			name: "blocking-child-child",
+			title: "Blocking child",
+			task: "Check blocking launch parity.",
+			agent: "blocking-child",
 		};
 
-		const agentDefs = loadAgentDefaultsForTest("forced-herdr", undefined, cwd);
+		const agentDefs = loadAgentDefaultsForTest("blocking-child", undefined, cwd);
 		const effectiveParams = enforceAgentFrontmatterForTest(baseParams, agentDefs);
 		assert.equal(effectiveParams.async, false);
 		assert.equal(effectiveParams.blocking, true);
@@ -510,7 +418,7 @@ void describe("Herdr interactive launch parity", () => {
 		);
 
 		assert.equal(running.mode, "interactive");
-		assert.equal(running.surface, "w1:p2");
+		assert.equal(running.surface, "t7");
 		assert.equal(running.async, false);
 		assert.equal(running.blocking, true);
 		assert.equal(running.autoExit, true);
@@ -520,22 +428,13 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(metadata?.autoExit, true);
 		assert.equal(metadata?.async, false);
 
-		const log = readFileSync(logFile, "utf8");
-		assert.match(log, /status server --json/);
-		assert.match(log, /pane current --current/);
-		assert.match(log, /pane split w1:p1 --direction right --ratio 0\.5 --cwd .* --no-focus/);
-		assert.match(log, /pane rename w1:p2 \[forced-herdr\] Forced herdr child/);
-		assert.doesNotMatch(log, /tab create|tab rename/);
-		assert.match(log, /pane run w1:p2 /);
-		assert.doesNotMatch(log, /pane send-keys w1:p2 Enter/);
-		const launchScript = readHerdrRunScript(log);
+		const launchScript = readLaunchScript(logFile);
 		const capsule = readLaunchCapsule(launchScript);
-		assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "w1:p2");
+		assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "t7");
 	});
 
 	void it("gives a forked interactive child its agent body with the task", async () => {
-		const { logFile } = useFakeHerdr();
-		process.env.PI_SUBAGENT_MUX = "herdr";
+		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
@@ -574,7 +473,7 @@ void describe("Herdr interactive launch parity", () => {
 		);
 
 		assert.equal(readSubagentLaunchMetadataForTest(running.sessionFile)?.sessionMode, "fork");
-		const capsule = readLaunchCapsule(readHerdrRunScript(readFileSync(logFile, "utf8")));
+		const capsule = readLaunchCapsule(readLaunchScript(logFile));
 		const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
 		assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
 		const taskArtifact = readFileSync(taskArg.slice(1), "utf8");
@@ -584,8 +483,7 @@ void describe("Herdr interactive launch parity", () => {
 
 	// Review round 1: the fork task form carries the sibling roster line too (ADR 0006, "Topology and the tool", item 6).
 	void it("gives a forked interactive child the roster of the siblings its rules allow", async () => {
-		const { logFile } = useFakeHerdr();
-		process.env.PI_SUBAGENT_MUX = "herdr";
+		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
 		// The top-level session's tree, which the launch passes on in PI_SUBAGENT_TREE_DIR.
@@ -641,7 +539,7 @@ void describe("Herdr interactive launch parity", () => {
 				{ getContextWindow: () => 4096, getShellReadyDelayMs: () => 0 },
 			);
 
-			const capsule = readLaunchCapsule(readHerdrRunScript(readFileSync(logFile, "utf8")));
+			const capsule = readLaunchCapsule(readLaunchScript(logFile));
 			const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
 			assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
 			assert.match(
@@ -654,8 +552,8 @@ void describe("Herdr interactive launch parity", () => {
 		}
 	});
 
-	void it("launches interactive Herdr children with resolved capability, model, and lifecycle facts", async () => {
-		const { logFile } = useFakeHerdr();
+	void it("launches interactive children with resolved capability, model, and lifecycle facts", async () => {
+		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
 		const agentConfigDir = join(cwd, "agent-config");
@@ -728,7 +626,7 @@ void describe("Herdr interactive launch parity", () => {
 		);
 
 		assert.equal(running.mode, "interactive");
-		assert.equal(running.surface, "w1:p2");
+		assert.equal(running.surface, "t7");
 		assert.equal(running.autoExit, true);
 		assert.equal(running.async, false);
 		assert.equal(running.blocking, true);
@@ -757,13 +655,9 @@ void describe("Herdr interactive launch parity", () => {
 		assert.equal(metadata?.noContextFiles, true);
 		assert.equal(metadata?.inheritAppendSystem, false);
 
-		const log = readFileSync(logFile, "utf8");
-		assert.match(log, /pane split w1:p1 --direction right --ratio 0\.5 --cwd .* --no-focus/);
-		assert.match(log, /pane rename w1:p2 \[capability-lifecycle\] Capability child/);
-		assert.doesNotMatch(log, /tab create|tab rename/);
-		assert.match(log, /pane run w1:p2 /);
-		assert.doesNotMatch(log, /pane send-keys w1:p2 Enter/);
-		const launchScript = readHerdrRunScript(log);
+		// parent-close-policy continue: the child terminal outlives its parent.
+		assert.match(childRun(logFile), / --outlive-parent /);
+		const launchScript = readLaunchScript(logFile);
 		const capsule = readLaunchCapsule(launchScript);
 		assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "1");
 		assert.equal(capsule.overrides.PI_DENY_TOOLS, "subagent,subagent_resume,subagent_kill,grep,find");
@@ -807,7 +701,7 @@ void describe("Herdr interactive launch parity", () => {
 	});
 
 	void it("starts a herdr-core child that outlives its parent when its parent-close-policy is continue", async () => {
-		clearMuxRuntimeEnv();
+		clearLaunchEnv();
 		const logFile = useOnlyFakeHerdrCore(createTestDir());
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
@@ -852,7 +746,7 @@ void describe("Herdr interactive launch parity", () => {
 	});
 
 	void it("closes the herdr-core child terminal it started when the launch command never arrives", async () => {
-		clearMuxRuntimeEnv();
+		clearLaunchEnv();
 		const logFile = useOnlyFakeHerdrCore(createTestDir());
 		process.env.FAKE_HC_SEND_EXIT = "9";
 		const cwd = createTestDir();
@@ -883,8 +777,9 @@ void describe("Herdr interactive launch parity", () => {
 		assert.deepEqual(calls.slice(-2), ["kill t7", "rm t7"], calls.join("\n"));
 	});
 
-	void it("keeps background launches independent of Herdr mux availability", async () => {
-		const { dir, logFile: herdrLogFile } = useFakeHerdr();
+	void it("runs background launches as plain processes outside a herdr-core terminal", async () => {
+		const { dir, logFile: herdrCoreLogFile } = useFakeHerdrCore();
+		delete process.env.HC_TERMINAL_ID;
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
 		const childCwd = join(cwd, "background-workspace");
@@ -964,6 +859,6 @@ void describe("Herdr interactive launch parity", () => {
 		assert.match(childLog, /--no-approve/);
 		assert.match(childLog, /--background-flag/);
 		assert.match(childLog, /--append-system-prompt\s{2}--no-approve/);
-		assert.equal(readFileSync(herdrLogFile, "utf8"), "");
+		assert.equal(existsSync(herdrCoreLogFile), false, "no herdr-core call");
 	});
 });

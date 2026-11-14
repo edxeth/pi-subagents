@@ -2,7 +2,7 @@
  * Child environment policy shared by background and interactive launches.
  *
  * Layers, in precedence order (later wins):
- *   1. pane identity   — mux/terminal context of the pane the child runs in
+ *   1. pane identity   — the herdr-core terminal and terminal type of the pane the child runs in
  *   2. parent snapshot — the launching pi process env, minus denied names and launcher-only switches
  *   3. overrides       — frontmatter `env:` plus PI_* control variables
  *
@@ -12,17 +12,11 @@
  * patterns that match nothing are silently ignored.
  */
 
-/** Mux/terminal context that belongs to the pane the child runs in, not the parent's pane. */
-export const PANE_IDENTITY_ENV_PATTERNS = [
-	"CMUX*",
-	"COLORTERM",
-	"HC_*",
-	"HERDR*",
-	"TERM",
-	"TMUX*",
-	"WEZTERM*",
-	"ZELLIJ*",
-] as const;
+/**
+ * Context that belongs to the herdr-core terminal the child runs in, not the parent's: its HC_* variables (such as
+ * HC_TERMINAL_ID) and the terminal type it sets.
+ */
+export const PANE_IDENTITY_ENV_PATTERNS = ["COLORTERM", "HC_*", "TERM"] as const;
 
 /**
  * pi-subagents switches that configure the launching process alone. A child runs its own Pi, with Pi's own bash, so

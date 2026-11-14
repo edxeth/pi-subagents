@@ -157,20 +157,13 @@ function putLifecycleFields(defs: AgentDefaults | null, metadata: PersistedSubag
 	putContextWarning(defs, metadata);
 }
 
-/** Pane placement decisions plus the passthrough frontmatter blocks a resume replays verbatim. */
+/** The placement decision plus the passthrough frontmatter blocks a resume replays verbatim. */
 function putPlacementAndPassthroughFields(
-	placement:
-		| Pick<
-				PersistedSubagentLaunchMetadata,
-				"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
-		  >
-		| undefined,
+	placement: Pick<PersistedSubagentLaunchMetadata, "herdrPlacementPolicy"> | undefined,
 	defs: AgentDefaults | null,
 	metadata: PersistedSubagentLaunchMetadata,
 ): void {
 	putTruthy(metadata, "herdrPlacementPolicy", placement?.herdrPlacementPolicy);
-	putTruthy(metadata, "zellijPlacementPolicy", placement?.zellijPlacementPolicy);
-	putTruthy(metadata, "zellijPlacementGroupKey", placement?.zellijPlacementGroupKey);
 	putTruthy(metadata, "flags", defs?.flags);
 	putTruthy(metadata, "env", defs?.env);
 	putTruthy(metadata, "denyEnv", defs?.denyEnv);
@@ -189,10 +182,7 @@ export function buildPersistedSubagentLaunchMetadata(
 	sessionMode: SubagentSessionMode,
 	boundarySystemPrompt: boolean,
 	systemPrompt?: string,
-	placement?: Pick<
-		PersistedSubagentLaunchMetadata,
-		"herdrPlacementPolicy" | "zellijPlacementPolicy" | "zellijPlacementGroupKey"
-	>,
+	placement?: Pick<PersistedSubagentLaunchMetadata, "herdrPlacementPolicy">,
 	worktree?: PersistedWorktreeLaunchMetadata,
 ): PersistedSubagentLaunchMetadata {
 	const defs = prepared.agentDefs;

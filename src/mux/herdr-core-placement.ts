@@ -11,7 +11,7 @@ import {
 	requireCallerTerminal,
 	startHerdrCoreChild,
 } from "./herdr-core.ts";
-import { canSplitHerdrPane, type HerdrPlacementPolicy, resolveHerdrPlacementPolicy } from "./herdr-surfaces.ts";
+import { canHalvePane, type HerdrPlacementPolicy, resolveHerdrPlacementPolicy } from "./herdr-placement-policy.ts";
 
 /**
  * Where an interactive child of a herdr-core parent opens in the Herdr app. Placement uses only the labels the app
@@ -23,7 +23,7 @@ import { canSplitHerdrPane, type HerdrPlacementPolicy, resolveHerdrPlacementPoli
 export interface HerdrCoreSurfaceOptions {
 	/** herdr-core ends a child with its parent's program unless the policy is `continue`. */
 	parentClosePolicy: ParentClosePolicy;
-	/** The Herdr placement policy (README "Herdr placement"); the parent's default when absent. */
+	/** The placement policy (README "herdr-core children"); the parent's default when absent. */
 	policy?: HerdrPlacementPolicy;
 }
 
@@ -91,11 +91,6 @@ function liveChildrenInTab(group: readonly PlacedChild[], tab: string): PlacedCh
 	});
 }
 
-/** Whether halving a pane of this size, along the row a tab with one pane splits into, keeps both halves usable. */
-function canHalve(size: PaneSize): boolean {
-	return canSplitHerdrPane({ paneId: "", x: 0, y: 0, width: size.cols, height: size.rows }, "right", 0.5);
-}
-
 /** A child in a new tab of the shown ancestor's space, named after the child once the app shows the tab. */
 function startInOwnTab(name: string, options: HerdrCoreSurfaceOptions, space: string): string {
 	const appTab: AppTab = { space, tab: `pi-subagents-${randomBytes(OWN_TAB_ID_BYTES).toString("hex")}` };
@@ -138,7 +133,7 @@ function startInParentTab(
 
 /**
  * `auto`: the parent's tab while the pane the app will halve stays at least PI_SUBAGENT_HERDR_MIN_COLUMNS by
- * PI_SUBAGENT_HERDR_MIN_ROWS in both halves, then a tab of its own for each further child, as Herdr TUI overflows.
+ * PI_SUBAGENT_HERDR_MIN_ROWS in both halves, then a tab of its own for each further child.
  * The halved pane is the last one in the tab: the newest child this parent placed there, else the shown ancestor's
  * own pane. That holds only while the tab holds nothing else; a pane anyone else added (the person, another parent, a
  * child of a child) leaves the last pane unknown, and the child gets a tab of its own.
@@ -149,7 +144,7 @@ function startAuto(name: string, options: HerdrCoreSurfaceOptions, shown: HerdrC
 	const lastPaneKnown = listHerdrCoreTerminalsInTab(appTab.tab).every((terminal) => known.has(terminal));
 	const halved = placed.at(-1)?.estimate ?? knownSize(shown);
 
-	if (!lastPaneKnown || !halved || !canHalve(halved)) {
+	if (!lastPaneKnown || !halved || !canHalvePane(halved)) {
 		placementGroups.set(placementGroupKey(appTab.tab), placed);
 
 		return startInOwnTab(name, options, appTab.space);
@@ -160,9 +155,8 @@ function startAuto(name: string, options: HerdrCoreSurfaceOptions, shown: HerdrC
 
 /**
  * Start an interactive child's terminal. A parent the app does not show (no shown ancestor) gets a child without a
- * pane, listed under it in the agent lists. `tab` opens each child in a tab of its own; `right`, `down`,
- * `right-stack` and `down-stack` keep every child in the parent's tab without a size check (the app picks the
- * direction); `auto` is described at startAuto.
+ * pane, listed under it in the agent lists. `tab` opens each child in a tab of its own; `same-tab` keeps every child
+ * in the parent's tab without a size check (the app picks the direction); `auto` is described at startAuto.
  */
 export function createHerdrCoreChildSurface(name: string, options: HerdrCoreSurfaceOptions): string {
 	const shown = findShownAncestor(requireCallerTerminal());

@@ -13,7 +13,6 @@ import {
 	SESSION_HEADER,
 	USER_MSG,
 	useOnlyFakeHerdrCore,
-	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
 
@@ -174,235 +173,7 @@ void describe("launch coordinator", () => {
 		assert.equal(launch.launchEntryCount, entries.length);
 	});
 
-	void it("persists the operator Zellij placement policy and immediate parent group", async () => {
-		const cwd = createTestDir();
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(join(cwd, ".pi", "agents", "scout.md"), "---\nname: scout\nmode: interactive\n---\nScout.");
-		const parentSession = join(cwd, "parent-zellij.jsonl");
-		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-		process.env.ZELLIJ_PANE_ID = "7";
-		process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT = "down-stack";
-
-		const launch = await coordinateSubagentLaunch(
-			{
-				name: "zellij-scout",
-				title: "Zellij scout",
-				task: "Scout",
-				agent: "scout",
-			},
-			{
-				cwd,
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => null,
-				},
-			},
-			{ mode: "interactive" },
-		);
-
-		assert.equal(launch.launchMetadata.zellijPlacementPolicy, "down-stack");
-		assert.equal(launch.launchMetadata.zellijPlacementGroupKey, parentSession);
-	});
-
-	void it("uses an agent env Zellij placement policy for interactive launches", async () => {
-		const cwd = createTestDir();
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "scout.md"),
-			[
-				"---",
-				"name: scout",
-				"mode: interactive",
-				"env: PI_SUBAGENT_ZELLIJ_PLACEMENT=right-stack",
-				"---",
-				"Scout.",
-			].join("\n"),
-		);
-		const parentSession = join(cwd, "parent-agent-zellij.jsonl");
-		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-		process.env.ZELLIJ_PANE_ID = "7";
-		delete process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT;
-
-		const launch = await coordinateSubagentLaunch(
-			{
-				name: "agent-zellij-scout",
-				title: "Agent Zellij scout",
-				task: "Scout",
-				agent: "scout",
-			},
-			{
-				cwd,
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => null,
-				},
-			},
-			{ mode: "interactive" },
-		);
-
-		assert.equal(launch.launchMetadata.zellijPlacementPolicy, "right-stack");
-	});
-
-	void it("lets an agent env Zellij placement policy override the parent default", async () => {
-		const cwd = createTestDir();
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "reviewer.md"),
-			[
-				"---",
-				"name: reviewer",
-				"mode: interactive",
-				"env: PI_SUBAGENT_ZELLIJ_PLACEMENT=down-stack",
-				"---",
-				"Review.",
-			].join("\n"),
-		);
-		const parentSession = join(cwd, "parent-agent-zellij-override.jsonl");
-		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-		process.env.ZELLIJ_PANE_ID = "7";
-		process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT = "floating";
-
-		const launch = await coordinateSubagentLaunch(
-			{
-				name: "agent-zellij-reviewer",
-				title: "Agent Zellij reviewer",
-				task: "Review",
-				agent: "reviewer",
-			},
-			{
-				cwd,
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => null,
-				},
-			},
-			{ mode: "interactive" },
-		);
-
-		assert.equal(launch.launchMetadata.zellijPlacementPolicy, "down-stack");
-	});
-
-	void it("persists distinct policies with the same immediate parent group key", async () => {
-		const cwd = createTestDir();
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "scout.md"),
-			"---\nname: scout\nmode: interactive\nenv: PI_SUBAGENT_ZELLIJ_PLACEMENT=right-stack\n---\nScout.",
-		);
-		writeFileSync(
-			join(cwd, ".pi", "agents", "reviewer.md"),
-			"---\nname: reviewer\nmode: interactive\nenv: PI_SUBAGENT_ZELLIJ_PLACEMENT=down-stack\n---\nReview.",
-		);
-		const parentSession = join(cwd, "parent-mixed-zellij.jsonl");
-		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-		process.env.ZELLIJ_PANE_ID = "7";
-
-		const context = {
-			cwd,
-			sessionManager: {
-				getSessionFile: () => parentSession,
-				getSessionId: () => "parent-session-id",
-				getLeafId: () => null,
-			},
-		};
-
-		const scout = await coordinateSubagentLaunch(
-			{
-				name: "mixed-zellij-scout",
-				title: "Mixed Zellij scout",
-				task: "Scout",
-				agent: "scout",
-			},
-			context,
-			{ mode: "interactive" },
-		);
-
-		const reviewer = await coordinateSubagentLaunch(
-			{
-				name: "mixed-zellij-reviewer",
-				title: "Mixed Zellij reviewer",
-				task: "Review",
-				agent: "reviewer",
-			},
-			context,
-			{ mode: "interactive" },
-		);
-
-		assert.equal(scout.launchMetadata.zellijPlacementGroupKey, parentSession);
-		assert.equal(reviewer.launchMetadata.zellijPlacementGroupKey, parentSession);
-		assert.equal(scout.launchMetadata.zellijPlacementPolicy, "right-stack");
-		assert.equal(reviewer.launchMetadata.zellijPlacementPolicy, "down-stack");
-	});
-
-	void it("lets an agent env Herdr placement policy override the parent default", async () => {
-		const cwd = createTestDir();
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "reviewer.md"),
-			["---", "name: reviewer", "mode: interactive", "env: PI_SUBAGENT_HERDR_PLACEMENT=tab", "---", "Review."].join(
-				"\n",
-			),
-		);
-		const binDir = join(cwd, "bin");
-		mkdirSync(binDir, { recursive: true });
-		writeExecutable(
-			binDir,
-			"herdr",
-			`#!/bin/sh
-if [ "$*" = "status server --json" ]; then
-  printf '%s\\n' '{"status":"running","running":true,"compatible":true,"protocol":17,"version":"0.7.5"}'
-  exit 0
-fi
-if [ "$*" = "pane current --current" ]; then
-  printf '%s\\n' '{"result":{"pane":{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","focused":true}}}'
-  exit 0
-fi
-exit 1
-`,
-		);
-		const parentSession = join(cwd, "parent-agent-herdr.jsonl");
-		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-		const originalPath = process.env.PATH;
-		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "herdr";
-		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
-		process.env.HERDR_ENV = "1";
-		process.env.HERDR_PANE_ID = "w1:p1";
-
-		try {
-			const launch = await coordinateSubagentLaunch(
-				{
-					name: "agent-herdr-reviewer",
-					title: "Agent Herdr reviewer",
-					task: "Review",
-					agent: "reviewer",
-				},
-				{
-					cwd,
-					sessionManager: {
-						getSessionFile: () => parentSession,
-						getSessionId: () => "parent-session-id",
-						getLeafId: () => null,
-					},
-				},
-				{ mode: "interactive" },
-			);
-
-			assert.equal(launch.launchMetadata.herdrPlacementPolicy, "tab");
-		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-			delete process.env.PI_SUBAGENT_MUX;
-			delete process.env.PI_SUBAGENT_HERDR_PLACEMENT;
-			delete process.env.HERDR_ENV;
-			delete process.env.HERDR_PANE_ID;
-		}
-	});
-
-	void it("resolves an agent's Herdr placement policy for a herdr-core parent too", async () => {
+	void it("lets an agent env placement policy override the parent default", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
@@ -434,53 +205,60 @@ exit 1
 		assert.equal(launch.launchMetadata.herdrPlacementPolicy, "tab");
 	});
 
-	void it("does not parse Herdr placement when tmux is forced inside Herdr", async () => {
+	void it("persists the parent's placement policy for an interactive launch", async () => {
 		const cwd = createTestDir();
-		const binDir = join(cwd, "bin");
-		mkdirSync(binDir, { recursive: true });
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeExecutable(binDir, "tmux", "#!/bin/sh\nexit 0\n");
+		writeFileSync(join(cwd, ".pi", "agents", "scout.md"), "---\nname: scout\nmode: interactive\n---\nScout.");
+		const parentSession = join(cwd, "parent-placement.jsonl");
+		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
+		const coreBin = join(cwd, "bin-core");
+		mkdirSync(coreBin);
+		useOnlyFakeHerdrCore(coreBin);
+		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "same-tab";
+
+		const launch = await coordinateSubagentLaunch(
+			{ name: "placed-scout", title: "Placed scout", task: "Scout", agent: "scout" },
+			{
+				cwd,
+				sessionManager: {
+					getSessionFile: () => parentSession,
+					getSessionId: () => "parent-session-id",
+					getLeafId: () => null,
+				},
+			},
+			{ mode: "interactive" },
+		);
+
+		assert.equal(launch.launchMetadata.herdrPlacementPolicy, "same-tab");
+	});
+
+	void it("does not parse the placement policy outside a herdr-core terminal", async () => {
+		const cwd = createTestDir();
+		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(cwd, ".pi", "agents", "reviewer.md"),
 			["---", "name: reviewer", "mode: interactive", "env: PI_SUBAGENT_HERDR_PLACEMENT=bogus", "---", "Review."].join(
 				"\n",
 			),
 		);
-		const parentSession = join(cwd, "parent-forced-tmux.jsonl");
+		const parentSession = join(cwd, "parent-outside-herdr-core.jsonl");
 		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-		const originalPath = process.env.PATH;
-		process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.HERDR_PANE_ID = "w1:p1";
+		delete process.env.HC_TERMINAL_ID;
 
-		try {
-			const launch = await coordinateSubagentLaunch(
-				{
-					name: "forced-tmux-reviewer",
-					title: "Forced tmux reviewer",
-					task: "Review",
-					agent: "reviewer",
+		const launch = await coordinateSubagentLaunch(
+			{ name: "outside-reviewer", title: "Outside reviewer", task: "Review", agent: "reviewer" },
+			{
+				cwd,
+				sessionManager: {
+					getSessionFile: () => parentSession,
+					getSessionId: () => "parent-session-id",
+					getLeafId: () => null,
 				},
-				{
-					cwd,
-					sessionManager: {
-						getSessionFile: () => parentSession,
-						getSessionId: () => "parent-session-id",
-						getLeafId: () => null,
-					},
-				},
-				{ mode: "interactive" },
-			);
+			},
+			{ mode: "interactive" },
+		);
 
-			assert.equal(launch.launchMetadata.herdrPlacementPolicy, undefined);
-		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-			delete process.env.PI_SUBAGENT_MUX;
-			delete process.env.TMUX;
-			delete process.env.HERDR_PANE_ID;
-		}
+		assert.equal(launch.launchMetadata.herdrPlacementPolicy, undefined);
 	});
 
 	void it("persists identity system prompt without changing the child session path", async () => {

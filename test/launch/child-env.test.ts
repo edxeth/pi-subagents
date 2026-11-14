@@ -112,14 +112,17 @@ void describe("child env policy", () => {
 	});
 
 	void describe("pickPaneIdentityEnv", () => {
-		void it("extracts only mux/terminal context from the pane shell env", () => {
+		// Only the herdr-core terminal's variables and the terminal type are pane identity; other multiplexers' are not.
+		void it("extracts only the herdr-core terminal context from the pane shell env", () => {
 			const picked = pickPaneIdentityEnv({
+				HC_TERMINAL_ID: "t7",
+				TERM: "xterm-256color",
+				COLORTERM: "truecolor",
 				ZELLIJ_PANE_ID: "7",
 				TMUX: "/tmp/tmux-1000/default,123,0",
 				TMUX_PANE: "%3",
-				TERM: "screen-256color",
-				COLORTERM: "truecolor",
 				HERDR_ENV: "1",
+				HERDR_PANE_ID: "w1:p1",
 				WEZTERM_PANE: "5",
 				CMUX_SOCKET_PATH: "/run/cmux.sock",
 				OPENCODE_API_KEY: "secret",
@@ -127,19 +130,14 @@ void describe("child env policy", () => {
 			});
 
 			assert.deepEqual(picked, {
-				ZELLIJ_PANE_ID: "7",
-				TMUX: "/tmp/tmux-1000/default,123,0",
-				TMUX_PANE: "%3",
-				TERM: "screen-256color",
+				HC_TERMINAL_ID: "t7",
+				TERM: "xterm-256color",
 				COLORTERM: "truecolor",
-				HERDR_ENV: "1",
-				WEZTERM_PANE: "5",
-				CMUX_SOCKET_PATH: "/run/cmux.sock",
 			});
 		});
 
 		void it("skips unset and empty values", () => {
-			assert.deepEqual(pickPaneIdentityEnv({ TMUX_PANE: undefined, TERM: "" }), {});
+			assert.deepEqual(pickPaneIdentityEnv({ HC_TERMINAL_ID: undefined, TERM: "" }), {});
 		});
 	});
 });

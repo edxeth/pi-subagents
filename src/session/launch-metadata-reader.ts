@@ -1,8 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { parseMessageRule } from "../agents/message-rule-syntax.ts";
-import type { HerdrPlacementPolicy } from "../mux/herdr-surfaces.ts";
-import type { ZellijPlacementPolicy } from "../mux/zellij-placement.ts";
+import type { HerdrPlacementPolicy } from "../mux/herdr-placement-policy.ts";
 import { getEntries } from "./session.ts";
 import {
 	isJsonObject,
@@ -34,7 +33,6 @@ const DESCRIPTIVE_STRING_FIELDS = [
 	"ignoredModelOverride",
 	"ignoredThinkingOverride",
 	"injectSkills",
-	"zellijPlacementGroupKey",
 ] as const;
 
 const DESCRIPTIVE_BOOLEAN_FIELDS = [
@@ -112,22 +110,7 @@ const TASK_EXPANSION_SCHEMA = Type.Literal("shell");
 
 const ON_TIMEOUT_SCHEMA = Type.Union([Type.Literal("report"), Type.Literal("block-resume")]);
 
-const HERDR_PLACEMENT_SCHEMA = Type.Union([
-	Type.Literal("auto"),
-	Type.Literal("right-stack"),
-	Type.Literal("down-stack"),
-	Type.Literal("right"),
-	Type.Literal("down"),
-	Type.Literal("tab"),
-]);
-
-const ZELLIJ_PLACEMENT_SCHEMA = Type.Union([
-	Type.Literal("auto"),
-	Type.Literal("right-stack"),
-	Type.Literal("down-stack"),
-	Type.Literal("floating"),
-	Type.Literal("tab-stack"),
-]);
+const HERDR_PLACEMENT_SCHEMA = Type.Union([Type.Literal("auto"), Type.Literal("tab"), Type.Literal("same-tab")]);
 
 const STRING_LIST_SCHEMA = Type.Array(Type.String());
 
@@ -202,9 +185,6 @@ const acceptsMessageRule = (value: JsonValue | undefined): value is string => {
 const acceptsHerdrPlacement = (value: JsonValue | undefined): value is HerdrPlacementPolicy =>
 	Value.Check(HERDR_PLACEMENT_SCHEMA, value);
 
-const acceptsZellijPlacement = (value: JsonValue | undefined): value is ZellijPlacementPolicy =>
-	Value.Check(ZELLIJ_PLACEMENT_SCHEMA, value);
-
 /**
  * Decode each listed field with one `accepts` narrowing check.
  *
@@ -269,7 +249,6 @@ function decodeEnumFields(
 	decodeEnumField(data, metadata, "modelSource", acceptsModelSource, undefined);
 	decodeEnumField(data, metadata, "taskExpansion", acceptsTaskExpansion, undefined);
 	decodeEnumField(data, metadata, "herdrPlacementPolicy", acceptsHerdrPlacement, undefined);
-	decodeEnumField(data, metadata, "zellijPlacementPolicy", acceptsZellijPlacement, undefined);
 
 	// Policy enums: a present malformed value makes the launch policy unknown.
 	decodeEnumField(data, metadata, "systemPromptMode", acceptsSystemPromptMode, invalid.push.bind(invalid));

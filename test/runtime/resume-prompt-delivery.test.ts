@@ -34,6 +34,7 @@ import {
 	writeFileSync,
 	writeResumeTaskArtifactForTest,
 	writeSubagentLaunchMetadataEntryForTest,
+	sentHerdrCoreCommand,
 } from "../support/index.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
@@ -58,45 +59,29 @@ async function pollTail(
 	}
 }
 
-function readCapsuleFromTmuxLog(log: string): {
+function readResumeCapsule(logFile: string): {
 	cwd?: string;
 	overrides: Record<string, string>;
 	args: string[];
-	deriveZellijPaneSurface?: boolean;
 } {
-	const match = log.match(/run-child\.mjs' '([^']+)'/);
+	const match = sentHerdrCoreCommand(logFile).match(/run-child\.mjs' '([^']+)'/);
 
 	if (!match?.[1]) throw new Error("Expected resume command to invoke the capsule launcher");
 
 	return JSON.parse(readFileSync(match[1], "utf8"));
 }
 
+/** The `run` call that started the child terminal. */
+function childRun(logFile: string): string {
+	return herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
+}
+
 void describe("subagent_resume prompt delivery", () => {
-	void it("writes a direct sentinel for tmux resumes without parsing Herdr placement", async () => {
+	void it("writes a direct sentinel for interactive resumes", async () => {
 		const dir = createTestDir();
-		const binDir = join(dir, "bin");
-		mkdirSync(binDir, { recursive: true });
-		const logFile = join(dir, "tmux.log");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalTmuxLog = process.env.FAKE_TMUX_LOG;
+		const logFile = useOnlyFakeHerdrCore(dir);
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		const originalShell = process.env.SHELL;
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.FAKE_TMUX_LOG = logFile;
 		process.env.SHELL = "/bin/sh";
 
 		try {
@@ -130,7 +115,6 @@ esac
 				agentConfigDir: dir,
 				cwd: dir,
 				boundarySystemPrompt: false,
-				env: "PI_SUBAGENT_HERDR_PLACEMENT=bogus",
 			});
 
 			const running = await resumeSubagentSession(
@@ -138,9 +122,7 @@ esac
 				createResumeRuntime(),
 			);
 
-			const log = readFileSync(logFile, "utf8");
-			const commandMatch = log.match(/send-keys -t %42 -l ([\s\S]*?)\nsend-keys -t %42 Enter/);
-			assert.ok(commandMatch?.[1], "expected tmux to receive a shell command");
+			const command = sentHerdrCoreCommand(logFile);
 
 			const shell = spawn("/bin/sh", [], {
 				stdio: ["pipe", "ignore", "ignore"],
@@ -150,25 +132,13 @@ esac
 			assert.ok(doneSentinelFile, "the resumed child carries a done sentinel path");
 
 			try {
-				shell.stdin.write(`${commandMatch[1]}\n`);
+				shell.stdin.write(`${command}\n`);
 				const sentinel = await readNonEmptyFileEventually(doneSentinelFile);
 				assert.match(sentinel, /__SUBAGENT_DONE_0__/);
 			} finally {
 				shell.stdin.end("exit\n");
 			}
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalTmuxLog === undefined) delete process.env.FAKE_TMUX_LOG;
-			else process.env.FAKE_TMUX_LOG = originalTmuxLog;
-
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
 
@@ -264,23 +234,7 @@ esac
 
 	void it("expands follow-up task placeholders when original launch opted in", async () => {
 		const dir = createTestDir();
-		const binDir = join(dir, "bin");
-		mkdirSync(binDir, { recursive: true });
-		const logFile = join(dir, "tmux.log");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.FAKE_TMUX_LOG = logFile;
+		const logFile = useOnlyFakeHerdrCore(dir);
 
 		const sessionFile = join(dir, "child.jsonl");
 		writeFileSync(
@@ -317,8 +271,7 @@ esac
 			createResumeRuntime(),
 		);
 
-		const log = readFileSync(logFile, "utf8");
-		const capsule = readCapsuleFromTmuxLog(log);
+		const capsule = readResumeCapsule(logFile);
 		const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
 		assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
 		const artifact = readFileSync(taskArg.slice(1), "utf8");
@@ -526,34 +479,12 @@ cat > '${stdinLog}'
 		}
 	});
 
-	void it("capsule for tmux resumes carries resume cwd, persisted surface title, and no zellij derivation", async () => {
+	void it("capsule for interactive resumes carries resume cwd and persisted surface title", async () => {
 		const dir = createTestDir();
-		const binDir = join(dir, "bin");
-		mkdirSync(binDir, { recursive: true });
-		const logFile = join(dir, "tmux.log");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalTmuxLog = process.env.FAKE_TMUX_LOG;
+		const logFile = useOnlyFakeHerdrCore(dir);
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		const originalShell = process.env.SHELL;
-		const originalZellijPane = process.env.ZELLIJ_PANE_ID;
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.FAKE_TMUX_LOG = logFile;
 		process.env.SHELL = "/bin/sh";
-		process.env.ZELLIJ_PANE_ID = "%99";
 
 		try {
 			const fakePi = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
@@ -595,21 +526,16 @@ esac
 				createResumeRuntime(),
 			);
 
-			const log = readFileSync(logFile, "utf8");
-			const match = log.match(/run-child\.mjs' '([^']+)'/);
-
-			assert.ok(match?.[1], "expected resume command to invoke the capsule launcher");
-			const capsule = readCapsuleFromTmuxLog(log);
+			const capsule = readResumeCapsule(logFile);
 
 			// The shell command runs at the persisted resume cwd.
 			assert.equal(capsule.cwd, dir);
 			// A persisted sessionTitle names the surface, not the display name.
-			assert.match(log, /-n persisted-pane-title(?:\s|$)/);
-			assert.doesNotMatch(log, /-n resume-child(?:\s|$)/);
+			assert.match(childRun(logFile), / --name pi-persisted-pane-title-[0-9a-f]{6}(?:\s|$)/);
 			// autoExit: false must reach the child as an empty toggle, never "1".
 			assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "");
-			// A tmux child must not derive its surface from the parent's zellij env.
-			assert.notEqual(capsule.deriveZellijPaneSurface, true);
+			// The child learns its own terminal from the launch, as PI_SUBAGENT_SURFACE.
+			assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "t7");
 			// With a header-less session, the task artifact anchors at the resume cwd.
 			const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
 
@@ -618,50 +544,19 @@ esac
 				!taskArg.startsWith(getSessionArtifactDir(process.cwd(), "child-session")),
 				`artifact ${taskArg} must anchor at the resume cwd, not the parent cwd`,
 			);
-			assert.ok(running.surface, "tmux resume records the created surface");
+			assert.equal(running.surface, "t7", "the resume records the created surface");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalTmuxLog === undefined) delete process.env.FAKE_TMUX_LOG;
-			else process.env.FAKE_TMUX_LOG = originalTmuxLog;
-
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
 
 			if (originalShell === undefined) delete process.env.SHELL;
 			else process.env.SHELL = originalShell;
-
-			if (originalZellijPane === undefined) delete process.env.ZELLIJ_PANE_ID;
-			else process.env.ZELLIJ_PANE_ID = originalZellijPane;
 		}
 	});
 
 	void it("passes follow-up task as an @artifact startup prompt instead of typing into the pane", async (t) => {
 		const dir = createTestDir();
-		const binDir = join(dir, "bin");
-		mkdirSync(binDir, { recursive: true });
-		const logFile = join(dir, "tmux.log");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.FAKE_TMUX_LOG = logFile;
+		const logFile = useOnlyFakeHerdrCore(dir);
 
 		// A forced-background dispatch (as under the m083 OOM mutant) must spawn
 		// the inert fake, never the argv[1] test-file fallback.
@@ -704,46 +599,31 @@ esac
 
 		await resumeSubagentSession({ sessionFile, task: "follow up\nwith newline" }, createResumeRuntime());
 
-		const log = readFileSync(logFile, "utf8");
-		const capsule = readCapsuleFromTmuxLog(log);
+		const capsule = readResumeCapsule(logFile);
+
+		const sent = herdrCoreCalls(logFile)
+			.filter((line) => line.startsWith("send "))
+			.join("\n");
 
 		const taskArg = capsule.args.find(
 			(arg: string) => arg.startsWith("@") && arg.includes("child-session") && arg.includes("resume-child"),
 		);
 
 		assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
-		assert.doesNotMatch(log, /send-keys -t %42 -l follow up/);
-		assert.doesNotMatch(log, /PI_SUBAGENT_[A-Z_]+=/, "typed command must not carry env material");
+		assert.doesNotMatch(sent, /follow up/);
+		assert.doesNotMatch(
+			sentHerdrCoreCommand(logFile),
+			/PI_SUBAGENT_[A-Z_]+=/,
+			"typed command must not carry env material",
+		);
 	});
 
-	void it("names the tmux surface after the display name when no sessionTitle is persisted", async () => {
+	void it("names the child terminal after the display name when no sessionTitle is persisted", async () => {
 		const dir = createTestDir();
-		const binDir = join(dir, "bin");
-		mkdirSync(binDir, { recursive: true });
-		const logFile = join(dir, "tmux.log");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalTmuxLog = process.env.FAKE_TMUX_LOG;
+		const logFile = useOnlyFakeHerdrCore(dir);
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		const originalShell = process.env.SHELL;
-		const originalZellijPane = process.env.ZELLIJ_PANE_ID;
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.FAKE_TMUX_LOG = logFile;
 		process.env.SHELL = "/bin/sh";
-		delete process.env.ZELLIJ_PANE_ID;
 
 		try {
 			process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
@@ -780,32 +660,16 @@ esac
 
 			const running = await resumeSubagentSession({ sessionFile, task: "display-name probe" }, createResumeRuntime());
 
-			const log = readFileSync(logFile, "utf8");
-			// Without a persisted sessionTitle, the window is named after the
+			// Without a persisted sessionTitle, the terminal is named after the
 			// display name, never left unnamed.
-			assert.match(log, /-n resume-child(?:\s|$)/);
-			assert.ok(running.surface, "tmux resume records the created surface");
+			assert.match(childRun(logFile), / --name pi-resume-child-[0-9a-f]{6}(?:\s|$)/);
+			assert.equal(running.surface, "t7", "the resume records the created surface");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalTmuxLog === undefined) delete process.env.FAKE_TMUX_LOG;
-			else process.env.FAKE_TMUX_LOG = originalTmuxLog;
-
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
 
 			if (originalShell === undefined) delete process.env.SHELL;
 			else process.env.SHELL = originalShell;
-
-			if (originalZellijPane === undefined) delete process.env.ZELLIJ_PANE_ID;
-			else process.env.ZELLIJ_PANE_ID = originalZellijPane;
 		}
 	});
 
@@ -815,32 +679,10 @@ esac
 		// project name differs from the parent process cwd's project name and the
 		// @task path can separate the two anchors.
 		mkdirSync(join(dir, ".git"), { recursive: true });
-		const binDir = join(dir, "bin");
-		mkdirSync(binDir, { recursive: true });
-		const logFile = join(dir, "tmux.log");
-		writeExecutable(
-			binDir,
-			"tmux",
-			`#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_TMUX_LOG"
-case "$1" in
-  new-window) printf '%%42\\n' ;;
-esac
-`,
-		);
-		const originalPath = process.env.PATH;
-		const originalMux = process.env.PI_SUBAGENT_MUX;
-		const originalTmux = process.env.TMUX;
-		const originalTmuxLog = process.env.FAKE_TMUX_LOG;
+		const logFile = useOnlyFakeHerdrCore(dir);
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		const originalShell = process.env.SHELL;
-		const originalZellijPane = process.env.ZELLIJ_PANE_ID;
-		process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_MUX = "tmux";
-		process.env.TMUX = "fake-tmux-socket";
-		process.env.FAKE_TMUX_LOG = logFile;
 		process.env.SHELL = "/bin/sh";
-		delete process.env.ZELLIJ_PANE_ID;
 
 		try {
 			process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
@@ -880,8 +722,7 @@ esac
 				createResumeRuntime(),
 			);
 
-			const log = readFileSync(logFile, "utf8");
-			const capsule = readCapsuleFromTmuxLog(log);
+			const capsule = readResumeCapsule(logFile);
 			const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
 
 			assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
@@ -894,28 +735,13 @@ esac
 				`artifact ${taskArg} must not anchor at the parent process cwd`,
 			);
 			assert.equal(capsule.cwd, dir);
-			assert.ok(running.surface, "tmux resume records the created surface");
+			assert.equal(running.surface, "t7", "the resume records the created surface");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
-
-			if (originalMux === undefined) delete process.env.PI_SUBAGENT_MUX;
-			else process.env.PI_SUBAGENT_MUX = originalMux;
-
-			if (originalTmux === undefined) delete process.env.TMUX;
-			else process.env.TMUX = originalTmux;
-
-			if (originalTmuxLog === undefined) delete process.env.FAKE_TMUX_LOG;
-			else process.env.FAKE_TMUX_LOG = originalTmuxLog;
-
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
 
 			if (originalShell === undefined) delete process.env.SHELL;
 			else process.env.SHELL = originalShell;
-
-			if (originalZellijPane === undefined) delete process.env.ZELLIJ_PANE_ID;
-			else process.env.ZELLIJ_PANE_ID = originalZellijPane;
 		}
 	});
 });

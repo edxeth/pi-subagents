@@ -24,7 +24,7 @@ import {
 	params,
 	projectAgents,
 	startFixture,
-	useFakeTmux,
+	useFakeHerdrCoreTerminal,
 	writeAgent,
 } from "../support/worktree-launch.ts";
 import {
@@ -288,7 +288,7 @@ void describe("worktree children at parent exit", () => {
 
 	void it("keeps the folder of an interactive child whose pane could not be closed at parent exit", async () => {
 		const fixture = startWriter("interactive");
-		useFakeTmux(fixture, true);
+		useFakeHerdrCoreTerminal(fixture, true);
 		useFakePi(CHANGE_FILES);
 		const running = await launchInteractive(fixture);
 		const { record, recordsFolder } = worktreeOf(running);

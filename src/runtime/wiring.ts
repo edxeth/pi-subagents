@@ -91,7 +91,7 @@ async function closeRunningSurface(running: RunningSubagent): Promise<void> {
 
 	if (!running.surface) return;
 	const surface = running.surface;
-	const closePromise = closeSurfaceAsync(surface, running.zellijTarget);
+	const closePromise = closeSurfaceAsync(surface);
 	running.surfaceClosePromise = closePromise;
 
 	try {

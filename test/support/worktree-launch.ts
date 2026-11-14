@@ -100,19 +100,30 @@ export function assertNoChildWorktreeLeft(fixture: Fixture): void {
 }
 
 /**
- * Put a fake tmux first on PATH. It opens pane %42; when `execute` is set it
- * runs the command it is asked to type in a shell, as a pane would.
+ * Put a fake herdr-core first on PATH and make Pi run in its terminal t1. `run` opens terminal t7 unless `runCase`
+ * replaces it; `sendCase` handles `send t7 <text>`, the text in $3. Other calls succeed with no output.
  */
-export function useFakeTmux(fixture: Fixture, execute: boolean): void {
+export function writeFakeHerdrCoreTerminal(fixture: Fixture, sendCase: string, runCase?: string): void {
 	const binDir = join(fixture.outer, "bin");
 	mkdirSync(binDir, { recursive: true });
-	const run = execute ? 'if [ "$4" = "-l" ]; then sh -c "$5" >/dev/null 2>&1 & fi' : ":";
+	const run = runCase ?? `printf '%s\\n' '{"address":"t7","agent":"sh","parent":"t1","state":"live","turn":0}'`;
 	writeExecutable(
 		binDir,
-		"tmux",
-		["#!/bin/sh", 'case "$1" in', "  new-window) printf '%%42\\n' ;;", `  send-keys) ${run} ;;`, "esac"].join("\n"),
+		"herdr-core",
+		[
+			"#!/bin/sh",
+			'case "$1" in',
+			`  get) printf '{"address":"%s","state":"live","labels":{"where":"t1"}}\\n' "$2" ;;`,
+			`  run) ${run} ;;`,
+			`  send) ${sendCase} ;;`,
+			"esac",
+		].join("\n"),
 	);
 	process.env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
-	process.env.PI_SUBAGENT_MUX = "tmux";
-	process.env.TMUX = "fake-tmux-socket";
+	process.env.HC_TERMINAL_ID = "t1";
+}
+
+/** A fake herdr-core terminal; when `execute` is set it runs the command it is sent in a shell, as a terminal would. */
+export function useFakeHerdrCoreTerminal(fixture: Fixture, execute: boolean): void {
+	writeFakeHerdrCoreTerminal(fixture, execute ? 'sh -c "$3" >/dev/null 2>&1 &' : ":");
 }

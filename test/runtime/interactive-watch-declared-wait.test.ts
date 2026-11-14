@@ -3,16 +3,7 @@ import { watchSubagentWithRuntime } from "../../src/runtime/interactive-watch.ts
 import { readAnswerWaitSidecar, writeAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	beforeEach,
-	createSessionFile,
-	createTestDir,
-	describe,
-	it,
-	rmSync,
-} from "../support/index.ts";
+import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
 /**
  * The interactive clock during a pane child's declared wait for its parent's
@@ -23,8 +14,6 @@ import {
  */
 
 const dirs: string[] = [];
-
-let savedMux: string | undefined;
 
 function makeSession(): string {
 	const dir = createTestDir();
@@ -51,17 +40,7 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = 
 }
 
 void describe("interactive watcher idle clock during a declared wait", () => {
-	beforeEach(() => {
-		savedMux = process.env.PI_SUBAGENT_MUX;
-		// Pin the backend away from zellij so the file-polling branch is not taken
-		// on a machine that happens to have zellij installed.
-		process.env.PI_SUBAGENT_MUX = "tmux";
-	});
-
 	afterEach(() => {
-		if (savedMux == null) delete process.env.PI_SUBAGENT_MUX;
-		else process.env.PI_SUBAGENT_MUX = savedMux;
-
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 

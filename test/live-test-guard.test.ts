@@ -347,7 +347,7 @@ void describe("live script model contract", () => {
 	});
 
 	void it("skips cleanly without creating surfaces when opt-in or model is missing", () => {
-		for (const script of ["test-live-herdr-pi.mjs", "test-live-herdr-timeout-wrap-up.mjs", "test-live-herdr-mux.mjs"]) {
+		for (const script of ["test-live-herdr-pi.mjs", "test-live-herdr-timeout-wrap-up.mjs"]) {
 			const run = runLiveScriptWithoutModel(script);
 
 			assert.equal(run.status, 0, script);

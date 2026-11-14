@@ -2,7 +2,6 @@ import { existsSync, mkdirSync } from "node:fs";
 import {
 	assert,
 	createSurface,
-	createSurfaceSplit,
 	createTestDir,
 	describe,
 	herdrCoreCalls,
@@ -16,7 +15,7 @@ import {
 } from "../support/index.ts";
 
 // Placement contract: README "herdr-core children". The app adds a labeled terminal to the tab's outer split and
-// halves the last pane there; a tab id it does not know becomes a new tab. Herdr TUI's minimums (50 columns, 12 rows
+// halves the last pane there; a tab id it does not know becomes a new tab. The default minimums (50 columns, 12 rows
 // in both halves of a split) decide when `auto` stops sharing the parent's tab.
 
 const APP_LABELS = { "herdr.space": "spa1", "herdr.tab": "tb1" };
@@ -174,13 +173,13 @@ void describe("herdr-core child placement", () => {
 		assert.deepEqual(startedTabs(logFile), ["spa1/tb1", "spa1/tb1"]);
 	});
 
-	void it("auto counts the children of every policy: after two right splits the last pane is too narrow", async () => {
-		// 216 columns: the first right child halves the parent's pane (108), the second halves that child (54);
+	void it("auto counts the children of every policy: after two same-tab children the last pane is too narrow", async () => {
+		// 216 columns: the first same-tab child halves the parent's pane (108), the second halves that child (54);
 		// auto would halve the last pane, 54, into 27-column panes.
 		const { logFile } = useFakes(shownCaller(216, 44));
 
-		await createSurface("one", { herdr: { policy: "right" } });
-		await createSurface("two", { herdr: { policy: "right" } });
+		await createSurface("one", { policy: "same-tab" });
+		await createSurface("two", { policy: "same-tab" });
 		await createSurface("three");
 
 		const tabs = startedTabs(logFile);
@@ -188,11 +187,11 @@ void describe("herdr-core child placement", () => {
 		assert.match(tabs[2], OWN_TAB);
 	});
 
-	void it("auto shares the tab after a right child while the last pane, that child, still has room", async () => {
-		// 400 columns: the right child gets 200; auto halves that child's pane into 100-column halves.
+	void it("auto shares the tab after a same-tab child while the last pane, that child, still has room", async () => {
+		// 400 columns: the same-tab child gets 200; auto halves that child's pane into 100-column halves.
 		const { logFile } = useFakes(shownCaller(400, 44));
 
-		await createSurface("one", { herdr: { policy: "right" } });
+		await createSurface("one", { policy: "same-tab" });
 		await createSurface("two");
 
 		assert.deepEqual(startedTabs(logFile), ["spa1/tb1", "spa1/tb1"]);
@@ -237,29 +236,35 @@ void describe("herdr-core child placement", () => {
 		const { logFile } = useFakes(shownCaller(216, 44));
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "tab";
 
-		await createSurface("one", { herdr: { policy: "right" } });
+		await createSurface("one", { policy: "same-tab" });
 
 		assert.deepEqual(startedTabs(logFile), ["spa1/tb1"]);
 	});
 
-	for (const policy of ["right", "down", "right-stack", "down-stack"] as const) {
-		void it(`${policy} keeps every child in the parent's tab, without a size check`, async () => {
-			const { logFile } = useFakes(shownCaller(40, 10));
+	// README "herdr-core children": same-tab puts every child in the parent's tab and the app picks the direction.
+	void it("same-tab keeps every child in the parent's tab, without a size check", async () => {
+		const { logFile } = useFakes(shownCaller(40, 10));
+		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "same-tab";
 
-			await createSurface("one", { herdr: { policy } });
-			await createSurface("two", { herdr: { policy } });
+		await createSurface("one");
+		await createSurface("two");
 
-			assert.deepEqual(startedTabs(logFile), ["spa1/tb1", "spa1/tb1"]);
+		assert.deepEqual(startedTabs(logFile), ["spa1/tb1", "spa1/tb1"]);
+	});
+
+	// The values are exactly auto, tab and same-tab: a removed value fails the launch and names the variable.
+	for (const value of ["right", "down", "right-stack", "down-stack"]) {
+		void it(`rejects the removed placement value ${value}, naming the variable and the expected values`, async () => {
+			const { logFile } = useFakes(shownCaller(216, 44));
+			process.env.PI_SUBAGENT_HERDR_PLACEMENT = value;
+
+			await assert.rejects(
+				createSurface("one"),
+				new RegExp(`Invalid PI_SUBAGENT_HERDR_PLACEMENT value "${value}"\\. Expected auto, tab, or same-tab\\.`),
+			);
+			assert.deepEqual(startedTabs(logFile), []);
 		});
 	}
-
-	void it("an explicit split stays in the parent's tab", async () => {
-		const { logFile } = useFakes(shownCaller(40, 10));
-
-		createSurfaceSplit("one", "down");
-
-		assert.deepEqual(startedTabs(logFile), ["spa1/tb1"]);
-	});
 
 	void it("a child of a terminal the app does not show opens where its nearest shown ancestor is", async () => {
 		// t1 is a background child's hidden terminal; t0, its parent, is the top-level Pi's pane.

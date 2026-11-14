@@ -7,10 +7,8 @@ import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs } from "../launch/resume.ts";
 import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "../launch/spawn-acknowledgement.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
-import { createZellijCommandSurface } from "../mux/zellij-placement.ts";
-import { getZellijShellCommand, resolveZellijTarget } from "../mux/zellij-runtime.ts";
-import { createSurface, getMuxBackend, sendShellCommandToNewSurface } from "../mux.ts";
-import { resolveResumeHerdrPlacementPolicy, resolveResumeZellijPlacementPolicy } from "./resume-invocation.ts";
+import { createSurface, sendShellCommandToNewSurface } from "../mux.ts";
+import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../types.ts";
@@ -99,7 +97,7 @@ function resumedBackgroundInvocation(input: ResumeDeliveryInput) {
 	]);
 }
 
-/** The resumed run in a herdr-core terminal of its own, when herdr-core is the backend (src/launch/background-host.ts). */
+/** The resumed run in a herdr-core terminal of its own, when the parent runs in a herdr-core terminal (src/launch/background-host.ts). */
 function hostResumedBackground(
 	input: ResumeDeliveryInput,
 	invocation: PiInvocation,
@@ -142,9 +140,8 @@ function spawnResumedBackground(input: ResumeDeliveryInput, invocation: PiInvoca
 }
 
 /**
- * Interactive delivery: place the resumed run on a mux surface (a zellij
- * window when the backend is zellij, an ordinary pane otherwise), hand it the
- * shell command, and dispose of the command capsule when delivery fails.
+ * Interactive delivery: place the resumed run in a new herdr-core terminal, hand it the shell command, and dispose of
+ * the command capsule when delivery fails.
  */
 export async function deliverResumedInteractive(input: ResumeInteractiveDeliveryInput): Promise<void> {
 	let shell: ResumeShellDelivery;
@@ -161,15 +158,18 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 	if (input.confirmStart) await confirmResumedChildStarted(input, shell.doneSentinelFile);
 }
 
-/** The surface (or zellij target) and the shell command for it; nothing reaches a pane here. */
+/** The surface and the shell command for it; nothing reaches a pane here. */
 async function prepareResumeShell(input: ResumeInteractiveDeliveryInput): Promise<ResumeShellDelivery> {
 	const surfaceName = input.invocationMetadata?.sessionTitle ?? input.displayName;
 
-	const { zellijContext, zellijTarget, ordinarySurface } = await resolveResumeInteractiveSurface(input, surfaceName);
+	const surface = await createSurface(surfaceName, {
+		policy: resolveResumeHerdrPlacementPolicy(input.invocationMetadata, process.env.PI_SUBAGENT_HERDR_PLACEMENT),
+		parentClosePolicy: input.running.parentClosePolicy,
+	});
 
 	const doneSentinelFile = getDoneSentinelFile(input.sessionFile, input.running.id);
 	const piArgs = buildResumeInteractivePiArgs(input);
-	applyResumeSurfaceEnv(input.resumeEnvVars, zellijTarget, ordinarySurface);
+	input.resumeEnvVars.PI_SUBAGENT_SURFACE = surface;
 
 	const shellCommandInput: InteractiveShellCommandInput = {
 		cwd: input.resumeCwd ?? undefined,
@@ -179,13 +179,11 @@ async function prepareResumeShell(input: ResumeInteractiveDeliveryInput): Promis
 		doneSentinelFile,
 	};
 
-	if (zellijTarget) shellCommandInput.deriveZellijPaneSurface = true;
-
 	if (input.confirmStart) shellCommandInput.acknowledgeSpawn = true;
 
 	const { command, dispose } = buildInteractiveShellCommand(shellCommandInput);
 
-	return { surfaceName, zellijContext, zellijTarget, ordinarySurface, command, dispose, doneSentinelFile };
+	return { surface, command, dispose, doneSentinelFile };
 }
 
 /**
@@ -221,23 +219,6 @@ async function confirmResumedChildStarted(
 	}
 }
 
-// Zellij gets a window target; every other backend gets an ordinary pane surface.
-async function resolveResumeInteractiveSurface(input: ResumeInteractiveDeliveryInput, surfaceName: string) {
-	const backend = getMuxBackend();
-	const zellijContext = resolveResumeZellijContext(input.invocationMetadata);
-	const zellijTarget = backend === "zellij" ? await resolveZellijTarget() : undefined;
-
-	const ordinarySurface = zellijTarget
-		? undefined
-		: await createSurface(surfaceName, {
-				herdr: resolveResumeHerdrContext(input.invocationMetadata, backend),
-				herdrCore: { parentClosePolicy: input.running.parentClosePolicy },
-				zellij: zellijContext,
-			});
-
-	return { zellijContext, zellijTarget, ordinarySurface };
-}
-
 // A follow-up task is delivered as a written artifact reference, not inline argv.
 function buildResumeInteractivePiArgs(input: ResumeInteractiveDeliveryInput): string[] {
 	const piArgs = buildResumePiArgs(input.sessionFile, "interactive");
@@ -258,10 +239,7 @@ function buildResumeInteractivePiArgs(input: ResumeInteractiveDeliveryInput): st
 }
 
 interface ResumeShellDelivery {
-	surfaceName: string;
-	zellijContext: ReturnType<typeof resolveResumeZellijContext>;
-	zellijTarget: Awaited<ReturnType<typeof resolveZellijTarget>> | undefined;
-	ordinarySurface: string | undefined;
+	surface: string;
 	command: string;
 	dispose: () => void;
 	doneSentinelFile: string;
@@ -271,84 +249,19 @@ async function deliverResumeShellCommand(
 	input: ResumeInteractiveDeliveryInput,
 	shell: ResumeShellDelivery,
 ): Promise<void> {
-	const { command, dispose } = shell;
+	const { surface, command, dispose } = shell;
 
 	try {
-		// ordinarySurface is undefined exactly when zellijTarget exists, so this
-		// branch replaces the `?? zellijTarget!` fallback without an assertion.
-		const surface = shell.zellijTarget
-			? await createZellijCommandSurface(
-					shell.surfaceName,
-					shell.zellijTarget,
-					getZellijShellCommand(command),
-					shell.zellijContext,
-				)
-			: shell.ordinarySurface;
-
-		if (!shell.zellijTarget) {
-			const deliveredSurface = requireCreatedResumeSurface(surface);
-
-			await new Promise<void>((settle) => setTimeout(settle, input.runtime.getShellReadyDelayMs()));
-			sendShellCommandToNewSurface(deliveredSurface, command);
-		}
+		await new Promise<void>((settle) => setTimeout(settle, input.runtime.getShellReadyDelayMs()));
+		sendShellCommandToNewSurface(surface, command);
 
 		input.running.surface = surface;
 		input.running.doneSentinelFile = shell.doneSentinelFile;
-		input.running.zellijTarget = shell.zellijTarget;
 	} catch (error) {
 		// Nothing consumed the capsule; do not leave credentials behind.
 		dispose();
 		throw error;
 	}
-}
-
-function resolveResumeHerdrContext(
-	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-	backend: ReturnType<typeof getMuxBackend>,
-): { policy: ReturnType<typeof resolveResumeHerdrPlacementPolicy> } | undefined {
-	return backend === "herdr" || backend === "herdr-core"
-		? {
-				policy: resolveResumeHerdrPlacementPolicy(invocationMetadata, process.env.PI_SUBAGENT_HERDR_PLACEMENT),
-			}
-		: undefined;
-}
-
-function resolveResumeZellijContext(invocationMetadata: StoredSubagentLaunchMetadata | undefined) {
-	const parentPaneId = Number(process.env.ZELLIJ_PANE_ID);
-
-	const configuredZellijPolicy = resolveResumeZellijPlacementPolicy(
-		invocationMetadata,
-		process.env.PI_SUBAGENT_ZELLIJ_PLACEMENT,
-	);
-
-	return invocationMetadata?.zellijPlacementGroupKey && Number.isInteger(parentPaneId)
-		? {
-				groupKey: invocationMetadata.zellijPlacementGroupKey,
-				parentPaneId,
-				policy: configuredZellijPolicy,
-			}
-		: undefined;
-}
-
-function applyResumeSurfaceEnv(
-	envVars: Record<string, string>,
-	zellijTarget: { sessionName: string } | undefined,
-	ordinarySurface: string | undefined,
-): void {
-	if (zellijTarget) envVars.ZELLIJ_SESSION_NAME = zellijTarget.sessionName;
-
-	if (ordinarySurface) envVars.PI_SUBAGENT_SURFACE = ordinarySurface;
-}
-
-/**
- * Migration-added guard: a plain surface must exist by the time the shell
- * command is delivered; there is nothing to send it to otherwise.
- */
-function requireCreatedResumeSurface(surface: string | undefined): string {
-	// Nothing was sent, so no pane can have started the child.
-	if (!surface) throw new ChildNotStartedError("The resume surface was not created.");
-
-	return surface;
 }
 
 function rememberTail(current: string | undefined, chunk: Buffer | string): string {
