@@ -8,10 +8,16 @@ import { labelHerdrCoreTerminalAsync } from "./herdr-core.ts";
  */
 export const HERDR_CORE_WORK_LABEL = "pi-subagents.work.v1";
 
+/**
+ * Running `background_command` jobs of the reporting Pi, on the same terminal as `<count>:<expiresAtMs>`. No label
+ * means none. A label of its own, so readers of the work label see no change (README "Outstanding work label").
+ */
+export const HERDR_CORE_JOBS_LABEL = "pi-subagents.jobs.v1";
+
 /** Readers ignore a label past its expiry, whatever stopped its renewal: labels have no TTL of their own. */
 const TTL_MS = 30_000;
 
-type LabelCall = (terminal: string, assignment: string) => Promise<void>;
+type LabelCall = (terminal: string, assignments: string[]) => Promise<void>;
 
 /**
  * Open a reporter only in a TUI Pi that runs in its own herdr-core terminal. A headless child inherits its parent's
@@ -21,7 +27,7 @@ type LabelCall = (terminal: string, assignment: string) => Promise<void>;
 export function createHerdrCoreWorkReporter(
 	ctx: { mode: string },
 	environment: NodeJS.ProcessEnv = process.env,
-	label: LabelCall = (terminal, assignment) => labelHerdrCoreTerminalAsync(terminal, [assignment]),
+	label: LabelCall = labelHerdrCoreTerminalAsync,
 ): Promise<WorkReporter | undefined> {
 	const terminal = environment.HC_TERMINAL_ID?.trim();
 
@@ -31,9 +37,16 @@ export function createHerdrCoreWorkReporter(
 
 	return Promise.resolve(
 		createRenewingWorkReporter(
-			(count, background) =>
-				label(terminal, `${HERDR_CORE_WORK_LABEL}=${count > 0 ? `${count}:${background}:${Date.now() + TTL_MS}` : ""}`),
-			() => label(terminal, `${HERDR_CORE_WORK_LABEL}=`),
+			(count, background, jobs) => {
+				const expiresAt = Date.now() + TTL_MS;
+
+				// One herdr-core call writes both labels, so a reader never sees one of them from an older write.
+				return label(terminal, [
+					`${HERDR_CORE_WORK_LABEL}=${count > 0 ? `${count}:${background}:${expiresAt}` : ""}`,
+					`${HERDR_CORE_JOBS_LABEL}=${jobs > 0 ? `${jobs}:${expiresAt}` : ""}`,
+				]);
+			},
+			() => label(terminal, [`${HERDR_CORE_WORK_LABEL}=`, `${HERDR_CORE_JOBS_LABEL}=`]),
 		),
 	);
 }

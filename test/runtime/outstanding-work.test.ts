@@ -4,7 +4,9 @@ import { test } from "node:test";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
 import type { ExtensionContext, MessageRenderer, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { registerOutstandingWorkReporting, type WorkReporter } from "../../src/runtime/work-reporting.ts";
-import { extensionContext, ExtensionRecorder } from "../support/index.ts";
+import { join } from "node:path";
+import { findJob, startJob, stopJob } from "../../src/runtime/background-jobs.ts";
+import { createTestDir, extensionContext, ExtensionRecorder, waitUntil } from "../support/index.ts";
 import {
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
@@ -64,8 +66,9 @@ void test("async launch publishes before yielding and falls to zero when the chi
 	const counts: number[] = [];
 
 	const reporting = registerOutstandingWorkReporting(pi, async (started) =>
-		createHerdrCoreWorkReporter({ mode: started.mode }, { HC_TERMINAL_ID: "t1" }, async (terminal, assignment) => {
+		createHerdrCoreWorkReporter({ mode: started.mode }, { HC_TERMINAL_ID: "t1" }, async (terminal, [assignment]) => {
 			assert.equal(terminal, "t1");
+			assert.ok(assignment);
 			const value = assignment.slice(`${HERDR_CORE_WORK_LABEL}=`.length);
 			// An empty value removes the label: no outstanding work.
 			counts.push(value === "" ? 0 : Number(value.split(":")[0]));
@@ -366,6 +369,62 @@ void test("a dead connect keeps retrying every window while work is outstanding"
 		assert.equal(connects, 3);
 		assert.equal(published.at(-1), 1);
 	} finally {
+		await h.stop();
+	}
+});
+
+void test("a running background command is published as jobs, and its end without any other Pi event", async () => {
+	const published: Array<[number, number, number]> = [];
+
+	const h = await harness(async () => ({
+		publish: async (count: number, background: number, jobs: number) => {
+			published.push([count, background, jobs]);
+		},
+		stop: async () => {},
+	}));
+
+	const dir = createTestDir();
+
+	const job = startJob({ command: "sleep 30", cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
+
+	try {
+		await waitUntil(() => published.at(-1)?.[2] === 1, "the start of the job to be published", 5000);
+		assert.deepEqual(published.at(-1), [0, 0, 1], "a job is not a child");
+		stopJob(job.id);
+		await waitUntil(() => findJob(job.id)?.state !== "running", "the job to stop", 5000);
+		await waitUntil(() => published.at(-1)?.[2] === 0, "the end of the job to be published", 5000);
+	} finally {
+		if (findJob(job.id)?.state === "running") stopJob(job.id);
+		await h.stop();
+	}
+});
+
+void test("a dead connect keeps retrying while only a background command runs", async (t) => {
+	const dir = createTestDir();
+	let connects = 0;
+	let job: ReturnType<typeof startJob> | undefined;
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+
+	const h = await harness(async () => {
+		connects += 1;
+
+		throw new Error("herdr-core down");
+	});
+
+	try {
+		job = startJob({ command: "sleep 30", cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 1, "the job's start armed the retry after the failed start connect");
+		t.mock.timers.tick(10_000);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 2, "the job's publish ran the retry");
+		t.mock.timers.tick(10_000);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(connects, 3, "the failure re-armed the retry while the job runs");
+	} finally {
+		t.mock.timers.reset();
+
+		if (job && findJob(job.id)?.state === "running") stopJob(job.id);
 		await h.stop();
 	}
 });

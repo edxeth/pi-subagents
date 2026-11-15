@@ -1,12 +1,16 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isMuxAvailable } from "../mux/core.ts";
 import { createHerdrCoreWorkReporter } from "../mux/herdr-core-work.ts";
+import { runningJobCount, subscribeJobs } from "./background-jobs.ts";
 import { backgroundWorkCount, outstandingWork } from "./outstanding-work.ts";
 
-/** Optional transport for session-scoped delegated-work facts, never native agent status. */
+/** Optional transport for session-scoped outstanding-work facts, never native agent status. */
 export interface WorkReporter {
-	/** `count`: every running owned child; `background`: those of them without a terminal of their own. */
-	publish(count: number, background: number): Promise<void>;
+	/**
+	 * `count`: every running owned child; `background`: those of them without a terminal of their own; `jobs`: the
+	 * running `background_command` jobs of this process.
+	 */
+	publish(count: number, background: number, jobs: number): Promise<void>;
 	stop(): Promise<void>;
 }
 
@@ -78,7 +82,7 @@ export function registerOutstandingWorkReporting(
 			// Keep retrying while work is waiting on a dead connect; an idle
 			// count=0 session stops here until the next Pi event re-arms it.
 			// Scheduled after the flag clears, or the guard would eat it.
-			if (failed && outstandingWork.count > 0) scheduleReconnect();
+			if (failed && (outstandingWork.count > 0 || runningJobCount() > 0)) scheduleReconnect();
 		}
 	}
 
@@ -104,7 +108,7 @@ export function registerOutstandingWorkReporting(
 				// arms the one-shot reconnect; the attempt itself never runs here.
 				if (!stopped && !reporter && startCtx) scheduleReconnect();
 
-				return stopped ? undefined : reporter?.publish(outstandingWork.count, backgroundWorkCount());
+				return stopped ? undefined : reporter?.publish(outstandingWork.count, backgroundWorkCount(), runningJobCount());
 			})
 			.catch(() => {});
 
@@ -127,9 +131,21 @@ export function registerOutstandingWorkReporting(
 		start(ctx: ExtensionContext): Promise<void> {
 			stopped = false;
 			startCtx = ctx;
-			unsubscribe = outstandingWork.subscribe(() => {
+
+			const unsubscribeWork = outstandingWork.subscribe(() => {
 				void publish();
 			});
+
+			// A job's start and end change outstanding work without a Pi event of their own.
+			const unsubscribeJobs = subscribeJobs(() => {
+				void publish();
+			});
+
+			unsubscribe = () => {
+				unsubscribeWork();
+				unsubscribeJobs();
+			};
+
 			ready = attempt(ctx).then(() => (reporter ? publish() : undefined));
 
 			return ready;

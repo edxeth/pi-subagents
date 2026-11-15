@@ -560,6 +560,8 @@ await import("./agents/registration-gating.test.ts");
 
 await import("./runtime/outstanding-work.test.ts");
 
+await import("./runtime/renewing-work-reporter-properties.test.ts");
+
 await import("./runtime/cache-warming-work.test.ts");
 
 await import("./runtime/cache-warming-policy.test.ts");

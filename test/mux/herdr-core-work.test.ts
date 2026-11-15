@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHerdrCoreWorkReporter, HERDR_CORE_WORK_LABEL } from "../../src/mux/herdr-core-work.ts";
+import {
+	createHerdrCoreWorkReporter,
+	HERDR_CORE_JOBS_LABEL,
+	HERDR_CORE_WORK_LABEL,
+} from "../../src/mux/herdr-core-work.ts";
 import { labelHerdrCoreTerminalAsync } from "../../src/mux/herdr-core.ts";
 import { connectWorkReporter } from "../../src/runtime/work-reporting.ts";
 import { createTestDir, existsSync, herdrCoreCalls, useOnlyFakeHerdrCore } from "../support/index.ts";
@@ -9,15 +13,19 @@ const environment = { HC_TERMINAL_ID: "t4" };
 
 const context = { mode: "tui" };
 
+/** One herdr-core label call: its assignments, joined by a space. */
 type Write = { terminal: string; assignment: string };
+
+/** The jobs part of a write that reports no running background commands. */
+const noJobs = ` ${HERDR_CORE_JOBS_LABEL}=`;
 
 function recorder(fail: () => boolean = () => false) {
 	const writes: Write[] = [];
 
 	return {
 		writes,
-		label: async (terminal: string, assignment: string) => {
-			writes.push({ terminal, assignment });
+		label: async (terminal: string, assignments: string[]) => {
+			writes.push({ terminal, assignment: assignments.join(" ") });
 
 			if (fail()) throw new Error("herdr-core unavailable");
 		},
@@ -32,13 +40,13 @@ void test("outstanding work is its total, its background part and an expiry on t
 	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
-	await reporter.publish(2, 1);
-	assert.deepEqual(writes, [{ terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=2:1:35000` }]);
+	await reporter.publish(2, 1, 0);
+	assert.deepEqual(writes, [{ terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=2:1:35000${noJobs}` }]);
 	assert.equal(HERDR_CORE_WORK_LABEL, "pi-subagents.work.v1");
 	await reporter.stop();
-	assert.deepEqual(writes.at(-1), { terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=` });
+	assert.deepEqual(writes.at(-1), { terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=${noJobs}` });
 	const size = writes.length;
-	await reporter.publish(5, 5);
+	await reporter.publish(5, 5, 0);
 	await reporter.stop();
 	assert.equal(writes.length, size, "a stopped reporter writes nothing");
 });
@@ -49,12 +57,12 @@ void test("a change in background work alone is written", async (t) => {
 	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
-	await reporter.publish(2, 2);
-	await reporter.publish(2, 1);
-	await reporter.publish(2, 1);
+	await reporter.publish(2, 2, 0);
+	await reporter.publish(2, 1, 0);
+	await reporter.publish(2, 1, 0);
 	assert.deepEqual(
 		writes.map((write) => write.assignment),
-		[`${HERDR_CORE_WORK_LABEL}=2:2:31000`, `${HERDR_CORE_WORK_LABEL}=2:1:31000`],
+		[`${HERDR_CORE_WORK_LABEL}=2:2:31000${noJobs}`, `${HERDR_CORE_WORK_LABEL}=2:1:31000${noJobs}`],
 	);
 	await reporter.stop();
 });
@@ -65,18 +73,22 @@ void test("a zero count removes the label once and is not renewed", async (t) =>
 	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
-	await reporter.publish(0, 0);
+	await reporter.publish(0, 0, 0);
 	assert.deepEqual(
 		writes.map((write) => write.assignment),
-		[`${HERDR_CORE_WORK_LABEL}=`],
+		[`${HERDR_CORE_WORK_LABEL}=${noJobs}`],
 		"the first report clears a label a crashed Pi left on this terminal",
 	);
-	await reporter.publish(1, 0);
-	await reporter.publish(0, 0);
-	await reporter.publish(0, 0);
+	await reporter.publish(1, 0, 0);
+	await reporter.publish(0, 0, 0);
+	await reporter.publish(0, 0, 0);
 	assert.deepEqual(
 		writes.map((write) => write.assignment),
-		[`${HERDR_CORE_WORK_LABEL}=`, `${HERDR_CORE_WORK_LABEL}=1:0:31000`, `${HERDR_CORE_WORK_LABEL}=`],
+		[
+			`${HERDR_CORE_WORK_LABEL}=${noJobs}`,
+			`${HERDR_CORE_WORK_LABEL}=1:0:31000${noJobs}`,
+			`${HERDR_CORE_WORK_LABEL}=${noJobs}`,
+		],
 	);
 	t.mock.timers.tick(60_000);
 	await flush();
@@ -91,15 +103,15 @@ void test("the heartbeat renews positive work with a fresh expiry and retries a 
 	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
-	await reporter.publish(3, 2);
+	await reporter.publish(3, 2, 0);
 	assert.equal(writes.length, 1);
 	fail = false;
 	t.mock.timers.tick(10_000);
 	await flush();
-	assert.deepEqual(writes.at(-1), { terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=3:2:41000` });
+	assert.deepEqual(writes.at(-1), { terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=3:2:41000${noJobs}` });
 	t.mock.timers.tick(10_000);
 	await flush();
-	assert.deepEqual(writes.at(-1), { terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=3:2:51000` });
+	assert.deepEqual(writes.at(-1), { terminal: "t4", assignment: `${HERDR_CORE_WORK_LABEL}=3:2:51000${noJobs}` });
 	await reporter.stop();
 	const size = writes.length;
 	t.mock.timers.tick(60_000);
@@ -107,13 +119,45 @@ void test("the heartbeat renews positive work with a fresh expiry and retries a 
 	assert.equal(writes.length, size, "no heartbeat after stop");
 });
 
+void test("running background commands are their count and an expiry in a label of their own, renewed with no running children", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+	const { writes, label } = recorder();
+	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
+
+	assert.ok(reporter);
+	assert.equal(HERDR_CORE_JOBS_LABEL, "pi-subagents.jobs.v1");
+	await reporter.publish(0, 0, 2);
+	assert.deepEqual(writes.at(-1), {
+		terminal: "t4",
+		assignment: `${HERDR_CORE_WORK_LABEL}= ${HERDR_CORE_JOBS_LABEL}=2:31000`,
+	});
+	t.mock.timers.tick(10_000);
+	await flush();
+	assert.equal(
+		writes.at(-1)?.assignment,
+		`${HERDR_CORE_WORK_LABEL}= ${HERDR_CORE_JOBS_LABEL}=2:41000`,
+		"jobs alone keep the heartbeat",
+	);
+	await reporter.publish(1, 0, 2);
+	assert.equal(writes.at(-1)?.assignment, `${HERDR_CORE_WORK_LABEL}=1:0:41000 ${HERDR_CORE_JOBS_LABEL}=2:41000`);
+	await reporter.publish(0, 0, 0);
+	assert.equal(writes.at(-1)?.assignment, `${HERDR_CORE_WORK_LABEL}=${noJobs}`);
+	const size = writes.length;
+	t.mock.timers.tick(60_000);
+	await flush();
+	assert.equal(writes.length, size, "no jobs and no children: no heartbeat");
+	await reporter.stop();
+});
+
 void test("stop drains an in-flight count, then removes the label", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const writes: string[] = [];
 	let release: (() => void) | undefined;
 
-	const reporter = await createHerdrCoreWorkReporter(context, environment, async (_terminal, assignment) => {
-		if (assignment !== `${HERDR_CORE_WORK_LABEL}=`) {
+	const reporter = await createHerdrCoreWorkReporter(context, environment, async (_terminal, assignments) => {
+		const assignment = assignments.join(" ");
+
+		if (assignment !== `${HERDR_CORE_WORK_LABEL}=${noJobs}`) {
 			await new Promise<void>((resolve) => {
 				release = resolve;
 			});
@@ -123,14 +167,14 @@ void test("stop drains an in-flight count, then removes the label", async (t) =>
 	});
 
 	assert.ok(reporter);
-	const publishing = reporter.publish(1, 1);
+	const publishing = reporter.publish(1, 1, 0);
 	await Promise.resolve();
 	assert.ok(release);
 	const stopping = reporter.stop();
 	release();
 	await Promise.all([publishing, stopping]);
 	assert.equal(writes.length, 2);
-	assert.equal(writes[1], `${HERDR_CORE_WORK_LABEL}=`);
+	assert.equal(writes[1], `${HERDR_CORE_WORK_LABEL}=${noJobs}`);
 });
 
 for (const [name, mode, patch] of [
@@ -160,7 +204,7 @@ void test("an interactive child reports from its own terminal", async () => {
 	);
 
 	assert.ok(reporter);
-	await reporter.publish(1, 1);
+	await reporter.publish(1, 1, 0);
 	assert.equal(writes[0]?.terminal, "t9");
 	await reporter.stop();
 });
@@ -215,11 +259,11 @@ void test("in a herdr-core terminal the default connection labels the terminal",
 	const reporter = await connectWorkReporter({ mode: "tui", ...session });
 
 	assert.ok(reporter);
-	await reporter.publish(1, 1);
+	await reporter.publish(1, 1, 0);
 	await reporter.stop();
 	assert.deepEqual(
-		herdrCoreCalls(logFile).map((call) => call.replace(/=\d+:\d+:\d+$/, "=<work>")),
-		[`label t4 ${HERDR_CORE_WORK_LABEL}=<work>`, `label t4 ${HERDR_CORE_WORK_LABEL}=`],
+		herdrCoreCalls(logFile).map((call) => call.replace(/work\.v1=\d+:\d+:\d+ /, "work.v1=<work> ")),
+		[`label t4 ${HERDR_CORE_WORK_LABEL}=<work>${noJobs}`, `label t4 ${HERDR_CORE_WORK_LABEL}=${noJobs}`],
 	);
 });
 

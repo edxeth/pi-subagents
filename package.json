@@ -100,6 +100,7 @@
 		"@oxlint/plugins": "1.86.0",
 		"@types/node": "^25.9.1",
 		"fallow": "3.31.0",
+		"fast-check": "^4.10.2",
 		"oxfmt": "0.71.0",
 		"oxlint": "1.86.0",
 		"oxlint-tsgolint": "7.0.2003",
