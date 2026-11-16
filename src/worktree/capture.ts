@@ -1,5 +1,5 @@
-import { existsSync, type Dirent, type Stats } from "node:fs";
-import { lstat, readdir, realpath } from "node:fs/promises";
+import { existsSync, type Stats } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { ChildWorktreeError } from "./errors.ts";
 import { git, GitError, runGit, splitNul } from "./git.ts";
@@ -13,6 +13,13 @@ import {
 	vfAttemptBranchName,
 } from "./paths.ts";
 import { snapshotCheckout } from "./snapshot.ts";
+import {
+	describeLostRegistration,
+	findFilledGitlinkFolders,
+	findLostRegistration,
+	findNestedGitEntries,
+	removeEmptyRepositoryFolder,
+} from "./unregistered-worktree.ts";
 
 /**
  * Capture of a stopped child's work and removal of its worktree. The caller
@@ -20,7 +27,8 @@ import { snapshotCheckout } from "./snapshot.ts";
  * stopped. The worktree is removed only through `git worktree remove` without
  * its force option and only when every check below shows that the child branch holds
  * all of the folder's non-ignored content; otherwise the folder stays and the
- * outcome says why. This module never deletes anything itself. No Pi imports:
+ * outcome says why. This module deletes nothing itself except the empty
+ * repository folder above a removed worktree. No Pi imports:
  * the detached verifier supervisor loads it.
  */
 
@@ -73,9 +81,6 @@ export type CaptureOutcome =
 /** The lock reason create.ts gives; restored when Git refuses a removal. */
 const LOCK_REASON = "pi-subagents";
 
-/** `ls-tree` mode of a gitlink: a commit of another repository, such as a submodule. */
-const GITLINK_MODE = "160000";
-
 /** The full name of the branch HEAD is on, or undefined when HEAD is detached. */
 async function headBranchRef(topLevel: string): Promise<string | undefined> {
 	const args = ["symbolic-ref", "-q", "HEAD"];
@@ -122,59 +127,6 @@ async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit
 	}
 }
 
-/** Every `.git` entry below the top level, as paths relative to it; links are not followed. */
-async function findNestedGitEntries(topLevel: string): Promise<string[]> {
-	const found: string[] = [];
-	const folders = [""];
-
-	for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
-		// One folder at a time keeps the walk's open handles bounded on huge trees.
-		// oxlint-disable-next-line no-await-in-loop
-		const entries: Dirent[] = await readdir(join(topLevel, folder), { withFileTypes: true });
-
-		for (const entry of entries) {
-			const path = folder === "" ? entry.name : join(folder, entry.name);
-
-			// The top level's own `.git` file links the worktree to its repository.
-			if (entry.name === ".git" && folder !== "") found.push(path);
-			else if (entry.isDirectory()) folders.push(path);
-		}
-	}
-
-	return found.toSorted();
-}
-
-/** Whether nothing exists at `path` except, at most, an empty folder. */
-async function isEmptyOrMissing(path: string): Promise<boolean> {
-	try {
-		const stats = await lstat(path);
-
-		return stats.isDirectory() && (await readdir(path)).length === 0;
-	} catch (error) {
-		// A missing component, or one below a file, means nothing is there.
-		if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return true;
-
-		throw error;
-	}
-}
-
-/** Gitlink paths of `tree` whose folder in the worktree holds anything. */
-async function findFilledGitlinkFolders(topLevel: string, tree: string): Promise<string[]> {
-	const filled: string[] = [];
-
-	for (const record of splitNul(await git(topLevel, ["ls-tree", "-r", "-z", tree]))) {
-		const tab = record.indexOf("\t");
-		const mode = record.slice(0, record.indexOf(" "));
-		const path = record.slice(tab + 1);
-
-		// Sequential on purpose: gitlinks are few, and the reason lists them in tree order.
-		// oxlint-disable-next-line no-await-in-loop
-		if (mode === GITLINK_MODE && !(await isEmptyOrMissing(join(topLevel, path)))) filled.push(path);
-	}
-
-	return filled;
-}
-
 /**
  * The checks that the branch saved everything, run after the capture is on
  * the child branch and the real index holds its tree. Returns why the folder must stay, or undefined when
@@ -209,7 +161,7 @@ async function findUnsavedContent(checkout: Checkout, captureTree: string): Prom
 		return `the worktree ${topLevel} holds repositories that the child branch cannot save and removal would delete: ${nested.join(", ")}`;
 	}
 
-	const filled = await findFilledGitlinkFolders(topLevel, captureTree);
+	const filled = await findFilledGitlinkFolders(topLevel, topLevel, captureTree);
 
 	if (filled.length > 0) {
 		return `the worktree ${topLevel} has content in gitlink folders, which Git does not see and removal would delete: ${filled.join(", ")}`;
@@ -222,7 +174,9 @@ async function findUnsavedContent(checkout: Checkout, captureTree: string): Prom
  * Unlock and remove the worktree through Git, without the force option, from the
  * common dir (a folder that outlives the worktree). Returns Git's refusal, or
  * undefined when the folder is gone. After a refusal the lock is restored, so
- * the registration stays protected from `git worktree prune`.
+ * the registration stays protected from `git worktree prune`. After a refusal
+ * that dropped the registration (a process wrote into the folder while Git
+ * deleted it), the reason says so and leaves the folder to the leftover sweep.
  */
 async function removeThroughGit(checkout: Checkout): Promise<string | undefined> {
 	const { topLevel, commonDir } = checkout;
@@ -234,9 +188,20 @@ async function removeThroughGit(checkout: Checkout): Promise<string | undefined>
 
 	const removal = await runGit(commonDir, ["worktree", "remove", topLevel]);
 
-	if (removal.status === 0) return undefined;
+	if (removal.status === 0) {
+		await removeEmptyRepositoryFolder(topLevel);
+
+		return undefined;
+	}
 
 	const refusal = `git worktree remove refused to remove ${topLevel}: ${removal.stderr.trim()}`;
+	const lostAdminDir = await findLostRegistration(commonDir, topLevel);
+
+	// Git failed because something wrote into the folder, so deleting it now could delete a write that came after
+	// the checks; the leftover sweep of a later session checks the folder again and deletes it.
+	if (lostAdminDir !== undefined) {
+		return `${refusal}; ${describeLostRegistration(topLevel, lostAdminDir)}. A process probably still writes into it (\`lsof +D ${topLevel}\` names it). Stop that process: the leftover sweep at the next Pi start deletes the folder when the child branch holds all of its content`;
+	}
 
 	if (!wasLocked) return refusal;
 

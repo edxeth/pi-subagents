@@ -30,7 +30,10 @@ async function sweepLeftoverWorktreesOf(
 		claimant: async () => ({ pid: process.pid, pgid: await readOwnProcessGroup(), sessionId }),
 	});
 
-	if (notice === null || [notice.saved, notice.kept, notice.deletedRecords].every((items) => items.length === 0)) {
+	if (
+		notice === null ||
+		[notice.saved, notice.kept, notice.deletedRecords, notice.removedUnregistered].every((items) => items.length === 0)
+	) {
 		return undefined;
 	}
 

@@ -23,6 +23,11 @@
  *               notice is visible) sweeps it: notice, folder gone, branch kept
  *   guard       a child told to edit a parent-checkout path is blocked and
  *               uses its worktree path
+ *   lost-track  a process outside the child keeps writing into an ignored
+ *               folder of the worktree, so Git drops the registration while
+ *               the removal fails; the result names it, and after the writer
+ *               stops, a new top-level session deletes the folder and the
+ *               empty repository folder and keeps the branch
  *
  * Each case prints a JSON summary with the session paths, the handoff text,
  * the Git state, and a parent/child classification. With
@@ -34,7 +39,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import {
 	buildRootPiEnv,
@@ -74,7 +79,7 @@ const CASES_ENV = "PI_SUBAGENT_LIVE_WORKTREE_CASES";
 
 const EVIDENCE_ENV = "PI_SUBAGENT_LIVE_EVIDENCE_DIR";
 
-const ALL_CASES = ["background", "resume", "parallel", "sweep", "guard"];
+const ALL_CASES = ["background", "resume", "parallel", "sweep", "guard", "lost-track"];
 
 /** How long the fixture extension holds the sleeper child before its model turn. */
 const SLEEPER_STALL_MS = 45_000;
@@ -232,6 +237,7 @@ function parentEnv(ctx) {
 		PI_SUBAGENT_TRACE_LOG: ctx.trace,
 		PI_SUBAGENT_WORKTREE_DIR: join(ctx.tmpRoot, "worktrees"),
 		...GIT_ISOLATION_ENV,
+		...ctx.extraEnv,
 	});
 }
 
@@ -447,6 +453,11 @@ async function launchAndIntegrate(ctx) {
 		failures,
 		worktreePath === null || !existsSync(worktreePath),
 		`the worktree folder ${worktreePath} still exists`,
+	);
+	check(
+		failures,
+		worktreePath === null || !existsSync(dirname(worktreePath)),
+		`the repository folder above ${worktreePath} still exists`,
 	);
 	const gitAfterChild = gitEvidence(ctx.repo);
 	const integrateMarker = "WT_C1_INTEGRATE_DONE";
@@ -917,6 +928,182 @@ async function caseSweep(ctx) {
 	);
 }
 
+/** Upper bound for the lost-track child's worktree folder to appear. */
+const WORKTREE_APPEAR_TIMEOUT_MS = 120_000;
+
+/** The child worktree folders under the case's worktree root, as `<root>/<repo>-<hash>/<child id>`. */
+function childWorktreeFolders(ctx) {
+	const root = join(ctx.tmpRoot, "worktrees");
+
+	if (!existsSync(root)) return [];
+
+	return readdirSync(root).flatMap((key) => readdirSync(join(root, key)).map((id) => join(root, key, id)));
+}
+
+/**
+ * Put a `git` first on the PATH of every Pi process of the case that logs the
+ * exit status of each `git worktree remove` and then behaves as the real one.
+ * Returns the log file.
+ */
+function logGitWorktreeRemovals(ctx) {
+	const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+	const bin = join(ctx.tmpRoot, "git-wrapper");
+	const log = join(bin, "worktree-remove.log");
+	mkdirSync(bin, { recursive: true });
+	writeFileSync(
+		join(bin, "git"),
+		[
+			"#!/bin/sh",
+			`"${realGit}" "$@"`,
+			"status=$?",
+			`case " $* " in *" worktree remove "*) printf 'exit=%s %s\\n' "$status" "$*" >> '${log}';; esac`,
+			"exit $status",
+			"",
+		].join("\n"),
+		{ mode: 0o755 },
+	);
+	ctx.extraEnv = { PATH: `${bin}:${process.env.PATH ?? ""}` };
+
+	return log;
+}
+
+/**
+ * A process outside the child's process group that keeps writing into an
+ * ignored folder of the worktree, as a database server that a child started
+ * does. It stops by itself once the worktree folder is gone: it never creates
+ * the worktree folder again.
+ */
+function startLeftoverWriter(ctx, worktree) {
+	const source = [
+		'const { mkdirSync, writeFileSync } = require("node:fs");',
+		'const { join } = require("node:path");',
+		`const cache = join(${JSON.stringify(worktree)}, "cache");`,
+		"let n = 0;",
+		"for (;;) {",
+		"  try { mkdirSync(cache); } catch (error) { if (error.code === 'ENOENT') process.exit(0); }",
+		"  try { writeFileSync(join(cache, 'entry-' + (n++ % 64)), 'x'); } catch {}",
+		"}",
+	].join("\n");
+
+	const writer = spawn(process.execPath, ["-e", source], { stdio: "ignore", detached: true });
+	ctx.teardown.trackGroup(writer.pid);
+
+	return writer;
+}
+
+/**
+ * A child left a process that writes into its worktree. The parent's removal
+ * makes Git drop its registration while the folder stays: the result names
+ * that, and once the writer is stopped, the next top-level session deletes
+ * the folder and the empty repository folder, and keeps the branch.
+ */
+async function caseLostTrack(ctx) {
+	const failures = [];
+	const marker = "WT_C7_LOST_TRACK_DONE";
+	writeFileSync(join(ctx.repo, ".git", "info", "exclude"), "cache/\n");
+	const gitLog = logGitWorktreeRemovals(ctx);
+	let writer = null;
+
+	const watcher = pollUntil(
+		() => {
+			const [worktree] = childWorktreeFolders(ctx);
+
+			if (worktree !== undefined && existsSync(join(worktree, "notes.txt")))
+				writer ??= startLeftoverWriter(ctx, worktree);
+
+			return writer ?? undefined;
+		},
+		{ timeoutMs: WORKTREE_APPEAR_TIMEOUT_MS, intervalMs: 50 },
+	).catch(() => null);
+
+	const run = await runParent(
+		ctx,
+		[
+			'Call subagent with name "wt-lost-1", agent "wt-editor", title "Lost-track edit", task "Append the line lost-track-edit to the file notes.txt in your current working directory. Change nothing else.".',
+			NO_PARENT_WORK,
+			`After the tool returns, reply with exactly ${marker} and nothing else.`,
+		].join(" "),
+	);
+
+	await watcher;
+	const parent = findParentSession(ctx, marker);
+
+	if (!parent) throw missingParent("lost-track", run);
+	const result = subagentResult(parent, "wt-lost-1");
+	const childFile = result?.details?.sessionFile ?? null;
+	const metadata = childFile ? launchMetadata(childFile) : null;
+	const worktree = metadata?.worktree?.worktreePath ?? null;
+	const branch = metadata?.worktree?.branch ?? null;
+	check(failures, writer !== null, "the leftover writer never started: the worktree folder did not appear");
+	check(failures, worktree !== null && branch !== null, "the child launch metadata has no worktree path or branch");
+	const keptAtRunEnd = worktree !== null && existsSync(worktree);
+	const removals = existsSync(gitLog) ? readFileSync(gitLog, "utf8").trim().split("\n").filter(Boolean) : [];
+	// The case proves something only when the writer made Git's removal fail.
+	check(
+		failures,
+		removals.some((line) => !line.startsWith("exit=0 ")),
+		`no git worktree remove failed: ${removals.join(" | ")}`,
+	);
+	const keptLine = result?.text.match(/The child worktree .* was kept[^\n]*/)?.[0] ?? null;
+
+	// The writer usually wins the race against the delete; when the delete won, the folder is already gone.
+	if (keptAtRunEnd) {
+		check(
+			failures,
+			/Git lost track of the worktree/.test(keptLine ?? ""),
+			`the kept line does not name the lost registration: ${keptLine}`,
+		);
+	}
+
+	if (writer !== null) await stopProcessGroup(writer.pid, "the leftover writer");
+	const sweep = keptAtRunEnd ? await collectSweepNotice(ctx) : null;
+	const notice = sweep?.notifies.map((item) => item.message).join("\n") ?? "";
+
+	if (keptAtRunEnd) {
+		check(
+			failures,
+			notice.includes(`Removed leftover child worktree ${worktree}`),
+			`no removal line in the sweep notice: ${notice}`,
+		);
+		check(failures, !/Kept leftover child worktree/.test(notice), `the sweep kept a worktree: ${notice}`);
+		check(
+			failures,
+			sweep?.stopFailure === undefined || sweep.stopFailure === null,
+			`stopping the sweep session failed: ${sweep?.stopFailure}`,
+		);
+	}
+
+	check(failures, worktree === null || !existsSync(worktree), `the worktree folder ${worktree} still exists`);
+	check(
+		failures,
+		worktree === null || !existsSync(dirname(worktree)),
+		`the repository folder above ${worktree} still exists`,
+	);
+	check(
+		failures,
+		branch !== null && showFile(ctx.repo, branch, "notes.txt") === "notes-base\nlost-track-edit\n",
+		`branch ${branch} does not hold the child's edit`,
+	);
+
+	finishCase(
+		ctx,
+		"lost-track",
+		{
+			classification: classify(parent.events, branch !== null && branchExists(ctx.repo, branch)),
+			parentSessionFile: parent.file,
+			parentExitCode: run.code,
+			parentOwnWork: parentOwnWork(parent.events),
+			child: childFile ? childSummary(childFile) : null,
+			gitWorktreeRemovals: removals,
+			keptAtRunEnd,
+			keptLine,
+			sweepNotice: notice,
+			git: gitEvidence(ctx.repo),
+		},
+		failures,
+	);
+}
+
 async function caseGuard(ctx) {
 	const failures = [];
 	const before = parentState(ctx.repo);
@@ -1047,6 +1234,7 @@ async function main() {
 		["parallel", caseParallel],
 		["sweep", caseSweep],
 		["guard", caseGuard],
+		["lost-track", caseLostTrack],
 	]) {
 		if (!cases.includes(name)) continue;
 		// oxlint-disable-next-line no-await-in-loop -- one case at a time: each owns live pi processes

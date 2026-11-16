@@ -6,9 +6,11 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { basename, dirname } from "node:path";
 import { after, describe, it } from "node:test";
 import {
 	childBranchName,
@@ -159,7 +161,7 @@ function sweep(repository: Repository, claimant: Claimant = liveClaimant()): Pro
 	});
 }
 
-const NOTHING_TO_REPORT: SweepNotice = { saved: [], kept: [], deletedRecords: [] };
+const NOTHING_TO_REPORT: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
 
 /** A child left untouched: folder, edit, lock, branch, and record as they were, and no claim left behind. */
 async function assertUntouched(repository: Repository, child: LeftoverChild, label: string): Promise<void> {
@@ -167,6 +169,16 @@ async function assertUntouched(repository: Repository, child: LeftoverChild, lab
 	assert.equal(isRegistered(repository, child.worktree), true, label);
 	assert.equal(branchTip(repository, child.branch), repository.launch, `${label}: the branch did not move`);
 	assert.deepEqual(await readRecord(child.folder), child.record, label);
+}
+
+/** Delete Git's admin folder of the child's worktree, as a `git worktree remove` that fails halfway does. */
+function loseRegistration(repository: Repository, child: LeftoverChild): void {
+	rmSync(join(repository.commonDir, "worktrees", basename(child.worktree)), { recursive: true });
+}
+
+function write(root: string, relativePath: string, content: string): void {
+	mkdirSync(dirname(join(root, relativePath)), { recursive: true });
+	writeFileSync(join(root, relativePath), content);
 }
 
 function claimFree(child: LeftoverChild): boolean {
@@ -283,6 +295,7 @@ void describe("leftover worktree sweep", () => {
 		assert.deepEqual(await readRecord(child.folder), { ...child.record, state: "captured", lastCaptureCommit: tip });
 		assert.deepEqual(readdirSync(child.folder).toSorted(), ["child.json", "record.json"], "the claim is released");
 		assert.match(formatSweepNotice(notice ?? NOTHING_TO_REPORT), new RegExp(child.branch));
+		assert.equal(existsSync(dirname(child.worktree)), false, "the emptied repository folder is gone");
 	});
 
 	void it("keeps a child that may still be running and a child without a recorded identity", async () => {
@@ -741,7 +754,83 @@ void describe("leftover worktree sweep", () => {
 		);
 	});
 
-	void it("formats one line per saved branch, kept folder, and deleted records folder", () => {
+	// A process that writes into the folder while `git worktree remove` runs makes Git delete its registration but not the folder.
+	void it("deletes a worktree Git lost track of when its branch holds all its content except ignored files", async () => {
+		const repository = startRepository();
+		writeFileSync(join(repository.commonDir, "info", "exclude"), "*.log\n");
+		const child = await leaveChild(repository, "c00000000031");
+		gitOut(child.worktree, ["commit", "--quiet", "--no-gpg-sign", "-am", "child work"]);
+		const tip = gitLine(child.worktree, ["rev-parse", "HEAD"]);
+		writeFileSync(join(child.worktree, "debug.log"), "ignored, disposable\n");
+		// The failed removal had deleted some files already; the branch still holds them.
+		rmSync(join(child.worktree, "a.txt"));
+		loseRegistration(repository, child);
+
+		const notice = await sweep(repository);
+
+		assert.deepEqual(notice, {
+			...NOTHING_TO_REPORT,
+			removedUnregistered: [{ childId: child.childId, branch: child.branch, worktreePath: child.worktree }],
+		});
+		assert.equal(existsSync(child.worktree), false, "the folder is gone");
+		assert.equal(branchTip(repository, child.branch), tip, "the branch did not move");
+		assert.equal(existsSync(dirname(child.worktree)), false, "the emptied repository folder is gone");
+		assert.ok(claimFree(child), "the claim is released");
+		assert.match(formatSweepNotice(notice ?? NOTHING_TO_REPORT), /Git had lost track of it/);
+	});
+
+	// Without its .git file, nothing shows that the folder at the recorded path is still the child's worktree.
+	void it("never deletes a folder without a .git file at a recorded worktree path", async () => {
+		const repository = startRepository();
+		writeFileSync(join(repository.commonDir, "info", "exclude"), "*.log\n");
+		const child = await leaveChild(repository, "c00000000032");
+		gitOut(child.worktree, ["commit", "--quiet", "--no-gpg-sign", "-am", "child work"]);
+		loseRegistration(repository, child);
+		rmSync(join(child.worktree, ".git"));
+		writeFileSync(join(child.worktree, "data.log"), "someone else's data\n");
+
+		const notice = await sweep(repository);
+
+		assert.deepEqual(notice?.removedUnregistered, []);
+		assert.deepEqual(
+			notice?.kept.map(({ childId }) => childId),
+			[child.childId],
+		);
+		assert.equal(readFileSync(join(child.worktree, "data.log"), "utf8"), "someone else's data\n");
+	});
+
+	void it("keeps a worktree Git lost track of while it holds content its branch lacks", async () => {
+		const repository = startRepository();
+		const child = await leaveChild(repository, "c00000000033");
+		write(child.worktree, "new/notes.txt", "unsaved\n");
+		loseRegistration(repository, child);
+
+		const notice = await sweep(repository);
+
+		assert.deepEqual(
+			notice?.kept.map(({ childId, worktreePath }) => ({ childId, worktreePath })),
+			[{ childId: child.childId, worktreePath: child.worktree }],
+		);
+		assert.match(notice?.kept[0]?.reason ?? "", /Git lost track of the worktree .*lacks: a\.txt, new\/notes\.txt; /);
+		assert.equal(readFileSync(join(child.worktree, "a.txt"), "utf8"), `edited by ${child.childId}\n`);
+		assert.equal(readFileSync(join(child.worktree, "new", "notes.txt"), "utf8"), "unsaved\n");
+		assert.equal(branchTip(repository, child.branch), repository.launch, "the branch did not move");
+		assert.ok(claimFree(child), "the claim is released");
+	});
+
+	// Earlier versions removed only the child folders and left `<root>/<repository key>` behind, empty.
+	void it("removes this repository's empty worktree folder, also when no child is left to sweep", async () => {
+		const repository = startRepository();
+		const repositoryFolder = dirname(layoutPath(repository, "c00000000034"));
+		mkdirSync(repositoryFolder, { recursive: true });
+		mkdirSync(join(repository.commonDir, "pi-subagents"));
+
+		assert.deepEqual(await sweep(repository), NOTHING_TO_REPORT);
+		assert.equal(existsSync(repositoryFolder), false);
+		assert.equal(existsSync(repository.root), true, "the worktree root itself stays");
+	});
+
+	void it("formats one line per saved branch, removed lost folder, kept folder, and deleted records folder", () => {
 		const text = formatSweepNotice({
 			saved: [
 				{ childId: "c1", branch: "pi-subagents/writer/c1", worktreePath: "/w/c1", outcome: "removed" },
@@ -749,14 +838,16 @@ void describe("leftover worktree sweep", () => {
 			],
 			kept: [{ childId: "c3", worktreePath: "/w/c3", reason: "the child may still be running" }],
 			deletedRecords: ["/repo/.git/pi-subagents/c4"],
+			removedUnregistered: [{ childId: "c5", branch: "pi-subagents/writer/c5", worktreePath: "/w/c5" }],
 		});
 
 		const lines = text.split("\n");
 
-		assert.equal(lines.length, 4, text);
+		assert.equal(lines.length, 5, text);
 		assert.match(lines[0] ?? "", /pi-subagents\/writer\/c1.*\/w\/c1/);
 		assert.match(lines[1] ?? "", /pi-subagents\/writer\/c2-rescue-1.*\/w\/c2/);
-		assert.match(lines[2] ?? "", /\/w\/c3.*the child may still be running/);
-		assert.match(lines[3] ?? "", /\/repo\/\.git\/pi-subagents\/c4/);
+		assert.match(lines[2] ?? "", /^Removed .*\/w\/c5.*pi-subagents\/writer\/c5/);
+		assert.match(lines[3] ?? "", /\/w\/c3.*the child may still be running/);
+		assert.match(lines[4] ?? "", /\/repo\/\.git\/pi-subagents\/c4/);
 	});
 });

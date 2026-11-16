@@ -1,6 +1,8 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmdirSync,
@@ -364,6 +366,43 @@ void describe("worktree capture and removal", () => {
 
 		assert.deepEqual(retried, { kind: "removed", captureCommit: capture, changed: false });
 		assert.ok(!existsSync(child.worktree));
+	});
+
+	// `git worktree remove` deletes Git's registration even when it fails to delete the folder; something still writes
+	// there, so the capture names that and leaves the folder to a later sweep.
+	void it("keeps a folder Git lost track of during the removal, and names the cause and the sweep", async () => {
+		const child = startChild({ "a.txt": "a\n" }, (parent) => {
+			writeFileSync(join(parent, ".git", "info", "exclude"), "cache/\n");
+		});
+
+		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
+
+		const cache = join(child.worktree, "cache");
+		write(child.worktree, "cache/entry", "ignored\n");
+		// A folder Git cannot empty stands in for a process that keeps writing into it.
+		chmodSync(cache, 0o555);
+
+		let outcome: CaptureOutcome;
+
+		try {
+			outcome = await captureWorktree(captureInput(child));
+		} finally {
+			chmodSync(cache, 0o755);
+		}
+
+		assert.ok(outcome.kind === "kept", JSON.stringify(outcome));
+		assert.match(
+			outcome.reason,
+			/Git lost track of the worktree .*lsof \+D .*leftover sweep at the next Pi start deletes/,
+		);
+		assert.ok(readdirSync(child.worktree).includes("cache"), "nothing more is deleted");
+		assert.ok(existsSync(child.worktree), "the folder stays");
+		assert.equal(
+			blob(child.parent, branchTip(child.parent, BRANCH), "a.txt"),
+			"edited\n",
+			"the capture is on the branch",
+		);
+		assert.deepEqual(registration(child.parent, child.worktree), { registered: false, locked: false });
 	});
 
 	void it("keeps the folder when a fresh snapshot differs from the capture, even where status sees nothing", async () => {

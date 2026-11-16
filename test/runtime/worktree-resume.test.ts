@@ -613,7 +613,8 @@ void describe("resuming a worktree child", () => {
 		const fixture = startWriter();
 		const first = await firstRun(fixture, CHANGE_TOP);
 		const { record, recordsFolder } = worktreeOf(first.running);
-		mkdirSync(record.worktreePath);
+		// The run end removed the emptied repository folder above the worktree as well.
+		mkdirSync(record.worktreePath, { recursive: true });
 		await writeChildIdentity(recordsFolder, await reapedIdentity());
 
 		await assertResumeFails(fixture, first.running, /is not a worktree of the repository/, record.worktreePath);
@@ -691,7 +692,8 @@ void describe("resuming a worktree child", () => {
 		const keyFolder = dirname(record.worktreePath);
 		const outside = join(fixture.outer, "outside-root");
 		mkdirSync(outside);
-		renameSync(keyFolder, `${keyFolder}-moved`);
+		// The run end removed the emptied repository folder; a link now stands where it was.
+		assert.ok(!existsSync(keyFolder), "the run end removed the emptied repository folder");
 		symlinkSync(outside, keyFolder);
 
 		await assertResumeFails(fixture, first.running, /outside the worktree root/, record.worktreePath);
@@ -969,7 +971,7 @@ void describe("resuming a worktree child", () => {
 		const fixture = startWriter();
 		const first = await firstRun(fixture, CHANGE_TOP);
 		const { record, recordsFolder } = worktreeOf(first.running);
-		mkdirSync(record.worktreePath);
+		mkdirSync(record.worktreePath, { recursive: true });
 		gitOut(record.worktreePath, ["init", "--quiet"]);
 		await writeChildIdentity(recordsFolder, await reapedIdentity());
 

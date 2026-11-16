@@ -29,12 +29,15 @@ import {
 	type WorktreeRecord,
 } from "./record.ts";
 import { findLeftoverTakeover } from "./takeover-marker.ts";
+import { findLostRegistration, removeFolderIfEmpty, removeUnregisteredWorktree } from "./unregistered-worktree.ts";
 
 /**
  * The leftover sweep: when a top-level session starts in a
  * repository, save and remove the child worktrees whose children are proven
  * stopped, and report the rest. It acts on a child only while it holds the
- * child's claim, captures only through `captureWorktree`, and never deletes a
+ * child's claim, captures only through `captureWorktree`, deletes a folder
+ * itself only when Git lost track of it and its branch holds all of its
+ * content (`removeUnregisteredWorktree`), and never deletes a
  * branch: it cannot deliver a handoff, so it never knows whether changes were
  * handed over. Worktrees without records are never touched. An
  * LLM-as-a-Verifier attempt stays while its run record is not final; after
@@ -50,6 +53,8 @@ export interface SweepNotice {
 	kept: Array<{ childId: string; worktreePath: string; reason: string }>;
 	/** Records folders deleted because their worktree and child branch were both gone. */
 	deletedRecords: string[];
+	/** Worktree folders that Git had lost track of, deleted because their child branch holds all of their content. */
+	removedUnregistered: Array<{ childId: string; branch: string; worktreePath: string }>;
 }
 
 export interface SweepOptions {
@@ -179,8 +184,7 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord): Promis
 		return `the record names its parent checkout ${record.parentRoot} as the child worktree`;
 	}
 
-	const passedRoot = run.env.PI_SUBAGENT_WORKTREE_ROOT?.trim();
-	const roots = [resolveWorktreeRoot(run.env), ...(passedRoot ? [resolve(passedRoot)] : [])];
+	const roots = knownWorktreeRoots(run.env);
 	const realRoots = await Promise.all(roots.map((root) => realpathOfNearestExisting(root)));
 	const key = repositoryKey(run.commonDir);
 
@@ -200,6 +204,24 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord): Promis
 	}
 
 	return undefined;
+}
+
+/** The worktree roots this session knows: `resolveWorktreeRoot` and the root a parent passes on. */
+function knownWorktreeRoots(env: NodeJS.ProcessEnv): string[] {
+	const passedRoot = env.PI_SUBAGENT_WORKTREE_ROOT?.trim();
+
+	return [resolveWorktreeRoot(env), ...(passedRoot ? [resolve(passedRoot)] : [])];
+}
+
+/**
+ * Remove this repository's folder `<root>/<repository key>` under each known
+ * root when no child worktree is left in it, also one left empty by an
+ * earlier version, which removed only the child folders.
+ */
+async function removeEmptyRepositoryFolders(commonDir: string, env: NodeJS.ProcessEnv): Promise<void> {
+	const key = repositoryKey(commonDir);
+
+	await Promise.all(knownWorktreeRoots(env).map((root) => removeFolderIfEmpty(join(root, key))));
 }
 
 /** Capture a child proven stopped and name what the capture did in the notice. */
@@ -288,6 +310,23 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
+	const lostAdminDir = await findLostRegistration(run.commonDir, record.worktreePath);
+
+	// Git cannot capture a folder it lost track of; the sweep only compares the folder with the branch and deletes it.
+	if (lostAdminDir !== undefined) {
+		const removal = await removeUnregisteredWorktree({
+			commonDir: run.commonDir,
+			worktreePath: record.worktreePath,
+			branch: record.branch,
+			adminDir: lostAdminDir,
+		});
+
+		if (removal.kind === "removed") run.notice.removedUnregistered.push({ ...child, branch: record.branch });
+		else keep(run, child, removal.reason);
+
+		return false;
+	}
+
 	const attempt = attemptRun?.attempt ? { runId: attemptRun.runId, index: attemptRun.attempt.index } : undefined;
 
 	await captureStoppedChild(run, child, folder, record, attempt);
@@ -357,9 +396,13 @@ export async function sweepLeftoverWorktrees(options: SweepOptions): Promise<Swe
 
 	if (childIds === undefined) return null;
 
-	const notice: SweepNotice = { saved: [], kept: [], deletedRecords: [] };
+	const notice: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
 
-	if (childIds.length === 0) return notice;
+	if (childIds.length === 0) {
+		await removeEmptyRepositoryFolders(checkout.commonDir, options.env ?? process.env);
+
+		return notice;
+	}
 
 	const run: SweepRun = {
 		commonDir: checkout.commonDir,
@@ -381,6 +424,8 @@ export async function sweepLeftoverWorktrees(options: SweepOptions): Promise<Swe
 		}
 	}
 
+	await removeEmptyRepositoryFolders(run.commonDir, run.env);
+
 	return notice;
 }
 
@@ -396,9 +441,14 @@ export function formatSweepNotice(notice: SweepNotice): string {
 		(item) => `Kept leftover child worktree ${item.worktreePath} (child ${item.childId}): ${item.reason}`,
 	);
 
+	const removedUnregistered = notice.removedUnregistered.map(
+		(item) =>
+			`Removed leftover child worktree ${item.worktreePath} (child ${item.childId}): Git had lost track of it, and branch ${item.branch} holds all of its content except ignored files.`,
+	);
+
 	const deleted = notice.deletedRecords.map(
 		(folder) => `Deleted the records folder ${folder}: its worktree and child branch are gone.`,
 	);
 
-	return [...saved, ...kept, ...deleted].join("\n");
+	return [...saved, ...removedUnregistered, ...kept, ...deleted].join("\n");
 }

@@ -15,6 +15,7 @@ import {
 } from "./paths.ts";
 import { MISSING_ENTRY_SCHEMA } from "./record-files.ts";
 import { recordsFolder, removeRecord, type WorktreeRecord, writeRecord } from "./record.ts";
+import { removeEmptyRepositoryFolder } from "./unregistered-worktree.ts";
 
 /**
  * Creation of a child worktree from a launch snapshot: `git worktree add
@@ -111,6 +112,7 @@ async function removeOwnCheckout(parts: CreatedParts, path: string): Promise<str
 	try {
 		// Without --force: the child never ran, so the folder holds only Git's checkout and ignored copies.
 		await git(parts.topLevel, ["worktree", "remove", path]);
+		await removeEmptyRepositoryFolder(path);
 
 		return [];
 	} catch (error) {
@@ -317,7 +319,11 @@ export async function removeRecreatedWorktree(commonDir: string, worktreePath: s
 
 	const outcome = await runGit(commonDir, ["worktree", "remove", worktreePath]);
 
-	if (outcome.status === 0) return;
+	if (outcome.status === 0) {
+		await removeEmptyRepositoryFolder(worktreePath);
+
+		return;
+	}
 
 	await runGit(commonDir, ["worktree", "lock", "--reason", LOCK_REASON, worktreePath]);
 

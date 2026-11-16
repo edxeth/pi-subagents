@@ -196,6 +196,8 @@ await import("./worktree/handoff.test.ts");
 
 await import("./worktree/sweep.test.ts");
 
+await import("./worktree/unregistered-worktree.test.ts");
+
 await import("./worktree/create.test.ts");
 
 await import("./vf/flatten.test.ts");

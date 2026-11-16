@@ -149,6 +149,8 @@ function writeRunRecord(
 	});
 }
 
+const NOTHING_TO_REPORT: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
+
 function sweep(fixture: Fixture): Promise<SweepNotice | null> {
 	return sweepLeftoverWorktrees({
 		cwd: fixture.repo,
@@ -174,7 +176,7 @@ void describe("leftover sweep on VF attempts", () => {
 		const stopped = await reapedIdentity();
 
 		// No run record at all (the supervisor never wrote one, or it was deleted): not final.
-		assert.deepEqual(await sweep(fixture), { saved: [], kept: [], deletedRecords: [] });
+		assert.deepEqual(await sweep(fixture), NOTHING_TO_REPORT);
 		await assertKept(fixture, attempt, "missing run record");
 
 		const notFinal: Array<[VerifiedRunManifest["state"], string | null]> = [
@@ -188,13 +190,13 @@ void describe("leftover sweep on VF attempts", () => {
 		for (const [state, code] of notFinal) {
 			writeRunRecord(fixture, state, code, [stopped]);
 			// oxlint-disable-next-line no-await-in-loop -- each sweep must see the record written just before it.
-			assert.deepEqual(await sweep(fixture), { saved: [], kept: [], deletedRecords: [] }, `${state} ${code}`);
+			assert.deepEqual(await sweep(fixture), NOTHING_TO_REPORT, `${state} ${code}`);
 			// oxlint-disable-next-line no-await-in-loop -- see above.
 			await assertKept(fixture, attempt, `${state} ${code}`);
 		}
 
 		writeFileSync(join(fixture.runDir, "manifest.json"), "{ torn");
-		assert.deepEqual(await sweep(fixture), { saved: [], kept: [], deletedRecords: [] });
+		assert.deepEqual(await sweep(fixture), NOTHING_TO_REPORT);
 		await assertKept(fixture, attempt, "unreadable run record");
 	});
 
