@@ -48,6 +48,8 @@ export interface SendReceipt {
 	text: string;
 	/** The receiver's state an accepted receipt names (`message-receiver.ts`, `show`), for example `running bash for 3m 12s`. */
 	state?: string;
+	/** The receiver's reason a dropped receipt names, for example that the letter is too large. */
+	reason?: string;
 }
 
 export interface ReceiptWait {
@@ -154,7 +156,12 @@ export async function awaitReceipt(
 		}
 
 		if (receipt?.verdict === "dropped") {
-			return { verdict: "dropped", messageId: id, text: `Dropped by ${recipient.label}: ${receipt.detail}.` };
+			return {
+				verdict: "dropped",
+				messageId: id,
+				text: `Dropped by ${recipient.label}: ${receipt.detail}.`,
+				reason: receipt.detail,
+			};
 		}
 
 		// The tool never shows this receipt: the text is the receiver's reason, which the ask-and-end result names.

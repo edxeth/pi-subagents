@@ -107,3 +107,34 @@ export function renderMessageEnvelope(
 
 	return lines.join("\n");
 }
+
+/** What a shown letter's details say about its envelope (`IncomingMessageDetails`). */
+export interface EnvelopeFacts {
+	letterId: string;
+	relation: EnvelopeRelation;
+	from: { name: string; agent: string };
+	replyTo: string | undefined;
+}
+
+/**
+ * The body inside an envelope that `renderMessageEnvelope` wrote, for a
+ * screen that shows the sender's text alone: after the header lines and
+ * their blank line, before the boundary line of the sender's relation.
+ * Undefined unless that split is certain: the text and the sender's folder
+ * are the sender's to choose, agent names come from file names, and early
+ * versions took any `reply_to` text, so the boundary must occur once and
+ * the header facts must hold no line break; a caller then shows the whole
+ * envelope.
+ */
+export function envelopeBody(content: string, facts: EnvelopeFacts): string | undefined {
+	const boundary = `\n\n${BOUNDARY[facts.relation]}`;
+	const end = content.indexOf(boundary);
+	const start = content.indexOf("\n\n") + 2;
+	const headerFacts = `${facts.from.name}${facts.from.agent}${facts.replyTo ?? ""}`;
+
+	if (!content.startsWith(`Message ${facts.letterId} from `) || headerFacts.includes("\n")) return undefined;
+
+	if (end < 0 || end !== content.lastIndexOf(boundary) || start > end) return undefined;
+
+	return content.slice(start, end);
+}

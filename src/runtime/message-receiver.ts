@@ -35,7 +35,7 @@ import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { launchedParentAgent, readOwnMessageRules } from "./message-rules.ts";
 import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "./receiver-delivery-state.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
-import { AWAITED_STATE, busyState, STOPPED_STATE, waitingState } from "./receipt-state.ts";
+import * as receiptState from "./receipt-state.ts";
 import {
 	answersAwaitedQuestion,
 	answersOpenQuestion,
@@ -213,7 +213,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (state === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
 
-			return "finishing; it reads this before its run ends";
+			return receiptState.CUTOFF_STATE;
 		}
 
 		if (state === "running") {
@@ -222,20 +222,20 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			// A print-mode run held for its children continues with it (`durable-turn.ts`).
 			wakeDurableTurn();
 
-			return busyState(openTools.values());
+			return receiptState.busyState(openTools.values());
 		}
 
 		if (wakes) {
 			pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 
-			return kind === "note" ? "idle; this note starts a turn" : "idle; this request starts a turn";
+			return receiptState.wakeState(kind);
 		}
 
 		// A note from anyone but a child, a print-mode session, session start, or a stopped session: recorded without a
 		// turn, read at the next one.
 		pi.sendMessage(message, { triggerTurn: false });
 
-		return delivery.stopped() ? STOPPED_STATE : "idle; it reads this at its next turn";
+		return delivery.stopped() ? receiptState.STOPPED_STATE : receiptState.IDLE_STATE;
 	}
 
 	/**
@@ -298,12 +298,16 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const answers = answersOpenQuestion(letter, sender.relation);
 		let state = show(message, activity, drafts, wakes, kind);
 
-		if (awaited !== undefined) state = waitingState(awaited, sender.relation, letter, answers);
+		if (awaited !== undefined) state = receiptState.waitingState(awaited, sender.relation, letter, answers);
 		noteShownLetter({ ...letter, from: message.details.from }, sender.relation);
 		noteChildQuestionShown(letter, sender.relation);
 		recovery.track(here.inbox, claimed, message, wakes);
 		// The parent's sync wait holds the steer until the child's result is in; say so instead of the open tool.
-		writeReceipt(here.inbox, { id: letter.id, verdict: "accepted", detail: sender.awaited ? AWAITED_STATE : state });
+		writeReceipt(here.inbox, {
+			id: letter.id,
+			verdict: "accepted",
+			detail: sender.awaited ? receiptState.AWAITED_STATE : state,
+		});
 
 		return Buffer.byteLength(content, "utf8");
 	}

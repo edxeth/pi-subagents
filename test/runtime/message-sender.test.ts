@@ -124,6 +124,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 			verdict: "dropped",
 			messageId: claimed.id,
 			text: "Dropped by scout: a rule refused it.",
+			reason: "a rule refused it",
 		});
 	});
 

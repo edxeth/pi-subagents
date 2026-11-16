@@ -88,6 +88,7 @@ import {
 	stopAfterCurrentSubagentBatch,
 } from "./runtime/state.ts";
 import { registerSubagentMessageRenderers } from "./tools/message-renderers.ts";
+import { registerSubagentMessageToolRenderer } from "./tools/subagent-message-render.ts";
 import { registerParentMessaging } from "./tools/parent-messaging.ts";
 import { registerSubagentResumeTool } from "./tools/resume-tool.ts";
 import { isHeadlessLaunchSession, markInitialPromptLaunchComplete } from "./tools/startup-invocation.ts";
@@ -567,6 +568,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	// With the spawning tools: a parent keeps its tool calls short for its children's messages (ADR 0007).
 	if (shouldRegister(SUBAGENT_TOOL_NAME)) registerBackgroundCommandTool(pi, shouldRegister);
 	registerSubagentMessageRenderers(pi, formatElapsed);
+	registerSubagentMessageToolRenderer(pi);
 
 	registerSubagentsView(pi, {
 		getShellReadyDelayMs,

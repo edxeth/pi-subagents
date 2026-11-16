@@ -165,6 +165,14 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		const text = textOf(result);
 		assert.match(text, /^Accepted by parent \(idle; this request starts a turn\)\. Message id: (m-[0-9a-f]{8})\. /);
 		assert.match(text, /Your question is open: keep working on what does not need the answer/);
+		// The screen shows the receiver's state from the details (`subagent-message-render.ts`).
+		assert.deepEqual(result.details, {
+			verdict: "accepted",
+			messageId: /Message id: (m-[0-9a-f]{8})/.exec(text)?.[1],
+			to: "parent",
+			kind: "question",
+			state: "idle; this request starts a turn",
+		});
 		assert.equal(result.terminate, undefined, "a live question does not end the turn");
 		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);

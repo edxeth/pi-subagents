@@ -22,7 +22,6 @@ import { recordedChildren } from "../session/child-launch-records.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { ROOT_MEMBER_ID } from "../session/tree-directory.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
-import { subagentMessageRenderers } from "./subagent-message-render.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 
 /**
@@ -244,6 +243,5 @@ export function registerParentMessaging(
 				kind,
 			);
 		},
-		renderers: subagentMessageRenderers,
 	});
 }

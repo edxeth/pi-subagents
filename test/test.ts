@@ -64,6 +64,8 @@ await import("./runtime/recovered-family.test.ts");
 
 await import("./runtime/message-envelope.test.ts");
 
+await import("./runtime/receipt-state.test.ts");
+
 await import("./runtime/message-receiver.test.ts");
 
 await import("./runtime/receiver-wake-rule.test.ts");
@@ -311,6 +313,8 @@ await import("./tools/overlay-detail-sections.test.ts");
 await import("./tools/overlay-completed-session.test.ts");
 
 await import("./tools/message-renderers.test.ts");
+
+await import("./tools/subagent-message-render.test.ts");
 
 await import("./tools/resume-renderers.test.ts");
 

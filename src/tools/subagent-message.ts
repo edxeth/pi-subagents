@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext, ToolRenderers } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { MessageKind } from "../session/inbox.ts";
 import type { MessageAddress } from "../runtime/message-family.ts";
 import { inFlightRefusal } from "../runtime/in-flight-letters.ts";
@@ -16,8 +16,8 @@ import type { AskParent } from "./child-question.ts";
  * (`parent-messaging.ts`) to message its running direct children; a subagent
  * gets it from the child extension graph (`child-messaging.ts`) to message
  * its parent and, when it can spawn, its own children. The file loads no
- * typebox, pi-ai or pi-tui at module level; renderers come in through the
- * options.
+ * typebox, pi-ai or pi-tui at module level; the main extension draws the
+ * tool (`registerSubagentMessageToolRenderer` in `subagent-message-render.ts`).
  */
 
 export interface SubagentMessageToolOptions {
@@ -37,7 +37,6 @@ export interface SubagentMessageToolOptions {
 	ledger: SendLedger;
 	/** A subagent's question to its own parent (`child-question.ts`); the top-level session has no parent. */
 	askParent?: AskParent;
-	renderers?: ToolRenderers;
 }
 
 const PARAMETER_DESCRIPTIONS = {
@@ -144,7 +143,6 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 		promptSnippet: "Send a short note or request to a running subagent.",
 		promptGuidelines: SUBAGENT_MESSAGE_GUIDELINES,
 		parameters: buildParams(),
-		...options.renderers,
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			const { to, message, kind: rawKind, reply_to: replyTo } = params;
 			const kind = rawKind === undefined ? "note" : isText(rawKind) ? readKind(rawKind) : undefined;

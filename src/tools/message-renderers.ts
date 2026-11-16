@@ -1,9 +1,10 @@
 import type { AgentToolResult, ExtensionAPI, KeybindingHints } from "@earendil-works/pi-coding-agent";
-import { Box, Text } from "@earendil-works/pi-tui";
+import { Box, mixColors, Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatElapsed as formatElapsedDefault } from "../runtime/elapsed-format.ts";
 import { formatFinalContextUsage } from "../runtime/final-context-usage.ts";
+import { envelopeBody } from "../runtime/message-envelope.ts";
 
 type ThemeLike = Parameters<Parameters<ExtensionAPI["registerMessageRenderer"]>[1]>[2];
 
@@ -70,11 +71,38 @@ const ATTENTION_DETAILS_SCHEMA = Type.Object({
 	count: Type.Number(),
 });
 
-/** A delivered tree message (ADR 0006); the receiver's runtime writes these details. */
+/** A delivered tree message (ADR 0006); the receiver's runtime writes these details (`incoming-letter.ts`). */
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
+	letterId: Type.Optional(Type.String()),
 	kind: Type.String(),
+	relation: Type.Optional(
+		Type.Union([
+			Type.Literal("parent"),
+			Type.Literal("child"),
+			Type.Literal("descendant"),
+			Type.Literal("sibling"),
+			Type.Literal("other"),
+		]),
+	),
 	from: Type.Object({ name: Type.String(), agent: Type.String() }),
+	replyTo: Type.Optional(Type.String()),
 });
+
+/** The icon of a received tree message; a sent one has its own (`subagent-message-render.ts`). */
+const RECEIVED_MESSAGE_ICON = "\u{1F4EC}";
+
+/** Lines of a message body before the expand hint. */
+const MESSAGE_PREVIEW_LINES = 4;
+
+/** How far a received message's background leans from the pending-tool grey toward Pi's custom-message label color. */
+const RECEIVED_MESSAGE_TINT = 0.22;
+
+/** What a tree message is called on screen: a reply when it answers one, else its kind; a note is a plain message. */
+const MESSAGE_NOUNS = new Map([
+	["note", "Message"],
+	["request", "Request"],
+	["question", "Question"],
+]);
 
 type SubagentBatchArgs = {
 	children?: BatchChildArgs[];
@@ -180,7 +208,7 @@ function extractSummary(rawContent: string, details: SubagentCompletionDetails |
 function appendExpandableLines(
 	lines: string[],
 	body: string,
-	options: RenderOptions,
+	options: Pick<RenderOptions, "expanded" | "keyHint">,
 	theme: ThemeLike,
 	maxCollapsedLines = 10,
 	color: "dim" | "toolOutput" = "dim",
@@ -202,6 +230,35 @@ function appendExpandableLines(
 				theme.fg("muted", ")"),
 		);
 	}
+}
+
+/**
+ * The header noun of a tree message: a question stays a question, since its sender waits for the answer, also when
+ * it answers an earlier message; another answer is a "Reply"; else its kind, "Message" for a note or an unknown kind.
+ */
+export function messageNoun(kind: string, replyTo: string | undefined): string {
+	if (kind !== "question" && replyTo) return "Reply";
+
+	return MESSAGE_NOUNS.get(kind) ?? "Message";
+}
+
+/** A tree message's text as the TUI shows it: its first lines, all of them when expanded. */
+export function formatMessageBody(
+	body: string,
+	options: Pick<RenderOptions, "expanded" | "keyHint">,
+	theme: ThemeLike,
+): string[] {
+	const lines: string[] = [];
+	appendExpandableLines(lines, body, options, theme, MESSAGE_PREVIEW_LINES, "toolOutput");
+
+	return lines;
+}
+
+/** A received message's background: tool calls keep Pi's greys, messages stand apart in any theme. */
+function receivedMessageBackground(theme: ThemeLike): (text: string) => string {
+	const bg = mixColors(theme.colors.toolPendingBg, theme.colors.customMessageLabel, RECEIVED_MESSAGE_TINT);
+
+	return (text) => theme.style(text, { bg });
 }
 
 export function formatTaskPreview(task: string | undefined, options: RenderOptions, theme: ThemeLike): string {
@@ -368,14 +425,18 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 			options,
 			() => {
 				const agentTag = details.from.agent ? theme.fg("dim", ` (${details.from.agent})`) : "";
-				const header = `${theme.fg("accent", "✉")} ${theme.fg("toolTitle", theme.bold(details.from.name))}${agentTag} ${theme.fg("dim", `· ${details.kind}`)}`;
-				const contentLines = [header];
+				const title = `${messageNoun(details.kind, details.replyTo)} received from`;
+				const header = `${RECEIVED_MESSAGE_ICON} ${theme.fg("toolTitle", theme.bold(title))} ${theme.fg("accent", theme.bold(details.from.name))}${agentTag}`;
+				// The model reads the whole envelope; the screen shows what the sender wrote when the split is certain.
+				const content = getContentText(message.content);
+				const { letterId, relation, from, replyTo } = details;
 
-				appendExpandableLines(contentLines, getContentText(message.content), options, theme, 4);
+				const body =
+					letterId && relation ? (envelopeBody(content, { letterId, relation, from, replyTo }) ?? content) : content;
 
-				return contentLines.join("\n");
+				return [header, ...formatMessageBody(body, options, theme)].join("\n");
 			},
-			(text) => theme.bg("toolPendingBg", text),
+			receivedMessageBackground(theme),
 		);
 	});
 

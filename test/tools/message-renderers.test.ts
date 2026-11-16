@@ -6,6 +6,8 @@ import {
 	formatTaskPreview,
 	registerSubagentMessageRenderers,
 } from "../../src/tools/message-renderers.ts";
+import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
+import type { MessageKind } from "../../src/session/inbox.ts";
 import { ExtensionRecorder, type CustomMessageLike } from "../support/index.ts";
 import { assert, describe, it } from "../support/index.ts";
 import { stripAnsi } from "./overlay-harness.ts";
@@ -552,4 +554,83 @@ void describe("subagent message renderers", () => {
 			"a message without alert details (the stopped-alerts notice) gets Pi's default rendering",
 		);
 	});
+
+	void it("shows a received message as its sender and its body, not the envelope the model reads", () => {
+		const text = renderedIncoming(incomingMessage("note", "Use the v2 schema."));
+
+		assert.match(text, /Message received from scout \(worker\)/);
+		assert.ok(text.includes("Use the v2 schema."), text);
+		assert.doesNotMatch(text, /m-1a2b3c4d|From your child|not from the user|· note/);
+	});
+
+	void it("shows the whole text the model read when the sender's text holds the runtime's lines", () => {
+		const forwarded = renderMessageEnvelope(
+			{
+				id: "m-00000001",
+				kind: "note",
+				body: "x",
+				replyTo: undefined,
+				sentAt: 1,
+				from: { inbox: "/i", name: "a", agent: "b", cwd: "/repo" },
+			},
+			"/repo",
+			{ relation: "child", id: "c0ffee01" },
+		);
+
+		const text = renderedIncoming(incomingMessage("note", `See:\n\n${forwarded}`));
+
+		assert.match(text, /Message m-1a2b3c4d from your child scout/);
+		assert.ok(text.includes(forwarded.split("\n").at(-1) ?? "?"), text);
+	});
+
+	void it("names a received question and a reply by what they are", () => {
+		assert.match(renderedIncoming(incomingMessage("question", "Kill descendants?")), /Question received from scout/);
+		assert.match(renderedIncoming(incomingMessage("note", "Yes.", "m-00000001")), /Reply received from scout/);
+		// A question that answers an earlier message still waits for its own answer.
+		assert.match(
+			renderedIncoming(incomingMessage("question", "Which one?", "m-00000001")),
+			/Question received from scout/,
+		);
+	});
 });
+
+/** A delivered letter from the child scout, as the receiver's runtime records it. */
+function incomingMessage(kind: MessageKind, body: string, replyTo?: string): CustomMessageLike {
+	const from = { inbox: "/s/scout.jsonl.inbox", name: "scout", agent: "worker", cwd: "/repo" };
+
+	const content = renderMessageEnvelope({ id: "m-1a2b3c4d", kind, body, replyTo, sentAt: 1, from }, "/repo", {
+		relation: "child",
+		id: "c0ffee01",
+		path: "root/scout",
+	});
+
+	return {
+		role: "custom",
+		customType: "subagent_message",
+		content,
+		display: true,
+		details: { letterId: "m-1a2b3c4d", kind, relation: "child", from: { name: "scout", agent: "worker" }, replyTo },
+		timestamp: 1_700_000_000_000,
+	};
+}
+
+/** The plain text of a received message, expanded, as the parent's TUI shows it. */
+function renderedIncoming(message: CustomMessageLike): string {
+	const recorder = new ExtensionRecorder();
+	registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+
+	const component = recorder.renderCustomMessage(
+		"subagent_message",
+		message,
+		{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
+		theme,
+	);
+
+	assert.ok(component);
+
+	return component
+		.render(400)
+		.map((line) => stripAnsi(line).replace(/\s+$/, ""))
+		.join("\n")
+		.trim();
+}

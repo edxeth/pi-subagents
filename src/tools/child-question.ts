@@ -44,13 +44,23 @@ export interface ParentQuestion {
 	log(entry: QuestionLog): void;
 }
 
+/** What a question's tool result records; the TUI draws its status line from it (`subagent-message-render.ts`). */
+export interface QuestionResultDetails {
+	verdict: string;
+	messageId?: string;
+	to: string;
+	kind: "question";
+	/** The receiver's state that an accepted receipt names. */
+	state?: string;
+}
+
 export type AskParent = (
 	question: ParentQuestion,
 	signal: AbortSignal | undefined,
 	ctx: ExtensionContext,
-) => Promise<AgentToolResult<Record<string, string>>>;
+) => Promise<AgentToolResult<QuestionResultDetails>>;
 
-function textResult(text: string, details: Record<string, string>): AgentToolResult<Record<string, string>> {
+function textResult(text: string, details: QuestionResultDetails): AgentToolResult<QuestionResultDetails> {
 	return { content: [{ type: "text", text }], details };
 }
 
@@ -133,9 +143,19 @@ export function createAskParent(
 				watchLateReceipt(ctx);
 			}
 
+			const details: QuestionResultDetails = {
+				verdict: receipt.verdict,
+				messageId: receipt.messageId,
+				to,
+				kind: "question",
+			};
+
+			// The screen shows the receiver's state (`subagent-message-render.ts`); a queued receipt has none.
+			if (receipt.state !== undefined) details.state = receipt.state;
+
 			return textResult(
 				`${receipt.text} ${busyNote(receipt)}Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. ${waitHint}`,
-				{ verdict: receipt.verdict, messageId: receipt.messageId, to, kind: "question" },
+				details,
 			);
 		}
 

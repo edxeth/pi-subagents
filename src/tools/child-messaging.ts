@@ -47,8 +47,9 @@ import { installLateReceiptWatch } from "./late-receipt-watch.ts";
  * The tool is not registered with `PI_SUBAGENT_DISABLE_MESSAGING=1` (which
  * also removes the receiver), with `message-to: none`, when `deny-tools`
  * removes it, in an `llm-as-a-verifier` attempt, in the timeout wrap-up run,
- * or when the child can reach nobody. No renderers: they need pi-tui, which
- * this graph never loads.
+ * or when the child can reach nobody. It has no renderers, since they need
+ * pi-tui, which this graph never loads: a child that also loads the main
+ * extension gets them from its renderer resolver (`subagent-message-render.ts`).
  *
  * Waiting for an answer (ticket 14): a background child that can ask its
  * parent (`canAskParent`: its `message-to` reaches the parent and `deny-tools`
