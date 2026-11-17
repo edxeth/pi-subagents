@@ -210,13 +210,63 @@ export function childBranchName(agent: string, childId: string): string {
 	return `${BRANCH_NAMESPACE}/${safeNameSegment(agent, "agent")}/${childId}`;
 }
 
+/** Longest title slug in an attempt branch; a longer slug is cut at its last word boundary. */
+const TITLE_SLUG_LENGTH = 40;
+
 /**
- * The branch of LLM-as-a-Verifier attempt `index` (1-based) of run `runId`:
- * `pi-subagents/vf/<run>/w<i>`. The run id's leading `vf-` is dropped, so
- * the name carries "vf" once, and the rest is made valid for a ref.
+ * The launch title as lowercase ASCII words joined by `-`: accents are
+ * dropped (`Ü` → `u`), every other character separates words, and the
+ * result keeps whole words up to `TITLE_SLUG_LENGTH` (only a first word
+ * longer than that is cut). Empty when the title
+ * holds no ASCII letter or digit.
  */
-export function vfAttemptBranchName(runId: string, index: number): string {
-	return `${BRANCH_NAMESPACE}/vf/${safeNameSegment(runId.replace(/^vf-/, ""), "run")}/w${index}`;
+function titleSlug(title: string): string {
+	const words = title
+		.normalize("NFKD")
+		.replace(/\p{M}/gu, "")
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.filter((word) => word !== "");
+
+	let slug = "";
+
+	for (const word of words) {
+		const next = slug === "" ? word : `${slug}-${word}`;
+
+		if (next.length > TITLE_SLUG_LENGTH) return slug || word.slice(0, TITLE_SLUG_LENGTH);
+		slug = next;
+	}
+
+	return slug;
+}
+
+/**
+ * The branch of LLM-as-a-Verifier attempt `index` (1-based) of a run:
+ * `verifier/<title slug>-<run suffix>/attempt-<i>`. The slug is made from the
+ * launch title (`run` when the title gives none), and the suffix is the
+ * random last part of the run id, which keeps two runs with one title apart
+ * and ties the branch to its run.
+ */
+export function vfAttemptBranchName(run: { id: string; title: string }, index: number): string {
+	return `verifier/${titleSlug(run.title) || "run"}-${runSuffix(run.id)}/attempt-${index}`;
+}
+
+/** The random last part of a run id, made valid for a ref. */
+function runSuffix(runId: string): string {
+	return safeNameSegment(runId.slice(runId.lastIndexOf("-") + 1), "run");
+}
+
+/**
+ * Whether `branch` is the name of attempt `index` of run `runId`: the current
+ * `vfAttemptBranchName` form with any title, or `pi-subagents/vf/<run>/w<i>`,
+ * the name a version-4 run started before the title naming still records.
+ */
+export function isVfAttemptBranchOf(branch: string, runId: string, index: number): boolean {
+	const legacy = `pi-subagents/vf/${safeNameSegment(runId.replace(/^vf-/, ""), "run")}/w${index}`;
+
+	return (
+		branch === legacy || (branch.startsWith("verifier/") && branch.endsWith(`-${runSuffix(runId)}/attempt-${index}`))
+	);
 }
 
 /** The rescue branch `pi-subagents/<agent>/<child id>-rescue-<n>`, which saves a capture made while the child was off its child branch. */

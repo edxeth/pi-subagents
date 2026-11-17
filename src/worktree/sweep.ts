@@ -230,7 +230,7 @@ async function captureStoppedChild(
 	child: SweptChild,
 	folder: string,
 	record: WorktreeRecord,
-	attempt: { runId: string; index: number } | undefined,
+	attempt: { runId: string; index: number; branch: string } | undefined,
 ): Promise<void> {
 	const outcome = await captureRecordedWorktree({ commonDir: run.commonDir, folder, record, attempt });
 
@@ -327,7 +327,9 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	const attempt = attemptRun?.attempt ? { runId: attemptRun.runId, index: attemptRun.attempt.index } : undefined;
+	const attempt = attemptRun?.attempt
+		? { runId: attemptRun.runId, index: attemptRun.attempt.index, branch: attemptRun.attempt.branch }
+		: undefined;
 
 	await captureStoppedChild(run, child, folder, record, attempt);
 

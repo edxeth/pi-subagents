@@ -130,7 +130,10 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		// The winner's branch is handed back, the final run's folders are removed, branches stay.
 		assert.equal(manifest.result?.apply, null, "nothing is staged");
 		assert.equal(manifest.result?.handoff?.branch, manifest.request.candidates[0].internalBranch);
-		assert.equal(manifest.request.candidates[0].internalBranch, `pi-subagents/vf/${runId.replace(/^vf-/, "")}/w1`);
+		assert.equal(
+			manifest.request.candidates[0].internalBranch,
+			`verifier/vf-test-run-${runId.slice(runId.lastIndexOf("-") + 1)}/attempt-1`,
+		);
 		assert.equal(existsSync(manifest.request.candidates[0].worktree), false, "folder removed once final");
 		assert.equal(run(repo, "show", `${manifest.request.candidates[0].internalBranch}:change.txt`), "good change");
 		assert.equal(run(repo, "status", "--porcelain"), "", "the parent checkout is unchanged");
@@ -534,7 +537,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			assert.equal(existsSync(spec.recordsFolder), false, `the records folder ${spec.recordsFolder} was removed`);
 		}
 
-		assert.equal(run(repo, "branch", "--list", "pi-subagents/vf/*"), "", "the attempt branches were deleted");
+		assert.equal(run(repo, "branch", "--list", "verifier/*"), "", "the attempt branches were deleted");
 		assert.equal(
 			run(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)?.length,
 			1,

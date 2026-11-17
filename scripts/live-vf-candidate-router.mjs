@@ -11,13 +11,18 @@
  *   VF_E2E_REAL_PI      — real pi command for the other slots (default: pi)
  */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 
 const args = process.argv.slice(2);
 
-const slot = /-w(\d+)$/.exec(basename(process.cwd()))?.[1] ?? "";
+// The attempt branch `verifier/<title>-<suffix>/attempt-<i>` names the slot; the worktree folder is the child id.
+const branch = execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).trim();
+
+const slot = /\/attempt-(\d+)$/.exec(branch)?.[1] ?? "";
+
+if (slot === "") throw new Error(`candidate router: no attempt slot in the branch "${branch}" of ${process.cwd()}`);
 
 const session = process.env.PI_SUBAGENT_SESSION ?? "";
 

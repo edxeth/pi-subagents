@@ -69,7 +69,9 @@ const RUN_RECORD_VIEW_SCHEMA = Type.Object({
 	runId: Type.String(),
 	state: Type.String(),
 	request: Type.Object({
-		candidates: Type.Array(Type.Object({ index: Type.Integer(), childId: Type.Optional(Type.String()) })),
+		candidates: Type.Array(
+			Type.Object({ index: Type.Integer(), internalBranch: Type.String(), childId: Type.Optional(Type.String()) }),
+		),
 	}),
 	candidates: Type.Array(
 		Type.Object({ index: Type.Integer(), pid: Type.Union([Type.Integer(), Type.Null()]), pgid: Type.Integer() }),
@@ -82,8 +84,10 @@ const RUN_RECORD_VIEW_SCHEMA = Type.Object({
 
 /** One attempt as its run record describes it. */
 export interface RecordedAttempt {
-	/** 1-based attempt index; the attempt branch is `vfAttemptBranchName(runId, index)`. */
+	/** 1-based attempt index. */
 	index: number;
+	/** The attempt branch the run record names. */
+	branch: string;
 	/** The attempt process the supervisor spawned (it leads its own group), or null when none was recorded. */
 	identity: ProcessIdentity | null;
 }
@@ -124,5 +128,5 @@ export async function readAttemptRunState(
 	// Attempts are spawned detached, so the process leads its own group: pid and pgid agree.
 	const identity = runtime && runtime.pgid > 0 ? { pid: runtime.pid ?? runtime.pgid, pgid: runtime.pgid } : null;
 
-	return { final: true, attempt: { index: spec.index, identity } };
+	return { final: true, attempt: { index: spec.index, branch: spec.internalBranch, identity } };
 }

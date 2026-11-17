@@ -72,7 +72,10 @@ export interface VerifiedCandidateSpec {
 	sessionFile: string;
 	/** Absolute path of this candidate's git worktree (deterministic name). */
 	worktree: string;
-	/** The attempt branch (version 4: `pi-subagents/vf/<run>/w<i>`; earlier: `vf/<run>/w<i>`). */
+	/**
+	 * The attempt branch. Version 4: `verifier/<title slug>-<run suffix>/attempt-<i>` (`vfAttemptBranchName`),
+	 * or `pi-subagents/vf/<run>/w<i>` for a run started before that name; earlier versions: `vf/<run>/w<i>`.
+	 */
 	internalBranch: string;
 	/** Version 4: the attempt's child id, the short form of the random id in its session file name. */
 	childId?: string;

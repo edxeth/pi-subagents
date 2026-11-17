@@ -31,7 +31,7 @@ import type { VerifiedRunLaunchSnapshot } from "./attempt-types.ts";
 /**
  * The parent's half of LLM-as-a-Verifier attempts on child worktrees: one
  * launch snapshot of the parent checkout, one child worktree per attempt on
- * `pi-subagents/vf/<run>/w<i>`, owned by the run.
+ * `verifier/<title slug>-<run suffix>/attempt-<i>`, owned by the run.
  *
  * Claims: the parent takes each attempt's claim before `git worktree add`
  * and holds it until the supervisor process exists; then it hands the claim
@@ -112,10 +112,16 @@ export interface PlannedAttempt {
 	cwd: string;
 }
 
-/** Fix the names of attempt `index` of run `runId` from its pre-chosen session file. */
+/** The run as attempt names need it: its id and its launch title. */
+export interface AttemptRunName {
+	id: string;
+	title: string;
+}
+
+/** Fix the names of attempt `index` of `run` from its pre-chosen session file. */
 async function planAttempt(
 	snapshot: VerifiedRunLaunchSnapshot,
-	runId: string,
+	run: AttemptRunName,
 	index: number,
 	sessionFile: string,
 ): Promise<PlannedAttempt> {
@@ -131,7 +137,7 @@ async function planAttempt(
 		sessionFile,
 		childSessionId,
 		childId,
-		branch: vfAttemptBranchName(runId, index),
+		branch: vfAttemptBranchName(run, index),
 		worktreePath,
 		recordsFolder: recordsFolder(snapshot.commonDir, childId),
 		cwd: join(worktreePath, snapshot.relativeCwd),
@@ -165,7 +171,7 @@ export function attemptWorktree(
  */
 export async function planAttempts(
 	snapshot: VerifiedRunLaunchSnapshot,
-	runId: string,
+	run: AttemptRunName,
 	sessionDir: string,
 	count: number,
 ): Promise<PlannedAttempt[]> {
@@ -173,7 +179,7 @@ export async function planAttempts(
 
 	for (let index = 1; index <= count; index += 1) {
 		// oxlint-disable-next-line no-await-in-loop -- in index order; each resolves one path.
-		attempts.push(await planAttempt(snapshot, runId, index, generateSubagentSessionFile(sessionDir)));
+		attempts.push(await planAttempt(snapshot, run, index, generateSubagentSessionFile(sessionDir)));
 	}
 
 	return attempts;

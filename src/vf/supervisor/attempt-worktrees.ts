@@ -214,7 +214,7 @@ async function captureStoppedAttempt(manifest: VerifiedRunManifest, runtime: Ver
 
 	try {
 		const record = await readRecord(folder);
-		const attempt = { runId: manifest.runId, index: spec.index };
+		const attempt = { runId: manifest.runId, index: spec.index, branch: spec.internalBranch };
 
 		const outcome = await captureRecordedWorktree({
 			commonDir: snapshot.commonDir,
@@ -347,7 +347,7 @@ async function finalizeAttempt(
 			);
 		}
 
-		const attempt = { runId: manifest.runId, index: spec.index };
+		const attempt = { runId: manifest.runId, index: spec.index, branch: spec.internalBranch };
 		const outcome = await captureRecordedWorktree({ commonDir: snapshot.commonDir, folder, record, attempt });
 
 		if (outcome.kind === "removed")

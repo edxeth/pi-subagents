@@ -23,6 +23,10 @@
  *     the verifier needs them to rank candidates. It is never inferred from the
  *     candidate model. Credentials come from the provider's usual sources
  *     (Pi config or the provider's exported API key); this script never prints them.
+ *     PI_SUBAGENT_VF_E2E_MOCK_VERIFIER=1 replaces it with the runner's mock
+ *     verifier (no provider call; it grades a trace that shows a passing test
+ *     run over one that does not), for callers without a logprobs backend.
+ *     Everything else, the candidates included, stays real.
  * With the opt-in set, a missing model ref fails before any resource is created.
  * Verifier runtime: the venv named by PI_SUBAGENT_LLM_VERIFIER_VENV when the
  * caller sets it, otherwise a fresh one provisioned under the run's temp root
@@ -68,7 +72,15 @@ if (process.env.PI_SUBAGENT_ALLOW_VERIFIED_E2E !== "1") {
 	);
 }
 
-const verifierModelRef = process.env.PI_SUBAGENT_VF_E2E_VERIFIER_MODEL?.trim();
+const mockVerifier = process.env.PI_SUBAGENT_VF_E2E_MOCK_VERIFIER === "1";
+
+/** The model the mock verifier's profile names; the mock answers in its place and no call reaches it. */
+const MOCK_VERIFIER_MODEL = "deepseek/deepseek-v4-flash";
+
+/** Only a candidate that ran the tests after its fix shows this line of Node's test runner (spec: "ℹ fail 0", tap: "# fail 0"). */
+const MOCK_GOOD_MARKER = "fail 0";
+
+const verifierModelRef = mockVerifier ? MOCK_VERIFIER_MODEL : process.env.PI_SUBAGENT_VF_E2E_VERIFIER_MODEL?.trim();
 
 if (!verifierModelRef) {
 	fail("Set PI_SUBAGENT_VF_E2E_VERIFIER_MODEL=provider/model[:thinking] to a logprobs-capable verifier model.");
@@ -188,6 +200,8 @@ for (const name of [
 	delete process.env[name];
 }
 
+if (mockVerifier) process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: MOCK_GOOD_MARKER });
+
 process.env.PI_CODING_AGENT_DIR = configDir;
 
 process.env.PI_ARTIFACT_PROJECT_ROOT = artifactsRoot;
@@ -232,12 +246,21 @@ writeFileSync(
 		"llm-as-a-verifier: true",
 		"llm-as-a-verifier-candidates: 3",
 		"llm-as-a-verifier-criteria: code-change",
-		`llm-as-a-verifier-model: ${verifierModel.normalizedRef}`,
+		`llm-as-a-verifier-model: ${mockVerifier ? "mock-verifier" : verifierModel.normalizedRef}`,
 		"---",
 		"You are a careful code-fixing worker. Reproduce failures before editing, keep changes minimal, and verify with the project's own test command before reporting.",
 		"",
 	].join("\n"),
 );
+
+if (mockVerifier) {
+	// The profile only has to resolve: the mock replaces the client before any call, the capability probe included.
+	mkdirSync(join(repo, ".pi", "agents", "verifiers"), { recursive: true });
+	writeFileSync(
+		join(repo, ".pi", "agents", "verifiers", "mock-verifier.md"),
+		`---\nmodel: ${MOCK_VERIFIER_MODEL}\nenv: |\n  DEEPSEEK_API_KEY=mock-verifier-key\n---\n`,
+	);
+}
 
 git(repo, "init", "-q", "-b", "main");
 
@@ -304,7 +327,7 @@ const task =
 	"run the tests again to confirm, and finish with a short report. Do not modify the test file.";
 
 console.error(
-	`[vf-e2e] launching verified fan-out (3 candidates, code-change criteria, ${verifierModel.normalizedRef} verifier)...`,
+	`[vf-e2e] launching verified fan-out (3 candidates, code-change criteria, ${mockVerifier ? "mock" : verifierModel.normalizedRef} verifier)...`,
 );
 
 const launchStartedAt = Date.now();
@@ -317,12 +340,14 @@ const { running, runDir } = await launchVerifiedFanOut(
 
 let result;
 
+let runTimer;
+
 try {
 	result = await Promise.race([
 		running.completionPromise,
-		new Promise((_, reject) =>
-			setTimeout(() => reject(new Error(`run did not finish within ${RUN_TIMEOUT_MS}ms`)), RUN_TIMEOUT_MS),
-		),
+		new Promise((_, reject) => {
+			runTimer = setTimeout(() => reject(new Error(`run did not finish within ${RUN_TIMEOUT_MS}ms`)), RUN_TIMEOUT_MS);
+		}),
 	]);
 } catch (error) {
 	try {
@@ -390,7 +415,7 @@ assert(
 
 assert(selection.winnerIndex !== BROKEN_SLOT, "winner must be a real candidate");
 
-assert(selection.usage.calls > 0 && selection.usage.inputTokens > 0, "live verifier usage recorded");
+assert(selection.usage.calls > 0 && selection.usage.inputTokens > 0, "verifier usage recorded");
 
 assert(selection.model === verifierModel.modelId, `verifier model echo: ${selection.model}`);
 
@@ -410,6 +435,30 @@ assert(!/\[Command\] node/.test(brokenTrace), "broken trace never runs a command
 const winnerTrace = readFileSync(join(runDir, "traces", `w${selection.winnerIndex}.txt`), "utf8");
 
 assert(/--test|stats\.test\.js/.test(winnerTrace), "winner trace shows real verification");
+
+// The verifier (the mock above all) only ranks traces: the winner's branch itself must hold the fix, and the
+// unchanged test file must pass in full against it.
+assert(
+	git(repo, "diff", "--name-only", baseCommit, handoff.branch, "--", "test") === "",
+	"the winner left the test file unchanged",
+);
+
+const winnerCheck = join(tmpRoot, "winner-check");
+
+mkdirSync(join(winnerCheck, "lib"), { recursive: true });
+
+mkdirSync(join(winnerCheck, "test"), { recursive: true });
+
+writeFileSync(join(winnerCheck, "lib", "stats.js"), git(repo, "show", `${handoff.branch}:lib/stats.js`));
+
+writeFileSync(join(winnerCheck, "test", "stats.test.js"), STATS_TEST);
+
+const winnerTest = spawnSync(process.execPath, ["--test", "test/stats.test.js"], {
+	cwd: winnerCheck,
+	encoding: "utf8",
+});
+
+assert(winnerTest.status === 0, `the complete fixture test fails on the winner's branch: ${winnerTest.stdout}`);
 
 // Real pi candidates really ran on the requested model with byte-identical prompts.
 const captures = readdirSync(captureDir).filter((name) => name.startsWith("argv-"));
@@ -443,8 +492,12 @@ for (const attempt of manifest.result?.attempts ?? []) {
 	);
 }
 
+const runSuffix = manifest.runId.slice(manifest.runId.lastIndexOf("-") + 1);
+
 for (const candidate of manifest.request.candidates) {
 	const branch = candidate.internalBranch;
+	// The launch title "VF live e2e" names the branch; the run id's random part keeps it unique.
+	assert(branch === `verifier/vf-live-e2e-${runSuffix}/attempt-${candidate.index}`, `attempt branch name: ${branch}`);
 	const refCheck = spawnSync("git", ["-C", repo, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
 	assert(refCheck.status === 0, `candidate branch ${branch} must be retained for audit`);
 }
@@ -461,5 +514,7 @@ console.error(
 
 console.error(`[vf-e2e] artifacts: ${runDir}`);
 
-// Now, not at "exit": the run timeout's timer keeps the process alive after a pass.
+// Now, not at "exit"; the cleared timer lets the process end.
+clearTimeout(runTimer);
+
 removeTmpRoot();

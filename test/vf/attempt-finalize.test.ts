@@ -290,7 +290,7 @@ void describe("VF attempt claims, stop capture, and handoff (real git, no superv
 			assert.equal(existsSync(spec.recordsFolder ?? ""), false, "the records folder goes");
 		}
 
-		assert.equal(gitLine(fixture.repo, ["branch", "--list", "pi-subagents/vf/*"]), "", "no attempt ran on its branch");
+		assert.equal(gitLine(fixture.repo, ["branch", "--list", "verifier/*"]), "", "no attempt ran on its branch");
 	});
 });
 

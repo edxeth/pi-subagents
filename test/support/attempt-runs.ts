@@ -38,7 +38,13 @@ export async function provisionAttemptRun(runId: string, count: number): Promise
 	mkdirSync(runDir, { recursive: true });
 	const checkout = await describeAttemptSource(repo);
 	const snapshot = await takeAttemptLaunchSnapshot(checkout, join(outer, "worktrees"));
-	const plans = await planAttempts(snapshot.launchSnapshot, runId, join(outer, "sessions"), count);
+
+	const plans = await planAttempts(
+		snapshot.launchSnapshot,
+		{ id: runId, title: "Attempt run" },
+		join(outer, "sessions"),
+		count,
+	);
 
 	const attempts = await createAttemptWorktrees({
 		checkout,

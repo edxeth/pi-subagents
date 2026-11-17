@@ -55,7 +55,7 @@ async function startRun(count: number): Promise<Fixture> {
 			root,
 			childId,
 			agent: AGENT,
-			branch: vfAttemptBranchName(RUN_ID, index),
+			branch: vfAttemptBranchName({ id: RUN_ID, title: "Sweep test" }, index),
 			record: {
 				childSessionId: `${childId}-session`,
 				childId,

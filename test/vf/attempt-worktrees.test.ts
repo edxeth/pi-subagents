@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import * as fc from "fast-check";
 import {
 	createAttemptWorktrees,
 	describeAttemptSource,
@@ -13,6 +14,7 @@ import { createChildWorktree, type CreatedWorktree } from "../../src/worktree/cr
 import {
 	childWorktreePath,
 	describeCheckout,
+	isVfAttemptBranchOf,
 	listProtectedRoots,
 	repositoryKey,
 	vfAttemptBranchName,
@@ -25,7 +27,7 @@ import { assert, createTestDir, join } from "../support/index.ts";
 /**
  * VF attempts on the shared child-worktree primitives: an attempt is a child
  * worktree created from the run's one launch snapshot on the branch
- * `pi-subagents/vf/<run>/w<i>`, owned by its run, and captured by the same
+ * `verifier/<title slug>-<run suffix>/attempt-<i>`, owned by its run, and captured by the same
  * routine as every other child. Replaces the earlier
  * `test/vf/worktrees.test.ts`, which covered a clean-tree preflight, sibling
  * folders, `vf/<run>/w<i>` branches, and forced removal; VF attempts use none
@@ -35,6 +37,8 @@ import { assert, createTestDir, join } from "../support/index.ts";
 const AGENT = "vf-worker";
 
 const RUN_ID = "vf-20261023-101530-ab12cd34";
+
+const RUN = { id: RUN_ID, title: "Login redirect fix" };
 
 const CHILD_ID = "0a1b2c3d4e5f";
 
@@ -61,7 +65,7 @@ async function createAttempt(parent: Parent, index: number, childId = CHILD_ID):
 		root: parent.root,
 		childId,
 		agent: AGENT,
-		branch: vfAttemptBranchName(RUN_ID, index),
+		branch: vfAttemptBranchName(RUN, index),
 		record: {
 			childSessionId: `${childId}-session`,
 			childId,
@@ -75,14 +79,57 @@ async function createAttempt(parent: Parent, index: number, childId = CHILD_ID):
 }
 
 void describe("VF attempt branch names", () => {
-	void it("names attempt branches pi-subagents/vf/<run>/w<i> with one vf- and ref-safe characters", () => {
-		assert.equal(vfAttemptBranchName(RUN_ID, 2), "pi-subagents/vf/20261023-101530-ab12cd34/w2");
-		assert.equal(vfAttemptBranchName("vf-a b/c..d.lock", 1), "pi-subagents/vf/a-b-c.d/w1");
-		assert.equal(vfAttemptBranchName("vf-", 3), "pi-subagents/vf/run/w3");
+	// Requirement: the branch says what the run was for (its title) and stays unique by the run id's random part.
+	void it("names attempt branches verifier/<title slug>-<run suffix>/attempt-<i>", () => {
+		const cases: Array<[title: string, expected: string]> = [
+			["Login redirect fix", "verifier/login-redirect-fix-ab12cd34/attempt-2"],
+			["  Fix: the `~^:?*[\\ parser..lock  ", "verifier/fix-the-parser-lock-ab12cd34/attempt-2"],
+			["Überprüfe API-Änderung", "verifier/uberprufe-api-anderung-ab12cd34/attempt-2"],
+			["日本語のタイトル", "verifier/run-ab12cd34/attempt-2"],
+			["", "verifier/run-ab12cd34/attempt-2"],
+			// Cut at the last word boundary within 40 characters, never inside a word.
+			[
+				"Rewrite the session restore path to survive a torn manifest write",
+				"verifier/rewrite-the-session-restore-path-to-ab12cd34/attempt-2",
+			],
+			// A first word longer than the limit is cut: part of the title says more than the `run` fallback.
+			[`${"a".repeat(45)} tail`, `verifier/${"a".repeat(40)}-ab12cd34/attempt-2`],
+		];
 
-		const checked = gitLine(createTestDir(), ["check-ref-format", "--branch", vfAttemptBranchName("vf-.x~y^z", 1)]);
+		for (const [title, expected] of cases) {
+			assert.equal(vfAttemptBranchName({ id: RUN_ID, title }, 2), expected, `title ${JSON.stringify(title)}`);
+		}
+	});
 
-		assert.equal(checked, "pi-subagents/vf/x-y-z/w1");
+	// Requirement: capture accepts a branch only as a name of its own run and index, also the pre-title name of a version-4 run.
+	void it("matches an attempt branch to its run and index in the current and the earlier form", () => {
+		const branch = vfAttemptBranchName(RUN, 2);
+
+		assert.equal(isVfAttemptBranchOf(branch, RUN_ID, 2), true);
+		assert.equal(isVfAttemptBranchOf("pi-subagents/vf/20261023-101530-ab12cd34/w2", RUN_ID, 2), true);
+		assert.equal(isVfAttemptBranchOf(branch, RUN_ID, 1), false);
+		assert.equal(isVfAttemptBranchOf(branch, "vf-20261023-101530-ffffffff", 2), false);
+		assert.equal(isVfAttemptBranchOf("pi-subagents/vf/20261023-101530-ab12cd34/w2", RUN_ID, 12), false);
+		assert.equal(isVfAttemptBranchOf("verifier/x-ab12cd34/attempt-12", RUN_ID, 2), false);
+	});
+
+	// Property: every title gives a valid branch in the verifier namespace that keeps the run suffix and the index.
+	void it("gives a valid, bounded branch for any title", () => {
+		const scratch = createTestDir();
+
+		fc.assert(
+			fc.property(fc.string({ unit: "binary", maxLength: 120 }), fc.integer({ min: 1, max: 99 }), (title, index) => {
+				const branch = vfAttemptBranchName({ id: RUN_ID, title }, index);
+				const match = /^verifier\/([a-z0-9-]+)-ab12cd34\/attempt-(\d+)$/.exec(branch);
+
+				assert.ok(match, branch);
+				assert.ok(match[1].length <= 40, branch);
+				assert.equal(Number(match[2]), index);
+				// Git is the oracle for validity.
+				assert.equal(gitLine(scratch, ["check-ref-format", "--branch", branch]), branch);
+			}),
+			{ numRuns: 60 },
+		);
 	});
 });
 
@@ -102,7 +149,7 @@ void describe("VF attempt worktrees (real git)", () => {
 		const created = await createAttempt(parent, 2);
 		const commonDir = realpathSync(join(parent.repo, ".git"));
 
-		assert.equal(created.branch, "pi-subagents/vf/20261023-101530-ab12cd34/w2");
+		assert.equal(created.branch, "verifier/login-redirect-fix-ab12cd34/attempt-2");
 		assert.equal(created.worktreePath, childWorktreePath(parent.root, repositoryKey(commonDir), CHILD_ID));
 		assert.equal(gitLine(created.worktreePath, ["symbolic-ref", "--short", "HEAD"]), created.branch);
 		assert.equal(readFileSync(join(created.worktreePath, "a.txt"), "utf8"), "alpha, edited\n");
@@ -145,7 +192,7 @@ void describe("VF attempt worktrees (real git)", () => {
 			agent: AGENT,
 			childId: CHILD_ID,
 			commonDir: join(parent.repo, ".git"),
-			attempt: { runId: RUN_ID, index: 1 },
+			attempt: { runId: RUN_ID, index: 1, branch: vfAttemptBranchName(RUN, 1) },
 		});
 
 		assert.equal(outcome.kind, "removed", JSON.stringify(outcome));
@@ -154,7 +201,7 @@ void describe("VF attempt worktrees (real git)", () => {
 		assert.equal(gitLine(parent.repo, ["show", `${created.branch}:change.txt`]), "attempt change");
 	});
 
-	void it("refuses to capture an attempt whose branch is not the attempt branch of its run and index", async () => {
+	void it("refuses to capture an attempt whose branch is not the attempt branch its run record names", async () => {
 		const parent = startParent();
 		const created = await createAttempt(parent, 1);
 		writeFileSync(join(created.worktreePath, "change.txt"), "attempt change\n");
@@ -168,12 +215,21 @@ void describe("VF attempt worktrees (real git)", () => {
 			commonDir: join(parent.repo, ".git"),
 		};
 
-		for (const attempt of [undefined, { runId: RUN_ID, index: 2 }, { runId: "vf-other", index: 1 }]) {
+		const otherAttempts = [
+			undefined,
+			{ runId: RUN_ID, index: 1, branch: vfAttemptBranchName(RUN, 2) },
+			{ runId: "vf-other", index: 1, branch: vfAttemptBranchName({ id: "vf-other", title: RUN.title }, 1) },
+			// A run record whose index or run does not match the branch it names: the branch alone must not vouch.
+			{ runId: RUN_ID, index: 2, branch: created.branch },
+			{ runId: "vf-other", index: 1, branch: created.branch },
+		];
+
+		for (const attempt of otherAttempts) {
 			// oxlint-disable-next-line no-await-in-loop -- each refusal must leave the same state for the next one.
 			const outcome = await captureWorktree({ ...input, attempt });
 
 			assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
-			assert.match(outcome.kind === "kept" ? outcome.reason : "", /is not the child branch/);
+			assert.match(outcome.kind === "kept" ? outcome.reason : "", /not the child branch/);
 			assert.equal(gitLine(parent.repo, ["rev-parse", created.branch]), created.record.snapshotCommit);
 		}
 
@@ -193,7 +249,7 @@ void describe("VF attempt worktrees (real git)", () => {
 			agent: AGENT,
 			childId: CHILD_ID,
 			commonDir: join(parent.repo, ".git"),
-			attempt: { runId: RUN_ID, index: 3 },
+			attempt: { runId: RUN_ID, index: 3, branch: vfAttemptBranchName(RUN, 3) },
 		});
 
 		assert.equal(outcome.kind, "rescued", JSON.stringify(outcome));
@@ -207,7 +263,13 @@ void describe("VF attempt worktrees (real git)", () => {
 async function planTwoAttempts(parent: Parent, runId: string) {
 	const checkout = await describeAttemptSource(parent.repo);
 	const snapshot = await takeAttemptLaunchSnapshot(checkout, parent.root);
-	const plans = await planAttempts(snapshot.launchSnapshot, runId, join(parent.outer, "sessions"), 2);
+
+	const plans = await planAttempts(
+		snapshot.launchSnapshot,
+		{ id: runId, title: "Two attempts" },
+		join(parent.outer, "sessions"),
+		2,
+	);
 
 	const input = {
 		checkout,

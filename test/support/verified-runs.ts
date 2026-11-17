@@ -46,8 +46,8 @@ try {
 } catch {
 	branch = "";
 }
-// An attempt runs on pi-subagents/vf/<run>/w<i>; the slot picks its marker.
-const slot = /\\/w(\\d+)$/.exec(branch);
+// An attempt runs on verifier/<slug>-<suffix>/attempt-<i>; the slot picks its marker.
+const slot = /\\/attempt-(\\d+)$/.exec(branch);
 const marker = process.env.TEST_MARKER ?? (slot ? markerMap[slot[1]] ?? "" : "");
 const before = Number(process.env.TEST_DELAY_BEFORE_MS ?? "0");
 const after = Number(process.env.TEST_DELAY_AFTER_MS ?? "0");
@@ -194,7 +194,13 @@ export async function buildSupervisedRun(
 	mkdirSync(sessionDir, { recursive: true });
 	const checkout = await describeAttemptSource(repo);
 	const snapshot = await takeAttemptLaunchSnapshot(checkout);
-	const attempts = await planAttempts(snapshot.launchSnapshot, runId, sessionDir, candidates.length);
+
+	const attempts = await planAttempts(
+		snapshot.launchSnapshot,
+		{ id: runId, title: "VF test run" },
+		sessionDir,
+		candidates.length,
+	);
 
 	const request = {
 		kind: "verified-fanout" as const,
@@ -375,8 +381,9 @@ export function storedLegacyManifest(
 }
 
 /**
- * A completed version-4 run record as the current writer stores it: two
- * attempts on `pi-subagents/vf/<run>/w<i>`, w1 won and its
+ * A completed version-4 run record as the writer stored it before attempt
+ * branches were named after the title: two attempts on
+ * `pi-subagents/vf/<run>/w<i>`, w1 won and its
  * branch was handed back with the handoff block, both folders were removed
  * at the final capture, and nothing was staged (`apply` is null).
  */

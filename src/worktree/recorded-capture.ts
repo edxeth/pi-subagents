@@ -1,4 +1,4 @@
-import { captureWorktree, type CaptureOutcome } from "./capture.ts";
+import { type CaptureInput, captureWorktree, type CaptureOutcome } from "./capture.ts";
 import { readBranchTip } from "./git.ts";
 import { type WorktreeRecord, writeRecord } from "./record.ts";
 
@@ -15,7 +15,7 @@ export interface RecordedCaptureInput {
 	folder: string;
 	record: WorktreeRecord;
 	/** Set for an LLM-as-a-Verifier attempt (see `CaptureInput.attempt`). */
-	attempt?: { runId: string; index: number };
+	attempt?: CaptureInput["attempt"];
 	/** Capture onto the branch but keep the folder (see `CaptureInput.keepFolder`). */
 	keepFolder?: boolean;
 }

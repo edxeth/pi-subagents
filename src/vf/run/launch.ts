@@ -502,6 +502,7 @@ export async function launchVerifiedFanOut(
 
 	const runId = newRunId();
 	const runDir = verifiedRunDirFor(verifiedRunsBaseDir(ctx.cwd), runId);
+	const runName = { id: runId, title: params.title };
 
 	// Slot accounting: the fan-out's N candidates consume N spawn slots,
 	// reserved before any worktree creation or verifier spend. The subagent
@@ -528,7 +529,7 @@ export async function launchVerifiedFanOut(
 	try {
 		// ONE launch snapshot of the parent checkout, taken before the supervisor starts; every attempt starts from it.
 		const snapshot = await takeAttemptLaunchSnapshot(checkout);
-		const attempts = await planAttempts(snapshot.launchSnapshot, runId, sessionDir, fanout.candidates);
+		const attempts = await planAttempts(snapshot.launchSnapshot, runName, sessionDir, fanout.candidates);
 		// SPEC normalization profile: candidates are background, auto-exit,
 		// non-spawning workers with durable sessions; everything else about
 		// the agent definition is preserved.

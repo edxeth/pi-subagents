@@ -9,8 +9,8 @@ import {
 	describeCheckout,
 	listRepositoryCheckouts,
 	realpathOfNearestExisting,
+	isVfAttemptBranchOf,
 	rescueBranchName,
-	vfAttemptBranchName,
 } from "./paths.ts";
 import { snapshotCheckout } from "./snapshot.ts";
 import {
@@ -47,10 +47,10 @@ export interface CaptureInput {
 	/** The Git common dir of the repository whose records folder names this child; the worktree must belong to it. */
 	commonDir: string;
 	/**
-	 * Set for an LLM-as-a-Verifier attempt: its child branch is `vfAttemptBranchName(runId, index)` and its
-	 * rescue branches are `<that branch>-rescue-<n>`, instead of the names built from `agent` and `childId`.
+	 * Set for an LLM-as-a-Verifier attempt: its child branch is `branch`, the attempt branch its run record names,
+	 * which must also be a name of attempt `index` of run `runId` (`isVfAttemptBranchOf`), and its rescue branches are `<that branch>-rescue-<n>`, instead of the names built from `agent` and `childId`.
 	 */
-	attempt?: { runId: string; index: number };
+	attempt?: { runId: string; index: number; branch: string };
 	/**
 	 * Capture onto the child branch but keep the folder: a VF attempt whose run is not final yet is captured
 	 * when it stops and removed only once the run is final. The outcome is `kept`.
@@ -110,7 +110,7 @@ async function isSparseCheckout(topLevel: string): Promise<boolean> {
 async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit: string): Promise<string> {
 	for (let n = 1; ; n += 1) {
 		const name = input.attempt
-			? `${vfAttemptBranchName(input.attempt.runId, input.attempt.index)}-rescue-${n}`
+			? `${input.attempt.branch}-rescue-${n}`
 			: rescueBranchName(input.agent, input.childId, n);
 
 		// Sequential by nature: each name is tried only when the previous one is taken.
@@ -290,15 +290,18 @@ async function verifyCaptureTarget(input: CaptureInput): Promise<CaptureTarget> 
 
 	const { attempt } = input;
 
-	const childBranch = attempt
-		? vfAttemptBranchName(attempt.runId, attempt.index)
-		: childBranchName(input.agent, input.childId);
+	const childBranch = attempt ? attempt.branch : childBranchName(input.agent, input.childId);
+
+	const owner = attempt
+		? `attempt w${attempt.index} of run ${attempt.runId}`
+		: `agent ${input.agent} and child ${input.childId}`;
+
+	// The run record's branch must itself name this run and index, so a record that pairs one attempt's branch with another index never passes.
+	if (attempt && !isVfAttemptBranchOf(attempt.branch, attempt.runId, attempt.index)) {
+		return refuse(`the run record names the branch ${attempt.branch}, which is not the child branch of ${owner}`);
+	}
 
 	if (input.branch !== childBranch) {
-		const owner = attempt
-			? `attempt w${attempt.index} of run ${attempt.runId}`
-			: `agent ${input.agent} and child ${input.childId}`;
-
 		return refuse(`the recorded branch ${input.branch} is not the child branch ${childBranch} of ${owner}`);
 	}
 
