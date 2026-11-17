@@ -66,12 +66,26 @@ interface Marker {
 	createdAt: string;
 }
 
-function getVerifierVenvRoot(): string {
-	if (process.env.PI_SUBAGENT_LLM_VERIFIER_VENV?.trim()) {
-		return process.env.PI_SUBAGENT_LLM_VERIFIER_VENV.trim();
-	}
+/** The runtime root the user chose with `PI_SUBAGENT_LLM_VERIFIER_VENV`, or null for the default. */
+function overriddenVerifierVenvRoot(): string | null {
+	return process.env.PI_SUBAGENT_LLM_VERIFIER_VENV?.trim() || null;
+}
 
-	return join(getAgentConfigDir(), "llm-verifier-venv");
+/** The default runtime root. It is a cache: a run builds it again when it is missing. */
+function defaultVerifierVenvRoot(): string {
+	return join(getAgentConfigDir(), "cache", "pi-subagents", "llm-verifier");
+}
+
+/**
+ * Delete the runtime root of the old default location (`<agent dir>/llm-verifier-venv`).
+ * Only a folder with our `marker.json` and no install in progress is ours to delete.
+ */
+function removeLegacyVerifierVenvRoot(): void {
+	const legacy = join(getAgentConfigDir(), "llm-verifier-venv");
+
+	if (!existsSync(join(legacy, "marker.json")) || existsSync(join(legacy, "install.lock"))) return;
+
+	rmSync(legacy, { recursive: true, force: true });
 }
 
 function venvPython(venvDir: string): string {
@@ -224,7 +238,17 @@ export function ensureVerifierRuntime(options: { timeoutMs?: number } = {}): Ver
 		]);
 	}
 
-	const root = getVerifierVenvRoot();
+	const override = overriddenVerifierVenvRoot();
+
+	if (override !== null) return ensureVerifierRuntimeAt(override, options.timeoutMs);
+
+	const runtime = ensureVerifierRuntimeAt(defaultVerifierVenvRoot(), options.timeoutMs);
+	removeLegacyVerifierVenvRoot();
+
+	return runtime;
+}
+
+function ensureVerifierRuntimeAt(root: string, timeoutMs: number | undefined): VerifierRuntimeInfo {
 	mkdirSync(root, { recursive: true });
 	const python = venvPython(join(root, "venv"));
 	const reusable = reusableVerifierRuntime(root, python, readMarker(root));
@@ -234,8 +258,8 @@ export function ensureVerifierRuntime(options: { timeoutMs?: number } = {}): Ver
 	const lockPath = join(root, "install.lock");
 
 	if (!tryCreateLock(lockPath)) {
-		if (waitForMarker(root, options.timeoutMs ?? 300_000)) {
-			return ensureVerifierRuntime({ timeoutMs: options.timeoutMs });
+		if (waitForMarker(root, timeoutMs ?? 300_000)) {
+			return ensureVerifierRuntimeAt(root, timeoutMs);
 		}
 
 		throw new VerifierRuntimeError(

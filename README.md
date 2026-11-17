@@ -519,6 +519,8 @@ The cleanup is your step: pi-subagents never does it for such a run. Remove each
 
 The verifier makes many small API calls: a 3-attempt run with the `code-change` criteria makes about 72 calls. Budget accordingly.
 
+The verifier runs in Python. On the first run, pi-subagents creates a private Python environment with the pinned [`llm-verifier`](https://pypi.org/project/llm-verifier/) library. It uses `uv` when it is installed, and `python3 -m venv` when not, so it needs network access to PyPI once. Later runs reuse the environment. It lives in `cache/pi-subagents/llm-verifier/` in the Pi agent folder (`$PI_CODING_AGENT_DIR`, or `~/.pi/agent`). It is a cache: you can delete it, and the next run creates it again. To use an environment you prepared yourself, set `PI_SUBAGENT_LLM_VERIFIER_VENV` to its folder; it must hold `venv/` and `marker.json`. Earlier versions kept the environment in `llm-verifier-venv/` in the Pi agent folder. The first run that uses the new default location deletes that old folder.
+
 ### The verifier model
 
 You must set `llm-as-a-verifier-model`. If you do not, the launch fails and the agent asks you what to use. The agent does not pick a model for you and does not edit your files.
@@ -1612,7 +1614,7 @@ Runtime internals you may see while debugging:
 - `PI_SUBAGENT_TREE_DIR` (the tree directory of the subagent tree, set at every launch, resume and timeout wrap-up; empty for `llm-as-a-verifier` attempts; see [Messaging anyone in the tree](#messaging-anyone-in-the-tree))
 - `PI_SUBAGENT_PARENT_INBOX`, `PI_SUBAGENT_PARENT_AGENT` (the inbox and the agent of the session that launched or resumed the child, for its messages to its parent; the agent is empty for the top-level session)
 - `PI_SUBAGENT_SKILL_VISIBILITY` (serialized `name=auto|manual` annotations for the child prompt rewrite)
-- `PI_SUBAGENT_LLM_VERIFIER_VENV` (llm-as-a-verifier: pre-provisioned `llm-verifier` venv root)
+- `PI_SUBAGENT_LLM_VERIFIER_VENV` (llm-as-a-verifier: pre-provisioned `llm-verifier` venv root; default `$PI_CODING_AGENT_DIR/cache/pi-subagents/llm-verifier`)
 - `PI_SUBAGENT_SUPERVISOR_RUNTIME` (llm-as-a-verifier: command that runs the detached supervisor `.ts` entry)
 - `PI_SUBAGENT_WORKTREE_ROOT` (child worktrees: the worktree folder that the top-level session resolved; every nested child uses it)
 - `PI_SUBAGENT_WORKTREE_PATH`, `PI_SUBAGENT_WORKTREE_PARENT_ROOT`, `PI_SUBAGENT_WORKTREE_RECORDS`, `PI_SUBAGENT_WORKTREE_BRANCH` (child worktrees: the child's own worktree, the top-level folder of the parent checkout, the child's records folder, and the child branch; `llm-as-a-verifier` attempts get them too; blank for a child without a worktree)
