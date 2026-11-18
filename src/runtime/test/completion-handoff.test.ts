@@ -21,14 +21,8 @@ import { deliverCompletedSubagentResult } from "../result-router.ts";
 import { requestSubagentBatchStop, resetRuntimeStateForTest } from "../state.ts";
 import type { CompletedSubagentResult } from "../../types.ts";
 
-/**
- * Real Pi delivery semantics, no model: `AgentSession.sendCustomMessage` queues a
- * `nextTurn` message until the operator's next prompt and ignores `triggerTurn`
- * for it. A completion report must instead reach the model without a human
- * message, both while the launch batch unwinds and after the parent settled.
- */
-function completed(id: string): CompletedSubagentResult {
-	return {
+function completed(id: string) {
+	const completedSubagentResult: CompletedSubagentResult = {
 		id,
 		name: id,
 		task: "none",
@@ -44,6 +38,8 @@ function completed(id: string): CompletedSubagentResult {
 		summary: `report ${id}`,
 		reportContextUsage: false,
 	};
+
+	return completedSubagentResult;
 }
 
 async function parentSession(t: TestContext) {
@@ -218,7 +214,7 @@ async function settle(session: { isStreaming: boolean }) {
 	}
 }
 
-function sawReport(context: TranscriptContext, id: string): boolean {
+function sawReport(context: TranscriptContext, id: string) {
 	return JSON.stringify(context.messages).includes(`report ${id}`);
 }
 
@@ -252,8 +248,6 @@ void test("a report that arrives after the parent settled wakes it even if the b
 	await h.session.prompt("Launch.");
 	await settle(h.session);
 	assert.equal(h.requests.length, 1);
-	// The flag was set by the launch and nothing has cleared it, as for a launch
-	// that ran outside an agent turn.
 	requestSubagentBatchStop();
 	h.deliver("after");
 	await settle(h.session);

@@ -4,7 +4,6 @@ import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 
 const TIMEOUT_KIND_SCHEMA = Type.Union([Type.Literal("timeout"), Type.Literal("idle-timeout")]);
 
-/** The details fields runtime tests read from a subagent report, ping or tool result. */
 export const REPORT_DETAILS_SCHEMA = Type.Object({
 	id: Type.Optional(Type.String()),
 	name: Type.Optional(Type.String()),
@@ -38,15 +37,13 @@ export type ReportDetails = Static<typeof REPORT_DETAILS_SCHEMA>;
 
 const TEXT_BLOCK_SCHEMA = Type.Object({ type: Type.Literal("text"), text: Type.String() });
 
-/** The details of a tool result, decoded; fails the test when they are not report details. */
-export function detailsOf(result: AgentToolResult<unknown>): ReportDetails {
+export function detailsOf(result: AgentToolResult<unknown>) {
 	if (!Value.Check(REPORT_DETAILS_SCHEMA, result.details)) throw new Error("The tool result has malformed details.");
 
 	return result.details;
 }
 
-/** The text of a tool result's first content block; fails the test when it is not text. */
-export function textOf(result: AgentToolResult<unknown>): string {
+export function textOf(result: AgentToolResult<unknown>) {
 	const block = result.content[0];
 
 	if (!Value.Check(TEXT_BLOCK_SCHEMA, block)) throw new Error("The tool result does not start with a text block.");

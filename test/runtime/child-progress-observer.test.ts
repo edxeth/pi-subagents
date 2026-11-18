@@ -15,15 +15,15 @@ import { afterEach, assert, createSessionFile, createTestDir, describe, it, join
 
 const dirs: string[] = [];
 
-function makeDir(): string {
+function makeDir() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
 	return dir;
 }
 
-function makeRunning(sessionFile: string): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string) {
+	const runningSubagent: RunningSubagent = {
 		id: "observed-child",
 		name: "observed-child",
 		task: "Work",
@@ -35,9 +35,11 @@ function makeRunning(sessionFile: string): RunningSubagent {
 		startTime: 0,
 		sessionFile,
 	};
+
+	return runningSubagent;
 }
 
-function appendMessage(sessionFile: string, role: string): void {
+function appendMessage(sessionFile: string, role: string) {
 	appendFileSync(
 		sessionFile,
 		`${JSON.stringify({ type: "message", id: `${role}-entry`, message: { role, content: [{ type: "text", text: "x" }] } })}\n`,
@@ -80,7 +82,6 @@ void describe("child progress observation", () => {
 			appendMessage(sessionFile, "assistant");
 			assert.equal(observeSessionGrowth(running, 1000), true);
 
-			// The file is rewritten with fewer but larger records: more bytes, no new entry.
 			writeFileSync(
 				sessionFile,
 				`${JSON.stringify({ type: "session", id: "sess", version: 3, padding: "x".repeat(500) })}\n` +
@@ -90,14 +91,11 @@ void describe("child progress observation", () => {
 			assert.equal(observeSessionGrowth(running, 2000), true);
 			assert.equal(running.lastProgressAt, undefined, "no entry was added, so the child produced nothing new");
 
-			// The rewrite became the new baseline, so the next child record counts.
 			appendMessage(sessionFile, "assistant");
 			assert.equal(observeSessionGrowth(running, 3000), true);
 			assert.equal(running.lastProgressAt, 3000);
 		});
 
-		// The child appends while the parent reads. Each read is real; the hook only
-		// decides that an append lands right after the observer's first file access.
 		void it("credits a child record appended during an observation to the next observation", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
@@ -172,11 +170,9 @@ void describe("child progress observation", () => {
 			syncBuiltinESMExports();
 
 			try {
-				// The observer's own first look at the empty file is its baseline.
 				assert.equal(observeSessionGrowth(running, 500), true);
 				assert.equal(running.lastProgressAt, undefined);
 
-				// The widget's transcript read fails; that must not disturb the idle clock.
 				failRead = true;
 				widget.refreshRunningSubagentStateForTest(running);
 				writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
@@ -196,21 +192,16 @@ void describe("child progress observation", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), startTime: 1000, timeoutBudget: { idleTimeoutSeconds: 10 } };
 
-			// The launch header is the baseline, not a free interval.
 			assert.equal(observeSessionGrowth(running, 2000), true);
 			assert.equal(checkSubagentTimeout(running, 10_999), null);
 			assert.deepEqual(checkSubagentTimeout(running, 11_000), { kind: "idle-timeout", seconds: 10 });
 
-			// Child output renews the full budget from the observation that saw it.
 			appendMessage(sessionFile, "toolResult");
 			assert.equal(observeSessionGrowth(running, 9000), true);
 			assert.equal(checkSubagentTimeout(running, 18_999), null);
 			assert.deepEqual(checkSubagentTimeout(running, 19_000), { kind: "idle-timeout", seconds: 10 });
 		});
 
-		// Regression for issue #30: the status widget re-reads every child's
-		// transcript every 80 ms while the parent has a UI, so it almost always
-		// runs between a child write and the next idle-clock poll.
 		void it("still sees child output when the status widget refreshed the transcript first", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
@@ -266,8 +257,6 @@ void describe("child progress observation", () => {
 			assert.equal(observeSessionGrowth(running, 2000), false);
 			assert.equal(running.lastProgressAt, undefined);
 
-			// The failed read kept the last good baseline, so once the bad record is
-			// replaced by a complete child record, that record counts as progress.
 			writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
 			appendMessage(sessionFile, "assistant");
 			assert.equal(observeSessionGrowth(running, 3000), true);
@@ -297,7 +286,6 @@ void describe("child progress observation", () => {
 			const running = makeRunning(sessionFile);
 
 			observeProgressSidecar(running, 1000);
-			// A directory in the sidecar's place fails with EISDIR, not the benign ENOENT.
 			mkdirSync(`${sessionFile}.progress`);
 
 			assert.doesNotThrow(() => observeProgressSidecar(running, 2000));
@@ -314,7 +302,6 @@ void describe("child progress observation", () => {
 			observeAnswerWait(running, 1000);
 			assert.equal(running.lastProgressAt, undefined, "no declaration, no credit");
 
-			// Unlike the stamp, the record is a state, not a counter: the first sight already credits.
 			writeAnswerWaitSidecar(sessionFile, { questionId: "m-1a2b3c4d", deadlineAt: 5000, runStartedAt: 500 });
 			observeAnswerWait(running, 2000);
 			assert.equal(running.lastProgressAt, 2000);

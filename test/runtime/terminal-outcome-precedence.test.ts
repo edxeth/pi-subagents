@@ -10,23 +10,13 @@ import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync, sleep } from "../support/index.ts";
 
-/**
- * Parent-side rows of ADR 0006 "Terminal outcome precedence" that the timeout
- * suites do not cover: a stop by the parent or the user (row 1) outranks
- * whatever the child recorded on its way out, a "needs input" included, and a
- * "needs input" recorded before the soft threshold skips the timeout wrap-up
- * restart (row 2 before the wrap-up rows). The map of every row to its test is
- * `.scratch/subagent-comms/validation/08/precedence-map.md`.
- */
-
 const dirs: string[] = [];
 
-/** A pid above the Linux and macOS pid limits. */
 const UNREACHABLE_PID = 42_424_242;
 
 const NEEDS_INPUT = { type: "ping", name: "child", message: "Which branch should I use?" } as const;
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {
@@ -36,7 +26,7 @@ function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promis
 	]);
 }
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
@@ -50,8 +40,8 @@ function makeSession(): string {
 	]);
 }
 
-function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent>): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent>) {
+	const runningSubagent: RunningSubagent = {
 		id: "child",
 		name: "child",
 		task: "Sweep the repo",
@@ -64,19 +54,16 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent>): 
 		sessionFile,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-/** The text the parent's model reads for a result: the routed delivery, and the result of a wait (a sync launch). */
-async function deliveredTexts(
-	running: RunningSubagent,
-	result: SubagentResult,
-): Promise<{ routed: string; waited: string }> {
+async function deliveredTexts(running: RunningSubagent, result: SubagentResult) {
 	const sent: string[] = [];
 
 	routeSubagentOutcome({
 		pi: {
 			sendMessage(message) {
-				// The routed content is a string; JSON keeps it searchable whatever its shape.
 				sent.push(JSON.stringify(message.content));
 			},
 		},
@@ -108,8 +95,7 @@ async function deliveredTexts(
 	};
 }
 
-/** Cancellation is what the model reads; the time limit is at most context (ADR 0006 precedence, row 1). */
-async function assertDeliveredAsCancelled(running: RunningSubagent, result: SubagentResult): Promise<void> {
+async function assertDeliveredAsCancelled(running: RunningSubagent, result: SubagentResult) {
 	const { routed, waited } = await deliveredTexts(running, result);
 
 	for (const text of [routed, waited]) {
@@ -120,10 +106,8 @@ async function assertDeliveredAsCancelled(running: RunningSubagent, result: Suba
 	assert.match(waited, /^Sub-agent "child" was cancelled/, waited);
 }
 
-/** What the parent's router makes of a result: a ping delivery or a completion status. */
-function routedKind(running: RunningSubagent, result: SubagentResult): string {
+function routedKind(running: RunningSubagent, result: SubagentResult) {
 	const routed = routeSubagentOutcome({
-		// The delivered text is not under test here; only the kind of outcome is.
 		pi: { sendMessage() {} },
 		running,
 		result,
@@ -152,7 +136,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				controller.signal,
 			);
 
-			// The child recorded its outcome; then the parent's kill stops it, and it exits cleanly.
 			writeSubagentExitSidecar(sessionFile, sidecar);
 			controller.abort();
 			child.emit("exit", 0);
@@ -166,7 +149,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		});
 	}
 
-	// Row 1 comes before row 3: a stop by the parent while the time-limit kill is under way is still a stop.
 	for (const sidecar of [{ type: "done" }, NEEDS_INPUT] satisfies JsonObject[]) {
 		void it(`row 1 over row 3: a background child stopped during its time-limit kill is cancelled, also when its sidecar says ${sidecar.type}`, async () => {
 			const sessionFile = makeSession();
@@ -199,7 +181,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		void it(`row 1 over row 3: the same stop is cancelled when the group cannot be confirmed stopped (sidecar ${sidecar.type})`, async () => {
 			const sessionFile = makeSession();
 			const child = new ChildProcess();
-			// A pid no process can have: the abort's real group signal reaches nothing; the probes below decide.
 			Object.defineProperty(child, "pid", { value: UNREACHABLE_PID });
 			const controller = new AbortController();
 
@@ -228,7 +209,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 
 			assert.equal(result.timeoutKillFailed, true);
 			assert.equal(result.error, "cancelled");
-			// The unconfirmed-group result says that processes may still run (buildBackgroundUnconfirmedAbortResult).
 			assert.equal(result.summary, "Subagent cancelled, but its process group could not be confirmed stopped.");
 			assert.equal(result.ping, undefined);
 			assert.equal(routedKind(running, result), "cancelled");
@@ -246,7 +226,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			{
 				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
-				// The real poll rejects once the watcher's signal aborts.
 				pollForExit(_surface: string, signal: AbortSignal) {
 					return new Promise<PollResult>((_resolve, reject) => {
 						signal.addEventListener("abort", () => reject(new Error("Aborted while waiting for subagent to finish")));
@@ -282,9 +261,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				async restartForTimeoutWrapUp() {
 					restarts += 1;
 				},
-				// The soft threshold interrupts the child while its question is being recorded:
-				// the question owns the sidecar before the process stops, and the shutdown's
-				// `done` cannot replace it (first outcome wins), so only the question is written.
 				terminateBackgroundChildProcess(_running, signal) {
 					signals.push(signal);
 
@@ -305,8 +281,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		assert.equal(routedKind(running, result), "needs input");
 	});
 
-	// Ticket 14: the reply deadline is the child's, not a time limit. A child that reached it records "needs input"
-	// and exits 0 (test/tools/answer-wait-process.test.ts); its time limit has not fired, so row 2 decides.
 	void it("row 2: a background child that reached its reply deadline under an unexpired timeout ends as needs input, not a timeout", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
@@ -359,7 +333,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 					running,
 					{
 						cleanupNoSessionSessionFile() {},
-						// The soft threshold closes the pane while the child records its question.
 						async closeRunningSurface() {
 							if (sidecar) writeSubagentExitSidecar(sessionFile, NEEDS_INPUT);
 							surfaceClosed = true;
@@ -369,7 +342,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 							restarts += 1;
 						},
 						async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
-							// Past the soft threshold (1 s of 2 s): the tick closes the pane for the wrap-up.
 							await sleep(1050);
 
 							if (!surfaceClosed) {
@@ -415,7 +387,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			);
 
 			if (recorded) writeSubagentExitSidecar(sessionFile, recorded);
-			// Killed from outside (SIGKILL), so its shutdown handler wrote nothing.
 			child.emit("exit", 137);
 			const result = await settleWithin(watching, 3000, "crashed background child");
 
@@ -444,8 +415,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 					{
 						cleanupNoSessionSessionFile() {},
 						async closeRunningSurface() {},
-						// The operator closes the pane: an ask-and-end question recorded before the
-						// takeover owns the sidecar; otherwise the shutdown writes its ordinary done.
 						async pollForExit() {
 							writeSubagentExitSidecar(sessionFile, recorded);
 

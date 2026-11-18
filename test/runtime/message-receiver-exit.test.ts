@@ -8,15 +8,8 @@ const run = promisify(execFile);
 
 const RECEIVER_MODULE = fileURLToPath(new URL("../../src/runtime/message-receiver.ts", import.meta.url));
 
-/**
- * Pi's print mode returns without `process.exit` (AGENTS.md), so the process
- * ends only when no live handle remains. The receiver's default poll interval
- * (1 s) is shorter than this limit: a referenced poll timer or watcher would
- * keep the process alive until the limit kills it.
- */
 const EXIT_LIMIT_MS = 5000;
 
-/** A process that installs the real receiver, starts a print-mode session, optionally shuts it down, then returns. */
 const CHILD_SCRIPT = `
 const { installMessageReceiver } = await import(process.env.RECEIVER_MODULE);
 const handlers = new Map();
@@ -32,7 +25,7 @@ if (process.env.SHUTDOWN === "1") for (const handler of handlers.get("session_sh
 console.log("receiver installed");
 `;
 
-async function runPrintChild(shutdown: boolean): Promise<string> {
+async function runPrintChild(shutdown: boolean) {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 
 	const { stdout } = await run(process.execPath, ["--input-type=module", "-e", CHILD_SCRIPT], {

@@ -16,16 +16,6 @@ import {
 	sleep,
 } from "../support/index.ts";
 
-/**
- * A process group whose only members are zombies, as a Pi child leaves behind
- * when its kernel subprocess exits and the reparent target never reaps it.
- *
- * The parent below stays alive and blocks its event loop, so libuv never reaps
- * the detached child it spawned: that child exits at once and stays defunct.
- * `detached` makes the child its own group leader, so its pid is the group id
- * and the parent sits in a different group. The kernel still reports the group
- * to `kill(-pgid, 0)`, which is what fooled the watcher.
- */
 const ZOMBIE_PARENT_SOURCE = `
 const { spawn } = require("node:child_process");
 const { writeSync } = require("node:fs");
@@ -40,7 +30,7 @@ const cleanupPids: number[] = [];
 
 const cleanupGroups: number[] = [];
 
-function readStat(pid: number): string {
+function readStat(pid: number) {
 	try {
 		return execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim();
 	} catch {
@@ -48,7 +38,7 @@ function readStat(pid: number): string {
 	}
 }
 
-async function spawnZombieOnlyGroup(): Promise<number> {
+async function spawnZombieOnlyGroup() {
 	const parent = spawn(process.execPath, ["-e", ZOMBIE_PARENT_SOURCE], { stdio: ["ignore", "pipe", "ignore"] });
 	const parentPid = parent.pid;
 
@@ -78,7 +68,7 @@ async function spawnZombieOnlyGroup(): Promise<number> {
 	return zombiePid;
 }
 
-function spawnLiveGroup(): number {
+function spawnLiveGroup() {
 	const proc = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
 	proc.unref();
 
@@ -88,7 +78,7 @@ function spawnLiveGroup(): number {
 	return proc.pid;
 }
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {
@@ -98,14 +88,14 @@ function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promis
 	]);
 }
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
 	return createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]);
 }
 
-function childWithPid(pid: number): ChildProcess {
+function childWithPid(pid: number) {
 	const child = new ChildProcess();
 	Object.defineProperty(child, "pid", { value: pid });
 
@@ -117,8 +107,8 @@ function makeRunning(
 	childProcess: ChildProcess,
 	timeoutBudget: SubagentTimeoutBudget,
 	overrides: Partial<RunningSubagent> = {},
-): RunningSubagent {
-	return {
+) {
+	const runningSubagent: RunningSubagent = {
 		id: "zombie-child",
 		name: "zombie-child",
 		task: "Run a notebook kernel",
@@ -133,6 +123,8 @@ function makeRunning(
 		childProcess,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
 interface WatchRun {
@@ -141,13 +133,8 @@ interface WatchRun {
 	restarts: number;
 }
 
-/** Kill grace for watchers whose result does not depend on how long a `ps` scan takes. */
 const FAST_KILL_ESCALATION_MS = 200;
 
-/**
- * Runs the watcher against a Pi-like child: SIGTERM makes it publish its
- * `done` sidecar and exit 143, while its kernel group stays as given.
- */
 async function watchKilledChild(
 	groupPid: number,
 	timeoutBudget: SubagentTimeoutBudget,
@@ -158,7 +145,7 @@ async function watchKilledChild(
 		killEscalationMs?: number;
 		onSignal?: (signal: NodeJS.Signals) => void;
 	},
-): Promise<WatchRun> {
+) {
 	const sessionFile = makeSession();
 	const child = childWithPid(groupPid);
 	const wrapUpChild = new ChildProcess();
@@ -201,7 +188,9 @@ async function watchKilledChild(
 		"watcher over a killed child",
 	);
 
-	return { result, signals, restarts };
+	const watchRun: WatchRun = { result, signals, restarts };
+
+	return watchRun;
 }
 
 const PS_IS_MISSING = () => Promise.reject(Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" }));
@@ -235,11 +224,6 @@ void describe("background watcher over a process group that holds only zombies",
 	void it("delivers the hard-timeout result instead of waiting on a defunct kernel", async () => {
 		const zombieGroup = await spawnZombieOnlyGroup();
 
-		// The real `ps` scan spawns a process over the whole process table, so how
-		// long it takes depends on machine load. The kill grace is a mandatory
-		// SIGKILL deadline for a group not yet proven stopped, so a slow scan may
-		// legitimately add that one SIGKILL. The contract under test is the
-		// delivered result: the timeout verdict, with the zombie group confirmed.
 		const { result, signals } = await watchKilledChild(zombieGroup, { timeoutSeconds: 1 }, {}, { settleMs: 6000 });
 
 		assert.equal(result.timedOut, "timeout");
@@ -274,7 +258,6 @@ void describe("background watcher over a process group that holds only zombies",
 			{},
 			{
 				readProcessTable: () => scan.promise,
-				// The table is read only after the escalation has fired: a slow `ps`.
 				onSignal(signal) {
 					if (signal === "SIGKILL") scan.resolve(` ${zombieGroup} Z\n`);
 				},
@@ -350,7 +333,6 @@ void describe("background watcher over a process group that holds only zombies",
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 
-					// The leader exits on SIGTERM. The sleeping member ignores this stub's signals.
 					if (signal === "SIGTERM") child.emit("exit", 143);
 				},
 			},

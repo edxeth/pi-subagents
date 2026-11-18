@@ -12,19 +12,11 @@ import { extensionContext } from "../support/extension-context.ts";
 import { letter, PARENT_INBOX, waitFor } from "../support/message-receiver-harness.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
 
-/**
- * ADR 0006, "Delivery by receiver state": an `llm-as-a-verifier` attempt
- * "has no inbox and refuses letters at intake". The parent's tool refuses an
- * attempt before writing; a letter that another writer puts straight into an
- * attempt's inbox gets a "dropped" receipt naming the rule and is deleted, and
- * the attempt's model never sees it (matrix defect D2).
- */
-
 const FAST_POLL_MS = 20;
 
 const ATTEMPT_RULE = "verifier attempts receive no messages";
 
-function attemptSession(): string {
+function attemptSession() {
 	const sessionFile = join(createTestDir(), "attempt.jsonl");
 	writeFileSync(getVerifierAttemptSidecarPath(sessionFile), "{}");
 
@@ -106,7 +98,6 @@ const run = promisify(execFile);
 
 const RECEIVER_MODULE = fileURLToPath(new URL("../../src/runtime/message-receiver.ts", import.meta.url));
 
-/** Pi's print mode returns without `process.exit` (AGENTS.md); a referenced handle would hold the process past this. */
 const EXIT_LIMIT_MS = 5000;
 
 const ATTEMPT_SCRIPT = `
@@ -120,7 +111,7 @@ if (process.env.SHUTDOWN === "1") for (const handler of handlers.get("session_sh
 console.log("attempt receiver installed: " + (handlers.get("session_start")?.length ?? 0));
 `;
 
-async function runPrintAttempt(shutdown: boolean): Promise<string> {
+async function runPrintAttempt(shutdown: boolean) {
 	const { stdout } = await run(process.execPath, ["--input-type=module", "-e", ATTEMPT_SCRIPT], {
 		env: {
 			...process.env,

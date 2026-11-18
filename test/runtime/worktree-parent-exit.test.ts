@@ -42,15 +42,7 @@ import {
 } from "../support/worktree-run-end.ts";
 import { readOwnerFile } from "../support/worktree-records.ts";
 
-/**
- * Parent exit with a worktree child: with `parent-close-policy:
- * terminate`, a worktree child stopped by the parent's exit is captured within
- * the shutdown budget when its stop is proven; a child that is not proven
- * stopped by then is left for the leftover sweep: nothing is captured, the
- * record says `stopping`, and the claim is released.
- */
-
-async function launchWatched(fixture: Fixture, body: string): Promise<RunningSubagent> {
+async function launchWatched(fixture: Fixture, body: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(createTestDir(), "fake-pi", `#!/bin/sh\n${body}\n`);
 	const running = await launchBackgroundSubagent(params("writer"), launchContext(fixture.repo, fixture.parentSession));
 	const controller = new AbortController();
@@ -60,7 +52,7 @@ async function launchWatched(fixture: Fixture, body: string): Promise<RunningSub
 	return running;
 }
 
-async function changedFileWritten(running: RunningSubagent): Promise<void> {
+async function changedFileWritten(running: RunningSubagent) {
 	const file = join(running.worktree?.record.worktreePath ?? "", "top.txt");
 
 	for (let attempt = 0; attempt < 200; attempt++) {
@@ -75,8 +67,7 @@ async function changedFileWritten(running: RunningSubagent): Promise<void> {
 
 const CHANGE = "printf 'changed\\n' > top.txt";
 
-/** Launch `writer` registered as running, after its fake pi changed files and exited. */
-async function launchExited(fixture: Fixture): Promise<RunningSubagent> {
+async function launchExited(fixture: Fixture) {
 	useFakePi(CHANGE_FILES);
 	const running = await launchBackgroundSubagent(params("writer"), launchContext(fixture.repo, fixture.parentSession));
 	await childExited(running);
@@ -84,8 +75,7 @@ async function launchExited(fixture: Fixture): Promise<RunningSubagent> {
 	return running;
 }
 
-/** Put the run into its soft-deadline wrap-up, as the watcher does when the warning threshold passes. */
-function openWrapUp(running: RunningSubagent): void {
+function openWrapUp(running: RunningSubagent) {
 	running.timeoutBudget = { timeoutSeconds: 120 };
 	running.timeoutWarnThreshold = 80;
 	running.timeoutWrapUp = { kind: "timeout", seconds: 120, threshold: 80 };
@@ -94,8 +84,7 @@ function openWrapUp(running: RunningSubagent): void {
 
 const RESTART_RUNTIME = { getShellReadyDelayMs: () => 0 };
 
-/** Wait until the record says `state`: the watch's own `running` mark lands asynchronously. */
-async function recordSays(recordsFolder: string, state: string): Promise<void> {
+async function recordSays(recordsFolder: string, state: string) {
 	for (let attempt = 0; attempt < 200; attempt++) {
 		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay.
 		if ((await readRecord(recordsFolder)).state === state) return;
@@ -107,7 +96,6 @@ async function recordSays(recordsFolder: string, state: string): Promise<void> {
 	throw new Error(`the record in ${recordsFolder} never said ${state}`);
 }
 
-/** A shutdown runtime that holds only `running`. */
 function shutdownRuntimeFor(running: RunningSubagent) {
 	return {
 		runningSubagents: new Map([[running.id, running]]),
@@ -118,8 +106,7 @@ function shutdownRuntimeFor(running: RunningSubagent) {
 	};
 }
 
-/** The folder stays with the launch snapshot on the branch: nothing was captured and nothing removed. */
-function assertUntouched(fixture: Fixture, running: RunningSubagent): void {
+function assertUntouched(fixture: Fixture, running: RunningSubagent) {
 	const { record } = worktreeOf(running);
 
 	assert.ok(existsSync(join(record.worktreePath, "added.txt")), "the folder and the child's work stay");
@@ -194,7 +181,6 @@ void describe("worktree children at parent exit", () => {
 		const { recordsFolder } = worktreeOf(running);
 
 		await shutdownSubagentsForTest();
-		// Another sweep takes the claim the parent gave up.
 		const sweep = await acquireClaim(recordsFolder, { pid: process.pid, pgid: process.pid, sessionId: "sweep" });
 		watcher.resolve(exitedResult(running));
 		const result = await running.completionPromise;
@@ -275,7 +261,6 @@ void describe("worktree children at parent exit", () => {
 		await writeChildIdentity(recordsFolder, await reapedIdentity());
 		const controller = new AbortController();
 		running.abortController = controller;
-		// The watcher ends a moment after the abort, as a real one does once it noticed.
 		running.completionPromise = watchWorktreeRun(
 			running,
 			() =>
@@ -350,7 +335,6 @@ void describe("worktree children at parent exit", () => {
 		await recordSays(recordsFolder, "running");
 		openWrapUp(running);
 		useFakePi("cat > /dev/null");
-		// Hold both record writes of the restart: `restarting` before the replacement starts, `running` after it started.
 		const restarting = holdRecordWrite(recordsFolder, "restarting");
 		const started = holdRecordWrite(recordsFolder, "running");
 
@@ -396,7 +380,6 @@ void describe("worktree children at parent exit", () => {
 			running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
 				isGone: () => Promise.resolve(true),
 			});
-			// The proof arrives after the deadline, so the run end gives the run up itself.
 			limitWorktreeRunEnd(running, Date.now() - 1, "the parent exited and its shutdown budget ran out");
 			await held.reached;
 			let shutdownReturned = false;

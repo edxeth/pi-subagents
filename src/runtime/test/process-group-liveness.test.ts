@@ -27,29 +27,29 @@ import {
 
 const GROUP = 4242;
 
-/** Linux procps output for `ps -A -o pgid= -o stat=`. */
 const LINUX_ZOMBIE_ONLY = "    1 Ss\n 4242 Z\n 4242 Zl\n 9000 Ssl\n";
 
-/** macOS/BSD output has wider right-aligned columns and `+` foreground flags. */
 const MACOS_ZOMBIE_ONLY = "    0 Ss\n    1 Ss\n 4242 Z+\n 9000 S+\n";
 
 const MACOS_MIXED = "    0 Ss\n 4242 Z+\n 4242 R+\n 9000 S+\n";
 
-function errorWithCode(code: string): Error {
+function errorWithCode(code: string) {
 	return Object.assign(new Error(code), { code });
 }
 
 function probeFor(
 	platform: NodeJS.Platform,
 	kill: (pid: number, signal: NodeJS.Signals | number) => true = () => true,
-): ProcessProbe {
-	return { platform, kill };
+) {
+	const processProbe: ProcessProbe = { platform, kill };
+
+	return processProbe;
 }
 
 function recordingReader(responses: Array<string | Error>) {
 	const calls: Array<readonly string[]> = [];
 
-	const reader = (args: readonly string[]): Promise<string> => {
+	const reader = (args: readonly string[]) => {
 		calls.push(args);
 		const response = responses[Math.min(calls.length - 1, responses.length - 1)];
 
@@ -247,7 +247,6 @@ void describe("process group liveness", () => {
 	});
 });
 
-/** An inspector on the default table reader, which runs the system `ps`. */
 function realReaderInspector() {
 	return createProcessGroupInspector({ processProbe: probeFor("linux") });
 }
@@ -293,10 +292,6 @@ void describe("the process group of one process", () => {
 	});
 });
 
-/**
- * The default table reader runs the system `ps`. A `ps` found first on PATH is
- * the external boundary: the production reader and its `execFile` call stay real.
- */
 void describe("process group liveness with the system ps reader", () => {
 	const savedPath = process.env.PATH;
 
@@ -305,7 +300,6 @@ void describe("process group liveness with the system ps reader", () => {
 		else process.env.PATH = savedPath;
 	});
 
-	/** Puts a `ps` that runs `body` first on PATH and returns where it logs its arguments. */
 	function installPs(body: string) {
 		const dir = createTestDir();
 		const argsFile = `${dir}/ps-args.log`;
@@ -389,7 +383,7 @@ void describe("process group of one process", () => {
 		for (const printed of ["", "   \n", "abc\n", "0\n", "12 34\n"]) {
 			const calls: Array<readonly string[]> = [];
 
-			const reader = (args: readonly string[]): Promise<string> => {
+			const reader = (args: readonly string[]) => {
 				calls.push(args);
 
 				return Promise.resolve(printed);
@@ -448,7 +442,7 @@ void describe("process identity rows", () => {
 		const now = Date.now();
 		const calls: Array<readonly string[]> = [];
 
-		const reader = (args: readonly string[]): Promise<string> => {
+		const reader = (args: readonly string[]) => {
 			calls.push(args);
 
 			return Promise.resolve("      05:07\n");

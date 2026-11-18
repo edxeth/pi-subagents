@@ -8,13 +8,6 @@ import {
 import { assert } from "../../../test/support/index.ts";
 import { recordingParent } from "../../../test/runtime/parent-messages.ts";
 
-/**
- * A parent `/reload` keeps its children, so a child's report
- * still reaches the parent. Pi's reload makes the old runtime's `pi` throw on
- * use, so the report goes to the runtime that replaced it, also when the child
- * finishes between the reload's `session_shutdown` and its `session_start`.
- */
-
 function report(content: string) {
 	return { customType: "subagent_result", content, display: true };
 }

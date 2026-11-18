@@ -13,8 +13,8 @@ import { assert, describe, it } from "../../../test/support/index.ts";
 
 const MESSAGE_ID = /\bm-[0-9a-f]{8}\b/;
 
-function letter(kind: MessageKind): Letter {
-	return {
+function letter(kind: MessageKind) {
+	const built: Letter = {
 		id: "m-00000002",
 		kind,
 		body: "b",
@@ -22,10 +22,11 @@ function letter(kind: MessageKind): Letter {
 		sentAt: 1,
 		from: { inbox: "/s/root.jsonl.inbox", name: "root", agent: "", cwd: "/repo" },
 	};
+
+	return built;
 }
 
-/** Every state a receiver writes into an accepted receipt (`message-receiver.ts`: `show` and the question wait). */
-function receiverStates(): string[] {
+function receiverStates() {
 	const now = 1_000_000;
 
 	const states = [
@@ -60,7 +61,6 @@ void describe("receipt states on the sender's screen", () => {
 
 	void it("keeps the open tool and its age of a busy receiver, whatever the tool is called", () => {
 		assert.match(plainReceiptState(busyState([{ name: "bash", startedAt: 0 }], 192_000)), /\bbash\b.*3m 12s/);
-		// Pi does not restrict tool names: one may hold spaces, or end like an age.
 		assert.match(plainReceiptState(busyState([{ name: "build docs", startedAt: 0 }], 12_000)), /build docs call \(12s/);
 		assert.match(plainReceiptState(busyState([{ name: "x for 3s", startedAt: 0 }], 12_000)), /x for 3s call \(12s/);
 		assert.match(plainReceiptState(busyState([{ name: "", startedAt: 0 }], 12_000)), /current tool call \(12s/);

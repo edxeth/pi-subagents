@@ -7,11 +7,10 @@ import { outstandingWork } from "../outstanding-work.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { createTestDir, waitUntil } from "../../../test/support/index.ts";
 
-/** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;
 
-function child(id: string): RunningSubagent {
-	return {
+function child(id: string) {
+	const runningSubagent: RunningSubagent = {
 		id,
 		name: id,
 		task: "test",
@@ -24,6 +23,8 @@ function child(id: string): RunningSubagent {
 		startTime: 0,
 		abortController: new AbortController(),
 	};
+
+	return runningSubagent;
 }
 
 void test("running-delegation observers coexist with reporting and track terminalizing children", () => {

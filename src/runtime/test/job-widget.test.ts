@@ -7,7 +7,6 @@ import { extensionContext, recordingUi } from "../../../test/support/extension-c
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { rendererTheme } from "../../../test/support/theme.ts";
 
-/** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;
 
 const plainTheme = { fg: (_tone: string, text: string) => text, bold: (text: string) => text };
@@ -70,7 +69,6 @@ void describe("background jobs widget", () => {
 	void it("never lets a widget that cannot be drawn break a job's start or end: it reports the failure once", async () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
-		// A TUI whose theme cannot be read: the recording UI throws on theme access without one.
 		const ui = recordingUi();
 		const reported = mock.method(console, "error", () => {});
 
@@ -105,7 +103,6 @@ void describe("background jobs widget", () => {
 			const first = sleepJob(cwd);
 
 			await waitUntil(() => Array.isArray(last()?.content), "the first job shown", WAIT_MS);
-			// The theme becomes unreadable: the next draw fails.
 			Object.defineProperty(ui, "theme", {
 				configurable: true,
 				get: () => {

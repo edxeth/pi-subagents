@@ -13,23 +13,13 @@ import { detailsOf, textOf } from "./report-details.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../support/project.ts";
 
-/**
- * No wait cycle (ADR 0006, "Questions"; ticket 14): a parent's wait for a
- * child's result (a sync launch or resume, or a mixed batch) refuses a
- * running child whose question this session was shown and has not answered,
- * because the child may be waiting for that answer. A reply the
- * child's receiver accepted answers it (a queued one: `wait-queued-reply.test.ts`); a question from an earlier run of
- * the child (before a resume) refuses nothing.
- */
-
 const QUESTION_ID = "m-0a0b0c0d";
 
 const SENDER = { inbox: "/s/parent.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
 
-/** A reason the child's receiver can drop the parent's reply for: its own message-from rule. */
 const RULE_DROP = "its message-from rule (children) does not allow its parent";
 
-function runningChild(startTime: number): RunningSubagent {
+function runningChild(startTime: number) {
 	const sessionFile = join(createTestDir(), "asker.jsonl");
 
 	const result: SubagentResult = {
@@ -41,7 +31,7 @@ function runningChild(startTime: number): RunningSubagent {
 		elapsed: 1,
 	};
 
-	return {
+	const runningSubagent: RunningSubagent = {
 		id: `asker-${Math.random()}`,
 		name: "asker",
 		task: "Import",
@@ -53,9 +43,10 @@ function runningChild(startTime: number): RunningSubagent {
 		sessionFile,
 		completionPromise: Promise.resolve(result),
 	};
+
+	return runningSubagent;
 }
 
-/** The parent's receiver showed the child's question. */
 function showQuestion(running: RunningSubagent) {
 	noteChildQuestionShown(
 		{ id: QUESTION_ID, kind: "question", from: { inbox: inboxPathForSession(running.sessionFile) } },
@@ -63,8 +54,7 @@ function showQuestion(running: RunningSubagent) {
 	);
 }
 
-/** The child's receiver, faked: claim every pending letter and answer it with `verdict`. */
-function answerLetters(inbox: string, verdict: "accepted" | "dropped", detail: string): void {
+function answerLetters(inbox: string, verdict: "accepted" | "dropped", detail: string) {
 	for (const name of listPendingLetters(inbox)) {
 		const claimed = claimLetter(inbox, name);
 
@@ -72,7 +62,6 @@ function answerLetters(inbox: string, verdict: "accepted" | "dropped", detail: s
 	}
 }
 
-/** Reply to the question while a fake child receiver answers receipts with `verdict`. */
 async function reply(running: RunningSubagent, verdict: "accepted" | "dropped") {
 	const inbox = inboxPathForSession(running.sessionFile);
 	ensureInbox(inbox);

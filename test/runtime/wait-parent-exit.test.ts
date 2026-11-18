@@ -15,7 +15,6 @@ import { createTestDir } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
-/** A running child whose completion never comes, and a wait runtime that counts the stops it asks for. */
 function waitingChild(parentExit: AbortSignal) {
 	const child: RunningSubagent = {
 		id: "child",
@@ -55,7 +54,6 @@ void test("a parent exit ends a wait without stopping the child, also when the c
 	const { runtime, stops } = waitingChild(parent.signal);
 	const waiting = waitForSubagentResult({ id: "child" }, runtime, call.signal);
 
-	// The extension's exit listener runs before Pi's signal handler, which then aborts the running tool call.
 	parent.abort();
 	call.abort();
 	const result = await waiting;
@@ -65,7 +63,6 @@ void test("a parent exit ends a wait without stopping the child, also when the c
 });
 
 void test("a wait that starts after the parent exit began returns at once and leaves the child to its policy", async () => {
-	// A SIGTERM can start the parent exit while a launch is still on its way to its wait.
 	const parent = new AbortController();
 	parent.abort();
 	const { child, runtime, stops } = waitingChild(parent.signal);
@@ -102,14 +99,12 @@ void test("a replacement session that reuses the extension still waits for its r
 		else process.env.PI_CODING_AGENT_DIR = previousConfig;
 	});
 
-	// /new ends the old session (its parent exit) and runs the extension factory again for the next one.
 	const ctx = extensionContext({ cwd: dir });
 	const old = new ExtensionRecorder();
 	subagentsExtension(old.api);
 	await old.emitAndCollect({ type: "session_shutdown", reason: "new" }, ctx);
 	const replacement = new ExtensionRecorder();
 	subagentsExtension(replacement.api);
-	// The replacement's shutdown releases what its load installed (the cache-warming runtime lease included).
 	t.after(() => replacement.emitAndCollect({ type: "session_shutdown", reason: "quit" }, ctx));
 
 	setRunningSubagentForTest({

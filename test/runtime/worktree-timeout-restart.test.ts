@@ -21,14 +21,7 @@ import {
 } from "../support/worktree-launch.ts";
 import { runEndNote } from "../support/worktree-run-end.ts";
 
-/**
- * Timeout report-only restart of a worktree child: the restarted child runs in the
- * worktree with the worktree env and the worktree launch's skill args, the
- * parent keeps the claim and the record says `restarting` through the gap,
- * and nothing is captured until the run ends.
- */
-
-async function launchWriter(fixture: Fixture): Promise<RunningSubagent> {
+async function launchWriter(fixture: Fixture) {
 	writeAgent(projectAgents(fixture), "writer", "mode: background\nauto-exit: true\nworktree: true");
 
 	return launchBackgroundSubagentWithRuntime(params("writer"), launchContext(fixture.repo, fixture.parentSession), {
@@ -36,20 +29,18 @@ async function launchWriter(fixture: Fixture): Promise<RunningSubagent> {
 	});
 }
 
-/** Put the run into its soft-deadline wrap-up, as the watcher does when the warning threshold passes. */
-function openWrapUp(running: RunningSubagent): void {
+function openWrapUp(running: RunningSubagent) {
 	running.timeoutBudget = { timeoutSeconds: 120 };
 	running.timeoutWarnThreshold = 80;
 	running.timeoutWrapUp = { kind: "timeout", seconds: 120, threshold: 80 };
 	running.timeoutWrapUpDeadlineAt = running.startTime + 120_000;
 }
 
-/** The skill words of a logged argv: `--no-skills` and the skill files. */
-function skillArgs(argv: string): string[] {
+function skillArgs(argv: string) {
 	return argv.split(" ").filter((word) => word === "--no-skills" || word.endsWith("SKILL.md"));
 }
 
-function logged(log: string, key: string): string {
+function logged(log: string, key: string) {
 	const line = log.split("\n").find((entry) => entry.startsWith(`${key}=`));
 
 	assert.ok(line !== undefined, `the child logged ${key}: ${log}`);
@@ -57,7 +48,6 @@ function logged(log: string, key: string): string {
 	return line.slice(key.length + 1);
 }
 
-/** A worktree child whose first generation exited, in its wrap-up, with a wrap-up child that marks `started` and waits for `release`. */
 interface StoppedGeneration {
 	fixture: Fixture;
 	running: RunningSubagent;
@@ -66,8 +56,7 @@ interface StoppedGeneration {
 	release: string;
 }
 
-/** Launch a worktree child that exits at once and leaves `identity` in `child.json`, and prepare its wrap-up restart. */
-async function stoppedGeneration(identity: ProcessIdentity): Promise<StoppedGeneration> {
+async function stoppedGeneration(identity: ProcessIdentity) {
 	const fixture = startFixture();
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(createTestDir(), "fake-pi", "#!/bin/sh\nexit 0\n");
 	const running = await launchWriter(fixture);
@@ -85,11 +74,12 @@ async function stoppedGeneration(identity: ProcessIdentity): Promise<StoppedGene
 		`#!/bin/sh\n: > '${started}'\ncat > /dev/null\nwhile [ ! -e '${release}' ]; do sleep 0.1; done\n`,
 	);
 
-	return { fixture, running, worktree, started, release };
+	const built: StoppedGeneration = { fixture, running, worktree, started, release };
+
+	return built;
 }
 
-/** Resolves once `identity` is proven gone; fails after `attempts` probes 100 ms apart. */
-async function untilGone(identity: ProcessIdentity, attempts = 50): Promise<void> {
+async function untilGone(identity: ProcessIdentity, attempts = 50) {
 	if (await isProcessProvenGone(identity)) return;
 
 	assert.ok(attempts > 1, `PID ${identity.pid} is proven gone in time`);
@@ -190,7 +180,6 @@ void describe("a worktree child's timeout report-only restart", () => {
 				new RegExp(`restart was refused because the previous child is not proven stopped.*PID ${live.pid}`),
 			);
 		} finally {
-			// A wrongly started wrap-up child must not keep the test run alive.
 			writeFileSync(release, "");
 		}
 
@@ -201,7 +190,6 @@ void describe("a worktree child's timeout report-only restart", () => {
 		assert.ok(existsSync(join(recordsFolder, "claim", "owner.json")), "the claim stays held");
 		assert.ok(existsSync(record.worktreePath), "the folder stays");
 
-		// The old process exits and the parent is lost: the sweep acts by the normal proof rules.
 		killFixtureGroups();
 		await untilGone(live);
 		await worktree.claim.release();

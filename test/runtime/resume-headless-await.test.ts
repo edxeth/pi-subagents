@@ -12,7 +12,7 @@ import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
 
-function writeAsyncChildSession(dir: string): string {
+function writeAsyncChildSession(dir: string) {
 	const sessionFile = join(dir, "async-child.jsonl");
 	writeFileSync(
 		sessionFile,
@@ -49,7 +49,7 @@ interface AwaitTrackingRuntime {
 	awaited: RunningSubagent[];
 }
 
-function registerResumeTool(): AwaitTrackingRuntime {
+function registerResumeTool() {
 	const awaited: RunningSubagent[] = [];
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
@@ -77,10 +77,12 @@ function registerResumeTool(): AwaitTrackingRuntime {
 
 	if (!tool) throw new Error("subagent_resume tool was not registered");
 
-	return { tool, awaited };
+	const awaitTrackingRuntime: AwaitTrackingRuntime = { tool, awaited };
+
+	return awaitTrackingRuntime;
 }
 
-function withFakePi<T>(bin: string, run: () => Promise<T>): Promise<T> {
+function withFakePi<T>(bin: string, run: () => Promise<T>) {
 	const original = process.env.PI_SUBAGENT_PI_COMMAND;
 	process.env.PI_SUBAGENT_PI_COMMAND = bin;
 

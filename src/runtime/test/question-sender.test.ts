@@ -1,14 +1,6 @@
 import { questionLog } from "../question-sender.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
-/**
- * What the metadata log records for a child's question (ADR 0006, "Metadata
- * log" holds every message; orchestrator decision for ticket 12 after the
- * ticket 08 merge): the verdict of the receipt when a letter was written, and
- * `declined` with the detail "no running parent process" when the parent has
- * no running process and no letter was written.
- */
-
 const ID = "m-1a2b3c4d";
 
 void describe("the metadata log entry of a question", () => {
@@ -19,7 +11,6 @@ void describe("the metadata log entry of a question", () => {
 			verdict: "accepted",
 			id: ID,
 		});
-		// No receipt within the wait: the letter waits in the parent's inbox.
 		assert.deepEqual(questionLog({ path: "live", receipt: { ...receipt, verdict: "queued" } }), {
 			verdict: "queued",
 			id: ID,

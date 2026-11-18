@@ -27,17 +27,10 @@ const REPORT = "The report-only continuation finished its summary.";
 
 const REAP_NOTICE = "The caller's watcher sent SIGTERM after the child's final report stayed unchanged.";
 
-/** What the interrupted generation said last: a coordinator that answered one report and holds for the next. */
 const INTERRUPTED_TEXT = "Got the report from A; waiting for B.";
 
-/**
- * Watcher polls of the continuation's group that a starting continuation must
- * survive. A stable report is reaped on the second or third poll after it is
- * first seen (1 s grace at a 1 s poll), so five polls leave margin.
- */
 const STARTUP_POLLS = 5;
 
-/** The transcript of the interrupted generation: launched at the header, its last message is assistant text. */
 const INTERRUPTED_TRANSCRIPT = [
 	{ type: "session", version: 3, id: "child", cwd: "." },
 	{ type: "message", id: "task", message: { role: "user", content: [{ type: "text", text: "Coordinate A and B." }] } },
@@ -48,11 +41,10 @@ const INTERRUPTED_TRANSCRIPT = [
 	},
 ];
 
-/** Entries in the transcript before the interrupted generation started: the session header. */
 const INTERRUPTED_LAUNCH_ENTRY_COUNT = 1;
 
-function makeRunning(dir: string, sessionFile: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(dir: string, sessionFile: string, overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "lingering-report",
 		name: "lingering-report",
 		task: "Return the interrupted run's report",
@@ -87,15 +79,11 @@ function makeRunning(dir: string, sessionFile: string, overrides: Partial<Runnin
 		},
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-/**
- * A continuation that writes nothing to the transcript and no run-open marker
- * until the test creates `gateFile` (a Pi still loading its extensions), then
- * reports and stays alive. On SIGTERM it publishes `done`, as the child
- * extension does, and exits.
- */
-function writeGatedContinuation(dir: string, sessionFile: string, gateFile: string): string {
+function writeGatedContinuation(dir: string, sessionFile: string, gateFile: string) {
 	return writeExecutable(
 		dir,
 		"gated-pi.cjs",
@@ -118,7 +106,7 @@ setInterval(() => {}, 1000);
 	);
 }
 
-async function waitUntil(condition: () => boolean, what: string): Promise<void> {
+async function waitUntil(condition: () => boolean, what: string) {
 	const giveUpAt = Date.now() + TEST_TIMEOUT_MS;
 
 	while (!condition()) {
@@ -128,21 +116,14 @@ async function waitUntil(condition: () => boolean, what: string): Promise<void> 
 	}
 }
 
-/** What a wrap-up watch observed of its continuation. */
 interface WrapUpWatchState {
 	replacement?: BackgroundChildProcess;
 	replacementClosed?: Promise<unknown>;
 	restarts: number;
-	/** The watcher's liveness probes of the continuation's group: one per poll. */
 	polls: number;
 	settled: boolean;
 }
 
-/**
- * Watches `running` with the real watcher and the real wrap-up launcher, whose
- * continuation is the executable at `piCommand`. The interrupted generation
- * has already exited when the watch starts.
- */
 function watchWrapUp(running: RunningSubagent, piCommand: string) {
 	const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 	process.env.PI_SUBAGENT_PI_COMMAND = piCommand;
@@ -179,7 +160,6 @@ function watchWrapUp(running: RunningSubagent, piCommand: string) {
 				await restartSubagentForTimeoutWrapUp(current, { getShellReadyDelayMs: () => 0 }, signal);
 				const replacement = current.childProcess;
 				assert.ok(replacement);
-				// The test owns the wait even though the production launcher unrefs its child.
 				replacement.ref();
 				state.replacement = replacement;
 				state.replacementClosed = once(replacement, "close");
@@ -195,7 +175,6 @@ function watchWrapUp(running: RunningSubagent, piCommand: string) {
 
 	void watching.then(markSettled, markSettled);
 
-	// The original generation has exited; the real launcher starts its continuation.
 	first.emit("exit", 0);
 
 	const stop = async () => {
@@ -266,8 +245,6 @@ void it(
 	"does not reap a starting continuation on the interrupted generation's final text, and reaps its own lingering report",
 	{ timeout: TEST_TIMEOUT_MS },
 	async () => {
-		// Ticket 22: the interrupted generation's last message is assistant text, and the continuation has written
-		// neither a transcript entry nor a run-open marker yet. That old text is not the continuation's report.
 		const dir = createTestDir();
 		const sessionFile = createSessionFile(dir, INTERRUPTED_TRANSCRIPT);
 		const gateFile = `${sessionFile}.gate`;
@@ -305,12 +282,10 @@ void it(
 	async () => {
 		const dir = createTestDir();
 		const sessionFile = createSessionFile(dir, INTERRUPTED_TRANSCRIPT);
-		// The hard deadline falls after the polls a stale report needs to be reaped (see STARTUP_POLLS).
 		const remainingMs = (STARTUP_POLLS + 1) * 1000;
 		const startTime = Date.now() - RUN_TIMEOUT_SECONDS * 1000 + remainingMs;
 		const hardDeadlineAt = startTime + RUN_TIMEOUT_SECONDS * 1000;
 		const running = makeRunning(dir, sessionFile, { launchEntryCount: INTERRUPTED_LAUNCH_ENTRY_COUNT, startTime });
-		// The gate never opens: the continuation is still starting when its time runs out.
 		const watch = watchWrapUp(running, writeGatedContinuation(dir, sessionFile, `${sessionFile}.gate`));
 
 		try {

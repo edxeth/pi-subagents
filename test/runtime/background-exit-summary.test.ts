@@ -15,13 +15,13 @@ const dirs: string[] = [];
 
 const spawnedGroups: number[] = [];
 
-function pidOf(child: ChildProcess): number {
+function pidOf(child: ChildProcess) {
 	if (child.pid === undefined) throw new Error("The spawned child has no pid.");
 
 	return child.pid;
 }
 
-function spawnDetachedGroup(): number {
+function spawnDetachedGroup() {
 	const proc = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
 	proc.unref();
 	spawnedGroups.push(pidOf(proc));
@@ -29,7 +29,7 @@ function spawnDetachedGroup(): number {
 	return pidOf(proc);
 }
 
-function killSpawnedGroups(): void {
+function killSpawnedGroups() {
 	for (const pid of spawnedGroups.splice(0)) {
 		try {
 			process.kill(-pid, "SIGKILL");
@@ -37,7 +37,7 @@ function killSpawnedGroups(): void {
 	}
 }
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
@@ -49,8 +49,8 @@ function makeRunning(
 	childProcess: ChildProcess,
 	timeoutBudget: Partial<NonNullable<RunningSubagent["timeoutBudget"]>> = {},
 	overrides: Partial<RunningSubagent> = {},
-): RunningSubagent {
-	return {
+) {
+	const runningSubagent: RunningSubagent = {
 		id: "exit-summary-child",
 		name: "exit-summary-child",
 		task: "Loop forever",
@@ -65,9 +65,11 @@ function makeRunning(
 		childProcess,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {
@@ -109,8 +111,6 @@ void describe("background exit summary and reap", () => {
 			new AbortController().signal,
 		);
 
-		// Two poll ticks roughly a second apart must see the identical summary
-		// and then reap; wait it out instead of assuming wall-clock timing.
 		const reapDeadline = Date.now() + 6000;
 
 		while (signals.length === 0 && Date.now() < reapDeadline) {
@@ -271,8 +271,6 @@ void describe("background exit summary and reap", () => {
 		const sessionFile = makeSession();
 		const firstChild = new ChildProcess();
 		const wrapUpChild = new ChildProcess();
-		// A real live process group for the replacement, so the escalation loop
-		// must give up and record the kill failure.
 		Object.defineProperty(wrapUpChild, "pid", { value: spawnDetachedGroup() });
 		const signals: Array<NodeJS.Signals> = [];
 
@@ -314,7 +312,6 @@ void describe("background exit summary and reap", () => {
 
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.timeoutKillFailed, true, "a group that survives SIGTERM and SIGKILL must be recorded");
-		// SIGTERM stops the first generation for its wrap-up; the replacement's spent budget gets SIGTERM, then SIGKILL.
 		assert.deepEqual(signals, ["SIGTERM", "SIGTERM", "SIGKILL"]);
 	});
 
@@ -389,7 +386,6 @@ void describe("background exit summary and reap", () => {
 	void it("falls back to killing the child directly when abort cannot signal the group", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
-		// No such process group exists, so the group signal throws ESRCH.
 		Object.defineProperty(child, "pid", { value: 999_999_999 });
 		const directKills: NodeJS.Signals[] = [];
 		child.kill = (signal?: NodeJS.Signals) => {

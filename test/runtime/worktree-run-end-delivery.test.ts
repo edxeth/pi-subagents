@@ -44,15 +44,6 @@ import {
 } from "../support/worktree-run-end.ts";
 import { recordingParent } from "./parent-messages.ts";
 
-/**
- * Delivery of the run end of a worktree child: the parent
- * reads the handoff block or the kept-folder notice in every outcome, also
- * when the child produced no report of its own, and the worktree sidecar
- * counts a handoff with changes as delivered only once a steer, a wait, or a
- * join actually handed it to the parent.
- */
-
-/** A budget kill of a child that wrote no final report: the summary is the runtime's own diagnostic. */
 const TIMED_OUT_WITHOUT_REPORT: Partial<SubagentResult> = {
 	summary: "Background agent exited with code 143",
 	summarySource: "runtime",
@@ -61,7 +52,6 @@ const TIMED_OUT_WITHOUT_REPORT: Partial<SubagentResult> = {
 	timedOutAfter: 60,
 };
 
-/** A provider error after exhausted retries, before the child wrote a report. */
 const PROVIDER_ERROR_WITHOUT_REPORT: Partial<SubagentResult> = {
 	summary: "Background agent exited without output",
 	summarySource: "runtime",
@@ -69,7 +59,6 @@ const PROVIDER_ERROR_WITHOUT_REPORT: Partial<SubagentResult> = {
 	errorMessage: "rate limited",
 };
 
-/** A worktree child that changed files and exited, ended with `outcome`; not routed yet. */
 async function endedRun(fixture: Fixture, outcome: Partial<SubagentResult>) {
 	useFakePi(CHANGE_FILES);
 	const running = await launchBackground(fixture);
@@ -78,7 +67,7 @@ async function endedRun(fixture: Fixture, outcome: Partial<SubagentResult>) {
 	return { running, result: await finishWorktreeRun(running, exitedResult(running, outcome)) };
 }
 
-function routedText(running: RunningSubagent, result: SubagentResult): string {
+function routedText(running: RunningSubagent, result: SubagentResult) {
 	const parent = recordingParent();
 
 	routeSubagentOutcome({ pi: parent.pi, running, result, formatElapsed: String, updateWidget: () => {} });
@@ -87,8 +76,7 @@ function routedText(running: RunningSubagent, result: SubagentResult): string {
 	return parent.sent[0].content;
 }
 
-/** Register a worktree child that changed files and exited, ended with `outcome` when a wait collects it. */
-async function waitableRun(outcome: Partial<SubagentResult>): Promise<RunningSubagent> {
+async function waitableRun(outcome: Partial<SubagentResult>) {
 	useFakePi(CHANGE_FILES);
 	const running = await launchBackground(startWriter("background"));
 	await childExited(running);
@@ -100,8 +88,7 @@ async function waitableRun(outcome: Partial<SubagentResult>): Promise<RunningSub
 
 const theme = rendererTheme();
 
-/** The text of a tool result. */
-function textOf(waited: SubagentToolResult): string {
+function textOf(waited: SubagentToolResult) {
 	const [block] = waited.content;
 
 	assert.ok(block?.type === "text", "a wait returns text");
@@ -109,12 +96,11 @@ function textOf(waited: SubagentToolResult): string {
 	return block.text;
 }
 
-/** Wait for a registered child through the wait interface; returns the text the parent read. */
-async function waitedText(running: RunningSubagent): Promise<string> {
+async function waitedText(running: RunningSubagent) {
 	return textOf(await waitForSubagentForTest({ id: running.id }));
 }
 
-function assertHandoffDelivered(text: string, running: RunningSubagent): void {
+function assertHandoffDelivered(text: string, running: RunningSubagent) {
 	assert.match(text, /## Worktree handoff/);
 	assert.match(text, /top\.txt/);
 	assert.equal(readWorktreeSidecar(running.sessionFile)?.handoffWithChangesDelivered, true);
@@ -176,7 +162,6 @@ void describe("delivering the end of a worktree child's run", () => {
 		assertHandoffDelivered(text, first);
 		const delivered = readWorktreeSidecar(first.sessionFile);
 
-		// A later run of a child whose changed handoff was delivered: its sidecar says so.
 		useFakePi("exit 0");
 		const later = await launchBackground(fixture);
 		const { record, recordsFolder } = worktreeOf(later);

@@ -1,6 +1,3 @@
-// Property tests of the outstanding-work writer (src/runtime/renewing-work-reporter.ts): over any sequence of
-// publishes and elapsed time, the transport sees the latest counts, renewal runs exactly while children or jobs run,
-// and stop clears once and silences it.
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
@@ -8,24 +5,20 @@ import { mock, test } from "node:test";
 import * as fc from "fast-check";
 import { createRenewingWorkReporter } from "../renewing-work-reporter.ts";
 
-/** The heartbeat interval the README promises: "rewrites the label every 10 seconds". */
 const HEARTBEAT_MS = 10_000;
 
-/** The clock moves in steps of this size; the heartbeat interval is a whole number of them. */
 const STEP_MS = 250;
 
 type Counts = [count: number, background: number, jobs: number];
 
 type Step = { kind: "publish"; counts: Counts } | { kind: "advance"; ms: number };
 
-// Zero is the boundary that stops renewal, so it gets its own branch beside small positive counts.
 const amount = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 4 }));
 
 const step: fc.Arbitrary<Step> = fc.oneof(
 	fc.record({ kind: fc.constant("publish" as const), counts: fc.tuple(amount, amount, amount) }),
 	fc.record({
 		kind: fc.constant("advance" as const),
-		// Whole clock steps, so every timer fires at the end of a step; the interval and its neighbours are the edges.
 		ms: fc.oneof(
 			fc.constantFrom(HEARTBEAT_MS - STEP_MS, HEARTBEAT_MS, HEARTBEAT_MS + STEP_MS),
 			fc.integer({ min: 0, max: 100 }).map((steps) => steps * STEP_MS),
@@ -35,11 +28,9 @@ const step: fc.Arbitrary<Step> = fc.oneof(
 
 const outstanding = ([count, , jobs]: Counts) => count > 0 || jobs > 0;
 
-/** Lets a fired heartbeat finish its write: its write runs a few promise turns after the timer. */
 const settle = () =>
 	new Promise<void>((resolve) => setImmediate(() => setImmediate(() => setImmediate(() => resolve()))));
 
-/** Runs `steps` against a fresh reporter on mocked timers and hands every observation to `check`. */
 async function run(
 	steps: Step[],
 	check: (event: Observation) => void,
@@ -70,8 +61,6 @@ async function run(
 				await reporter.publish(...item.counts);
 				current = item.counts;
 			} else {
-				// One clock step at a time: a heartbeat arms the next one only after its write, so one long tick
-				// would skip the renewals inside it.
 				for (let left = item.ms; left > 0; left -= STEP_MS) {
 					now += STEP_MS;
 					mock.timers.tick(STEP_MS);

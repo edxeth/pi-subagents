@@ -22,7 +22,7 @@ import {
 
 const savedPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 
-async function readNonEmptyFileEventually(path: string): Promise<string> {
+async function readNonEmptyFileEventually(path: string) {
 	for (let attempt = 0; attempt < 100; attempt++) {
 		if (existsSync(path)) {
 			const value = readFileSync(path, "utf8");
@@ -37,8 +37,8 @@ async function readNonEmptyFileEventually(path: string): Promise<string> {
 	throw new Error(`Timed out waiting for ${path}`);
 }
 
-function makeMetadata(dir: string): PersistedSubagentLaunchMetadata {
-	return {
+function makeMetadata(dir: string) {
+	const persistedSubagentLaunchMetadata: PersistedSubagentLaunchMetadata = {
 		version: 1,
 		timestamp: new Date().toISOString(),
 		name: "timeout-child",
@@ -61,12 +61,14 @@ function makeMetadata(dir: string): PersistedSubagentLaunchMetadata {
 		timeoutWarnThreshold: "80%",
 		messageFrom: "-children",
 	};
+
+	return persistedSubagentLaunchMetadata;
 }
 
-function makeRunning(dir: string, sessionFile: string): RunningSubagent {
+function makeRunning(dir: string, sessionFile: string) {
 	const startTime = Date.now() - 8_000;
 
-	return {
+	const runningSubagent: RunningSubagent = {
 		id: "timeout-child",
 		name: "timeout-child",
 		task: "Do the long task",
@@ -86,14 +88,15 @@ function makeRunning(dir: string, sessionFile: string): RunningSubagent {
 		modelRef: "test/model:off",
 		launchMetadata: makeMetadata(dir),
 	};
+
+	return runningSubagent;
 }
 
-/** An interactive child whose persisted launch metadata says interactive, with `metadata` merged in. */
 function makeInteractiveRunning(
 	dir: string,
 	sessionFile: string,
 	metadata: Partial<PersistedSubagentLaunchMetadata> = {},
-): RunningSubagent {
+) {
 	const running = makeRunning(dir, sessionFile);
 	running.mode = "interactive";
 	running.launchMetadata = { ...makeMetadata(dir), mode: "interactive", ...metadata };
@@ -115,8 +118,6 @@ void describe("timeout wrap-up restart", () => {
 		const cwdFile = join(dir, "cwd.txt");
 		const groupFile = join(dir, "group.txt");
 
-		// Record process-group ownership while the child is alive. Signal zero
-		// avoids a dependency on ps and a race with the parent's observation.
 		const pi = writeExecutable(
 			dir,
 			"capture-pi.cjs",
@@ -150,11 +151,6 @@ process.stdin.on("end", () => writeFileSync(${JSON.stringify(stdinFile)}, prompt
 
 		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
 		assert.ok(running.childProcess);
-		// The wrap-up child is spawned detached and unref()d by design; an unref'd
-		// child's "exit" event does not keep the event loop alive, so once the stdio
-		// pipes close the loop can drain before "exit" is delivered and node:test
-		// cancels this still-pending test (suite-order dependent). The test owns the
-		// wait, so it re-arms the handle: ref() is the documented counterpart of unref().
 		running.childProcess.ref();
 		await once(running.childProcess, "exit");
 
@@ -206,9 +202,7 @@ echo "warning on stderr" >&2
 
 		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
 		assert.ok(running.childProcess);
-		// See the restart test above: the detached, unref'd child must be re-armed for the wait.
 		running.childProcess.ref();
-		// `close` follows `exit` once both output pipes have drained, so the tails are complete.
 		await once(running.childProcess, "close");
 
 		assert.match(running.stdoutTail ?? "", /report on stdout/);
@@ -235,7 +229,6 @@ echo "warning on stderr" >&2
 	void it("restarts a continue child in a herdr-core terminal that outlives its parent", async () => {
 		const dir = createTestDir();
 		const logFile = useOnlyFakeHerdrCore(dir);
-		// A refused send ends the restart right after the surface exists, which is all this test needs.
 		process.env.FAKE_HC_SEND_EXIT = "9";
 		const sessionFile = join(dir, "interactive-child.jsonl");
 		writeFileSync(
@@ -388,8 +381,6 @@ echo "warning on stderr" >&2
 			const running = makeInteractiveRunning(dir, sessionFile);
 			const aborts = new AbortController();
 
-			// The abort lands while the terminal is being created: the caller owns the created surface and must close it
-			// in the catch.
 			setTimeout(() => aborts.abort(), 100);
 
 			await assert.rejects(
@@ -474,7 +465,6 @@ process.stdin.resume();
 
 		const sessionFile = join(dir, "child.jsonl");
 		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
-		// The agent file now says `tools: read` and `extensions: none`, but the child launched with the expanded list.
 		mkdirSync(join(dir, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(dir, ".pi", "agents", "scout.md"),

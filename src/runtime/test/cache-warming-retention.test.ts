@@ -105,14 +105,11 @@ void test("OpenAI retention honors encoded policy and existing environment prece
 });
 
 void test("Anthropic blocks without a recognizable cache control never decide the tier", () => {
-	// A block that is an object without cache_control is skipped, so an all-skip body reads as "none".
 	assert.equal(outgoingCacheRetention(model, {}, { tools: [{ name: "search" }] }), "none");
-	// Non-array system/tools/message parts contribute no blocks.
 	assert.equal(
 		outgoingCacheRetention(model, {}, { system: "text", tools: "nope", cache_control: { type: "ephemeral" } }),
 		"short",
 	);
-	// Message content that is not a block array contributes no blocks.
 	assert.equal(
 		outgoingCacheRetention(
 			model,
@@ -121,9 +118,7 @@ void test("Anthropic blocks without a recognizable cache control never decide th
 		),
 		"long",
 	);
-	// A message entry that is not an object contributes no blocks.
 	assert.equal(outgoingCacheRetention(model, {}, { messages: [7] }), "none");
-	// Any single unrecognized ttl makes the whole body unreadable.
 	assert.equal(
 		outgoingCacheRetention(model, {}, { system: [{ cache_control: { type: "ephemeral", ttl: "30m" } }] }),
 		undefined,
@@ -148,7 +143,6 @@ void test("a body-level OpenAI policy overrides options and environment", () => 
 			),
 			"short",
 		);
-		// Without any encoded policy or configured tier, retention defaults to short.
 		assert.equal(outgoingCacheRetention(completions, {}, {}), "short");
 	} finally {
 		if (previous === undefined) delete process.env.PI_CACHE_RETENTION;

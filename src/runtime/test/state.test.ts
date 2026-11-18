@@ -1,14 +1,9 @@
-import {
-	asSubagentToolResult,
-	buildCompletedSubagentResult,
-	getCoordinatorOnlyTurnPrompt,
-	getWatcherSignal,
-} from "../state.ts";
+import { buildCompletedSubagentResult, getCoordinatorOnlyTurnPrompt, getWatcherSignal } from "../state.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
-function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "test-id",
 		name: "test-agent",
 		task: "test task",
@@ -23,10 +18,12 @@ function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent 
 		startTime: Date.now(),
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
-	return {
+function makeResult(overrides: Partial<SubagentResult> = {}) {
+	const subagentResult: SubagentResult = {
 		name: "test-agent",
 		task: "test task",
 		summary: "done",
@@ -35,6 +32,8 @@ function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
 		elapsed: 5,
 		...overrides,
 	};
+
+	return subagentResult;
 }
 
 void describe("getWatcherSignal", () => {
@@ -58,10 +57,6 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 	});
 
 	void it("treats an operator-closed manual interactive child as completed when it produced output", () => {
-		// Manual interactive children (auto-exit: false) complete when the operator
-		// closes the pane. A forced pane close can leave the shell exit trap with a
-		// non-zero status, but the child already wrote a real final assistant message,
-		// so the close is a successful operator close — not a failure.
 		const result = buildCompletedSubagentResult(
 			makeRunning({ mode: "interactive", autoExit: false }),
 			makeResult({ exitCode: 1, summary: "TMP_INTERACTIVE_MANUAL_READY" }),
@@ -71,9 +66,6 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 	});
 
 	void it("keeps a manual interactive child failed when it produced no output", () => {
-		// A crash before the child answered still looks like a failure even for
-		// manual interactive children: the operator-close carve-out only applies
-		// when there is a real final message to return.
 		const result = buildCompletedSubagentResult(
 			makeRunning({ mode: "interactive", autoExit: false }),
 			makeResult({
@@ -116,9 +108,6 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 	});
 
 	void it("keeps a manual interactive child failed when the watcher hit an error path", () => {
-		// If the pane was destroyed before the EXIT trap ran, the watcher returns an
-		// error result with an "Subagent error: …" summary. That is not a clean
-		// operator close, so it must stay failed even for manual interactive children.
 		const result = buildCompletedSubagentResult(
 			makeRunning({ mode: "interactive", autoExit: false }),
 			makeResult({
@@ -210,8 +199,6 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 
 		try {
 			delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
-			// Default: the runtime may stop after the tool batch so the later report
-			// can be inserted (source: getCoordinatorOnlyTurnPrompt's enabled branch).
 			assert.match(getCoordinatorOnlyTurnPrompt(), /runtime may stop after this tool batch/);
 
 			process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
@@ -220,13 +207,5 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 			if (saved === undefined) delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
 			else process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = saved;
 		}
-	});
-
-	void it("asSubagentToolResult passes the result through unchanged", () => {
-		// The helper is a type-level brand: the value must be the same object.
-		const branded = { content: [{ type: "text" as const, text: "done" }], details: { exitCode: 0 } };
-		const passthrough = asSubagentToolResult(branded);
-
-		assert.equal(passthrough, branded);
 	});
 });

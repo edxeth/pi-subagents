@@ -25,15 +25,7 @@ import {
 } from "../support/worktree-run-end.ts";
 import { recordingParent } from "./parent-messages.ts";
 
-/**
- * Run ends that do not go the plain way: a capture that the child left its
- * branch for (rescue), a branch the capture cannot use,
- * bookkeeping that fails after the capture, a claim that cannot be released,
- * and a watcher that fails. Each outcome reports what actually happened to
- * the folder, the branch, and the records, and no failure hides another fact.
- */
-
-function routedText(running: RunningSubagent, result: SubagentResult): string {
+function routedText(running: RunningSubagent, result: SubagentResult) {
 	const parent = recordingParent();
 
 	routeSubagentOutcome({ pi: parent.pi, running, result, formatElapsed: String, updateWidget: () => {} });
@@ -42,15 +34,16 @@ function routedText(running: RunningSubagent, result: SubagentResult): string {
 	return parent.sent[0].content;
 }
 
-/** Run `writer` with a fake pi that runs `body` and exits, to its run end. */
-async function runToEnd(fixture: Fixture, body: string): Promise<{ running: RunningSubagent; result: SubagentResult }> {
+async function runToEnd(fixture: Fixture, body: string) {
 	useFakePi(body);
 	const running = await launchBackground(fixture);
 
-	return { running, result: await watchBackgroundSubagent(running) };
+	return {
+		running,
+		result: await watchBackgroundSubagent(running),
+	};
 }
 
-/** Launch `writer` with a fake pi that runs `body`, let `prepare` change what the run end finds, then run it to its end. */
 async function runPrepared(fixture: Fixture, body: string, prepare: (running: RunningSubagent) => void) {
 	useFakePi(body);
 	const running = await launchBackground(fixture);
@@ -60,8 +53,7 @@ async function runPrepared(fixture: Fixture, body: string, prepare: (running: Ru
 	return { running, result: await watchBackgroundSubagent(running) };
 }
 
-/** The folder stays with nothing captured, the record says stopping, and the claim is released. */
-async function assertKeptForSweep(fixture: Fixture, running: RunningSubagent): Promise<void> {
+async function assertKeptForSweep(fixture: Fixture, running: RunningSubagent) {
 	const { record, recordsFolder } = worktreeOf(running);
 
 	assert.ok(existsSync(join(record.worktreePath, "added.txt")), "the folder and the work stay");
@@ -70,7 +62,6 @@ async function assertKeptForSweep(fixture: Fixture, running: RunningSubagent): P
 	assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released for the sweep");
 }
 
-/** Run with the session folder read-only from the launch on, so the sidecar write after the capture fails. */
 async function runWithUnwritableSessions(fixture: Fixture, body: string) {
 	useFakePi(body);
 	const running = await launchBackground(fixture);

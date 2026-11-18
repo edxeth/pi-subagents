@@ -29,21 +29,13 @@ import {
 import { mock } from "node:test";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 
-/** Long enough for the SIGKILL escalation (2 s) to land on a loaded machine. */
 const WAIT_MS = 5000;
 
-/** Real processes: a `sleep` outlives the test unless the job is stopped. */
 const LONG_COMMAND = "sleep 30";
 
-/** A grandchild that ignores SIGTERM: only the SIGKILL escalation ends it. */
 const TERM_IMMUNE_GRANDCHILD = "(trap '' TERM; exec sleep 30) & echo $! > child.pid; wait";
 
-/**
- * Whether the process may still run: it exists and is not a zombie. A grandchild the stop killed becomes a zombie
- * until its new parent reaps it, which a late-reaping runner does only at its end; `kill(pid, 0)` cannot tell.
- */
-function isLive(pid: number): boolean {
-	// `ps` exits 1 for a pid that is gone, with no output.
+function isLive(pid: number) {
 	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
 
 	return stat !== "" && !stat.startsWith("Z");
@@ -80,9 +72,8 @@ function started(command: string, options: StartedOptions = {}) {
 	return { dir, job, ended };
 }
 
-/** The production process tools over a process table reader of the test's choice; a failed listing reads as no rows, as in production. */
-function toolsReading(readProcessTable: ProcessTableReader): ProcessTools {
-	return {
+function toolsReading(readProcessTable: ProcessTableReader) {
+	const processTools: ProcessTools = {
 		inspector: createProcessGroupInspector({ readProcessTable }),
 		readRows: () =>
 			readProcessTable(PS_IDENTITY_ARGS).then(
@@ -90,22 +81,18 @@ function toolsReading(readProcessTable: ProcessTableReader): ProcessTools {
 				() => undefined,
 			),
 	};
+
+	return processTools;
 }
 
-/**
- * Process tools whose scan never answers (a `ps` past its own timeout): the stop can neither confirm nor refute
- * live members by its deadline, so its verdict is "not seen stopped", while its timers must still act on time.
- */
 const stalledTools: ProcessToolsLoader = async () => ({
 	inspector: { groupExists: () => true, knownStopped: () => false, mayHaveLiveMembers: () => new Promise(() => {}) },
 	readRows: () => new Promise(() => {}),
 });
 
-/** Process tools whose listing fails: the exit scan can neither name nor deny leftovers. */
 const failingTools: ProcessToolsLoader = async () => toolsReading(() => Promise.reject(new Error("ps failed")));
 
-/** The real process table, answered this much later: the exit scan of a job takes at least that long. */
-function slowTools(delayMs: number): ProcessToolsLoader {
+function slowTools(delayMs: number) {
 	return async () =>
 		toolsReading(async (args) => {
 			await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -114,12 +101,6 @@ function slowTools(delayMs: number): ProcessToolsLoader {
 		});
 }
 
-/**
- * Process tools whose every listing waits for the test: `release()` answers the oldest pending read with the real
- * table, `fail()` with an error. The exit scan, a leftover stop and a status each read once, in that order. With
- * `scriptedStop`, a stop's group inspection answers "gone" when the test opens the stop gate instead of reading ps,
- * so a cleanup verdict can be placed exactly, whatever a late-reaping runner leaves behind.
- */
 function heldTools(options: { scriptedStop?: boolean } = {}) {
 	const pending: Array<{ resolve: (table: string) => void; reject: (error: Error) => void; args: readonly string[] }> =
 		[];
@@ -165,7 +146,6 @@ function heldTools(options: { scriptedStop?: boolean } = {}) {
 	};
 }
 
-/** A record store over a folder: the record of a job is a file named after its id. */
 function recordStore(dir: string) {
 	const written: string[] = [];
 
@@ -186,25 +166,14 @@ function recordStore(dir: string) {
 	return { store, written };
 }
 
-/** A command that leaves a `sleep` in the job's group and exits by itself, with the sleeper's pid in child.pid. */
 const LEAVES_SLEEPER = `${LONG_COMMAND} & echo $! > child.pid; exit 0`;
 
-/**
- * A command that leaves a process in the job's group and exits by itself, with that process's pid in child.pid: the
- * process lives until the test calls `releaseLeftover`, so it is alive at the exit scan however loaded the machine is.
- */
 const LEAVES_HELD = "(until [ -e release ]; do sleep 0.01; done) & echo $! > child.pid; exit 0";
 
-/** Lets the leftover of `LEAVES_HELD` end by itself. */
-function releaseLeftover(dir: string): void {
+function releaseLeftover(dir: string) {
 	writeFileSync(join(dir, "release"), "");
 }
 
-/**
- * The time limit of the job that `start` starts, fired by the test instead of the clock: `fireIfArmed` runs it now
- * unless the job has cleared it, as the clock reaching the limit would. Only the timer of `limitMs` is taken; the
- * job's other timers run as usual.
- */
 function testFiredTimeLimit<T>(limitMs: number, start: () => T) {
 	const realSetTimeout = globalThis.setTimeout;
 	const realClearTimeout = globalThis.clearTimeout;
@@ -217,7 +186,6 @@ function testFiredTimeLimit<T>(limitMs: number, start: () => T) {
 	});
 
 	const sets = mock.method(globalThis, "setTimeout", (callback: () => void, ms?: number) => {
-		// Far past any test: the real timer never fires; `fireIfArmed` stands for it.
 		const handle = realSetTimeout(callback, ms === limitMs ? 2 ** 31 - 1 : ms);
 
 		if (ms === limitMs) {
@@ -245,7 +213,7 @@ function testFiredTimeLimit<T>(limitMs: number, start: () => T) {
 	};
 }
 
-async function grandchildPid(dir: string): Promise<number> {
+async function grandchildPid(dir: string) {
 	await waitUntil(() => existsSync(join(dir, "child.pid")), "the grandchild's pid file", WAIT_MS);
 
 	return Number(readFileSync(join(dir, "child.pid"), "utf8").trim());
@@ -275,7 +243,6 @@ void describe("background jobs", () => {
 	});
 
 	void it("stop ends the job's whole process group and reports it as stopped", async () => {
-		// A grandchild in the job's process group: the stop must reach it too, not only the shell.
 		const { dir, job, ended } = started(`${LONG_COMMAND} & echo $! > child.pid; wait`);
 		const grandchild = await grandchildPid(dir);
 
@@ -319,7 +286,6 @@ void describe("background jobs", () => {
 		const stoppedAt = Date.now();
 
 		stopJob(job.id);
-		// The SIGKILL runs on a timer at the escalation (2 s), whatever the scan does.
 		await waitUntil(() => !isLive(grandchild), "the escalation to end the grandchild", STOP_ESCALATION_MS + 500);
 		const unproven = await stopAllJobs();
 
@@ -401,7 +367,6 @@ void describe("background jobs", () => {
 			logPathFor: (id) => {
 				offered.push(id);
 
-				// The first offered id already has a log, as after a resume of the session in a new process.
 				if (offered.length === 1) writeFileSync(join(dir, `${id}.log`), "old output\n");
 
 				return join(dir, `${id}.log`);
@@ -424,7 +389,6 @@ void describe("background jobs", () => {
 
 		assert.deepEqual(unproven, []);
 		assert.equal((await immune.ended).state, "stopped");
-		// Gone when the stop returned, not later: nothing may outlive the session's end.
 		assert.equal(isLive(grandchild), false, "the TERM-immune grandchild ended before the stop returned");
 		assert.deepEqual(listJobs(), [], "a new session in this process starts without the old jobs");
 		assert.equal(runningJobCount(), 0);
@@ -533,9 +497,6 @@ void describe("background jobs", () => {
 		const plain = await started("true").ended;
 
 		assert.equal(plain.leftovers, undefined);
-		// perl forks a child that exits at once, leaves the job's group itself, then waits long enough for the child to
-		// be a zombie (ps says so) before it lets the shell exit: the job's group then holds only that zombie, which never
-		// runs again.
 
 		const zombieOnly = started(
 			"perl -e 'my $c = fork; if ($c == 0) { select(undef, undef, undef, 0.05); exit 0 } setpgrp(0, 0); " +
@@ -581,7 +542,6 @@ void describe("background jobs", () => {
 
 		try {
 			await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
-			// The clock reaches the time limit while the exit scan runs.
 			limit.fireIfArmed();
 			await held.release();
 			const end = await ended;
@@ -743,7 +703,6 @@ void describe("background jobs", () => {
 			await waitUntil(() => held.pending.length === 1, "the stop's listing", WAIT_MS);
 			await held.release();
 			assert.equal(await stopping, "signaled");
-			// The status's listing waits; meanwhile the stop's cleanup gets its verdict (gone) and clears the leftovers.
 			const refreshing = refreshLeftovers(job.id);
 
 			await waitUntil(() => held.pending.length === 1, "the status's listing", WAIT_MS);
@@ -752,13 +711,11 @@ void describe("background jobs", () => {
 			await held.release();
 			assert.equal(await refreshing, undefined);
 		} finally {
-			// The scripted verdict signaled nothing beyond the SIGTERM the leftover ignores.
 			if (isLive(grandchild)) process.kill(grandchild, "SIGKILL");
 		}
 	});
 
 	void it("a leftover that starts a successor in the group and exits leaves the group unconfirmed: kept, never signaled", async () => {
-		// A, the recorded leftover, starts B once the test says go, after the exit scan, and exits; B runs on in the job's group.
 		const { dir, job, ended } = started(
 			"bash -c 'until [ -e go ]; do sleep 0.01; done; sleep 30 & echo $! > successor.pid' & echo $! > child.pid; exit 0",
 		);

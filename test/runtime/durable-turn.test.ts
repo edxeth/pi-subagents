@@ -21,19 +21,6 @@ import { letter, textOf, waitFor } from "../support/message-receiver-harness.ts"
 import { childStateFixture } from "../support/observation-sessions.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../support/receiver-sdk-session.ts";
 
-/**
- * The durable turn (ticket 15; ADR 0006, "Delivery by receiver state"): a
- * print-mode (`pi -p`) session whose children still run does not settle its
- * run when its model ends a turn. Its `agent_before_settle` handler holds the
- * run until a child's report or a letter is queued for it, and Pi continues
- * the run with what was queued; once no child that reports to it is left,
- * the run settles and print mode disposes the session. A real Pi
- * `AgentSession` in print mode runs the boundary; the children are running
- * records whose reports go the way a watcher's do (`wireSubagentSteerBack`
- * through the parent sink).
- */
-
-/** Long enough for a hold that should not end to show that it does not. */
 const STILL_HELD_MS = 200;
 
 interface FakeChild {
@@ -43,8 +30,7 @@ interface FakeChild {
 
 let nextChild = 0;
 
-/** A running child of this session whose report the durable turn waits for. */
-function startChild(t: TestContext, pi: () => ExtensionAPI, sessionFile?: string): FakeChild {
+function startChild(t: TestContext, pi: () => ExtensionAPI, sessionFile?: string) {
 	nextChild += 1;
 	const id = `durable-${nextChild}`;
 	const done: Deferred<SubagentResult> = createDeferred<SubagentResult>();
@@ -65,7 +51,7 @@ function startChild(t: TestContext, pi: () => ExtensionAPI, sessionFile?: string
 	wireSubagentSteerBackWithDeps(parentMessageSink(pi()), running, done.promise, formatElapsed, () => {});
 	t.after(() => runningSubagents.delete(id));
 
-	return {
+	const fakeChild: FakeChild = {
 		running,
 		report: (summary) =>
 			done.resolve({
@@ -76,21 +62,16 @@ function startChild(t: TestContext, pi: () => ExtensionAPI, sessionFile?: string
 				elapsed: 1000,
 			}),
 	};
+
+	return fakeChild;
 }
 
-/**
- * A print-mode session with this checkout's receiver and the durable turn, loaded after the receiver unless `order`
- * says before; `with` are installed in the same extension, after the durable turn unless `withFirst`.
- */
 async function printSession(
 	t: TestContext,
 	mode: "print" | "tui" = "print",
 	order: "before" | "after" = "after",
 	options: { with?: ExtensionFactory[]; withFirst?: boolean; persisted?: boolean; dir?: string } = {},
-): Promise<{
-	h: ReceiverSdkSession;
-	pi: () => ExtensionAPI;
-}> {
+) {
 	let api: ExtensionAPI | undefined;
 
 	const durableTurn = async (pi: ExtensionAPI) => {
@@ -98,7 +79,6 @@ async function printSession(
 
 		const others = options.with ?? [];
 
-		// Load order is the point: Pi runs one event's handlers in the order they were registered.
 		// oxlint-disable-next-line eslint/no-await-in-loop
 		if (options.withFirst) for (const install of others) await install(pi);
 		installDurableTurn(pi);
@@ -124,7 +104,6 @@ async function printSession(
 	};
 }
 
-/** A running background job of this session whose report the durable turn waits for, reported as the tool reports it. */
 function startJobFor(t: TestContext, pi: () => ExtensionAPI) {
 	const dir = createTestDir();
 
@@ -139,7 +118,6 @@ function startJobFor(t: TestContext, pi: () => ExtensionAPI) {
 			),
 	});
 
-	// The registry is the process's: a job left in it, ended or not, would change a later suite's forced exit.
 	t.after(async () => {
 		stopJob(job.id);
 		await stopAllJobs();
@@ -148,8 +126,7 @@ function startJobFor(t: TestContext, pi: () => ExtensionAPI) {
 	return job;
 }
 
-/** The text of every job report the session holds, in order. */
-function jobReportsInSession(h: ReceiverSdkSession): string[] {
+function jobReportsInSession(h: ReceiverSdkSession) {
 	return h.session.sessionManager.getEntries().flatMap((entry) => {
 		if (entry.type !== "custom_message" || entry.customType !== "background_command_exit") return [];
 
@@ -157,8 +134,7 @@ function jobReportsInSession(h: ReceiverSdkSession): string[] {
 	});
 }
 
-/** The text of every child report the session holds, in order. */
-function reportsInSession(h: ReceiverSdkSession): string[] {
+function reportsInSession(h: ReceiverSdkSession) {
 	return h.session.sessionManager.getEntries().flatMap((entry) => {
 		if (entry.type !== "custom_message" || entry.customType !== "subagent_result") return [];
 
@@ -166,15 +142,14 @@ function reportsInSession(h: ReceiverSdkSession): string[] {
 	});
 }
 
-function settled(prompt: Promise<void>): () => boolean {
+function settled(prompt: Promise<void>) {
 	let done = false;
 	void prompt.then(() => (done = true));
 
 	return () => done;
 }
 
-/** A child whose state sidecar shows a stuck streak, so a needs-attention alert is due for it. */
-function failingChild(t: TestContext, h: ReceiverSdkSession, pi: () => ExtensionAPI): FakeChild {
+function failingChild(t: TestContext, h: ReceiverSdkSession, pi: () => ExtensionAPI) {
 	const child = startChild(t, pi, join(h.dir, "failing.jsonl"));
 	startObservationTask(undefined);
 	writeChildStateSidecar(
@@ -189,13 +164,12 @@ function failingChild(t: TestContext, h: ReceiverSdkSession, pi: () => Extension
 	return child;
 }
 
-const alertsIn = (h: ReceiverSdkSession): number =>
+const alertsIn = (h: ReceiverSdkSession) =>
 	h.session.sessionManager
 		.getEntries()
 		.filter((entry) => entry.type === "custom_message" && entry.customType === ATTENTION_ALERT_MESSAGE_TYPE).length;
 
-/** Make the session's first model request fail for good (Pi's automatic retries are off here); returns the request count. */
-function failFirstRequest(h: ReceiverSdkSession): () => number {
+function failFirstRequest(h: ReceiverSdkSession) {
 	const agent = h.session.agent;
 	const original = agent.streamFunction;
 	let requests = 0;
@@ -270,7 +244,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		const prompt = h.session.prompt("Launch a scout.");
 
 		await waitFor(() => durableTurnHolding(), "the hold");
-		// A child that leaves the registry without a report, as the parent's shutdown policy removes one.
 		runningSubagents.delete(child.running.id);
 		await prompt;
 
@@ -288,7 +261,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		assert.equal(h.replies, 1);
 	});
 
-	// ADR 0007: a background job reports like a child, so a run with only a job left stays open for its report.
 	void it("holds the run while a background job runs, and continues it with the job's report", async (t) => {
 		const { h, pi } = await printSession(t);
 		const job = startJobFor(t, pi);
@@ -365,7 +337,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		assert.equal(durableTurnHolding(), false);
 	});
 
-	// Pi runs the boundary's handlers in extension load order; the receiver and the hold must agree either way.
 	for (const order of ["after", "before"] as const) {
 		void it(`shows a letter that arrives during the hold and continues the run with it (durable turn loaded ${order} the receiver)`, async (t) => {
 			const { h, pi } = await printSession(t, "print", order);
@@ -385,7 +356,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			await prompt;
 			assert.equal(h.replies, 3);
 
-			// The run has settled: print mode reads nothing more, and a later letter waits for a resume.
 			const late = letter({ body: "Too late." });
 			writeLetter(h.inbox, late);
 			await sleep(STILL_HELD_MS);
@@ -393,8 +363,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		});
 	}
 
-	// Ticket 15 review round 1: a watched background child that is itself a print-mode parent. The child extension marks
-	// its open runs (`src/session/run-open-marker.ts`); the hold is part of the run, so the mark covers it.
 	void it("stays marked open while it holds, so its caller's watcher does not reap it, and clears the mark when the run settles", async (t) => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-durable-turn-marker-"));
 		const sessionFile = join(dir, "child.jsonl");
@@ -432,7 +400,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			h.holdReplies();
 			first.report("First scout done: launch a follow-up.");
 			await waitFor(() => h.replies === 2, "the request with the first report");
-			// The continuation launches a follow-up child before its turn ends.
 			const second = startChild(t, pi);
 			h.releaseReplies();
 			await waitFor(() => durableTurnHolding(), "the hold for the follow-up child");
@@ -447,7 +414,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			assert.equal(h.replies, 4);
 		});
 
-		// ADR 0007: a job started after the last child reported keeps the inbox watched, as a launched child does.
 		void it(`keeps receiving letters for a background job started after the last report, in the same run (durable turn loaded ${order} the receiver)`, async (t) => {
 			const { h, pi } = await printSession(t, "print", order);
 			const first = startChild(t, pi);
@@ -457,7 +423,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			h.holdReplies();
 			first.report("First scout done: run the long check.");
 			await waitFor(() => h.replies === 2, "the request with the first report");
-			// The continuation starts a background job before its turn ends.
 			const job = startJobFor(t, pi);
 			h.releaseReplies();
 			await waitFor(() => durableTurnHolding(), "the hold for the job");
@@ -540,8 +505,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		});
 	}
 
-	// README "Stuck signs and needs-attention alerts": the run continues once, with every alert due by then. Under Pi's
-	// default steering mode (one-at-a-time) one steer per alert would cost one continuation each.
 	for (const [when, withFirst] of [
 		["before", true],
 		["before", false],
@@ -589,9 +552,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		});
 	}
 
-	// README "Stuck signs and needs-attention alerts": a run that ended in an error records an alert without continuing.
-	// The durable turn holds only after a completed run (design-decision.md, round 3), so an error ends the run as
-	// before ticket 15 and a due alert is recorded at its boundary, not staged into a held continuation.
 	for (const withFirst of [true, false]) {
 		void it(`does not hold a run that ended in an error; a due alert is recorded once without another request (alerts loaded ${withFirst ? "before" : "after"} the durable turn)`, async (t) => {
 			const { h, pi } = await printSession(t, "print", "after", { with: [alerts], withFirst });

@@ -8,16 +8,15 @@ import { describe, it } from "node:test";
 import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
 
-function writeSession(dir: string, entries: unknown[], name = "child"): string {
+function writeSession(dir: string, entries: unknown[], name = "child") {
 	const sessionFile = join(dir, `${name}.jsonl`);
 	writeFileSync(sessionFile, entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 
 	return sessionFile;
 }
 
-/** Minimal running agent over a real session file. */
-function sessionAgent(sessionFile: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function sessionAgent(sessionFile: string, overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "child-stats",
 		name: "Stats",
 		agent: "scout",
@@ -32,9 +31,10 @@ function sessionAgent(sessionFile: string, overrides: Partial<RunningSubagent> =
 		sessionFile,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-/** A stopped assistant turn: the stopReason the activity label maps from. */
 function stoppedTurnEntry(stopReason: string, errorMessage?: string) {
 	const message = {
 		role: "assistant",
@@ -105,7 +105,6 @@ void describe("widget transcript-derived stats", () => {
 				type: "message",
 				message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "bash" }] },
 			},
-			// Both message-typed entries without a message object count as messages.
 			{ type: "message" },
 			{ type: "message", message: null },
 		]);
@@ -144,9 +143,6 @@ void describe("widget transcript-derived stats", () => {
 					],
 				},
 			},
-			// After the last assistant: t2 resolves, a non-string id is ignored,
-			// a message entry without a message still counts, and a non-message
-			// entry is skipped entirely.
 			{
 				type: "message",
 				message: { role: "toolResult", toolCallId: "t2", content: [] },
@@ -162,7 +158,6 @@ void describe("widget transcript-derived stats", () => {
 
 			assert.equal(running.toolUses, 3, "every tool result is a tool use, not a message");
 			assert.equal(running.messageCount, 3);
-			// t3 stays pending; its non-string name renders as the neutral label.
 			assert.equal(running.pendingToolCount, 1);
 			assert.equal(running.activity, "tool…");
 		} finally {
@@ -236,7 +231,6 @@ void describe("widget transcript-derived stats", () => {
 	});
 });
 
-/** One content block as the guard-rail fixtures write it. */
 interface GuardContentBlock {
 	type: string;
 	text?: string | number;
@@ -244,13 +238,12 @@ interface GuardContentBlock {
 	name?: string;
 }
 
-/** An assistant transcript whose content is either proper blocks or a corrupt shape. */
 function writeGuardSession(
 	dir: string,
 	name: string,
 	content: GuardContentBlock[] | { len: number },
 	usage?: { totalTokens?: number; input?: number; output?: number; cacheRead?: number; cacheWrite?: number },
-): string {
+) {
 	const base = { role: "assistant", content };
 	const message = usage === undefined ? base : { ...base, usage };
 

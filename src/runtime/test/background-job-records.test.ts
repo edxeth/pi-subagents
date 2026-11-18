@@ -9,8 +9,8 @@ import {
 } from "../background-job-records.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
-function record(overrides: Partial<JobRecord> = {}): JobRecord {
-	return {
+function record(overrides: Partial<JobRecord> = {}) {
+	const jobRecord: JobRecord = {
 		version: 1,
 		sessionId: "0192f0a1-6b2c-7d3e-8f4a-5b6c7d8e9f0a",
 		jobId: "j-1a2b",
@@ -21,6 +21,8 @@ function record(overrides: Partial<JobRecord> = {}): JobRecord {
 		owner: { pid: 4000, startedAt: 1_699_999_000_000 },
 		...overrides,
 	};
+
+	return jobRecord;
 }
 
 void describe("background job records", () => {

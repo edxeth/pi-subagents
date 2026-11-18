@@ -9,13 +9,9 @@ import {
 	useOnlyFakeHerdrCore,
 } from "../../../test/support/index.ts";
 
-// Contract: README "Background children": a top-level session in a herdr-core terminal sweeps orphaned hosted
-// terminals after it starts; a child session does not.
-
 const SWEEP_LIST = "ls --all --json --label pi-subagents.background.v1=1";
 
-/** The fake core's calls once the deferred sweep had time to run. */
-async function callsAfterSchedule(env: Record<string, string | undefined>): Promise<string[]> {
+async function callsAfterSchedule(env: Record<string, string | undefined>) {
 	const logFile = useOnlyFakeHerdrCore(createTestDir());
 
 	scheduleHostedTerminalSweep(env);

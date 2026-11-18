@@ -1,5 +1,4 @@
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
-import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { type BatchMessage, classifyAssistantMessageForMixedBatch } from "../../src/runtime/batch-classifier.ts";
 import { getLaunchedSubagentResultWithDeps, shouldAwaitSubagentLaunch } from "../../src/runtime/running-registry.ts";
 import {
@@ -23,12 +22,14 @@ const EMPTY_USAGE: Usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function call(name: string, args: ToolCall["arguments"] = {}): ToolCall {
-	return { type: "toolCall", id: `id-${name}`, name, arguments: args };
+function call(name: string, args: ToolCall["arguments"] = {}) {
+	const toolCall: ToolCall = { type: "toolCall", id: `id-${name}`, name, arguments: args };
+
+	return toolCall;
 }
 
-function message(...calls: ToolCall[]): AssistantMessage {
-	return {
+function message(...calls: ToolCall[]) {
+	const assistantMessage: AssistantMessage = {
 		role: "assistant",
 		content: calls,
 		api: "anthropic-messages",
@@ -38,9 +39,11 @@ function message(...calls: ToolCall[]): AssistantMessage {
 		stopReason: "toolUse",
 		timestamp: 0,
 	};
+
+	return assistantMessage;
 }
 
-function loader(agent: string | undefined): AgentDefaults | null {
+function loader(agent: string | undefined) {
 	if (agent === "scout") return { async: true };
 
 	if (agent === "blocker") return { async: false };
@@ -50,8 +53,8 @@ function loader(agent: string | undefined): AgentDefaults | null {
 	return null;
 }
 
-function asyncRunning(): RunningSubagent {
-	return {
+function asyncRunning() {
+	const runningSubagent: RunningSubagent = {
 		id: "running-scout",
 		name: "running-scout",
 		task: "delegated work",
@@ -64,10 +67,11 @@ function asyncRunning(): RunningSubagent {
 		startTime: Date.now(),
 		sessionFile: "/tmp/running-scout.jsonl",
 	};
+
+	return runningSubagent;
 }
 
-/** Store real launch records so resume classification exercises the persisted contract. */
-function resumeSession(asyncFlags: boolean[]): string {
+function resumeSession(asyncFlags: boolean[]) {
 	const dir = createTestDir();
 	const file = join(dir, "child.jsonl");
 	writeFileSync(

@@ -14,7 +14,6 @@ import {
 	type Letter,
 	type LetterSender,
 	listPendingLetters,
-	type Receipt,
 	takeReceipt,
 	writeLetter,
 } from "../../src/session/inbox.ts";
@@ -24,24 +23,12 @@ import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { assistantMessage } from "../tools/agent-loop-messages.ts";
 import { inputEvent, sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
 
-/**
- * Flow control at the receiver (ADR 0006, "Flow control"): each delivery
- * window shows at most 8 KiB of rendered letters (the first letter of a window
- * always passes); the next window opens when the model answers, never on a poll;
- * the letters a member is blocked on (the answer to its open question,
- * a child's question, a letter that wakes an idle receiver or ends a wait for
- * the answer) pass a full window with their sender's earlier letters, in order.
- * Nothing is dropped for volume and nothing counts against a task.
- */
-
 const PARENT: LetterSender = { inbox: "/sessions/parent.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
 
-/** The delivery window of the flow-control contract: 8 KiB of rendered letters per receiver turn. */
 const WINDOW_BYTES = 8 * 1024;
 
 const FAST_POLL_MS = 20;
 
-/** Several backstop polls of the receiver. */
 const POLLS_MS = 150;
 
 const WAIT_LIMIT_MS = 3000;
@@ -49,8 +36,8 @@ const WAIT_LIMIT_MS = 3000;
 const DUPLICATE_DROP =
 	"the duplicate check dropped it: the same text and kind with the same reply_to from this sender within 10 s";
 
-function letter(overrides: Partial<Letter> = {}): Letter {
-	return {
+function letter(overrides: Partial<Letter> = {}) {
+	const built: Letter = {
 		id: createLetterId(),
 		kind: "note",
 		body: "Switch to the v2 schema.",
@@ -59,19 +46,19 @@ function letter(overrides: Partial<Letter> = {}): Letter {
 		from: PARENT,
 		...overrides,
 	};
+
+	return built;
 }
 
-/** A note whose rendered letter is about 2.4 KiB: three of them fill a window. */
-function bigNote(index: number): Letter {
+function bigNote(index: number) {
 	return letter({ body: `note ${index} ${"x".repeat(2000)}`, sentAt: Date.now() + index });
 }
 
-/** The text of a shown message's content. */
-function textOf(content: string | Array<{ type: string; text?: string }>): string {
+function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((part) => part.text ?? "").join("") : content;
 }
 
-async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
+async function waitForReceipt(inbox: string, id: string) {
 	const deadline = Date.now() + WAIT_LIMIT_MS;
 
 	for (;;) {
@@ -80,7 +67,6 @@ async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
 		if (receipt) return receipt;
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
-		// Polling is sequential by nature.
 		// oxlint-disable-next-line no-await-in-loop
 		await sleep(5);
 	}
@@ -92,28 +78,20 @@ interface Receiver {
 	inbox: string;
 	sessionFile: string;
 	setIdle(idle: boolean): void;
-	/** The bodies shown to the model, in order. */
 	shownBodies(): string[];
-	/** Rendered bytes shown since index `from` of the sent messages. */
 	bytesSince(from: number): number;
-	/**
-	 * The model answers: the session holds every letter shown so far, as Pi records it, then the model's answer,
-	 * and the next delivery window opens. No transcript file is written, so every claimed letter stays unread.
-	 */
 	modelAnswers(): void;
 	stop(): void;
 }
 
-/** A session with a file, as a child's; the test appends what Pi would record. */
-function childSessionManager(sessionFile: string): SessionManager {
+function childSessionManager(sessionFile: string) {
 	const sessionManager = SessionManager.inMemory("/repo");
 	sessionManager.getSessionFile = () => sessionFile;
 
 	return sessionManager;
 }
 
-/** A started child receiver that got its launch task, as `pi` does for a launch: session start, then the task prompt. */
-function startedReceiver(sessionFile = join(createTestDir(), "child.jsonl")): Receiver {
+function startedReceiver(sessionFile = join(createTestDir(), "child.jsonl")) {
 	const recorder = new ExtensionRecorder();
 	let idle = true;
 
@@ -131,7 +109,7 @@ function startedReceiver(sessionFile = join(createTestDir(), "child.jsonl")): Re
 	const messages = () => recorder.sentMessages.filter((sent) => sent.message.customType === "subagent_message");
 	let recorded = 0;
 
-	return {
+	const receiver: Receiver = {
 		recorder,
 		ctx,
 		inbox: inboxPathForSession(sessionFile),
@@ -155,6 +133,8 @@ function startedReceiver(sessionFile = join(createTestDir(), "child.jsonl")): Re
 		},
 		stop: () => recorder.emit(sessionShutdownEvent(), ctx),
 	};
+
+	return receiver;
 }
 
 void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
@@ -280,7 +260,6 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 		const h = startedReceiver();
 		const question = createLetterId();
 		recordOpenQuestion({ id: question, body: "Which schema?", askedAt: Date.now() });
-		// The member waits in subagent_wait_answer: a tool call of a run, not an idle session.
 		setWaitingForAnswer(true);
 		h.setIdle(false);
 		h.recorder.emit({ type: "agent_start" }, h.ctx);
@@ -317,7 +296,6 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 		}
 	});
 
-	// The duplicate contract of README "Limits".
 	void it("keeps the same short answer to two different questions, and the same text as a request after a note; drops a repeat within 10 s", async () => {
 		const h = startedReceiver();
 		const firstQuestion = createLetterId();
@@ -335,7 +313,6 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 				letter({ body: "Done.", sentAt: at }),
 				letter({ body: "Done.", sentAt: at + 10_000 }),
 				letter({ body: "Done.", sentAt: at + 20_001 }),
-				// The same text as a request is an escalation, not a repeat: it may wake or end a wait where the note did not.
 				letter({ kind: "request", body: "Done.", sentAt: at + 20_002 }),
 				letter({ kind: "request", body: "Done.", sentAt: at + 20_003 }),
 			]) {
@@ -361,8 +338,6 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 		}
 	});
 
-	// Found in review: Pi delivers one steer per turn, so a working receiver must not claim more than its senders may
-	// have unread; the sender counts the letters the receiver claimed but its transcript has not recorded.
 	void it("stops a chatty sender at 4 unread letters while the receiver works: claimed but unrecorded letters are unread", async () => {
 		const h = startedReceiver();
 		h.setIdle(false);
@@ -449,7 +424,6 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 			{ pollIntervalMs: FAST_POLL_MS },
 		);
 
-		// The reload keeps the session; the first runtime's `modelAnswers` appends to the session the new runtime reads.
 		const ctx = extensionContext({
 			mode: "tui",
 			cwd: "/repo",

@@ -13,16 +13,7 @@ import {
 	writeAgent,
 } from "../support/worktree-launch.ts";
 
-/**
- * A resume refuses a
- * records folder that holds a `takeover/` folder and names it, because a
- * takeover interrupted after it moved the claim aside leaves exactly that:
- * `takeover/` and no `claim/`. Nothing is created, moved, or deleted; a
- * person removes the folder by hand. Real Git; the child never ran a process.
- */
-
-/** Every entry below `folder`, keyed by relative path: a folder as "<folder>", a file as its text. */
-function folderContents(folder: string): Map<string, string> {
+function folderContents(folder: string) {
 	const contents = new Map<string, string>();
 
 	for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
@@ -45,7 +36,6 @@ void describe("resuming a worktree child after an interrupted takeover", () => {
 		const { metadata } = worktree;
 		const sessionFile = launch.prepared.subagentSessionFile;
 
-		// A stopped child whose parent released the claim; then a takeover stopped after it moved a claim aside.
 		const stopped = await reapedIdentity();
 		await writeChildIdentity(metadata.recordsFolder, stopped);
 		await worktree.claim.release();

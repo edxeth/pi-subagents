@@ -7,7 +7,7 @@ import { readSubagentTimeoutSidecar, writeSubagentTimeoutSidecar } from "../../s
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
 import { assert, createTestDir, existsSync, readFileSync, writeExecutable, writeFileSync } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
-import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 const SPAWN_GRANT_VARS = [
 	"PI_SUBAGENT_SPAWNABLE",
@@ -16,7 +16,7 @@ const SPAWN_GRANT_VARS = [
 	"PI_SUBAGENT_SPAWN_DEPTH",
 ] as const;
 
-function withoutAmbientSpawnGrant<T>(run: () => T): T {
+function withoutAmbientSpawnGrant<T>(run: () => T) {
 	const saved = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
 
 	for (const [name] of saved) delete process.env[name];
@@ -35,7 +35,7 @@ function writeTimedOutSession(
 	dir: string,
 	name: string,
 	options: { blocksResume: boolean; budget?: Partial<PersistedSubagentLaunchMetadata> },
-): string {
+) {
 	const sessionFile = join(dir, name);
 	writeFileSync(
 		sessionFile,
@@ -68,11 +68,11 @@ function writeTimedOutSession(
 	return sessionFile;
 }
 
-function createResumeRuntime(): ResumeToolRuntime {
+function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeToolRuntime: ResumeToolRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -84,9 +84,11 @@ function createResumeRuntime(): ResumeToolRuntime {
 		wireSubagentSteerBack: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [], details: {} }),
 	};
+
+	return resumeToolRuntime;
 }
 
-function registerResumeTool(runtime: ResumeToolRuntime): RecordedTool {
+function registerResumeTool(runtime: ResumeToolRuntime) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentResumeTool(recorder, () => true, runtime);
 	const tool = recorder.tools.get("subagent_resume");
@@ -96,7 +98,7 @@ function registerResumeTool(runtime: ResumeToolRuntime): RecordedTool {
 	return tool;
 }
 
-function withFakePi<T>(bin: string, run: () => Promise<T>): Promise<T> {
+function withFakePi<T>(bin: string, run: () => Promise<T>) {
 	const original = process.env.PI_SUBAGENT_PI_COMMAND;
 	process.env.PI_SUBAGENT_PI_COMMAND = bin;
 

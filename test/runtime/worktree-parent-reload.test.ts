@@ -15,25 +15,12 @@ import { type Fixture, startFixture, writeAgent } from "../support/worktree-laun
 import { useFakePi } from "../support/worktree-run-end.ts";
 import { readOwnerFile } from "../support/worktree-records.ts";
 
-/**
- * Pi's `/reload` emits `session_shutdown` with
- * reason `reload` and then `session_start` in the same process, after it
- * evaluated the extension module afresh. The parent process stays, so a
- * running worktree child keeps running, its claim stays with the same owner,
- * its record says `running`, and its later result is captured by its run
- * end and delivered to the reloaded runtime. The runtimes here are loaded by
- * Pi's own extension loader, so each one is a separate module evaluation.
- */
-
 isolateAmbientSpawnGrant();
 
 interface ReloadFixture extends Fixture {
 	agentDir: string;
-	/** The child keeps running until this file exists. */
 	release: string;
-	/** The child writes its PID here once it changed its worktree. */
 	pidFile: string;
-	/** The child notes here the signal or exit status it ended with, so a failure names how it ended. */
 	endFile: string;
 }
 
@@ -41,11 +28,9 @@ const runtimes: ParentRuntime[] = [];
 
 const childPids: number[] = [];
 
-/** Release files of every fixture, so a child a failed test left running ends. */
 const releases: string[] = [];
 
-/** A repository with the global worktree agent `writer`, whose fake pi changes a file and waits for the release file. */
-function startReloadFixture(extra = ""): ReloadFixture {
+function startReloadFixture(extra = "") {
 	const fixture = startFixture();
 	const agentDir = join(fixture.outer, "agent");
 	const release = join(fixture.outer, "release");
@@ -53,7 +38,6 @@ function startReloadFixture(extra = ""): ReloadFixture {
 	const endFile = join(fixture.outer, "child.end");
 
 	releases.push(release);
-	// Launch prompts and artifacts stay in the fixture.
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(fixture.outer, "history");
 
 	writeAgent(
@@ -72,14 +56,12 @@ function startReloadFixture(extra = ""): ReloadFixture {
 		].join("\n"),
 	);
 
-	return { ...fixture, agentDir, release, pidFile, endFile };
+	const reloadFixture: ReloadFixture = { ...fixture, agentDir, release, pidFile, endFile };
+
+	return reloadFixture;
 }
 
-async function poll<T>(
-	what: string,
-	read: () => T | undefined | Promise<T | undefined>,
-	timeoutMs = 10_000,
-): Promise<T> {
+async function poll<T>(what: string, read: () => T | undefined | Promise<T | undefined>, timeoutMs = 10_000) {
 	const deadline = Date.now() + timeoutMs;
 
 	while (Date.now() < deadline) {
@@ -95,7 +77,7 @@ async function poll<T>(
 	throw new Error(`timed out waiting for ${what}`);
 }
 
-function isAlive(pid: number): boolean {
+function isAlive(pid: number) {
 	try {
 		process.kill(pid, 0);
 
@@ -105,7 +87,6 @@ function isAlive(pid: number): boolean {
 	}
 }
 
-/** What this suite reads of a launch result and of a delivered report: the child's id. */
 const CHILD_ID_DETAILS = Type.Object({ id: Type.String() });
 
 interface LaunchedChild {
@@ -114,8 +95,7 @@ interface LaunchedChild {
 	recordsFolder: string;
 }
 
-/** Start the parent, launch `writer` through the subagent tool, and wait until the child runs in its worktree. */
-async function launchWriter(fixture: ReloadFixture, sessionManager: SessionManager): Promise<LaunchedChild> {
+async function launchWriter(fixture: ReloadFixture, sessionManager: SessionManager) {
 	const parent = await startParentRuntime(fixture.repo, fixture.agentDir, sessionManager, "startup");
 
 	runtimes.push(parent);
@@ -148,10 +128,12 @@ async function launchWriter(fixture: ReloadFixture, sessionManager: SessionManag
 		(await readRecord(recordsFolder)).state === "running" ? true : undefined,
 	);
 
-	return { id: details.id, pid, recordsFolder };
+	const launchedChild: LaunchedChild = { id: details.id, pid, recordsFolder };
+
+	return launchedChild;
 }
 
-function lastRuntime(): ParentRuntime {
+function lastRuntime() {
 	const runtime = runtimes.at(-1);
 
 	assert.ok(runtime, "a parent runtime was started");
@@ -168,13 +150,11 @@ function resultsOf(runtime: ParentRuntime, id: string) {
 	);
 }
 
-/** Reload the parent while `child` runs and check that it kept everything. */
 async function reloadAndCheckKept(fixture: ReloadFixture, sessionManager: SessionManager, child: LaunchedChild) {
 	const owner = readOwnerFile(child.recordsFolder);
 	const reloaded = await reloadParentRuntime(lastRuntime(), fixture.repo, fixture.agentDir, sessionManager);
 
 	runtimes.push(reloaded);
-	// A SIGTERM from a wrong shutdown path would have landed by now.
 	await new Promise((resolve) => setTimeout(resolve, 300));
 
 	assert.equal(
@@ -202,9 +182,7 @@ void describe("worktree children across a parent reload", () => {
 		for (const pid of childPids.splice(0)) {
 			try {
 				process.kill(-pid, "SIGKILL");
-			} catch {
-				// The child already exited.
-			}
+			} catch {}
 		}
 
 		const runtime = runtimes.at(-1);

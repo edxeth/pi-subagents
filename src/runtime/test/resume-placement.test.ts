@@ -1,6 +1,5 @@
 import { resolveResumeHerdrPlacementPolicy } from "../resume-invocation.ts";
 import { type ResumeServiceRuntime, type ResumeSessionInput, resumeSubagentSession } from "../resume-service.ts";
-import type { RunningSubagent } from "../../types.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
 import {
 	assert,
@@ -19,8 +18,7 @@ import {
 
 isolateAmbientSpawnGrant();
 
-/** A child session file with only its header, as a launch leaves it. */
-function writeChildSession(dir: string, fileName: string): string {
+function writeChildSession(dir: string, fileName: string) {
 	const sessionFile = join(dir, fileName);
 	writeFileSync(
 		sessionFile,
@@ -30,13 +28,11 @@ function writeChildSession(dir: string, fileName: string): string {
 	return sessionFile;
 }
 
-/** A watcher that settles at once with an empty result. */
 async function emptyWatch() {
 	return { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 }
 
-/** Resume through the real resume service with a Pi command that exits at once and watchers that settle at once. */
-async function resumeWithFakePi(dir: string, input: ResumeSessionInput): Promise<RunningSubagent> {
+async function resumeWithFakePi(dir: string, input: ResumeSessionInput) {
 	const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/usr/bin/env bash\nexit 0\n");
 
@@ -145,7 +141,6 @@ void describe("subagent_resume name identity", () => {
 		assert.equal(metadata.name, "magician");
 	});
 
-	// The persisted launch name is the child's identity; a caller-supplied name only labels the resume.
 	void it("keeps the persisted launch name over a caller-supplied name", async () => {
 		const dir = createTestDir();
 		const sessionFile = writeChildSession(dir, "child.jsonl");

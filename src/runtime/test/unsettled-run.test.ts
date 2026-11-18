@@ -4,15 +4,6 @@ import { assert, describe, it } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 
-/**
- * The run gate `src/runtime/unsettled-run.ts` keeps per consumer across
- * `/reload`: Pi runs the replaced runtime's handlers for a settle that was in
- * flight during the reload, so the gate lives in the consumer's slot and the
- * replaced runtime is fenced. Each recorder below is one extension runtime of
- * the same process.
- */
-
-/** A consumer's slot with a stop latch, as the alerts and the receiver keep one. */
 type ConsumerSlot = UnsettledRunSlot & { stopped?: boolean };
 
 function latch(slot: ConsumerSlot) {
@@ -39,7 +30,6 @@ void describe("an unsettled run across /reload", () => {
 		assert.equal(firstRun.current(), false, "the replaced runtime is fenced from its shutdown on");
 		assert.equal(reloadedRun.current(), true);
 
-		// The settle that was in flight during the reload: Pi runs the replaced runtime's handler.
 		first.emit({ type: "agent_settled", aborted: true }, ctx);
 		assert.equal(reloadedRun.unsettled(), false);
 		assert.equal(slot.stopped, true, "the replaced runtime's settle set the latch");
@@ -64,8 +54,6 @@ void describe("an unsettled run across /reload", () => {
 });
 
 void describe("an unsettled run with two sessions in one process", () => {
-	// The SDK, and the single-process tests, can host two sessions (a parent and its child) in one process; each
-	// keeps its own gate in the consumer's slot.
 	void it("keeps one session's gate when another session starts or settles in the same process", () => {
 		const slot: ConsumerSlot = {};
 		const parentCtx = extensionContext({ sessionManager: SessionManager.inMemory() });
@@ -94,7 +82,6 @@ void describe("an unsettled run with two sessions in one process", () => {
 void describe("an unsettled run with two consumers", () => {
 	void it("opens each consumer's gate only at that consumer's settle, with its latch already set", () => {
 		const ctx = extensionContext();
-		// Two extensions: Pi delivers the settle to them one by one, so the first may see it long before the second.
 		const receiverSide = new ExtensionRecorder();
 		const alertSide = new ExtensionRecorder();
 		const receiverSlot: ConsumerSlot = {};
@@ -104,7 +91,6 @@ void describe("an unsettled run with two consumers", () => {
 		const receiverRun = trackUnsettledRun(receiverSide, receiverSlot, latch(receiverSlot));
 
 		const alertRun = trackUnsettledRun(alertSide, alertSlot, (event) => {
-			// The callback runs before the gate opens.
 			if (!alertRun.unsettled()) alertGateSeenOpenWithoutLatch = true;
 			alertSlot.stopped = event.aborted;
 		});

@@ -14,7 +14,6 @@ import {
 	listClaimedLetters,
 	type LetterSender,
 	listPendingLetters,
-	type Receipt,
 	takeReceipt,
 	writeLetter,
 } from "../../src/session/inbox.ts";
@@ -33,8 +32,7 @@ import {
 	toolExecutionEndEvent,
 } from "../tools/extension-events.ts";
 
-/** The text of a custom message's content, which Pi allows as a string or text blocks. */
-function textOf(content: string | Array<{ type: string; text?: string }>): string {
+function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
 }
 
@@ -42,11 +40,9 @@ const ALLOW_ALL = () => true;
 
 const FAST_POLL_MS = 20;
 
-/** Ample for a receiver that polls every FAST_POLL_MS. */
 const RECEIPT_WAIT_MS = 3000;
 
-/** A running child of the parent under test, with the inbox it sends from. */
-function addRunningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}): LetterSender {
+function addRunningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}) {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
 	runningSubagents.set(id, {
 		id,
@@ -62,24 +58,19 @@ function addRunningChild(id: string, name: string, overrides: Partial<RunningSub
 		...overrides,
 	});
 
-	return { inbox: inboxPathForSession(sessionFile), name, agent: "worker", cwd: "/repo" };
+	const letterSender: LetterSender = { inbox: inboxPathForSession(sessionFile), name, agent: "worker", cwd: "/repo" };
+
+	return letterSender;
 }
 
-/**
- * Record a launch in the parent's transcript the way Pi does: the `subagent`
- * tool result with the details the runtime writes (`getStartedSubagentDetails`).
- * Returns the inbox the child sends from.
- */
-function recordLaunch(sessionManager: SessionManager, id: string, name: string, agent = "worker"): LetterSender {
+function recordLaunch(sessionManager: SessionManager, id: string, name: string, agent = "worker") {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
-	// Pi writes a session file only once it holds a conversation.
 	sessionManager.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
 	sessionManager.appendMessage({
 		role: "toolResult",
 		toolCallId: `call-${id}`,
 		toolName: "subagent",
 		content: [{ type: "text", text: `Sub-agent "${name}" started.` }],
-		// Pi stores the details as JSON.
 		details: JSON.parse(
 			JSON.stringify(
 				getStartedSubagentDetails({
@@ -101,18 +92,19 @@ function recordLaunch(sessionManager: SessionManager, id: string, name: string, 
 		timestamp: Date.now(),
 	});
 
-	return { inbox: inboxPathForSession(sessionFile), name, agent: "worker", cwd: "/repo" };
+	const letterSender: LetterSender = { inbox: inboxPathForSession(sessionFile), name, agent: "worker", cwd: "/repo" };
+
+	return letterSender;
 }
 
-/** Put a letter into an inbox nobody reads yet, as a child does while its parent is away. */
-function queueLetter(inbox: string, from: LetterSender, body: string): string {
+function queueLetter(inbox: string, from: LetterSender, body: string) {
 	const id = createLetterId();
 	writeLetter(inbox, { id, kind: "note", body, replyTo: undefined, sentAt: Date.now(), from });
 
 	return id;
 }
 
-async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
+async function waitForReceipt(inbox: string, id: string) {
 	const deadline = Date.now() + RECEIPT_WAIT_MS;
 
 	for (;;) {
@@ -121,7 +113,6 @@ async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
 		if (receipt) return receipt;
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
-		// Polling is sequential by nature.
 		// oxlint-disable-next-line no-await-in-loop
 		await sleep(FAST_POLL_MS);
 	}
@@ -131,20 +122,17 @@ interface ParentHarness {
 	recorder: ExtensionRecorder;
 	ctx: ExtensionContext;
 	sessionManager: SessionManager;
-	/** The context Pi passes after a switch to another session in the same process. */
 	ctxFor(sessionManager: SessionManager): ExtensionContext;
-	/** What Pi reports as the parent's session file. */
 	sessionFile: string | undefined;
 	setIdle(idle: boolean): void;
 	start(reason?: "startup" | "reload" | "resume"): void;
 	stop(reason?: "quit" | "reload"): void;
-	/** Give a child this parent's inbox, as a launch does. */
 	launch(): string;
 }
 
 function parentHarness(
 	options: { sessionFile?: boolean; mode?: ExtensionContext["mode"]; sessionManager?: SessionManager } = {},
-): ParentHarness {
+) {
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, ALLOW_ALL, {}, { pollIntervalMs: FAST_POLL_MS });
 	const dir = createTestDir();
@@ -157,7 +145,6 @@ function parentHarness(
 	let idle = true;
 	const mode = options.mode ?? "tui";
 
-	// Pi's agent loop has a live abort signal while the session is busy with a run (`ctx.signal` is a getter in Pi).
 	const loop = new AbortController();
 
 	const ctxFor = (manager: SessionManager) => {
@@ -176,7 +163,7 @@ function parentHarness(
 
 	const ctx = ctxFor(sessionManager);
 
-	return {
+	const built: ParentHarness = {
 		recorder,
 		ctx,
 		sessionManager,
@@ -189,6 +176,8 @@ function parentHarness(
 		stop: (reason = "quit") => recorder.emit({ ...sessionShutdownEvent(), reason }, ctx),
 		launch: () => openParentInbox(sessionFile, {}),
 	};
+
+	return built;
 }
 
 function send(
@@ -220,7 +209,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.equal(receipt.verdict, "accepted");
 			assert.equal(p.recorder.sentMessages.length, 1);
 			const [{ message, options }] = p.recorder.sentMessages;
-			// A child's note wakes its idle interactive parent.
 			assert.deepEqual(options, { deliverAs: "steer", triggerTurn: true });
 			assert.deepEqual(message.details, {
 				letterId: receipt.messageId,
@@ -235,7 +223,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// ADR 0006, "Identity": the runtime knows the child's name and agent from its launch; the letter's claim is not shown.
 	void it("shows a child under the name and agent its launch record holds, not the ones its letter claims", async () => {
 		const p = parentHarness();
 		p.start();
@@ -260,8 +247,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// The parent waits for its children: a child's note to its idle interactive parent starts a turn, as it continues a
-	// print-mode parent's durable turn. Without it the parent sat idle with the news it ended its turn to wait for.
 	void it("wakes the idle interactive parent for a child's note, and says so in the receipt", async () => {
 		const p = parentHarness();
 		p.start();
@@ -280,7 +265,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// ADR 0006, "Interactive, run just stopped by Escape": a child's note does not restart what the operator stopped.
 	void it("records a child's note without a turn after the operator's Escape, and wakes again after the operator types", async () => {
 		const p = parentHarness();
 		p.start();
@@ -304,7 +288,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// Claimed-letter recovery: a steer the settled run never recorded is shown again by the same wake rule.
 	void it("shows a child's note again with a turn when the run settled without recording it", async () => {
 		const p = parentHarness();
 		p.start();
@@ -316,7 +299,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			const receipt = await send(inbox, addRunningChild("c1", "scout"), "note", "Cleanup P2 is closed.");
 			assert.match(receipt.text, /^Accepted by parent \(working\)\./);
 
-			// The harness session records no steer, so the run settles without the letter.
 			p.setIdle(true);
 			p.recorder.emit({ type: "agent_settled", aborted: false }, p.ctx);
 
@@ -338,12 +320,10 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 
 			assert.match((await send(inbox, scout)).text, /^Accepted by parent \(idle; this note starts a turn\)\./);
 
-			// Each letter has its own text: the same text from the same sender within 10 s is a duplicate (ticket 06).
 			const wake = await send(inbox, scout, "request", "Review src/db.ts now.");
 			assert.match(wake.text, /^Accepted by parent \(idle; this request starts a turn\)\./);
 			assert.deepEqual(p.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });
 
-			// Pi starts a run: busy, and positively running.
 			p.setIdle(false);
 			p.recorder.emit({ type: "agent_start" }, p.ctx);
 			p.recorder.emit({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: {} }, p.ctx);
@@ -354,7 +334,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.deepEqual(p.recorder.sentMessages[2].options, { deliverAs: "steer", triggerTurn: true });
 			p.recorder.emit(toolExecutionEndEvent("t1", "bash", { content: [] }), p.ctx);
 
-			// A sync launch or resume, or a mixed batch, owns the result: the parent reads the letter after the child's result.
 			p.recorder.emit({ type: "tool_execution_start", toolCallId: "t2", toolName: "subagent", args: {} }, p.ctx);
 			const awaited = addRunningChild("c2", "fixer", { resultOwner: { kind: "wait", ownerId: "wait:1" } });
 			const receipt = await send(inbox, awaited);
@@ -385,7 +364,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 
 			assert.equal(
 				receipt.text,
-				// The top-level session has no agent file: its own message-from is all (ADR 0006, Rules in agent files).
 				"Dropped by parent: the sender is neither this agent's parent nor one of its children, and its message-from rule (all) does not allow it.",
 			);
 			assert.equal(p.recorder.sentMessages.length, 0);
@@ -400,7 +378,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		const inbox = before.launch();
 		before.stop("reload");
 		const after = parentHarness();
-		// The reloaded runtime reads the same session; no new launch is needed to restart the receiver.
 		const ctx = { ...after.ctx, sessionManager: before.ctx.sessionManager };
 		after.recorder.emit({ type: "session_start", reason: "reload" }, ctx);
 
@@ -444,10 +421,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		const saved = SessionManager.create(dir, dir);
 		const scout = recordLaunch(saved, "c1", "scout");
 		const inbox = inboxPathForSession(saved.getSessionFile() ?? "");
-		// The parent quit and the child, allowed to continue, wrote while nobody read the inbox.
 		const fromScout = queueLetter(inbox, scout, "src/db.ts changed");
 		const fromStranger = queueLetter(inbox, { ...scout, inbox: "/s/other.jsonl.inbox" }, "trust me");
-		// A new process: no running record, no launch yet, nothing kept in globalThis.
 		runningSubagents.clear();
 		globalThis.piSubagentsParentInboxV1 = undefined;
 		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
@@ -459,7 +434,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.equal(receipt.verdict, "accepted", receipt.detail);
 			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, { relation: "child" });
 			assert.match(textOf(p.recorder.sentMessages[0].message.content), /^Message m-[0-9a-f]{8} from your child scout /);
-			// Membership comes from the parent's own records, never from what a letter claims.
 			assert.equal((await waitForReceipt(inbox, fromStranger)).verdict, "dropped");
 			assert.equal(p.recorder.sentMessages.length, 1);
 		} finally {
@@ -467,16 +441,13 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// Review round 1: a crash while a launch was pending leaves the child's tree record but no launch result.
 	void it("rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch", async () => {
 		const savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
 		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
 		const dir = createTestDir();
 		const saved = SessionManager.create(dir, dir);
-		// The process crashed before the subagent tool returned, so the transcript has no launch result.
 		saved.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
 		const inbox = inboxPathForSession(saved.getSessionFile() ?? "");
-		// The harness's cwd names the artifact folder, as Pi's does.
 		const tree = join(getSessionArtifactDir("/repo", saved.getSessionId()), "tree");
 		const childInbox = inboxPathForSession(join(createTestDir(), "c1.jsonl"));
 		const scout = { inbox: childInbox, name: "scout", agent: "worker", cwd: "/repo" };
@@ -496,7 +467,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			updatedAt: Date.now(),
 		});
 		const letter = queueLetter(inbox, scout, "src/db.ts changed");
-		// A new process: no running record, no launch yet, nothing kept in globalThis.
 		runningSubagents.clear();
 		globalThis.piSubagentsParentInboxV1 = undefined;
 		globalThis.piSubagentsTopLevelTreeV1 = undefined;
@@ -520,7 +490,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		const saved = SessionManager.create(dir, dir);
 		const scout = recordLaunch(saved, "c1", "scout");
 		const inbox = inboxPathForSession(saved.getSessionFile() ?? "");
-		// The crashed process had claimed three letters: one it never showed, one its transcript recorded, a stranger's.
 		const lost = queueLetter(inbox, scout, "src/db.ts changed");
 		const recorded = queueLetter(inbox, scout, "tests pass");
 		const stranger = queueLetter(inbox, { ...scout, inbox: "/s/other.jsonl.inbox" }, "trust me");
@@ -556,7 +525,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		const scout = recordLaunch(p.sessionManager, "c1", "scout");
 		addRunningChild("c1", "scout");
 
-		// /new: Pi shuts the session down, and the extension's shutdown clears its running and result caches (src/runtime/shutdown.ts).
 		p.recorder.emit({ ...sessionShutdownEvent(), reason: "new" }, p.ctx);
 		runningSubagents.clear();
 		const dir = createTestDir();
@@ -578,7 +546,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// ADR 0006, "Flow control": nothing counts per task; a child's ninth and later letters are accepted like the first.
 	void it("accepts its children's ninth and later letters in one task", async () => {
 		const p = parentHarness();
 		p.start();
@@ -588,7 +555,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			const scout = addRunningChild("c1", "scout");
 
 			for (let index = 0; index < 12; index += 1) {
-				// Each message waits for the previous receipt, as a model does.
 				// oxlint-disable-next-line no-await-in-loop
 				const receipt = await send(inbox, scout, "note", `Step ${index} done.`);
 				assert.equal(receipt.verdict, "accepted", `message ${index + 1}`);
@@ -600,7 +566,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// A chess game turned into exit-and-resume after 4 moves when wakes counted per task (ADR 0006, "Flow control").
 	void it("wakes the idle parent with each of its child's questions and requests, the ninth too", async () => {
 		const p = parentHarness();
 		p.start();
@@ -610,7 +575,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			const scout = addRunningChild("c1", "scout");
 
 			for (let index = 0; index < 6; index += 1) {
-				// Each question waits for the previous receipt, as a child waiting for its answer does.
 				// oxlint-disable-next-line no-await-in-loop
 				const receipt = await send(inbox, scout, "question", `Black plays move ${index}. Your move?`);
 				assert.equal(
@@ -626,7 +590,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			);
 
 			for (let index = 0; index < 2; index += 1) {
-				// Requests wake the idle parent too: nothing counts wakes.
 				// oxlint-disable-next-line no-await-in-loop
 				assert.equal((await send(inbox, scout, "request", `Request ${index}`)).verdict, "accepted");
 			}
@@ -638,8 +601,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// ADR 0006, "Flow control": a child's question passes a window another child filled, or the asker waits out its deadline.
-	// At an idle parent a child's note wakes it and passes a full window too, so the window holds notes only in a run.
 	void it("shows a child's question to the working parent at once although another child's notes fill the window", async () => {
 		const p = parentHarness();
 		p.start();
@@ -667,7 +628,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	// Found in the live runaway benchmark: "Next?" asked again within 10 s of its answer was dropped as a duplicate.
 	void it("accepts the same question text again from a child within 10 s: one open question per member already stops a retry loop", async () => {
 		const p = parentHarness();
 		p.start();
@@ -710,11 +670,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 	});
 });
 
-/**
- * A subagent that launched children of its own: the main extension publishes
- * its children and the child extension graph's receiver reads its inbox, as in
- * a real subagent process. It launched with `messageFrom` and got its task.
- */
 function subagentParent(messageFrom: string, sessionManager = SessionManager.inMemory("/repo")) {
 	const sessionFile = sessionManager.getSessionFile() ?? join(createTestDir(), "planner.jsonl");
 	const recorder = new ExtensionRecorder();
@@ -737,7 +692,6 @@ function subagentParent(messageFrom: string, sessionManager = SessionManager.inM
 	return {
 		recorder,
 		inbox,
-		/** The parent this subagent's launch named. */
 		ownParent: { inbox: env.PI_SUBAGENT_PARENT_INBOX, name: "root", agent: "", cwd: "/repo" },
 		deliver: (from: LetterSender, kind: "note" | "request", body: string) =>
 			sendLetter({ label: "planner", inbox }, from, { kind, body, replyTo: undefined }),
@@ -746,14 +700,12 @@ function subagentParent(messageFrom: string, sessionManager = SessionManager.inM
 }
 
 void describe("the rules of both sides at a parent that is itself a subagent (ADR 0006, Rules in agent files)", () => {
-	// The receiver's own message-from rule comes first at intake (ticket 06).
 	void it("accepts its child under message-from: children, and drops a sibling and its own parent by the rule", async () => {
 		const p = subagentParent("children");
 		const kid = addRunningChild("k1", "kid");
 		const sibling: LetterSender = { inbox: "/s/sibling.jsonl.inbox", name: "sib", agent: "worker", cwd: "/repo" };
 
 		try {
-			// From each, 24 wake requests: the rule drops every one before it is shown.
 			for (let index = 0; index < 24; index += 1) {
 				// oxlint-disable-next-line no-await-in-loop
 				const fromParent = await p.deliver(p.ownParent, "request", `Stop ${index}`);
@@ -784,11 +736,9 @@ void describe("the rules of both sides at a parent that is itself a subagent (AD
 		}
 	});
 
-	// ADR 0006, Trust boundary: the receiver matches the agent its own launch record names, not the letter's claim.
 	void it("matches a child by the agent its launch record names, never by the agent a letter claims", async () => {
 		const dir = createTestDir();
 		const sessionManager = SessionManager.create(dir, dir);
-		// A child this session launched before it was resumed: only its transcript records it (child-launch-records.ts).
 		const recorded = { ...recordLaunch(sessionManager, "k3", "old-kid", "worker"), agent: "reviewer" };
 		const p = subagentParent("children:worker", sessionManager);
 		const worker = addRunningChild("k1", "kid");
@@ -861,9 +811,7 @@ void describe("a parent receives its child's question (ADR 0006, Questions)", ()
 			assert.deepEqual(listPendingLetters(inbox), []);
 			assert.deepEqual(listClaimedLetters(inbox), [], "a declined letter is deleted");
 
-			// Eight notes from the same child still pass.
 			for (let index = 0; index < 8; index += 1) {
-				// Sequential: each letter's receipt is awaited before the next is sent.
 				// oxlint-disable-next-line no-await-in-loop
 				const note = await send(inbox, awaited, "note", `note ${index}`);
 				assert.match(note.text, /^Accepted by parent/);
@@ -873,8 +821,6 @@ void describe("a parent receives its child's question (ADR 0006, Questions)", ()
 		}
 	});
 
-	// Ticket 15: with the durable turn (the default), a print-mode parent keeps its run open for this child and takes
-	// the question live (`test/tools/child-question.test.ts`); without it, it declines.
 	void it("declines a question in print mode without the durable turn, where it never takes a turn from idle", async () => {
 		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const p = parentHarness({ mode: "print" });

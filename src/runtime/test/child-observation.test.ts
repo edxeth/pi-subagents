@@ -19,8 +19,8 @@ import {
 
 const ALIVE = { isProcessAlive: () => true };
 
-function child(overrides: Partial<ObservedChild> = {}): ObservedChild {
-	return {
+function child(overrides: Partial<ObservedChild> = {}) {
+	const observedChild: ObservedChild = {
 		id: "a1b2",
 		name: "auth-scout",
 		agent: "scout",
@@ -29,10 +29,14 @@ function child(overrides: Partial<ObservedChild> = {}): ObservedChild {
 		sessionFile: join(createTestDir(), "child.jsonl"),
 		...overrides,
 	};
+
+	return observedChild;
 }
 
-function ok(state: ChildStateSnapshot): ChildStateRead {
-	return { kind: "ok", raw: JSON.stringify(state), state };
+function ok(state: ChildStateSnapshot) {
+	const childStateRead: ChildStateRead = { kind: "ok", raw: JSON.stringify(state), state };
+
+	return childStateRead;
 }
 
 function clockAt(offsetMs: number, alive = true) {
@@ -162,7 +166,7 @@ void describe("status digest", () => {
 	});
 });
 
-function writtenChild(session: ObservationSession): ObservedChild {
+function writtenChild(session: ObservationSession) {
 	const observed = child();
 	session.write(observed.sessionFile);
 

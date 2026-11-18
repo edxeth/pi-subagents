@@ -5,28 +5,19 @@ import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
-/**
- * The background watcher's idle clock during a child's declared wait for its
- * parent's answer (`src/session/answer-wait-sidecar.ts`; ADR 0006,
- * "Questions"). A child in `subagent_wait_answer` writes nothing, but it
- * declared the wait and its deadline: the idle budget is spent only from that
- * deadline on (a stalled child), never during the wait, and never for a record
- * another run of the session left behind.
- */
-
 const dirs: string[] = [];
 
 const WATCH_SETTLE_MS = 10_000;
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
 	return createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]);
 }
 
-function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSeconds: number): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSeconds: number) {
+	const runningSubagent: RunningSubagent = {
 		id: "waiting-child",
 		name: "waiting-child",
 		task: "Ask, then wait for the answer",
@@ -40,11 +31,12 @@ function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSecond
 		timeoutBudget: { idleTimeoutSeconds },
 		childProcess: child,
 	};
+
+	return runningSubagent;
 }
 
-/** A child that, like the real one, publishes a `done` sidecar from its SIGTERM handler and exits. */
-function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.Signals[]): BackgroundWatchRuntime {
-	return {
+function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.Signals[]) {
+	const backgroundWatchRuntime: BackgroundWatchRuntime = {
 		cleanupNoSessionSessionFile() {},
 		terminateBackgroundChildProcess(_running, signal) {
 			signals.push(signal);
@@ -54,9 +46,11 @@ function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.S
 			child.emit("exit", 0);
 		},
 	};
+
+	return backgroundWatchRuntime;
 }
 
-function settleWithin<T>(promise: Promise<T>, label: string): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, label: string) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {
@@ -104,7 +98,6 @@ void describe("background watcher idle clock during a declared wait", () => {
 	});
 
 	void it("discards the declaration a stopped run left behind, so no later run inherits it", async () => {
-		// A SIGKILL skips the child's own withdrawal; the parent that saw the exit owns what is left.
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const running = makeRunning(sessionFile, child, 60);
@@ -132,7 +125,6 @@ void describe("background watcher idle clock during a declared wait", () => {
 		const child = new ChildProcess();
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(sessionFile, child, 1);
-		// A run killed mid-wait left its record behind; the resumed run starts a new clock.
 		writeAnswerWaitSidecar(sessionFile, {
 			questionId: "m-1a2b3c4d",
 			deadlineAt: running.startTime + 60_000,

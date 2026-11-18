@@ -22,7 +22,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 	void it("shows a letter to a working child as a steer and answers with its open tool", async () => {
 		const h = receiverHarness();
 		h.start();
-		// Pi starts a run: busy, and positively running.
 		h.setIdle(false);
 		h.recorder.emit({ type: "agent_start" }, h.ctx);
 
@@ -73,7 +72,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			assert.deepEqual(h.recorder.sentMessages[0].options, { triggerTurn: false });
 			assert.equal(takeReceipt(h.inbox, note.id)?.detail, "idle; it reads this at its next turn");
 
-			// Its own text: the same text from the same sender within 10 s is a duplicate (ticket 06).
 			const request = letter({ kind: "request", body: "Run the migration now." });
 			writeLetter(h.inbox, request);
 			await waitFor(() => h.recorder.sentMessages.length === 2, "the request");
@@ -173,20 +171,17 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 	});
 
 	void it("drops at intake a letter whose envelope without the body is over 512 bytes, or whose reply_to is not a message id", async () => {
-		// A subagent parent: the envelope shows the name its letter carries (the top-level session is always "root").
 		const h = receiverHarness({ parentAgent: "worker" });
 		h.start();
 
 		try {
 			const parent = { ...letter().from, agent: "worker" };
-			// The body never counts toward the envelope budget, and it is never cut.
 			const body = "b".repeat(2048);
 			const unnamed = letter({ body, from: { ...parent, name: "" } });
 			const unnamedEnvelope = renderMessageEnvelope(unnamed, "/repo", { relation: "parent" });
 			const baseBytes = Buffer.byteLength(unnamedEnvelope) - Buffer.byteLength(body);
 			const atLimit = letter({ body, from: { ...parent, name: "n".repeat(512 - baseBytes) } });
 			const overLimit = letter({ from: { ...parent, name: "n".repeat(513 - baseBytes) } });
-			// As many characters as atLimit's metadata, but two bytes each in the name.
 			const multibyte = letter({ from: { ...parent, name: "é".repeat(512 - baseBytes) } });
 			const farFolder = letter({ from: { ...parent, cwd: `/${"d".repeat(600)}` } });
 			const badReply = letter({ replyTo: "x".repeat(10_000) });
@@ -248,7 +243,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			await waitFor(() => h.recorder.sentMessages.length === 1, "the delivery");
 			const claimed = join(h.inbox, "claimed", readdirSync(join(h.inbox, "claimed"))[0]);
 
-			// Quoting the id in text is not a record of the letter.
 			writeFileSync(
 				h.sessionFile,
 				`${JSON.stringify({ type: "message", message: { role: "user", content: sent.id } })}\n`,
@@ -272,12 +266,10 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		h.recorder.emit({ type: "agent_start" }, h.ctx);
 
 		try {
-			// A letter that arrives while the model streams is already shown as a steer.
 			const early = letter();
 			writeLetter(h.inbox, early);
 			await waitFor(() => h.recorder.sentMessages.length === 1, "the early steer");
 
-			// Letters that arrive between the last poll and the settle are drained into the boundary.
 			const [closing] = await h.recorder.emitAndCollect(beforeSettleEvent(), h.ctx);
 			assert.equal(closing, undefined, "nothing waits: the settle goes on");
 
@@ -301,7 +293,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 
 		try {
 			const closingLetter = letter({ kind: "request", body: "Also report the test command." });
-			// The handler runs in this same tick, before the watcher can report the new file.
 			writeLetter(h.inbox, closingLetter);
 			const [result] = await h.recorder.emitAndCollect(beforeSettleEvent(), h.ctx);
 
@@ -344,7 +335,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			writeLetter(h.inbox, closingLetter);
 			const incoming = [earlier];
 			const [result] = await h.recorder.emitAndCollect(beforeSettleEvent(incoming), h.ctx);
-			// Pi 1.4.0 emitBoundary (dist/core/extensions/runner.js): a handler's entries replace the accumulated list.
 			const committed = result?.entries ?? incoming;
 
 			assert.equal(committed.length, 2);
@@ -406,7 +396,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	// A verifier attempt gets only the intake refusal (test/runtime/attempt-intake-refusal.test.ts), and no inbox.
 	void it("installs nothing when messaging is off or outside a subagent, and only the refusal in a verifier attempt", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		writeFileSync(`${sessionFile}.vf-attempt`, "{}");
@@ -430,7 +419,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 
 		assert.equal(existsSync(inboxPathForSession(sessionFile)), false, "a verifier attempt has no inbox");
 	});
-	// ADR 0006, "Rules in agent files": the receiver's own message-from, from its launch, decides at intake.
 	void it("accepts or drops a letter from its parent by the message-from rule its launch passed", async () => {
 		const cases: Array<[rule: string, parentAgent: string, verdict: "accepted" | "dropped"]> = [
 			["children", "", "dropped"],
@@ -440,7 +428,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 			["root", "", "accepted"],
 			["all, -root", "", "dropped"],
 			["parent:worker", "worker", "accepted"],
-			// The top-level session has no agent file, and a subagent parent is not the top-level session.
 			["parent:worker", "", "dropped"],
 			["root", "worker", "dropped"],
 			["none", "", "dropped"],
@@ -454,7 +441,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				const sent = letter({ from: { inbox: PARENT_INBOX, name: "p", agent: parentAgent, cwd: "/repo" } });
 				writeLetter(h.inbox, sent);
 				let receipt: ReturnType<typeof takeReceipt>;
-				// One receiver at a time: each case needs its own launch environment.
 				// oxlint-disable-next-line no-await-in-loop
 				await waitFor(() => (receipt = takeReceipt(h.inbox, sent.id)) !== undefined, `the receipt under ${rule}`);
 
@@ -470,7 +456,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	// Until the tree directory exists (ticket 12) the receiver can place only its parent; anyone else matches no selector.
 	void it("drops a letter from a member it cannot place, even under message-from: all", async () => {
 		const h = receiverHarness({ messageFrom: "all" });
 		h.start();

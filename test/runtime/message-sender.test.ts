@@ -34,7 +34,6 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		);
 	});
 
-	// ADR 0006, "Questions": check 1 (every kind's checks, the body size among them) before check 2 (the target).
 	void it("lets a question to the parent pass, refuses one to any other member, and checks the size first", () => {
 		assert.equal(outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "parent"), undefined);
 		assert.equal(
@@ -68,7 +67,6 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 			{ pollIntervalMs: 20 },
 		);
 
-		// The run is inside Pi's agent loop, which has a live abort signal.
 		const ctx = extensionContext({
 			mode: "print",
 			hasUI: false,
@@ -78,7 +76,6 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		});
 
 		recorder.emit(sessionStartEvent(), ctx);
-		// The child's print-mode run: busy, and positively running.
 		recorder.emit({ type: "agent_start" }, ctx);
 
 		try {

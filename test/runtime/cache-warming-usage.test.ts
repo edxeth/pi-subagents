@@ -22,7 +22,6 @@ import {
 	rendererTheme,
 } from "../support/theme.ts";
 
-/** A recorder whose `getSettings` answers the toggled notice preference. */
 class UsageSettingsApi extends ExtensionRecorder {
 	private readonly showCacheMissNotices: () => boolean | undefined;
 
@@ -31,24 +30,26 @@ class UsageSettingsApi extends ExtensionRecorder {
 		this.showCacheMissNotices = showCacheMissNotices;
 	}
 
-	override getSettings(): ReturnType<ExtensionAPI["getSettings"]> {
-		return { ...super.getSettings(), showCacheMissNotices: this.showCacheMissNotices() };
+	override getSettings() {
+		const result: ReturnType<ExtensionAPI["getSettings"]> = {
+			...super.getSettings(),
+			showCacheMissNotices: this.showCacheMissNotices(),
+		};
+
+		return result;
 	}
 }
 
-/** A recorder whose `appendEntry` refuses to enter a replacement session. */
 class ClosedSessionApi extends ExtensionRecorder {
-	override appendEntry(): void {
+	override appendEntry() {
 		assert.fail("late usage entered a replacement session");
 	}
 }
 
-/** The rendered lines as the terminal shows them: escape sequences removed, trailing fill trimmed. */
-function visibleLines(lines: string[]): string[] {
+function visibleLines(lines: string[]) {
 	return lines.map((line) => stripVTControlCharacters(line).trimEnd());
 }
 
-/** A theme whose `fg` injects the current probe color so invalidation is observable. */
 class CountingTheme extends Theme {
 	color = 90;
 
@@ -56,7 +57,7 @@ class CountingTheme extends Theme {
 		super(RENDERER_THEME_FOREGROUND, RENDERER_THEME_BACKGROUND, "truecolor");
 	}
 
-	override fg(name: Parameters<Theme["fg"]>[0], text: string): string {
+	override fg(name: Parameters<Theme["fg"]>[0], text: string) {
 		assert.equal(name, "dim");
 
 		return `\x1b[38;2;${this.color};0;0m${text}\x1b[39m`;
@@ -256,7 +257,6 @@ void test("a late response stays with its original session and is visible on res
 	resumed.close();
 });
 
-// Matches Pi's own cache-warming notice: one dim line "Cache warmed: $<cost>", one column of padding, repainted on a theme change.
 void test("the notice shows Pi's formatted cost on one dim padded line and repaints after a theme change", () => {
 	const pi = new UsageSettingsApi(() => true);
 
@@ -346,7 +346,6 @@ void test("notice visibility follows Pi's preference and never reports failed or
 	}
 });
 
-/** One step of a parent session while its delegated warms run, as entries appended to it. */
 type ChatStep =
 	| { kind: "warm"; cents: number }
 	| {
@@ -361,17 +360,14 @@ type ChatStep =
 				| "card";
 	  };
 
-/** A parent session and the chat lines its warms drew, rendered live in append order as Pi's chat does. */
 function liveChat() {
 	const session = SessionManager.inMemory();
-	// A label needs an entry to mark; this one draws nothing.
 	session.appendCustomMessageEntry("prompt", "start", false);
 	const pi = new UsageSettingsApi(() => true);
 
 	registerCacheWarmUsageRenderer(
 		pi,
 		() => native,
-		// "card" stands for another extension's entry with a renderer; "state" for one without.
 		() => ({ getBranch: () => session.getBranch(), rendersCustomType: (customType) => customType === "card" }),
 	);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
@@ -379,7 +375,7 @@ function liveChat() {
 	const theme = rendererTheme();
 	const lines: Component[] = [];
 
-	function render(id: string): void {
+	function render(id: string) {
 		const entry = session.getEntry(id);
 
 		if (entry?.type !== "custom" || entry.customType !== "subagent_cache_warm_usage") return;
@@ -388,11 +384,11 @@ function liveChat() {
 		if (line) lines.push(line);
 	}
 
-	function warm(data: DelegatedWarmUsage): void {
+	function warm(data: DelegatedWarmUsage) {
 		render(session.appendCustomEntry("subagent_cache_warm_usage", data));
 	}
 
-	function append(step: ChatStep): void {
+	function append(step: ChatStep) {
 		switch (step.kind) {
 			case "warm":
 				warm({ ...usage, usage: { ...usage.usage, cost: { ...usage.usage.cost, total: step.cents / 100 } } });
@@ -403,7 +399,6 @@ function liveChat() {
 			case "no-usage warm":
 				warm(zeroUsage);
 				break;
-			// Pi draws its own warm line, which an extension cannot add to, so it ends a delegated run.
 			case "native warm":
 				session.appendUsage("cache_warm", "offline", "fixture", usage.usage);
 				break;
@@ -426,8 +421,7 @@ function liveChat() {
 	return { session, append, text, render, lines };
 }
 
-/** The lines Pi draws for the same steps: back-to-back warms add up, anything drawn in between starts a new line. */
-function expectedLines(steps: readonly ChatStep[]): string[] {
+function expectedLines(steps: readonly ChatStep[]) {
 	const lines: string[] = [];
 	let run: number | undefined;
 
@@ -457,7 +451,6 @@ function expectedLines(steps: readonly ChatStep[]): string[] {
 	return lines;
 }
 
-// Regression: Pi shows consecutive warms as one "Cache warmed: $<total>" line; delegated warms drew one line each.
 void test("back-to-back delegated warms show one line whose total grows with each warm", () => {
 	const chat = liveChat();
 
@@ -488,7 +481,6 @@ const chatStep: fc.Arbitrary<ChatStep> = fc.oneof(
 	}),
 );
 
-// Pi's merge rule over any session: a run of warms with nothing drawn between them is one line with the run's total.
 void test("live and resumed rendering each show one line per run of back-to-back warms with the run's total", () => {
 	fc.assert(
 		fc.property(fc.array(chatStep, { maxLength: 30 }), (steps) => {
@@ -497,7 +489,6 @@ void test("live and resumed rendering each show one line per run of back-to-back
 			for (const step of steps) chat.append(step);
 			assert.deepEqual(chat.text(), expectedLines(steps), "live");
 
-			// A resume or a full chat rebuild renders every entry again, in order.
 			chat.lines.length = 0;
 
 			for (const entry of chat.session.getBranch()) chat.render(entry.id);

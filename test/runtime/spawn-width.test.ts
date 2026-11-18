@@ -12,15 +12,15 @@ import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/t
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
-import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { textOf } from "./report-details.ts";
 
 isolateAmbientSpawnGrant();
 
-function makeRunning(id: string): RunningSubagent {
-	return {
+function makeRunning(id: string) {
+	const runningSubagent: RunningSubagent = {
 		id,
 		name: id,
 		task: "Task",
@@ -34,10 +34,12 @@ function makeRunning(id: string): RunningSubagent {
 		startTime: Date.now(),
 		sessionFile: `/tmp/${id}.jsonl`,
 	};
+
+	return runningSubagent;
 }
 
-function makeResult(): SubagentResult {
-	return {
+function makeResult() {
+	const subagentResult: SubagentResult = {
 		name: "worker",
 		task: "Task",
 		summary: "Done",
@@ -45,9 +47,11 @@ function makeResult(): SubagentResult {
 		exitCode: 0,
 		elapsed: 1,
 	};
+
+	return subagentResult;
 }
 
-function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> = {}): RecordedTool {
+function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> = {}) {
 	const recorder = new ExtensionRecorder();
 
 	const runtime: SubagentToolRuntime = {

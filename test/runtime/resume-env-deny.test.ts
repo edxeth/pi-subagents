@@ -22,8 +22,7 @@ import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
 
-/** The fixtures write their env dump to a temporary name and rename it, so a non-empty file is a complete one. */
-async function readNonEmptyFileEventually(path: string): Promise<string> {
+async function readNonEmptyFileEventually(path: string) {
 	let lastText = "";
 
 	for (let attempt = 0; attempt < 50; attempt++) {
@@ -40,17 +39,15 @@ async function readNonEmptyFileEventually(path: string): Promise<string> {
 	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
 }
 
-/** Find the `NAME=value` line a captured child env dump carries for one variable. */
-function findEnvEntry(envText: string, name: string): string | undefined {
+function findEnvEntry(envText: string, name: string) {
 	return envText.split("\n").find((row) => row.startsWith(`${name}=`));
 }
 
-/** A neutral resume runtime; pass overrides for the model registry the test focuses on. */
-function createResumeRuntime(overrides: Partial<ResumeServiceRuntime> = {}): ResumeServiceRuntime {
+function createResumeRuntime(overrides: Partial<ResumeServiceRuntime> = {}) {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -61,6 +58,8 @@ function createResumeRuntime(overrides: Partial<ResumeServiceRuntime> = {}): Res
 		runningSubagents: new Map(),
 		...overrides,
 	};
+
+	return resumeServiceRuntime;
 }
 
 void describe("subagent_resume env filtering", () => {
@@ -224,8 +223,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 
 		try {
-			// A forced-background dispatch (as under the m083 OOM mutant) must
-			// spawn the inert fake, never the argv[1] test-file fallback.
 			process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
 
 			const sessionFile = join(dir, "child.jsonl");
@@ -492,23 +489,16 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 
 			const line = (name: string) => env.split("\n").find((entry) => entry.startsWith(`${name}=`));
 
-			// Persisted user-configured env survives the resume boundary.
 			assert.ok(line("RESUME_HARD_KILLVIR")?.includes("from-metadata"), "configured env restored");
-			// Persisted agentConfigDir wins over the parent's value.
 			assert.ok(line("PI_CODING_AGENT_DIR")?.includes("child-cfg"), "persisted agentConfigDir wins");
-			// Saved extensions are re-armed for the child.
 			assert.equal(line("PI_SUBAGENT_EXTENSIONS"), "PI_SUBAGENT_EXTENSIONS=ext-a,ext-b");
-			// Persisted context-warn values override stale parent values.
 			assert.equal(line("PI_SUBAGENT_CONTEXT_WARN_THRESHOLD"), "PI_SUBAGENT_CONTEXT_WARN_THRESHOLD=80");
 			assert.equal(line("PI_SUBAGENT_CONTEXT_WARN_STEP"), "PI_SUBAGENT_CONTEXT_WARN_STEP=10");
-			// The append-system inheritance plan carries the persisted prompt in env.
 			assert.ok(
 				line("PI_SUBAGENT_APPEND_SYSTEM_PROMPT")?.includes("RESUME_HARD_PROMPTVIR"),
 				"append-system inheritance restored",
 			);
-			// Identity: the persisted agent reaches the child, not the parent's stale one.
 			assert.equal(line("PI_SUBAGENT_AGENT"), "PI_SUBAGENT_AGENT=scout");
-			// A budget-only timeout arms the started-at stamp even without an idle budget.
 			assert.equal(line("PI_SUBAGENT_TIMEOUT"), "PI_SUBAGENT_TIMEOUT=30");
 			assert.match(env, /^PI_SUBAGENT_TIMEOUT_STARTED_AT=/m);
 		} finally {
@@ -588,16 +578,13 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 
 			const line = (name: string) => env.split("\n").find((entry) => entry.startsWith(`${name}=`));
 
-			// Stale parent budget/warn values must not leak into the resumed child.
 			assert.equal(line("PI_SUBAGENT_TIMEOUT"), "PI_SUBAGENT_TIMEOUT=");
 			assert.equal(line("PI_SUBAGENT_IDLE_TIMEOUT"), "PI_SUBAGENT_IDLE_TIMEOUT=");
 			assert.equal(line("PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD"), "PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD=");
 			assert.equal(line("PI_SUBAGENT_CONTEXT_WARN_THRESHOLD"), "PI_SUBAGENT_CONTEXT_WARN_THRESHOLD=");
 			assert.equal(line("PI_SUBAGENT_CONTEXT_WARN_STEP"), "PI_SUBAGENT_CONTEXT_WARN_STEP=");
 			assert.equal(line("PI_SUBAGENT_AGENT"), "PI_SUBAGENT_AGENT=");
-			// No budget: no started-at stamp.
 			assert.ok(!line("PI_SUBAGENT_TIMEOUT_STARTED_AT"), "no STARTED_AT without a budget");
-			// An ungranted resume re-arms the spawning deny tools on top of the fallback.
 			assert.match(line("PI_DENY_TOOLS") ?? "", /(,|^)subagent(,|$)/);
 		} finally {
 			for (const [name, value] of saved) {
@@ -668,8 +655,6 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 		};
 
 		try {
-			// Granted caller, single-tool persisted deny: the list is written verbatim
-			// (no spawning-tool additions once the narrowed budget is positive).
 			const granted = await writeSession("granted-single-deny", ["read"]);
 			await resumeSubagentSession({ sessionFile: granted, task: "granted deny probe" }, createResumeRuntime());
 			const env = await readNonEmptyFileEventually(`${join(dir, "granted-single-deny.jsonl")}.env`);
@@ -677,8 +662,6 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 			assert.equal(findEnvEntry(env, "PI_DENY_TOOLS"), "PI_DENY_TOOLS=read");
 			assert.ok(findEnvEntry(env, "PI_SUBAGENT_SPAWN_BUDGET")?.endsWith("=1"), "narrowed budget written");
 
-			// Granted caller, empty persisted deny: the variable must stay absent,
-			// not collapse to an empty string.
 			const empty = await writeSession("granted-empty-deny", []);
 			await resumeSubagentSession({ sessionFile: empty, task: "empty deny probe" }, createResumeRuntime());
 			const emptyEnv = await readNonEmptyFileEventually(`${join(dir, "granted-empty-deny.jsonl")}.env`);
@@ -757,8 +740,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			const env = await readNonEmptyFileEventually(envLog);
 			const line = (entry: string) => env.split("\n").find((row) => row.startsWith(`${entry}=`));
 
-			// A session that never persisted launch metadata inherits the budgets the
-			// killed run was under (clearResumeSidecars reads the verdict before clearing).
 			assert.equal(line("PI_SUBAGENT_TIMEOUT"), "PI_SUBAGENT_TIMEOUT=45");
 			assert.equal(line("PI_SUBAGENT_IDLE_TIMEOUT"), "PI_SUBAGENT_IDLE_TIMEOUT=50");
 		} finally {
@@ -828,16 +809,8 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 	});
 });
 
-// Regression test for the 2026-10-07 OOM incident: a resume fixture without a
-// PI_SUBAGENT_PI_COMMAND override spawned this test file itself as a detached
-// pi child (the getPiInvocation argv[1] fallback), and the child re-ran the
-// suite, recursing. The support-side recursion guard must end such a child
-// before it registers any test.
 void describe("test-child recursion guard", () => {
 	void it("exits immediately when spawned as a pi-style child of a test run", async () => {
-		// The probe child re-runs this suite file. If the guard is ever removed,
-		// the child would execute every suite test; skipping the probe inside the
-		// child bounds that failure to one extra suite run instead of recursion.
 		if (process.env.PI_SUBAGENT_TEST_RECURSION_PROBE === "1") return;
 
 		const suiteFile = fileURLToPath(import.meta.url);
@@ -861,7 +834,6 @@ void describe("test-child recursion guard", () => {
 		});
 
 		const exitCode = await new Promise<number | null>((resolve, reject) => {
-			// Hard bound for a hung child; the guard itself exits synchronously.
 			const timeout = setTimeout(() => {
 				child.kill("SIGKILL");
 				reject(new Error("the recursion probe child did not exit within 10s"));
@@ -878,11 +850,6 @@ void describe("test-child recursion guard", () => {
 		});
 
 		assert.equal(exitCode, 0, "the recursion guard must end a spawned pi-style test child cleanly");
-		// The decisive discriminator: a guard-fired child produces no output at
-		// all, while a guard-less child re-runs the whole suite and emits TAP.
-		// (The empty-output check, not the clock, separates red from green: cold
-		// module load alone measured ~2.3s here, and a suite run can also finish
-		// fast on a quiet host.)
 		assert.equal(output, "", "the guard must fire before the probe child produces test-run output");
 		assert.ok(Date.now() - startedAt < 10_000, `the probe child must exit quickly, took ${Date.now() - startedAt}ms`);
 	});

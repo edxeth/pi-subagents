@@ -21,8 +21,8 @@ import {
 } from "../../src/runtime/running-registry.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 
-function child(id: string): RunningSubagent {
-	return {
+function child(id: string) {
+	const runningSubagent: RunningSubagent = {
 		id,
 		name: id,
 		task: "test",
@@ -34,11 +34,12 @@ function child(id: string): RunningSubagent {
 		sessionFile: "child.jsonl",
 		startTime: Date.now(),
 	};
+
+	return runningSubagent;
 }
 
-/** The tool_result event a subagent launch produces; the handler only reads the flush timing. */
-function subagentToolResultEvent(): ToolResultEvent {
-	return {
+function subagentToolResultEvent() {
+	const toolResultEvent: ToolResultEvent = {
 		type: "tool_result",
 		toolCallId: "call-subagent",
 		toolName: "subagent",
@@ -47,11 +48,12 @@ function subagentToolResultEvent(): ToolResultEvent {
 		isError: false,
 		details: {},
 	};
+
+	return toolResultEvent;
 }
 
-/** Sent subagent reports as the custom transcript messages the `context` event carries. */
-function transcriptOf(sent: ExtensionRecorder["sentMessages"]): Array<Parameters<MessageRenderer>[0]> {
-	return sent.map((record) => ({
+function transcriptOf(sent: ExtensionRecorder["sentMessages"]) {
+	const messages: Array<Parameters<MessageRenderer>[0]> = sent.map((record) => ({
 		role: "custom",
 		customType: record.message.customType,
 		content: record.message.content,
@@ -59,6 +61,8 @@ function transcriptOf(sent: ExtensionRecorder["sentMessages"]): Array<Parameters
 		details: record.message.details,
 		timestamp: Date.now(),
 	}));
+
+	return messages;
 }
 
 void test("async launch publishes before yielding and falls to zero when the child terminalizes, even with its report queued unread", async () => {
@@ -72,7 +76,6 @@ void test("async launch publishes before yielding and falls to zero when the chi
 			assert.equal(terminal, "t1");
 			assert.ok(assignment);
 			const value = assignment.slice(`${HERDR_CORE_WORK_LABEL}=`.length);
-			// An empty value removes the label: no outstanding work.
 			counts.push(value === "" ? 0 : Number(value.split(":")[0]));
 		}),
 	);
@@ -143,8 +146,6 @@ void test("a second start while connected opens no second connection (single-fli
 
 	const started = reporting.start(ctx);
 	assert.ok(release);
-	// Land the first connect so a live reporter exists; start() awaits this
-	// connect promise, so resolve it before awaiting start.
 	release({ publish: async () => {}, stop: async () => {} });
 	await started;
 
@@ -253,9 +254,6 @@ void test("a stop during a pending connect shuts down the in-flight reporter bef
 		assert.equal(connects, 1, "the start connect is still in flight");
 		const stopping = reporting.stop();
 		assert.ok(release);
-		// The connect lands after stop() already flipped the flag: attempt() must
-		// stop the late reporter instead of adopting it, so its heartbeat cannot
-		// outlive the reporting registration.
 		release({
 			publish: async (count: number) => {
 				writes.push(`set:${count}`);
@@ -309,8 +307,6 @@ void test("a registry change during a pending connect cannot fork a second repor
 			}),
 	);
 
-	// start() is intentionally NOT awaited: the deferred connect is the window
-	// the registry event must land inside.
 	const started = reporting.start(ctx);
 
 	try {
@@ -491,7 +487,6 @@ for (const outcome of ["completed", "cancelled", "ping", "watcher-error"] as con
 	});
 }
 
-// The members the shared registry's class had at e68a13ccc, the release before the background count existed.
 const RELEASED_REGISTRY_MEMBERS = [
 	"subscribe",
 	"subscribeRunning",
@@ -501,8 +496,6 @@ const RELEASED_REGISTRY_MEMBERS = [
 ];
 
 void test("after an upgrade and /reload, reporting reads a registry kept from the older evaluation", async () => {
-	// /reload re-evaluates this package but keeps the registry object an older version created
-	// (globalThis.piSubagentsOutstandingWorkV1): its prototype has only the members that version had.
 	const current: object = Object.getPrototypeOf(outstandingWork);
 
 	const older = Object.create(
@@ -572,7 +565,6 @@ void test("the background part leaves out a background child that a herdr-core t
 		runningSubagents.set("headless", child("headless"));
 		runningSubagents.set("hosted", { ...child("hosted"), hostedTerminal: "t9" });
 		await h.emitToolResult();
-		// Both are running work; only the headless one has no terminal of its own.
 		assert.deepEqual(published.at(-1), [2, 1]);
 	} finally {
 		await h.stop();

@@ -14,16 +14,14 @@ import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf
 
 const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
-function stripAnsi(text: string): string {
+function stripAnsi(text: string) {
 	return text.replace(ANSI_SGR, "");
 }
 
-/** The run directory a verified fixture produced. */
 interface BuiltVerifiedRun {
 	runDir: string;
 }
 
-/** The assistant transcript entry shape a candidate session carries. */
 interface CandidateSessionMessage {
 	role: string;
 	provider: string;
@@ -32,8 +30,7 @@ interface CandidateSessionMessage {
 	content: Array<{ type: string; text: string }>;
 }
 
-/** Persist one candidate session transcript; `usage` is omitted when absent. */
-function writeCandidateSession(file: string, usage?: { totalTokens: number }, toolUse = false): void {
+function writeCandidateSession(file: string, usage?: { totalTokens: number }, toolUse = false) {
 	const message: CandidateSessionMessage = {
 		role: "assistant",
 		provider: "openai-cpa",
@@ -68,13 +65,11 @@ function buildVerifiedRun(options: {
 	candidates: Array<{
 		settled?: boolean;
 		exitCode?: number | null;
-		/** Written verbatim as the manifest exitCode; wins over `exitCode` defaults. */
 		rawExitCode?: number | null;
 		usage?: { totalTokens: number };
-		/** Give the candidate a resolved tool call so its stats carry a tool use. */
 		toolUse?: boolean;
 	}>;
-}): BuiltVerifiedRun {
+}) {
 	const parent = mkdtempSync(join(tmpdir(), "widget-vf-"));
 	const runId = `vf-test-${Math.random().toString(16).slice(2, 8)}`;
 	const runDir = join(parent, runId);
@@ -139,12 +134,13 @@ function buildVerifiedRun(options: {
 		result: null,
 	});
 
-	return { runDir };
+	const builtVerifiedRun: BuiltVerifiedRun = { runDir };
+
+	return builtVerifiedRun;
 }
 
-/** A verified fan-out parent watching one candidate. */
-function verifiedAgent(runDir: string): RunningSubagent {
-	return {
+function verifiedAgent(runDir: string) {
+	const runningSubagent: RunningSubagent = {
 		id: "vf-1",
 		name: "vf-demo",
 		agent: "vf-worker",
@@ -162,10 +158,12 @@ function verifiedAgent(runDir: string): RunningSubagent {
 		verifiedRunDir: runDir,
 		verifiedRunId: "vf-test",
 	};
+
+	return runningSubagent;
 }
 
-function makeRunningSubagent(index: number): RunningSubagent {
-	return {
+function makeRunningSubagent(index: number) {
+	const runningSubagent: RunningSubagent = {
 		id: `child-${index}`,
 		name: `Child ${index}`,
 		agent: "scout",
@@ -181,6 +179,8 @@ function makeRunningSubagent(index: number): RunningSubagent {
 		sessionFile: `/tmp/child-${index}.jsonl`,
 		activity: "reading",
 	};
+
+	return runningSubagent;
 }
 
 void describe("widget manager direct module tests", () => {
@@ -392,7 +392,6 @@ void describe("verified fan-out widget rows", () => {
 		assert.match(lines, /attempt 2 ·/);
 		assert.match(lines, /7\.4K\/372K ctx/);
 		assert.match(lines, /working on the fix/);
-		// A running group has no verifier row, and the tree closes on the last row.
 		assert.doesNotMatch(lines, /verifier/);
 		assert.match(attempt1 ?? "", /├─ attempt 1/);
 		assert.match(attempt2 ?? "", /└─ attempt 2/);
@@ -426,7 +425,6 @@ void describe("verified fan-out widget rows", () => {
 		assert.equal(lines.at(-1), "... — Alt+S to show all", "one hint for the whole widget");
 		assert.match(lines.join("\n"), /attempt 1 ·/);
 
-		// Rows were cut, so every visible attempt row keeps the open connector.
 		for (const line of lines) {
 			if (/attempt \d+ ·/.test(line)) assert.match(line, /├─ attempt/);
 		}
@@ -464,8 +462,6 @@ void describe("verified fan-out widget rows", () => {
 		assert.match(lines.join("\n"), /3 attempts · verifying/);
 		assert.match(lines.join("\n"), /attempt 1 · done · 9\.1K\/372K ctx/);
 		assert.match(lines.join("\n"), /verifier · ranking 3 traces…/);
-		// Two ordinary agents (3 lines each) plus the 5-line group exceed the
-		// budget: Child 2 folds into the single trailing hint.
 		assert.doesNotMatch(lines.join("\n"), /Child 2 \[scout\]/);
 		assert.equal(
 			lines.filter((line) => line.includes("Alt+S")).length,
@@ -532,16 +528,15 @@ void describe("widget format helpers", () => {
 	});
 });
 
-function writeSession(dir: string, entries: unknown[], name = "child"): string {
+function writeSession(dir: string, entries: unknown[], name = "child") {
 	const sessionFile = join(dir, `${name}.jsonl`);
 	writeFileSync(sessionFile, entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 
 	return sessionFile;
 }
 
-/** Minimal running agent over a real session file. */
-function sessionAgent(sessionFile: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function sessionAgent(sessionFile: string, overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "child-stats",
 		name: "Stats",
 		agent: "scout",
@@ -556,27 +551,25 @@ function sessionAgent(sessionFile: string, overrides: Partial<RunningSubagent> =
 		sessionFile,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
 void describe("widget session-derived stats", () => {
 	void it("resolves the model context window through the registry", () => {
 		const widget = new SubagentWidgetManager(() => []);
 
-		// Without a bound context there is no registry to ask.
 		assert.equal(widget.resolveModelContextWindow("openai/gpt-5.1"), undefined);
 		assert.equal(widget.resolveModelContextWindow(undefined), undefined);
 
 		widget.attachContext(extensionContext({ ui: recordingUi({ theme: rendererTheme() }) }));
 		assert.equal(widget.resolveModelContextWindow(undefined), undefined, "no ref even with a registry");
 		assert.equal(widget.resolveModelContextWindow("openai/gpt-5.1"), 400_000);
-		// A thinking suffix is stripped before the lookup.
 		assert.equal(widget.resolveModelContextWindow("openai/gpt-5.1:high"), 400_000);
 		assert.equal(widget.resolveModelContextWindow("openai/missing-model"), undefined);
-		// A providerless ref has no registry route.
 		assert.equal(widget.resolveModelContextWindow("gpt-5.1"), undefined);
 	});
 
-	// Clearing a drained roster is asserted through the refresh tick in "startRefresh drives one interval…".
 	void it("renders a verified run through a bound UI context", () => {
 		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}, {}] });
 		const agents = [verifiedAgent(runDir)];
@@ -590,20 +583,17 @@ void describe("widget session-derived stats", () => {
 	});
 });
 
-/** One assistant transcript line with a token total, for growth tests. */
-function growthEntry(text: string, totalTokens: number): string {
+function growthEntry(text: string, totalTokens: number) {
 	return JSON.stringify({
 		type: "message",
 		message: { role: "assistant", content: [{ type: "text", text }], usage: { totalTokens } },
 	});
 }
 
-/** The widget render for a single-agent roster, ANSI-stripped. */
-function renderOne(agent: RunningSubagent): string {
+function renderOne(agent: RunningSubagent) {
 	return new SubagentWidgetManager(() => [agent]).renderForTest().map(stripAnsi).join("\n");
 }
 
-/** An assistant transcript message with optional model identity and usage. */
 function assistant(fields: {
 	provider?: string;
 	model?: string;
@@ -670,7 +660,6 @@ void describe("widget hardening pins", () => {
 		assert.doesNotMatch(bareLines, /tokens/);
 
 		assert.match(renderOne(single), /1 tool use(?!s)/);
-		// A one-token snapshot still renders its segment.
 		assert.match(renderOne(oneToken), /1 tokens/);
 	});
 
@@ -702,7 +691,6 @@ void describe("widget hardening pins", () => {
 		assert.equal(ui.widgets.length, 0);
 		assert.equal(noUiAgent.messageCount, undefined, "no UI bound: transcripts are not read");
 
-		// The production path: a bound UI context parses transcripts on update().
 		const uiAgent = sessionAgent(file, { id: "child-ui" });
 		const liveUi = recordingUi({ theme: rendererTheme() });
 		const live = new SubagentWidgetManager(() => [uiAgent]);
@@ -748,7 +736,6 @@ void describe("widget hardening pins", () => {
 		const atReset = ui.widgets.length;
 		t.mock.timers.tick(1_000);
 		assert.equal(ui.widgets.length, atReset, "reset stops the refreshes");
-		// The frame restarts from the first spinner phase after a reset.
 		const frame = new SubagentWidgetManager(() => [makeRunningSubagent(5)]);
 		frame.attachContext(extensionContext({ ui: recordingUi({ theme: rendererTheme() }) }));
 		t.mock.timers.tick(80);
@@ -766,13 +753,10 @@ void describe("widget hardening pins", () => {
 		widget.refreshRunningSubagentStateForTest(running);
 		assert.equal(running.messageCount, 1);
 
-		// Same byte size with a known count: the re-parse must be skipped, so a
-		// hand-edited count survives untouched.
 		running.messageCount = 999;
 		widget.refreshRunningSubagentStateForTest(running);
 		assert.equal(running.messageCount, 999, "unchanged size skips the re-parse");
 
-		// Growth re-parses and overwrites every derived field.
 		writeFileSync(file, `${growthEntry("first", 11)}\n${growthEntry("second", 5)}\n`);
 		widget.refreshRunningSubagentStateForTest(running);
 		assert.equal(running.messageCount, 2);
@@ -783,12 +767,10 @@ void describe("widget hardening pins", () => {
 	void it("unreadable or missing transcripts fail soft", () => {
 		const dir = mkdtempSync(join(tmpdir(), "widget-failsoft-"));
 
-		// A directory where the transcript should be: stat succeeds, the read throws.
 		const asDir = join(dir, "dir.jsonl");
 		mkdirSync(asDir);
 		const unreadable = sessionAgent(asDir, { id: "child-unreadable" });
 
-		// A missing file: the existsSync guard returns before any read.
 		const missing = sessionAgent(join(dir, "nope.jsonl"), { id: "child-missing", activity: "preset" });
 
 		const widget = new SubagentWidgetManager(() => [unreadable, missing]);
@@ -818,22 +800,18 @@ void describe("widget hardening pins", () => {
 
 		const registry = agent("registry", { provider: "openai", model: "gpt-5.1", usage: { totalTokens: 4000 } });
 		const miss = agent("miss", { provider: "openai", model: "missing-model", usage: { totalTokens: 10 } });
-		// A providerless prefixed id splits before the registry lookup.
 		const providerlessPrefixed = agent("pl-prefixed", { model: "openai/gpt-5.1", usage: { totalTokens: 4000 } });
 		const zero = agent("zero", { model: "claude-x", usage: { totalTokens: 0 } }, { modelContextWindow: 1000 });
 		const anonymous = agent("anon", {});
 
-		// A foreign provider prefix is never stripped or re-split.
 		const foreignPrefix = agent("foreign", {
 			provider: "anthropic",
 			model: "openai/gpt-5.1",
 			usage: { totalTokens: 4000 },
 		});
 
-		// The launch provider's own prefix is stripped before the lookup.
 		const doubled = agent("doubled", { provider: "openai", model: "openai/gpt-5.1", usage: { totalTokens: 4000 } });
 
-		// Parts sums feed the label too; absent parts contribute nothing.
 		const allParts = agent(
 			"all-parts",
 			{ model: "claude-x", usage: { input: 300, output: 200, cacheRead: 100, cacheWrite: 50 } },
@@ -848,7 +826,6 @@ void describe("widget hardening pins", () => {
 			{ modelContextWindow: 1000 },
 		);
 
-		// No totalTokens: the parts sum feeds the label.
 		const parts = agent(
 			"parts",
 			{ model: "claude-x", usage: { input: 300, output: 200 } },

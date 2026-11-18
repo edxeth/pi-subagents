@@ -18,9 +18,7 @@ const NOW = Date.parse("2026-10-26T12:00:00.000Z");
 
 const HOUR = 3_600_000;
 
-/** A private artifact storage root for one test; returns the transcript exports root of a project in it. */
 function useArtifactRoot() {
-	// test/support/env.ts restores the baseline artifact root after the test.
 	const storage = createTestDir();
 	process.env.PI_ARTIFACT_PROJECT_ROOT = storage;
 	const project = join(storage, "app");
@@ -29,8 +27,7 @@ function useArtifactRoot() {
 	return { storage, project, exportsRoot: getTranscriptExportsRoot(project) };
 }
 
-/** Write an export-sized file `ageMs` old. */
-function writeAged(path: string, bytes: number, ageMs: number): string {
+function writeAged(path: string, bytes: number, ageMs: number) {
 	mkdirSync(join(path, ".."), { recursive: true });
 	writeFileSync(path, "x".repeat(bytes));
 	const at = (NOW - ageMs) / 1000;
@@ -39,12 +36,7 @@ function writeAged(path: string, bytes: number, ageMs: number): string {
 	return path;
 }
 
-/**
- * Run `interleaved` once, just before the first `fs.<step>` call on a path
- * inside `dir`, while `body` runs: another session acting between two steps
- * of an export being written.
- */
-function between<T>(step: "writeFileSync" | "renameSync", dir: string, interleaved: () => void, body: () => T): T {
+function between<T>(step: "writeFileSync" | "renameSync", dir: string, interleaved: () => void, body: () => T) {
 	let pending = true;
 	const { renameSync, writeFileSync: writeFile } = fs;
 
@@ -79,8 +71,7 @@ function between<T>(step: "writeFileSync" | "renameSync", dir: string, interleav
 	}
 }
 
-/** A child session file with one prompt, for an export to be written from. */
-function childSession(): string {
+function childSession() {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	const session = new ObservationSession();
 	session.user("Find the auth bug.");
@@ -133,7 +124,6 @@ void describe("transcript export files", () => {
 			"over a day old: removed",
 		);
 
-		// 1210 bytes left: the oldest go first until the rest fits in 810.
 		pruneTranscriptExports(exportsRoot, NOW, { keep: fresh, maxBytes: 810 });
 		assert.deepEqual(
 			[day, older, newer, fresh].map((path) => existsSync(path)),
@@ -141,7 +131,6 @@ void describe("transcript export files", () => {
 			"over the size bound: oldest first",
 		);
 
-		// The export just written fits the bound by itself: the others go to make room for it.
 		pruneTranscriptExports(exportsRoot, NOW, { keep: fresh, maxBytes: 400 });
 		assert.deepEqual(
 			[newer, fresh].map((path) => existsSync(path)),
@@ -160,7 +149,6 @@ void describe("transcript export files", () => {
 		const path = transcriptExportPath(project, "observer-b", { id: "c1", name: "c" }, NOW);
 		const source = { sessionFile: childSession(), child: { id: "c1", name: "c", agent: "scout" } };
 
-		// Observer B has created its folder; observer A prunes before B writes the temporary file.
 		const result = between(
 			"writeFileSync",
 			join(path, ".."),
@@ -180,7 +168,6 @@ void describe("transcript export files", () => {
 		const path = transcriptExportPath(project, "observer-b", { id: "c2", name: "c" }, NOW);
 		const source = { sessionFile: childSession(), child: { id: "c2", name: "c", agent: "scout" } };
 
-		// B has written its temporary file; A, whose new export fills the bound, prunes before B renames it.
 		const result = between(
 			"renameSync",
 			join(path, ".."),
@@ -199,7 +186,6 @@ void describe("transcript export files", () => {
 
 	void it("touches nothing but export files, even a worktree root placed among them", () => {
 		const { project, exportsRoot } = useArtifactRoot();
-		// A worktree root set inside the exports folder (`<root>/<repository key>/<child id>`).
 		const worktree = join(exportsRoot, "repo-key", "c00000000001");
 		mkdirSync(worktree, { recursive: true });
 		writeFileSync(join(worktree, ".git"), "gitdir: elsewhere\n");
@@ -219,7 +205,6 @@ void describe("transcript export files", () => {
 
 	void it("does not collide with the no-session cleanup", () => {
 		const { project, exportsRoot } = useArtifactRoot();
-		// A no-session child's temporary session path and the state file beside it.
 		const sessions = join(createTestDir(), "pi-subagents", "sessions");
 		const sessionFile = writeAged(join(sessions, "20261026_c1.jsonl"), 10, 2 * TRANSCRIPT_EXPORT_MAX_AGE_MS);
 		const state = writeAged(`${sessionFile}.state`, 10, 2 * TRANSCRIPT_EXPORT_MAX_AGE_MS);

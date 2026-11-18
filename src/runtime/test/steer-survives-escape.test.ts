@@ -17,19 +17,6 @@ import { createDeferred } from "../../../test/support/fixture-kit.ts";
 import { coordinatorChild, OUTPUT_TOKENS_PER_REPLY } from "../../../test/support/coordinator-child-session.ts";
 import { getPublishedRunningSubagentCount } from "../nested-lifecycle.ts";
 
-/**
- * A child's final report reaches a parent that is mid-run as a queued steer.
- * In Pi's TUI, Escape while the parent streams clears every queued message and
- * then aborts the run (`InteractiveMode.restoreQueuedMessagesToEditor({ abort: true })`
- * → `AgentSession.clearQueue()` → `agent.clearAllQueues()`, Pi 1.4.0). The
- * report must still land in the parent's transcript, once, after the stopped
- * run, and must not start the run the user just stopped.
- *
- * The parent here is a real `AgentSession` bound in TUI mode with an offline
- * provider (`test/support/steer-escape-parent.ts`); `pressEscape` does what the
- * TUI's Escape handler does to the session.
- */
-
 for (const moment of ["during a tool call", "while the model replies"] as const) {
 	void test(`a report queued ${moment} survives Escape: recorded once after the stopped run, no new turn`, async (t) => {
 		const replying = moment === "while the model replies";
@@ -126,12 +113,6 @@ void test("a report that arrives while an asynchronous settle boundary waits rea
 	assert.ok(h.lastRequest.includes("report boundary"));
 });
 
-/**
- * The same hold in an auto-exit coordinator child (ticket 18): a tracked child still counted at the run's `agent_end`
- * keeps the coordinator from staging its `done` verdict, so the report the adapter holds across the settle boundary,
- * sent after the router took the child out of the count, starts the next agent loop before any verdict exists. That
- * loop's own `agent_end` stages the verdict, and it covers the reply to the report.
- */
 void test("an auto-exit coordinator child writes done only after the model answered a report held across its settle boundary", async (t) => {
 	const c = await coordinatorChild(t);
 	const child = c.trackChild("held");
@@ -163,11 +144,6 @@ void test("an auto-exit coordinator child writes done only after the model answe
 	assert.deepEqual(c.errors, []);
 });
 
-/**
- * Prompt a run whose earlier-loaded `before_agent_start` handler waits (`holdsRunStart` names this run), deliver
- * the report of child `id` `order` Escape while it waits, and check that the report is recorded once after the
- * stopped run and not again by the next prompt.
- */
 async function escapeWhileRunStarts(h: ParentHarness, id: string, order: "before" | "after") {
 	const startsBefore = h.agentStarts;
 	const answeredBefore = h.answered;
@@ -176,7 +152,6 @@ async function escapeWhileRunStarts(h: ParentHarness, id: string, order: "before
 
 	if (order === "before") {
 		h.deliver(id);
-		// Longer than the adapter's idle poll: the busy session is checked while the report is held.
 		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
 	}
 
@@ -197,8 +172,7 @@ async function escapeWhileRunStarts(h: ParentHarness, id: string, order: "before
 	assert.ok(h.lastRequest.includes(`report ${id}`), "the model reads the recorded report with the next prompt");
 }
 
-/** The parent's first model reply, a target for tree navigation. */
-function firstReplyId(session: AgentSession): string {
+function firstReplyId(session: AgentSession) {
 	const reply = session.sessionManager
 		.getEntries()
 		.find((entry) => entry.type === "message" && entry.message.role === "assistant");
@@ -274,19 +248,12 @@ for (const [phase, order] of [
 	});
 }
 
-/** Index of the report entry of child `id` on the session's active branch, or -1. */
-function activeReportIndex(session: AgentSession, id: string): number {
+function activeReportIndex(session: AgentSession, id: string) {
 	const [entry] = activeReportEntries(session, id);
 
 	return entry ? session.sessionManager.getBranch().indexOf(entry) : -1;
 }
 
-/**
- * Check reports (default `held-a` and `held-b`) that were held together and released by one wake. When `escaped`,
- * Escape stopped that wake while an earlier extension's `before_agent_start` handler waited: each report is recorded
- * once after the stopped run and once after the next prompt, and the model reads all. Otherwise all reach the model,
- * each once. Either way they keep the order of `ids` on the active branch.
- */
 async function assertHeldPair(h: ParentHarness, escaped: boolean, ids = ["held-a", "held-b"]) {
 	for (const id of ids) {
 		assert.equal(reportEntries(h.session, id).length, 1, `report ${id} is in the transcript once after the wake`);
@@ -314,7 +281,6 @@ async function assertHeldPair(h: ParentHarness, escaped: boolean, ids = ["held-a
 
 for (const escaped of [true, false]) {
 	void test(`two reports held during a manual compaction ${escaped ? "survive Escape during the wake they start: each recorded once, also after the next prompt" : "reach the model in order, each once, when nobody presses Escape"}`, async (t) => {
-		// Runs 1 and 2 are the prompts below; run 3 is the wake, held in an earlier extension's `before_agent_start`.
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
@@ -337,7 +303,6 @@ for (const escaped of [true, false]) {
 		h.compaction.release();
 		await done;
 		await h.runStart.started;
-		// Longer than the adapter's idle poll: the poll sees the starting wake while a report may still be held.
 		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
 
 		if (escaped) pressEscape(h.session);
@@ -354,7 +319,6 @@ for (const escaped of [true, false]) {
 
 for (const escaped of [true, false]) {
 	void test(`two reports held between agent loops and released when the run settles ${escaped ? "survive Escape during the wake they start: each recorded once, also after the next prompt" : "reach the model in order, each once, when nobody presses Escape"}`, async (t) => {
-		// Run 1 is the prompt; run 2 is the wake the settle starts, held in an earlier extension's `before_agent_start`.
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
@@ -363,7 +327,6 @@ for (const escaped of [true, false]) {
 			holdsRunStart: 2,
 		});
 
-		// Pi runs the wakes requested during `agent_settled` before this prompt returns.
 		const run = h.session.prompt("Work.");
 		await h.settleBoundary.started;
 
@@ -378,11 +341,9 @@ for (const escaped of [true, false]) {
 		h.runStart.release();
 		await run;
 		await settle(h.session);
-		// Longer than the adapter's idle poll: a wake still owed to a report would have started by now.
 		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
 		await settle(h.session);
 
-		// Checked before `assertHeldPair` sends the next prompt.
 		if (escaped) assert.equal(h.answered, answeredAtEscape, "no model request answered after the abort");
 		assert.equal(h.agentStarts, 2, "the reports started one wake and no other run");
 		await assertHeldPair(h, escaped);
@@ -394,7 +355,6 @@ for (const escaped of [true, false]) {
 }
 
 void test("two reports held between agent loops wait for a manual compaction an earlier agent_settled handler starts, then wake the parent once", async (t) => {
-	// Runs 1 and 2 are the first prompts; run 3 holds the reports at its settle boundary.
 	const h = await parentSession(t, {
 		mode: "tui",
 		toolHonorsAbort: true,
@@ -407,7 +367,6 @@ void test("two reports held between agent loops wait for a manual compaction an 
 	await h.session.prompt("Second.");
 	await settle(h.session);
 	let compaction: Promise<unknown> | undefined;
-	// Another extension, which Pi runs before pi-subagents, starts a manual compaction as run 3 settles and leaves it pending.
 	h.onSettled(async () => {
 		compaction = h.session.compact();
 		await h.compaction.started;
@@ -419,7 +378,6 @@ void test("two reports held between agent loops wait for a manual compaction an 
 	h.deliver("held-b");
 	h.settleBoundary.release();
 	await run;
-	// Longer than the adapter's idle poll, so a report released during the compaction would show by now.
 	await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
 
 	assert.equal(h.agentStarts, 3, "no report started a run while the compaction waits");
@@ -437,7 +395,6 @@ void test("two reports held between agent loops wait for a manual compaction an 
 
 for (const fresh of [true, false]) {
 	void test(`two reports held for a wake that is still pending at a reload${fresh ? ", and a report sent through the new runtime," : ""} are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again`, async (t) => {
-		// Run 1 holds the reports at its settle boundary; run 2 is their wake, held in an earlier extension's `before_agent_start`.
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
@@ -449,19 +406,16 @@ for (const fresh of [true, false]) {
 		const laterSettledStarted = createDeferred<void>();
 		const laterSettledReleased = createDeferred<void>();
 
-		// Another extension's settle handler waits after pi-subagents' own: Pi reports the session idle, so /reload is allowed.
 		h.onLaterSettled(async () => {
 			laterSettledStarted.resolve();
 			await laterSettledReleased.promise;
 		});
 
-		// Pi runs the wakes requested during `agent_settled` before this prompt returns.
 		const run = h.session.prompt("Work.");
 		await h.settleBoundary.started;
 		h.deliver("held-a");
 		h.deliver("held-b");
 		h.settleBoundary.release();
-		// pi-subagents has requested the wake for held-a; Pi holds that wake until the settle ends.
 		await laterSettledStarted.promise;
 		await h.reload();
 
@@ -475,11 +429,9 @@ for (const fresh of [true, false]) {
 		h.runStart.release();
 		await run;
 		await settle(h.session);
-		// Longer than the adapter's idle poll: a wake still owed to a report would have started by now.
 		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
 		await settle(h.session);
 
-		// Checked before `assertHeldPair` sends the next prompt.
 		assert.equal(h.answered, answeredAtEscape, "no model request answered after the abort");
 		assert.equal(h.agentStarts, 2, "the reports started one wake and no other run");
 		await assertHeldPair(h, true, fresh ? ["held-a", "held-b", "held-c"] : ["held-a", "held-b"]);
@@ -505,7 +457,6 @@ void test("a report held during a manual compaction still wakes the parent when 
 	h.deliver("compacted");
 	h.compaction.release();
 	await done;
-	// Before the adapter's idle poll sees the idle session: the new runtime takes the hold over.
 	await h.reload();
 	assert.ok(await until(() => h.agentStarts > startsBefore), "the report started a run after the reload");
 	assert.ok(await until(() => !h.session.isStreaming), "the wake settled");
@@ -521,7 +472,6 @@ void test("a report Escape cleared is recorded once, without a turn, when a relo
 	const earlierSettledStarted = createDeferred<void>();
 	const earlierSettledReleased = createDeferred<void>();
 
-	// Another extension's settle handler waits before pi-subagents' own: Pi reports the session idle, so /reload is allowed.
 	h.onSettled(async () => {
 		earlierSettledStarted.resolve();
 		await earlierSettledReleased.promise;
@@ -547,7 +497,6 @@ void test("a report Escape cleared is recorded once, without a turn, when a relo
 	assert.ok(h.lastRequest.includes("report cleared"), "the model reads the recorded report with the next prompt");
 });
 
-/** Phases in which Pi is busy without a run, how each ends, and the runs the parent made by then. */
 const PHASES_WITHOUT_RUN = [
 	{
 		phase: "a manual compaction",
@@ -580,7 +529,6 @@ const PHASES_WITHOUT_RUN = [
 		},
 	},
 	{
-		// A cancelled navigation emits no end event.
 		phase: "a tree navigation another extension cancelled",
 		options: { beforeTree: "cancel" },
 		runsBefore: 2,
@@ -643,7 +591,6 @@ void test("a report held while Pi is busy without a run is recorded, without a t
 	h.compaction.release();
 	await done;
 	await settle(h.session);
-	// Longer than the adapter's idle poll, so a hold that outlived the shutdown would have been sent by now.
 	await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
 	assert.equal(reportEntries(h.session, "shutdown").length, 1, "the report is not recorded again");
 	assert.equal(h.agentStarts, startsBefore, "the report started no run");
@@ -710,7 +657,6 @@ void test("a report that arrives while the Escape-stopped run settles wakes the 
 });
 
 void test("outside the TUI an abort keeps queued steers, so the report is not recorded twice", async (t) => {
-	// Print and RPC aborts do not clear Pi's queues: the steer stays queued and reaches the next run.
 	const h = await parentSession(t, { mode: "print", toolHonorsAbort: true, toolTurns: 0, holdsFirstReply: true });
 	const run = h.session.prompt("Work.");
 	await h.replyStarted;

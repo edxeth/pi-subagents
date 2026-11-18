@@ -11,19 +11,11 @@ import {
 } from "../open-question.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 
-/**
- * Which shown letters wake a member that waits for its answer (ADR 0006,
- * "Questions"; ticket 14; `src/runtime/open-question.ts`): while it waits, a
- * letter that is not a note and is not the answer; the answer settles the
- * question instead, and a note never wakes. Nothing wakes a member that does
- * not wait.
- */
-
 const QUESTION_ID = "m-0a0b0c0d";
 
 const FROM = { name: "root", agent: "" };
 
-function waitingOn(): void {
+function waitingOn() {
 	recordOpenQuestion({ id: QUESTION_ID, body: "Which schema?", askedAt: Date.now() });
 	setWaitingForAnswer(true);
 }

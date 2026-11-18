@@ -10,17 +10,14 @@ import {
 import { assert, describe, it } from "../support/index.ts";
 import { ADR_TREE, memberFacts } from "../support/message-tree.ts";
 
-/** A rule as an agent file writes it; undefined is the unset field. */
 function rule(value: string | undefined) {
 	return value === undefined ? DEFAULT_MESSAGE_RULE : parseMessageRule(value);
 }
 
-/** The members of the ADR tree a rule in w1's file matches, in tree order. */
-function matchedFromW1(value: string | undefined): string[] {
+function matchedFromW1(value: string | undefined) {
 	return ADR_TREE.map((member) => member.id).filter((id) => ruleMatches(rule(value), memberFacts(ADR_TREE, "w1", id)));
 }
 
-/** The rules of a member: the top-level session's own side is `all` (ADR 0006). */
 function ownRule(id: string, value: string | undefined) {
 	return id === "root" ? TOP_LEVEL_MESSAGE_RULE : rule(value);
 }
@@ -35,7 +32,6 @@ function verdict(from: string, to: string, messageTo: string | undefined, messag
 }
 
 void describe("message rules (ADR 0006, Rules in agent files)", () => {
-	// Every row of "Truth table, one side" that has a match result; load failures are in the next test and in test/agents/message-rule-fields.test.ts.
 	void it("matches the members the one-side truth table lists, evaluated from w1", () => {
 		const rows: Array<[string | undefined, string[]]> = [
 			[undefined, ["root", "w2"]],
@@ -71,10 +67,8 @@ void describe("message rules (ADR 0006, Rules in agent files)", () => {
 		}
 	});
 
-	// "Truth table, both sides": a message passes only when both rules allow it (AND).
 	void it("decides each row of the both-sides truth table and names the rule that refuses", () => {
 		assert.equal(verdict("root", "w1", undefined, undefined), undefined);
-		// The top level's `all` never bypasses the receiver's message-from.
 		assert.equal(verdict("root", "w2", undefined, undefined), "message-from");
 		assert.equal(verdict("root", "w2", undefined, "parent, root"), undefined);
 		assert.equal(verdict("w2", "root", undefined, undefined), "message-to");
@@ -93,8 +87,6 @@ void describe("message rules (ADR 0006, Rules in agent files)", () => {
 	});
 });
 
-// README "Waiting for the answer": a background child gets subagent_wait_answer when it can ask its parent, and the
-// agent list offers the back-and-forth advice only for such agents; both decide with `canAskParent`.
 void describe("whether a background child can ask its parent and wait for the answer", () => {
 	const root = parentFactsFromAgent("");
 	const planner = parentFactsFromAgent("planner");

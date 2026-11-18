@@ -8,14 +8,8 @@ import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent, SubagentResult, SubagentTimeoutBudget } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
-/**
- * A pid no real process can have (above Linux and macOS pid limits), so the
- * runtime's real group signal on abort cannot reach anything. The group probe
- * and the process table are injected: the group always "exists".
- */
 const UNREACHABLE_PID = 42_424_242;
 
-/** The production `ps` timeout, which is how long a failing scan can take. */
 const SLOW_SCAN_MS = 2000;
 
 const PRODUCTION_ESCALATION_MS = 5000;
@@ -29,13 +23,12 @@ const alwaysExists: ProcessProbe = {
 	kill: () => true,
 };
 
-function errorWithCode(code: string): Error {
+function errorWithCode(code: string) {
 	return Object.assign(new Error(code), { code });
 }
 
-/** A group the kernel reports as existing until `stopsAt`, as read from the fake clock. */
-function groupGoneAt(stopsAt: number): ProcessProbe {
-	return {
+function groupGoneAt(stopsAt: number) {
+	const processProbe: ProcessProbe = {
 		platform: "linux",
 		kill() {
 			if (Date.now() >= stopsAt) throw errorWithCode("ESRCH");
@@ -43,27 +36,28 @@ function groupGoneAt(stopsAt: number): ProcessProbe {
 			return true;
 		},
 	};
+
+	return processProbe;
 }
 
-function psIsMissing(): Promise<string> {
-	return Promise.reject(errorWithCode("ENOENT"));
+function psIsMissing() {
+	return Promise.reject<string>(errorWithCode("ENOENT"));
 }
 
-/** Fails only after the scan timeout, as a hung or timed-out `ps` does. */
-function psFailsSlowly(): Promise<string> {
-	return new Promise((_resolve, reject) => {
+function psFailsSlowly() {
+	return new Promise<string>((_resolve, reject) => {
 		setTimeout(() => reject(errorWithCode("ETIMEDOUT")), SLOW_SCAN_MS);
 	});
 }
 
-function childWithPid(pid = UNREACHABLE_PID): ChildProcess {
+function childWithPid(pid = UNREACHABLE_PID) {
 	const child = new ChildProcess();
 	Object.defineProperty(child, "pid", { value: pid });
 
 	return child;
 }
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
@@ -74,8 +68,8 @@ function makeRunning(
 	childProcess: ChildProcess,
 	timeoutBudget: SubagentTimeoutBudget | undefined,
 	overrides: Partial<RunningSubagent> = {},
-): RunningSubagent {
-	return {
+) {
+	const runningSubagent: RunningSubagent = {
 		id: "deadline-child",
 		name: "deadline-child",
 		task: "Run a notebook kernel",
@@ -90,9 +84,11 @@ function makeRunning(
 		childProcess,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {
@@ -102,10 +98,6 @@ function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promis
 	]);
 }
 
-/**
- * Runs a child past its warning threshold under a runtime that cannot restart
- * it, so the report-only continuation cannot start.
- */
 async function watchWrapUpWithoutRestartCapability(noSession: boolean) {
 	const child = new ChildProcess();
 	const signals: Array<NodeJS.Signals> = [];
@@ -133,12 +125,7 @@ async function watchWrapUpWithoutRestartCapability(noSession: boolean) {
 	return { signals, result, sessionFile: running.sessionFile };
 }
 
-/**
- * Advances the fake clock in small steps and lets promise callbacks run between
- * steps, so timers, scan rejections and continuations interleave as they do in
- * production instead of all firing inside one `tick`.
- */
-async function advanceClock(ms: number): Promise<void> {
+async function advanceClock(ms: number) {
 	for (let elapsed = 0; elapsed < ms; elapsed += 25) {
 		mock.timers.tick(25);
 		// oxlint-disable-next-line eslint/no-await-in-loop -- Each step must let the promise callbacks it released run first.
@@ -151,7 +138,7 @@ interface TrackedPromise<T> {
 	value: Promise<T>;
 }
 
-function trackSettled<T>(promise: Promise<T>): TrackedPromise<T> {
+function trackSettled<T>(promise: Promise<T>) {
 	let settledAt: number | undefined;
 
 	const value = promise.then((result) => {
@@ -160,7 +147,9 @@ function trackSettled<T>(promise: Promise<T>): TrackedPromise<T> {
 		return result;
 	});
 
-	return { settledAt: () => settledAt, value };
+	const result: TrackedPromise<T> = { settledAt: () => settledAt, value };
+
+	return result;
 }
 
 void describe("background shutdown deadlines", () => {
@@ -394,7 +383,6 @@ void describe("background shutdown deadlines", () => {
 		child.emit("exit", 0);
 		const result = await settleWithin(resultPromise, 3000, "aborted pinging child");
 
-		// A stop by the parent outranks a recorded "needs input" (ADR 0006, Terminal outcome precedence, row 1).
 		assert.equal(result.ping, undefined);
 		assert.equal(result.outputTokens, 42);
 		assert.equal(result.contextTokens, 17);
@@ -454,7 +442,6 @@ void describe("background shutdown deadlines", () => {
 				{
 					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
-						// The leader exits at once; its group still has members until the deadline.
 						if (signal === "SIGTERM") child.emit("exit", 143);
 					},
 				},
@@ -477,7 +464,6 @@ void describe("background shutdown deadlines", () => {
 	void it("leaves the verdict to the next poll when the group is proven stopped before the leader reports an exit", async () => {
 		mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
 		const startedAt = Date.now();
-		// The deadline falls between two one-second polls, so the poll cannot settle it first.
 		const escalationMs = 5100;
 		const stopsAt = startedAt + escalationMs + CONFIRMATION_MS;
 		const child = childWithPid();

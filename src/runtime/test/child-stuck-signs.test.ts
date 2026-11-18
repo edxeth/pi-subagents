@@ -3,8 +3,8 @@ import type { ChildStateRead, ChildStateSnapshot } from "../../session/child-sta
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { childStateFixture, OBSERVATION_T0 } from "../../../test/support/observation-sessions.ts";
 
-function child(): ObservedChild {
-	return {
+function child() {
+	const observedChild: ObservedChild = {
 		id: "a1b2",
 		name: "auth-scout",
 		agent: "scout",
@@ -12,14 +12,17 @@ function child(): ObservedChild {
 		startTime: OBSERVATION_T0 - 60_000,
 		sessionFile: join(createTestDir(), "child.jsonl"),
 	};
+
+	return observedChild;
 }
 
-function ok(state: ChildStateSnapshot): ChildStateRead {
-	return { kind: "ok", raw: JSON.stringify(state), state };
+function ok(state: ChildStateSnapshot) {
+	const childStateRead: ChildStateRead = { kind: "ok", raw: JSON.stringify(state), state };
+
+	return childStateRead;
 }
 
-/** The roster flags of `state` seen `afterMs` after the fixture's last activity. */
-function flagsOf(overrides: Partial<ChildStateSnapshot>, afterMs = 0, alive = true): string {
+function flagsOf(overrides: Partial<ChildStateSnapshot>, afterMs = 0, alive = true) {
 	const line = formatRosterLine(child(), ok(childStateFixture(overrides)), {
 		now: OBSERVATION_T0 + afterMs,
 		isProcessAlive: () => alive,
@@ -30,8 +33,10 @@ function flagsOf(overrides: Partial<ChildStateSnapshot>, afterMs = 0, alive = tr
 
 const SECOND = 1000;
 
-function context(percent: number): Partial<ChildStateSnapshot> {
-	return { context: { tokens: percent * 2000, window: 200_000, percent } };
+function context(percent: number) {
+	const result: Partial<ChildStateSnapshot> = { context: { tokens: percent * 2000, window: 200_000, percent } };
+
+	return result;
 }
 
 void describe("stuck signs in the roster and the status digest", () => {

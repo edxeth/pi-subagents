@@ -36,8 +36,6 @@ void test("five-minute metadata produces a 270-second interval and uses the acti
 	if (plan.kind !== "eligible") return;
 	assert.equal(plan.ttlMs, 300_000);
 	assert.equal(plan.intervalMs, 270_000);
-	// 200K cached tokens cost $0.10 to read, versus $1.25 to write again.
-	// Warm cost is $0.10 + $0.000025; 100% * $1.15 - $0.100025 = $1.049975.
 	assert.ok(Math.abs(plan.warmCost - 0.100025) < 1e-12);
 	assert.ok(Math.abs(plan.expectedSavings - 1.049975) < 1e-12);
 });
@@ -129,8 +127,6 @@ void test("owned work does not override missing economics or insufficient expect
 		});
 	}
 
-	// Per token: miss $5.75/M, warm read $0.5/M, plus $0.000025 output.
-	// 9,000 tokens: $0.05175 - $0.004525 = $0.047225, below the $0.05 floor.
 	assert.deepEqual(planDelegatedCacheWarm(model, { retention: "short", replay: "supported" }, 9_000), {
 		kind: "ineligible",
 		reason: "insufficient-savings",
@@ -154,8 +150,6 @@ void test("owned work does not override missing economics or insufficient expect
 });
 
 void test("a 100,000-token prompt qualifies only under the approved active-run pricing assumption", () => {
-	// 100% * ($0.575 - $0.05) - $0.000025 = $0.524975; 15% would give $0.036.
-	// 10,000 tokens: $0.0575 - $0.005025 = $0.052475, just above the floor.
 	for (const [tokens, savings] of [
 		[100_000, 0.524975],
 		[10_000, 0.052475],
@@ -188,8 +182,6 @@ void test("request-wide price tiers apply to the full prompt, and no-write prici
 		},
 	};
 
-	// At exactly the threshold the base tier applies: reads are free, so the
-	// warm cost is zero. Above it, the tier's read price makes it $0.100025.
 	const atThreshold = planDelegatedCacheWarm(tiered, { retention: "short", replay: "supported" }, 100_000);
 
 	assert.equal(atThreshold.kind, "eligible");

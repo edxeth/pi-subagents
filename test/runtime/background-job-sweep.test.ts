@@ -21,28 +21,24 @@ import { mock } from "node:test";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 
-/** Long enough for a stop's SIGTERM to land and be seen on a loaded machine. */
 const WAIT_MS = 5000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A process with its birth, as a record names one. */
 interface Birth {
 	pid: number;
 	startedAt: number;
 }
 
-/** Whether the process may still run: it exists and is not a zombie (`kill(pid, 0)` cannot tell). */
-function isLive(pid: number): boolean {
+function isLive(pid: number) {
 	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
 
 	return stat !== "" && !stat.startsWith("Z");
 }
 
-/** The groups this test started; every one is killed after each case. */
 const groups = new Set<number>();
 
-function killGroups(): void {
+function killGroups() {
 	for (const pid of groups) {
 		try {
 			process.kill(-pid, "SIGKILL");
@@ -54,7 +50,6 @@ function killGroups(): void {
 	groups.clear();
 }
 
-/** A shell in its own process group, a child of this process (so it is reaped), started now. */
 function group(command: string) {
 	const child = spawn("/bin/bash", ["-c", command], { detached: true, stdio: "ignore" });
 
@@ -66,8 +61,7 @@ function group(command: string) {
 	return { child, birth, exited };
 }
 
-/** The identity of a process that has ended: its pid is not listed any more. */
-async function goneBirth(): Promise<Birth> {
+async function goneBirth() {
 	const ended = group("true");
 
 	await ended.exited;
@@ -75,8 +69,7 @@ async function goneBirth(): Promise<Birth> {
 	return ended.birth;
 }
 
-/** A project folder with its own artifact root: records and logs land under it. */
-function project(): string {
+function project() {
 	const cwd = createTestDir();
 
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
@@ -102,7 +95,7 @@ function recordOf(cwd: string, overrides: Partial<JobRecord>) {
 	return { path, record };
 }
 
-function emptyExceptLogs(notice: JobSweepNotice): boolean {
+function emptyExceptLogs(notice: JobSweepNotice) {
 	return notice.stopped.length === 0 && notice.ended.length === 0 && notice.kept.length === 0;
 }
 
@@ -358,7 +351,6 @@ void describe("background job sweep", () => {
 		const cwd = project();
 		const recordsDir = jobRecordsDir(cwd);
 		const fixture = join(import.meta.dirname, "..", "support", "background-jobs-crashed-parent.ts");
-		// The wrapper keeps its pid and its start time: the process is older than its Node runtime by the wrapper's run.
 
 		const parent = spawn(
 			"/bin/bash",
@@ -394,7 +386,6 @@ void describe("background job sweep", () => {
 		const artifacts = getProjectArtifactsDir(cwd);
 		const owner = group("sleep 30");
 		const twoDaysAgo = (Date.now() - 2 * DAY_MS) / 1000;
-		// Four sparse logs of recorded jobs fill the size bound: anything unprotected goes.
 
 		const fillers = [1, 2, 3, 4].map((index) => {
 			const dir = join(artifacts, `filler-${index}`, "background-command");
@@ -422,7 +413,6 @@ void describe("background job sweep", () => {
 		const notice = await sweepLeftoverJobs({
 			cwd,
 			readProcessTable: async (args) => {
-				// A job of this session starts while the listing is read; its log is older than the grace by the time of the prune.
 				const dir = createTestDir();
 
 				const job = startJob({
@@ -463,7 +453,6 @@ void describe("background job sweep", () => {
 		const cwd = project();
 		const owner = group("sleep 30");
 		const job = group("sleep 30");
-		// Both births were read at the job's start, under the clock of that moment.
 
 		const { path } = recordOf(cwd, {
 			job: { pid: job.birth.pid, startedAt: await readProcessStart(job.birth.pid) },

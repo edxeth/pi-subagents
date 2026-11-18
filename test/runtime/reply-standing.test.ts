@@ -13,14 +13,6 @@ import { takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
 import { letter, receiverHarness, textOf, waitFor } from "../support/message-receiver-harness.ts";
 
-/**
- * Replies against this member's questions (ADR 0006, "Questions"; ticket 14):
- * the answer to the open question; a late reply to a question whose run ended
- * unanswered, in this process or an earlier one of the session; a second reply
- * to an answered question; and the answer an idle child stays open for, which
- * starts a turn whatever its kind.
- */
-
 const QUESTION_ID = "m-0a0b0c0d";
 
 const ANSWER_ID = "m-1a1b1c1d";
@@ -31,9 +23,8 @@ function open() {
 	recordOpenQuestion({ id: QUESTION_ID, body: "Which schema?", askedAt: Date.now() });
 }
 
-/** The session entry of the child's question tool result. */
-function questionResult(verdict: string): SessionEntry {
-	return {
+function questionResult(verdict: string) {
+	const sessionEntry: SessionEntry = {
 		type: "message",
 		id: "q1",
 		parentId: null,
@@ -48,11 +39,12 @@ function questionResult(verdict: string): SessionEntry {
 			timestamp: Date.now(),
 		},
 	};
+
+	return sessionEntry;
 }
 
-/** The session entry of a shown reply from the parent. */
-function shownReply(letterId: string): SessionEntry {
-	return {
+function shownReply(letterId: string) {
+	const sessionEntry: SessionEntry = {
 		type: "custom_message",
 		id: "r1",
 		parentId: null,
@@ -62,6 +54,8 @@ function shownReply(letterId: string): SessionEntry {
 		display: true,
 		details: { letterId, kind: "note", relation: "parent", replyTo: QUESTION_ID },
 	};
+
+	return sessionEntry;
 }
 
 const reply = (id: string) => ({ id, kind: "note", replyTo: QUESTION_ID, from: { name: "root", agent: "" } });
@@ -131,7 +125,6 @@ void describe("the child's receiver and its questions (ticket 14)", () => {
 			await waitFor(() => h.recorder.sentMessages.length === 1, "the answer");
 
 			assert.deepEqual(h.recorder.sentMessages[0].options, { deliverAs: "steer", triggerTurn: true });
-			// The receipt names the wait the letter ends, as for a background child in subagent_wait_answer.
 			assert.equal(
 				takeReceipt(h.inbox, answer.id)?.detail,
 				`waiting for your answer to ${QUESTION_ID}; this reply ends its wait`,

@@ -7,10 +7,6 @@ const RELATIONS: EnvelopeRelation[] = ["parent", "child", "descendant", "sibling
 
 const tui = extensionContext({ mode: "tui" });
 
-/**
- * ADR 0006, "Delivery by receiver state": a request or a question wakes an idle interactive receiver, and so does a
- * note from the receiver's own child (its parent waits for it). A note from anyone else is read at the next turn.
- */
 void describe("when a shown letter starts a turn", () => {
 	void it("wakes an idle interactive receiver for a request, a question, and a note from its own child only", () => {
 		for (const relation of RELATIONS) {

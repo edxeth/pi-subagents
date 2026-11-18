@@ -19,3 +19,6 @@
 - Close a `SubagentsExtensionHost` (`test/support/subagents-extension-host.ts`) with `shutdownSession` when the test is done: registering the real factory leases process-wide state (the cache-runtime bridge), and an unclosed lease leaks into later suites.
 - Build an SDK model runtime in a test with `createIsolatedModelRuntime` (`test/support/model-runtime.ts`): Pi's defaults read and create `~/.pi/agent/auth.json` and read the developer's `models.json`.
 - `test/support/capsule-root.ts` points `PI_SUBAGENT_ENV_CAPSULE_DIR` at a private temp folder: an interactive launch snapshots the environment, credentials included, into a capsule, which otherwise lands in the shared tmpdir.
+- A test that awaits `exit` or `close` of a child the runtime spawned with `unref()` (the timeout wrap-up child) calls `child.ref()` first: an unref'd child does not keep the loop alive, so node:test can cancel the still-pending test.
+- A fixture that sets `TEST_CAPTURE_DIR` points it at its own directory: it is not a tracked key, so another suite can leave a stale value.
+- To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/runtime/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.

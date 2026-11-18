@@ -27,14 +27,6 @@ type LoadOrder = "child first" | "main first";
 
 const LOAD_ORDERS: LoadOrder[] = ["child first", "main first"];
 
-/**
- * One child process that loads both task-budget consumers, as a spawning
- * child does: the main extension (observation, `subagent_status`) and the
- * child extension (the message receiver). Pi gives each extension its own
- * API and passes one event object to every handler of one emit. A launch
- * loads the child extension first (`-e subagent-done.ts`); both orders are
- * tested, because nothing else fixes the order.
- */
 function spawningChild(env: NodeJS.ProcessEnv, order: LoadOrder) {
 	const main = new ExtensionRecorder();
 	const child = new ExtensionRecorder();
@@ -44,7 +36,6 @@ function spawningChild(env: NodeJS.ProcessEnv, order: LoadOrder) {
 	const loaded = order === "child first" ? [child, main] : [main, child];
 
 	return {
-		/** One emit whose handlers in the first-loaded extension run, then `between`, then the second's. */
 		async emitAround(event: InputEvent, ctx: ExtensionContext, between: () => Promise<void>) {
 			loaded[0].emit(event, ctx);
 			await between();
@@ -62,7 +53,7 @@ function spawningChild(env: NodeJS.ProcessEnv, order: LoadOrder) {
 	};
 }
 
-async function deliver(inbox: string, body: string): Promise<string> {
+async function deliver(inbox: string, body: string) {
 	const letter: Letter = {
 		id: createLetterId(),
 		kind: "note",
@@ -81,7 +72,6 @@ async function deliver(inbox: string, body: string): Promise<string> {
 		if (receipt) return receipt.verdict === "dropped" ? receipt.detail : receipt.verdict;
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${letter.id}`);
-		// Polling is sequential by nature.
 		// oxlint-disable-next-line no-await-in-loop
 		await sleep(5);
 	}
@@ -90,7 +80,6 @@ async function deliver(inbox: string, body: string): Promise<string> {
 void describe("one task scope for observation; letters count nothing per task (ADR 0006, Flow control)", () => {
 	for (const order of LOAD_ORDERS) {
 		void it(`keeps the observation spend of a no-session spawning child across a reload, a new task resets it, and its letters count nothing (${order})`, async () => {
-			// A no-session child: Pi's session manager has no file, and the launch still names a session path for the inbox.
 			const sessionFile = join(createTestDir(), "child.jsonl");
 			const env = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
 			const ctx = extensionContext({ mode: "tui", cwd: "/repo", isIdle: () => true });
@@ -130,7 +119,6 @@ void describe("one task scope for observation; letters count nothing per task (A
 	}
 });
 
-// Fable's review: every top-level session got a sidecar on its first prompt, even one that never launched a subagent.
 void describe("the task budget file exists only once something was spent", () => {
 	void it("writes no file for new task input alone, writes it at the first charge, and a new task removes it", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");

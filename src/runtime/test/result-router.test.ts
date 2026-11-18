@@ -9,8 +9,8 @@ import {
 	setRunningSubagentForTest,
 } from "../../../test/support/project.ts";
 
-function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "child-result-router",
 		name: "Result child",
 		task: "Report result",
@@ -23,10 +23,12 @@ function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent 
 		sessionFile: "/tmp/result-child.jsonl",
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
-	return {
+function makeResult(overrides: Partial<SubagentResult> = {}) {
+	const subagentResult: SubagentResult = {
 		name: "Result child",
 		task: "Report result",
 		summary: "Finished the delegated work.",
@@ -36,6 +38,8 @@ function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
 		elapsed: 3,
 		...overrides,
 	};
+
+	return subagentResult;
 }
 
 void describe("result router", () => {
@@ -120,7 +124,6 @@ void describe("result router", () => {
 		const content = sent[0]?.content ?? "";
 		assert.match(content, /stopped early as instructed by its context-warning policy/);
 		assert.match(content, /Do not resume this session/);
-		// report-context-usage: false still hides the token counts.
 		assert.doesNotMatch(content, /182K/);
 		assert.doesNotMatch(content, /used at finish/);
 	});
@@ -147,10 +150,8 @@ void describe("result router", () => {
 		});
 
 		const content = sent[0]?.content ?? "";
-		// A provider error is a real failure, so the reassurance must not appear.
 		assert.doesNotMatch(content, /not a failure/);
 		assert.match(content, /context window is spent/);
-		// A provider error is often transient, so the cheap retry stays available.
 		assert.match(content, /Resume: pi --session/);
 	});
 
@@ -162,8 +163,6 @@ void describe("result router", () => {
 		routeSubagentOutcome({
 			pi,
 			running,
-			// resolveFinalContextUsage yields contextWarned with no counts when the
-			// model ref does not match the snapshot or the window size is unknown.
 			result: makeResult({
 				summary: "Partial findings so far.",
 				contextWarned: true,

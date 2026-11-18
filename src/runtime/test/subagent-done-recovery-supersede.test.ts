@@ -13,11 +13,6 @@ import {
 import { assistantMessage } from "../../../test/tools/agent-loop-messages.ts";
 import { agentEndEvent, agentStartEvent, sessionShutdownEvent } from "../../../test/tools/extension-events.ts";
 
-// Ticket 20: an abort that arrives only as agent_settled(aborted) (Escape during agent_before_settle) owns the run;
-// no recovery armed at the earlier agent_end may nudge, close, or fail it. Ticket 21: a successful assistant turn
-// supersedes an earlier error and its recovery even while running children or jobs keep the run open.
-// Recovery windows are clamped to 10 s (MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS); Pi-native overflow recovery fails
-// 180 s after the error when no compaction starts.
 const PAST_RECOVERY_WINDOW_MS = 10_000;
 
 const PAST_NATIVE_RECOVERY_GRACE_MS = 180_001;
@@ -38,7 +33,6 @@ function withFakeTimers(interactive: boolean, body: (h: RecoveryChild) => Promis
 	};
 }
 
-/** A retryable provider error, then Pi's own retry: a fresh run whose assistant turn succeeds. */
 function recoverAfterRetryableError(h: RecoveryChild, ctx = h.ctx) {
 	h.emit(agentStartEvent(), h.ctx);
 	h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
@@ -158,7 +152,6 @@ void describe("subagent-done.ts recovery ownership", () => {
 			"supersedes the error when queued input continues the run",
 			withFakeTimers(false, (h) => {
 				recoverAfterRetryableError(h, { ...h.ctx, hasPendingMessages: () => true });
-				// The queued input starts the next run; a shutdown during it must not report the recovered error.
 				h.emit(agentStartEvent(), h.ctx);
 				h.emit(sessionShutdownEvent(), h.ctx);
 				assert.equal(readExit(h).type, "done");
@@ -183,8 +176,6 @@ void describe("subagent-done.ts recovery ownership", () => {
 	});
 
 	void describe("continuation after staged success", () => {
-		// Ticket 18: success is staged at agent_end and published at agent_settled; a later agent_start in the
-		// same run invalidates it, so a continuation that ends in a permanent error never publishes done.
 		void it("reports a permanent provider error from the continuation, not the staged success", async () => {
 			const h = loadRecoveryChild({ interactive: false });
 

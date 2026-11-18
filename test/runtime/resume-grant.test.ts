@@ -29,7 +29,7 @@ afterEach(() => {
 	}
 });
 
-function createSessionFile(): string {
+function createSessionFile() {
 	const directory = mkdtempSync(join(tmpdir(), "pi-subagents-resume-grant-"));
 	temporaryDirectories.push(directory);
 	const sessionFile = join(directory, "child.jsonl");
@@ -47,7 +47,7 @@ function createSessionFile(): string {
 	return sessionFile;
 }
 
-function launchMetadata(sessionFile: string, spawnBudget: number | null | undefined): PersistedSubagentLaunchMetadata {
+function launchMetadata(sessionFile: string, spawnBudget: number | null | undefined) {
 	const cwd = dirname(sessionFile);
 
 	const metadata: PersistedSubagentLaunchMetadata = {
@@ -150,13 +150,6 @@ void describe("resume spawn grant", () => {
 
 isolateAmbientSpawnGrant();
 
-/**
- * Execution-policy fields resume turns into launch arguments, env, budgets or
- * agent/model selection, each with present values of the wrong type. Before
- * stage4 resume threw on most of these or kept the restriction (a truthy
- * `noContextFiles`, `boundarySystemPrompt`); a decoder that drops them would
- * launch with the broader default instead.
- */
 const MALFORMED_POLICY_FIELDS = {
 	tools: [["read"], 5, null],
 	denyTools: [{ "0": "bash", length: 1 }, true, 42, "bash", ["bash", 7]],
@@ -196,12 +189,11 @@ interface ResumeFixture {
 	launchLog: string;
 }
 
-function metadataLine(id: string, data: JsonObject): string {
+function metadataLine(id: string, data: JsonObject) {
 	return JSON.stringify({ type: "custom", customType: "pi-subagents_launch_metadata", id, data });
 }
 
-/** A session whose child command records every launch, so a refused resume leaves no trace. */
-function createResumeFixture(records: JsonObject[]): ResumeFixture {
+function createResumeFixture(records: JsonObject[]) {
 	const directory = mkdtempSync(join(tmpdir(), "pi-subagents-resume-restrictions-"));
 	temporaryDirectories.push(directory);
 	const launchLog = join(directory, "launched.log");
@@ -234,7 +226,9 @@ function createResumeFixture(records: JsonObject[]): ResumeFixture {
 		`${[header, ...records.map((record, index) => metadataLine(`m${index}`, { ...base, ...record }))].join("\n")}\n`,
 	);
 
-	return { sessionFile, launchLog };
+	const resumeFixture: ResumeFixture = { sessionFile, launchLog };
+
+	return resumeFixture;
 }
 
 const WIDER_LATER_RECORD: JsonObject = { denyTools: [], spawnBudget: 9, spawnableAgents: true };
@@ -250,7 +244,7 @@ const RESUME_RUNTIME = {
 	runningSubagents: new Map(),
 };
 
-async function waitForLaunch(log: string, attemptsLeft = 50): Promise<boolean> {
+async function waitForLaunch(log: string, attemptsLeft = 50) {
 	if (existsSync(log) && readFileSync(log, "utf8").length > 0) return true;
 
 	if (attemptsLeft === 0) return false;
@@ -263,19 +257,18 @@ const EXIT_SIDECAR_TEXT = JSON.stringify({ type: "done", outputTokens: 3 });
 
 const TIMEOUT_SIDECAR_TEXT = JSON.stringify({ kind: "timeout", blocksResume: false, budget: { timeoutSeconds: 60 } });
 
-/** Everything a refused resume must leave byte-identical: the session and both sidecars. */
-function snapshotFiles(sessionFile: string): string[] {
+function snapshotFiles(sessionFile: string) {
 	return [sessionFile, `${sessionFile}.exit`, `${sessionFile}.timeout`].map((file) =>
 		existsSync(file) ? readFileSync(file, "utf8") : "<absent>",
 	);
 }
 
-function addSidecars(sessionFile: string): void {
+function addSidecars(sessionFile: string) {
 	writeFileSync(`${sessionFile}.exit`, EXIT_SIDECAR_TEXT);
 	writeFileSync(`${sessionFile}.timeout`, TIMEOUT_SIDECAR_TEXT);
 }
 
-async function assertRefusedBeforeLaunch(fixture: ResumeFixture): Promise<void> {
+async function assertRefusedBeforeLaunch(fixture: ResumeFixture) {
 	addSidecars(fixture.sessionFile);
 	const before = snapshotFiles(fixture.sessionFile);
 
@@ -381,7 +374,6 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 		assert.equal(first?.trustProject, undefined);
 		await resumeSubagentSession({ sessionFile, task: "go" }, RESUME_RUNTIME);
 		assert.equal(await waitForLaunch(launchLog), true);
-		// The command line carries the restrictive defaults for the dropped flags.
 		assert.match(readFileSync(launchLog, "utf8"), /--no-approve/);
 	});
 });
@@ -394,8 +386,6 @@ void describe("resume of a child that never reads its task", () => {
 		else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
 	});
 
-	// Regression: the fixture command exits without reading stdin. A task larger than a pipe buffer then always
-	// breaks the pipe, and the unhandled stream error ended the parent process.
 	void it("survives the broken pipe when the child exits before it reads a task larger than a pipe buffer", async () => {
 		const { sessionFile, launchLog } = createResumeFixture([{}]);
 		const runningSubagents = new Map<string, RunningSubagent>();

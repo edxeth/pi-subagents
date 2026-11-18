@@ -29,25 +29,14 @@ import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
 import { sessionShutdownEvent } from "../tools/extension-events.ts";
 
-/**
- * One top-level session open in two processes at once (two `pi --session`
- * runs, or a resume while the first process lives): only the process that
- * owns the session's messages writes the root record, reads its inbox and
- * recovers the letters claimed there (review round 2 of ticket 12). Process A
- * is a real second Node process that binds the session and opens its tree as
- * a first launch does; process B is this test process.
- */
-
 const REPOSITORY = join(import.meta.dirname, "..", "..");
 
 const CWD = "/repo";
 
 const FAST_POLL_MS = 20;
 
-/** Several poll intervals: long enough for a receiver that started to show a letter. */
 const SETTLE_MS = 400;
 
-/** Bind the session and open its tree as a launch does, report, then stay alive until killed. */
 const OWNER_SCRIPT = `
 const [sessionFile, repository] = process.argv.slice(1);
 const { SessionManager } = await import("@earendil-works/pi-coding-agent");
@@ -61,11 +50,11 @@ const owners: ChildProcess[] = [];
 
 const stops: Array<() => void> = [];
 
-function childEnv(): NodeJS.ProcessEnv {
+function childEnv() {
 	return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PI_SUBAGENT_")));
 }
 
-async function startOwner(sessionFile: string): Promise<ChildProcess> {
+async function startOwner(sessionFile: string) {
 	const owner = spawn(process.execPath, ["--input-type=module", "-e", OWNER_SCRIPT, sessionFile, REPOSITORY], {
 		cwd: REPOSITORY,
 		env: childEnv(),
@@ -85,7 +74,6 @@ async function startOwner(sessionFile: string): Promise<ChildProcess> {
 	return owner;
 }
 
-/** This process opening the saved session, as a fresh Pi process does. */
 function openHere(sessionFile: string, dir: string) {
 	globalThis.piSubagentsParentInboxV1 = undefined;
 	globalThis.piSubagentsTopLevelTreeV1 = undefined;
@@ -108,7 +96,7 @@ function openHere(sessionFile: string, dir: string) {
 	return {
 		recorder,
 		stop,
-		async send(to: string): Promise<void> {
+		async send(to: string) {
 			const tool = recorder.tools.get("subagent_message");
 			assert.ok(tool);
 			await tool.execute("call", { to, message: "x" }, undefined, undefined, toolContext({ sessionManager, cwd: CWD }));
@@ -120,9 +108,7 @@ function rootRecord(tree: string) {
 	return readMemberRecords(tree).find((record) => record.id === ROOT_MEMBER_ID);
 }
 
-/** A saved top-level session whose transcript records the launch of a scout, as a session to rejoin. */
 function savedSessionWithScout() {
-	// test/support/env.ts restores the baseline artifact root after the test.
 	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
 	const dir = createTestDir();
 	const saved = SessionManager.create(CWD, dir);
@@ -138,7 +124,6 @@ function savedSessionWithScout() {
 		toolCallId: "call-c1",
 		toolName: "subagent",
 		content: [{ type: "text", text: 'Sub-agent "scout" started.' }],
-		// Pi stores the details as JSON.
 		details: JSON.parse(
 			JSON.stringify(
 				getStartedSubagentDetails({
@@ -163,8 +148,7 @@ function savedSessionWithScout() {
 	return { dir, sessionFile, inbox, tree, childInbox };
 }
 
-/** The scout's tree record. */
-function writeScoutRecord(tree: string, inbox: string, childInbox: string): void {
+function writeScoutRecord(tree: string, inbox: string, childInbox: string) {
 	writeMemberRecord(tree, {
 		id: memberIdForInbox(childInbox),
 		name: "scout",
@@ -181,8 +165,7 @@ function writeScoutRecord(tree: string, inbox: string, childInbox: string): void
 	});
 }
 
-/** A note from the scout to the session, waiting in its inbox; its letter id. */
-function noteFromScout(inbox: string, childInbox: string, body: string): string {
+function noteFromScout(inbox: string, childInbox: string, body: string) {
 	const id = createLetterId();
 
 	writeLetter(inbox, {
@@ -197,8 +180,7 @@ function noteFromScout(inbox: string, childInbox: string, body: string): string 
 	return id;
 }
 
-/** A note from the scout that the owner has claimed and still holds; its letter id. */
-function claimedNoteFromScout(inbox: string, childInbox: string, body: string): string {
+function claimedNoteFromScout(inbox: string, childInbox: string, body: string) {
 	const id = noteFromScout(inbox, childInbox, body);
 	const pending = listPendingLetters(inbox).find((name) => name.includes(id));
 	assert.ok(pending && claimLetter(inbox, pending));
@@ -206,15 +188,13 @@ function claimedNoteFromScout(inbox: string, childInbox: string, body: string): 
 	return id;
 }
 
-/** The tool's refusal in a process that does not own the session's messages. */
-function ownedBy(pid: number | undefined): RegExp {
+function ownedBy(pid: number | undefined) {
 	return new RegExp(
 		`^Error: Refused: another live process \\(pid ${pid}\\) has this session open and owns its messages; send from that process\\.$`,
 	);
 }
 
-/** The process showed exactly these letters, in this order. */
-function assertShown(recorder: ExtensionRecorder, letterIds: string[]): void {
+function assertShown(recorder: ExtensionRecorder, letterIds: string[]) {
 	assert.equal(recorder.sentMessages.length, letterIds.length);
 	assert.partialDeepStrictEqual(
 		recorder.sentMessages.map((sent) => sent.message.details),
@@ -239,7 +219,6 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		writeScoutRecord(tree, inbox, childInbox);
 		const letterId = claimedNoteFromScout(inbox, childInbox, "src/db.ts changed");
 
-		// A second process opens the same session while the owner lives, and launches a child there.
 		const second = openHere(sessionFile, dir);
 		assert.equal(openTreeDirectory({}), tree, "its children still belong to the session's tree");
 		assert.equal(openParentInbox(sessionFile, {}), inbox);
@@ -255,7 +234,6 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		second.stop();
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: owner.pid, state: "running" }, "a non-owner's quit");
 
-		// The owner crashes: the next process to open the session takes it over and shows the letter once.
 		owner.kill("SIGKILL");
 		await once(owner, "exit");
 		const third = openHere(sessionFile, dir);
@@ -267,7 +245,6 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "exited" });
 	});
 
-	// Review round 3, R2-2: the process already open takes the session over by its next send, and becomes its member.
 	void it("lets a process that has the session open take it over by a send once the owner has crashed", async () => {
 		const { dir, sessionFile, inbox, tree, childInbox } = savedSessionWithScout();
 		const owner = await startOwner(sessionFile);
@@ -298,7 +275,6 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		const first = openHere(sessionFile, dir);
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
 
-		// The lock is deleted under the owner (a clean-up of the artifact folder), and another process claims the session.
 		rmSync(join(tree, "root-owner.lock"), { recursive: true });
 		const next = await startOwner(sessionFile);
 
@@ -307,9 +283,7 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: next.pid, state: "running" });
 	});
 
-	// Review round 4, R3-1: the process that launched a child is not the only one that can answer it.
 	void it("lets a child whose launcher has exited ask the session's current owner, which shows the question", async (t) => {
-		// An ask-and-end arms the production forced exit (750 ms); it must not end this test process.
 		const exit = t.mock.method(process, "exit", () => {});
 
 		const { dir, sessionFile, inbox, tree } = savedSessionWithScout();
@@ -321,12 +295,10 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 
 		child.start();
 
-		// This process opens the session and owns it; its receiver starts last (one per process).
 		const owner = openHere(sessionFile, dir);
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
 
 		const result = await child.ask({});
-		// Past the forced exit an ask-and-end would arm, and long enough for the receiver to show the question.
 		await sleep(PAST_FORCED_EXIT_MS);
 
 		assert.match(textOf(result), /^Accepted by parent .*Your question is open/s);

@@ -9,7 +9,6 @@ import {
 } from "../support/durable-turn-parent.ts";
 import { assert } from "../support/index.ts";
 
-// The durable turn in a real `pi -p` parent process: see test/support/durable-turn-parent.ts.
 void describe("a real pi -p parent with background children (ticket 15)", () => {
 	registerParentLifecycleCases("durable turn", true);
 
@@ -30,7 +29,6 @@ void describe("a real pi -p parent with background children (ticket 15)", () => 
 		assert.ok(question < answer && answer < entries.indexOf(outcome), "question, answer, then the report");
 		assert.match(entries[answer].text, /^Accepted by import-scout/);
 
-		// The child went on after the answer: three model requests (ask, wait, report), the answer in its report.
 		const childRequests = run.childRequests();
 		assert.equal(childRequests.length, 3);
 		assert.match(

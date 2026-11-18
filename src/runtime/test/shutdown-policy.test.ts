@@ -28,7 +28,6 @@ void describe("subagent shutdown policy", () => {
 	void it("falls back to killing the child directly when its process group is gone", async () => {
 		const kills: NodeJS.Signals[] = [];
 		const fakeChild = new ChildProcess();
-		// No such process group exists, so the group signal throws ESRCH.
 		Object.defineProperty(fakeChild, "pid", { value: 999_999_999 });
 		fakeChild.kill = (signal?: NodeJS.Signals) => {
 			kills.push(signal ?? "SIGTERM");

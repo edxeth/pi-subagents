@@ -9,15 +9,6 @@ import { extensionContext } from "../support/extension-context.ts";
 import { letter, PARENT_INBOX, waitFor } from "../support/message-receiver-harness.ts";
 import { sessionStartEvent } from "../tools/extension-events.ts";
 
-/**
- * ADR 0006, "Session without a file": a `no-session` child writes no
- * transcript, so a claimed letter dies with its process, and nobody can resume
- * the child. Its inbox sits beside its temporary session path, which the parent
- * deletes; the letters in it must not outlive the process (matrix defect D1).
- * A real no-session child runs on Pi's in-memory session manager, which reports
- * no session file.
- */
-
 const FAST_POLL_MS = 20;
 
 function child(persisted: boolean) {
@@ -25,7 +16,6 @@ function child(persisted: boolean) {
 	const recorder = new ExtensionRecorder();
 	const sessionManager = SessionManager.inMemory("/repo");
 
-	// A persisted child's Pi reports the file it was launched with (`--session <file>`).
 	if (persisted) sessionManager.getSessionFile = () => sessionFile;
 	installMessageReceiver(
 		recorder.api,
@@ -43,12 +33,10 @@ function child(persisted: boolean) {
 	};
 }
 
-/** Claim one note, then queue a second that nobody claims before the shutdown. */
 async function claimOneAndQueueOne(h: ReturnType<typeof child>) {
 	const claimed = letter({ body: "Claimed text." });
 	writeLetter(h.inbox, claimed);
 	await waitFor(() => takeReceipt(h.inbox, claimed.id) !== undefined, "the claim receipt");
-	// The watcher fires asynchronously, so this letter is still pending when the shutdown runs below.
 	writeLetter(h.inbox, letter({ body: "Unclaimed text." }));
 }
 

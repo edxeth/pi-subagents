@@ -19,20 +19,13 @@ import {
 } from "../../../test/support/index.ts";
 import { writeSubagentLaunchMetadataEntryForTest } from "../../../test/support/project.ts";
 
-/**
- * A session launched before child worktrees existed has no
- * `worktree` record in its launch metadata, and it resumes as before even when
- * the global default `PI_SUBAGENT_WORKTREE=1` is on.
- */
-
 isolateAmbientSpawnGrant();
 
-/** A neutral resume runtime with no watchers. */
-function createResumeRuntime(): ResumeServiceRuntime {
+function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -42,10 +35,11 @@ function createResumeRuntime(): ResumeServiceRuntime {
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),
 	};
+
+	return resumeServiceRuntime;
 }
 
-/** The launch metadata a background child got before this feature: no `worktree` field. */
-async function writeLegacySession(sessionFile: string, repo: string, agentDir: string): Promise<void> {
+async function writeLegacySession(sessionFile: string, repo: string, agentDir: string) {
 	mkdirSync(join(sessionFile, ".."), { recursive: true });
 	writeFileSync(sessionFile, `${JSON.stringify({ ...SESSION_HEADER, cwd: repo })}\n`);
 	await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
@@ -67,8 +61,7 @@ async function writeLegacySession(sessionFile: string, repo: string, agentDir: s
 	});
 }
 
-/** Resume `sessionFile` with a fake pi that logs its cwd and argv to `childLog`; returns the log. */
-async function resumeLogged(sessionFile: string, childLog: string): Promise<string> {
+async function resumeLogged(sessionFile: string, childLog: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 		createTestDir(),
 		"fake-pi",

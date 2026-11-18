@@ -9,8 +9,8 @@ import type { RunningSubagent } from "../../src/types.ts";
 
 const dirs: string[] = [];
 
-function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSeconds: number): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSeconds: number) {
+	const runningSubagent: RunningSubagent = {
 		id: "ephemeral-timeout-child",
 		name: "ephemeral-timeout-child",
 		task: "Complete nested tool work",
@@ -25,10 +25,12 @@ function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSecond
 		noSession: true,
 		childProcess: child,
 	};
+
+	return runningSubagent;
 }
 
-function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.Signals[]): BackgroundWatchRuntime {
-	return {
+function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.Signals[]) {
+	const backgroundWatchRuntime: BackgroundWatchRuntime = {
 		cleanupNoSessionSessionFile() {},
 		terminateBackgroundChildProcess(_running, signal) {
 			signals.push(signal);
@@ -38,9 +40,11 @@ function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.S
 			child.emit("exit", 0);
 		},
 	};
+
+	return backgroundWatchRuntime;
 }
 
-function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, ms: number) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {

@@ -7,14 +7,14 @@ import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSy
 
 const dirs: string[] = [];
 
-function manuallyDrivenChild(): ChildProcess {
-	// SAFETY: The watcher drives the child purely through its EventEmitter surface (the exit event); a live EventEmitter satisfies every member the watcher touches, and the process-ownership members of ChildProcess are meaningless for a manually driven fake.
+function manuallyDrivenChild() {
+	// WARNING: SAFETY: the watcher touches only the child's exit event, which a live EventEmitter provides.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; a structural EventEmitter cannot name the ChildProcess members a real spawn would own
 	return new EventEmitter() as ChildProcess;
 }
 
-function makeRunning(sessionFile: string, childProcess: ChildProcess): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string, childProcess: ChildProcess) {
+	const runningSubagent: RunningSubagent = {
 		id: "background-context",
 		name: "Background context",
 		task: "Report context",
@@ -30,9 +30,11 @@ function makeRunning(sessionFile: string, childProcess: ChildProcess): RunningSu
 		modelRef: "zai/glm-5v-turbo:off",
 		childProcess,
 	};
+
+	return runningSubagent;
 }
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 

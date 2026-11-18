@@ -30,8 +30,6 @@ function createRuntime(
 
 	const recorder = new ExtensionRecorder();
 
-	// Replay recorded entries into the session so read-back assertions run
-	// against the real custom-entry persistence path.
 	recorder.appendEntry = (customType: string, data?: RecordedEntryData) => {
 		assert.equal(customType, "pi-subagents:orchestrator");
 		session.appendCustomEntry(customType, data);
@@ -55,9 +53,8 @@ function createRuntime(
 	return { pi, session, ctx, getActiveTools: () => [...currentTools] };
 }
 
-/** A registered tool as `pi.getAllTools()` lists it; the controller reads only names. */
-function registeredTool(name: string): ToolInfo {
-	return {
+function registeredTool(name: string) {
+	const toolInfo: ToolInfo = {
 		name,
 		description: name,
 		parameters: Type.Object({}),
@@ -65,6 +62,8 @@ function registeredTool(name: string): ToolInfo {
 		exposure: "direct",
 		sourceInfo: { path: "test", source: "test", scope: "temporary", origin: "top-level" },
 	};
+
+	return toolInfo;
 }
 
 void describe("orchestrator runtime persistence", () => {
@@ -134,8 +133,6 @@ void describe("orchestrator runtime persistence", () => {
 	});
 
 	void it("keeps the normal tools when an extension activates a tool during orchestrator mode", () => {
-		// The built-in MCP extension activates codemode from mcp.json at session
-		// start, after this controller restricted the tools.
 		for (const activateBeforePrompt of [true, false]) {
 			const initialTools = ["read", "bash", "subagent", "subagent_kill", "subagent_resume"];
 			const runtime = createRuntime(initialTools, undefined, [...initialTools, "codemode"]);
@@ -167,8 +164,6 @@ void describe("orchestrator runtime persistence", () => {
 	});
 
 	void it("keeps the normal tools when a reload starts a new controller during orchestrator mode", () => {
-		// Pi's /reload keeps the active tools of the previous runtime and loads
-		// the extensions again, so a new controller starts on the restricted set.
 		const runtime = createRuntime(["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
 		const options = { agentDir: createTestDir(), environment: { PI_ORCHESTRATOR_MODE: "1" } };
 
@@ -185,8 +180,6 @@ void describe("orchestrator runtime persistence", () => {
 	});
 
 	void it("does not restore unregistered tools when a restricted startup resumes orchestrator mode", () => {
-		// A new process whose tool allowlist registers only the orchestrator
-		// tools must not keep normal tools that this startup cannot provide.
 		const session = SessionManager.inMemory(createTestDir());
 		appendOrchestratorSessionState(session, true, ["read", "bash", "subagent"]);
 		const runtime = createRuntime(["subagent"], session);
@@ -238,7 +231,6 @@ void describe("orchestrator runtime persistence", () => {
 
 		controller.handleSessionStart(runtime.ctx, "startup");
 
-		// The mode was persisted; only the live tool application fails.
 		runtime.pi.setActiveTools = () => {
 			throw new Error("tool apply exploded");
 		};
@@ -408,7 +400,6 @@ void describe("orchestrator runtime persistence", () => {
 
 		const toolsWhileOn = runtime.getActiveTools();
 
-		// Break branch persistence after the mode was stored once.
 		runtime.pi.appendEntry = () => {
 			throw new Error("disk full");
 		};
@@ -464,7 +455,6 @@ void describe("orchestrator runtime persistence", () => {
 		assert.equal(controller.setMode(true, runtime.ctx).ok, true);
 		assert.deepEqual(runtime.getActiveTools(), ["subagent"]);
 
-		// A branch with no orchestrator record needs a new one, and storing it fails.
 		const recordPersistedState = runtime.pi.appendEntry;
 
 		runtime.pi.appendEntry = () => {
@@ -553,8 +543,6 @@ void describe("orchestrator runtime persistence", () => {
 
 		controller.handleSessionStart(runtime.ctx, "startup");
 
-		// An external actor widened the active tools while the mode was off;
-		// the shutdown must snapshot the widened baseline for the next session.
 		runtime.pi.getActiveTools = () => ["read", "subagent", "extra-tool"];
 
 		const entriesBefore = runtime.session.getEntries().length;
@@ -638,8 +626,6 @@ void describe("orchestrator runtime persistence", () => {
 		controller.handleSessionStart(runtime.ctx, "startup");
 
 		const result = controller.beforeAgentStart({
-			// Pi >=0.87 normalized every systemPromptOptions field before the event
-			// fires, so the fixture must carry the full normalized shape.
 			systemPromptOptions: {
 				cwd: "/tmp",
 				selectedTools: ["read", "subagent"],
@@ -680,9 +666,6 @@ void describe("orchestrator runtime persistence", () => {
 		const fileAgentDir = join(createTestDir(), "not-a-directory");
 		writeFileSync(fileAgentDir, "file");
 
-		// environment: {} keeps the host's PI_SUBAGENT_* values from turning
-		// this controller into a child session, which would refuse for the
-		// wrong reason and mask the write failure under test.
 		const writeController = createOrchestratorController(runtime.pi, {
 			agentDir: fileAgentDir,
 			environment: {},

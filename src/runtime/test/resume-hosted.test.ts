@@ -19,15 +19,11 @@ import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-gr
 
 isolateAmbientSpawnGrant();
 
-// Contract: README "herdr-core children". subagent_resume starts a background child's resumed run in a herdr-core
-// terminal of its own, with its prompt as input and the terminal's output as its tails; when the terminal cannot be
-// tracked, the run is a plain process and the resume result says so.
-
-function resumeRuntime(): ResumeServiceRuntime {
+function resumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -37,10 +33,11 @@ function resumeRuntime(): ResumeServiceRuntime {
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),
 	};
+
+	return resumeServiceRuntime;
 }
 
-/** A background child's session, as its launch left it. */
-async function backgroundSession(dir: string): Promise<string> {
+async function backgroundSession(dir: string) {
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(
 		sessionFile,
@@ -102,7 +99,6 @@ void describe("resuming a background child of a herdr-core parent", () => {
 
 	void it("tells the parent in the resume result when the resumed run is a plain process instead", async () => {
 		const dir = createTestDir();
-		// The plain fake starts t7 but reports no pid for it, so the resumed run falls back.
 		useOnlyFakeHerdrCore(dir);
 		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\ncat > /dev/null\n");

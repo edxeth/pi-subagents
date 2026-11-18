@@ -29,16 +29,7 @@ import {
 } from "../support/worktree-run-end.ts";
 import { recordingParent } from "./parent-messages.ts";
 
-/**
- * When a worktree child's run ends, the parent proves the child stopped,
- * captures its worktree and appends the handoff block, and releases the
- * claim. An unproven stop
- * captures nothing and keeps the folder, and the outcome names the folder and
- * says why.
- */
-
-/** Route the outcome to a fresh parent with steer delivery on; returns what the parent read. */
-function routedText(running: RunningSubagent, result: SubagentResult): string {
+function routedText(running: RunningSubagent, result: SubagentResult) {
 	const parent = recordingParent();
 
 	routeSubagentOutcome({ pi: parent.pi, running, result, formatElapsed: String, updateWidget: () => {} });
@@ -47,12 +38,7 @@ function routedText(running: RunningSubagent, result: SubagentResult): string {
 	return parent.sent[0].content;
 }
 
-/**
- * The handed-back run: folder removed, branch at the capture, record
- * captured, claim released. The routed report carries the handoff, and the
- * sidecar counts it as delivered only once the parent received it.
- */
-async function assertHandedBack(fixture: Fixture, running: RunningSubagent, result: SubagentResult): Promise<void> {
+async function assertHandedBack(fixture: Fixture, running: RunningSubagent, result: SubagentResult) {
 	const { record, recordsFolder } = worktreeOf(running);
 	const tip = gitLine(fixture.repo, ["rev-parse", record.branch]);
 
@@ -82,13 +68,12 @@ async function assertHandedBack(fixture: Fixture, running: RunningSubagent, resu
 	assert.equal(readFileSync(join(fixture.repo, "top.txt"), "utf8"), "top\n", "the parent checkout is never written");
 }
 
-/** The folder stays with nothing captured, the record says stopping, the claim is released, and the outcome names the folder and the reason. */
 async function assertKeptUncaptured(
 	fixture: Fixture,
 	running: RunningSubagent,
 	result: SubagentResult,
 	reason: RegExp,
-): Promise<void> {
+) {
 	const { record, recordsFolder } = worktreeOf(running);
 	const text = routedText(running, result);
 
@@ -121,7 +106,6 @@ void describe("the end of a worktree child's run", () => {
 		useFakeHerdrCoreTerminal(fixture, true);
 		useFakePi(CHANGE_FILES);
 		const running = await launchInteractive(fixture);
-		// The child records its identity in session_start; this one has stopped.
 		await writeChildIdentity(worktreeOf(running).recordsFolder, await reapedIdentity());
 
 		const result = await watchSubagent(running);
@@ -145,7 +129,6 @@ void describe("the end of a worktree child's run", () => {
 
 	void it("keeps the folder and the branch when the capture cannot remove the folder, even without changes", async () => {
 		const fixture = startWriter("background");
-		// A nested repository is never saved by the branch, so removal would delete it.
 		useFakePi("git init --quiet nested");
 		const running = await launchBackground(fixture);
 

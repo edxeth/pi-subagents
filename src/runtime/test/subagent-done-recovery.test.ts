@@ -34,37 +34,27 @@ function beginOverflowCompaction(h: RecoveryChild, signal = new AbortController(
 	h.emit(sessionBeforeCompactEvent(signal), h.ctx);
 }
 
-/** The pane's "Auto-exit disabled" status, which an operator takeover sets (ticket 23). */
 function takeoverStatusShown(h: RecoveryChild) {
 	return h.statusUpdates.some((update) => update.key === "pi-subagent-auto-exit" && update.text);
 }
 
 void describe("subagent-done.ts", () => {
 	void describe("provider-error recovery wiring (integration)", () => {
-		// These drive the REAL subagent-done extension with a realistic flaky-provider
-		// message sequence. The original infinite-nudge bug lived in this wiring
-		// (message_end resetting the failure chain), not in the isolated controller,
-		// so controller-only tests could not catch it. These can.
-
 		void it("does not loop when the agent makes intermittent progress before each error", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
 
 			try {
-				// Failed run 1: a successful tool call, THEN the connection error.
 				h.emit(messageEndEvent(assistantMessage("toolUse", undefined, 3)), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 				assert.deepEqual(h.sentMessages, ["continue"]);
 
-				// Failed run 2: again a successful tool call, then error. Pre-fix this
-				// reset the chain and looped forever; it must now escalate.
 				h.emit(messageEndEvent(assistantMessage("toolUse", undefined, 3)), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 				assert.deepEqual(h.sentMessages, ["continue", "continue"]);
 
-				// Failed run 3 -> kill (no third nudge, error sidecar written).
 				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 
@@ -83,12 +73,10 @@ void describe("subagent-done.ts", () => {
 			const h = loadRecoveryChild();
 
 			try {
-				// Failed run -> nudge.
 				h.emit(agentEndEvent([assistantMessage("error", "Connection error.")]), h.ctx);
 				mock.timers.tick(10_000);
 				assert.deepEqual(h.sentMessages, ["continue"]);
 
-				// Recovered run completes normally -> reset + done sidecar, no further nudge.
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
 				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 				const exit = JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));
@@ -349,8 +337,6 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		// README "Auto-exit": a background job the child started keeps it open like a running child; the job's exit
-		// message starts the next turn, and that turn's normal end closes the child.
 		for (const interactive of [true, false]) {
 			void it(`stays alive while its background job runs, and ends at the first normal end after it (${interactive ? "interactive pane" : "pi -p"})`, async () => {
 				const jobDir = createTestDir();
@@ -552,7 +538,6 @@ void describe("subagent-done.ts", () => {
 				mock.timers.tick(100_000);
 				beginOverflowCompaction(h);
 
-				// 200s after the error is past the 180s no-compaction grace, but only 100s into the compaction window.
 				mock.timers.tick(100_000);
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
@@ -601,7 +586,6 @@ void describe("subagent-done.ts", () => {
 					const controller = new AbortController();
 					h.emit({ ...sessionBeforeCompactEvent(controller.signal), ...compaction }, h.ctx);
 
-					// Its abort is not tied to the recovery, and it does not restart the recovery window.
 					controller.abort();
 					assertNoExit(h);
 
@@ -644,7 +628,6 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		// In a pane the same abort is an operator takeover: test/tools/subagent-done-compaction-takeover.test.ts (ticket 23).
 		void it("fails context-overflow errors when active Pi compaction aborts (pi -p)", () => {
 			mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild({ interactive: false });

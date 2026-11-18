@@ -28,7 +28,7 @@ const FAILING: ChildCallStreak = { kind: "same-failure", name: "flaky_probe", ar
 
 let childNumber = 0;
 
-function runningChild(overrides: Partial<RunningSubagent> = {}): RunningSubagent {
+function runningChild(overrides: Partial<RunningSubagent> = {}) {
 	childNumber += 1;
 
 	const running: RunningSubagent = {
@@ -51,7 +51,7 @@ function runningChild(overrides: Partial<RunningSubagent> = {}): RunningSubagent
 	return running;
 }
 
-function writeState(child: RunningSubagent, overrides: Partial<ChildStateSnapshot>): void {
+function writeState(child: RunningSubagent, overrides: Partial<ChildStateSnapshot>) {
 	writeChildStateSidecar(
 		child.sessionFile,
 		childStateFixture({
@@ -72,7 +72,7 @@ function isAlertDetails(value: unknown): value is AttentionAlertDetails {
 	return value instanceof Object && "generation" in value && "reason" in value;
 }
 
-function detailsOf(sent: Sent): AttentionAlertDetails {
+function detailsOf(sent: Sent) {
 	const details = sent.message.details;
 
 	if (!isAlertDetails(details)) throw new Error(`not an alert: ${JSON.stringify(details)}`);
@@ -80,34 +80,33 @@ function detailsOf(sent: Sent): AttentionAlertDetails {
 	return details;
 }
 
-function textOf(sent: Sent): string {
+function textOf(sent: Sent) {
 	const content = sent.message.content;
 
 	return Array.isArray(content) ? content.map((part) => ("text" in part ? part.text : "")).join("") : content;
 }
 
-/** One pass over the children; every alert it takes lands in `taken`. */
-function pass(taken: Sent[]): void {
+function pass(taken: Sent[]) {
 	for (const message of takeDueAttentionAlerts(ALIVE)) taken.push({ message });
 }
 
-/** The `agent_before_settle` event of a run that ends with `outcome`, after earlier handlers drafted `entries`. */
 function beforeSettle(
 	outcome: AgentBeforeSettleEvent["outcome"],
 	entries: SessionBoundaryDraft[] = [],
 	continues = false,
-): AgentBeforeSettleEvent {
-	return {
+) {
+	const agentBeforeSettleEvent: AgentBeforeSettleEvent = {
 		type: "agent_before_settle",
 		entries,
 		continue: continues,
 		context: { contextEntries: [], contextMessages: [], llmMessages: [], pendingMessages: [], canContinue: true },
 		outcome,
 	};
+
+	return agentBeforeSettleEvent;
 }
 
-/** The alert drafts in a boundary result, as sent messages. */
-function draftedAlerts(entries: readonly SessionBoundaryDraft[] | undefined): Sent[] {
+function draftedAlerts(entries: readonly SessionBoundaryDraft[] | undefined) {
 	return (entries ?? []).flatMap((entry) =>
 		entry.type === "custom_message" && entry.customType === ATTENTION_ALERT_MESSAGE_TYPE
 			? [
@@ -270,7 +269,6 @@ void describe("needs-attention alerts to the direct parent", () => {
 		assert.equal(taken.length, 0);
 		assert.deepEqual({ ...awaited }, before, "the alert pass leaves the child's result delivery untouched");
 
-		// The wait ended (a wait with a timeout returns while the child runs): the alert goes out now.
 		awaited.allowSteerDelivery = true;
 		pass(taken);
 		assert.deepEqual(
@@ -345,7 +343,6 @@ void describe("needs-attention alerts to the direct parent", () => {
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
 		installAttentionAlerts(recorder.api, 10);
-		// Pi starts a run as soon as a waking alert is sent to an idle session.
 		const ctx = extensionContext({ isIdle: () => alertsOf(recorder).length === 0 });
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 		const first = runningChild();
@@ -382,7 +379,6 @@ void describe("needs-attention alerts to the direct parent", () => {
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
 		installAttentionAlerts(recorder.api, 10);
-		// Pi reports idle before the settle handlers run; a slower extension's handler may come first.
 		const ctx = extensionContext({ isIdle: () => true });
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
@@ -445,7 +441,6 @@ void describe("needs-attention alerts to the direct parent", () => {
 			const keptAlert = injected.find((alert) => detailsOf(alert).id === kept.id);
 			const droppedAlert = injected.find((alert) => detailsOf(alert).id === dropped.id);
 			assert.ok(keptAlert && droppedAlert, "both children were alerted on");
-			// A later handler replaced the entries and kept only one alert; Pi commits the drafts before the settle.
 			sessionManager.appendCustomMessageEntry(
 				ATTENTION_ALERT_MESSAGE_TYPE,
 				textOf(keptAlert),

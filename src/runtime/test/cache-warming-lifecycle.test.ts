@@ -24,7 +24,6 @@ const lifecycleModel: Model<Api> = {
 	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 };
 
-/** Records what the lifecycle hands over; scheduler behavior is tested on the warmer seam. */
 class RecordingWarmer extends DelegatedCacheWarmer {
 	readonly started: DelegatedWarmRequest[] = [];
 
@@ -36,16 +35,15 @@ class RecordingWarmer extends DelegatedCacheWarmer {
 		});
 	}
 
-	override start(request: DelegatedWarmRequest): void {
+	override start(request: DelegatedWarmRequest) {
 		this.started.push(request);
 	}
 
-	override cancel(): void {}
+	override cancel() {}
 }
 
-/** An already-valid capture that is not yet priced; the scheduler is not under test here. */
-function stubRequest(): DelegatedWarmRequest {
-	return {
+function stubRequest() {
+	const delegatedWarmRequest: DelegatedWarmRequest = {
 		captureId: Symbol("captured parent request"),
 		startedAt: 0,
 		cacheWrittenAt: 0,
@@ -57,6 +55,8 @@ function stubRequest(): DelegatedWarmRequest {
 		},
 		recordUsage: () => {},
 	};
+
+	return delegatedWarmRequest;
 }
 
 void test("SDK settlement with a reconstructed roster warms without another parent turn or tool execution", async (t) => {
@@ -104,8 +104,6 @@ void test("new operator input replaces the old request schedule without blocking
 });
 
 void test("a run-local prompt section does not stop the settled replay", async (t) => {
-	// Pi drops run-local prompt options before agent_settled, so the idle prompt
-	// legitimately differs from the prompt the captured request carried.
 	const h = await cacheWarmingSession(t, {
 		extension: (pi) => {
 			pi.on("before_agent_start", (event) => {
@@ -151,7 +149,6 @@ void test("an abort reported only by agent_settled cancels the wait without Esca
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
-	// Pi 1.1.0 reports an RPC or SDK abort only here; Pi 0.99.2's event has no such field.
 	const abortedSettlement = { type: "agent_settled", aborted: true } as const;
 	recorder.emit(abortedSettlement, ctx);
 	assert.equal(warmer.started.length, 0);
@@ -167,7 +164,6 @@ void test("a request that arrives after the run settled is not captured for a la
 	recorder.emit({ type: "agent_start" }, ctx);
 	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 
-	// The run is over: nothing the parent sends now belongs to it.
 	lifecycle.capture(stubRequest());
 	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 
@@ -208,7 +204,6 @@ void test("operator input while the post-steer request is in flight discards tha
 	await h.session.steer("Continue with the delegate.");
 	releaseTool();
 	await inFlight;
-	// Capture reopens when a request starts, so input after that start must still discard it.
 	await h.session.extensionRunner.emitInput("stop", undefined, "interactive");
 	releasePayload();
 	await h.prompt;
@@ -237,9 +232,7 @@ for (const type of [
 ] as const) {
 	void test(`${type} invalidates capture before a later settlement`, async (t) => {
 		const h = await cacheWarmingSession(t);
-		// SAFETY: This controlled loader installs only our lifecycle handlers.
-		// These cancellation handlers intentionally read no event payload fields,
-		// so the minimal payload omits the real event's required data.
+		// WARNING: SAFETY: the loader installs only the lifecycle handlers, and their cancellation handlers read no payload field.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the payload-carrying members are unread by these handlers.
 		await h.session.extensionRunner.emit({ type } as Extract<ExtensionEvent, { type: typeof type }>);
 		await h.session.extensionRunner.emit({ type: "agent_settled", aborted: false });
@@ -262,8 +255,7 @@ for (const reason of ["quit", "reload", "new", "resume", "fork"] as const) {
 void test("legacy coordinator-only shutdown preserves the settled wait", async (t) => {
 	const h = await cacheWarmingSession(t);
 	h.state.legacyStop = true;
-	// SAFETY: Older Pi versions omit reason for the coordinator-only stop.
-	// The production handler explicitly supports that legacy event shape.
+	// WARNING: SAFETY: older Pi versions emit the coordinator-only session_shutdown without a reason, and the production handler accepts that shape.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the legacy shape predates the required reason field.
 	await h.session.extensionRunner.emit({ type: "session_shutdown" } as Extract<
 		ExtensionEvent,
@@ -369,8 +361,6 @@ void test("republishing a capture through the lifecycle carries the same wait id
 	};
 
 	lifecycle.capture(request);
-	// The provider republishes the same capture after a confirmed native refresh,
-	// while the parent run is still accepting captures.
 	lifecycle.capture({ ...request, cacheWrittenAt: 270_000 });
 	recorder.emit(agentSettled, ctx);
 
@@ -389,7 +379,6 @@ void test("the idle prompt at settlement, not the run's prompt, is what a later 
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
-	// Pi drops run-local prompt options before agent_settled.
 	prompt = "base";
 	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 	assert.equal(warmer.started.length, 1);
@@ -482,7 +471,6 @@ void test("a replacement session does not inherit the old session's active run",
 	lifecycle.dispose();
 });
 
-/** The warms a session recorded: Pi's own (`usage` entries) and this extension's (`custom` entries). */
 function recordedWarms(h: Awaited<ReturnType<typeof cacheWarmingSession>>) {
 	const branch = h.manager.getBranch();
 
@@ -493,8 +481,6 @@ function recordedWarms(h: Awaited<ReturnType<typeof cacheWarmingSession>>) {
 	};
 }
 
-// Pi 1.5.2 stops its own warmer when a run settles. If a later Pi warms waits itself, exactly one of the two may warm
-// each wait, never both. (Pi's decisions during a run are covered by the provider suite's native-warming test.)
 void test("when Pi's real warmer keeps a wait warm and decides first, only Pi warms it", async (t) => {
 	const h = await cacheWarmingSession(t, { piWarmsWaits: true });
 	assert.equal(h.session.isIdle, true);
@@ -512,7 +498,6 @@ void test("when Pi's real warmer keeps a wait warm and decides first, only Pi wa
 });
 
 void test("when Pi's real warmer keeps a wait warm but this wait warmed first, Pi is vetoed and only this wait warms", async (t) => {
-	// Hold Pi's own decision (priced at Pi's idle probability) until this wait's warm has gone out.
 	let release: (() => void) | undefined;
 
 	const piDecisionGate = new Promise<void>((done) => {
@@ -553,7 +538,6 @@ void test("when Pi's real warmer keeps a wait warm but this wait warmed first, P
 });
 
 void test("when Pi's real warmer decides while this wait's own decision is still pending, only Pi warms", async (t) => {
-	// Hold both decisions, then let Pi's finish first: this wait has not sent anything yet, so it must give way.
 	let releasePi: (() => void) | undefined;
 	let releaseOwn: (() => void) | undefined;
 

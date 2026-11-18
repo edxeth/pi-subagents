@@ -5,8 +5,8 @@ import { recordingParent } from "../../../test/runtime/parent-messages.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../../../test/support/project.ts";
 
-function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "child-timeout-delivery",
 		name: "runaway",
 		task: "Loop forever",
@@ -19,10 +19,12 @@ function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent 
 		sessionFile: "/tmp/runaway-child.jsonl",
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
-	return {
+function makeResult(overrides: Partial<SubagentResult> = {}) {
+	const subagentResult: SubagentResult = {
 		name: "runaway",
 		task: "Loop forever",
 		summary: "Background agent exited with code 143",
@@ -32,9 +34,11 @@ function makeResult(overrides: Partial<SubagentResult> = {}): SubagentResult {
 		elapsed: 900,
 		...overrides,
 	};
+
+	return subagentResult;
 }
 
-function deliver(running: RunningSubagent, result: SubagentResult): string {
+function deliver(running: RunningSubagent, result: SubagentResult) {
 	const { pi, sent } = recordingParent();
 	setRunningSubagentForTest(running);
 	routeSubagentOutcome({
@@ -81,8 +85,6 @@ void describe("timeout result delivery", () => {
 
 		assert.match(content, /Session: \/tmp\/runaway-child\.jsonl/);
 		assert.match(content, /use the subagent_resume tool/);
-		// A raw pi run is not a tracked child and carries no budget, so offering
-		// that command here would undo the guarantee the text just made.
 		assert.doesNotMatch(content, /Resume: pi --session/);
 	});
 

@@ -5,7 +5,7 @@ import { SUBAGENT_COMPLETION_ENTRY } from "../../src/tools/context-reminders.ts"
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
 import { assert, createTestDir, existsSync, writeExecutable, writeFileSync } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
-import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { detailsOf } from "./report-details.ts";
 
 const SPAWN_GRANT_VARS = [
@@ -15,12 +15,7 @@ const SPAWN_GRANT_VARS = [
 	"PI_SUBAGENT_SPAWN_DEPTH",
 ] as const;
 
-/**
- * resumeSubagentSession reads the caller's spawn grant from the ambient
- * environment, so an operator running with these set would fail these tests
- * for reasons unrelated to the guard.
- */
-function withoutAmbientSpawnGrant<T>(run: () => T): T {
+function withoutAmbientSpawnGrant<T>(run: () => T) {
 	const saved = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
 
 	for (const [name] of saved) delete process.env[name];
@@ -35,7 +30,7 @@ function withoutAmbientSpawnGrant<T>(run: () => T): T {
 	}
 }
 
-function writeExhaustedSession(dir: string, name: string): string {
+function writeExhaustedSession(dir: string, name: string) {
 	const sessionFile = join(dir, name);
 	writeFileSync(
 		sessionFile,
@@ -55,11 +50,11 @@ function writeExhaustedSession(dir: string, name: string): string {
 	return sessionFile;
 }
 
-function createResumeRuntime(): ResumeToolRuntime {
+function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeToolRuntime: ResumeToolRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -71,9 +66,11 @@ function createResumeRuntime(): ResumeToolRuntime {
 		wireSubagentSteerBack: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [], details: {} }),
 	};
+
+	return resumeToolRuntime;
 }
 
-function registerResumeTool(runtime: ResumeToolRuntime): RecordedTool {
+function registerResumeTool(runtime: ResumeToolRuntime) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentResumeTool(recorder, () => true, runtime);
 	const tool = recorder.tools.get("subagent_resume");
@@ -130,7 +127,6 @@ void describe("context-exhausted resume guard", () => {
 		try {
 			const sessionFile = writeExhaustedSession(dir, "overlay-child.jsonl");
 
-			// The overlay controller calls the service directly; the guard is agent-facing only.
 			const running = await withoutAmbientSpawnGrant(() =>
 				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
 			);
@@ -163,8 +159,6 @@ void describe("context-exhausted resume guard", () => {
 			);
 			const tool = registerResumeTool(createResumeRuntime());
 
-			// Without an explicit mode this session has no launch metadata, so the
-			// resume falls back to interactive and would open a real mux pane.
 			const result = await withoutAmbientSpawnGrant(() =>
 				tool.execute("call-2", { sessionFile, mode: "background" }, undefined, undefined, toolContext({ hasUI: true })),
 			);

@@ -12,8 +12,7 @@ const NOW = 1_700_000_000_000;
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** A log of `size` bytes under `<artifacts>/<session>/background-command/`, last written `ageMs` ago. */
-function log(artifacts: string, session: string, id: string, size: number, ageMs: number): string {
+function log(artifacts: string, session: string, id: string, size: number, ageMs: number) {
 	const dir = join(artifacts, session, "background-command");
 
 	mkdirSync(dir, { recursive: true });

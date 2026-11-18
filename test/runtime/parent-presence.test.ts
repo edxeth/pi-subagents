@@ -9,19 +9,11 @@ import {
 } from "../../src/session/tree-directory.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 
-/**
- * Whether a child's question finds its parent session without a running
- * process (ADR 0006, "Questions", check 4; ticket 12 review round 4): the
- * parent's member in the tree directory decides, since another process may
- * own and run that session now; the launcher's pid (`PI_SUBAGENT_PARENT_PID`)
- * counts only when the tree directory says nothing about the parent.
- */
-
 const PARENT_INBOX = "/sessions/lead.jsonl.inbox";
 
 const ROOT_INBOX = "/sessions/top.jsonl.inbox";
 
-function deadPid(): number {
+function deadPid() {
 	return Number(
 		spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout,
 	);
@@ -33,7 +25,7 @@ function deadLauncher() {
 	return { PI_SUBAGENT_PARENT_PID: String(deadPid()) };
 }
 
-function writeParent(tree: string, inbox: string, root: boolean, state: MemberRecord["state"], pid: number): void {
+function writeParent(tree: string, inbox: string, root: boolean, state: MemberRecord["state"], pid: number) {
 	writeMemberRecord(tree, {
 		id: root ? ROOT_MEMBER_ID : memberIdForInbox(inbox),
 		name: root ? "root" : "lead",

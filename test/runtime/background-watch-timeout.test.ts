@@ -15,20 +15,13 @@ const dirs: string[] = [];
 
 const spawnedGroups: number[] = [];
 
-/**
- * A real detached process group, which is what the runtime actually kills:
- * background children are spawned `detached: true`, so the child is its own
- * group leader and `-pid` addresses the whole group. A plain fake cannot stand
- * in here because the liveness probe signals the group, and this test process
- * is usually not a group leader itself.
- */
-function pidOf(child: ChildProcess): number {
+function pidOf(child: ChildProcess) {
 	if (child.pid === undefined) throw new Error("The spawned child has no pid.");
 
 	return child.pid;
 }
 
-function spawnDetachedGroup(): number {
+function spawnDetachedGroup() {
 	const proc = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
 	proc.unref();
 	spawnedGroups.push(pidOf(proc));
@@ -36,7 +29,7 @@ function spawnDetachedGroup(): number {
 	return pidOf(proc);
 }
 
-function spawnLeaderWithStubbornDescendant(): ChildProcess {
+function spawnLeaderWithStubbornDescendant() {
 	const proc = spawn(
 		process.execPath,
 		[
@@ -54,7 +47,7 @@ setInterval(() => {}, 1000);`,
 	return proc;
 }
 
-function isProcessGroupAlive(pid: number): boolean {
+function isProcessGroupAlive(pid: number) {
 	try {
 		process.kill(-pid, 0);
 
@@ -64,7 +57,7 @@ function isProcessGroupAlive(pid: number): boolean {
 	}
 }
 
-function killSpawnedGroups(): void {
+function killSpawnedGroups() {
 	for (const pid of spawnedGroups.splice(0)) {
 		try {
 			process.kill(-pid, "SIGKILL");
@@ -72,17 +65,12 @@ function killSpawnedGroups(): void {
 	}
 }
 
-async function waitForProcessGroupExit(pid: number): Promise<void> {
+async function waitForProcessGroupExit(pid: number) {
 	// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: the group is re-probed after each delay.
 	while (isProcessGroupAlive(pid)) await sleep(10);
 }
 
-/**
- * Fail loudly instead of hanging. A regression that stops the watcher settling
- * would otherwise stall the whole run and be reported as a harness timeout
- * rather than as the assertion that actually broke.
- */
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {
@@ -92,7 +80,7 @@ function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promis
 	]);
 }
 
-function appendAssistantEntry(sessionFile: string, id: string, text: string): void {
+function appendAssistantEntry(sessionFile: string, id: string, text: string) {
 	appendFileSync(
 		sessionFile,
 		`${JSON.stringify({
@@ -103,8 +91,7 @@ function appendAssistantEntry(sessionFile: string, id: string, text: string): vo
 	);
 }
 
-/** A steer the runtime wrote into the child's session, as the idle warning is. */
-function appendRuntimeSteer(sessionFile: string, id: string, text: string): void {
+function appendRuntimeSteer(sessionFile: string, id: string, text: string) {
 	appendFileSync(
 		sessionFile,
 		`${JSON.stringify({
@@ -115,7 +102,7 @@ function appendRuntimeSteer(sessionFile: string, id: string, text: string): void
 	);
 }
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
@@ -127,8 +114,8 @@ function makeRunning(
 	childProcess: ChildProcess,
 	timeoutBudget: SubagentTimeoutBudget,
 	overrides: Partial<RunningSubagent> = {},
-): RunningSubagent {
-	return {
+) {
+	const runningSubagent: RunningSubagent = {
 		id: "timeout-child",
 		name: "timeout-child",
 		task: "Loop forever",
@@ -143,14 +130,10 @@ function makeRunning(
 		childProcess,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-/**
- * Stands in for a real child Pi process. On SIGTERM it does exactly what the
- * child extension does: publishes an ordinary `done` exit sidecar from its
- * shutdown hook, then exits cleanly. Anything that reads that `done` as the
- * child's own verdict will erase the timeout the parent just enforced.
- */
 function makeRuntime(
 	signals: Array<NodeJS.Signals>,
 	child: ChildProcess,
@@ -179,22 +162,17 @@ function makeRuntime(
 	};
 }
 
-/** While the group still exists, ps is unavailable: the wait stays conservative. */
-function psIsMissing(): Promise<string> {
+function psIsMissing() {
 	return Promise.reject(Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" }));
 }
 
-async function runExitSidecarRace(
-	timerOrder: "group" | "poll",
-): Promise<Awaited<ReturnType<typeof watchBackgroundSubagentWithRuntime>>> {
+async function runExitSidecarRace(timerOrder: "group" | "poll") {
 	const sessionFile = makeSession();
 	const child = new ChildProcess();
 	Object.defineProperty(child, "pid", { value: 42 });
 	Object.defineProperty(child, "exitCode", { value: 0, writable: true });
 	const exitedAt = Date.now();
 
-	// The group disappears at the first group poll (25ms) or at the first
-	// watcher poll (1000ms), so the other poll is the one that arrives second.
 	const groupGoneAt = exitedAt + (timerOrder === "group" ? 25 : 1000);
 
 	const processProbe = {
@@ -408,8 +386,6 @@ void describe("background watcher timeout budgets", () => {
 		assert.deepEqual(readSubagentTimeoutSidecar(sessionFile), {
 			kind: "timeout",
 			blocksResume: false,
-			// The verdict carries the budget it enforced, so a resume is bounded
-			// even when the session mode never persisted launch metadata.
 			budget: { timeoutSeconds: 1 },
 		});
 	});
@@ -419,7 +395,6 @@ void describe("background watcher timeout budgets", () => {
 		const child = new ChildProcess();
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
 
-		// The child shuts down gracefully on SIGTERM and exits 0.
 		const result = await watchBackgroundSubagentWithRuntime(
 			running,
 			makeRuntime([], child, sessionFile, { exitCode: 0 }),
@@ -453,13 +428,9 @@ void describe("background watcher timeout budgets", () => {
 	});
 
 	void it("counts nested tool completions as progress while the session file is silent", async () => {
-		// A codemode script runs its tools without transcript entries; the child
-		// records each completed nested call in the progress sidecar instead.
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
-		// The first poll (after one second) only takes a baseline, so the
-		// budget must outlast it for any later stamp to count.
 		const running = makeRunning(sessionFile, child, { idleTimeoutSeconds: 2 });
 		const startedAt = Date.now();
 		const scriptRunsForMs = 4_400;
@@ -529,7 +500,6 @@ void describe("background watcher timeout budgets", () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
-		// The child finished on its own terms; its exit is already in flight.
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
 
@@ -591,8 +561,6 @@ void describe("background watcher timeout budgets", () => {
 			new AbortController().signal,
 		);
 
-		// Parent-written user messages, including a wrap-up prompt, are not child
-		// progress. Counting one would buy a silent child a fresh full interval.
 		await sleep(1200);
 		appendRuntimeSteer(sessionFile, "warn", "You have produced no output for 1s of your 2s idle budget.");
 		await sleep(1400);
@@ -687,10 +655,6 @@ void describe("background watcher timeout budgets", () => {
 		const signals: Array<NodeJS.Signals> = [];
 		let liveMembersAtRestart = true;
 
-		// The restart waits for a process-table scan to prove the killed group
-		// stopped. An injected 900 ms scan delay reproduced an extra
-		// hard-deadline SIGTERM against the former 2 s fixture budget,
-		// so the wrap-up reserve must outlast it: soft deadline 2 s, hard 4 s.
 		const running = makeRunning(
 			sessionFile,
 			firstChild,
@@ -713,7 +677,6 @@ void describe("background watcher timeout budgets", () => {
 						} catch {}
 					},
 					async restartForTimeoutWrapUp(current) {
-						// A killed descendant can stay a zombie when its new parent never reaps it; only a running member overlaps.
 						liveMembersAtRestart = await createProcessGroupInspector().mayHaveLiveMembers(firstPid);
 						current.childProcess = wrapUpChild;
 						appendAssistantEntry(sessionFile, "reaped-wrap-up", "Old group reaped before report.");
@@ -724,10 +687,6 @@ void describe("background watcher timeout budgets", () => {
 				new AbortController().signal,
 				{ timeoutKillEscalationMs: 200 },
 			),
-			// 8s settle window: the 4s hard budget plus signal escalation leaves
-			// little slack at 4s, which missed under concurrent host load (two
-			// mutate.py baseline failures at 4007ms; the asserted contract —
-			// signal sequence, no restart over a live group — is unchanged).
 			8000,
 			"stubborn descendant wrap-up",
 		);
@@ -866,7 +825,6 @@ void describe("background watcher timeout budgets", () => {
 
 		assert.deepEqual(signalsWhileWorking, []);
 		assert.equal(result.timedOut, undefined);
-		// An opt-in feature must leave an agent that never opted in untouched.
 		assert.equal(running.timeoutExpiry, undefined);
 		assert.equal(running.timeoutKillTimer, undefined);
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
@@ -890,8 +848,6 @@ void describe("background watcher timeout budgets", () => {
 	void it("escalates to SIGKILL when the child ignores the first signal", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
-		// A real live process group, so the liveness probe before escalating
-		// passes. No real signal reaches it: the injected runtime only records.
 		Object.defineProperty(child, "pid", { value: spawnDetachedGroup() });
 		const signals: Array<NodeJS.Signals> = [];
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
@@ -900,7 +856,6 @@ void describe("background watcher timeout budgets", () => {
 			running,
 			{
 				cleanupNoSessionSessionFile() {},
-				// The child swallows SIGTERM and keeps running.
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
 
@@ -936,9 +891,6 @@ void describe("background watcher timeout budgets", () => {
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
 
-					// The shutdown hook publishes `done` because of our own SIGTERM.
-					// That is not evidence the process died, and a child that keeps
-					// running after publishing it must still be reaped.
 					if (signal === "SIGTERM") writeSubagentExitSidecar(sessionFile, { type: "done" });
 
 					if (signal === "SIGKILL") {
@@ -965,7 +917,6 @@ void describe("background watcher timeout budgets", () => {
 	void it("does not escalate once the child's process group is gone", async () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
-		// No pid: nothing is left to signal, so the group probe reports it gone.
 		const signals: Array<NodeJS.Signals> = [];
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
 

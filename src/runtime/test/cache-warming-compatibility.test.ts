@@ -20,7 +20,6 @@ void test("missing or mismatched installed cache contracts disable only the supp
 		assert.equal(mismatch.kind, "unsupported");
 
 		if (mismatch.kind === "unsupported") assert.match(mismatch.reason, /do not match/);
-		// A distinct package path avoids Node's package.json require cache.
 		const matching = join(dir, "matching");
 		mkdirSync(join(matching, "dist/core"), { recursive: true });
 		writeFileSync(join(matching, "package.json"), JSON.stringify({ version: VERSION }));
@@ -70,7 +69,6 @@ void test("under Pi's default idle mode, broken helpers are neither loaded nor r
 	const loads = Symbol.for("pi-subagents/test/cache-warmer-idle-loads");
 	const loadCount = () => Object.getOwnPropertyDescriptor(globalThis, loads)?.value ?? 0;
 
-	// A matching manifest whose helper records each load and exposes no interfaces.
 	mkdirSync(join(dir, "dist/core"), { recursive: true });
 	writeFileSync(join(dir, "package.json"), JSON.stringify({ version: VERSION }));
 	writeFileSync(
@@ -98,8 +96,6 @@ void test("native cache helpers load on the first parent request, not at extensi
 	const loadCount = () => Object.getOwnPropertyDescriptor(globalThis, loads)?.value ?? 0;
 	let loadsBeforeRequest: number | undefined;
 
-	// A matching manifest whose helper records each load and exposes no
-	// interfaces, so the supplement must disable itself once it is loaded.
 	mkdirSync(join(dir, "dist/core"), { recursive: true });
 	writeFileSync(join(dir, "package.json"), JSON.stringify({ version: VERSION }));
 	writeFileSync(

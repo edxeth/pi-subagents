@@ -491,8 +491,6 @@ void test("the horizon ends a late-settled wait at startedAt plus one hour even 
 	await h.tick(70_000);
 	assert.equal(h.calls.length, 1);
 
-	// The expiry timer is absolute: armed at settlement (now 200_000) for
-	// startedAt + one hour (3_800_000), not re-delayed by the arming time.
 	await h.tick(3_530_000);
 	assert.equal(h.calls[0].signal.aborted, true);
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "horizon-reached" });
@@ -503,9 +501,6 @@ void test("the horizon ends a late-settled wait at startedAt plus one hour even 
 });
 
 void test("a backward clock step during the warming decision defers the dispatch to its scheduled time", async () => {
-	// Date.now(), the default clock, can step backward between arming a timer
-	// and reading it back after an await. The injected-clock contract must keep
-	// the schedule: a warm never dispatches before its scheduled nextWarmAt.
 	let now = 0;
 
 	const timers: Array<{ at: number; fire: () => void; cancelled: boolean }> = [];
@@ -581,11 +576,9 @@ void test("a request with unordered or future timestamps is rejected as invalid-
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 
-	// A cache write that has not happened yet cannot be refreshed.
 	h.warmer.start({ ...h.request, cacheWrittenAt: 1000 });
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "invalid-request-time" });
 
-	// A parent request that started after its own cache write is impossible history.
 	h.warmer.start({ ...h.request, startedAt: 2000, cacheWrittenAt: 1000 });
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "invalid-request-time" });
 

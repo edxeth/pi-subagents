@@ -1,6 +1,5 @@
 import { afterEach, describe, it } from "node:test";
 import { routeSubagentOutcome } from "../../src/runtime/result-router.ts";
-import type { SubagentToolResult } from "../../src/runtime/state.ts";
 import {
 	formatSubagentBatchLines,
 	formatSubagentCompletionLines,
@@ -18,12 +17,6 @@ import { recordingParent } from "./parent-messages.ts";
 
 type ParentMessage = ReturnType<typeof recordingParent>["sent"][number];
 
-/**
- * README "Background children": when a hosted child's last run started as a plain process, its next report, its final
- * result or a help request, carries the warning. The parent's terminal renders each report from its details, so every
- * view of that report shows the warning, once.
- */
-
 const REASON = "herdr-core terminal t7 reports no program pid";
 
 const WARNING = "runs as a plain process, not in a herdr-core terminal";
@@ -32,10 +25,9 @@ const theme = rendererTheme();
 
 const EXPANDED = { expanded: true, ...RENDER_KEY_HINTS };
 
-/** More lines than a collapsed view shows, so the warning sits past the fold. */
 const LONG_SUMMARY = Array.from({ length: 40 }, (_, index) => `Report line ${index + 1}.`).join("\n");
 
-function warnings(view: string): number {
+function warnings(view: string) {
 	return view.split(WARNING).length - 1;
 }
 
@@ -68,7 +60,7 @@ function child(name: string, result: Partial<SubagentResult>) {
 	return { running, result: full };
 }
 
-function routed(name: string, result: Partial<SubagentResult>): ParentMessage {
+function routed(name: string, result: Partial<SubagentResult>) {
 	const { running, result: full } = child(name, result);
 	setRunningSubagentForTest(running);
 	const parent = recordingParent();
@@ -79,7 +71,7 @@ function routed(name: string, result: Partial<SubagentResult>): ParentMessage {
 	return sent;
 }
 
-function renderedMessage(sent: ParentMessage): string {
+function renderedMessage(sent: ParentMessage) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentMessageRenderers(recorder.api, String);
 
@@ -101,7 +93,7 @@ function renderedMessage(sent: ParentMessage): string {
 	return lines.map(stripAnsi).join("\n");
 }
 
-function awaited(name: string, result: Partial<SubagentResult>): Promise<SubagentToolResult> {
+function awaited(name: string, result: Partial<SubagentResult>) {
 	const { running } = child(name, result);
 	setRunningSubagentForTest(running);
 

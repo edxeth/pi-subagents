@@ -1,22 +1,11 @@
 import { drainUnderWindow } from "../delivery-window.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
-/**
- * The order the delivery window keeps across senders (ADR 0006, "Flow control";
- * README "Limits"): pending letters go in arrival order whatever their sender;
- * past a full window only a priority letter passes, pulled with its own
- * sender's earlier letters, and every other sender's letters wait in their
- * order. Names here are `<sender>-<n>`, in arrival order, as the inbox lists them.
- */
-
-/** The window's allowance (`DELIVERY_BYTES` in delivery-window.ts): 8 KiB of rendered letters. */
 const WINDOW_BYTES = 8 * 1024;
 
-/** A small rendered letter. */
 const LETTER_BYTES = 100;
 
-/** The letters one drain takes, in order, when `spent` bytes already fill the window. */
-function drain(pending: readonly string[], spent: number, priority: ReadonlySet<string>): string[] {
+function drain(pending: readonly string[], spent: number, priority: ReadonlySet<string>) {
 	const taken: string[] = [];
 
 	drainUnderWindow(

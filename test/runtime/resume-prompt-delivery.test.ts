@@ -2,12 +2,11 @@ import { spawn } from "node:child_process";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
 import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
 
-/** A neutral resume runtime whose watchers settle immediately. */
-function createResumeRuntime(): ResumeServiceRuntime {
+function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -17,6 +16,8 @@ function createResumeRuntime(): ResumeServiceRuntime {
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),
 	};
+
+	return resumeServiceRuntime;
 }
 
 import {
@@ -39,11 +40,7 @@ import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
 
-/** Poll an in-memory tail until it settles or the deadline passes. */
-async function pollTail(
-	get: () => string | undefined,
-	settled: (value: string) => boolean,
-): Promise<string | undefined> {
+async function pollTail(get: () => string | undefined, settled: (value: string) => boolean) {
 	const deadline = Date.now() + 5000;
 
 	for (;;) {
@@ -58,11 +55,7 @@ async function pollTail(
 	}
 }
 
-function readResumeCapsule(logFile: string): {
-	cwd?: string;
-	overrides: Record<string, string>;
-	args: string[];
-} {
+function readResumeCapsule(logFile: string) {
 	const match = sentHerdrCoreCommand(logFile).match(/run-child\.mjs' '([^']+)'/);
 
 	if (!match?.[1]) throw new Error("Expected resume command to invoke the capsule launcher");
@@ -70,8 +63,7 @@ function readResumeCapsule(logFile: string): {
 	return JSON.parse(readFileSync(match[1], "utf8"));
 }
 
-/** The `run` call that started the child terminal. */
-function childRun(logFile: string): string {
+function childRun(logFile: string) {
 	return herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
 }
 
@@ -402,14 +394,11 @@ awk 'BEGIN{for(i=0;i<1000;i++)printf "H"; for(i=0;i<4000;i++)printf "T"}' 1>&2
 			);
 			await new Promise((resolve) => setTimeout(resolve, 200));
 
-			// 3000 chars total (< 4000): nothing truncated, accumulation across both
-			// writes preserved head-to-tail.
 			assert.match(
 				stdoutTail ?? "",
 				/^A{2000}B{1000}$/,
 				`expected accumulated stdout tail, got prefix ${JSON.stringify(stdoutTail?.slice(0, 40))}`,
 			);
-			// 5000 chars on stderr: only the LAST 4000 survive, so every H is gone.
 			assert.equal(running.stderrTail, "T".repeat(4000));
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
@@ -466,8 +455,6 @@ cat > '${stdinLog}'
 
 			const running = await resumeSubagentSession({ sessionFile, task: "discard check" }, createResumeRuntime());
 
-			// The child ran and finished (stdin consumer saw EOF), yet the parent
-			// kept no output: stdio is ignored for a continue policy.
 			await readNonEmptyFileEventually(stdinLog);
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.equal(running.stdoutTail, undefined);
@@ -489,8 +476,6 @@ cat > '${stdinLog}'
 			const fakePi = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
 			process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 			const sessionFile = join(dir, "child.jsonl");
-			// Header deliberately lacks cwd: the task artifact must anchor at the
-			// persisted resume cwd, not the parent process cwd.
 			writeFileSync(
 				sessionFile,
 				JSON.stringify({
@@ -527,13 +512,9 @@ cat > '${stdinLog}'
 
 			const capsule = readResumeCapsule(logFile);
 
-			// The shell command runs at the persisted resume cwd.
 			assert.equal(capsule.cwd, dir);
-			// A persisted sessionTitle names the surface, not the display name.
 			assert.match(childRun(logFile), / --name pi-persisted-pane-title-[0-9a-f]{6}(?:\s|$)/);
-			// autoExit: false must reach the child as an empty toggle, never "1".
 			assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "");
-			// The child learns its own terminal from the launch, as PI_SUBAGENT_SURFACE.
 			assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "t7");
 			assert.equal(running.surface, "t7", "the resume records the created surface");
 		} finally {
@@ -549,8 +530,6 @@ cat > '${stdinLog}'
 		const dir = createTestDir();
 		const logFile = useOnlyFakeHerdrCore(dir);
 
-		// A forced-background dispatch (as under the m083 OOM mutant) must spawn
-		// the inert fake, never the argv[1] test-file fallback.
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
 		t.after(() => {
@@ -628,8 +607,6 @@ cat > '${stdinLog}'
 					timestamp: new Date().toISOString(),
 				}) + "\n",
 			);
-			// Metadata carries no sessionTitle: the surface naming must fall back
-			// to the persisted display name.
 			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
@@ -651,8 +628,6 @@ cat > '${stdinLog}'
 
 			const running = await resumeSubagentSession({ sessionFile, task: "display-name probe" }, createResumeRuntime());
 
-			// Without a persisted sessionTitle, the terminal is named after the
-			// display name, never left unnamed.
 			assert.match(childRun(logFile), / --name pi-resume-child-[0-9a-f]{6}(?:\s|$)/);
 			assert.equal(running.surface, "t7", "the resume records the created surface");
 		} finally {
@@ -666,9 +641,6 @@ cat > '${stdinLog}'
 
 	void it("anchors the @task artifact at the persisted resume cwd when it differs from the parent cwd", async () => {
 		const dir = createTestDir();
-		// The fixture dir owns its artifact project root, so the resume cwd's
-		// project name differs from the parent process cwd's project name and the
-		// @task path can separate the two anchors.
 		mkdirSync(join(dir, ".git"), { recursive: true });
 		const logFile = useOnlyFakeHerdrCore(dir);
 		const originalPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
@@ -678,8 +650,6 @@ cat > '${stdinLog}'
 		try {
 			process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
 			const sessionFile = join(dir, "child.jsonl");
-			// Header deliberately lacks cwd: with a persisted resume cwd present,
-			// the task artifact must anchor at the resume cwd, not process.cwd().
 			writeFileSync(
 				sessionFile,
 				JSON.stringify({

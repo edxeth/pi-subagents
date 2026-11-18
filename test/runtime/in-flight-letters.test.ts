@@ -10,13 +10,6 @@ import {
 } from "../../src/session/inbox.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 
-/**
- * The sender's in-flight limit (ADR 0006, "Flow control"): at most 4 unread
- * letters from one sender at one receiver, unread meaning pending or claimed
- * but not yet recorded by the receiver's transcript. Never for a question or
- * for a reply to the recipient's open question.
- */
-
 const SENDER = { inbox: "/s/scout.jsonl.inbox", name: "scout", agent: "worker", cwd: "/repo" };
 
 function receiverWithUnread(count: number) {

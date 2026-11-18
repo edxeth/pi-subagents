@@ -7,7 +7,6 @@ type SendMessageFn = ExtensionAPI["sendMessage"];
 
 type SendOptions = Parameters<SendMessageFn>[1];
 
-/** One message the parent session received from the runtime. */
 interface ParentMessage {
 	customType: string;
 	display: boolean;
@@ -23,18 +22,12 @@ const MESSAGE_SCHEMA = Type.Object({
 	details: Type.Optional(REPORT_DETAILS_SCHEMA),
 });
 
-/** A fake parent session and the messages it has received so far. */
 interface RecordingParent {
 	pi: Pick<ExtensionAPI, "sendMessage">;
 	sent: ParentMessage[];
 }
 
-/**
- * A parent session that records every message the runtime sends it. Content
- * and details are decoded when received, so a runtime that sends a malformed
- * report fails the test at the send instead of surfacing as an `undefined` read.
- */
-export function recordingParent(): RecordingParent {
+export function recordingParent() {
 	const sent: ParentMessage[] = [];
 
 	const sendMessage: SendMessageFn = (message, options) => {
@@ -48,5 +41,7 @@ export function recordingParent(): RecordingParent {
 		});
 	};
 
-	return { pi: { sendMessage }, sent };
+	const built: RecordingParent = { pi: { sendMessage }, sent };
+
+	return built;
 }

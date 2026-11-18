@@ -24,20 +24,8 @@ import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support
 import { createDeferred, type Deferred } from "../support/fixture-kit.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 
-/**
- * The alert path at Pi's real boundaries: a real `AgentSession` whose run is
- * held open (by a tool call, or by the model's open response) while a child
- * gets stuck. Escape in Pi's interactive mode clears the steer queue
- * (`clearQueue()`) and then aborts the run; an RPC or print-mode abort and a
- * manual compaction abort without clearing it. An alert is never put in that
- * queue: a busy parent gets it injected before its run settles, an aborted
- * run records it at the settle, and an idle parent gets it as the input of a
- * new run. So every abort leaves exactly one recorded alert.
- */
-
 const POLL_MS = 10;
 
-/** Long enough for several alert polls. */
 const POLLS_MS = 80;
 
 const NO_USAGE: Usage = {
@@ -63,31 +51,13 @@ const MODEL: Model<Api> = {
 };
 
 interface ParentOptions {
-	/** The mode the session's extensions are bound in; `rpc` comes with a UI, like Pi's RPC mode. */
 	mode: "tui" | "rpc" | "print";
-	/**
-	 * What holds the first run open: `tool`, the model calls `hold`, which runs
-	 * until released or aborted; `stream`, the model's first response stays
-	 * open until the run is aborted.
-	 */
 	holdIn: "tool" | "stream" | "nothing";
-	/** How long every response after the first takes; a compaction summary is one. */
 	laterResponseMs?: number;
-	/**
-	 * Another extension's `agent_settled` handler that waits this long, loaded
-	 * `before` or `after` the alerts: Pi awaits every settle handler in load
-	 * order before a manual compaction starts.
-	 */
 	slowSettle?: { ms: number; order: "before" | "after" };
-	/**
-	 * Load the message receiver's delivery state (`trackDeliveryState`) in an
-	 * extension before the gated settle handler (`holdSettle`), which comes
-	 * before the alerts: two production consumers of the run state in one session.
-	 */
 	receiverStateFirst?: boolean;
 }
 
-/** A parent session whose first run stays open until released or aborted; later requests answer "Noted.". */
 async function parentSession(t: TestContext, options: ParentOptions = { mode: "tui", holdIn: "tool" }) {
 	t.mock.method(globalThis, "fetch", () => {
 		throw new Error("Network forbidden in the attention-alert session tests");
@@ -95,7 +65,6 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 	const dir = await mkdtemp(join(tmpdir(), "pi-attention-alert-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 
-	// No automatic compaction; a manual one keeps only the newest entry, so even this short session has something to summarize.
 	const settings = SettingsManager.inMemory({
 		compaction: { enabled: false, keepRecentTokens: 1 },
 		retry: { enabled: false },
@@ -103,7 +72,6 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 
 	const manager = SessionManager.inMemory(dir);
 	const errors: string[] = [];
-	/** The model context of every request, in order. */
 	const contexts: string[] = [];
 	let requests = 0;
 	let release: (() => void) | undefined;
@@ -127,7 +95,6 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 			},
 			(pi) => {
 				if (options.slowSettle?.order === "before") waitAtSettle(pi, options.slowSettle.ms);
-				// Another extension's settle handler that waits for the test once `holdSettle` arms it.
 				pi.on("agent_settled", async () => {
 					const gate = settleGate;
 					settleGate = undefined;
@@ -139,8 +106,6 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 				});
 			},
 			(pi) => {
-				// The main extension's reload wiring (`src/subagents.ts` session_start, `keepSubagentsAcrossReload`):
-				// what the replaced runtime sends goes to its successor.
 				pi.on("session_start", () => resumeParentDelivery(pi));
 				pi.on("session_shutdown", (event) => {
 					if (event.reason === "reload") suspendParentDelivery(pi);
@@ -253,7 +218,6 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		onError: (error) => errors.push(error.error),
 	};
 
-	// Pi's TUI and RPC modes bind a UI; print mode binds none.
 	if (options.mode !== "print") bindings.uiContext = { ...session.extensionRunner.createContext().ui };
 	await session.bindExtensions(bindings);
 	t.after(async () => {
@@ -266,10 +230,8 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		session,
 		holding,
 		requests: () => requests,
-		/** The model context of request `n` (1-based), as JSON. */
 		context: (n: number) => contexts[n - 1] ?? "",
 		release: () => release?.(),
-		/** Hold the next `agent_settled` in an extension loaded before the alerts until the returned release is called. */
 		holdSettle() {
 			const gate = { entered: createDeferred<void>(), release: createDeferred<void>() };
 			settleGate = gate;
@@ -277,7 +239,6 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 			return { entered: gate.entered.promise, release: () => gate.release.resolve() };
 		},
 		hasUI: () => session.extensionRunner.createContext().hasUI,
-		/** An earlier finished exchange, so a manual compaction has something to summarize. */
 		seedHistory() {
 			manager.appendMessage({ role: "user", content: "Earlier task.", timestamp: Date.now() });
 			manager.appendMessage({
@@ -298,13 +259,11 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 	};
 }
 
-/** An `agent_settled` handler of another extension that waits `ms` before it returns. */
-function waitAtSettle(pi: ExtensionAPI, ms: number): void {
+function waitAtSettle(pi: ExtensionAPI, ms: number) {
 	pi.on("agent_settled", () => sleep(ms));
 }
 
-/** A running direct child whose state file shows the same call failing 4 times in a row. */
-function failingChild(id = "c1"): void {
+function failingChild(id = "c1") {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
 
 	setRunningSubagentForTest({
@@ -329,8 +288,7 @@ function failingChild(id = "c1"): void {
 	);
 }
 
-/** The child ids of the recorded alerts, in session order. */
-function alertedChildren(entries: SessionEntry[]): unknown[] {
+function alertedChildren(entries: SessionEntry[]) {
 	return entries.map((entry) =>
 		entry.type === "custom_message" && entry.details instanceof Object && "id" in entry.details
 			? entry.details.id
@@ -401,7 +359,6 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		failingChild();
 		await sleep(POLLS_MS);
 
-		// Escape in Pi's interactive mode: clear the queued messages, then abort the run.
 		parent.session.clearQueue();
 		await parent.session.abort();
 		await run;
@@ -434,8 +391,6 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		assert.equal(parent.requests(), 3, "after the next run, an alert wakes the parent again");
 	});
 
-	// Pi reports idle before it awaits the settle handlers, so a reload is allowed while an earlier extension's
-	// handler of the Escaped run waits; the reloaded runtime must not take that interval for an idle parent.
 	void it("starts no run when /reload comes while an earlier settle handler of an Escaped run waits", async (t) => {
 		startObservationTask(undefined);
 		const parent = await parentSession(t, { mode: "tui", holdIn: "stream" });
@@ -448,7 +403,6 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		parent.session.clearQueue();
 		const aborted = parent.session.abort();
 		await settle.entered;
-		// The TUI refuses `/reload` only while Pi streams or compacts (interactive-mode.js, the reload command).
 		assert.equal(parent.session.isStreaming || parent.session.isCompacting, false, "the TUI would allow the reload");
 		await parent.session.reload();
 		await sleep(POLLS_MS);
@@ -462,8 +416,6 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
 	});
 
-	// Each consumer of the run state keeps its own gate: the receiver reaching the settle first must not
-	// release the alerts before they have seen the abort, while another extension's settle handler waits.
 	void it("starts no run after Escape when an earlier consumer's settle ran and an awaited settle handler sits before the alerts", async (t) => {
 		startObservationTask(undefined);
 		const parent = await parentSession(t, { mode: "tui", holdIn: "stream", receiverStateFirst: true });
@@ -526,7 +478,6 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 			failingChild();
 			await sleep(POLLS_MS);
 
-			// `/compact` typed while the model streams: Pi aborts the run without clearing the queue.
 			await parent.session.compact();
 			await run;
 			assert.equal(parent.alertEntries().length, 1, "recorded once by the time the compaction ends");
@@ -549,7 +500,6 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 			failingChild();
 			await sleep(POLLS_MS);
 
-			// An RPC `abort` command, or an extension's `ctx.abort()` without a TUI: no queue clear.
 			await parent.session.abort();
 			await run;
 			await sleep(POLLS_MS);

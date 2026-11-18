@@ -7,12 +7,13 @@ import { type CacheWarmingDecisionEventResult, ExtensionRunner, ModelRuntime } f
 import { observeCacheRuntime } from "../cache-warming-runtime.ts";
 import { cacheWarmingSession } from "../../../test/support/cache-warming-session.ts";
 
-/** Read a prototype method as a value without referencing it unbound. */
-function prototypeMethod<K extends keyof T, T>(proto: T, key: K): T[K] {
+function prototypeMethod<K extends keyof T, T>(proto: T, key: K) {
 	const descriptor = Object.getOwnPropertyDescriptor(proto, key);
 	assert.ok(descriptor, "the method exists on the prototype");
 
-	return descriptor.value;
+	const method: T[K] = descriptor.value;
+
+	return method;
 }
 
 void test("the production adapter reruns dynamic headers and payload hooks with fresh credentials", async (t) => {
@@ -28,8 +29,6 @@ void test("the production adapter reruns dynamic headers and payload hooks with 
 });
 
 void test("a delegated refresh neither continues nor replaces the session's provider thread", async (t) => {
-	// Pi 1.5.1 keeps server-side continuation state per session (Anthropic message threads); a refresh that
-	// recorded its one-token reply there would make the next real request continue from the refresh.
 	const h = await cacheWarmingSession(t);
 	assert.equal(h.calls[0].options.disableContinuation, undefined, "the real request uses the thread");
 	await h.tick(270_000);
@@ -45,7 +44,6 @@ void test("the decision event reports the active-run probability that the planne
 	assert.equal(decision.action, "warm");
 	assert.equal(decision.continuationProbability, 1);
 
-	// Independent check: 100% * missCost - warmCost matches the $1.049975 plan.
 	const savings = decision.continuationProbability * decision.missCost - decision.warmCost;
 
 	assert.ok(Math.abs(savings - 1.049975) < 1e-9);
@@ -159,7 +157,6 @@ void test("a later runtime method wrapper disables replay and is never overwritt
 		h.lifetime.abort();
 		assert.equal(prototypeMethod(ModelRuntime.prototype, "streamSimple"), later);
 	} finally {
-		// The test owns the later wrapper and there are no other leases here.
 		ModelRuntime.prototype.streamSimple = baseline;
 	}
 });
@@ -291,7 +288,6 @@ void test("a nested child that loads pi-subagents warms for its unfinished grand
 		},
 	});
 
-	// The parent settled; Pi's native warmer is not running for it.
 	assert.equal(h.session.isIdle, true);
 	assert.equal(h.session.cacheWarmingStatus?.state, "inactive");
 	assert.equal(h.calls.length, 1);
@@ -305,11 +301,10 @@ void test("a decision contract change falls back to native instead of permitting
 	const h = await cacheWarmingSession(t, {
 		extension: (pi) => {
 			pi.on("cache_warming_decision", () => {
-				// Smuggle an off-contract action value without an unsafe assertion.
-				const decision: CacheWarmingDecisionEventResult = {};
-				Object.defineProperty(decision, "action", { value: "disallow" });
+				const offContractDecision: CacheWarmingDecisionEventResult = {};
+				Object.defineProperty(offContractDecision, "action", { value: "disallow" });
 
-				return decision;
+				return offContractDecision;
 			});
 		},
 	});
@@ -333,8 +328,6 @@ void test("a replay payload hook that resumes after disposal aborts the warm bef
 			pi.on("before_provider_request", async () => {
 				payloadRequests++;
 
-				// Hold the second outgoing payload (the replay's) until the test has
-				// torn the adapter down, then let the replay's own guard decide.
 				if (payloadRequests === 2)
 					await new Promise<void>((resolve) => {
 						releasePayload = resolve;
@@ -370,8 +363,6 @@ void test("a replay header hook that resumes after disposal aborts the warm befo
 			pi.on("before_provider_headers", async (event) => {
 				headerRequests++;
 
-				// Hold the second outgoing header hook (the replay's) until the test
-				// has torn the adapter down, then let the replay's own guard decide.
 				if (headerRequests === 2) {
 					await new Promise<void>((resolve) => {
 						releaseHeaders = resolve;
@@ -408,8 +399,6 @@ void test("a replay whose outgoing headers enable Responses Lite aborts before t
 			pi.on("before_provider_headers", (event) => {
 				headerRequests++;
 
-				// Only the replay's outgoing headers carry the override; the parent
-				// capture must stay alive so the replay reaches its own header guard.
 				if (headerRequests === 2) event.headers["x-openai-internal-codex-responses-lite"] = "true";
 			});
 		},
@@ -449,8 +438,6 @@ void test("the planner is priced on the full captured prompt, including cache-wr
 	assert.equal(h.state.decisions.length, 1);
 	const [decision] = h.state.decisions;
 
-	// Independent pricing check for the 300k-token prefix (200k cached, 100k written):
-	// warm = cacheRead(300k) + 1 output token; miss = full cache-write repricing of the prefix.
 	assert.equal(decision.warmCost, 0.150025);
 	assert.equal(decision.missCost, 1.725);
 });
@@ -464,7 +451,6 @@ void test("the capture gate refuses disabled retention and requests carrying the
 
 	const h = await cacheWarmingSession(t, { toolGate });
 
-	// The in-flight parent request's options carry the live session signal.
 	const real = h.calls[0];
 
 	const probeModel: Model<Api> = {
@@ -488,13 +474,11 @@ void test("the capture gate refuses disabled retention and requests carrying the
 		cacheRetention: "short" as const,
 	};
 
-	// A supplemental probe with retention disabled must never become a capture.
 	await h.runtime
 		.streamSimple(probeModel, real.context, { ...base, cacheRetention: "none" })
 		.result()
 		.catch(() => undefined);
 
-	// A supplemental probe carrying its own credentials is refused the same way.
 	await h.runtime
 		.streamSimple(probeModel, real.context, { ...base, apiKey: "offline-key" })
 		.result()
@@ -505,7 +489,6 @@ void test("the capture gate refuses disabled retention and requests carrying the
 	release();
 	await h.prompt;
 
-	// The refused probes invalidated the pending capture: no supplemental warm follows.
 	await h.tick(270_000);
 	assert.equal(h.calls.length, 3, "the guard vetoed the pending warm; no replay was dispatched");
 	assert.equal(h.warmer.status.state, "inactive");
@@ -514,7 +497,6 @@ void test("the capture gate refuses disabled retention and requests carrying the
 void test("a settled parent warms while its background job runs, and stops as soon as the job ends", async (t) => {
 	const h = await cacheWarmingSession(t, { leaves: "job" });
 
-	// The parent settled with no async child: only its running job remains.
 	assert.equal(h.session.isIdle, true);
 	assert.equal(h.calls.length, 1);
 	await h.tick(270_000);

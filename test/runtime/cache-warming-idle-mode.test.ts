@@ -4,13 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cacheWarmingSession } from "../support/cache-warming-session.ts";
 
-/** The fixture's refresh point: 90% of its 300s cache lifetime. */
 const REFRESH_MS = 270_000;
 
-/**
- * Delegated warming supplements Pi's streaming mode only (ADR 0004): in idle mode, Pi's own warmer keeps warming after
- * a run settles, and a second warmer for the same cache entry could not choose one sender per cycle.
- */
 for (const cacheWarming of ["unset", "idle", "off"] as const) {
 	void test(`with cacheWarming ${cacheWarming}, a settled parent waiting on an async child gets no delegated refresh and no warning`, async (t) => {
 		const h = await cacheWarmingSession(t, { cacheWarming });

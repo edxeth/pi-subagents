@@ -11,7 +11,6 @@ import {
 } from "../background-job-log.ts";
 import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 
-/** A few poll intervals, on a loaded machine. */
 const WAIT_MS = 5000;
 
 void describe("background job log", () => {
@@ -42,7 +41,6 @@ void describe("background job log", () => {
 
 			assert.ok(marker.startsWith(LOG_CUT_MARKER_PREFIX), marker);
 			assert.match(marker, /log cut at 1 KiB: earlier output was dropped \(cut 1\)\n$/);
-			// The writer's descriptor is in append mode: its next write lands at the new end, not at its old offset.
 			writeSync(fd, "later output\n");
 			assert.equal(readFileSync(path, "utf8"), `${marker}later output\n`);
 			assert.equal(statSync(path).size, marker.length + "later output\n".length, "no hole before the new output");
@@ -69,7 +67,6 @@ void describe("background job log", () => {
 			await waitUntil(() => cuts.length === 2, "the second cut", WAIT_MS);
 			assert.deepEqual(cuts, [1, 2]);
 			assert.match(readFileSync(path, "utf8"), /\(cut 2\)\n$/);
-			// A log at the limit exactly is not cut; only one that passed it.
 			writeSync(fd, "z".repeat(1024 - statSync(path).size));
 			await new Promise((resolve) => setTimeout(resolve, LOG_SIZE_POLL_MS * 3));
 			assert.equal(cuts.length, 2);
@@ -108,7 +105,6 @@ void describe("background job log", () => {
 		writeFileSync(path, "");
 		assert.deepEqual(readLogTail(path, 2), { lines: [], more: false });
 		assert.deepEqual(readLogTail(join(dir, "missing.log"), 2), { lines: [], more: false });
-		// Beyond the window the first line is cut, so it is dropped and the log has more.
 		writeFileSync(path, `${"x".repeat(70 * 1024)}\nlast\n`);
 		assert.deepEqual(readLogTail(path, 5), { lines: ["last"], more: true });
 	});

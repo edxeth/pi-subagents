@@ -45,7 +45,7 @@ type SdkHarness = {
 async function createSdkHarness(
 	t: TestContext,
 	options: { customTool?: boolean; noTools?: "builtin"; savedTools?: string[] } = {},
-): Promise<SdkHarness> {
+) {
 	const dir = await mkdtemp(join(tmpdir(), "pi-orchestrator-sdk-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -131,7 +131,7 @@ async function createSdkHarness(
 		},
 	});
 
-	return {
+	const sdkHarness: SdkHarness = {
 		session,
 		controller() {
 			if (!currentController) throw new Error("Orchestrator controller did not start");
@@ -140,6 +140,8 @@ async function createSdkHarness(
 		},
 		reasons,
 	};
+
+	return sdkHarness;
 }
 
 void test("Pi reload restores saved normal tools and keeps newly activated extension tools", async (t) => {
@@ -153,7 +155,6 @@ void test("Pi reload restores saved normal tools and keeps newly activated exten
 	assert.deepEqual(harness.reasons, ["startup", "reload"]);
 	assert.deepEqual(harness.controller().getSnapshot().normalActiveTools, startupTools);
 	assert.equal(harness.controller().setMode(false).ok, true);
-	// Since Pi 1.5.0, tools that stay active keep their place and re-activated ones are appended, so compare members.
 	assert.deepEqual(harness.session.getActiveToolNames().toSorted(), startupTools.toSorted());
 });
 

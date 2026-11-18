@@ -14,13 +14,6 @@ import {
 	rmSync,
 } from "../../../test/support/index.ts";
 
-/**
- * The files the interactive watcher removes when a pane child's generation
- * ends. A worktree launch that stopped waiting for the pane's spawn
- * acknowledgement leaves the launcher's `.spawned` marker unconsumed; the
- * marker can appear after the launch returned, so the watcher removes it with
- * the done sentinel and its pid file (`cleanupDoneSentinel`).
- */
 void describe("interactive watcher sentinel cleanup", () => {
 	let dir = "";
 
@@ -59,13 +52,14 @@ void describe("interactive watcher sentinel cleanup", () => {
 			doneSentinelFile,
 		};
 
-		// The pane launcher acknowledges late, then the child finishes and writes its sentinel.
-		const pollForExit = async (): Promise<PollResult> => {
+		const pollForExit = async () => {
 			writeFileSync(`${doneSentinelFile}.spawned`, "4242\n");
 			writeFileSync(`${doneSentinelFile}.pid`, "4242\n");
 			writeFileSync(doneSentinelFile, "0\n");
 
-			return { reason: "sentinel", exitCode: 0 };
+			const pollResult: PollResult = { reason: "sentinel", exitCode: 0 };
+
+			return pollResult;
 		};
 
 		const result = await watchSubagentWithRuntime(

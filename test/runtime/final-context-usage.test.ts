@@ -11,15 +11,15 @@ import { SUBAGENT_COMPLETION_ENTRY } from "../../src/tools/context-reminders.ts"
 import type { RunningSubagent, SessionUsage } from "../../src/types.ts";
 import { assert, createTestDir } from "../support/index.ts";
 
-function writeChildSession(dir: string, entries: object[]): string {
+function writeChildSession(dir: string, entries: object[]) {
 	const file = join(dir, "child.jsonl");
 	writeFileSync(file, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
 	return file;
 }
 
-function makeRunning(sessionFile: string): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string) {
+	const runningSubagent: RunningSubagent = {
 		id: "child-final-usage",
 		name: "Child",
 		task: "Do the work",
@@ -33,6 +33,8 @@ function makeRunning(sessionFile: string): RunningSubagent {
 		launchEntryCount: 0,
 		modelContextWindow: 200_000,
 	};
+
+	return runningSubagent;
 }
 
 void describe("final context usage", () => {
@@ -96,7 +98,6 @@ void describe("final context usage", () => {
 		const dir = createTestDir();
 
 		try {
-			// Reminder entries alone are not evidence of a context-driven exit.
 			const sessionFile = writeChildSession(dir, [
 				{
 					type: "custom",
@@ -141,8 +142,6 @@ void describe("final context usage", () => {
 		const dir = createTestDir();
 
 		try {
-			// Real no-session children run with --no-session, so nothing is ever
-			// persisted; the exit sidecar is the only channel that survives.
 			const sessionFile = writeChildSession(dir, [{ type: "message", message: { role: "user" } }]);
 
 			const usage = resolveFinalContextUsage(
@@ -169,7 +168,6 @@ void describe("final context usage", () => {
 			const sessionFile = join(dir, "truncated.jsonl");
 			writeFileSync(sessionFile, `{"type":"custom","customType":"pi-subagent-context-remin`);
 
-			// No usable sidecar, so the unreadable transcript itself is exercised.
 			const usage = resolveFinalContextUsage(makeRunning(sessionFile), {
 				reason: "done",
 				exitCode: 0,
@@ -199,8 +197,14 @@ void describe("final context usage", () => {
 	});
 });
 
-function makeRunningWithRef(sessionFile: string): RunningSubagent {
-	return { ...makeRunning(sessionFile), model: "anthropic/claude-x", modelRef: "anthropic/claude-x" };
+function makeRunningWithRef(sessionFile: string) {
+	const runningSubagent: RunningSubagent = {
+		...makeRunning(sessionFile),
+		model: "anthropic/claude-x",
+		modelRef: "anthropic/claude-x",
+	};
+
+	return runningSubagent;
 }
 
 const assistantEntry = (usage: SessionUsage, identity: { provider?: string; model?: string } = {}) => ({
@@ -218,7 +222,6 @@ void describe("final context usage sources", () => {
 		const dir = createTestDir();
 
 		try {
-			// The transcript snapshot (999) must lose to the sidecar (42).
 			const sessionFile = writeChildSession(dir, [
 				assistantEntry({ totalTokens: 999 }, { provider: "anthropic", model: "claude-x" }),
 			]);
@@ -248,7 +251,6 @@ void describe("final context usage sources", () => {
 			const launches = [
 				{ model: "synthetic/engine:high", modelRef: "synthetic/engine:high", counted: true },
 				{ model: "synthetic/engine:high", modelRef: "synthetic/engine:high:low", counted: true },
-				// The untagged model at level `high` has the same joined ref but is a different model.
 				{ model: "synthetic/engine", modelRef: "synthetic/engine:high", counted: false },
 			];
 
@@ -292,8 +294,6 @@ void describe("final context usage sources", () => {
 		const dir = createTestDir();
 
 		try {
-			// Real sessions store the bare model id; a provider-prefixed transcript
-			// model doubles the prefix and never matches the launch ref.
 			const prefixed = writeChildSession(dir, [
 				assistantEntry({ totalTokens: 5_000 }, { provider: "anthropic", model: "anthropic/claude-x" }),
 			]);
@@ -425,12 +425,10 @@ void describe("final context usage sources", () => {
 			formatFinalContextUsage({ contextTokens: 1_000, contextWindow: 200_000 }),
 			"\n\nSub-agent context: 1K/200K tokens (0%) used at finish.",
 		);
-		// A zero used-count is a valid finite number, not an unusable one.
 		assert.equal(
 			formatFinalContextUsage({ contextTokens: 0, contextWindow: 200_000 }),
 			"\n\nSub-agent context: 0/200K tokens (0%) used at finish.",
 		);
-		// The window schema excludes only 0 itself; the smallest positive window renders.
 		assert.equal(
 			formatFinalContextUsage({ contextTokens: 1, contextWindow: 1 }),
 			"\n\nSub-agent context: 1/1 tokens (100%) used at finish.",
@@ -508,12 +506,10 @@ void describe("final context usage sources", () => {
 				assistantEntry({ totalTokens: 6_000 }, { provider: "anthropic", model: "claude-x" }),
 			]);
 
-			// No launch model ref: the transcript snapshot cannot be attributed.
 			const noRef = resolveFinalContextUsage(makeRunning(file), { reason: "done", exitCode: 0 });
 			assert.equal(noRef.contextTokens, undefined);
 			assert.equal(noRef.contextWindow, undefined);
 
-			// A missing launchEntryCount reads like zero pre-launch entries.
 			const counted = resolveFinalContextUsage(
 				{ ...makeRunningWithRef(file), launchEntryCount: undefined },
 				{ reason: "done", exitCode: 0 },

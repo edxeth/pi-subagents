@@ -4,16 +4,13 @@ import { afterEach, assert, createTestDir, describe, it, rmSync, sleep } from ".
 
 const dirs: string[] = [];
 
-function makeTranscript(): string {
+function makeTranscript() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
 	return `${dir}/transcript.jsonl`;
 }
 
-// The adoption path trusts a steer-delivered message only after the deliveryId
-// lands in this parent's own transcript; the poll is bounded and reads the
-// real file each round.
 void describe("transcript delivery confirmation", () => {
 	afterEach(() => {
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });

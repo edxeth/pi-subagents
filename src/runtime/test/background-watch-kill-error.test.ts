@@ -17,10 +17,6 @@ import {
 	rmSync,
 } from "../../../test/support/index.ts";
 
-/**
- * A pid no real process can have: the runtime's own `process.kill(-pid)` throws
- * ESRCH for it, which is the branch that falls back to `ChildProcess.kill`.
- */
 const UNREACHABLE_PID = 42_424_242;
 
 const POLL_MS = 1000;
@@ -33,9 +29,8 @@ const alwaysExists: ProcessProbe = { platform: "linux", kill: () => true };
 
 const psIsMissing: ProcessTableReader = () => Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
 
-/** A group the kernel reports as existing until the fake clock reaches `stopsAt`. */
-function groupGoneAt(stopsAt: number): ProcessProbe {
-	return {
+function groupGoneAt(stopsAt: number) {
+	const processProbe: ProcessProbe = {
 		platform: "linux",
 		kill() {
 			if (Date.now() >= stopsAt) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
@@ -43,11 +38,12 @@ function groupGoneAt(stopsAt: number): ProcessProbe {
 			return true;
 		},
 	};
+
+	return processProbe;
 }
 
-/** A group that is gone until `reusedAt`, then exists again: the kernel handed its id to an unrelated new group. */
-function groupIdReusedAt(reusedAt: number): ProcessProbe {
-	return {
+function groupIdReusedAt(reusedAt: number) {
+	const processProbe: ProcessProbe = {
 		platform: "linux",
 		kill() {
 			if (Date.now() < reusedAt) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
@@ -55,15 +51,10 @@ function groupIdReusedAt(reusedAt: number): ProcessProbe {
 			return true;
 		},
 	};
+
+	return processProbe;
 }
 
-/**
- * A real `ChildProcess` whose `kill` reports what Node reports when the operating
- * system refuses the signal with EPERM, as for a child that switched credentials:
- * `ChildProcess.kill` emits `error` synchronously from inside the call, before it
- * returns false (lib/internal/child_process.js, the "Other error, almost certainly
- * EPERM" branch). Only the kill boundary is replaced.
- */
 function childDeniedSignals() {
 	const child = new ChildProcess();
 	const attempts: Array<NodeJS.Signals | number | undefined> = [];
@@ -82,11 +73,11 @@ function childDeniedSignals() {
 	return { child, attempts };
 }
 
-function makeRunning(child: ChildProcess, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
+function makeRunning(child: ChildProcess, overrides: Partial<RunningSubagent> = {}) {
 	const dir = createTestDir();
 	dirs.push(dir);
 
-	return {
+	const runningSubagent: RunningSubagent = {
 		id: "kill-error-child",
 		name: "kill-error-child",
 		task: "Resist the signal",
@@ -101,10 +92,11 @@ function makeRunning(child: ChildProcess, overrides: Partial<RunningSubagent> = 
 		childProcess: child,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-/** Advances the fake clock in small steps so timers and the promise callbacks they release interleave. */
-async function advanceClock(ms: number): Promise<void> {
+async function advanceClock(ms: number) {
 	for (let elapsed = 0; elapsed < ms; elapsed += 25) {
 		mock.timers.tick(25);
 		// oxlint-disable-next-line eslint/no-await-in-loop -- Each step must let the promise callbacks it released run first.
@@ -112,13 +104,12 @@ async function advanceClock(ms: number): Promise<void> {
 	}
 }
 
-function enableFakeClock(): number {
+function enableFakeClock() {
 	mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
 
 	return Date.now();
 }
 
-/** The watch settles at the latest this long after termination begins: the escalation grace plus the confirmation window. */
 const CLEANUP_DEADLINE_MS = ESCALATION_MS + TIMEOUT_KILL_CONFIRM_MS;
 
 interface DeniedWatch {
@@ -131,12 +122,11 @@ interface DeniedWatch {
 	result: () => Promise<SubagentResult>;
 }
 
-/** Watches a child whose signals the operating system refuses; `restartForTimeoutWrapUp` only counts. */
 function watchDeniedChild(
 	overrides: Partial<RunningSubagent>,
 	probe: ProcessProbe,
 	readProcessTable: ProcessTableReader = psIsMissing,
-): DeniedWatch {
+) {
 	const { child, attempts } = childDeniedSignals();
 	const controller = new AbortController();
 	const running = makeRunning(child, overrides);
@@ -148,7 +138,6 @@ function watchDeniedChild(
 		{
 			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess,
-			// A replacement beside a group that may still run is the failure under test, so it throws instead of launching.
 			restartForTimeoutWrapUp() {
 				restarts += 1;
 
@@ -163,7 +152,7 @@ function watchDeniedChild(
 		return result;
 	});
 
-	return {
+	const deniedWatch: DeniedWatch = {
 		child,
 		attempts,
 		running,
@@ -172,12 +161,13 @@ function watchDeniedChild(
 		settled: () => settled,
 		result: () => watching,
 	};
+
+	return deniedWatch;
 }
 
-/** Past the cleanup deadline of a termination that began at the last poll or abort, plus one poll for slack. */
 const PAST_CLEANUP_DEADLINE_MS = CLEANUP_DEADLINE_MS + POLL_MS;
 
-function assertSupervisionEnded(watch: DeniedWatch): void {
+function assertSupervisionEnded(watch: DeniedWatch) {
 	assert.equal(watch.child.listenerCount("error"), 0, "a settled watch left an error listener on the child");
 	assert.equal(watch.child.listenerCount("exit"), 0, "a settled watch left an exit listener on the child");
 }
@@ -191,18 +181,14 @@ void describe("background watch when the operating system denies the kill signal
 
 	void it("settles on a denied abort signal once the group is gone, and arms nothing that acts afterwards", async () => {
 		const startedAt = enableFakeClock();
-		// The leader exited on its own just before the signal, so the denied signal finds the group gone.
 		const watch = watchDeniedChild({}, groupGoneAt(startedAt));
 
-		// The error event fires inside this synchronous call, before the abort handler arms its timers.
 		watch.controller.abort();
 		const result = await watch.result();
 
-		// Not a failed start: the parent's stop decides the verdict (ADR 0006, Terminal outcome precedence, row 1).
 		assert.equal(result.error, "cancelled", "a denied signal is not a failed start");
 		assert.equal(result.timeoutKillFailed, undefined);
 
-		// Past the escalation grace and the confirmation window of the timers armed after the settlement.
 		await advanceClock(PAST_CLEANUP_DEADLINE_MS);
 
 		assert.deepEqual(watch.attempts, ["SIGTERM"], "a settled watch signalled the child again");
@@ -212,7 +198,6 @@ void describe("background watch when the operating system denies the kill signal
 
 	void it("never signals or condemns a group whose id was reused after the watch settled on a denied signal", async () => {
 		const startedAt = enableFakeClock();
-		// The old group is gone when the signal is denied; the id then belongs to an unrelated group.
 		const watch = watchDeniedChild({}, groupIdReusedAt(startedAt + 100));
 
 		watch.controller.abort();
@@ -348,7 +333,6 @@ void describe("background watch when the operating system denies the kill signal
 	});
 });
 
-/** Stops a replacement generation that no watcher is attached to, as while its startup is being cancelled. */
 function stopReplacement(child: ChildProcess, probe: ProcessProbe) {
 	const running = makeRunning(child);
 	let settled = false;
@@ -471,7 +455,6 @@ void describe("replacement shutdown when the operating system denies the kill si
 				restartForTimeoutWrapUp(current) {
 					restarts += 1;
 					current.childProcess = replacement;
-					// The parent cancels while the replacement is still starting.
 					controller.abort();
 
 					return Promise.resolve();
@@ -506,7 +489,6 @@ void describe("replacement shutdown when the operating system denies the kill si
 					if (current.childProcess === first) first.emit("exit", 0);
 					else terminateBackgroundChildProcess(current, signal);
 				},
-				// The replacement is still starting when the original hard deadline arrives.
 				restartForTimeoutWrapUp(current, restartSignal) {
 					restarts += 1;
 					current.childProcess = replacement;

@@ -1,14 +1,6 @@
 import { watchParentPresence } from "../parent-presence-watch.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
-/**
- * The parent presence watch of a wait for the answer
- * (`src/runtime/parent-presence-watch.ts`): it reports the parent gone after
- * two readings in a row, a present reading resets the count, `stop()` ends it,
- * and a check that throws is logged and does not end the session.
- */
-
-/** The watch's poll interval, from its module. */
 const POLL_MS = 2000;
 
 void describe("the parent presence watch during a wait for the answer", () => {

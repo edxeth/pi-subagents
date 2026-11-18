@@ -24,7 +24,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { extensionContext, recordingUi, toolContext } from "../support/extension-context.ts";
-import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
 	getLaunchedSubagentResultForTest,
 	resetSubagentStateForTest,
@@ -37,15 +37,13 @@ import { gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
 
 isolateAmbientSpawnGrant();
 
-/** An in-memory parent session bound to an explicit session file path. */
-function parentSessionManager(file = "/tmp/parent.jsonl"): SessionManager {
+function parentSessionManager(file = "/tmp/parent.jsonl") {
 	const manager = SessionManager.inMemory();
 	manager.setSessionFile(file);
 
 	return manager;
 }
 
-/** A real model value for the parent's `ctx.model`; only provider and id are read for launch context. */
 const parentModel: Model<"anthropic-messages"> = {
 	id: "model",
 	name: "Parent fixture",
@@ -65,8 +63,8 @@ type LaunchRecord = {
 	context: { autoExit?: boolean; parentModelRef?: string; parentThinking?: string };
 };
 
-function makeRunning(params: SubagentParamsInput, mode: "background" | "interactive"): RunningSubagent {
-	return {
+function makeRunning(params: SubagentParamsInput, mode: "background" | "interactive") {
+	const runningSubagent: RunningSubagent = {
 		id: `${mode}-child`,
 		name: params.name,
 		task: params.task,
@@ -81,18 +79,20 @@ function makeRunning(params: SubagentParamsInput, mode: "background" | "interact
 		startTime: Date.now(),
 		sessionFile: `/tmp/${mode}-child.jsonl`,
 	};
+
+	return runningSubagent;
 }
 
 function makeLaunchRuntime(
 	defs: AgentDefaults,
 	records: LaunchRecord[],
 	watchKinds: Array<"background" | "interactive"> = [],
-): SubagentToolRuntime {
+) {
 	const launch = async (
 		params: SubagentParamsInput,
 		context: { autoExit?: boolean; parentModelRef?: string; parentThinking?: string },
 		kind: "background" | "interactive",
-	): Promise<RunningSubagent> => {
+	) => {
 		records.push({ kind, params: { ...params }, context });
 		const running = makeRunning(params, kind);
 		setRunningSubagentForTest(running);
@@ -100,10 +100,10 @@ function makeLaunchRuntime(
 		return running;
 	};
 
-	const watch = async (running: RunningSubagent, kind: "background" | "interactive"): Promise<SubagentResult> => {
+	const watch = async (running: RunningSubagent, kind: "background" | "interactive") => {
 		watchKinds.push(kind);
 
-		return {
+		const subagentResult: SubagentResult = {
 			name: running.name,
 			task: running.task,
 			summary: `${kind} result`,
@@ -112,9 +112,11 @@ function makeLaunchRuntime(
 			exitCode: 0,
 			elapsed: 1,
 		};
+
+		return subagentResult;
 	};
 
-	return {
+	const subagentToolRuntime: SubagentToolRuntime = {
 		loadAgentDefaults: () => defs,
 		resolveEffectiveSessionMode: () => "lineage-only",
 		resolveTaskSessionMode: () => "lineage-only",
@@ -128,17 +130,13 @@ function makeLaunchRuntime(
 		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResultForTest(running, signal),
 		stopRunningSubagent: async () => {},
 	};
+
+	return subagentToolRuntime;
 }
 
-/** The longest a verified-run supervisor started by a test may outlive that test's assertions. */
 const SUPERVISOR_EXIT_BOUND_MS = 20_000;
 
-/**
- * Leaves no detached verified-run supervisor behind. A passing run awaits its supervisor, but a
- * failing assertion returns while the supervisor is still finishing; waiting for its exit (and
- * stopping one that does not exit within the bound) keeps a failure from leaking a process.
- */
-async function settleVerifiedSupervisors(artifactRoot: string): Promise<void> {
+async function settleVerifiedSupervisors(artifactRoot: string) {
 	const runDirs: string[] = [];
 
 	for (const project of readdirSync(artifactRoot)) {
@@ -150,8 +148,6 @@ async function settleVerifiedSupervisors(artifactRoot: string): Promise<void> {
 	const deadline = Date.now() + SUPERVISOR_EXIT_BOUND_MS;
 
 	for (const runDir of runDirs) {
-		// A run still provisioning has no supervisor yet; it spawns one on its own,
-		// so wait for the run to settle and its supervisor to exit.
 		let manifest = readVerifiedRunManifest(runDir);
 
 		while (Date.now() < deadline && !(isTerminalRunState(manifest.state) && !isPidAlive(manifest.lease?.pid))) {
@@ -166,8 +162,7 @@ async function settleVerifiedSupervisors(artifactRoot: string): Promise<void> {
 	}
 }
 
-/** Run inside herdr-core terminal t1, with the herdr-core binary on PATH only when `available`. */
-async function withFakeHerdrCore<T>(available: boolean, run: () => Promise<T>): Promise<T> {
+async function withFakeHerdrCore<T>(available: boolean, run: () => Promise<T>) {
 	const dir = createTestDir();
 
 	if (available) writeExecutable(dir, "herdr-core", "#!/bin/sh\nexit 0\n");
@@ -187,7 +182,7 @@ async function withFakeHerdrCore<T>(available: boolean, run: () => Promise<T>): 
 	}
 }
 
-function registerCoreTool(runtime: SubagentToolRuntime): RecordedTool {
+function registerCoreTool(runtime: SubagentToolRuntime) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentCoreTools(recorder, () => true, runtime);
 	const tool = recorder.tools.get("subagent");
@@ -245,8 +240,6 @@ void describe("coordinator-turn launch hardening", () => {
 	});
 
 	void it("selects interactive and fallback background launch paths and preserves launch context", async () => {
-		// The startup prompt has ended, so a UI session with an interactive agent
-		// must retain the pane path instead of being forced into a background run.
 		markInitialPromptLaunchComplete();
 		const defs: AgentDefaults = { spawning: false, mode: "interactive", async: true };
 		const records: LaunchRecord[] = [];
@@ -276,7 +269,6 @@ void describe("coordinator-turn launch hardening", () => {
 		assert.equal(records[0]?.kind, "interactive");
 		assert.deepEqual(watchKinds, ["interactive"], "interactive launches must use the interactive watcher");
 		assert.equal(records[0]?.context.parentModelRef, "provider/model");
-		// The recorder negotiates "off"; the assertion proves the parent level is captured, not a specific value.
 		assert.equal(records[0]?.context.parentThinking, "off");
 		assert.equal(records[0]?.context.autoExit, undefined);
 
@@ -423,9 +415,6 @@ void describe("coordinator-turn launch hardening", () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
 		process.env.TEST_MARKER_MAP = JSON.stringify({ "1": "VF-GOOD", "2": "VF-MID" });
-		// The fake candidates write argv captures into TEST_CAPTURE_DIR. It is
-		// not a tracked key, so another suite can leak a stale value pointing
-		// at a deleted directory; point it at this test's own fixture.
 		process.env.TEST_CAPTURE_DIR = captureDir;
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
@@ -529,12 +518,10 @@ void describe("coordinator-turn launch hardening", () => {
 				},
 			};
 
-			// Every handler answers; the guidance is the message whichever handler attached it.
 			const message = (await recorder.emitAndCollect(start, ctx)).find((result) => result?.message)?.message;
 
 			assert.ok(message);
 
-			// The roster guidance is plain text by contract; join defensively so block content cannot pass silently.
 			const content = Array.isArray(message.content)
 				? message.content.map((block) => (block.type === "text" ? block.text : "")).join("")
 				: message.content;

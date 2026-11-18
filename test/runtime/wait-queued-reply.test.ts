@@ -14,31 +14,19 @@ import { afterEach, assert, describe, it } from "../support/index.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../support/project.ts";
 import { PARENT_INBOX, receiverHarness, textOf, waitFor } from "../support/message-receiver-harness.ts";
 
-/**
- * No wait cycle after a queued reply (ADR 0006, "Questions"; astra final
- * review 2, P1): a reply to a child's question that comes back "queued" is not
- * an answer yet. The child's real receiver, busy without a run, holds the
- * reply past the receipt wait and decides later. Until its receipt says
- * "accepted", the parent's wait for the child's result stays refused; a late
- * "dropped" keeps the question open and names the receiver's reason. The immediate
- * receipts: `wait-question-cycle.test.ts`.
- */
-
 const QUESTION_ID = "m-0a0b0c0d";
 
 const SENDER = { inbox: PARENT_INBOX, name: "root", agent: "", cwd: "/repo" };
 
 const WAIT_ERROR_SCHEMA = Type.Object({ error: Type.Optional(Type.String()) });
 
-/** The error code of a wait result, or undefined for a granted wait; fails the test on malformed details. */
-function errorOf(result: AgentToolResult<unknown>): string | undefined {
+function errorOf(result: AgentToolResult<unknown>) {
 	if (!Value.Check(WAIT_ERROR_SCHEMA, result.details)) throw new Error("The wait result has malformed details.");
 
 	return result.details.error;
 }
 
-/** The child at `sessionFile`, running in the background. */
-function runningChild(sessionFile: string): RunningSubagent {
+function runningChild(sessionFile: string) {
 	const result: SubagentResult = {
 		name: "asker",
 		task: "Import",
@@ -48,7 +36,7 @@ function runningChild(sessionFile: string): RunningSubagent {
 		elapsed: 1,
 	};
 
-	return {
+	const runningSubagent: RunningSubagent = {
 		id: `asker-${Math.random()}`,
 		name: "asker",
 		task: "Import",
@@ -60,16 +48,15 @@ function runningChild(sessionFile: string): RunningSubagent {
 		sessionFile,
 		completionPromise: Promise.resolve(result),
 	};
+
+	return runningSubagent;
 }
 
-/** The receiver's reason for a duplicate (ADR 0006, "Flow control"). */
 const DUPLICATE_DROP =
 	"the duplicate check dropped it: the same text and kind with the same reply_to from this sender within 10 s";
 
-/** Short enough that a receiver busy without a run leaves the reply "queued". */
 const SHORT_RECEIPT_WAIT = { timeoutMs: 30, pollMs: 5 };
 
-/** The child (its real receiver, busy without a run) asked the parent a question the parent was shown. */
 function busyChildWithQuestion(t: { after(fn: () => void): void }) {
 	startObservationTask(undefined);
 	const h = receiverHarness();
@@ -80,7 +67,6 @@ function busyChildWithQuestion(t: { after(fn: () => void): void }) {
 	recordOpenQuestion({ id: QUESTION_ID, body: "Which schema?", askedAt: Date.now() });
 	const running = runningChild(h.sessionFile);
 	setRunningSubagentForTest(running);
-	// The parent's receiver showed the child's question.
 	noteChildQuestionShown(
 		{ id: QUESTION_ID, kind: "question", from: { inbox: inboxPathForSession(h.sessionFile) } },
 		"child",
@@ -102,14 +88,12 @@ async function queuedReply(h: ReturnType<typeof receiverHarness>) {
 	return sent.messageId;
 }
 
-/** The receiver wrote its late receipt (`receipts/<letter id>.json`, `src/session/inbox.ts`); nobody read it yet. */
 async function lateReceiptWritten(h: ReturnType<typeof receiverHarness>, id: string) {
 	h.setIdle(true);
 	await waitFor(() => existsSync(join(h.inbox, "receipts", `${id}.json`)), "the late receipt");
 }
 
-/** The ledger entry for the child's question as the runtime before queued replies wrote it; a /reload keeps the slot. */
-function reloadedOldEntry(inbox: string): void {
+function reloadedOldEntry(inbox: string) {
 	globalThis.piSubagentsUnansweredChildQuestionsV1 = new Map([
 		[inbox, { questionId: QUESTION_ID, shownAt: Date.now() }],
 	]);
@@ -140,7 +124,6 @@ void describe("a wait for a child's result after a queued reply to its question"
 		assert.equal(openQuestion(), undefined, "the child's receiver took the reply as the answer");
 	});
 
-	// fable final review 2, closure: a /reload keeps the slot, and the entries the previous runtime wrote in it.
 	void it("refuses the wait for an entry the runtime before a reload wrote, without queued replies", async (t) => {
 		const { h, running } = busyChildWithQuestion(t);
 
@@ -168,7 +151,6 @@ void describe("a wait for a child's result after a queued reply to its question"
 	void it("keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason", async (t) => {
 		const { h, running } = busyChildWithQuestion(t);
 
-		// The child's receiver saw the same reply moments ago, so it drops this one as a duplicate when it takes it.
 		const receiverSlot = globalThis.piSubagentsMessageReceiverV1;
 		assert.ok(receiverSlot);
 		duplicateRefusal(receiverSlot, {

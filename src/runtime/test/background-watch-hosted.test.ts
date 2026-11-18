@@ -4,12 +4,8 @@ import type { ProcessProbe } from "../process-group-liveness.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../../types.ts";
 import { assert, createSessionFile, createTestDir, it } from "../../../test/support/index.ts";
 
-// A background child that a herdr-core terminal hosts reports its exit through hc a moment after its process group
-// ended (README "herdr-core children"); the watcher waits a bounded time for that report.
-
 const GROUP_PID = 4242;
 
-/** The hosted terminal's program as the watcher sees it: an exit that a test reports when it chooses. */
 class HostedChildStandIn extends EventEmitter implements BackgroundChildProcess {
 	readonly pid = GROUP_PID;
 
@@ -25,21 +21,20 @@ class HostedChildStandIn extends EventEmitter implements BackgroundChildProcess 
 
 	signalCode: NodeJS.Signals | null = null;
 
-	kill(): boolean {
+	kill() {
 		return true;
 	}
 
-	ref(): void {}
+	ref() {}
 
-	unref(): void {}
+	unref() {}
 
-	report(code: number): void {
+	report(code: number) {
 		this.exitCode = code;
 		this.emit("exit", code, null);
 	}
 }
 
-/** The kernel reports the group gone from the start: the program already ended. */
 const goneGroupProbe: ProcessProbe = {
 	platform: "linux",
 	kill: () => {
@@ -47,10 +42,10 @@ const goneGroupProbe: ProcessProbe = {
 	},
 };
 
-function hostedRunning(child: BackgroundChildProcess): RunningSubagent {
+function hostedRunning(child: BackgroundChildProcess) {
 	const dir = createTestDir();
 
-	return {
+	const runningSubagent: RunningSubagent = {
 		id: "hosted",
 		name: "hosted",
 		task: "Task",
@@ -64,6 +59,8 @@ function hostedRunning(child: BackgroundChildProcess): RunningSubagent {
 		hostedTerminal: "t7",
 		noSession: false,
 	};
+
+	return runningSubagent;
 }
 
 const runtime = { cleanupNoSessionSessionFile: () => {}, terminateBackgroundChildProcess: () => {} };
@@ -77,7 +74,6 @@ void it("waits for a hosted child's exit report that follows the end of its grou
 		hostedExitReportGraceMs: 10_000,
 	});
 
-	// Two of the watcher's one-second polls see the group gone before hc reports. The report brings the output tail.
 	setTimeout(() => {
 		running.stdoutTail = "error: no API key for provider";
 		running.stderrTail = running.stdoutTail;
@@ -99,7 +95,6 @@ void it("ends the watch without the report once the grace after the group's end 
 		hostedExitReportGraceMs: 1500,
 	});
 
-	// No exit code and no sidecar: the runtime's default failure code.
 	assert.equal(result.exitCode, 1);
 	assert.ok(Date.now() - started >= 1500, "the watch waited for the grace");
 });

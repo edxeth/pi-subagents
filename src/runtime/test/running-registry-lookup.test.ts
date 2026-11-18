@@ -4,8 +4,8 @@ import { findRunningSubagent, findTrackedSubagent } from "../running-registry.ts
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../../../test/support/project.ts";
 
-function makeRunning(id: string, name: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(id: string, name: string, overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id,
 		name,
 		task: "Look things up",
@@ -17,6 +17,8 @@ function makeRunning(id: string, name: string, overrides: Partial<RunningSubagen
 		sessionFile: `/tmp/${id}.jsonl`,
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
 function cacheFinished(running: RunningSubagent, result: Partial<SubagentResult> = {}) {
@@ -32,8 +34,6 @@ function cacheFinished(running: RunningSubagent, result: Partial<SubagentResult>
 	});
 }
 
-// Lookup resolution order under both registries: id first, then exact name,
-// then case-insensitive name; ambiguous names refuse instead of guessing.
 void describe("subagent lookup resolution", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();

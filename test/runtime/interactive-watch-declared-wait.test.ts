@@ -5,25 +5,17 @@ import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
-/**
- * The interactive clock during a pane child's declared wait for its parent's
- * answer (`src/session/answer-wait-sidecar.ts`; ADR 0006, "Questions"): an
- * auto-exit child that holds its pane open produces nothing, but it declared
- * the hold and its deadline, so the hold counts as progress; and the record a
- * stopped pane child left behind ends with its run.
- */
-
 const dirs: string[] = [];
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
 	return createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]);
 }
 
-function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "pane-child",
 		name: "pane-child",
 		task: "Ask, then hold for the answer",
@@ -37,6 +29,8 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = 
 		surface: "pi-subagents-nonexistent-surface",
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
 void describe("interactive watcher idle clock during a declared wait", () => {
@@ -45,10 +39,8 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 	});
 
 	void it("counts a pane child's declared wait for the parent's answer as progress, up to its deadline", () => {
-		// An interactive auto-exit child holds its pane open for the answer and produces nothing while it waits.
 		const sessionFile = makeSession();
 
-		// The run started a while ago: the credit reaches the tick's instant, which lies after the start.
 		const running = makeRunning(sessionFile, {
 			timeoutBudget: { idleTimeoutSeconds: 60 },
 			startTime: Date.now() - 5_000,
@@ -75,7 +67,6 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 
 	void it("discards the declaration a stopped pane child left behind", async () => {
 		const sessionFile = makeSession();
-		// The pane was killed on its budget while it held for the answer; its declaration outlived it.
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
 		const running = makeRunning(sessionFile, {

@@ -18,8 +18,7 @@ import {
 import { writeSubagentLaunchMetadataEntryForTest } from "../../../test/support/project.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
 
-/** Skills named by persisted metadata must exist in the test's own agent configuration. */
-function createSkillFixtureDir(): string {
+function createSkillFixtureDir() {
 	const dir = createTestDir();
 
 	for (const name of ["context7", "tdd"]) {
@@ -34,12 +33,11 @@ function createSkillFixtureDir(): string {
 	return dir;
 }
 
-/** A neutral resume runtime whose watchers settle immediately. */
-function createResumeRuntime(): ResumeServiceRuntime {
+function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -49,11 +47,13 @@ function createResumeRuntime(): ResumeServiceRuntime {
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),
 	};
+
+	return resumeServiceRuntime;
 }
 
 isolateAmbientSpawnGrant();
 
-async function readNonEmptyFileEventually(path: string): Promise<string> {
+async function readNonEmptyFileEventually(path: string) {
 	let lastText = "";
 
 	for (let attempt = 0; attempt < 50; attempt++) {
@@ -70,7 +70,7 @@ async function readNonEmptyFileEventually(path: string): Promise<string> {
 	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
 }
 
-function writeCapturePi(dir: string, envLog: string): string {
+function writeCapturePi(dir: string, envLog: string) {
 	return writeExecutable(
 		dir,
 		"capture-pi",
@@ -78,7 +78,7 @@ function writeCapturePi(dir: string, envLog: string): string {
 	);
 }
 
-async function resumeAndCapture(dir: string, skills: string | undefined): Promise<string> {
+async function resumeAndCapture(dir: string, skills: string | undefined) {
 	const envLog = join(dir, `env-${Math.random().toString(36).slice(2)}.log`);
 	const bin = writeCapturePi(dir, envLog);
 	const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;

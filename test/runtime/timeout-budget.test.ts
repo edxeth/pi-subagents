@@ -13,8 +13,8 @@ import { resolveSubagentTimeoutState } from "../../src/launch/policy.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { assert, describe, it } from "../support/index.ts";
 
-function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "budget",
 		name: "budget-child",
 		task: "work",
@@ -26,6 +26,8 @@ function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent 
 		sessionFile: "/tmp/does-not-exist.jsonl",
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
 void describe("timeout budget math", () => {
@@ -42,7 +44,6 @@ void describe("timeout budget math", () => {
 
 	void it("expires the idle budget from the last progress, not from launch", () => {
 		const budget = { idleTimeoutSeconds: 10 };
-		// Running for 60s but active 3s ago: the idle budget is not spent.
 		assert.equal(findExpiredTimeoutBudget(budget, 0, 57_000, 60_000), null);
 		assert.deepEqual(findExpiredTimeoutBudget(budget, 0, 50_000, 60_000), {
 			kind: "idle-timeout",
@@ -79,8 +80,6 @@ void describe("timeout budget math", () => {
 			timeoutWrapUpDeadlineAt: 1_010_000,
 		});
 
-		// Report-only output after the pinned deadline was set renews the idle clock,
-		// but the pinned deadline still decides the hard verdict.
 		running.lastProgressAt = 1_009_000;
 		assert.deepEqual(checkSubagentTimeout(running, 1_010_000), {
 			kind: "idle-timeout",
@@ -106,7 +105,6 @@ void describe("timeout budget math", () => {
 	void it("restarts the idle clock when the nested-tool stamp changes, after a baseline", () => {
 		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
 
-		// A stamp an earlier run left behind is the baseline, not new work.
 		observeProgressStamp(running, "41:7", running.startTime + 1_000);
 		assert.equal(running.lastProgressAt, undefined);
 
@@ -116,7 +114,6 @@ void describe("timeout budget math", () => {
 		observeProgressStamp(running, "52:1", running.startTime + 3_000);
 		assert.equal(running.lastProgressAt, running.startTime + 3_000);
 
-		// The child removes the file at shutdown; a missing stamp is no progress.
 		observeProgressStamp(running, undefined, running.startTime + 4_000);
 		assert.equal(running.lastProgressAt, running.startTime + 3_000);
 		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 13_000), {
@@ -136,7 +133,6 @@ void describe("timeout budget math", () => {
 		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
 		const wait = { questionId: "m-1a2b3c4d", deadlineAt: running.startTime + 60_000, runStartedAt: running.startTime };
 
-		// The wait keeps both idle deadlines ahead of the clock while it runs.
 		creditDeclaredWait(running, wait, running.startTime + 15_000);
 		assert.equal(running.lastProgressAt, running.startTime + 15_000);
 		assert.equal(checkSubagentTimeout(running, running.startTime + 15_000), null);
@@ -151,7 +147,6 @@ void describe("timeout budget math", () => {
 			null,
 		);
 
-		// Past the deadline the credit stops: a child still waiting is silent from the deadline on.
 		creditDeclaredWait(running, wait, running.startTime + 65_000);
 		assert.equal(running.lastProgressAt, running.startTime + 60_000);
 		assert.equal(checkSubagentTimeout(running, running.startTime + 69_000), null);
@@ -172,7 +167,6 @@ void describe("timeout budget math", () => {
 	void it("ignores a wait that another run of the session declared", () => {
 		const running = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 } });
 
-		// A run killed mid-wait leaves its record behind; the resumed run must not inherit the credit.
 		creditDeclaredWait(
 			running,
 			{ questionId: "m-1a2b3c4d", deadlineAt: running.startTime + 60_000, runStartedAt: running.startTime - 1 },
@@ -233,8 +227,6 @@ void it("keeps warning deadlines out once a wrap-up phase is running", () => {
 		lastProgressAt: 1_030_000,
 	});
 
-	// The idle warn mark (1_060_000) is gone; only the hard idle deadline
-	// from the last child progress remains to arm.
 	assert.equal(getSubagentNextDeadlineAt(running), 1_090_000);
 });
 
@@ -299,7 +291,6 @@ void describe("timeout outcome text", () => {
 		assert.doesNotMatch(text, /Mapped the auth flow/);
 	});
 
-	// The refusal text itself is pinned through delivery in src/runtime/test/timeout-result-delivery.test.ts.
 	void it("offers a resume under the same limit only when the agent allows a resume", () => {
 		const outcome = { ...base, timedOut: "timeout", timedOutAfter: 900 } as const;
 

@@ -36,12 +36,10 @@ function waitForResult(
 	return waitForSubagentForTest({ id: running.id });
 }
 
-/** Armed timers that keep the process alive; unref'd timers are not listed. */
-function countActiveTimers(): number {
+function countActiveTimers() {
 	return process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
 }
 
-/** A background child whose completion the test resolves by hand, and the function that resolves it. */
 function pendingChild(id: string) {
 	let resolveCompletion!: (result: SubagentResult) => void;
 
@@ -309,7 +307,6 @@ void describe("subagent wait behavior", () => {
 			textOf(waited),
 			/Which API version should I use\?\n\nWarning: background sub-agent ".*" runs as a plain process, not in a herdr-core terminal: herdr-core terminal t7 reports no program pid\./,
 		);
-		// The details carry the message as the parent's terminal shows it, with the same warning.
 		assert.match(detailsOf(waited).message ?? "", /runs as a plain process, not in a herdr-core terminal/);
 	});
 
@@ -517,7 +514,6 @@ void describe("subagent wait behavior", () => {
 
 		const cached = getCompletedSubagentResultForTest(running.id);
 		assert.ok(cached, "the routed completion must be cached");
-		// An awaited-but-undelivered cache entry belongs to another sync call.
 		cached.deliveryState = "awaited";
 		cached.deliveredTo = null;
 
@@ -625,8 +621,6 @@ void describe("subagent wait behavior", () => {
 
 		const text = textOf(waited);
 		assert.match(text, /stopped early as instructed by its context-warning policy/);
-		// Neither the command nor the path: both let a model route around the
-		// guard with bash. The operator still gets the path from details.
 		assert.doesNotMatch(text, /Session: \/tmp\/warned-child\.jsonl/);
 		assert.doesNotMatch(text, /Resume: pi --session/);
 	});
@@ -646,8 +640,6 @@ void describe("subagent wait behavior", () => {
 
 		const text = textOf(waited);
 		assert.doesNotMatch(text, /not a failure/);
-		// The context is spent, but a provider error is often transient, so the
-		// parent keeps the cheap retry and is told which option is usually better.
 		assert.match(text, /context window is spent/);
 		assert.match(text, /fresh subagent is usually better/);
 		assert.match(text, /Resume: pi --session/);

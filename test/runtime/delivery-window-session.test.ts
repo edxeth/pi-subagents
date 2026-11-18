@@ -8,22 +8,11 @@ import { receiverSdkSession } from "../support/receiver-sdk-session.ts";
 import { assistantMessage } from "../tools/agent-loop-messages.ts";
 import { letter, NO_POLL_MS, PARENT_INBOX, textOf, waitFor } from "../support/message-receiver-harness.ts";
 
-/**
- * The delivery window against a real Pi session (ADR 0006, "Flow control";
- * found in review with the installed Pi 1.4.0): one model request never holds
- * more than one window of letters plus its last letter, also under
- * `steeringMode: all` with another extension's slow handler between Pi taking
- * its queued steers and the request (`turn_end`; `turn_start` on the first
- * turn of a run, which Pi emits before its first steer poll), and on the first
- * request after a crash, where claimed letters are shown again.
- */
-
-/** One window (8 KiB) plus the last letter that may cross it (a maximum letter, about 2.5 KiB). */
 const REQUEST_BOUND_BYTES = 8192 + 2560;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function fourNotes(inbox: string, batch: number): void {
+function fourNotes(inbox: string, batch: number) {
 	for (let index = 0; index < 4; index += 1) {
 		writeLetter(
 			inbox,
@@ -32,8 +21,7 @@ function fourNotes(inbox: string, batch: number): void {
 	}
 }
 
-/** The letter bytes after the last assistant message of a model context: what its next request adds. */
-function lettersSinceAnswer(messages: ReturnType<SessionManager["buildSessionContext"]>["messages"]): number {
+function lettersSinceAnswer(messages: ReturnType<SessionManager["buildSessionContext"]>["messages"]) {
 	let bytes = 0;
 
 	for (const message of messages) {
@@ -46,16 +34,15 @@ function lettersSinceAnswer(messages: ReturnType<SessionManager["buildSessionCon
 	return bytes;
 }
 
-function fill(inbox: string): void {
+function fill(inbox: string) {
 	for (let index = 0; index < 20; index += 1) {
 		writeLetter(inbox, letter({ body: `item ${index} ${"x".repeat(2000)}`, sentAt: Date.now() + index }));
 	}
 }
 
-/** The most letter bytes the session recorded between two assistant messages. */
 function maxBytesBetweenRequests(
 	entries: ReadonlyArray<{ type: string; customType?: string; content?: unknown; message?: { role: string } }>,
-): number {
+) {
 	let bytes = 0;
 	let max = 0;
 
@@ -96,7 +83,6 @@ void describe("one model request holds at most one delivery window (real Pi sess
 
 		const entries = h.session.sessionManager.getEntries();
 		assert.ok(maxBytesBetweenRequests(entries) <= REQUEST_BOUND_BYTES);
-		// Each turn continues with the queued steers, so every letter arrives, one window per request.
 		assert.equal(entries.filter((entry) => entry.type === "custom_message").length, 20);
 		assert.equal(listPendingLetters(h.inbox).length, 0);
 	});
@@ -111,7 +97,6 @@ void describe("one model request holds at most one delivery window (real Pi sess
 			await waitFor(() => h.replies === 1, "the first request");
 			fill(h.inbox);
 			await pause(150);
-			// The abandoned run never settles, as in the crash fixture of claimed-letter-recovery.test.ts.
 			await h.crash();
 
 			const resumed = await receiverSdkSession(t, { persisted: true, dir: h.dir });
@@ -154,7 +139,6 @@ void describe("one model request holds at most one delivery window (real Pi sess
 					pi.on("turn_start", async () => {
 						turnStarts += 1;
 
-						// The second turn's request is held and steers queue behind it, one per turn.
 						if (turnStarts === 2) {
 							holdSecondReply?.();
 							await pause(150);
@@ -191,7 +175,6 @@ void describe("one model request holds at most one delivery window (real Pi sess
 	});
 });
 
-// Found in review: the next request is built from Pi's projection of the active branch, not from every entry.
 void describe("the window counts what the next request holds in Pi's projection", () => {
 	void it("after the operator navigates back past the model's last answer", { timeout: 20_000 }, async (t) => {
 		const h = await receiverSdkSession(t, { persisted: true });
@@ -210,7 +193,6 @@ void describe("the window counts what the next request holds in Pi's projection"
 			);
 
 		assert.ok(answered);
-		// The active branch ends with the four notes again; the answer to them is on the branch left behind.
 		assert.equal((await h.session.navigateTree(answered.id, { summarize: false })).cancelled, false);
 
 		fourNotes(h.inbox, 2);
@@ -228,7 +210,6 @@ void describe("the window counts what the next request holds in Pi's projection"
 		}
 
 		const failed = session.appendMessage(assistantMessage("error", "overloaded"));
-		// What Pi's retry does (`AgentSession._omitRecoveryAttempt`): the retry request holds the four notes again.
 		session.appendContextEdit(failed, null);
 
 		assert.equal(
@@ -238,14 +219,11 @@ void describe("the window counts what the next request holds in Pi's projection"
 	});
 });
 
-// Found in review: a session without a file never records a letter on disk, so it must be deleted once the session
-// holds it, or its sender's in-flight limit counts it as unread and refuses the request that would wake the receiver.
 void describe("a receiver whose session has no file frees held letters for their sender", () => {
 	void it(
 		"while idle, in the drain that shows them, without waiting for a settle or a poll",
 		{ timeout: 20_000 },
 		async (t) => {
-			// Only the folder watcher drains here: the 1 s backstop poll would leave the sender refused until it runs.
 			const h = await receiverSdkSession(t, { pollIntervalMs: NO_POLL_MS });
 			await h.session.prompt("initial task");
 

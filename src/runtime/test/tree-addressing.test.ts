@@ -4,25 +4,6 @@ import { envelopeRelationOf, isDescendantOf, memberFactsIn, treePath, type TreeM
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { ENUMERATION_TREE, memberFacts } from "../../../test/support/message-tree.ts";
 
-/**
- * Addressing and relation derivation over an enumerated fixture tree (ADR
- * 0006, "Topology and the tool" item 2 and "Identity"; ticket 12), and who a
- * member may observe (ADR 0006, "Observation"; ticket 13). The repository has
- * no property-testing library, so, like the rules enumeration of ticket 07,
- * every address form for every sender or observer is checked against a
- * brute-force oracle that works on the fixture's parent table directly.
- *
- *     root
- *     ├── a lead (worker)
- *     │   ├── b fixer (worker)
- *     │   └── c scout (scout)
- *     │       └── e fixer (worker)
- *     ├── d Review (reviewer)
- *     │   ├── f scout (scout)
- *     │   └── g lead (worker, exited)
- *     └── h gone (worker, exited)
- */
-
 interface Fixture {
 	id: string;
 	parent: string | undefined;
@@ -41,7 +22,7 @@ const NAMES = {
 	f: "scout",
 } satisfies Record<string, string>;
 
-function nameOf(id: string): string {
+function nameOf(id: string) {
 	const name = Object.entries(NAMES).find(([key]) => key === id)?.[1];
 
 	if (name === undefined) throw new Error(`No fixture name for ${id}.`);
@@ -57,11 +38,11 @@ const FIXTURE: readonly Fixture[] = [
 
 const IDS = FIXTURE.map((entry) => entry.id);
 
-function inboxOf(id: string): string {
+function inboxOf(id: string) {
 	return `/t/${id}.jsonl.inbox`;
 }
 
-function fixture(id: string): Fixture {
+function fixture(id: string) {
 	const found = FIXTURE.find((entry) => entry.id === id);
 
 	if (!found) throw new Error(`No fixture member ${id}.`);
@@ -84,7 +65,7 @@ const MEMBERS: readonly TreeMember[] = FIXTURE.map((entry) => ({
 	messageFrom: undefined,
 }));
 
-function member(id: string): TreeMember {
+function member(id: string) {
 	const found = MEMBERS.find((candidate) => candidate.id === id);
 
 	if (!found) throw new Error(`No member ${id}.`);
@@ -92,10 +73,7 @@ function member(id: string): TreeMember {
 	return found;
 }
 
-// ---- Oracle: the fixture's parent table, transitive closure by repetition, paths by recursion. ----
-
-/** Every (ancestor, descendant) pair: start with parent links, add pairs until nothing changes. */
-function ancestorPairs(): Set<string> {
+function ancestorPairs() {
 	const pairs = new Set(
 		FIXTURE.flatMap((entry) => (entry.parent === undefined ? [] : [`${entry.parent}>${entry.id}`])),
 	);
@@ -125,7 +103,7 @@ function ancestorPairs(): Set<string> {
 
 const ANCESTORS = ancestorPairs();
 
-function oracleRelations(owner: string, other: string): string[] {
+function oracleRelations(owner: string, other: string) {
 	if (owner === other) return [];
 	const relations: string[] = [];
 	const ownerParent = fixture(owner).parent;
@@ -143,24 +121,26 @@ function oracleRelations(owner: string, other: string): string[] {
 	return relations;
 }
 
-function oraclePath(id: string): string {
+function oraclePath(id: string) {
 	const { parent, name } = fixture(id);
 
-	return parent === undefined ? "root" : `${oraclePath(parent)}/${name}`;
+	const path: string = parent === undefined ? "root" : `${oraclePath(parent)}/${name}`;
+
+	return path;
 }
 
 type Expected = { id: string } | { refusal: "unknown" | "ambiguous" | "self" };
 
-function oracleResolve(self: string, address: string): Expected {
+function oracleResolve(self: string, address: string) {
 	const to = address.trim();
 
-	if (!to) return { refusal: "unknown" };
+	if (!to) return { refusal: "unknown" } satisfies Expected;
 	let found: string | undefined;
 
 	if (to.toLowerCase() === "parent") {
 		found = fixture(self).parent;
 
-		if (found === undefined) return { refusal: "unknown" };
+		if (found === undefined) return { refusal: "unknown" } satisfies Expected;
 	} else if (to.toLowerCase() === "root") {
 		found = "root";
 	} else if (IDS.includes(to)) {
@@ -179,37 +159,36 @@ function oracleResolve(self: string, address: string): Expected {
 			if (candidates.length > 0) break;
 		}
 
-		if (candidates.length === 0) return { refusal: "unknown" };
+		if (candidates.length === 0) return { refusal: "unknown" } satisfies Expected;
 
-		if (candidates.length > 1) return { refusal: "ambiguous" };
+		if (candidates.length > 1) return { refusal: "ambiguous" } satisfies Expected;
 		found = candidates[0];
 	}
 
-	return found === self ? { refusal: "self" } : { id: found };
+	return found === self ? ({ refusal: "self" } satisfies Expected) : ({ id: found } satisfies Expected);
 }
 
-// ---- The implementation under test. ----
+function addressing(self: string, lastNamed: ReadonlyMap<string, string> = new Map()) {
+	const treeAddressing: TreeAddressing = { members: MEMBERS, self: member(self), lastNamed, reachable: () => true };
 
-function addressing(self: string, lastNamed: ReadonlyMap<string, string> = new Map()): TreeAddressing {
-	return { members: MEMBERS, self: member(self), lastNamed, reachable: () => true };
+	return treeAddressing;
 }
 
-function actualResolve(self: string, to: string): Expected {
+function actualResolve(self: string, to: string) {
 	const resolved = resolveTreeAddress(addressing(self), to);
 
-	if (resolved.member) return { id: resolved.member.id };
+	if (resolved.member) return { id: resolved.member.id } satisfies Expected;
 
-	if (/ is you;/.test(resolved.refusal)) return { refusal: "self" };
+	if (/ is you;/.test(resolved.refusal)) return { refusal: "self" } satisfies Expected;
 
-	if (/ names \d+ members; use an id: /.test(resolved.refusal)) return { refusal: "ambiguous" };
+	if (/ names \d+ members; use an id: /.test(resolved.refusal)) return { refusal: "ambiguous" } satisfies Expected;
 
 	assert.match(resolved.refusal, /is not a member you can reach\. You can reach: /);
 
-	return { refusal: "unknown" };
+	return { refusal: "unknown" } satisfies Expected;
 }
 
-/** Every address form for every member, plus the keywords and words that name nobody. */
-function addresses(): string[] {
+function addresses() {
 	const forms = FIXTURE.flatMap((m) => [
 		m.id,
 		m.name,
@@ -250,7 +229,6 @@ void describe("tree relations over an enumerated tree (ADR 0006, Identity; ticke
 		}
 	});
 
-	// The rules of ticket 07 were proven against message-tree.ts; the directory's relations must be the same facts.
 	void it("agrees with the facts the ticket 07 rule enumeration used, on its own fixture tree", () => {
 		for (const owner of ENUMERATION_TREE.map((m) => m.id)) {
 			for (const other of ENUMERATION_TREE.map((m) => m.id)) {
@@ -313,7 +291,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 	});
 
 	void it("refuses an ambiguous name with every candidate's agent, id and tree path", () => {
-		// Neither scout is family of root, so they follow tree path order, like the list of an unknown address.
 		assert.deepEqual(resolveTreeAddress(addressing("root"), "scout"), {
 			refusal:
 				'Refused: "scout" names 2 members; use an id: scout (scout, id f, root/Review/scout), scout (scout, id c, root/lead/scout).',
@@ -326,7 +303,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 	});
 
 	void it("refuses a name that now names another member than the one this sender last messaged under it", () => {
-		// b last messaged g as "lead"; g has exited and the running a holds the name now.
 		const stale = resolveTreeAddress(addressing("b", new Map([["lead", "g"]])), "lead");
 
 		assert.deepEqual(stale, {
@@ -345,7 +321,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 		);
 	});
 
-	// Review round 1: every spelling resolution accepts is checked, so another case cannot slip past the memory.
 	void it("refuses a stale name or path in any case that resolution accepts, and keeps exact-case names apart", () => {
 		const memory = new Map([
 			["lead", "g"],
@@ -368,7 +343,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 			);
 		}
 
-		// Two members whose names differ only in case: an exact name never borrows the other spelling's memory.
 		const pair: TreeMember[] = [
 			...MEMBERS,
 			{ ...member("b"), id: "u", name: "Scout", inbox: "/t/u.inbox", parentInbox: inboxOf("h") },
@@ -385,7 +359,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 		assert.match(resolveTreeAddress(exact, "scout").refusal ?? "", /names 2 members/);
 	});
 
-	// Review round 1: the candidates are the reachable ones, family first.
 	void it("lists only the reachable candidates of an ambiguous name, family first", () => {
 		const fromD: TreeAddressing = { members: MEMBERS, self: member("d"), lastNamed: new Map(), reachable: () => true };
 
@@ -409,16 +382,19 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 		);
 	});
 
-	// Review round 2: an exited member cannot take a message, so it is never suggested as an alternative.
 	void it("suggests no ended member of an ambiguous name, and lists who is reachable instead", () => {
-		const twin = (id: string): TreeMember => ({
-			...member("b"),
-			id,
-			name: "twin",
-			inbox: `/t/${id}.inbox`,
-			parentInbox: inboxOf("a"),
-			running: false,
-		});
+		const twin = (id: string) => {
+			const treeMember: TreeMember = {
+				...member("b"),
+				id,
+				name: "twin",
+				inbox: `/t/${id}.inbox`,
+				parentInbox: inboxOf("a"),
+				running: false,
+			};
+
+			return treeMember;
+		};
 
 		const fromA: TreeAddressing = {
 			members: [...MEMBERS, twin("x1"), twin("x2")],
@@ -446,7 +422,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 			members: [...MEMBERS, ...many],
 			self: member("a"),
 			lastNamed: new Map(),
-			// Everyone but the sibling d.
 			reachable: (candidate) => candidate.id !== "d",
 		};
 
@@ -458,7 +433,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 		);
 		assert.doesNotMatch(refusal, /Review \(reviewer/, "a member whose rules refuse is not listed");
 		assert.doesNotMatch(refusal, /gone \(|id [gh][,)]/, "an exited member is not listed");
-		// parent, b, c, e, f and the 25 others: 30 reachable members.
 		assert.match(refusal, /, and 10 more\.$/);
 		assert.equal((refusal.match(/\(/g) ?? []).length, 19, "20 entries: parent and 19 described members");
 	});
@@ -472,45 +446,41 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 	});
 });
 
-// ---- Observation (ADR 0006, "Observation"; ticket 13): the same resolver, then the descendant rule. ----
-
 type Observed = { id: string } | { refusal: "unknown" | "ambiguous" | "self" | "not-below" };
 
-function oracleObserve(self: string, to: string): Observed {
+function oracleObserve(self: string, to: string) {
 	const found = oracleResolve(self, to);
 
 	if (!("id" in found)) return found;
 
-	return ANCESTORS.has(`${self}>${found.id}`) ? found : { refusal: "not-below" };
+	return ANCESTORS.has(`${self}>${found.id}`) ? found : ({ refusal: "not-below" } satisfies Observed);
 }
 
 function observerView(self: string, lastNamed: ReadonlyMap<string, string> = new Map()) {
 	return { members: MEMBERS, self: member(self), lastNamed };
 }
 
-function actualObserve(self: string, to: string): Observed {
+function actualObserve(self: string, to: string) {
 	const resolved = resolveObservedMember(observerView(self), to);
 
-	if (resolved.member) return { id: resolved.member.id };
+	if (resolved.member) return { id: resolved.member.id } satisfies Observed;
 
-	if (/ is you; /.test(resolved.refusal)) return { refusal: "self" };
+	if (/ is you; /.test(resolved.refusal)) return { refusal: "self" } satisfies Observed;
 
-	if (/ names \d+ members[;,] /.test(resolved.refusal)) return { refusal: "ambiguous" };
+	if (/ names \d+ members[;,] /.test(resolved.refusal)) return { refusal: "ambiguous" } satisfies Observed;
 
-	if (/ is not below you in the tree: /.test(resolved.refusal)) return { refusal: "not-below" };
+	if (/ is not below you in the tree: /.test(resolved.refusal)) return { refusal: "not-below" } satisfies Observed;
 
 	assert.match(resolved.refusal, /is not a member you can observe\. You can observe: /);
 
-	return { refusal: "unknown" };
+	return { refusal: "unknown" } satisfies Observed;
 }
 
-/** Code point order of the tree paths. */
-function byOraclePath(a: string, b: string): number {
+function byOraclePath(a: string, b: string) {
 	return oraclePath(a) < oraclePath(b) ? -1 : oraclePath(a) > oraclePath(b) ? 1 : 0;
 }
 
-/** Running descendants of `self`: its children first, then the rest by tree path. */
-function oracleObservable(self: string): string[] {
+function oracleObservable(self: string) {
 	const below = IDS.filter((id) => ANCESTORS.has(`${self}>${id}`) && fixture(id).running);
 	const rank = (id: string) => (fixture(id).parent === self ? 0 : 1);
 
@@ -545,7 +515,6 @@ void describe("observing in the tree (ADR 0006, Observation; ticket 13)", () => 
 			);
 		}
 
-		// Code point order puts "root/Review" before "root/lead".
 		assert.deepEqual(
 			oracleObservable("root"),
 			["d", "a", "f", "b", "c", "e"],

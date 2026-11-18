@@ -26,25 +26,13 @@ import {
 	worktreeOf,
 } from "../support/worktree-run-end.ts";
 
-/**
- * Resuming a worktree child whose start fails. Before the resumed child
- * starts, the identity in `child.json` (proven gone under the claim) is
- * removed, so a sweep cannot take the folder before the new child records its
- * own. A start that fails in a way that proves no child ran (the pane could
- * not be created, the process could not be spawned, the pane launcher
- * reported `.spawn-failed`) puts that identity back, so the same session can
- * be resumed again. A failure after which a child may run (the command may
- * have reached the pane) leaves no identity: the folder is not proven stopped.
- */
-
 isolateAmbientSpawnGrant();
 
-/** What the child-side module does on `session_start`: record its PID and process group in `child.json`. */
 const RECORD_CHILD_IDENTITY =
 	'printf \'{"pid":%s,"pgid":%s}\\n\' "$$" "$(ps -o pgid= -p $$ | tr -d \' \')" > "$PI_SUBAGENT_WORKTREE_RECORDS/child.json"';
 
-function resumeRuntime(fixture: Fixture): ResumeServiceRuntime {
-	return {
+function resumeRuntime(fixture: Fixture) {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
@@ -55,21 +43,17 @@ function resumeRuntime(fixture: Fixture): ResumeServiceRuntime {
 		runningSubagents: new Map(),
 		getParentSession: () => ({ sessionId: "resuming-parent-session", sessionFile: fixture.parentSession }),
 	};
+
+	return resumeServiceRuntime;
 }
 
 interface KeptChild {
 	fixture: Fixture;
 	running: RunningSubagent;
-	/** The identity in `child.json`: a process that is gone. */
 	identity: ProcessIdentity;
 }
 
-/**
- * Launch the writer in `mode` with a fake pi that exits at once, and keep
- * its folder as after its run: `child.json` names a process that is gone and
- * the parent gave the claim up.
- */
-async function keptChild(mode: "background" | "interactive"): Promise<KeptChild> {
+async function keptChild(mode: "background" | "interactive") {
 	const fixture = startWriter(mode);
 
 	if (mode === "interactive") useFakeHerdrCoreTerminal(fixture, true);
@@ -82,11 +66,12 @@ async function keptChild(mode: "background" | "interactive"): Promise<KeptChild>
 	await writeChildIdentity(worktree.recordsFolder, identity);
 	await worktree.claim.release();
 
-	return { fixture, running, identity };
+	const built: KeptChild = { fixture, running, identity };
+
+	return built;
 }
 
-/** Replace the fake herdr-core with one whose `command` fails: `run` cannot open a terminal, or `send` fails. */
-function breakHerdrCore(fixture: Fixture, command: "run" | "send"): void {
+function breakHerdrCore(fixture: Fixture, command: "run" | "send") {
 	if (command === "run") {
 		const failure = `printf '%s\\n' '{"error":{"kind":"internal","message":"no room for a pane","hint":"x"}}' >&2; exit 1`;
 
@@ -98,12 +83,11 @@ function breakHerdrCore(fixture: Fixture, command: "run" | "send"): void {
 	writeFakeHerdrCoreTerminal(fixture, "exit 1");
 }
 
-function resume(fixture: Fixture, running: RunningSubagent): Promise<RunningSubagent> {
+function resume(fixture: Fixture, running: RunningSubagent) {
 	return resumeSubagentSession({ sessionFile: running.sessionFile, task: "Continue." }, resumeRuntime(fixture));
 }
 
-/** The failed resume left the folder, the identity `expected` (null: none), and no claim. */
-async function assertFailedResumeLeft(running: RunningSubagent, expected: ProcessIdentity | null): Promise<void> {
+async function assertFailedResumeLeft(running: RunningSubagent, expected: ProcessIdentity | null) {
 	const { record, recordsFolder } = worktreeOf(running);
 
 	assert.deepEqual(await readChildIdentity(recordsFolder), expected);
@@ -111,22 +95,7 @@ async function assertFailedResumeLeft(running: RunningSubagent, expected: Proces
 	assert.ok(existsSync(record.worktreePath), "the folder stays");
 }
 
-/**
- * A fake herdr-core whose terminals run their command in a process group of their own,
- * as real terminals do. With
- * `failAfterIdentityIn`, the send starts the command, waits until the child
- * wrote `child.json` in that records folder, and then reports a failure.
- *
- * The send starts a reaper in the background and returns at once. The reaper
- * stays outside the pane's group, starts the pane shell in a group of its own,
- * and waits for it (Node keeps running while the spawned child runs, and
- * reaps it when it exits). So the pane shell is reaped at once. Without
- * the reaper, the pane shell is orphaned, and a test runner that is a child
- * subreaper and reaps only at its end (the quality gate's coverage runner)
- * keeps it as a zombie in the pane's group. Proof of stop counts zombies
- * (`src/worktree/liveness.ts`), so the run would never be proven stopped.
- */
-function useDetachedHerdrCore(fixture: Fixture, failAfterIdentityIn?: string): void {
+function useDetachedHerdrCore(fixture: Fixture, failAfterIdentityIn?: string) {
 	const reaper = join(fixture.outer, "pane-reaper.cjs");
 
 	writeFileSync(
@@ -141,18 +110,11 @@ function useDetachedHerdrCore(fixture: Fixture, failAfterIdentityIn?: string): v
 	writeFakeHerdrCoreTerminal(fixture, `'${process.execPath}' '${reaper}' "$3" </dev/null >/dev/null 2>&1 & ${after}`);
 }
 
-/** A second resume of the same session starts its child, which records its own identity, changes a file, and ends. */
-async function assertResumesAgain(
-	fixture: Fixture,
-	running: RunningSubagent,
-	previous: ProcessIdentity,
-): Promise<void> {
+async function assertResumesAgain(fixture: Fixture, running: RunningSubagent, previous: ProcessIdentity) {
 	useFakePi(`${RECORD_CHILD_IDENTITY}\nprintf 'resumed\\n' > resumed.txt`);
 	const resumed = await resume(fixture, running);
 
 	assert.ok(resumed.completionPromise, "the resumed run is watched");
-	// The run end keeps the records either way: a changed run is captured, and the fake herdr-core runs the terminal in
-	// the test runner's process group, so an interactive child is never proven stopped here.
 	assert.ok(runEndNote(await resumed.completionPromise).length > 0, "the resumed run ended");
 	const identity = await readChildIdentity(worktreeOf(running).recordsFolder);
 	assert.ok(identity && identity.pid !== previous.pid, "the resumed child recorded its own identity");
@@ -259,7 +221,6 @@ void describe("resuming a worktree child whose start fails", () => {
 		await assert.rejects(resume(fixture, running), /unterminated quote/);
 		await assertFailedResumeLeft(running, identity);
 
-		// A model ref with a NUL character: Node refuses the spawn arguments before it starts anything.
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		await assert.rejects(
 			resumeSubagentSession(

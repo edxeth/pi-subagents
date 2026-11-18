@@ -364,8 +364,6 @@ void test("a warm priced exactly at one missCost is still admitted", async (t) =
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 
-	// "Stays within one missCost" is inclusive at the bound: a wait whose next
-	// warm is estimated at exactly the whole miss budget still warms once.
 	h.warmer.start({
 		...h.request,
 		plan: { kind: "eligible", ttlMs: 300_000, intervalMs: 270_000, warmCost: 1, missCost: 1, expectedSavings: 0 },
@@ -468,7 +466,6 @@ void test("a republished capture with a fresher write continues the same wait's 
 	await h.tick(270_000);
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "budget-reached" });
 
-	// The provider republishes the same capture after a confirmed native refresh.
 	h.warmer.start({ ...request, cacheWrittenAt: 270_000 });
 	assert.deepEqual(
 		h.warmer.status,

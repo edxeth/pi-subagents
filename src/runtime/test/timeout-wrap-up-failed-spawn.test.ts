@@ -4,7 +4,7 @@ import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import { terminateBackgroundChildProcess } from "../shutdown.ts";
 import { restartSubagentForTimeoutWrapUp } from "../timeout-wrap-up.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../session/session-files.ts";
-import type { RunningSubagent, SubagentResult } from "../../types.ts";
+import type { RunningSubagent } from "../../types.ts";
 import {
 	afterEach,
 	assert,
@@ -16,16 +16,6 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 
-/**
- * The real wrap-up launcher spawns a deliberately missing executable. Node
- * reports that failure as an `error` event on the next tick, after `spawn`
- * returned a child with no pid, so who observes the event across the hand-off
- * from the launcher to the watcher or to the cleanup is what these tests pin.
- *
- * Only the clock is controlled: `Date.now` decides whether the failed start
- * happened before or after the original hard deadline. Spawn, the event and
- * the watcher are real.
- */
 const HARD_BUDGET_S = 10;
 
 const ELAPSED_AT_WRAP_UP_MS = 8000;
@@ -36,8 +26,8 @@ const savedPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 
 const dirs: string[] = [];
 
-function makeMetadata(dir: string): PersistedSubagentLaunchMetadata {
-	return {
+function makeMetadata(dir: string) {
+	const persistedSubagentLaunchMetadata: PersistedSubagentLaunchMetadata = {
 		version: 1,
 		timestamp: new Date().toISOString(),
 		name: "failed-spawn-child",
@@ -54,16 +44,15 @@ function makeMetadata(dir: string): PersistedSubagentLaunchMetadata {
 		agentConfigDir: dir,
 		cwd: dir,
 	};
+
+	return persistedSubagentLaunchMetadata;
 }
 
 interface FailedStartHooks {
-	/** Milliseconds the clock moves once the launcher has observed the failed spawn. */
 	clockAdvanceMs: number;
-	/** Runs the moment the launcher stores the replacement child, before Node reports the spawn failure. */
 	onReplacement?: (replacement: ChildProcess, parentAbort: AbortController) => void;
 }
 
-/** Watches a wrap-up whose replacement is spawned from a missing executable by the real launcher. */
 function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 	const dir = createTestDir();
 	dirs.push(dir);
@@ -96,8 +85,6 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 		launchMetadata: makeMetadata(dir),
 	};
 
-	// The launcher stores the replacement as soon as `spawn` returns, which is the
-	// last synchronous moment before Node queues the failed-spawn error.
 	Object.defineProperty(running, "childProcess", {
 		enumerable: true,
 		get: () => current,
@@ -119,7 +106,6 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 				try {
 					await restartSubagentForTimeoutWrapUp(subagent, { getShellReadyDelayMs: () => 0 }, signal);
 				} finally {
-					// The launcher has now either returned the failed child or rejected with its error.
 					now += hooks.clockAdvanceMs;
 				}
 			},
@@ -128,15 +114,13 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 		{ timeoutKillEscalationMs: 10 },
 	);
 
-	// The original generation has stopped, so the wrap-up continuation starts.
 	first.emit("exit", 0);
 
 	return {
 		restarts: () => restarts,
 		replacement: () => current,
-		settle: async (): Promise<SubagentResult> => {
+		settle: async () => {
 			const result = await watching;
-			// Let any error Node queued for the failed spawn surface: an unobserved one is fatal.
 			await new Promise((resolve) => setImmediate(resolve));
 			await new Promise((resolve) => setImmediate(resolve));
 

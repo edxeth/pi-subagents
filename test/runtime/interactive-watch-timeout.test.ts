@@ -11,7 +11,7 @@ import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSy
 
 const dirs: string[] = [];
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
 	return Promise.race([
 		promise,
 		new Promise<never>((_resolve, reject) => {
@@ -21,7 +21,7 @@ function settleWithin<T>(promise: Promise<T>, ms: number, label: string): Promis
 	]);
 }
 
-function makeSession(): string {
+function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
@@ -35,8 +35,8 @@ function makeSession(): string {
 	]);
 }
 
-function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = {}) {
+	const runningSubagent: RunningSubagent = {
 		id: "pane-child",
 		name: "pane-child",
 		task: "Sweep the repo",
@@ -50,18 +50,10 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = 
 		surface: "pi-subagents-nonexistent-surface",
 		...overrides,
 	};
+
+	return runningSubagent;
 }
 
-/**
- * What the parent is told once a pane child's budget is spent.
- *
- * Scope, stated plainly: a mux surface cannot be faked here, so every case
- * below drives the failed-poll path with an expiry already recorded. That is
- * the outcome-shaping half of the interactive timeout. The other half — the
- * poll tick that notices the expiry, closes the pane, and the try-branch that
- * shapes a result from a real PollResult — is covered by the live pane repro,
- * not by this file. Do not read a green run here as proof the pane dies.
- */
 void describe("interactive watcher timeout outcome", () => {
 	afterEach(() => {
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -102,9 +94,6 @@ void describe("interactive watcher timeout outcome", () => {
 
 	void it("lets a child that reported its own done keep its clean exit when the deadline crosses late", async () => {
 		const sessionFile = makeSession();
-		// The child published its own completion before the budget ran out; the
-		// watcher tick that notices the expired deadline must not overwrite that
-		// outcome with a timeout.
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
 		const running = makeRunning(sessionFile, {
@@ -120,9 +109,6 @@ void describe("interactive watcher timeout outcome", () => {
 				{
 					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
-					// Fake only the mux poll: deliver one watcher tick exactly as
-					// the real poll loop does each interval, then report the
-					// child's own done sentinel.
 					pollForExit: async (_surface, _signal, options) => {
 						ticks += 1;
 						options.onTick?.(1);
@@ -173,8 +159,6 @@ void describe("interactive watcher timeout outcome", () => {
 
 	void it("reports the kill even though the closing pane publishes a done sidecar", async () => {
 		const sessionFile = makeSession();
-		// Closing the surface makes the child's Pi process shut down and record an
-		// ordinary completion. That must not erase the timeout.
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
 		const running = makeRunning(sessionFile, {
@@ -307,8 +291,6 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const running = makeRunning(sessionFile, {
 			startTime: Date.now(),
-			// A due wrap-up already recorded; the next finished generation must
-			// restart into wrap-up mode or fail loudly.
 			timeoutWrapUp: { kind: "timeout", seconds: 2, threshold: 50 },
 		});
 
@@ -318,7 +300,6 @@ void describe("interactive watcher timeout outcome", () => {
 				{
 					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
-					// No restartForTimeoutWrapUp: the runtime cannot continue.
 					pollForExit: async () => ({ reason: "sentinel", exitCode: 0 }),
 				},
 				new AbortController().signal,
@@ -393,9 +374,6 @@ void describe("interactive watcher timeout outcome", () => {
 
 	void it("does not rearm the deadline clock after the child completed its own outcome", async () => {
 		const sessionFile = makeSession();
-		// The child published its completion, then the deadline crossed: the
-		// sidecar owns the verdict, and the already-past deadline must not
-		// rearm itself into a 1 ms self-tick loop.
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
 		const running = makeRunning(sessionFile, {
@@ -409,9 +387,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 		type RealSetTimeout = typeof setTimeout;
 
-		// SAFETY: the watcher reads setTimeout from globalThis; a counting
-		// delegate with the same call shape is the only way to observe the
-		// deadline clock's timer arming from a test.
+		// WARNING: SAFETY: the watcher only calls setTimeout, and the counting delegate has the same call shape.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
 		const counting = ((...args: Parameters<RealSetTimeout>) => {
 			armedTimers += 1;
@@ -462,7 +438,6 @@ void describe("interactive watcher timeout outcome", () => {
 		await sleep(50);
 		clock.dispose();
 
-		// The sidecar owns the verdict: the deadline callback must never fire.
 		assert.deepEqual(expirations, []);
 	});
 
@@ -485,10 +460,6 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const wait = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
 
-		// The deadline clock reads setTimeout from globalThis; a counting delegate
-		// with the same call shape is the only way to observe rearming. Carrying
-		// over the original's own properties keeps the delegate assignable to the
-		// full global setTimeout type without a type assertion.
 		const counting: RealSetTimeout = Object.assign((...args: Parameters<RealSetTimeout>) => {
 			armedTimers += 1;
 
@@ -511,10 +482,6 @@ void describe("interactive watcher timeout outcome", () => {
 			await wait(50);
 			clock.dispose();
 
-			// Hard expiry takes precedence: one timeout report, no wrap-up report,
-			// and the expiry is recorded so later ticks cannot re-report it. With
-			// no deadline left, arming must also stop: a spent budget must not
-			// rearm itself into a 1ms self-tick loop.
 			assert.deepEqual(expirations, [{ kind: "timeout", seconds: 1 }]);
 			assert.deepEqual(wrapUps, []);
 			assert.equal(running.timeoutExpiry && running.timeoutExpiry.kind, "timeout");
@@ -545,8 +512,6 @@ void describe("interactive watcher timeout outcome", () => {
 		clock.dispose();
 		await sleep(120);
 
-		// Dispose owns the single live timer: the pending deadline must not
-		// fire into a watch that already returned its result.
 		assert.deepEqual(expirations, []);
 	});
 
@@ -600,11 +565,8 @@ void describe("interactive watcher timeout outcome", () => {
 		);
 		clock.tick();
 
-		// Only the child's own output restarts the idle clock; a prompt the
-		// runtime wrote into the session is not child progress.
 		assert.equal(running.lastProgressAt, before);
 
-		// The child's own output does restart it.
 		appendFileSync(
 			sessionFile,
 			`${JSON.stringify({ type: "message", id: "a2", message: { role: "assistant", content: [{ type: "text", text: "child output" }] } })}\n`,
@@ -737,8 +699,6 @@ void describe("interactive watcher timeout outcome", () => {
 						releaseFirstPoll?.();
 					},
 					async restartForTimeoutWrapUp(_current, restartSignal) {
-						// The wrap-up continuation never finishes inside its reserve; it
-						// still honors the restart abort the deadline fires.
 						await new Promise<void>((resolve) => {
 							const timer = setTimeout(resolve, 10_000);
 							timer.unref?.();

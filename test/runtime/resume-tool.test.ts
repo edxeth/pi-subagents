@@ -24,12 +24,11 @@ import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
 
-/** A neutral resume runtime: launches run, watchers settle immediately, no registry entries. */
-function createResumeRuntime(): ResumeServiceRuntime {
+function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
-	return {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -39,10 +38,11 @@ function createResumeRuntime(): ResumeServiceRuntime {
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),
 	};
+
+	return resumeServiceRuntime;
 }
 
-/** A child session file with only its header, as a launch leaves it. */
-function writeChildSession(dir: string): string {
+function writeChildSession(dir: string) {
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(
 		sessionFile,
@@ -66,17 +66,13 @@ void describe("subagent_resume coordinator-only-turn", () => {
 	});
 
 	void it("awaits an async resume when the batch contains a sync subagent", async () => {
-		// A sync subagent forms a barrier for other launches and resumes.
-		// Both tools use the same await predicate.
 		const { shouldAwaitSubagentLaunchForTest, markSubagentBatchBlockingForTest } =
 			await import("../support/project.ts");
 
 		const asyncRunning = { blocking: false, async: true };
 
-		// Without the blocking flag, an async resume should not await.
 		assert.equal(shouldAwaitSubagentLaunchForTest(asyncRunning), false);
 
-		// With the classifier-marked flag, the same async resume should await.
 		markSubagentBatchBlockingForTest();
 		assert.equal(shouldAwaitSubagentLaunchForTest(asyncRunning), true);
 	});
@@ -292,8 +288,6 @@ void describe("subagent_resume approval args", () => {
 				boundarySystemPrompt: false,
 			});
 
-			// Persisted metadata (background) wins over the explicit interactive
-			// mode argument, so the resume stays background and uses --no-approve.
 			const running = await resumeSubagentSession({ sessionFile, mode: "interactive" }, createResumeRuntime());
 
 			const approvalArgs =
@@ -371,7 +365,6 @@ void describe("subagent_resume extension parity", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			// The agent file was edited after launch: it no longer names mcp__* and narrows extensions to none.
 			mkdirSync(join(dir, ".pi", "agents"), { recursive: true });
 			writeFileSync(
 				join(dir, ".pi", "agents", "mcp-probe.md"),
@@ -738,7 +731,6 @@ void describe("subagent_resume same-session guard", () => {
 		assert.equal(metadata?.requestedThinkingOverride, undefined);
 	});
 
-	// The guard names the running child, so the caller can kill it or wait for it.
 	void it("refuses to resume a session another running child holds, naming that child", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
@@ -751,7 +743,6 @@ void describe("subagent_resume same-session guard", () => {
 			id: "existing-001",
 			name: "magician",
 			agent: "magician",
-			// The same file under another spelling of its path.
 			sessionFile: `${dir}/./child.jsonl`,
 			task: "Do magic",
 			mode: "interactive",

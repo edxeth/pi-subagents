@@ -9,7 +9,6 @@ import {
 } from "../support/durable-turn-parent.ts";
 import { assert } from "../support/index.ts";
 
-// A real `pi -p` parent with PI_SUBAGENT_DISABLE_DURABLE_TURN=1: see test/support/durable-turn-parent.ts.
 void describe("a real pi -p parent with background children, without the durable turn (ticket 15)", () => {
 	registerParentLifecycleCases("PI_SUBAGENT_DISABLE_DURABLE_TURN=1", false);
 

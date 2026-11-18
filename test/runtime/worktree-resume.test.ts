@@ -49,32 +49,14 @@ import {
 } from "../support/worktree-launch.ts";
 import { recordingParent } from "./parent-messages.ts";
 
-/**
- * `subagent_resume` continues a worktree child in its worktree. A matching
- * folder of a stopped child is reused; a missing folder is recreated from the child branch at the stored
- * path (also from a missing locked registration), with includes copied
- * again; a child that never handed back changes gets a new launch snapshot;
- * every other case fails with an error that names the session and changes
- * nothing. The next handoff reports the whole range and the run's own range.
- * Real git, a fake pi, and the wiring watchers, which run the run end of a
- * worktree child. Each finished run is routed to a recording parent:
- * that steer delivers its handoff and marks a changed one delivered in the
- * worktree sidecar.
- */
-
 isolateAmbientSpawnGrant();
 
 const RESUMING_SESSION_ID = "resuming-parent-session";
 
-/**
- * What the child-side module (src/tools/worktree-child.ts) does on
- * `session_start`: record the child's PID and process group in `child.json`.
- */
 const RECORD_CHILD_IDENTITY =
 	'printf \'{"pid":%s,"pgid":%s}\\n\' "$$" "$(ps -o pgid= -p $$ | tr -d \' \')" > "$PI_SUBAGENT_WORKTREE_RECORDS/child.json"';
 
-/** A fake pi that records its identity as a worktree child does, runs `body` in its cwd (the child worktree), and exits. */
-function useFakePi(body: string): void {
+function useFakePi(body: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 		createTestDir(),
 		"fake-pi",
@@ -82,8 +64,7 @@ function useFakePi(body: string): void {
 	);
 }
 
-/** A fake pi that logs what the resumed child sees to `log`, then runs `body`. */
-function useLoggingPi(log: string, body: string): void {
+function useLoggingPi(log: string, body: string) {
 	useFakePi(
 		[
 			`exec > '${log}'`,
@@ -101,7 +82,7 @@ function useLoggingPi(log: string, body: string): void {
 	);
 }
 
-function logged(log: string, key: string): string {
+function logged(log: string, key: string) {
 	const line = readFileSync(log, "utf8")
 		.split("\n")
 		.find((entry) => entry.startsWith(`${key}=`));
@@ -111,14 +92,13 @@ function logged(log: string, key: string): string {
 	return line.slice(key.length + 1);
 }
 
-function headerCwd(sessionFile: string): string {
+function headerCwd(sessionFile: string) {
 	const header: { cwd?: string } = JSON.parse(readFileSync(sessionFile, "utf8").split("\n")[0]);
 
 	return header.cwd ?? "";
 }
 
-/** A parent with a writer agent whose source cwd is `pkg/sub` and whose `.worktreeinclude` lists the ignored `.env`. */
-function startWriter(): Fixture {
+function startWriter() {
 	const fixture = startFixture();
 
 	writeAgent(projectAgents(fixture), "writer", "mode: background\nauto-exit: true\nworktree: true\ncwd: pkg/sub");
@@ -134,12 +114,10 @@ function startWriter(): Fixture {
 interface EndedRun {
 	running: RunningSubagent;
 	result: SubagentResult;
-	/** The text the parent received for the run, with its run-end note. */
 	delivered: string;
 }
 
-/** Route a finished run to a recording parent, as the steer-back does, and return the text the parent received. */
-function deliver(running: RunningSubagent, result: SubagentResult): string {
+function deliver(running: RunningSubagent, result: SubagentResult) {
 	const parent = recordingParent();
 
 	routeSubagentOutcome({ pi: parent.pi, running, result, formatElapsed: String, updateWidget: () => {} });
@@ -148,8 +126,7 @@ function deliver(running: RunningSubagent, result: SubagentResult): string {
 	return parent.sent[0].content;
 }
 
-/** The first run: launch the writer with a fake pi that runs `body`, end the run through the wiring watcher, and deliver it. */
-async function firstRun(fixture: Fixture, body: string): Promise<EndedRun> {
+async function firstRun(fixture: Fixture, body: string) {
 	useFakePi(body);
 
 	const running = await launchBackgroundSubagentWithRuntime(
@@ -160,17 +137,19 @@ async function firstRun(fixture: Fixture, body: string): Promise<EndedRun> {
 
 	const result = await watchBackgroundSubagent(running);
 
-	return { running, result, delivered: deliver(running, result) };
+	const endedRun: EndedRun = { running, result, delivered: deliver(running, result) };
+
+	return endedRun;
 }
 
-function worktreeOf(running: RunningSubagent): NonNullable<RunningSubagent["worktree"]> {
+function worktreeOf(running: RunningSubagent) {
 	assert.ok(running.worktree, "a worktree child keeps its worktree while it runs");
 
 	return running.worktree;
 }
 
-function resumeRuntime(fixture: Fixture): ResumeServiceRuntime {
-	return {
+function resumeRuntime(fixture: Fixture) {
+	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
@@ -181,29 +160,23 @@ function resumeRuntime(fixture: Fixture): ResumeServiceRuntime {
 		runningSubagents: new Map(),
 		getParentSession: () => ({ sessionId: RESUMING_SESSION_ID, sessionFile: fixture.parentSession }),
 	};
+
+	return resumeServiceRuntime;
 }
 
-/** Resume the child, wait for its run end, and deliver it. */
-async function resumeToEnd(fixture: Fixture, sessionFile: string): Promise<EndedRun> {
+async function resumeToEnd(fixture: Fixture, sessionFile: string) {
 	const running = await resumeSubagentSession({ sessionFile, task: "Continue." }, resumeRuntime(fixture));
 
 	assert.ok(running.completionPromise, "a resumed run is watched");
 
 	const result = await running.completionPromise;
 
-	return { running, result, delivered: deliver(running, result) };
+	const endedRun: EndedRun = { running, result, delivered: deliver(running, result) };
+
+	return endedRun;
 }
 
-/**
- * Launch the writer with a fake pi that runs `body`, and leave its folder in
- * place, as a kept folder after its run: the parent gives up the claim
- * without a run end, and `child.json` holds the identity the child recorded.
- */
-async function launchKept(
-	fixture: Fixture,
-	body: string,
-	identity: { pid: number; pgid: number },
-): Promise<RunningSubagent> {
+async function launchKept(fixture: Fixture, body: string, identity: { pid: number; pgid: number }) {
 	useFakePi(body);
 
 	const running = await launchBackgroundSubagentWithRuntime(
@@ -227,13 +200,7 @@ async function launchKept(
 	return running;
 }
 
-/** The resume fails naming the session and `named`, and leaves no claim behind. */
-async function assertResumeFails(
-	fixture: Fixture,
-	running: RunningSubagent,
-	pattern: RegExp,
-	named: string,
-): Promise<void> {
+async function assertResumeFails(fixture: Fixture, running: RunningSubagent, pattern: RegExp, named: string) {
 	await assert.rejects(
 		resumeSubagentSession({ sessionFile: running.sessionFile }, resumeRuntime(fixture)),
 		(error: Error) => {
@@ -247,14 +214,13 @@ async function assertResumeFails(
 	assert.ok(!existsSync(join(worktreeOf(running).recordsFolder, "claim")), "the claim is released");
 }
 
-/** Preparing the resume of `sessionFile` as `agent`, with `changed` stored worktree metadata, fails matching `pattern`. */
 async function assertPrepareFails(
 	fixture: Fixture,
 	sessionFile: string,
 	changed: Partial<PersistedWorktreeLaunchMetadata>,
 	agent: string,
 	pattern: RegExp,
-): Promise<void> {
+) {
 	const metadata = readSubagentLaunchMetadataEntries(sessionFile)[0]?.worktree;
 	assert.ok(metadata, "the launch persisted its worktree metadata");
 
@@ -334,7 +300,6 @@ void describe("resuming a worktree child", () => {
 		const fixture = startWriter();
 		const first = await firstRun(fixture, CHANGE_TOP);
 		const { record } = worktreeOf(first.running);
-		// The folder vanished while Git still lists it, locked: a crash or a user moved it away.
 		gitOut(fixture.repo, [
 			"worktree",
 			"add",
@@ -347,7 +312,6 @@ void describe("resuming a worktree child", () => {
 		]);
 		const moved = `${record.worktreePath}-moved`;
 		renameSync(record.worktreePath, moved);
-		// A user's own worktree, moved away without telling Git: its stale registration is not the child's to remove.
 		const foreign = join(fixture.outer, "foreign");
 		gitOut(fixture.repo, ["worktree", "add", "--quiet", "-b", "user-work", foreign]);
 		renameSync(foreign, `${foreign}-moved`);
@@ -392,7 +356,6 @@ void describe("resuming a worktree child", () => {
 		const running = await launchKept(fixture, ":", await reapedIdentity());
 		const { record, recordsFolder } = worktreeOf(running);
 		const sessionStart = join(fixture.outer, "session-start");
-		// The resumed child writes its identity only when the test lets its session_start happen.
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 			createTestDir(),
 			"fake-pi",
@@ -407,7 +370,6 @@ void describe("resuming a worktree child", () => {
 		try {
 			assert.ok(!existsSync(join(recordsFolder, "child.json")), "the stale identity is gone before the child starts");
 
-			// The parent is lost before the child's session_start: a sweep finds the claim free.
 			await worktreeOf(resumed).claim.release();
 
 			const notice = await sweepLeftoverWorktrees({
@@ -423,7 +385,6 @@ void describe("resuming a worktree child", () => {
 			assert.match(notice?.kept[0]?.reason ?? "", /no process identity recorded/);
 			assert.ok(existsSync(join(record.worktreePath, "top.txt")), "the folder stays");
 		} finally {
-			// Also after a failed assertion, so the waiting child ends and the test run does not hang.
 			writeFileSync(sessionStart, "");
 		}
 
@@ -589,7 +550,6 @@ void describe("resuming a worktree child", () => {
 		const fixture = startWriter();
 		const first = await firstRun(fixture, CHANGE_TOP);
 		const { record, recordsFolder } = worktreeOf(first.running);
-		// The run end removed the emptied repository folder above the worktree as well.
 		mkdirSync(record.worktreePath, { recursive: true });
 		await writeChildIdentity(recordsFolder, await reapedIdentity());
 
@@ -626,7 +586,6 @@ void describe("resuming a worktree child", () => {
 		const first = await firstRun(fixture, CHANGE_TOP);
 		const { record } = worktreeOf(first.running);
 		const tip = gitLine(fixture.repo, ["rev-parse", record.branch]);
-		// An ignored link into the parent checkout: `.worktreeinclude` copying refuses it in a child worktree.
 		unlinkSync(join(fixture.repo, ".env"));
 		symlinkSync(join(fixture.repo, "top.txt"), join(fixture.repo, ".env"));
 
@@ -668,7 +627,6 @@ void describe("resuming a worktree child", () => {
 		const keyFolder = dirname(record.worktreePath);
 		const outside = join(fixture.outer, "outside-root");
 		mkdirSync(outside);
-		// The run end removed the emptied repository folder; a link now stands where it was.
 		assert.ok(!existsSync(keyFolder), "the run end removed the emptied repository folder");
 		symlinkSync(outside, keyFolder);
 
@@ -718,7 +676,6 @@ void describe("resuming a worktree child", () => {
 		const child = startSleeperGroup();
 		const running = await launchKept(fixture, ":", child);
 		const { record, recordsFolder } = worktreeOf(running);
-		// The folder was moved away, its registration pruned, and the branch deleted while the child still runs.
 		renameSync(record.worktreePath, `${record.worktreePath}-moved`);
 		gitOut(fixture.repo, ["worktree", "unlock", record.worktreePath]);
 		gitOut(fixture.repo, ["worktree", "prune"]);
@@ -738,7 +695,6 @@ void describe("resuming a worktree child", () => {
 		assert.equal(readFileSync(recordFile, "utf8"), recordBefore, "the record is untouched");
 		assert.deepEqual(readWorktreeSidecar(running.sessionFile), sidecarBefore, "the sidecar is untouched");
 
-		// Without child.json, the existing record proves nothing either.
 		unlinkSync(join(recordsFolder, "child.json"));
 		await assertResumeFails(fixture, running, /never recorded its process identity/, recordsFolder);
 		assert.ok(!existsSync(record.worktreePath), "no folder is created");
@@ -820,7 +776,6 @@ void describe("resuming a worktree child", () => {
 		const tip = gitLine(fixture.repo, ["rev-parse", record.branch]);
 		const runtime = resumeRuntime(fixture);
 		runtime.getContextWindow = () => {
-			// An untracked file makes `git worktree remove` without --force refuse.
 			write(record.worktreePath, "unsaved.txt", "work\n");
 
 			throw new Error("context window lookup failed");
