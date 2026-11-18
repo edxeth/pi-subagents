@@ -22,7 +22,7 @@ c3ff29662f9f5a0cbad527b200aadd486cbe63ee0d9bbf10c409ce9c39ec678c  anti-slop/rule
 e34000ccdd5c496fadb1418e29b44a1df970ebc9075e89ef2412f7029ec4c15b  anti-slop/rules/no-unknown-type-aliases.ts
 6ff0b3aafe00bc42300080c514ddbee54a45508d5781cab2fb78156a19756a71  anti-slop/rules/no-unsafe-dictionary-type.ts
 63f2c07cc42b8ad60a7e868efbd7b29e462b9ba960fbd07bbc8f590ef9e3f879  anti-slop/rules/no-widen-then-assert.ts
-e63084ad77e215ad25e963c452d8ee819fb1cac3aefe3401e169985a145ac4bc  anti-slop/rules/require-readable-spacing.ts
+803be126a508acbf6bc3681083e68b5d20d0ff7a2caf0978241d9e1a1d3344b2  anti-slop/rules/require-readable-spacing.ts
 c8ed9f50f1c6e3592b77165dd8847d187ee9b0ef955d50f8099498d3139aa27c  anti-slop/rules/require-safety-comment-for-type-assertion.ts
 e360557253c56ab7c256623f3338415743e5027e9d999f801fb79d98240d217b  anti-slop/shared/array-method.ts
 0f319a2d2cb34c7b3902fb78301c91e1a750bd663c754e73d669f31dc5026525  anti-slop/shared/dictionary-types.ts
@@ -32,7 +32,7 @@ d1b7bd13ca714bf20bec15e835ed0526316b7274e06bd9a582cf623c09ac1d40  anti-slop/shar
 e38d41eeada854dbd02285e84e065d10e69460695e06e53fbe8662c963ae7eb4  anti-slop/shared/scope.ts
 5520e97b177f0093af2943808ac63cef0f6c03fedd197a36137c66209d78a8e0  anti-slop/shared/type-alias-resolution.ts
 a429d52d537b871facb01c086191ec8a56a22bf1a10f4e641daff114bccc4a74  anti-slop/vendor/eslint-stylistic/LICENSE
-7080b0f37202f02f44630e7e13182643561a998b328e8044efe89d3f7d6fca74  anti-slop/vendor/eslint-stylistic/UPSTREAM.md
+c0eb0f55399b0f29ee8f960b6f2400475e1bc4d9c3eb4c151cd63ab4e8ace4fa  anti-slop/vendor/eslint-stylistic/UPSTREAM.md
 ae3624502620452022691c89a30ed95d669dc961a5802dbe27c44e45a647c3d0  anti-slop/vendor/eslint-stylistic/padding-line-ast.ts
-6974d23a3d2769bfcd5211f1c1fb29c966be122dd37e764c2cf84c5f639a380d  anti-slop/vendor/eslint-stylistic/padding-line-between-statements.ts
+baead405a85b00d3e94c652844194feae4d0e39bfc9b44ecf7d76b1c8336f9de  anti-slop/vendor/eslint-stylistic/padding-line-between-statements.ts
 ff3d52f2b1c103bc429e030976641715caec676af4b8a0be802c0009874a0d58  anti-slop/vendor/eslint-stylistic/padding-line-options.d.ts

@@ -60,3 +60,32 @@ void it("rejects undeclared JavaScript helpers while accepting Node globals", ()
 	assert.ok(lintCodes("missingSmokeHelper();\n", "mjs").includes("eslint(no-undef)"));
 	assert.ok(!lintCodes("console.log(process.platform);\n", "mjs").includes("eslint(no-undef)"));
 });
+
+void describe("vendored anti-slop require-readable-spacing (installed Oxlint, repository config)", () => {
+	const SPACING_RULE = "anti-slop(require-readable-spacing)";
+
+	// 2026-10-14 bundle: consecutive single-line bindings form one group, also at module scope.
+	void it("accepts a module-scope group of single-line bindings without blank lines", () => {
+		const codes = lintCodes(
+			[
+				"export const first = 1;",
+				"export const second = 2;",
+				"const third = first + second;",
+				"",
+				"export { third };",
+				"",
+			].join("\n"),
+		);
+
+		assert.ok(!codes.includes(SPACING_RULE), `unexpected ${SPACING_RULE}`);
+	});
+
+	// A binding with its own leading comment starts a new group and needs a blank line before it.
+	void it("rejects a documented single-line binding glued to the previous binding", () => {
+		const codes = lintCodes(
+			["export const first = 1;", "// The second value.", "export const second = 2;", ""].join("\n"),
+		);
+
+		assert.ok(codes.includes(SPACING_RULE), `expected ${SPACING_RULE} in ${codes.join(", ")}`);
+	});
+});
