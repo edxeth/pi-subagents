@@ -481,3 +481,24 @@ void test("a replacement session does not inherit the old session's active run",
 	assert.equal(warmer.started.length, 0);
 	lifecycle.dispose();
 });
+
+// Pi 1.5.2 stops its own warmer when a run settles. If a later Pi warms waits itself, the supplement must step aside,
+// or every wait is warmed twice. (Pi's decisions during a run are covered by the provider suite's native-warming test.)
+void test("a warming decision from Pi after settlement stops the delegated wait and says so", async (t) => {
+	const h = await cacheWarmingSession(t);
+	assert.equal(h.session.isIdle, true);
+
+	// What Pi's own warmer emits before a refresh, here after the run settled.
+	await h.session.extensionRunner.emitCacheWarmingDecision({
+		type: "cache_warming_decision",
+		action: "warm",
+		warmCost: 0.1,
+		missCost: 1.25,
+		continuationProbability: 0.15,
+	});
+
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "native-warms-waits" });
+	assert.match(h.notices.join("\n"), /stopped its delegated warming to avoid paying twice/);
+	await h.tick(300_000);
+	assert.equal(h.calls.length, 1, "no delegated warm follows");
+});

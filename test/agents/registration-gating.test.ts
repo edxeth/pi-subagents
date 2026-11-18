@@ -78,6 +78,7 @@ void describe("extension registration gating", () => {
 				"agent_settled",
 				"agent_start",
 				"before_agent_start",
+				"cache_warming_decision",
 				"input",
 				"message_end",
 				// Ticket 02: the Escape adapter watches `message_start` to see Pi take a queued steer.

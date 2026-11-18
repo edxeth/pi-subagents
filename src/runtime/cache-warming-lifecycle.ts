@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { CacheWarmingDecisionEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
 import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { DelegatedCacheWarmer, DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
@@ -37,6 +37,10 @@ export function registerCacheWarmingLifecycle(
 	let context: ExtensionContext | undefined;
 	let unsubscribeInput: (() => void) | undefined;
 	const unsubscribeEvents: Array<() => void> = [];
+	/** The decision events this supplement emits; every other one comes from Pi's own warmer or another extension. */
+	const ownDecisions = new WeakSet<CacheWarmingDecisionEvent>();
+	/** Pi's own warmer decided after a run settled, so it keeps waits warm itself; set for the rest of the process. */
+	let nativeWarmsWaits = false;
 
 	/** The cause becomes the scheduler's queryable stop reason; callers outside Pi events may omit it. */
 	function invalidate(cause?: string): void {
@@ -120,6 +124,20 @@ export function registerCacheWarmingLifecycle(
 
 			warmer.start(captured);
 		}),
+		pi.on("cache_warming_decision", (event) => {
+			// Pi 1.5.2 stops its own warmer when a run settles under "streaming". A decision after settlement, while
+			// this supplement holds a wait, means Pi now warms waits itself: two warmers would pay twice.
+			if (ownDecisions.has(event) || runActive || !captured || nativeWarmsWaits) return;
+			nativeWarmsWaits = true;
+			traceSubagentLaunch("cache-warming.native-warms-waits", {});
+			invalidate("native-warms-waits");
+
+			if (context?.hasUI)
+				context.ui.notify(
+					"Pi's own cache warming now keeps waits warm, so pi-subagents stopped its delegated warming to avoid paying twice.",
+					"warning",
+				);
+		}),
 		pi.on("model_select", invalidateOn("model_select")),
 		pi.on("thinking_level_select", invalidateOn("thinking_level_select")),
 		pi.on("session_before_compact", invalidateOn("session_before_compact")),
@@ -144,10 +162,11 @@ export function registerCacheWarmingLifecycle(
 		invalidate,
 		/** Accept only a provider-adapter-validated real request during this parent run. */
 		capture(request: DelegatedWarmRequest): void {
-			if (disposed || !acceptingRequests || !context?.model) {
+			if (disposed || nativeWarmsWaits || !acceptingRequests || !context?.model) {
 				// Content-free: only lifecycle flags, so a silent missed capture is diagnosable.
 				traceSubagentLaunch("cache-warming.capture-rejected", {
 					disposed,
+					nativeWarmsWaits,
 					acceptingRequests,
 					hasModel: context?.model !== undefined,
 				});
@@ -192,6 +211,12 @@ export function registerCacheWarmingLifecycle(
 		/** A fresh validated request inside a still-active run may be captured even after in-run input invalidated an older one. */
 		reopen(): void {
 			if (!disposed && runActive) acceptingRequests = true;
+		},
+		/** Mark a decision event as this supplement's own before it is emitted, so it is not taken for Pi's. */
+		ownDecision(event: CacheWarmingDecisionEvent): CacheWarmingDecisionEvent {
+			ownDecisions.add(event);
+
+			return event;
 		},
 		/** Remove all lifecycle/input listeners and abort any supplemental request. */
 		dispose,

@@ -290,13 +290,15 @@ export function registerDelegatedCacheWarming(
 			decide: async () => {
 				if (plan.kind !== "eligible" || !current(capture)) return "stop";
 
-				const action = await hooks.emitCacheWarmingDecision({
-					type: "cache_warming_decision",
-					action: "warm",
-					warmCost: plan.warmCost,
-					missCost: plan.missCost,
-					continuationProbability: DELEGATED_WAIT_CONTINUATION_PROBABILITY,
-				});
+				const action = await hooks.emitCacheWarmingDecision(
+					lifecycle.ownDecision({
+						type: "cache_warming_decision",
+						action: "warm",
+						warmCost: plan.warmCost,
+						missCost: plan.missCost,
+						continuationProbability: DELEGATED_WAIT_CONTINUATION_PROBABILITY,
+					}),
+				);
 
 				if (action !== "warm" && action !== "stop") {
 					fallbackToNative("Pi's warming decision contract changed.");
