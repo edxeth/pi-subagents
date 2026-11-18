@@ -3,14 +3,14 @@ import { describe, it } from "node:test";
 import { endedUnderContextPressure } from "../completion-reason.ts";
 import { assert, createTestDir, rmSync, writeFileSync } from "../../../test/support/index.ts";
 
-function writeSession(dir: string, entries: object[]): string {
+function writeSession(dir: string, entries: object[]) {
 	const file = join(dir, "child.jsonl");
 	writeFileSync(file, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
 	return file;
 }
 
-function marker(id: string, parentId: string | undefined, reason: string): object {
+function marker(id: string, parentId: string | undefined, reason: string) {
 	const entry = { id, type: "custom", customType: "pi-subagent-completion", data: { reason } };
 
 	return parentId ? { ...entry, parentId } : entry;
@@ -33,8 +33,6 @@ void describe("completion reason", () => {
 		const dir = createTestDir();
 
 		try {
-			// The pressure marker belongs to a sibling branch. The active leaf
-			// never descends from it, so it must not block this session.
 			const file = writeSession(dir, [
 				{ id: "root", type: "message" },
 				marker("abandoned", "root", "context-pressure"),

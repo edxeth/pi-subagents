@@ -3,18 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, join } from "node:path";
 import { isJsonObject, type JsonObject, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
 
-/**
- * A tree member's inbox (ADR 0006, "Transport"): the folder
- * `<session file>.inbox/`, beside the `.exit` and `.progress` sidecars.
- * A sender's runtime writes each letter through a temporary file and a rename,
- * so a reader never sees half a letter. The receiver's runtime claims a letter
- * by renaming it into `claimed/`, so two consumers never take one letter, and
- * deletes it only after its own transcript records the letter id. The
- * receiver answers each claim with a receipt in `receipts/<letter id>.json`.
- * All members run as the same user: the modes keep other users out, not other
- * members.
- */
-
 const INBOX_FOLDER_MODE = 0o700;
 
 const LETTER_FILE_MODE = 0o600;
@@ -25,39 +13,23 @@ const RECEIPTS_FOLDER = "receipts";
 
 const LETTER_FORMAT_VERSION = 1;
 
-/** A letter id: `m-` and 8 lowercase hex digits. */
 const LETTER_ID = /^m-[0-9a-f]{8}$/;
 
-/**
- * A letter file name: the zero-padded order time, then the writing process's
- * write sequence, then the letter id. Names sort by arrival, so a correction is
- * never read before the instruction it corrects. The order time is the send
- * time, raised when needed to 1 ms past the newest letter already in the inbox
- * (pending or claimed): a clock that steps backwards, in the same process or in
- * a restarted sender, cannot put a new letter before a queued one. The letter
- * keeps its true send time inside. The sequence only separates letters that two
- * processes write at the same moment, which have no order to keep.
- */
 const LETTER_FILE_NAME = /^(\d{15})-\d{12}-(m-[0-9a-f]{8})\.json$/;
 
 const SENT_AT_DIGITS = 15;
 
-/** Room for 10^12 letters from one process; the sequence never wraps in practice. */
 const WRITE_SEQUENCE_DIGITS = 12;
 
-/** How many letters this process has written; orders letters with equal send times. */
 let writeSequence = 0;
 
 const LETTER_ID_BYTES = 4;
 
 export type MessageKind = "note" | "request" | "question";
 
-/** Who sent a letter, written by the sender's runtime, never by its model. */
 export interface LetterSender {
-	/** The sender's own inbox: the identity the receiver compares with its own facts. */
 	inbox: string;
 	name: string;
-	/** The sender's agent, or "" for the top-level session. */
 	agent: string;
 	cwd: string;
 }
@@ -66,83 +38,55 @@ export interface Letter {
 	id: string;
 	kind: MessageKind;
 	body: string;
-	/** The id of the message this one answers. */
 	replyTo: string | undefined;
 	sentAt: number;
 	from: LetterSender;
 }
 
-/** A letter the receiver took. The id comes from the file name, so a corrupt letter still has one. */
 export interface ClaimedLetter {
 	id: string;
 	path: string;
 }
 
-/**
- * `declined`: the receiver cannot answer a child's question while the child
- * runs (it waits for the child's result, or runs in print mode), so it took
- * the letter out of its inbox unshown and the question travels in the child's
- * "needs input" outcome instead (ADR 0006, "Questions").
- */
 export type ReceiptVerdict = "accepted" | "dropped" | "declined";
 
-/**
- * The receiver's answer to one letter: what it did, and its state or the
- * reason it dropped or declined the letter. A receipt from an older receiver
- * may also name a spent per-task budget; the reader ignores it, and the sender
- * treats that drop as a plain drop.
- */
 export interface Receipt {
 	id: string;
 	verdict: ReceiptVerdict;
 	detail: string;
 }
 
-/** An inbox is the session path plus this suffix. */
 const INBOX_SUFFIX = ".inbox";
 
-export function inboxPathForSession(sessionFile: string): string {
+export function inboxPathForSession(sessionFile: string) {
 	return `${sessionFile}${INBOX_SUFFIX}`;
 }
 
-/**
- * The session path an inbox sits beside: the one its member's launch named,
- * where its state file is, also for a `no-session` member. Undefined for an
- * inbox that is not beside a session path (a top-level session without a file).
- */
-export function sessionPathForInbox(inbox: string): string | undefined {
+export function sessionPathForInbox(inbox: string) {
 	return inbox.endsWith(INBOX_SUFFIX) ? inbox.slice(0, -INBOX_SUFFIX.length) : undefined;
 }
 
-/**
- * The value of `PI_SUBAGENT_PARENT_INBOX` for a child of the session with this
- * file. A child compares a letter's sender with it to recognize its parent. It
- * is set at every launch and resume, empty when the parent has no session file,
- * so a value inherited from a grandparent never names the wrong parent.
- */
-export function parentInboxEnvValue(parentSessionFile: string | null | undefined): string {
+export function parentInboxEnvValue(parentSessionFile: string | null | undefined) {
 	return parentSessionFile ? inboxPathForSession(parentSessionFile) : "";
 }
 
-export function isLetterId(value: string): boolean {
+export function isLetterId(value: string) {
 	return LETTER_ID.test(value);
 }
 
-export function createLetterId(): string {
+export function createLetterId() {
 	return `m-${randomBytes(LETTER_ID_BYTES).toString("hex")}`;
 }
 
-function ensureFolder(path: string): void {
+function ensureFolder(path: string) {
 	mkdirSync(path, { recursive: true, mode: INBOX_FOLDER_MODE });
 }
 
-/** Create the inbox (mode 0700) when it does not exist yet, so the receiver can watch it. */
-export function ensureInbox(inbox: string): void {
+export function ensureInbox(inbox: string) {
 	ensureFolder(inbox);
 }
 
-/** Write a file through a temporary file in the same folder, so a reader sees all of it or nothing. */
-function writeWhole(folder: string, name: string, value: JsonObject): void {
+function writeWhole(folder: string, name: string, value: JsonObject) {
 	ensureFolder(folder);
 	const temporary = join(folder, `.${name}.${process.pid}.tmp`);
 
@@ -154,8 +98,7 @@ function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
 	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
-/** The letter file names in one folder, unsorted; none when the folder does not exist. */
-function letterNames(folder: string): string[] {
+function letterNames(folder: string) {
 	try {
 		return readdirSync(folder).filter((name) => LETTER_FILE_NAME.test(name));
 	} catch (error) {
@@ -165,8 +108,7 @@ function letterNames(folder: string): string[] {
 	}
 }
 
-/** The newest order time among the letters waiting in an inbox or claimed from it; 0 when there are none. */
-function newestQueuedOrderTime(inbox: string): number {
+function newestQueuedOrderTime(inbox: string) {
 	let newest = 0;
 
 	for (const name of [...letterNames(inbox), ...letterNames(join(inbox, CLAIMED_FOLDER))]) {
@@ -176,8 +118,7 @@ function newestQueuedOrderTime(inbox: string): number {
 	return newest;
 }
 
-/** Put a letter into an inbox, creating the inbox when it does not exist yet. */
-export function writeLetter(inbox: string, letter: Letter): void {
+export function writeLetter(inbox: string, letter: Letter) {
 	const orderTime = Math.max(letter.sentAt, newestQueuedOrderTime(inbox) + 1);
 	writeSequence += 1;
 	const sequence = String(writeSequence).padStart(WRITE_SEQUENCE_DIGITS, "0");
@@ -195,23 +136,17 @@ export function writeLetter(inbox: string, letter: Letter): void {
 	});
 }
 
-/** The file names of the letters waiting in an inbox, oldest first. */
-export function listPendingLetters(inbox: string): string[] {
+export function listPendingLetters(inbox: string) {
 	return letterNames(inbox).toSorted();
 }
 
-/**
- * The pending letter `name`, read without claiming it: undefined when it is
- * gone (claimed or withdrawn meanwhile), unreadable, or not a letter name. A
- * pending letter file never changes, so a reader may keep what it read.
- */
-export function peekPendingLetter(inbox: string, name: string): Letter | undefined {
+export function peekPendingLetter(inbox: string, name: string) {
 	const id = LETTER_FILE_NAME.exec(name)?.[2];
 
 	if (!id) return undefined;
 
 	try {
-		return readClaimedLetter({ id, path: join(inbox, name) });
+		return readClaimedLetter({ id, path: join(inbox, name) }) satisfies Letter | undefined;
 	} catch (error) {
 		if (isMissingFile(error)) return undefined;
 
@@ -219,28 +154,22 @@ export function peekPendingLetter(inbox: string, name: string): Letter | undefin
 	}
 }
 
-/**
- * Reads each pending letter once while it waits (`peekPendingLetter`: a
- * pending letter file never changes). `keep` forgets every letter that is not
- * among the pending letters of `inbox`: a claimed or withdrawn letter, and the
- * letters of an inbox the reader no longer serves.
- */
 export function pendingLetterReader() {
 	const read = new Map<string, Letter>();
 
 	return {
-		peek(inbox: string, name: string): Letter | undefined {
+		peek(inbox: string, name: string) {
 			const path = join(inbox, name);
 			const known = read.get(path);
 
-			if (known) return known;
+			if (known) return known satisfies Letter | undefined;
 			const letter = peekPendingLetter(inbox, name);
 
 			if (letter) read.set(path, letter);
 
-			return letter;
+			return letter satisfies Letter | undefined;
 		},
-		keep(inbox: string, pending: readonly string[]): void {
+		keep(inbox: string, pending: readonly string[]) {
 			const waiting = new Set(pending.map((name) => join(inbox, name)));
 
 			for (const path of read.keys()) if (!waiting.has(path)) read.delete(path);
@@ -248,13 +177,7 @@ export function pendingLetterReader() {
 	};
 }
 
-/**
- * How many letters from the sender with inbox `senderInbox` are unread in
- * `inbox`: pending, or claimed and not yet recorded by the receiver's
- * transcript (a claimed letter is deleted once it is). File names carry no
- * sender, so each letter is read; one that moves or goes meanwhile is skipped.
- */
-export function countUnreadFrom(inbox: string, senderInbox: string): number {
+export function countUnreadFrom(inbox: string, senderInbox: string) {
 	const pending = letterNames(inbox).filter((name) => peekPendingLetter(inbox, name)?.from.inbox === senderInbox);
 
 	const claimed = letterNames(join(inbox, CLAIMED_FOLDER)).filter(
@@ -264,8 +187,7 @@ export function countUnreadFrom(inbox: string, senderInbox: string): number {
 	return pending.length + claimed.length;
 }
 
-/** Take one letter by an atomic rename into `claimed/`; undefined when another consumer took it first. */
-export function claimLetter(inbox: string, fileName: string): ClaimedLetter | undefined {
+export function claimLetter(inbox: string, fileName: string) {
 	const id = LETTER_FILE_NAME.exec(fileName)?.[2];
 
 	if (!id) return undefined;
@@ -281,20 +203,14 @@ export function claimLetter(inbox: string, fileName: string): ClaimedLetter | un
 		throw error;
 	}
 
-	return { id, path };
+	return { id, path } satisfies ClaimedLetter | undefined;
 }
 
-/** Put a claimed letter back among the pending ones, under its own name, for a later drain. */
-export function returnClaimedLetter(inbox: string, claimed: ClaimedLetter): void {
+export function returnClaimedLetter(inbox: string, claimed: ClaimedLetter) {
 	renameSync(claimed.path, join(inbox, basename(claimed.path)));
 }
 
-/**
- * The letters in an inbox's `claimed/` folder, oldest first: taken by a
- * receiver whose transcript has not been seen to record them yet (ADR 0006,
- * "Recover"). A receiver that starts takes them over from a crashed process.
- */
-export function listClaimedLetters(inbox: string): ClaimedLetter[] {
+export function listClaimedLetters(inbox: string) {
 	const folder = join(inbox, CLAIMED_FOLDER);
 
 	return letterNames(folder)
@@ -303,14 +219,16 @@ export function listClaimedLetters(inbox: string): ClaimedLetter[] {
 			const id = LETTER_FILE_NAME.exec(name)?.[2];
 
 			return id ? [{ id, path: join(folder, name) }] : [];
-		});
+		}) satisfies ClaimedLetter[];
 }
 
-function readKind(value: string | undefined): MessageKind | undefined {
-	return value === "note" || value === "request" || value === "question" ? value : undefined;
+function readKind(value: string | undefined) {
+	return (value === "note" || value === "request" || value === "question" ? value : undefined) satisfies
+		| MessageKind
+		| undefined;
 }
 
-function readSender(value: JsonObject[string]): LetterSender | undefined {
+function readSender(value: JsonObject[string]) {
 	if (!isJsonObject(value)) return undefined;
 	const inbox = readJsonString(value.inbox);
 	const name = readJsonString(value.name);
@@ -319,11 +237,10 @@ function readSender(value: JsonObject[string]): LetterSender | undefined {
 
 	if (inbox === undefined || name === undefined || agent === undefined || cwd === undefined) return undefined;
 
-	return { inbox, name, agent, cwd };
+	return { inbox, name, agent, cwd } satisfies LetterSender | undefined;
 }
 
-/** The claimed letter, or undefined when it is corrupt: unreadable JSON, a missing field, or an id that is not its file's. */
-export function readClaimedLetter(claimed: ClaimedLetter): Letter | undefined {
+export function readClaimedLetter(claimed: ClaimedLetter) {
 	let value;
 
 	try {
@@ -345,44 +262,32 @@ export function readClaimedLetter(claimed: ClaimedLetter): Letter | undefined {
 
 	if (value.replyTo !== undefined && replyTo === undefined) return undefined;
 
-	return { id: claimed.id, kind, body, replyTo, sentAt, from };
+	return { id: claimed.id, kind, body, replyTo, sentAt, from } satisfies Letter | undefined;
 }
 
-/** Remove an inbox with every letter, claimed letter and receipt in it; a missing inbox is fine. */
-export function removeInbox(inbox: string): void {
+export function removeInbox(inbox: string) {
 	rmSync(inbox, { recursive: true, force: true });
 }
 
-export function deleteClaimedLetter(path: string): void {
+export function deleteClaimedLetter(path: string) {
 	rmSync(path, { force: true });
 	rmSync(acceptedMarkerPath(path), { force: true });
 }
 
-/** Beside the claimed file; its name does not match `LETTER_FILE_NAME`, so no listing takes it for a letter. */
-function acceptedMarkerPath(claimedPath: string): string {
+// WARNING: this name must never match LETTER_FILE_NAME, or a listing takes the marker for a letter.
+function acceptedMarkerPath(claimedPath: string) {
 	return `${claimedPath}.accepted`;
 }
 
-/**
- * Record that intake accepted a claimed letter, before it is shown: a receiver
- * that takes the claim over after a crash then shows it again instead of
- * deciding its intake a second time (`src/runtime/question-intake.ts`).
- * `deleteClaimedLetter` removes the mark with the letter.
- */
-export function markClaimAccepted(claimed: ClaimedLetter): void {
+export function markClaimAccepted(claimed: ClaimedLetter) {
 	writeFileSync(acceptedMarkerPath(claimed.path), "", { mode: LETTER_FILE_MODE });
 }
 
-export function isClaimAccepted(claimed: ClaimedLetter): boolean {
+export function isClaimAccepted(claimed: ClaimedLetter) {
 	return existsSync(acceptedMarkerPath(claimed.path));
 }
 
-/**
- * Take back a letter that no receiver has claimed yet, by the same atomic
- * rename a claim uses, to a name no reader lists. True when the sender took it
- * back; false when a receiver claimed it first (or it is gone).
- */
-export function withdrawLetter(inbox: string, id: string): boolean {
+export function withdrawLetter(inbox: string, id: string) {
 	const name = letterNames(inbox).find((candidate) => LETTER_FILE_NAME.exec(candidate)?.[2] === id);
 
 	if (!name) return false;
@@ -401,16 +306,17 @@ export function withdrawLetter(inbox: string, id: string): boolean {
 	return true;
 }
 
-export function writeReceipt(inbox: string, receipt: Receipt): void {
+export function writeReceipt(inbox: string, receipt: Receipt) {
 	writeWhole(join(inbox, RECEIPTS_FOLDER), `${receipt.id}.json`, { ...receipt });
 }
 
-function readVerdict(value: string | undefined): ReceiptVerdict | undefined {
-	return value === "accepted" || value === "dropped" || value === "declined" ? value : undefined;
+function readVerdict(value: string | undefined) {
+	return (value === "accepted" || value === "dropped" || value === "declined" ? value : undefined) satisfies
+		| ReceiptVerdict
+		| undefined;
 }
 
-/** The receipt for one letter, removed as it is read; undefined while the receiver has not written it. */
-export function takeReceipt(inbox: string, id: string): Receipt | undefined {
+export function takeReceipt(inbox: string, id: string) {
 	const path = join(inbox, RECEIPTS_FOLDER, `${id}.json`);
 	let text;
 
@@ -429,11 +335,10 @@ export function takeReceipt(inbox: string, id: string): Receipt | undefined {
 
 	if (!verdict || detail === undefined) throw new Error(`Unreadable message receipt: ${path}`);
 
-	return { id, verdict, detail };
+	return { id, verdict, detail } satisfies Receipt | undefined;
 }
 
-/** Remove receipts older than `maxAgeMs`: their sender stopped waiting and will never read them. */
-export function pruneStaleReceipts(inbox: string, maxAgeMs: number): void {
+export function pruneStaleReceipts(inbox: string, maxAgeMs: number) {
 	const folder = join(inbox, RECEIPTS_FOLDER);
 	let names;
 

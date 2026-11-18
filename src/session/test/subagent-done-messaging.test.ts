@@ -9,8 +9,7 @@ import { sessionShutdownEvent, sessionStartEvent } from "../../../test/tools/ext
 
 const KEYS = ["PI_SUBAGENT_SESSION", "PI_SUBAGENT_DISABLE_MESSAGING"] as const;
 
-/** Load the real child extension under the given env and report whether the child got an inbox. */
-function childHasInbox(env: Partial<Record<(typeof KEYS)[number], string>>): boolean {
+function childHasInbox(env: Partial<Record<(typeof KEYS)[number], string>>) {
 	const saved = KEYS.map((key) => [key, process.env[key]] as const);
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	process.env.PI_SUBAGENT_SESSION = sessionFile;

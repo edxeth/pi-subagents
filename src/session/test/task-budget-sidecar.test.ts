@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { readTaskBudgetSidecar, writeTaskBudgetSidecar } from "../task-budget-sidecar.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 
-function sessionFile(): string {
+function sessionFile() {
 	return join(createTestDir(), "observer.jsonl");
 }
 
@@ -19,7 +19,6 @@ void describe("task budget file format", () => {
 		assert.deepEqual(readTaskBudgetSidecar(`${file}.other`), { kind: "missing" }, "the file belongs to one session");
 	});
 
-	// ADR 0006, "Flow control": messages count nothing per task; a file from a runtime that counted them still reads.
 	void it("reads a file written while message budgets existed, ignoring its message spend, and one written before alerts existed", () => {
 		const file = sessionFile();
 		writeFileSync(

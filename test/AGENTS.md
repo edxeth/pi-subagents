@@ -22,3 +22,5 @@
 - A test that awaits `exit` or `close` of a child the runtime spawned with `unref()` (the timeout wrap-up child) calls `child.ref()` first: an unref'd child does not keep the loop alive, so node:test can cancel the still-pending test.
 - A fixture that sets `TEST_CAPTURE_DIR` points it at its own directory: it is not a tracked key, so another suite can leave a stale value.
 - To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/runtime/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.
+- Pi runs an event's handlers in extension load order and awaits each, and reports idle before it awaits the `agent_settled` handlers of a run; a wake sent while they run starts its run after the last of them (pattern: `src/session/test/claimed-letter-recovery.test.ts`).
+- Pi's `isIdle` is false while a manual compaction runs too, but only a run takes a steer: a `triggerTurn: true` message during a compaction without a run starts a run (`src/session/test/message-receiver-delivery-state.test.ts`).

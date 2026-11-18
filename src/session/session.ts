@@ -16,62 +16,47 @@ import {
 	readJsonString,
 } from "./session-json.ts";
 
-function getNonEmptyLines(sessionFile: string): string[] {
+function getNonEmptyLines(sessionFile: string) {
 	return readFileSync(sessionFile, "utf8")
 		.split("\n")
 		.filter((line) => line.trim());
 }
 
-function parseEntryLine(sessionFile: string, line: string, lineNumber: number): JsonValue {
+function parseEntryLine(sessionFile: string, line: string, lineNumber: number) {
 	try {
-		return parseJson(line);
+		return parseJson(line) satisfies JsonValue;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(`Invalid session JSONL at ${sessionFile}:${lineNumber}: ${message}`, { cause: error });
 	}
 }
 
-/**
- * Every non-empty JSONL line of a session file, in file order.
- *
- * This is the syntax-strict wire reader: a malformed line throws, and nothing
- * else is filtered. Header, partial, historical and unknown records all come
- * back untouched, so line counts stay aligned with `getEntryCount`. A line is only known
- * to be JSON; narrow it with the `session-json.ts` readers before trusting a
- * field. It is deliberately not the SDK's `FileEntry`, which no parse here
- * establishes.
- */
-export function getEntries(sessionFile: string): JsonValue[] {
-	return getNonEmptyLines(sessionFile).map((line, index) => parseEntryLine(sessionFile, line, index + 1));
+export function getEntries(sessionFile: string) {
+	return getNonEmptyLines(sessionFile).map((line, index) =>
+		parseEntryLine(sessionFile, line, index + 1),
+	) satisfies JsonValue[];
 }
 
-export function getLeafId(sessionFile: string): string | null {
+export function getLeafId(sessionFile: string) {
 	const entries = getEntries(sessionFile);
 
 	return readLeafEntryId(entries[entries.length - 1]);
 }
 
-/** The id of the leaf entry; a non-object last line has none. */
-function readLeafEntryId(last: JsonValue | undefined): string | null {
+function readLeafEntryId(last: JsonValue | undefined) {
 	if (!isJsonObject(last)) return null;
 
 	return readJsonString(last.id) ?? null;
 }
 
-export function getEntryCount(sessionFile: string): number {
+export function getEntryCount(sessionFile: string) {
 	return getNonEmptyLines(sessionFile).length;
 }
 
-export function getNewEntries(sessionFile: string, afterLine: number): JsonValue[] {
-	return readEntriesAfter(sessionFile, afterLine).newEntries;
+export function getNewEntries(sessionFile: string, afterLine: number) {
+	return readEntriesAfter(sessionFile, afterLine).newEntries satisfies JsonValue[];
 }
 
-/**
- * The entry count and the entries after `afterLine`, taken from one read of the
- * file. A caller that keeps the count as a cursor needs both from the same
- * snapshot: with two reads, a record appended between them is either counted
- * without being examined or examined twice.
- */
 export function readEntriesAfter(sessionFile: string, afterLine: number) {
 	const lines = getNonEmptyLines(sessionFile);
 
@@ -81,15 +66,13 @@ export function readEntriesAfter(sessionFile: string, afterLine: number) {
 	};
 }
 
-/** The `message` object of a `type: "message"` entry. Other records, and message entries without an object message, have none. */
-function readMessageOf(entry: JsonValue): JsonObject | undefined {
+function readMessageOf(entry: JsonValue) {
 	if (!isJsonObject(entry) || entry.type !== "message") return undefined;
 
-	return isJsonObject(entry.message) ? entry.message : undefined;
+	return (isJsonObject(entry.message) ? entry.message : undefined) satisfies JsonObject | undefined;
 }
 
-/** Non-blank text of every `text` block, in content order; non-object elements carry no text. */
-function collectTextBlocks(content: JsonValue | undefined): string[] {
+function collectTextBlocks(content: JsonValue | undefined) {
 	const texts: string[] = [];
 
 	if (!Array.isArray(content)) return texts;
@@ -104,23 +87,23 @@ function collectTextBlocks(content: JsonValue | undefined): string[] {
 	return texts;
 }
 
-function getTextContent(message: JsonObject): string | null {
+function getTextContent(message: JsonObject) {
 	const texts = collectTextBlocks(message.content);
 
 	return texts.length > 0 && texts.join("").trim() ? texts.join("\n") : null;
 }
 
-function getStopReason(message: JsonObject): string | null {
+function getStopReason(message: JsonObject) {
 	const stopReason = readJsonString(message.stopReason);
 
 	return stopReason !== undefined && stopReason.trim() !== "" ? stopReason : null;
 }
 
-function isToolUseStopReason(stopReason: string | null): boolean {
+function isToolUseStopReason(stopReason: string | null) {
 	return stopReason?.replace(/[-_]/g, "").toLowerCase() === "tooluse";
 }
 
-function getTerminalStopMessage(message: JsonObject): string | null {
+function getTerminalStopMessage(message: JsonObject) {
 	const stopReason = getStopReason(message);
 
 	if (!stopReason) return null;
@@ -136,11 +119,11 @@ function getTerminalStopMessage(message: JsonObject): string | null {
 	return getSubagentTerminalStopMessage(stopReason);
 }
 
-function getSubagentTerminalStopMessage(stopReason: string): string {
+function getSubagentTerminalStopMessage(stopReason: string) {
 	return `Subagent stopped before producing a result (stopReason: ${stopReason})`;
 }
 
-export function getSubagentTerminalStopReason(summary: string): string | null {
+export function getSubagentTerminalStopReason(summary: string) {
 	const match = /^Subagent stopped before producing a result \(stopReason: (.+)\)$/.exec(summary);
 
 	return match?.[1]?.trim() || null;
@@ -159,8 +142,7 @@ export interface AssistantContextSnapshot {
 
 const CONTEXT_USAGE_PARTS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 
-/** Context tokens a usage record reports: its total, or the sum of its parts. */
-function contextTokensFromUsage(usage: JsonObject): number {
+function contextTokensFromUsage(usage: JsonObject) {
 	const total = readJsonNumber(usage.totalTokens);
 
 	if (total !== undefined) return total;
@@ -168,9 +150,7 @@ function contextTokensFromUsage(usage: JsonObject): number {
 	return CONTEXT_USAGE_PARTS.reduce((sum, part) => sum + (readJsonNumber(usage[part]) ?? 0), 0);
 }
 
-export function findLatestAssistantContextSnapshot(
-	entries: readonly JsonValue[],
-): AssistantContextSnapshot | undefined {
+export function findLatestAssistantContextSnapshot(entries: readonly JsonValue[]) {
 	for (let index = entries.length - 1; index >= 0; index--) {
 		const message = readMessageOf(entries[index]);
 
@@ -188,48 +168,45 @@ export function findLatestAssistantContextSnapshot(
 
 		if (model !== undefined) snapshot.model = model;
 
-		return snapshot;
+		return snapshot satisfies AssistantContextSnapshot | undefined;
 	}
 
 	return undefined;
 }
 
-/** A final response's text, with a notice appended when the model cut it off at its output token limit. */
-function withTruncationNotice(message: JsonObject, text: string): string {
+function withTruncationNotice(message: JsonObject, text: string) {
 	if (getStopReason(message) !== "length") return text;
 
 	return `${text}\n\nSub-agent output: the final response was cut off at the model's output token limit, so this report may be incomplete.`;
 }
 
-function findLastAssistantOutput(entries: readonly JsonValue[]): SubagentOutput | null {
+function findLastAssistantOutput(entries: readonly JsonValue[]) {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const message = readMessageOf(entries[i]);
 
 		if (message?.role !== "assistant") continue;
 		const text = getTextContent(message);
 
-		if (text) return { summary: withTruncationNotice(message, text), summarySource: "subagent" };
+		if (text)
+			return {
+				summary: withTruncationNotice(message, text),
+				summarySource: "subagent",
+			} satisfies SubagentOutput | null;
 
-		// A tool-use assistant message is a boundary, not a final answer. Stop
-		// before stale assistant text and let the caller inspect the trailing tool
-		// result, which may be the intentional output of a terminating tool.
 		if (isToolUseStopReason(getStopReason(message))) return null;
 
-		// A terminal assistant turn with no text is still the child outcome.
-		// Mark the synthesized status as runtime-owned instead of presenting it as
-		// the child's work.
 		const stopMessage = getTerminalStopMessage(message);
 
-		if (stopMessage) return { summary: stopMessage, summarySource: "runtime" };
+		if (stopMessage) return { summary: stopMessage, summarySource: "runtime" } satisfies SubagentOutput | null;
 	}
 
 	return null;
 }
 
-export function findLastSubagentOutputWithSource(entries: readonly JsonValue[]): SubagentOutput | null {
+export function findLastSubagentOutputWithSource(entries: readonly JsonValue[]) {
 	const assistantOutput = findLastAssistantOutput(entries);
 
-	if (assistantOutput) return assistantOutput;
+	if (assistantOutput) return assistantOutput satisfies SubagentOutput | null;
 
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const message = readMessageOf(entries[i]);
@@ -238,17 +215,16 @@ export function findLastSubagentOutputWithSource(entries: readonly JsonValue[]):
 
 		if (message.toolName === SUBAGENT_DONE_TOOL_NAME) continue;
 
-		// A message receipt (or the ask-and-end result of a question) is not the child's output.
 		if (message.toolName === SUBAGENT_MESSAGE_TOOL_NAME) continue;
 		const text = getTextContent(message);
 
-		if (text) return { summary: text, summarySource: "subagent" };
+		if (text) return { summary: text, summarySource: "subagent" } satisfies SubagentOutput | null;
 	}
 
 	return null;
 }
 
-function readSessionContentBlock(block: JsonObject): SessionContentBlock {
+function readSessionContentBlock(block: JsonObject) {
 	const decoded: SessionContentBlock = {};
 	const type = readJsonString(block.type);
 	const id = readJsonString(block.id);
@@ -263,10 +239,10 @@ function readSessionContentBlock(block: JsonObject): SessionContentBlock {
 
 	if (text !== undefined) decoded.text = text;
 
-	return decoded;
+	return decoded satisfies SessionContentBlock;
 }
 
-function readSessionUsage(usage: JsonObject): SessionUsage {
+function readSessionUsage(usage: JsonObject) {
 	const decoded: SessionUsage = {};
 	const totalTokens = readJsonNumber(usage.totalTokens);
 	const input = readJsonNumber(usage.input);
@@ -284,11 +260,10 @@ function readSessionUsage(usage: JsonObject): SessionUsage {
 
 	if (cacheWrite !== undefined) decoded.cacheWrite = cacheWrite;
 
-	return decoded;
+	return decoded satisfies SessionUsage;
 }
 
-/** The usage and content blocks of a wire message, decoded field-by-field; absent shapes stay absent. */
-function readSessionRichFields(message: JsonObject): Pick<SessionMessageLike, "usage" | "content"> {
+function readSessionRichFields(message: JsonObject) {
 	const rich: Pick<SessionMessageLike, "usage" | "content"> = {};
 
 	if (isJsonObject(message.usage)) rich.usage = readSessionUsage(message.usage);
@@ -297,10 +272,10 @@ function readSessionRichFields(message: JsonObject): Pick<SessionMessageLike, "u
 		rich.content = message.content.filter(isJsonObject).map(readSessionContentBlock);
 	}
 
-	return rich;
+	return rich satisfies Pick<SessionMessageLike, "usage" | "content">;
 }
 
-function readSessionMessageLike(message: JsonObject): SessionMessageLike {
+function readSessionMessageLike(message: JsonObject) {
 	const decoded: SessionMessageLike = {};
 	const role = readJsonString(message.role);
 	const stopReason = readJsonString(message.stopReason);
@@ -323,25 +298,18 @@ function readSessionMessageLike(message: JsonObject): SessionMessageLike {
 
 	Object.assign(decoded, readSessionRichFields(message));
 
-	return decoded;
+	return decoded satisfies SessionMessageLike;
 }
 
-/**
- * The consumer-facing view of one raw session line: its `type` and, for an
- * object `message`, the fields runtime readers use. Each field is decoded on
- * its own, so a malformed field is dropped instead of discarding the entry. A
- * line that is not an object yields an empty entry, which keeps positions
- * aligned with the raw lines.
- */
-export function readSessionEntryLike(line: JsonValue): SessionEntryLike {
+export function readSessionEntryLike(line: JsonValue) {
 	const entry: SessionEntryLike = {};
 
-	if (!isJsonObject(line)) return entry;
+	if (!isJsonObject(line)) return entry satisfies SessionEntryLike;
 	const type = readJsonString(line.type);
 
 	if (type !== undefined) entry.type = type;
 
 	if (isJsonObject(line.message)) entry.message = readSessionMessageLike(line.message);
 
-	return entry;
+	return entry satisfies SessionEntryLike;
 }

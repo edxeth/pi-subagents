@@ -25,7 +25,6 @@ const STREAM_PAST_REPORT: { label: string; streamPastReport: StreamPastReport }[
 	{ label: "the launch alone, PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1", streamPastReport: "opt-out" },
 ];
 
-// A watched `pi -p` parent under its caller's real watcher: see test/support/durable-turn-parent.ts.
 void describe("a real pi -p parent under its caller's watcher (ticket 15, issue 17)", () => {
 	void it("is not reaped by its caller's watcher while it holds for its own child (a nested background parent)", async (t) => {
 		const run = start(t, "stall", true, undefined, true);
@@ -36,8 +35,6 @@ void describe("a real pi -p parent under its caller's watcher (ticket 15, issue 
 		const childSession = run.childSessionFile();
 		assert.ok(childSession);
 
-		// A note from the child: the parent's model answers it with text and the run holds again. That text is the
-		// last assistant text of a session the watcher reads, which a finished child also leaves.
 		writeLetter(inboxPathForSession(sessionFile), {
 			id: createLetterId(),
 			kind: "note",
@@ -68,10 +65,6 @@ void describe("a real pi -p parent under its caller's watcher (ticket 15, issue 
 
 	for (const { label, streamPastReport } of STREAM_PAST_REPORT) {
 		void it(`is not reaped by its caller's watcher while it answers a report that came in as it ended a turn (${label})`, async (t) => {
-			// Issue 17: the parent's model goes on after an async launch, and the child reports while the parent streams
-			// the text that ends its turn. Pi queues the report as a steer and starts another turn with it inside the same
-			// run, with no agent_end in between, so no durable hold ever marks the run. While that turn runs, the interim
-			// text is the last assistant text of the session, which a finished child also leaves.
 			const run = start(t, "report", true, undefined, true, streamPastReport);
 			const { signals, watching } = watchAsCaller(run);
 			await exitOf(run);
@@ -82,7 +75,6 @@ void describe("a real pi -p parent under its caller's watcher (ticket 15, issue 
 			const final = assistantEntry(entries, PARENT_FINAL);
 			const finalAt = final >= 0 ? Date.parse(entries[final].timestamp ?? "") : Number.POSITIVE_INFINITY;
 
-			// A signal after the answer is the watcher's own job: a finished child whose process did not exit.
 			assert.deepEqual(
 				signals.filter(({ at }) => at < finalAt),
 				[],

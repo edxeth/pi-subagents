@@ -8,42 +8,29 @@ import { assert, describe, it, sleep } from "../../../test/support/index.ts";
 import { letter, waitFor } from "../../../test/support/message-receiver-harness.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
 
-/**
- * ADR 0006, "Transport", the Recover row, at Pi's own dispatch: a claimed
- * letter is deleted only once the receiver's session file records it, and it
- * is shown again when the session should hold it and does not. Every case ends
- * with exactly one recorded copy, in the session the model reads and in its
- * file. The sessions are real Pi `AgentSession`s (`receiver-sdk-session.ts`);
- * a crash keeps the disk as it was at that moment and resumes from the same
- * session file and inbox in a fresh receiver.
- */
-
-/** Long enough that only turn and settle events, or a start, check the transcript. */
 const NO_POLL_MS = 60_000;
 
-/** Several poll rounds (20 ms each) of a receiver that polls. */
 const POLL_ROUNDS_MS = 200;
 
-function claimedLetters(inbox: string): string[] {
+function claimedLetters(inbox: string) {
 	const folder = join(inbox, "claimed");
 
 	return existsSync(folder) ? readdirSync(folder) : [];
 }
 
-async function receiptOf(inbox: string, id: string): Promise<Receipt> {
+async function receiptOf(inbox: string, id: string) {
 	let receipt: Receipt | undefined;
 	await waitFor(() => (receipt = takeReceipt(inbox, id)) !== undefined, `the receipt of ${id}`);
 	assert.ok(receipt);
 
-	return receipt;
+	return receipt satisfies Receipt;
 }
 
-function copiesOf(ids: string[], id: string): number {
+function copiesOf(ids: string[], id: string) {
 	return ids.filter((each) => each === id).length;
 }
 
-/** Exactly one copy in the session and in its file, and the claimed letter gone. */
-async function assertRecordedOnce(h: ReceiverSdkSession, sent: Letter): Promise<void> {
+async function assertRecordedOnce(h: ReceiverSdkSession, sent: Letter) {
 	assert.equal(copiesOf(h.letterIdsInSession(), sent.id), 1, "copies in the session");
 	await waitFor(() => copiesOf(h.letterIdsInFile(), sent.id) === 1, "the record in the session file");
 	await waitFor(() => claimedLetters(h.inbox).length === 0, "the claimed letter's deletion");
@@ -55,7 +42,6 @@ void describe("a receiver that stops between claim and deletion (crash)", () => 
 		const first = await receiverSdkSession(t, { persisted: true });
 		await first.session.prompt("First step.");
 		await first.crash();
-		// What a crash right after the claim leaves: the letter in claimed/, nothing in the transcript.
 		const sent = letter({ body: "Use the v2 schema." });
 		writeLetter(first.inbox, sent);
 		claimLetter(first.inbox, listPendingLetters(first.inbox)[0] ?? "");
@@ -87,7 +73,6 @@ void describe("a receiver that stops between claim and deletion (crash)", () => 
 	});
 
 	void it("stopped after injection, before Pi wrote the session file: shown once after the resume", async (t) => {
-		// Pi writes the file only once the session has a user or assistant message; the note is held in memory only.
 		const first = await receiverSdkSession(t, { persisted: true });
 		const sent = letter({ body: "Read the plan first." });
 		writeLetter(first.inbox, sent);
@@ -141,7 +126,6 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 	void it("holds a letter that arrives after Escape until the run settles, then records it once", async (t) => {
 		const agentEnd = { reached: createDeferred<void>(), release: createDeferred<void>() };
 
-		// Another extension's agent_end handler: the stopped run has not settled while it runs.
 		const slowAgentEnd: ExtensionFactory = (pi) => {
 			pi.on("agent_end", async () => {
 				agentEnd.reached.resolve();
@@ -176,7 +160,6 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 		const boundary = { reached: createDeferred<void>(), release: createDeferred<void>() };
 		let holdBoundary = true;
 
-		// Another extension's agent_before_settle handler: the run is active, between its agent loops, with no signal.
 		const slowBoundary: ExtensionFactory = (pi) => {
 			pi.on("agent_before_settle", async () => {
 				if (!holdBoundary) return undefined;
@@ -214,7 +197,6 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 		writeLetter(h.inbox, sent);
 		await receiptOf(h.inbox, sent.id);
 
-		// RPC `abort`: Pi aborts the run and keeps its queues.
 		await h.session.abort();
 		await working;
 		h.releaseReplies();
@@ -260,7 +242,6 @@ void describe("/reload and the claimed letters (one consumer, no duplicate)", ()
 		const gate = { entered: createDeferred<void>(), release: createDeferred<void>() };
 		let holdNextSettle = false;
 
-		// Loaded after the receiver: the receiver has settled, so the request wakes, and Pi defers that run.
 		const heldSettle: ExtensionFactory = (pi) => {
 			pi.on("agent_settled", async () => {
 				if (!holdNextSettle) return;
@@ -281,7 +262,6 @@ void describe("/reload and the claimed letters (one consumer, no duplicate)", ()
 		assert.equal((await receiptOf(h.inbox, sent.id)).detail, "idle; this request starts a turn");
 		assert.equal(h.session.isStreaming || h.session.isCompacting, false, "the TUI would allow the reload");
 
-		// The reload shutdown must leave this letter to the deferred run: it is not due before that run settles.
 		await h.session.reload();
 		gate.release.resolve();
 		await second;
@@ -311,12 +291,6 @@ void describe("/reload and the claimed letters (one consumer, no duplicate)", ()
 	});
 });
 
-/**
- * A request steered into a run, the run stopped by Escape while `order` puts an
- * extension whose `agent_settled` handler waits, and a `/reload` while it waits;
- * then the settle finishes. `replacedErrors` are the errors of the replaced
- * runtime's handlers, which Pi reports only to that runtime's listeners.
- */
 async function escapeThenReloadDuringSettle(t: TestContext, order: "before" | "after", persisted: boolean) {
 	const gate = { entered: createDeferred<void>(), release: createDeferred<void>() };
 	let holdNextSettle = false;
@@ -342,7 +316,6 @@ async function escapeThenReloadDuringSettle(t: TestContext, order: "before" | "a
 	holdNextSettle = true;
 	h.pressEscape();
 	await gate.entered.promise;
-	// The TUI refuses `/reload` only while Pi streams or compacts (interactive-mode.js, the reload command).
 	assert.equal(h.session.isStreaming || h.session.isCompacting, false, "the TUI would allow the reload");
 	const replacedErrors: string[] = [];
 	h.session.extensionRunner?.onError((error) => replacedErrors.push(error.error));
@@ -355,16 +328,6 @@ async function escapeThenReloadDuringSettle(t: TestContext, order: "before" | "a
 	return { h, sent, runsBeforeEscape, replacedErrors };
 }
 
-/**
- * The record check and another extension's handlers at the same events: Pi runs
- * an event's handlers in extension load order and awaits each, so timers (the
- * receiver's poll) run in between. A letter shown while `agent_settled` runs
- * starts its run only after every handler (Pi defers the wake), so a check that
- * ran first would see it missing. While an extension loaded before the
- * receiver holds the settle, the run has not settled for the receiver
- * (`unsettled-run.ts`), so the letter waits in the inbox and wakes the session
- * only after the receiver's own settle handler.
- */
 for (const order of ["before", "after"] as const) {
 	void describe(`another extension loaded ${order} the receiver`, () => {
 		void it("a request claimed while agent_settled handlers run wakes once and is recorded once", async (t) => {
@@ -382,17 +345,14 @@ for (const order of ["before", "after"] as const) {
 			const runsBeforeSecond = h.runs;
 			const second = h.session.prompt("Second step.");
 			const sent = letter({ kind: "request", body: "Run the checks." });
-			// The run is over before the letter lands; its settle handlers are still running.
 			await waitFor(() => !h.session.isStreaming, "the end of the second run");
 			writeLetter(h.inbox, sent);
 			await second;
 			holdSettle = false;
 
 			if (order === "after") {
-				// Pi runs a wake deferred during agent_settled before the prompt that settled returns.
 				assert.equal(h.runs, runsBeforeSecond + 2, "the second run, then the wake, before the settle ended");
 			} else {
-				// The receiver's run is unsettled while the earlier handler waits: no wake before its own settle.
 				assert.equal(h.runs, runsBeforeSecond + 1, "only the second run while the receiver's run is unsettled");
 			}
 
@@ -430,8 +390,6 @@ for (const order of ["before", "after"] as const) {
 			await assertRecordedOnce(h, sent);
 		});
 
-		// Pi reports idle before it awaits the settle handlers, so the TUI allows `/reload` while one waits. The reload
-		// replaces the receiver's runtime; Pi still runs the replaced runtime's handlers for that settle.
 		void it("Escape, then a /reload while that extension's settle handler waits: recorded once, before the next prompt, without a run", async (t) => {
 			const { h, sent, runsBeforeEscape, replacedErrors } = await escapeThenReloadDuringSettle(t, order, true);
 
@@ -446,16 +404,12 @@ for (const order of ["before", "after"] as const) {
 			assert.equal(copiesOf(h.letterIdsInFile(), sent.id), 1, "one copy in the file after the operator's next prompt");
 		});
 
-		// Without a file the letter stays tracked once the session holds it, so a replaced runtime's late settle handler
-		// that checked it would read the session through its invalid context.
 		void it("the same in a session without a file: held once, without a run, and the replaced runtime's late settle does nothing", async (t) => {
 			const { h, sent, runsBeforeEscape, replacedErrors } = await escapeThenReloadDuringSettle(t, order, false);
 
 			assert.deepEqual(replacedErrors, [], "the replaced runtime's late settle handler does nothing");
 			assert.equal(h.runs, runsBeforeEscape, "no new run");
 			assert.equal(copiesOf(h.letterIdsInSession(), sent.id), 1, "copies in the session");
-			// ADR 0006, "Flow control": the sender's in-flight limit counts a claimed letter as unread, so a held one goes at
-			// the first drain after the session holds it, whichever settle the reload interrupted.
 			assert.equal(claimedLetters(h.inbox).length, 0, "a held letter is deleted once held");
 		});
 
@@ -479,7 +433,6 @@ for (const order of ["before", "after"] as const) {
 			writeLetter(h.inbox, wake);
 			assert.equal((await receiptOf(h.inbox, wake.id)).detail, "idle; this request starts a turn");
 			await runStart.reached.promise;
-			// Busy and starting a run, but no agent loop yet: this letter waits in the inbox.
 			const held = letter({ body: "The deploy key rotated." });
 			writeLetter(h.inbox, held);
 			await sleep(POLL_ROUNDS_MS);

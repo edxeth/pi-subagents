@@ -8,12 +8,19 @@ import {
 import type { JsonValue } from "../session-json.ts";
 import { assert } from "../../../test/support/index.ts";
 
-function customEntry(id: string, customType: string, data: JsonValue): SessionEntry {
-	return { type: "custom", id, parentId: null, timestamp: "2026-06-01T00:00:00.000Z", customType, data };
+function customEntry(id: string, customType: string, data: JsonValue) {
+	return {
+		type: "custom",
+		id,
+		parentId: null,
+		timestamp: "2026-06-01T00:00:00.000Z",
+		customType,
+		data,
+	} satisfies SessionEntry;
 }
 
-function stateEntry(id: string, data: JsonValue): SessionEntry {
-	return customEntry(id, ORCHESTRATOR_SESSION_CUSTOM_TYPE, data);
+function stateEntry(id: string, data: JsonValue) {
+	return customEntry(id, ORCHESTRATOR_SESSION_CUSTOM_TYPE, data) satisfies SessionEntry;
 }
 
 void describe("orchestrator session state", () => {

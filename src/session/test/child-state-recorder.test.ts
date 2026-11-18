@@ -45,34 +45,23 @@ const savedEnv = new Map(CHILD_ENV.map((name) => [name, process.env[name]]));
 
 const T0 = 1_800_000_000_000;
 
-function sessionStart(reason: SessionStartEvent["reason"] = "startup"): SessionStartEvent {
-	return { type: "session_start", reason };
+function sessionStart(reason: SessionStartEvent["reason"] = "startup") {
+	return { type: "session_start", reason } satisfies SessionStartEvent;
 }
 
-function sessionShutdown(reason: SessionShutdownEvent["reason"] = "quit"): SessionShutdownEvent {
-	return { type: "session_shutdown", reason };
+function sessionShutdown(reason: SessionShutdownEvent["reason"] = "quit") {
+	return { type: "session_shutdown", reason } satisfies SessionShutdownEvent;
 }
 
-function toolStart(
-	toolCallId: string,
-	toolName: string,
-	args: JsonObject,
-	parentToolCallId?: string,
-): ToolExecutionStartEvent {
+function toolStart(toolCallId: string, toolName: string, args: JsonObject, parentToolCallId?: string) {
 	const event: ToolExecutionStartEvent = { type: "tool_execution_start", toolCallId, toolName, args };
 
 	if (parentToolCallId !== undefined) event.parentToolCallId = parentToolCallId;
 
-	return event;
+	return event satisfies ToolExecutionStartEvent;
 }
 
-function toolEnd(
-	toolCallId: string,
-	toolName: string,
-	text: string,
-	isError = false,
-	parentToolCallId?: string,
-): ToolExecutionEndEvent {
+function toolEnd(toolCallId: string, toolName: string, text: string, isError = false, parentToolCallId?: string) {
 	const event: ToolExecutionEndEvent = {
 		type: "tool_execution_end",
 		toolCallId,
@@ -84,37 +73,37 @@ function toolEnd(
 
 	if (parentToolCallId !== undefined) event.parentToolCallId = parentToolCallId;
 
-	return event;
+	return event satisfies ToolExecutionEndEvent;
 }
 
-function reply(
-	content: AssistantMessage["content"],
-	stopReason: AssistantMessage["stopReason"] = "stop",
-): AssistantMessage {
-	return { ...assistantMessage(stopReason, stopReason === "error" ? "provider overloaded" : undefined), content };
+function reply(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"] = "stop") {
+	return {
+		...assistantMessage(stopReason, stopReason === "error" ? "provider overloaded" : undefined),
+		content,
+	} satisfies AssistantMessage;
 }
 
-function messageStart(message: AssistantMessage): MessageStartEvent {
-	return { type: "message_start", message };
+function messageStart(message: AssistantMessage) {
+	return { type: "message_start", message } satisfies MessageStartEvent;
 }
 
-function messageUpdate(message: AssistantMessage): MessageUpdateEvent {
+function messageUpdate(message: AssistantMessage) {
 	return {
 		type: "message_update",
 		message,
 		assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "x", partial: message },
-	};
+	} satisfies MessageUpdateEvent;
 }
 
-function messageEnd(message: AssistantMessage): MessageEndEvent {
-	return { type: "message_end", message };
+function messageEnd(message: AssistantMessage) {
+	return { type: "message_end", message } satisfies MessageEndEvent;
 }
 
-function agentEnd(): AgentEndEvent {
-	return { type: "agent_end", messages: [] };
+function agentEnd() {
+	return { type: "agent_end", messages: [] } satisfies AgentEndEvent;
 }
 
-function childSessionFile(): string {
+function childSessionFile() {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	writeFileSync(sessionFile, "");
 
@@ -128,16 +117,16 @@ function install(sessionFile: string, env: NodeJS.ProcessEnv = { PI_SUBAGENT_SES
 	return recorder;
 }
 
-function readState(sessionFile: string): ChildStateSnapshot {
+function readState(sessionFile: string) {
 	const read = readChildStateSidecar(sessionFile);
 	assert.equal(read.kind, "ok", `state file readable: ${JSON.stringify(read)}`);
 
 	if (read.kind !== "ok") throw new Error("unreachable");
 
-	return read.state;
+	return read.state satisfies ChildStateSnapshot;
 }
 
-function activeTimeouts(): number {
+function activeTimeouts() {
 	return process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
 }
 
@@ -204,7 +193,6 @@ void describe("child state file for observation", () => {
 		for (const [index, name] of ["read", "grep", "bash", "edit"].entries()) {
 			t.mock.timers.tick(1000);
 			recorder.emit(toolStart(`call-${index}`, name, { path: `f${index}` }), ctx);
-			// Each event lands after the write interval, so each one is written at once.
 			t.mock.timers.tick(1000);
 			recorder.emit(toolEnd(`call-${index}`, name, name === "edit" ? "oldText not found" : "ok", name === "edit"), ctx);
 		}
@@ -348,7 +336,6 @@ void describe("child state file for observation", () => {
 
 		first.emit(sessionShutdown("reload"), ctx);
 		t.mock.timers.tick(1000);
-		// Pi keeps the session manager, and with it the selected leaf, across a reload.
 		install(sessionFile).emit(sessionStart("reload"), ctx);
 
 		assert.match(stepTexts(), /kept reply/);

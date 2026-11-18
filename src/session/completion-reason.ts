@@ -3,13 +3,11 @@ import { SUBAGENT_COMPLETION_ENTRY, SUBAGENT_CONTEXT_PRESSURE_REASON } from "../
 import { getEntries } from "./session.ts";
 import { isJsonObject, type JsonObject, type JsonValue, readJsonObject, readJsonString } from "./session-json.ts";
 
-/** The completion-record entry type this reader recognizes. */
-function isCompletionMarker(entry: JsonObject): boolean {
+function isCompletionMarker(entry: JsonObject) {
 	return entry.type === "custom" && entry.customType === SUBAGENT_COMPLETION_ENTRY;
 }
 
-/** Every object entry that carries an id, keyed by that id. */
-function indexEntriesById(entries: readonly JsonValue[]): Map<string, JsonObject> {
+function indexEntriesById(entries: readonly JsonValue[]) {
 	const byId = new Map<string, JsonObject>();
 
 	for (const entry of entries) {
@@ -18,15 +16,10 @@ function indexEntriesById(entries: readonly JsonValue[]): Map<string, JsonObject
 		if (isJsonObject(entry) && id) byId.set(id, entry);
 	}
 
-	return byId;
+	return byId satisfies Map<string, JsonObject>;
 }
 
-/**
- * Walk from the leaf toward the root and report the first completion marker's
- * reason, or undefined when the active branch carries no marker.
- */
-/** The next entry toward the root, or undefined at the root, a cycle, or a missing parent. */
-function nextAncestor(current: JsonObject, byId: Map<string, JsonObject>, seen: Set<string>): JsonObject | undefined {
+function nextAncestor(current: JsonObject, byId: Map<string, JsonObject>, seen: Set<string>) {
 	const id = readJsonString(current.id);
 
 	if (id) {
@@ -36,17 +29,17 @@ function nextAncestor(current: JsonObject, byId: Map<string, JsonObject>, seen: 
 
 	const parentId = readJsonString(current.parentId);
 
-	return parentId ? byId.get(parentId) : undefined;
+	return (parentId ? byId.get(parentId) : undefined) satisfies JsonObject | undefined;
 }
 
-function activeBranchCompletionReason(entries: readonly JsonValue[]): JsonValue | undefined {
+function activeBranchCompletionReason(entries: readonly JsonValue[]) {
 	const byId = indexEntriesById(entries);
 	const leaf = entries[entries.length - 1];
 	let current: JsonObject | undefined = isJsonObject(leaf) ? leaf : undefined;
 	const seen = new Set<string>();
 
 	while (current) {
-		if (isCompletionMarker(current)) return readJsonObject(current.data).reason;
+		if (isCompletionMarker(current)) return readJsonObject(current.data).reason satisfies JsonValue | undefined;
 
 		current = nextAncestor(current, byId, seen);
 	}
@@ -54,15 +47,7 @@ function activeBranchCompletionReason(entries: readonly JsonValue[]): JsonValue 
 	return undefined;
 }
 
-/**
- * True when the child's last completed run ended because its context-warning
- * policy told it to stop. Only a terminal wrap-up sets this, so a child that
- * merely saw an early warning and then finished normally is not reported.
- *
- * The last marker wins: a later clean completion releases a session that an
- * earlier context-pressure exit had blocked.
- */
-export function endedUnderContextPressure(sessionFile: string): boolean {
+export function endedUnderContextPressure(sessionFile: string) {
 	if (!existsSync(sessionFile)) return false;
 
 	try {
@@ -70,8 +55,6 @@ export function endedUnderContextPressure(sessionFile: string): boolean {
 
 		if (entries.length === 0) return false;
 
-		// Walk back from the active leaf. A marker on an abandoned branch
-		// describes a run this session no longer descends from.
 		return activeBranchCompletionReason(entries) === SUBAGENT_CONTEXT_PRESSURE_REASON;
 	} catch {
 		return false;

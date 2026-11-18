@@ -11,34 +11,23 @@ import {
 } from "./session-json.ts";
 import { readActiveBranch } from "./session-steps.ts";
 
-/** Name and version of the export format, written in every export's first line. */
 const EXPORT_FORMAT = "pi-subagents-transcript-export";
 
 const EXPORT_VERSION = 1;
 
-/**
- * The most bytes of one tool result an export keeps: the first and the last
- * half, around a marker. Long string arguments of a tool call are cut the same way.
- */
 export const TOOL_RESULT_CAP_BYTES = 4096;
 
-/** The child whose transcript is exported, and where its session file is. */
 export interface TranscriptExportSource {
 	sessionFile: string;
-	/** An operator branch move the session file may not show yet (from the child's state file). */
 	branchMove?: ChildBranchMove;
 	child: { id: string; name: string; agent?: string };
 }
 
-export type TranscriptExportResult =
+type TranscriptExportResult =
 	| { kind: "missing" }
-	/** The export would hold `bytes`, over `maxBytes`: nothing was written. */
 	| { kind: "too-large"; bytes: number; maxBytes: number }
 	| { kind: "ok"; records: number; bytes: number; cappedToolResults: number };
 
-// The record kinds of the export format (skills/pi-subagents-transcript-reading/SKILL.md describes them).
-
-/** A prompt or steer (`user`), or a message of a role this format does not know, by its role. */
 interface TextRecord {
 	kind: string;
 	text: string;
@@ -47,7 +36,6 @@ interface TextRecord {
 interface AssistantRecord {
 	kind: "assistant";
 	text: string;
-	/** `provider/model`. */
 	model?: string;
 	stop?: string;
 	error?: string;
@@ -65,13 +53,11 @@ interface ToolResultRecord {
 	call: string;
 	tool: string;
 	error: boolean;
-	/** Size of the full result text. */
 	bytes: number;
 	text: string;
 	capped?: true;
 }
 
-/** A shell command the user ran (`!command`). */
 interface UserBashRecord {
 	kind: "user_bash";
 	command: string;
@@ -80,7 +66,6 @@ interface UserBashRecord {
 	capped?: true;
 }
 
-/** A message an extension added to the conversation. */
 interface ExtensionMessageRecord {
 	kind: "message";
 	type: string;
@@ -127,7 +112,6 @@ type ExportRecord =
 	| ThinkingLevelRecord
 	| ContextEditRecord;
 
-/** What the export left out or cut, counted for its header. */
 interface ExportCounts {
 	thinkingBlocks: number;
 	systemMessages: number;
@@ -135,24 +119,20 @@ interface ExportCounts {
 	cappedToolResults: number;
 }
 
-/** A text as the export keeps it. */
 interface KeptText {
 	text: string;
 	capped: boolean;
 }
 
-/** The start of `buffer` up to `bytes`, ending before a split character. */
-function headOf(buffer: Buffer, bytes: number): string {
+function headOf(buffer: Buffer, bytes: number) {
 	let end = bytes;
 
-	// A UTF-8 continuation byte (10xxxxxx) at the cut means a character spans it.
 	while (end > 0 && (buffer[end] & 0xc0) === 0x80) end--;
 
 	return buffer.subarray(0, end).toString("utf8");
 }
 
-/** The end of `buffer`, at most `bytes` long, starting after a split character. */
-function tailOf(buffer: Buffer, bytes: number): string {
+function tailOf(buffer: Buffer, bytes: number) {
 	let start = buffer.length - bytes;
 
 	while (start < buffer.length && (buffer[start] & 0xc0) === 0x80) start++;
@@ -160,36 +140,41 @@ function tailOf(buffer: Buffer, bytes: number): string {
 	return buffer.subarray(start).toString("utf8");
 }
 
-/** `text` cut to its head and tail around a marker when it is over the cap. */
-function capped(text: string): KeptText {
+function capped(text: string) {
 	const buffer = Buffer.from(text, "utf8");
 
-	if (buffer.length <= TOOL_RESULT_CAP_BYTES) return { text, capped: false };
+	if (buffer.length <= TOOL_RESULT_CAP_BYTES) return { text, capped: false } satisfies KeptText;
 	const head = headOf(buffer, TOOL_RESULT_CAP_BYTES / 2);
 	const tail = tailOf(buffer, TOOL_RESULT_CAP_BYTES / 2);
 	const cut = buffer.length - Buffer.byteLength(head) - Buffer.byteLength(tail);
 
-	return { text: `${head}\n[… ${cut} bytes cut by the transcript export …]\n${tail}`, capped: true };
+	return { text: `${head}\n[… ${cut} bytes cut by the transcript export …]\n${tail}`, capped: true } satisfies KeptText;
 }
 
-/** A tool call's arguments with every string over the cap cut. */
-function cappedArguments(value: JsonValue | undefined): JsonValue {
-	if (value === undefined) return {};
+function cappedArguments(value: JsonValue | undefined) {
+	if (value === undefined) return {} satisfies JsonValue;
 	const text = readJsonString(value);
 
-	if (text !== undefined) return capped(text).text;
+	if (text !== undefined) return capped(text).text satisfies JsonValue;
 
-	if (Array.isArray(value)) return value.map((item) => cappedArguments(item));
+	if (Array.isArray(value)) {
+		const items: JsonValue[] = value.map((item) => cappedArguments(item));
 
-	if (isJsonObject(value)) {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cappedArguments(item)]));
+		return items;
 	}
 
-	return value;
+	if (isJsonObject(value)) {
+		const fields: JsonObject = Object.fromEntries(
+			Object.entries(value).map(([key, item]) => [key, cappedArguments(item)]),
+		);
+
+		return fields;
+	}
+
+	return value satisfies JsonValue;
 }
 
-/** The text of a message content: a plain string, or its text blocks joined by newlines; images become a placeholder. */
-function contentText(content: JsonValue | undefined): string {
+function contentText(content: JsonValue | undefined) {
 	const plain = readJsonString(content);
 
 	if (plain !== undefined) return plain;
@@ -208,13 +193,12 @@ function contentText(content: JsonValue | undefined): string {
 		.join("\n");
 }
 
-function assistantRecords(message: JsonObject, counts: ExportCounts): ExportRecord[] {
+function assistantRecords(message: JsonObject, counts: ExportCounts) {
 	const blocks = Array.isArray(message.content) ? message.content.filter(isJsonObject) : [];
 	const records: ExportRecord[] = [];
 	const text = contentText(blocks);
 	const stop = readJsonString(message.stopReason) ?? "";
 
-	// Kept by block type: text and tool calls. Thinking, redacted thinking and any other block type are dropped.
 	counts.thinkingBlocks += blocks.filter((block) => block.type !== "text" && block.type !== "toolCall").length;
 
 	if (text.trim() !== "" || (stop !== "stop" && stop !== "toolUse")) {
@@ -240,10 +224,10 @@ function assistantRecords(message: JsonObject, counts: ExportCounts): ExportReco
 		});
 	}
 
-	return records;
+	return records satisfies ExportRecord[];
 }
 
-function toolResultRecord(message: JsonObject, counts: ExportCounts): ToolResultRecord {
+function toolResultRecord(message: JsonObject, counts: ExportCounts) {
 	const full = contentText(message.content);
 	const kept = capped(full);
 
@@ -261,10 +245,10 @@ function toolResultRecord(message: JsonObject, counts: ExportCounts): ToolResult
 		counts.cappedToolResults += 1;
 	}
 
-	return record;
+	return record satisfies ToolResultRecord;
 }
 
-function userBashRecord(message: JsonObject): UserBashRecord {
+function userBashRecord(message: JsonObject) {
 	const output = capped(readJsonString(message.output) ?? "");
 	const record: UserBashRecord = { kind: "user_bash", command: readJsonString(message.command) ?? "", text: "" };
 	const exitCode = readJsonNumber(message.exitCode);
@@ -274,61 +258,64 @@ function userBashRecord(message: JsonObject): UserBashRecord {
 
 	if (output.capped) record.capped = true;
 
-	return record;
+	return record satisfies UserBashRecord;
 }
 
-function messageRecords(entry: JsonObject, counts: ExportCounts): ExportRecord[] {
+function messageRecords(entry: JsonObject, counts: ExportCounts) {
 	const message = isJsonObject(entry.message) ? entry.message : {};
 	const role = readJsonString(message.role) ?? "message";
 
 	switch (role) {
 		case "system":
-			// The prompt sections and tool declarations.
 			counts.systemMessages += 1;
 
-			return [];
+			return [] satisfies ExportRecord[];
 		case "assistant":
-			return assistantRecords(message, counts);
+			return assistantRecords(message, counts) satisfies ExportRecord[];
 		case "toolResult":
-			return [toolResultRecord(message, counts)];
+			return [toolResultRecord(message, counts)] satisfies ExportRecord[];
 		case "bashExecution":
-			return [userBashRecord(message)];
+			return [userBashRecord(message)] satisfies ExportRecord[];
 		default:
-			return [{ kind: role, text: readJsonString(message.summary) ?? contentText(message.content) }];
+			return [
+				{ kind: role, text: readJsonString(message.summary) ?? contentText(message.content) },
+			] satisfies ExportRecord[];
 	}
 }
 
-function compactionRecord(entry: JsonObject, counts: ExportCounts): CompactionRecord {
-	// The checkpoint of the system prompt and tools is system material.
+function compactionRecord(entry: JsonObject, counts: ExportCounts) {
 	if (entry.systemMessage !== undefined) counts.systemMessages += 1;
 	const record: CompactionRecord = { kind: "compaction", summary: readJsonString(entry.summary) ?? "" };
 	const tokens = readJsonNumber(entry.tokensBefore);
 
 	if (tokens !== undefined) record.tokensBefore = tokens;
 
-	return record;
+	return record satisfies CompactionRecord;
 }
 
-/** The records one branch entry adds; entries outside the model's context (extension state, labels, usage) add none. */
-function entryRecords(entry: JsonObject, counts: ExportCounts): ExportRecord[] {
+function entryRecords(entry: JsonObject, counts: ExportCounts) {
 	switch (entry.type) {
 		case "message":
-			return messageRecords(entry, counts);
+			return messageRecords(entry, counts) satisfies ExportRecord[];
 		case "custom_message":
-			return [{ kind: "message", type: readJsonString(entry.customType) ?? "", text: contentText(entry.content) }];
+			return [
+				{ kind: "message", type: readJsonString(entry.customType) ?? "", text: contentText(entry.content) },
+			] satisfies ExportRecord[];
 		case "compaction":
-			return [compactionRecord(entry, counts)];
+			return [compactionRecord(entry, counts)] satisfies ExportRecord[];
 		case "branch_summary":
-			return [{ kind: "branch_summary", summary: readJsonString(entry.summary) ?? "" }];
+			return [{ kind: "branch_summary", summary: readJsonString(entry.summary) ?? "" }] satisfies ExportRecord[];
 		case "model_change":
 			return [
 				{
 					kind: "model_change",
 					model: `${readJsonString(entry.provider) ?? "?"}/${readJsonString(entry.modelId) ?? "?"}`,
 				},
-			];
+			] satisfies ExportRecord[];
 		case "thinking_level_change":
-			return [{ kind: "thinking_level_change", level: readJsonString(entry.thinkingLevel) ?? "" }];
+			return [
+				{ kind: "thinking_level_change", level: readJsonString(entry.thinkingLevel) ?? "" },
+			] satisfies ExportRecord[];
 		case "context_edit":
 			return [
 				{
@@ -336,33 +323,18 @@ function entryRecords(entry: JsonObject, counts: ExportCounts): ExportRecord[] {
 					target: readJsonString(entry.targetId) ?? "",
 					edit: entry.replacement === null ? "omitted" : "replaced",
 				},
-			];
+			] satisfies ExportRecord[];
 		default:
 			counts.otherEntries += 1;
 
-			return [];
+			return [] satisfies ExportRecord[];
 	}
 }
 
-/**
- * Write a filtered export of a child's session to `path` as JSON lines: one
- * header line, then one record per step along the active branch, oldest first.
- * Thinking blocks are dropped by block type; system messages and the system
- * checkpoint of a compaction are left out; each tool result over
- * `TOOL_RESULT_CAP_BYTES` keeps its head and tail around a marker. Secrets in
- * tool arguments and results are not scrubbed. The file is private to the user
- * (mode 0600, folder 0700) and replaced atomically. User and assistant text is
- * not cut, so an export over `maxBytes` is refused before anything is written.
- */
-export function writeTranscriptExport(
-	source: TranscriptExportSource,
-	path: string,
-	now: number,
-	maxBytes: number,
-): TranscriptExportResult {
+export function writeTranscriptExport(source: TranscriptExportSource, path: string, now: number, maxBytes: number) {
 	const read = readActiveBranch(source.sessionFile, source.branchMove);
 
-	if (read.kind === "missing") return read;
+	if (read.kind === "missing") return read satisfies TranscriptExportResult;
 	const counts: ExportCounts = { thinkingBlocks: 0, systemMessages: 0, otherEntries: 0, cappedToolResults: 0 };
 	const lines: string[] = [];
 
@@ -370,7 +342,6 @@ export function writeTranscriptExport(
 		const at = readJsonString(entry.timestamp) ?? "";
 		const id = readJsonString(entry.id) ?? "";
 
-		// Each line starts with the kind, then where the step sits in the session.
 		for (const record of entryRecords(entry, counts)) {
 			lines.push(JSON.stringify(Object.assign({ kind: record.kind, at, entry: id }, record)));
 		}
@@ -399,7 +370,7 @@ export function writeTranscriptExport(
 	const text = `${[JSON.stringify(header), ...lines].join("\n")}\n`;
 	const bytes = Buffer.byteLength(text);
 
-	if (bytes > maxBytes) return { kind: "too-large", bytes, maxBytes };
+	if (bytes > maxBytes) return { kind: "too-large", bytes, maxBytes } satisfies TranscriptExportResult;
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	const temporary = `${path}.tmp-${process.pid}`;
 	writeFileSync(temporary, text, { mode: 0o600 });
@@ -410,5 +381,5 @@ export function writeTranscriptExport(
 		records: lines.length,
 		bytes,
 		cappedToolResults: counts.cappedToolResults,
-	};
+	} satisfies TranscriptExportResult;
 }

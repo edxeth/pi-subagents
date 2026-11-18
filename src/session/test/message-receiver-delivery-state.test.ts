@@ -7,24 +7,13 @@ import { recordedEntry } from "../../../test/support/message-receiver-harness.ts
 import { inputEvent } from "../../../test/tools/extension-events.ts";
 import { receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
 
-/**
- * ADR 0006, "Delivery by receiver state", at Pi's own dispatch boundary: a
- * real Pi session decides what each custom message the receiver sends does.
- * The session is the Pi devDependency in `node_modules` (1.2.0); its dispatch
- * code is byte-identical to the installed 1.4.0 (`test/support/receiver-sdk-session.ts`). Pi's `isIdle` is false both while a run is active and while a manual
- * compaction runs, but only a run takes a steer; a `triggerTurn: true`
- * message during a compaction without a run starts a run (`_startRun`). And
- * a request must not restart a run the operator just stopped (Escape).
- */
-
-/** Poll rounds of the receiver (20 ms each) during which a held letter must stay unclaimed. */
 const HELD_WAIT_MS = 300;
 
-async function receiptOf(inbox: string, id: string): Promise<Receipt | undefined> {
+async function receiptOf(inbox: string, id: string) {
 	let receipt: Receipt | undefined;
 	await waitFor(() => (receipt = takeReceipt(inbox, id)) !== undefined, `the receipt of ${id}`);
 
-	return receipt;
+	return receipt satisfies Receipt | undefined;
 }
 
 void describe("delivery while Pi is busy without a run, and after Escape (ADR 0006)", () => {
@@ -82,7 +71,6 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 		h.holdReplies();
 		const working = h.session.prompt("Long task.");
 		await waitFor(() => h.replies === 1, "the held reply");
-		// Escape: the TUI aborts the run (`agent_settled` reports `aborted: true`).
 		await h.session.abort();
 		await working;
 		h.releaseReplies();
@@ -112,8 +100,6 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 		await h.session.waitForIdle();
 	});
 
-	// Pi reports idle before it awaits the settle handlers of an aborted run, so the Escape is not yet reported
-	// while an earlier extension's handler waits; a wake sent then would start a run once they finish.
 	for (const reload of [false, true]) {
 		void it(`records a request that arrives while an earlier settle handler of an Escaped run waits${reload ? ", across a /reload" : ""}, without a model request`, async (t) => {
 			const h = await receiverSdkSession(t);
@@ -125,7 +111,6 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 			await settle.entered;
 
 			if (reload) {
-				// The TUI refuses `/reload` only while Pi streams or compacts (interactive-mode.js, the reload command).
 				assert.equal(h.session.isStreaming || h.session.isCompacting, false, "the TUI would allow the reload");
 				await h.session.reload();
 			}
@@ -134,7 +119,6 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 			writeLetter(h.inbox, request);
 			await sleep(HELD_WAIT_MS);
 			settle.release();
-			// A run the request started would wait for its reply; release it so the count below shows it.
 			h.releaseReplies();
 			await aborted;
 			await working;
@@ -152,7 +136,6 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 	}
 });
 
-// The stopped state lives in the receiver's versioned slot, so the runtime a `/reload` loads keeps it.
 void describe("the stopped state across a reload, and what clears it", () => {
 	void it("keeps a session stopped across /reload; extension input keeps it, operator input clears it", async () => {
 		const first = receiverHarness();
@@ -172,7 +155,6 @@ void describe("the stopped state across a reload, and what clears it", () => {
 				"recorded without a turn because the session was stopped",
 			);
 
-			// A prompt the runtime sends itself (`source: "extension"`) is not the operator.
 			reloaded.recorder.emit(inputEvent(undefined, "extension"), reloaded.ctx);
 			const afterNudge = letter({ kind: "request", body: "Second request." });
 			writeLetter(reloaded.inbox, afterNudge);
@@ -211,9 +193,7 @@ void describe("the stopped state across a reload, and what clears it", () => {
 	});
 });
 
-// When the receiver stops checking a claimed letter (`src/runtime/claimed-letter-recovery.ts`).
-/** What Pi does with a custom message it appends: the session holds it in memory. */
-function recordInSession(h: ReturnType<typeof receiverHarness>, letterId: string): void {
+function recordInSession(h: ReturnType<typeof receiverHarness>, letterId: string) {
 	h.sessionManager.appendCustomMessageEntry("subagent_message", "envelope", true, { letterId });
 }
 
@@ -230,7 +210,6 @@ void describe("when the receiver stops checking a claimed letter (ADR 0006, Reco
 			await receiptOf(h.inbox, steered.id);
 			const claimed = join(h.inbox, "claimed", readdirSync(join(h.inbox, "claimed"))[0]);
 
-			// Escape cleared the steer: the stopped run settles without it, and the letter is recorded without a turn.
 			h.setIdle(true);
 			h.recorder.emit({ type: "agent_settled", aborted: true }, h.ctx);
 			assert.deepEqual(
@@ -240,7 +219,6 @@ void describe("when the receiver stops checking a claimed letter (ADR 0006, Reco
 			assert.deepEqual(h.recorder.sentMessages[1]?.message, h.recorder.sentMessages[0]?.message, "the same message");
 			recordInSession(h, steered.id);
 
-			// Later runs settle while Pi has not written the file yet: the letter is held, so nothing is shown again.
 			for (const _ of [1, 2]) {
 				h.recorder.emit({ type: "agent_start" }, h.ctx);
 				h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
@@ -257,7 +235,6 @@ void describe("when the receiver stops checking a claimed letter (ADR 0006, Reco
 		}
 	});
 
-	// ADR 0006, "Flow control": the sender's in-flight limit counts a claimed letter as unread until it is deleted.
 	void it("in a session without a file, stops checking a letter once the session holds it, and deletes it", async () => {
 		const h = receiverHarness();
 		h.start();
@@ -271,7 +248,6 @@ void describe("when the receiver stops checking a claimed letter (ADR 0006, Reco
 			h.recorder.emit({ type: "agent_start" }, h.ctx);
 			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
 
-			// Not checked any more: a record at the launch path does not delete it, and it is never shown again.
 			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(note.id))}\n`);
 			h.recorder.emit({ type: "agent_start" }, h.ctx);
 			h.recorder.emit({ type: "agent_settled", aborted: true }, h.ctx);

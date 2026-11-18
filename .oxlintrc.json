@@ -103,7 +103,11 @@
 				"test/worktree/**",
 				"tools/oxlint/pi-free/**",
 				"tools/oxlint/test-honesty/**",
-				"test/runtime/**"
+				"test/runtime/**",
+				"src/session/**",
+				"src/*.ts",
+				"src/spawn/**",
+				"src/testing/**"
 			],
 			"rules": {
 				"landmines-style/no-comments": [

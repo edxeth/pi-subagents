@@ -35,7 +35,7 @@ import {
 	waitForSubagentForTest,
 } from "../../../test/support/project.ts";
 
-function readFirstText(result: { content: readonly { type: string; text?: string }[] }): string {
+function readFirstText(result: { content: readonly { type: string; text?: string }[] }) {
 	const item = result.content[0];
 
 	assert.ok(item?.type === "text" && item.text !== undefined, "tool result should start with a text block");
@@ -247,17 +247,11 @@ void describe("fork session launch behavior", () => {
 			messages.map((entry) => entry.id),
 			["user-001", "asst-001", "asst-002", "tool-001", "asst-003", "asst-004", "asst-005", "asst-006"],
 		);
-		// Roster entries are dropped from the inherited context, and orphaned
-		// tool calls are preserved verbatim: pi-ai's transformMessages synthesizes
-		// a "No result provided" toolResult for them at the provider boundary.
 		assert.equal(JSON.stringify(seeded).includes("subagent_131"), true);
 		assert.equal(JSON.stringify(seeded).includes("subagent_137"), true);
 		assert.equal(JSON.stringify(seeded).includes("subagent_kill_70"), true);
 		assert.equal(JSON.stringify(seeded).includes("roster-001"), false);
 
-		// The full parentId chain must be walkable from the last seeded entry:
-		// dropping an entry must re-link its successor, or the child's inherited
-		// context silently truncates at the stale link.
 		const byId = new Map(messages.map((entry) => [readJsonString(entry.id), entry]));
 		const visited: Array<string | undefined> = [];
 		let cursor: JsonObject | undefined = messages.at(-1);
@@ -690,8 +684,7 @@ void describe("fork session launch behavior", () => {
 		assert.equal(entries.length, 1);
 		assert.equal(entries[0].type, "session");
 
-		// SAFETY: entries[0] is the child session header; its writer records the parent file as parentSession.
-		assert.equal((entries[0] as { parentSession?: string }).parentSession, parent);
+		assert.equal(readJsonString(entries[0].parentSession), parent);
 	});
 
 	void it("falls back to a header-only child when the forked branch is roster-only", () => {
@@ -721,8 +714,7 @@ void describe("fork session launch behavior", () => {
 		const entries = readSessionEntryObjects(child);
 		assert.equal(entries.length, 1);
 		assert.equal(entries[0].type, "session");
-		// SAFETY: entries[0] is the child session header; its writer records the parent file as parentSession.
-		assert.equal((entries[0] as { parentSession?: string }).parentSession, parent);
+		assert.equal(readJsonString(entries[0].parentSession), parent);
 		assert.equal(JSON.stringify(entries).includes("subagent_roster"), false);
 	});
 });

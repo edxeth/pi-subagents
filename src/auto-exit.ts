@@ -1,7 +1,6 @@
 import { type AssistantMessage, isContextOverflow } from "@earendil-works/pi-ai";
 import type { InputSource, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
 
-/** A message in an agent loop. Besides pi-ai messages it includes custom and bash-execution messages. */
 export type AgentLoopMessage = SessionMessageEntry["message"];
 
 type SubagentErrorRecoveryKind = "none" | "provider" | "pi";
@@ -20,7 +19,7 @@ const PERMANENT_PROVIDER_ERROR_PATTERNS = [
 	/\bhttp (?:404|422)\b|\b404 not found\b|\b422 unprocessable entity\b|\bcontent filter\b|\bsafety filter\b|\bmoderation (?:blocked|failed|rejected|triggered)\b/,
 ] as const;
 
-function normalizeProviderErrorMessage(errorMessage: string): string {
+function normalizeProviderErrorMessage(errorMessage: string) {
 	return errorMessage
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, " ")
@@ -28,43 +27,25 @@ function normalizeProviderErrorMessage(errorMessage: string): string {
 		.replace(/\s+/g, " ");
 }
 
-/**
- * Provider failures are eligible for bounded recovery by default. Pi may still
- * be retrying when the error event arrives, so the recovery controller waits
- * for a stable quiet window before nudging. Exclude only failures that are
- * clearly permanent without maintaining provider-specific allowlists.
- */
-export function shouldRecoverProviderErrorMessage(errorMessage: string): boolean {
+export function shouldRecoverProviderErrorMessage(errorMessage: string) {
 	const normalized = normalizeProviderErrorMessage(errorMessage);
 
 	return !PERMANENT_PROVIDER_ERROR_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
-export function shouldDeferErrorForPiRecovery(message: AssistantMessage): boolean {
+export function shouldDeferErrorForPiRecovery(message: AssistantMessage) {
 	return isContextOverflow(message);
 }
 
-/**
- * Recovery class of a stopped agent turn: Pi-native context-overflow recovery
- * when the child reported an error and can still recover, bounded provider
- * recovery for retryable failures, and none for permanent ones.
- */
-function resolveSubagentErrorRecoveryKind(msg: AssistantMessage, raw: string): SubagentErrorRecoveryKind {
-	if (raw && shouldDeferErrorForPiRecovery(msg)) return "pi";
+function resolveSubagentErrorRecoveryKind(msg: AssistantMessage, raw: string) {
+	if (raw && shouldDeferErrorForPiRecovery(msg)) return "pi" satisfies SubagentErrorRecoveryKind;
 
-	if (raw && shouldRecoverProviderErrorMessage(raw)) return "provider";
+	if (raw && shouldRecoverProviderErrorMessage(raw)) return "provider" satisfies SubagentErrorRecoveryKind;
 
-	return "none";
+	return "none" satisfies SubagentErrorRecoveryKind;
 }
 
-/**
- * If the last assistant message ended with stopReason: "error", return its
- * error info so the parent can surface a clear failure. `recoveryKind` separates
- * bounded provider recovery from Pi-native context-overflow recovery. Provider
- * failures recover by default; clearly permanent quota, billing, auth, and
- * missing-model failures fail immediately.
- */
-export function findLatestAssistantError(messages: readonly AgentLoopMessage[] | undefined): SubagentErrorInfo | null {
+export function findLatestAssistantError(messages: readonly AgentLoopMessage[] | undefined) {
 	if (!messages) return null;
 
 	for (let i = messages.length - 1; i >= 0; i--) {
@@ -82,7 +63,7 @@ export function findLatestAssistantError(messages: readonly AgentLoopMessage[] |
 			isRetryable: recoveryKind !== "none",
 			recoveryKind,
 			stopReason: "error",
-		};
+		} satisfies SubagentErrorInfo | null;
 	}
 
 	return null;
@@ -90,24 +71,15 @@ export function findLatestAssistantError(messages: readonly AgentLoopMessage[] |
 
 export type InputStreamingBehavior = "steer" | "followUp" | undefined;
 
-export function shouldMarkUserTookOver(agentStarted: boolean, streamingBehavior?: InputStreamingBehavior): boolean {
+export function shouldMarkUserTookOver(agentStarted: boolean, streamingBehavior?: InputStreamingBehavior) {
 	return agentStarted || streamingBehavior === "steer" || streamingBehavior === "followUp";
 }
 
-/**
- * Whether an `input` event represents the operator (not the extension itself).
- *
- * pi-subagents' provider-error recovery sends a nudge with
- * `pi.sendUserMessage(...)`, which Pi delivers with `source: "extension"`. That
- * nudge is autonomous recovery, not operator steering — treating it as takeover
- * would cancel the recovery and reset the consecutive-failure chain on every
- * nudge, looping forever instead of escalating to the kill.
- */
-export function isOperatorInput(source: InputSource | undefined): boolean {
+export function isOperatorInput(source: InputSource | undefined) {
 	return source !== "extension";
 }
 
-export function endedAtToolUseBoundary(messages: readonly AgentLoopMessage[] | undefined): boolean {
+export function endedAtToolUseBoundary(messages: readonly AgentLoopMessage[] | undefined) {
 	if (!messages) return false;
 
 	for (let i = messages.length - 1; i >= 0; i--) {
@@ -115,26 +87,13 @@ export function endedAtToolUseBoundary(messages: readonly AgentLoopMessage[] | u
 
 		if (message.role !== "assistant") continue;
 
-		// Normalised because other Pi versions spell the reason "tool_use" or "tool-use".
 		return message.stopReason.replace(/[-_]/g, "").toLowerCase() === "tooluse";
 	}
 
 	return false;
 }
 
-/**
- * Decide whether an auto-exit subagent reached a terminal agent turn.
- *
- * Manual input should not strand an auto-exit subagent. If the latest agent
- * turn completed normally, close the session. Escape/abort still leaves it
- * open for inspection or another prompt.
- *
- * `stopReason: "error"` also returns true because it is terminal from the
- * current agent turn's point of view. The child-side lifecycle code must still
- * let Pi's provider retries and pi-subagents recovery backoff run before it
- * actually shuts the child down.
- */
-export function shouldAutoExitOnAgentEnd(messages: readonly AgentLoopMessage[] | undefined): boolean {
+export function shouldAutoExitOnAgentEnd(messages: readonly AgentLoopMessage[] | undefined) {
 	if (messages) {
 		for (let i = messages.length - 1; i >= 0; i--) {
 			const msg = messages[i];

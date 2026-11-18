@@ -20,8 +20,7 @@ import { extensionContext, type RecordingUi } from "../../../test/support/extens
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { subagentsExtension } from "../../../test/support/project.ts";
 
-/** The normalized prompt options the orchestrator's prompt override reads. */
-function promptOptions(cwd: string, appendSystemPrompt?: string): BeforeAgentStartEvent["systemPromptOptions"] {
+function promptOptions(cwd: string, appendSystemPrompt?: string) {
 	return {
 		cwd,
 		selectedTools: [],
@@ -33,10 +32,9 @@ function promptOptions(cwd: string, appendSystemPrompt?: string): BeforeAgentSta
 		contextFiles: [],
 		skills: [],
 		appendSystemPrompt: appendSystemPrompt ?? "",
-	};
+	} satisfies BeforeAgentStartEvent["systemPromptOptions"];
 }
 
-/** The orchestrator's prompt override, collected from whichever handler attaches one. */
 async function promptOverrideFor(harness: ReturnType<typeof createExtensionHarness>, prompt: string) {
 	const event: BeforeAgentStartEvent = {
 		type: "before_agent_start",
@@ -58,7 +56,7 @@ interface CapturedExtension {
 	context: ExtensionContext & { ui: RecordingUi };
 }
 
-function createExtensionHarness(orchestratorMode: string, child = false): CapturedExtension {
+function createExtensionHarness(orchestratorMode: string, child = false) {
 	clearIsolatedSubagentEnv();
 	const root = createTestDir();
 	const agentDir = join(root, "agent-root");
@@ -88,7 +86,7 @@ function createExtensionHarness(orchestratorMode: string, child = false): Captur
 
 	subagentsExtension(recorder);
 
-	return { recorder, activeTools: () => recorder.getActiveTools(), session, context };
+	return { recorder, activeTools: () => recorder.getActiveTools(), session, context } satisfies CapturedExtension;
 }
 
 void describe("orchestrator extension wiring", () => {
@@ -144,7 +142,6 @@ void describe("orchestrator extension wiring", () => {
 		harness.recorder.emit(startup, harness.context);
 		assert.deepEqual(harness.activeTools(), ["subagent", "subagent_kill", "subagent_resume"]);
 
-		// The branch the user navigates to was saved with the mode off.
 		const fullTools = ["read", "bash", "subagent", "subagent_kill", "subagent_resume"];
 		harness.session.appendCustomEntry("pi-subagents:orchestrator", buildOrchestratorSessionState(false, fullTools));
 		harness.recorder.emit({ type: "session_tree", newLeafId: "leaf-2", oldLeafId: "leaf-1" }, harness.context);

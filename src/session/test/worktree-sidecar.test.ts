@@ -3,16 +3,9 @@ import { describe, it } from "node:test";
 import { getWorktreeSidecarPath, readWorktreeSidecar, writeWorktreeSidecar } from "../worktree-sidecar.ts";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
 
-/**
- * The worktree sidecar: next to the child's session file,
- * written by the owning session after each capture, read by resume. It holds
- * the last capture commit on the child branch and whether a handoff with
- * changes was ever delivered, and it outlives the records folder.
- */
-
 const COMMIT = "c".repeat(40);
 
-function sessionFile(): string {
+function sessionFile() {
 	return join(createTestDir(), "child.jsonl");
 }
 

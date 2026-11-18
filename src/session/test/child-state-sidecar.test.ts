@@ -3,7 +3,7 @@ import { readChildStateSidecar, writeChildStateSidecar } from "../child-state-si
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { childStateFixture } from "../../../test/support/observation-sessions.ts";
 
-function sessionFile(): string {
+function sessionFile() {
 	return join(createTestDir(), "child.jsonl");
 }
 

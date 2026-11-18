@@ -26,12 +26,12 @@ function stepsOf(
 	});
 }
 
-function okRecords(read: SessionStepsRead): { records: string[]; notes: string[] } {
+function okRecords(read: SessionStepsRead) {
 	assert.equal(read.kind, "ok");
 
 	if (read.kind !== "ok") throw new Error("unreachable");
 
-	return read;
+	return read satisfies { records: string[]; notes: string[] };
 }
 
 void describe("steps along the child's active branch", () => {
@@ -152,7 +152,6 @@ void describe("steps along the child's active branch", () => {
 			message: { role: "user", content: [textBlock("Try plan B.")], timestamp: movedAt + 1000 },
 		});
 
-		// Pi writes the new entry one second after the move: it is the leaf now.
 		session.entries[session.entries.length - 1].timestamp = new Date(movedAt + 1000).toISOString();
 		assert.deepEqual(okRecords(stepsOf(session, { branchMove: moved })).records.slice(2), [
 			'12:00:05 user: "Try plan B."',

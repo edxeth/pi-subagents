@@ -8,18 +8,6 @@ import {
 	waitFor,
 } from "../../../test/support/message-receiver-harness.ts";
 
-/**
- * ADR 0006, "Identity" and "Trust boundary": the relation and the parent's
- * identity come from the receiver's own runtime, never from a letter field.
- * Every launch, resume and wrap-up passes the parent's agent in
- * `PI_SUBAGENT_PARENT_AGENT` ("" for the top-level session); the child's
- * outgoing tool already checks its `message-to` against it, and the intake
- * checks `message-from` against the same fact. A letter that arrives from the
- * parent's inbox but names another agent, or no agent to pass for the
- * top-level session, changes neither the rule match nor the envelope.
- */
-
-/** Deliver one letter from the parent's inbox that claims `claimedAgent`; return its receipt and what was shown. */
 async function deliverClaiming(options: { rule?: string; launchedParent: string | null; claimedAgent: string }) {
 	const h = receiverHarness({ messageFrom: options.rule, parentAgent: options.launchedParent });
 	h.start();
@@ -43,16 +31,12 @@ void describe("the parent's identity at intake comes from the launch, not the le
 		claimedAgent: string;
 		verdict: Receipt["verdict"];
 	}> = [
-		// The letter names the agent the rule wants; the parent was launched from another.
 		{ rule: "parent:reviewer", launchedParent: "worker", claimedAgent: "reviewer", verdict: "dropped" },
 		{ rule: "parent:worker", launchedParent: "worker", claimedAgent: "reviewer", verdict: "accepted" },
-		// An empty agent claims the top-level session.
 		{ rule: "root", launchedParent: "worker", claimedAgent: "", verdict: "dropped" },
 		{ rule: "-root", launchedParent: "worker", claimedAgent: "", verdict: "accepted" },
-		// The top-level parent stays the root whatever its letter claims.
 		{ rule: "root", launchedParent: "", claimedAgent: "worker", verdict: "accepted" },
 		{ rule: "parent:worker", launchedParent: "", claimedAgent: "worker", verdict: "dropped" },
-		// A launch from before the variable: a parent of unknown agent that is not the root.
 		{ rule: "root", launchedParent: null, claimedAgent: "", verdict: "dropped" },
 	];
 

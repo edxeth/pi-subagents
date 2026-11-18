@@ -17,7 +17,7 @@ const PRIVATE_FOLDER = 0o700;
 
 const PERMISSION_BITS = 0o777;
 
-function record(inbox: string, overrides: Partial<MemberRecord> = {}): MemberRecord {
+function record(inbox: string, overrides: Partial<MemberRecord> = {}) {
 	return {
 		id: memberIdForInbox(inbox),
 		name: "scout",
@@ -32,7 +32,7 @@ function record(inbox: string, overrides: Partial<MemberRecord> = {}): MemberRec
 		pid: 42,
 		updatedAt: 1,
 		...overrides,
-	};
+	} satisfies MemberRecord;
 }
 
 void describe("the tree directory (ADR 0006, Transport and Identity; ticket 12)", () => {
@@ -132,7 +132,6 @@ void describe("the tree directory (ADR 0006, Transport and Identity; ticket 12)"
 		assert.equal(statSync(join(directory, "log.jsonl")).mode & PERMISSION_BITS, PRIVATE_FILE);
 	});
 
-	// A question declined without a letter (no running parent process) says why; other entries carry no detail.
 	void it("logs a declined verdict with its detail", () => {
 		const directory = join(createTestDir(), "tree");
 

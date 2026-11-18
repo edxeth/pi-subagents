@@ -15,47 +15,38 @@ import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 
 const T0 = 1_800_000_000_000;
 
-/** Each event lands one write interval after the previous one, so each is written at once. */
 const STEP_MS = 1000;
 
-function sessionStart(reason: SessionStartEvent["reason"] = "startup"): SessionStartEvent {
-	return { type: "session_start", reason };
+function sessionStart(reason: SessionStartEvent["reason"] = "startup") {
+	return { type: "session_start", reason } satisfies SessionStartEvent;
 }
 
-function toolStart(id: string, name: string, args: JsonObject, parentId?: string): ToolExecutionStartEvent {
+function toolStart(id: string, name: string, args: JsonObject, parentId?: string) {
 	const event: ToolExecutionStartEvent = { type: "tool_execution_start", toolCallId: id, toolName: name, args };
 
 	if (parentId !== undefined) event.parentToolCallId = parentId;
 
-	return event;
+	return event satisfies ToolExecutionStartEvent;
 }
 
-/** A tool result's content blocks, as `execute` returned them. */
 type ResultContent = JsonObject[];
 
-function textResult(text: string): ResultContent {
-	return [{ type: "text", text }];
+function textResult(text: string) {
+	return [{ type: "text", text }] satisfies ResultContent;
 }
 
-/** A screenshot tool's result: the same caption with an image. */
-function screenshot(data: string): ResultContent {
+function screenshot(data: string) {
 	return [
 		{ type: "text", text: "Screenshot of the page" },
 		{ type: "image", data, mimeType: "image/png" },
-	];
+	] satisfies ResultContent;
 }
 
-function toolEnd(id: string, name: string, text: string, isError: boolean, parentId?: string): ToolExecutionEndEvent {
-	return toolEndWith(id, name, textResult(text), isError, parentId);
+function toolEnd(id: string, name: string, text: string, isError: boolean, parentId?: string) {
+	return toolEndWith(id, name, textResult(text), isError, parentId) satisfies ToolExecutionEndEvent;
 }
 
-function toolEndWith(
-	id: string,
-	name: string,
-	content: ResultContent,
-	isError: boolean,
-	parentId?: string,
-): ToolExecutionEndEvent {
+function toolEndWith(id: string, name: string, content: ResultContent, isError: boolean, parentId?: string) {
 	const event: ToolExecutionEndEvent = {
 		type: "tool_execution_end",
 		toolCallId: id,
@@ -67,11 +58,10 @@ function toolEndWith(
 
 	if (parentId !== undefined) event.parentToolCallId = parentId;
 
-	return event;
+	return event satisfies ToolExecutionEndEvent;
 }
 
-/** A tree message the runtime shows to the child (a nudge): a custom message, not the child's own action. */
-function nudge(): [MessageStartEvent, MessageEndEvent] {
+function nudge() {
 	const message = {
 		role: "custom" as const,
 		customType: "subagent_message",
@@ -84,22 +74,20 @@ function nudge(): [MessageStartEvent, MessageEndEvent] {
 	return [
 		{ type: "message_start", message },
 		{ type: "message_end", message },
-	];
+	] satisfies [MessageStartEvent, MessageEndEvent];
 }
 
 interface Child {
 	recorder: ExtensionRecorder;
 	sessionFile: string;
-	/** Run one top-level call to its end, one write interval later. */
 	call(name: string, args: JsonObject, result: string, isError?: boolean): void;
-	/** Run one successful top-level call that returns `content`. */
 	callReturning(name: string, args: JsonObject, content: ResultContent): void;
 	state(): ChildStateSnapshot;
 }
 
 let callNumber = 0;
 
-function startChild(t: TestContext): Child {
+function startChild(t: TestContext) {
 	t.mock.timers.enable({ apis: ["Date"], now: T0 });
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	writeFileSync(sessionFile, "");
@@ -131,7 +119,7 @@ function startChild(t: TestContext): Child {
 
 			return read.state;
 		},
-	};
+	} satisfies Child;
 }
 
 void describe("repeated-call counters in the child state file", () => {
@@ -220,7 +208,6 @@ void describe("repeated-call counters in the child state file", () => {
 		const idleSince = child.state().lastActivityAt;
 		t.mock.timers.tick(30_000);
 
-		// A request letter wakes the idle child: the runtime shows it and starts a run.
 		const [start, end] = nudge();
 
 		child.recorder.emit({ type: "agent_start" }, ctx);
@@ -246,7 +233,6 @@ void describe("repeated-call counters in the child state file", () => {
 		const child = startChild(t);
 		const ctx = extensionContext();
 
-		// One write interval before each event, so the file shows every step.
 		const step = (event: ToolExecutionStartEvent | ToolExecutionEndEvent) => {
 			t.mock.timers.tick(STEP_MS);
 
@@ -264,7 +250,6 @@ void describe("repeated-call counters in the child state file", () => {
 
 		assert.equal(child.state().callStreak, undefined, "a codemode script never starts a streak");
 
-		// An adapter's script tool has another name; its nested calls mark it as a script.
 		for (let index = 0; index < 5; index++) {
 			const id = `exec-${index}`;
 			step(toolStart(id, "exec", { code: "probe()" }));

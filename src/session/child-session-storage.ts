@@ -28,23 +28,23 @@ export class ChildSessionStorage {
 		parentSessionFile: string,
 		cwd: string,
 		options?: ChildSessionSeedOptions,
-	): void {
+	) {
 		seedSubagentSessionFile(mode, parentSessionFile, this.path, cwd, options);
 	}
 
-	writeBoundary(options: ChildContextBoundaryEntryOptions, content: string): void {
+	writeBoundary(options: ChildContextBoundaryEntryOptions, content: string) {
 		writeChildContextBoundaryEntry(this.path, options, content);
 	}
 
-	writeExtensionEntry(extensions: string[] | undefined): void {
+	writeExtensionEntry(extensions: string[] | undefined) {
 		writeSubagentExtensionEntry(this.path, extensions);
 	}
 
-	writeModelState(metadata: Pick<PersistedSubagentLaunchMetadata, "model" | "thinking">): void {
+	writeModelState(metadata: Pick<PersistedSubagentLaunchMetadata, "model" | "thinking">) {
 		writeSubagentModelStateEntries(this.path, metadata);
 	}
 
-	async writeLaunchMetadataWhenReady(metadata: PersistedSubagentLaunchMetadata, timeoutMs = 5000): Promise<void> {
+	async writeLaunchMetadataWhenReady(metadata: PersistedSubagentLaunchMetadata, timeoutMs = 5000) {
 		await writeSubagentLaunchMetadataEntryWhenReady(this.path, metadata, timeoutMs);
 	}
 }

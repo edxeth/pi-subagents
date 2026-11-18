@@ -12,7 +12,6 @@ import {
 } from "../session.ts";
 import { assert, createTestDir, rmSync, writeFileSync } from "../../../test/support/index.ts";
 
-/** One line per record, mixing shapes a partial or historical session can contain. */
 const MIXED_LINES = [
 	'{"type":"session","version":3,"id":"h","cwd":"/work","parentSession":"/p.jsonl"}',
 	'{"type":"future_entry","id":"x1","parentId":"h","payload":{"nested":[1,2,{"deep":true}]}}',

@@ -10,19 +10,18 @@ function customMessageEntry(customType: string, details: { letterId: string }, c
 	return { type: "custom_message", id: "e1", parentId: null, customType, content, display: true, details };
 }
 
-function sessionWith(lines: string[]): string {
+function sessionWith(lines: string[]) {
 	const file = join(createTestDir(), "child.jsonl");
 	writeFileSync(file, `${lines.join("\n")}\n`);
 
 	return file;
 }
 
-function scanOnce(file: string, letterIds: string[]): string[] {
+function scanOnce(file: string, letterIds: string[]) {
 	return [...createRecordedLetterScanner(CUSTOM_TYPE).scan(file, new Set(letterIds))];
 }
 
-/** About 8 MiB of transcript: assistant replies that name the custom type in their text, so the cheap filter keeps them. */
-function largeSession(): string {
+function largeSession() {
 	const reply = JSON.stringify({
 		type: "message",
 		message: { role: "assistant", content: `A ${CUSTOM_TYPE} came in. ${"x".repeat(1000)}` },
@@ -36,8 +35,6 @@ void describe("finding recorded letters in the receiver's transcript (ADR 0006, 
 		const file = sessionWith([
 			JSON.stringify({ type: "session", id: "h" }),
 			JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-00000001" })),
-			// The id appears as text in a user message, an assistant message, and another
-			// custom message's content: a substring test would count each of them.
 			JSON.stringify({ type: "message", message: { role: "user", content: "about m-00000002" } }),
 			JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "other" }, "quotes m-00000003")),
 			JSON.stringify(customMessageEntry("subagent_result", { letterId: "m-00000004" })),
@@ -67,7 +64,6 @@ void describe("finding letters the session holds in memory (ADR 0006, Recover)",
 	void it("finds a letter only through the letter id in a custom message's details", () => {
 		const session = SessionManager.inMemory("/repo");
 		session.appendCustomMessageEntry(CUSTOM_TYPE, "envelope", true, { letterId: "m-00000001" });
-		// The id as text in a user message and in another custom message's content; another custom type; a custom entry.
 		session.appendMessage({ role: "user", content: "about m-00000002", timestamp: 0 });
 		session.appendCustomMessageEntry(CUSTOM_TYPE, "quotes m-00000003", true, { letterId: "other" });
 		session.appendCustomMessageEntry("subagent_result", "result", true, { letterId: "m-00000004" });
@@ -78,7 +74,6 @@ void describe("finding letters the session holds in memory (ADR 0006, Recover)",
 	});
 });
 
-// Fable's review measured about 470 ms per whole-file scan of a 72 MB session, once a second while a letter waited.
 void describe("scanning a growing transcript incrementally", () => {
 	void it("reads a large transcript once, then only the bytes appended since the last scan", () => {
 		const file = largeSession();
@@ -104,7 +99,6 @@ void describe("scanning a growing transcript incrementally", () => {
 		const pending = new Set(["m-0000000b"]);
 		scanner.scan(file, pending);
 		const before = scanner.bytesRead;
-		// A multi-byte character sits across the split, so a scan that decoded the bytes it has would garble it.
 		const record = `${JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-0000000b" }, "é".repeat(8)))}\n`;
 		const bytes = Buffer.from(record);
 		const split = bytes.indexOf(Buffer.from("é")) + 1;

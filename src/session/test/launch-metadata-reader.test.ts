@@ -20,15 +20,14 @@ function baseData(overrides: JsonObject = {}) {
 	return { version: 1, mode: "background", name: "child", denyTools: ["bash"], ...overrides };
 }
 
-function writeSessionLines(dir: string, entries: JsonObject[]): string {
+function writeSessionLines(dir: string, entries: JsonObject[]) {
 	const file = join(dir, "child.jsonl");
 	writeFileSync(file, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
 	return file;
 }
 
-/** Every optional field set, so a field the reader forgets shows up as a round-trip difference. */
-function fullMetadata(cwd: string): PersistedSubagentLaunchMetadata {
+function fullMetadata(cwd: string) {
 	return {
 		version: 1,
 		timestamp: "2026-06-01T00:00:00.000Z",
@@ -86,7 +85,7 @@ function fullMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 		verifierRun: { runId: "vf-20261024-000000-0123abcd", index: 2 },
 		messageTo: "parent, siblings:worker, -root",
 		messageFrom: "none",
-	};
+	} satisfies PersistedSubagentLaunchMetadata;
 }
 
 function sampleWorktree() {
@@ -135,7 +134,6 @@ void describe("launch metadata reader", () => {
 		}
 	});
 
-	// ADR 0006: the rules a child launched with persist for resume; a rule the child could not read would leave its reach unknown.
 	void it("refuses a message rule that does not parse instead of resuming with the default", () => {
 		const dir = createTestDir();
 
@@ -226,7 +224,6 @@ void describe("launch metadata reader", () => {
 
 			const first = readSubagentLaunchMetadata(file);
 
-			// An omitted grant reads as the restrictive default: zero budget, no spawnable agents.
 			assert.ok(first);
 			assert.equal(first?.spawnBudget, undefined);
 			assert.equal(first?.spawnableAgents, undefined);
@@ -408,7 +405,6 @@ void describe("launch metadata reader", () => {
 				{ field: "worktree", value: "/agent/worktrees/repo-0123/0123456789ab" },
 				{ field: "worktree", value: { ...sampleWorktree(), branch: 7 } },
 				{ field: "worktree", value: { ...sampleWorktree(), worktreePath: "" } },
-				// The attempt marker refuses the resume, so a damaged one must refuse it too.
 				{ field: "verifierRun", value: "vf-20261024-000000-0123abcd" },
 				{ field: "verifierRun", value: { runId: "", index: 1 } },
 				{ field: "verifierRun", value: { runId: "vf-20261024-000000-0123abcd", index: 0 } },
@@ -460,7 +456,6 @@ void describe("launch metadata reader", () => {
 				}
 			}
 
-			// Bookkeeping enums drop a malformed value silently; policy enums mark the record.
 			const dropped = writeSessionLines(dir, [
 				launchEntry(
 					"a",
@@ -489,7 +484,6 @@ void describe("launch metadata reader", () => {
 		}
 	});
 
-	// Placement values are exactly auto, tab and same-tab: a session stored before the change keeps no old value.
 	void it("drops a stored placement policy of a removed value, such as right-stack", () => {
 		const dir = createTestDir();
 
@@ -498,7 +492,6 @@ void describe("launch metadata reader", () => {
 				const file = writeSessionLines(dir, [launchEntry("a", baseData({ herdrPlacementPolicy: value }))]);
 				const metadata = readSubagentLaunchMetadata(file);
 
-				// The record itself still decodes; only the old value is dropped.
 				assert.ok(metadata, value);
 				assert.equal(metadata.herdrPlacementPolicy, undefined, value);
 			}

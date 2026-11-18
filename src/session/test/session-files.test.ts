@@ -69,8 +69,6 @@ void describe("getSubagentActivityStartIndex", () => {
 		const entries = [
 			{ type: "custom", customType: "subagent_roster", id: "roster-1" },
 			{ type: "custom", id: "no-type-field" },
-			// A session record carrying the marker customType is still not a
-			// launch marker: only type "custom" entries select the index.
 			{ type: "session", customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE, id: "s9" },
 		];
 
@@ -78,15 +76,13 @@ void describe("getSubagentActivityStartIndex", () => {
 	});
 
 	void it("skips entries that are not objects at all", () => {
-		// The scan runs back to front, so the junk sits after the marker and
-		// every non-object entry is inspected before the marker short-circuits.
 		const entries = [launchMarkerEntry("seed-1"), "not-an-object", 42, null];
 
 		assert.equal(getSubagentActivityStartIndex(entries), 1);
 	});
 });
 
-function readLines(path: string): string[] {
+function readLines(path: string) {
 	return readFileSync(path, "utf8")
 		.split("\n")
 		.filter((line) => line.trim() !== "");
@@ -142,8 +138,6 @@ void describe("subagent session file helpers", () => {
 		assert.equal(header.name, "worker");
 		assert.equal(header.cwd, dir);
 
-		// An existing child file is never rewritten: the background child may
-		// already have appended its own entries.
 		writeFileSync(child, `${lines[0]}\n{"type":"message","id":"m1"}\n`);
 		seedSubagentSessionFile("lineage-only", "/parent/parent.jsonl", child, dir, { sessionName: "worker" });
 		assert.equal(readLines(child).length, 2);
@@ -169,8 +163,6 @@ void describe("subagent session file helpers", () => {
 		assert.equal(boundary.content, "BOUNDARY");
 		assert.equal(boundary.display, false);
 		assert.deepEqual(boundary.details, { name: "worker", spawningAllowed: false });
-		// The malformed trailing line is not a usable record; the boundary
-		// chains to the last valid entry instead.
 		assert.equal(boundary.parentId, "m1");
 	});
 
@@ -198,8 +190,6 @@ void describe("subagent session file helpers", () => {
 
 		const writer = (async () => {
 			await new Promise((resolve) => setTimeout(resolve, 150));
-			// The launch marker chains to the last non-session record; a bare
-			// session header carries no record id to chain to.
 			writeFileSync(child, '{"type":"session","version":3,"id":"hdr-1","cwd":"/w"}\n{"type":"message","id":"m1"}\n');
 		})();
 
@@ -246,14 +236,11 @@ void describe("subagent session file helpers", () => {
 		assert.equal(modelChange.type, "model_change");
 		assert.equal(modelChange.provider, "anthropic");
 		assert.equal(modelChange.modelId, "claude");
-		// The freshly created file holds only the header, which is not a
-		// record the entry can chain to.
 		assert.equal(modelChange.parentId, null);
 		assert.equal(thinkingChange.type, "thinking_level_change");
 		assert.equal(thinkingChange.parentId, modelChange.id);
 		assert.equal(thinkingChange.thinkingLevel, "high");
 
-		// Against existing records, the model change chains to the last one.
 		const existing = join(dir, "existing.jsonl");
 		writeFileSync(existing, '{"type":"session","version":3,"id":"hdr-2","cwd":"/w"}\n{"type":"message","id":"m1"}\n');
 		writeSubagentModelStateEntries(existing, { model: "openai/gpt" });
@@ -293,7 +280,6 @@ void describe("subagent session file helpers", () => {
 	});
 
 	void it("resolves the task session mode from the no-session gate and its seed mode", () => {
-		// Session allowed: the agent's session mode passes through unchanged.
 		assert.equal(
 			resolveTaskSessionMode(
 				null,
@@ -302,7 +288,6 @@ void describe("subagent session file helpers", () => {
 			),
 			"lineage-only",
 		);
-		// No session allowed: the seed mode replaces it.
 		assert.equal(
 			resolveTaskSessionMode(
 				null,
@@ -311,7 +296,6 @@ void describe("subagent session file helpers", () => {
 			),
 			"fork",
 		);
-		// No session allowed but no seed mode applies: keep the agent's mode.
 		assert.equal(
 			resolveTaskSessionMode(
 				null,
@@ -335,14 +319,9 @@ void describe("subagent session file helpers", () => {
 	});
 
 	void it("prepends a separator only for artifact tasks followed by more arguments", () => {
-		// Artifact task with skills: an empty first prompt guards the @file
-		// argument from flag-consuming parsers.
 		assert.deepEqual(buildPiPromptArgs(["a", "b"], "@file.txt", false), ["", "/skill:a", "/skill:b", "@file.txt"]);
-		// Artifact task with no skills but a direct task flag still needs the guard.
 		assert.deepEqual(buildPiPromptArgs([], "@file.txt", true), ["", "@file.txt"]);
-		// Artifact task alone needs no guard.
 		assert.deepEqual(buildPiPromptArgs([], "@file.txt", false), ["@file.txt"]);
-		// Non-artifact tasks never get a guard, even with skills or the flag.
 		assert.deepEqual(buildPiPromptArgs(["a"], "task", true), ["/skill:a", "task"]);
 		assert.deepEqual(buildPiPromptArgs([], "task", false), ["task"]);
 	});
@@ -375,15 +354,12 @@ void describe("fork seeding", () => {
 		seedSubagentSessionFile("fork", parent, child, dir, { activeLeafId: "final-assistant" });
 
 		const lines = readLines(child);
-		// Header plus the surviving branch: the roster reminder is dropped, the
-		// unrelated custom entry is not.
 		assert.equal(lines.length, 4);
 		const parsed = lines.map((line) => JSON.parse(line));
 		assert.equal(parsed[1]?.id, "root-user");
 		assert.equal(parsed[2]?.id, "other-1");
 		assert.equal(parsed[2]?.customType, "other_marker");
 		assert.equal(parsed[3]?.id, "final-assistant");
-		// The branch is re-chained across the removed roster entry.
 		assert.equal(parsed[1]?.parentId, null);
 		assert.equal(parsed[2]?.parentId, "root-user");
 		assert.equal(parsed[3]?.parentId, "other-1");

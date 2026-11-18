@@ -18,26 +18,23 @@ import {
 } from "../inbox.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
-/** The letter id at the end of a letter file name. */
 const LETTER_ID_IN_NAME = /(m-[0-9a-f]{8})\.json$/;
 
 const INBOX_MODULE_URL = new URL("../inbox.ts", import.meta.url).href;
 
 let freshModules = 0;
 
-/** Load the inbox module again as a separate instance, as a new process would. */
-async function loadFreshInboxModule(): Promise<typeof import("../inbox.ts")> {
+async function loadFreshInboxModule() {
 	freshModules += 1;
 
 	return import(`${INBOX_MODULE_URL}?instance=${freshModules}`);
 }
 
-/** Permission bits only, as `ls -l` shows them. */
-function modeOf(path: string): number {
+function modeOf(path: string) {
 	return statSync(path).mode & 0o777;
 }
 
-function letter(overrides: Partial<Letter> = {}): Letter {
+function letter(overrides: Partial<Letter> = {}) {
 	return {
 		id: createLetterId(),
 		kind: "note",
@@ -46,7 +43,7 @@ function letter(overrides: Partial<Letter> = {}): Letter {
 		sentAt: 1_700_000_000_000,
 		from: { inbox: "/sessions/parent.jsonl.inbox", name: "root", agent: "", cwd: "/repo" },
 		...overrides,
-	};
+	} satisfies Letter;
 }
 
 void describe("tree inbox transport (ADR 0006, Transport)", () => {
@@ -83,7 +80,6 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 
 	void it("keeps the write order of letters sent in the same millisecond, whatever their ids", () => {
 		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
-		// A correction must never be read before the instruction it corrects.
 		const instruction = letter({ id: "m-ffffffff" });
 		const correction = letter({ id: "m-00000000" });
 
@@ -97,7 +93,6 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 	void it("keeps the write order when the clock steps backwards between two sends", () => {
 		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
 		const instruction = letter({ sentAt: 1_700_000_000_000 });
-		// The clock stepped back one second (an NTP correction) before the correction was sent.
 		const correction = letter({ sentAt: 1_699_999_999_000 });
 
 		writeLetter(inbox, instruction);
@@ -117,7 +112,6 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 		const [claimedName] = listPendingLetters(inbox);
 		assert.equal(claimLetter(inbox, claimedName)?.id, claimedEarlier.id);
 
-		// A fresh module instance stands for a new sender process: nothing of the first one's memory survives.
 		const restarted = await loadFreshInboxModule();
 		const afterRestart = letter({ sentAt: 1_699_999_999_000 });
 		restarted.writeLetter(inbox, afterRestart);
@@ -127,7 +121,6 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 			pendingNames.map((name) => LETTER_ID_IN_NAME.exec(name)?.[1]),
 			[pending.id, afterRestart.id],
 		);
-		// The claimed letter, which a recovery shows again, still sorts before the new one.
 		assert.deepEqual([pendingNames[1], claimedName].toSorted(), [claimedName, pendingNames[1]]);
 	});
 
@@ -141,7 +134,6 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 		restarted.writeLetter(inbox, letter({ sentAt: 1_699_999_999_000 }));
 		const [newName] = listPendingLetters(inbox);
 
-		// A recovery shows claimed letters again (ADR 0006, "Recover"); the new letter must still come after them.
 		assert.deepEqual([newName, claimedName].toSorted(), [claimedName, newName]);
 	});
 
@@ -226,7 +218,6 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 		assert.equal(takeReceipt(inbox, receipt.id), undefined);
 	});
 
-	// A receipt from a receiver that still counted per-task budgets may name the budget: it reads as a plain drop.
 	void it("ignores a budget field in a receipt from an older receiver: the drop is a plain drop", () => {
 		const inbox = inboxPathForSession(join(createTestDir(), "parent.jsonl"));
 		mkdirSync(join(inbox, "receipts"), { recursive: true });
@@ -242,7 +233,6 @@ void describe("tree inbox transport (ADR 0006, Transport)", () => {
 		});
 	});
 
-	// ADR 0006, "Flow control": the sender's in-flight limit counts its own unread letters; file names carry no sender.
 	void it("counts the unread letters of one sender, claimed ones included until deleted; other senders' letters do not count", () => {
 		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
 		const parent = { inbox: "/s/root.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };

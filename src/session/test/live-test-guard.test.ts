@@ -23,7 +23,7 @@ let releases: Array<() => void> = [];
 
 let liveLockPath = "";
 
-function lockFilePath(): string {
+function lockFilePath() {
 	return liveLockPath;
 }
 
@@ -81,16 +81,13 @@ void describe("live-test-guard", () => {
 		const second = acquireLiveWindowLock("second-test");
 		releases.push(second);
 
-		// The reacquired lock is a real lock: a third caller is refused until it is released.
 		assert.throws(() => acquireLiveWindowLock("third-test"), /Refusing to spawn another live terminal window/);
 	});
 
-	// A pid far above the kernel's default pid_max is never alive, so this
-	// stubs a stale holder without spawning anything.
-	const deadPid = 2 ** 22;
+	const pidAbovePidMax = 2 ** 22;
 
 	void it("takes over a stale lock whose holder pid is dead", () => {
-		writeFileSync(lockFilePath(), JSON.stringify({ pid: deadPid, script: "ghost-script" }));
+		writeFileSync(lockFilePath(), JSON.stringify({ pid: pidAbovePidMax, script: "ghost-script" }));
 
 		const release = acquireLiveWindowLock("stale-takeover");
 		releases.push(release);
@@ -101,7 +98,6 @@ void describe("live-test-guard", () => {
 		assert.equal(lock.pid, process.pid);
 		assert.equal(lock.script, "stale-takeover");
 
-		// The takeover wrote a real lock: a second contender is refused.
 		assert.throws(() => acquireLiveWindowLock("contender"), /Refusing to spawn another live terminal window/);
 	});
 
@@ -119,7 +115,6 @@ void describe("live-test-guard", () => {
 	});
 
 	void it("refuses while a live holder runs, names its script and pid, keeps the cause, and preserves the lock", () => {
-		// This test process is the live holder, so liveness is real, not stubbed.
 		const holder = { pid: process.pid, script: "holder-script", startedAt: new Date().toISOString() };
 
 		writeFileSync(lockFilePath(), JSON.stringify(holder));
@@ -137,7 +132,6 @@ void describe("live-test-guard", () => {
 		assert.deepEqual(JSON.parse(readFileSync(lockFilePath(), "utf8")), holder);
 	});
 
-	// Requirement: the default lock is per user, so another user's lock in the shared temp dir never blocks this one.
 	void it("names the default lock after the current user, and PI_SUBAGENT_LIVE_LOCK_PATH overrides it", async () => {
 		const savedTmpdir = process.env.TMPDIR;
 		process.env.TMPDIR = testDir;
@@ -147,7 +141,6 @@ void describe("live-test-guard", () => {
 			const guard = await import(`../../../scripts/live-test-guard.mjs?default=${Date.now()}`);
 			const user = process.getuid?.() ?? userInfo().username;
 
-			// Another user's lock under the old shared name must not matter.
 			writeFileSync(
 				join(testDir, "pi-subagents-live-window.lock"),
 				JSON.stringify({ pid: process.pid, script: "other-user" }),
@@ -166,9 +159,6 @@ void describe("live-test-guard", () => {
 	});
 
 	void it("surfaces non-EEXIST create failures as-is instead of treating them as contention", () => {
-		// A directory at the lock path: openSync "wx" hits EEXIST (O_EXCL), the
-		// reader and cleanup then fail with EISDIR, which must surface instead of
-		// being reported as a held lock.
 		mkdirSync(lockFilePath(), { recursive: true });
 
 		assert.throws(
@@ -182,7 +172,6 @@ const scriptsDir = resolve(import.meta.dirname, "..", "..", "..", "scripts");
 
 const SPAWN_TIMEOUT_MS = 30_000;
 
-/** Same pattern the subagent tool enforces for launch names (src/tools/subagent-tools.ts). */
 const MACHINE_HANDLE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$/;
 
 const MACHINE_HANDLE_MAX_LENGTH = 32;
@@ -193,12 +182,7 @@ interface ScriptRun {
 	leftovers: string[];
 }
 
-/**
- * Run a live script with no model ref and nothing that can reach a provider:
- * an empty PATH hides `pi`, `herdr-core`, and `herdr-app`, and HOME/TMPDIR point at a
- * scratch dir. `leftovers` lists what the script created in that TMPDIR.
- */
-function runLiveScriptWithoutModel(script: string, extraEnv: Record<string, string> = {}): ScriptRun {
+function runLiveScriptWithoutModel(script: string, extraEnv: Record<string, string> = {}) {
 	const scratch = mkdtempSync(join(tmpdir(), "live-script-probe-"));
 	const emptyBin = join(scratch, "bin");
 	const scratchTmp = join(scratch, "tmp");
@@ -222,7 +206,7 @@ function runLiveScriptWithoutModel(script: string, extraEnv: Record<string, stri
 			status: result.status,
 			output: `${result.stdout}${result.stderr}`,
 			leftovers: readdirSync(scratchTmp),
-		};
+		} satisfies ScriptRun;
 	} finally {
 		rmSync(scratch, { recursive: true, force: true });
 	}
@@ -280,7 +264,6 @@ void describe("live script model contract", () => {
 			assert.equal(statSync(target).mode & 0o777, 0o700);
 			assert.equal(readFileSync(join(target, "auth.json"), "utf8"), "{}");
 
-			// A directory where a file is expected makes copyFileSync fail mid-copy.
 			const brokenSource = join(root, "broken");
 			mkdirSync(join(brokenSource, "auth.json"), { recursive: true });
 			const brokenTarget = join(root, "broken-agent");
@@ -314,10 +297,6 @@ void describe("live script model contract", () => {
 			const written = parseJson(readFileSync(join(target, "settings.json"), "utf8"));
 			assert.ok(isJsonObject(written));
 
-			// quietStartup: true suppresses pi's startup header, which is what
-			// herdr/TUI readiness gates match on; copied packages add
-			// network-dependent install time to every fresh-config start; a copied
-			// theme names a themes folder the config root does not carry.
 			assert.equal(written.quietStartup, false);
 			assert.equal("packages" in written, false);
 			assert.equal("theme" in written, false);
@@ -405,11 +384,6 @@ void describe("live script model contract", () => {
 	});
 
 	void it("strips inherited spawn-grant and lineage env from a root pi run, keeping explicit overrides", () => {
-		// The spawn-grant keys come from the runtime's grant env (src/spawn), the
-		// lineage keys from launch injection (src/launch/prep.ts). Pinned here by
-		// value so a new grant or lineage variable must extend the live-test
-		// boundary deliberately. Absent beats blank: an empty
-		// PI_SUBAGENT_SPAWNABLE is a deny-all grant.
 		const rootLineageKeys = [
 			"PI_SUBAGENT_SPAWNABLE",
 			"PI_SUBAGENT_SPAWN_BUDGET",
@@ -440,16 +414,12 @@ void describe("live script model contract", () => {
 		assert.equal(env.PI_SUBAGENT_AGENT, "");
 		assert.equal(env.PI_DENY_TOOLS, "");
 
-		// A test that deliberately exercises a grant keeps its negative behavior.
 		const optedIn = common.buildRootPiEnv("/tmp/live-agent", dirtyBase, { PI_SUBAGENT_SPAWNABLE: "other-agent" });
 
 		assert.equal(optedIn.PI_SUBAGENT_SPAWNABLE, "other-agent");
 	});
 
 	void it("delivers a root-sanitized env to the pi process that the Herdr app harness types into a shell", () => {
-		// Runs the command rootPiCommand builds (live-test-herdr-app.mjs types it into a Herdr app terminal) through
-		// /bin/sh under a poisoned caller env, as the terminal's shell would, with a fake pi that records the PI_*
-		// environment and the arguments it receives (marker keys only, no secrets, no network).
 		const scratch = mkdtempSync(join(tmpdir(), "herdr-app-shell-probe-"));
 
 		try {
@@ -483,8 +453,6 @@ void describe("live script model contract", () => {
 					HOME: scratch,
 					PI_TEST_ENV_CAPTURE: capture,
 					PI_TEST_ARGS_CAPTURE: argsCapture,
-					// Poisoned caller env: a non-spawning subagent exports tool denials that include subagent plus its
-					// caller identity; the root parent must not inherit either.
 					PI_DENY_TOOLS: "subagent,subagent_resume",
 					PI_SUBAGENT_AGENT: "outer-child",
 					PI_SUBAGENT_NAME: "outer",
@@ -511,7 +479,6 @@ void describe("live script model contract", () => {
 					.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
 			);
 
-			// Identity/denial blanks mirror buildRootPiEnv for a root parent.
 			for (const key of [
 				"PI_PACKAGE_DIR",
 				"PI_SUBAGENT_AGENT",
@@ -523,7 +490,6 @@ void describe("live script model contract", () => {
 				assert.equal(delivered[key], "", `${key} must be blank for a root parent`);
 			}
 
-			// Lineage and grant keys must be absent, not blank: an empty PI_SUBAGENT_SPAWNABLE is a deny-all grant.
 			for (const key of [
 				"PI_SUBAGENT_SPAWNABLE",
 				"PI_SUBAGENT_SPAWN_BUDGET",
@@ -536,13 +502,11 @@ void describe("live script model contract", () => {
 				assert.equal(key in delivered, false, `${key} must be absent for a root parent`);
 			}
 
-			// The run's own root, then the caller's explicit env, win over the blanks and the defaults.
 			assert.equal(delivered.PI_CODING_AGENT_DIR, ctx.configDir);
 			assert.equal(delivered.PI_ARTIFACT_PROJECT_ROOT, join(scratch, "artifacts"));
 			assert.equal(delivered.PI_SUBAGENT_HERDR_PLACEMENT, "tab");
 			assert.equal(delivered.PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS, "0");
 
-			// Every argument arrives as one word, the prompt unexpanded.
 			const args = readFileSync(argsCapture, "utf8").split("\n").slice(0, -1);
 			assert.deepEqual(args.slice(0, 2), ["--model", "fake/model-x"]);
 			assert.deepEqual(args.slice(-2), ["-p", "it's a prompt with 'quotes' and $HOME"]);
@@ -554,8 +518,6 @@ void describe("live script model contract", () => {
 });
 
 void describe("live Herdr app harness screen reading", () => {
-	// A Pi TUI screen as herdr-core's `read` returned it in a live run: transcript, a rule, the editor, a rule, the
-	// footer (cwd, then usage and the model). Statuses that live scripts assert show in that footer.
 	const screen = [
 		" Thinking...",
 		" I can't quit the session from here. ─── not a rule",
@@ -583,7 +545,6 @@ void describe("live script launch names", () => {
 
 		for (const file of readdirSync(scriptsDir).filter((entry) => entry.endsWith(".mjs"))) {
 			for (const match of readFileSync(join(scriptsDir, file), "utf8").matchAll(launchName)) {
-				// Names built from template placeholders are not literal handles.
 				if (!match[1].includes("${")) names.add(`${file}: ${match[1]}`);
 			}
 		}
@@ -708,11 +669,6 @@ void describe("live script polling", () => {
 
 void describe("live verified fan-out verifier contract", () => {
 	void it("carries models-store.json into the isolated private config so store-only endpoints resolve", () => {
-		// Fake credentials and a fake provider throughout: the launch ref names
-		// a model the store does not list, so the launch preflight fails closed
-		// before any worktree, candidate, or backend call, after the private
-		// config dir was created. PI_SUBAGENT_KEEP_E2E_TMP keeps that dir for
-		// inspection; this test owns and removes the scratch root.
 		const scratch = mkdtempSync(join(tmpdir(), "vf-config-probe-"));
 
 		try {
@@ -722,7 +678,6 @@ void describe("live verified fan-out verifier contract", () => {
 			mkdirSync(bin);
 			mkdirSync(scratchTmp);
 			mkdirSync(sourceConfig);
-			// The fixture repo step needs git; nothing else on PATH is reachable.
 			symlinkSync("/usr/bin/git", join(bin, "git"));
 			writeFileSync(
 				join(sourceConfig, "auth.json"),
@@ -760,8 +715,6 @@ void describe("live verified fan-out verifier contract", () => {
 			assert.match(output, /no usable endpoint/);
 			assert.match(output, /No attempt was launched/);
 
-			// The isolated config keeps a private copy of every resolver input,
-			// including the store-only endpoint source, at owner-only modes.
 			const keptRoot = readdirSync(scratchTmp).find((entry) => entry.startsWith("pi-vf-e2e-"));
 
 			assert.ok(keptRoot, "kept tmp root not found");
@@ -776,8 +729,6 @@ void describe("live verified fan-out verifier contract", () => {
 
 			assert.match(readFileSync(join(configDir, "models-store.json"), "utf8"), /fakeprov/);
 
-			// Resolve a model that exists only in the copied store. Resolution is
-			// local config reading, not a capability probe or backend request.
 			const resolverUrl = new URL("../../vf/verifier-profile.ts", import.meta.url).href;
 
 			const resolveProbe = spawnSync(

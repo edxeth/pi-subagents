@@ -5,7 +5,7 @@ import { assert, createTestDir, writeFileSync } from "../../../test/support/inde
 
 const WAIT = { questionId: "m-1a2b3c4d", deadlineAt: 1_700_000_600_000, runStartedAt: 1_700_000_000_000 };
 
-function sessionIn(dir: string): string {
+function sessionIn(dir: string) {
 	return join(dir, "child.jsonl");
 }
 

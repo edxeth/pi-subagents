@@ -23,7 +23,7 @@ export interface SpawnPolicyResult {
 	effectiveWidth: number | null;
 }
 
-export interface ParsedSpawnEnv {
+interface ParsedSpawnEnv {
 	callerAgent: string | null;
 	callerBudget: number | null;
 	envDepthCeiling: number | null;
@@ -36,7 +36,7 @@ export interface PersistedSpawnGrant {
 	spawnBudget?: number | null;
 }
 
-export interface ResumeSpawnEnv {
+interface ResumeSpawnEnv {
 	PI_SUBAGENT_SPAWN_BUDGET: string;
 	PI_SUBAGENT_SPAWNABLE: string;
 	PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: string;
@@ -45,39 +45,32 @@ export interface ResumeSpawnEnv {
 
 const SPAWNABLE_ANY = "true";
 
-function parseNonNegativeInteger(value: string | undefined): number | null {
+function parseNonNegativeInteger(value: string | undefined) {
 	if (value === undefined || !/^\d+$/.test(value.trim())) return null;
 	const parsed = Number(value.trim());
 
-	// A non-safe-integer depth would make `budget - 1` a no-op and break termination,
-	// so treat it as absent (fail to the default/ceiling) rather than honor it.
 	return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-/**
- * Parse a spawn budget. Absent (undefined) means the root default (unbounded), but a
- * present-but-malformed value fails closed to 0 so a bad budget never widens a grant.
- */
-function parseSpawnBudget(value: string | undefined): number | null {
+function parseSpawnBudget(value: string | undefined) {
 	if (value === undefined) return null;
 	const parsed = parseNonNegativeInteger(value);
 
 	return parsed === null ? 0 : parsed;
 }
 
-function parseSpawnable(value: string | undefined): string[] | true {
-	// Missing is the root-session default; an explicit empty value is a deny-all grant.
-	if (value === undefined) return true;
+function parseSpawnable(value: string | undefined) {
+	if (value === undefined) return true satisfies string[] | true;
 
-	if (value.trim() === SPAWNABLE_ANY || value.trim() === "all") return true;
+	if (value.trim() === SPAWNABLE_ANY || value.trim() === "all") return true satisfies string[] | true;
 
 	return value
 		.split(",")
 		.map((name) => name.trim())
-		.filter(Boolean);
+		.filter(Boolean) satisfies string[] | true;
 }
 
-function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]): boolean {
+function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]) {
 	if (targetVisibleTo.includes("all")) return true;
 
 	if (callerAgent === null) return targetVisibleTo.includes("root");
@@ -85,11 +78,11 @@ function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]
 	return callerAgent !== "root" && targetVisibleTo.includes(callerAgent);
 }
 
-function isCallerAllowedToSpawn(callerSpawnable: string[] | true, targetAgent: string): boolean {
+function isCallerAllowedToSpawn(callerSpawnable: string[] | true, targetAgent: string) {
 	return callerSpawnable === true || callerSpawnable.includes(targetAgent);
 }
 
-function getChildBudget(input: SpawnPolicyInput): number | null {
+function getChildBudget(input: SpawnPolicyInput) {
 	if (input.targetSpawning === false) return null;
 	const callerBudget = input.callerBudget ?? Number.POSITIVE_INFINITY;
 
@@ -102,7 +95,7 @@ function getChildBudget(input: SpawnPolicyInput): number | null {
 	return budget > 0 ? budget : null;
 }
 
-function getEffectiveWidth(input: SpawnPolicyInput): number | null {
+function getEffectiveWidth(input: SpawnPolicyInput) {
 	const width = Math.min(
 		input.targetSpawnWidth ?? Number.POSITIVE_INFINITY,
 		input.envWidthCeiling ?? Number.POSITIVE_INFINITY,
@@ -112,7 +105,7 @@ function getEffectiveWidth(input: SpawnPolicyInput): number | null {
 	return Number.isFinite(width) ? width : null;
 }
 
-export function resolveSpawnPolicy(input: SpawnPolicyInput): SpawnPolicyResult {
+export function resolveSpawnPolicy(input: SpawnPolicyInput) {
 	const childBudget = getChildBudget(input);
 
 	const spawnableAgents =
@@ -128,7 +121,7 @@ export function resolveSpawnPolicy(input: SpawnPolicyInput): SpawnPolicyResult {
 			childBudget,
 			spawnableAgents,
 			effectiveWidth,
-		};
+		} satisfies SpawnPolicyResult;
 	}
 
 	if (!isVisibleToCaller(input.callerAgent, input.targetVisibleTo)) {
@@ -139,7 +132,7 @@ export function resolveSpawnPolicy(input: SpawnPolicyInput): SpawnPolicyResult {
 			childBudget,
 			spawnableAgents,
 			effectiveWidth,
-		};
+		} satisfies SpawnPolicyResult;
 	}
 
 	if (input.callerBudget !== null && input.callerBudget <= 0) {
@@ -150,7 +143,7 @@ export function resolveSpawnPolicy(input: SpawnPolicyInput): SpawnPolicyResult {
 			childBudget,
 			spawnableAgents,
 			effectiveWidth,
-		};
+		} satisfies SpawnPolicyResult;
 	}
 
 	return {
@@ -158,10 +151,10 @@ export function resolveSpawnPolicy(input: SpawnPolicyInput): SpawnPolicyResult {
 		childBudget,
 		spawnableAgents,
 		effectiveWidth,
-	};
+	} satisfies SpawnPolicyResult;
 }
 
-export function parseSpawnEnv(env: Record<string, string | undefined>): ParsedSpawnEnv {
+export function parseSpawnEnv(env: Record<string, string | undefined>) {
 	return {
 		callerAgent: env.PI_SUBAGENT_AGENT?.trim() || null,
 		callerBudget: parseSpawnBudget(env.PI_SUBAGENT_SPAWN_BUDGET),
@@ -172,14 +165,14 @@ export function parseSpawnEnv(env: Record<string, string | undefined>): ParsedSp
 				: env.PI_SUBAGENT_SPAWN_WIDTH,
 		),
 		callerSpawnable: parseSpawnable(env.PI_SUBAGENT_SPAWNABLE),
-	};
+	} satisfies ParsedSpawnEnv;
 }
 
 export function narrowSpawnBudget(
 	persisted: Pick<PersistedSpawnGrant, "spawnBudget"> | undefined,
 	callerBudget: number | null,
 	envCeiling: number | null,
-): number {
+) {
 	return Math.min(
 		persisted?.spawnBudget ?? 0,
 		(callerBudget ?? Number.POSITIVE_INFINITY) - 1,
@@ -191,14 +184,11 @@ export function buildResumeSpawnEnv(
 	persisted: PersistedSpawnGrant | undefined,
 	narrowedBudget: number,
 	effectiveWidth: number | null,
-): ResumeSpawnEnv {
+) {
 	return {
 		PI_SUBAGENT_SPAWN_BUDGET: String(narrowedBudget > 0 ? narrowedBudget : 0),
 		PI_SUBAGENT_SPAWNABLE: persisted?.spawnableAgents === true ? "true" : (persisted?.spawnableAgents ?? []).join(","),
-		// Like the budget and spawnable grant, width is serialized unconditionally so the
-		// resumed child enforces its own frontmatter width instead of inheriting the
-		// resumer's (or falling back to the MAX_SPAWN_WIDTH default).
 		PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: effectiveWidth === null ? "" : String(effectiveWidth),
 		denyToolsToAdd: narrowedBudget > 0 ? [] : [...SPAWNING_TOOL_NAMES],
-	};
+	} satisfies ResumeSpawnEnv;
 }

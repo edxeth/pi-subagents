@@ -150,7 +150,7 @@ export function shouldReapStableTerminalSummaryForTest(running: Pick<RunningSuba
 	return shouldReapStableTerminalSummary(running);
 }
 
-export function publishRunningSubagentCountForTest(getCount: () => number): void {
+export function publishRunningSubagentCountForTest(getCount: () => number) {
 	publishRunningSubagentCount(getCount);
 }
 
@@ -409,8 +409,6 @@ export function getBaseSubagentEnvVarsForTest(agentDefs: AgentDefaults | null) {
 			denySet: new Set<string>(),
 			runtimePaths: { localAgentConfigDir: null },
 			sessionFile: "parent.jsonl",
-			// Minimal stand-in for the plan the real launcher builds; the env
-			// forwarder only reads the validated visibility spec off it.
 			skillLaunchPlan: { visibilitySpec: getSkillVisibilitySpec(agentDefs?.skills) },
 		},
 		{ agent: "tester", name: "child", title: "Child task", task: "Task" },

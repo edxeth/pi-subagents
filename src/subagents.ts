@@ -101,28 +101,34 @@ import { createOrchestratorController } from "./runtime/orchestrator-controller.
 
 export * from "./testing/test-helpers.ts";
 
-function loadAgentDefaults(agentName: string, cwdHint?: string | null, baseCwd = process.cwd()): AgentDefaults | null {
-	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, baseCwd, resolveSubagentCwd);
+function loadAgentDefaults(agentName: string, cwdHint?: string | null, baseCwd = process.cwd()) {
+	return loadAgentDefaultsFromDefinitions(
+		agentName,
+		cwdHint,
+		baseCwd,
+		resolveSubagentCwd,
+	) satisfies AgentDefaults | null;
 }
 
-function getAgentListEntries(baseCwd = process.cwd()): AgentListEntry[] {
+function getAgentListEntries(baseCwd = process.cwd()) {
 	const callerEnv = parseSpawnEnv(process.env);
 
 	return getAgentListEntriesFromDefinitions(baseCwd, resolveTaskSessionMode, {
 		callerAgent: callerEnv.callerAgent,
 		callerSpawnable: callerEnv.callerSpawnable,
-	});
+	}) satisfies AgentListEntry[];
 }
 
-function resolveEffectiveSessionMode(
-	params: Partial<SubagentParamsInput>,
-	agentDefs: AgentDefaults | null,
-): SubagentSessionMode {
-	return resolveEffectiveSessionModeFromSessionFiles(params, agentDefs);
+function resolveEffectiveSessionMode(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
+	return resolveEffectiveSessionModeFromSessionFiles(params, agentDefs) satisfies SubagentSessionMode;
 }
 
-function resolveTaskSessionMode(agentDefs: AgentDefaults | null): SubagentSessionMode {
-	return resolveTaskSessionModeFromSessionFiles(agentDefs, resolveSubagentNoSession, getNoSessionSeedMode);
+function resolveTaskSessionMode(agentDefs: AgentDefaults | null) {
+	return resolveTaskSessionModeFromSessionFiles(
+		agentDefs,
+		resolveSubagentNoSession,
+		getNoSessionSeedMode,
+	) satisfies SubagentSessionMode;
 }
 
 let lastAmbientRosterSignature: string | null = null;
@@ -142,7 +148,6 @@ interface AmbientRosterDetails {
 
 let pendingAmbientRoster: PendingAmbientRoster | null = null;
 
-/** The hidden roster message delivered before the next agent turn; `supersedes` is present only when set. */
 function buildAmbientRosterResult(roster: PendingAmbientRoster) {
 	const details: AmbientRosterDetails = {
 		entries: roster.entries,
@@ -175,58 +180,40 @@ function applySubagentLineage(ctx: ExtensionContext) {
 	header.parentSession = parentSession;
 }
 
-/** Verified fan-outs outlive their parent session: deliver finished results exactly once and re-watch live runs. */
-function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext): void {
+function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	const sessionFile = ctx.sessionManager.getSessionFile?.() ?? "";
-	// Through the parent sink, like every other child result: a watched run's result survives Escape.
 	adoptVerifiedRuns(parentMessageSink(pi), ctx.cwd, {
 		sessionId: ctx.sessionManager.getSessionId?.() ?? "",
-		// In print mode a startup steer must not trigger a model turn: the
-		// `-p` process has its own single prompt to run, and triggering a
-		// second turn at session start crashes some extensions' stale
-		// captured contexts.
 		triggerTurn: ctx.mode !== "print",
 		confirmPersisted: sessionFile ? (deliveryId) => confirmDeliveryInTranscript(sessionFile, deliveryId) : undefined,
 		updateWidget: () => widgetManager.update(),
-		// A legacy run this version refuses to drive: the user learns what to clean by hand.
-		// A stale context reports false, and the next start of this session shows it.
 		notify: (message) => showSessionStartNotice(ctx, message, "warning", "verified-run"),
-	}).catch(() => {
-		// Adoption is best-effort at startup; a failure must never block
-		// the session from starting.
-	});
+	}).catch(() => {});
 }
 
-/**
- * Show a notice from work that runs after session start: the leftover worktree
- * sweep or verified-run adoption. Returns whether the session's screen got it.
- */
 function showSessionStartNotice(
 	ctx: ExtensionContext,
 	message: string,
 	level: SweepNoticeLevel,
 	source: "worktree-sweep" | "background-job-sweep" | "verified-run",
-): boolean {
+) {
 	try {
 		ctx.ui.notify(message, level);
 
 		return true;
 	} catch (error) {
-		// The session that started the work was replaced or reloaded while it ran, so its
-		// context is stale and has no screen left; the trace log keeps the notice.
 		traceSubagentLaunch(`${source}.notice-undelivered`, { message, level, error: String(error) });
 
 		return false;
 	}
 }
 
-/** Roster update for a catalog that currently filters to zero visible entries. */
 function refreshEmptyAgentListRoster(
 	ctx: ExtensionContext,
 	entries: AgentListEntry[],
 	signature: string,
 	rosterOptions: AgentListRenderOptions,
-): void {
+) {
 	const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd).some((agent) => agent.description?.trim());
 
 	if (!hasDescribedAgents && lastAmbientRosterSignature === null) {
@@ -249,13 +236,12 @@ function refreshEmptyAgentListRoster(
 	};
 }
 
-/** Roster update for a catalog with visible entries; a reload supersedes the roster the model already saw. */
 function updatePendingAmbientRoster(
 	entries: AgentListEntry[],
 	signature: string,
 	rosterOptions: AgentListRenderOptions,
 	reload: boolean,
-): void {
+) {
 	if (signature === lastAmbientRosterSignature) {
 		pendingAmbientRoster = null;
 
@@ -270,32 +256,18 @@ function updatePendingAmbientRoster(
 	};
 }
 
-/**
- * Classify the batch before parallel tool execution. Only blocking subagent
- * launches/resumes establish a wait barrier; ordinary sibling tools keep
- * async launches detached and the parent turn running.
- */
-function classifyMixedBatchAtMessageEnd(event: MessageEndEvent): void {
+function classifyMixedBatchAtMessageEnd(event: MessageEndEvent) {
 	const message = event?.message;
 
 	if (!message) return;
 	classifyAssistantMessageForMixedBatch(message, (agent, cwd) => (agent ? loadAgentDefaults(agent, cwd) : null));
 }
 
-/**
- * Batch-side classification of a parent's subagent tool call. Pi validates
- * tool arguments before this event, so a rejected input is not a launch this
- * hook can classify; a rejected or override-rejected call also carries no
- * batch semantics. A classified call either marks the batch blocking (sync
- * agent) or requests the batch stop (async agent).
- */
-function classifySubagentToolCall(event: ToolCallEvent): Record<string, never> {
-	if (event.toolName !== SUBAGENT_TOOL_NAME) return {};
+function classifySubagentToolCall(event: ToolCallEvent) {
+	if (event.toolName !== SUBAGENT_TOOL_NAME) return {} satisfies Record<string, never>;
 	const input = readSubagentCallInput(event.input);
 
-	// Pi validates tool arguments before this event, so a rejected input
-	// is not a launch this hook can classify.
-	if (!input) return {};
+	if (!input) return {} satisfies Record<string, never>;
 	const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd) : null;
 
 	const agentError = getSubagentAgentRequirementError(input, agentDefs);
@@ -309,22 +281,17 @@ function classifySubagentToolCall(event: ToolCallEvent): Record<string, never> {
 		}
 	}
 
-	return {};
+	return {} satisfies Record<string, never>;
 }
 
 export default function subagentsExtension(pi: ExtensionAPI) {
-	// Register nothing when the user has no named agents. The factory re-runs
-	// on every session replacement (/new, /resume, /fork) and on /reload, so
-	// creating an agent file and starting a session restores the full surface.
 	if (getEffectiveAgentDefinitions().length === 0) return;
 
 	publishRunningSubagentCount(() => runningSubagents.size);
-	// Before any session_start handler: reports held across a /reload are sent from one.
+	// WARNING: must run before any session_start handler: one of them sends the reports held across a /reload.
 	watchEscapeForSteers(pi);
 	installDurableTurn(pi);
 	const workReporting = registerOutstandingWorkReporting(pi);
-	// Pi can reuse this factory after /new or /resume without reloading the
-	// module. The old module controller can already be aborted at that point.
 	const cacheWarmingLifetime = new AbortController();
 	renewParentExit();
 	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, () => stopAfterCurrentSubagentBatch);
@@ -336,7 +303,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 	let latestContext: ExtensionContext | undefined;
 
-	// Capture the UI context early so the widget keeps a stable slot above tasks.
 	pi.on("session_start", (event, ctx) => {
 		initializeSpawnWidthForSession();
 		void workReporting.start(ctx);
@@ -344,7 +310,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		resetSubagentBatchStopRequest();
 		applySubagentLineage(ctx);
 		attachWidgetContext(ctx);
-		// After a /reload, reports of children that ran on come to this runtime.
 		resumeParentDelivery(pi);
 
 		if (event.reason === "reload" && ctx.hasUI && runningSubagents.size > 0) startWidgetRefresh();
@@ -354,7 +319,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 			showSessionStartNotice(ctx, message, level, "worktree-sweep"),
 		);
 		scheduleLeftoverJobSweep(ctx, (message, level) => {
-			// A top-level `pi -p` has no screen: stderr is its only channel, as for the session-end warnings.
 			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "background-job-sweep");
 			else console.warn(`[pi-subagents] ${message}`);
 		});
@@ -362,9 +326,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
 
-		// Reset the cached signature on every fresh session so module-level state
-		// does not leak between sessions. The reload path still uses the cached
-		// signature to avoid duplicating the notification within the same session.
 		if (event.reason !== "reload") {
 			lastAmbientRosterSignature = null;
 		}
@@ -372,9 +333,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		const entries = getAgentListEntries(ctx.cwd);
 		const signature = getAgentListSignature(entries);
 
-		// A headless parent awaits every launch, and a durable-turn parent awaits
-		// `llm-as-a-verifier` launches (`subagent-batch-launch.ts`), so the roster
-		// must not promise a later report the model would otherwise plan around.
 		const rosterOptions = {
 			awaitAllLaunches: isHeadlessLaunchSession(ctx),
 			awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
@@ -441,13 +399,11 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		markInitialPromptLaunchComplete();
 	});
 
-	/** The parent's exit work when an exit signal started it (`exit-signals.ts`), before `session_shutdown`. */
 	let parentExit: Promise<void> | undefined;
 	let removeExitSignal: (() => void) | undefined;
 
-	async function endParentSession(ctx: ExtensionContext): Promise<void> {
-		// Synchronously first: on an exit signal, every subagent wait must end as a parent exit (`wait-result.ts`)
-		// before Pi's signal handler aborts the running tool call.
+	async function endParentSession(ctx: ExtensionContext) {
+		// WARNING: synchronously first, or Pi's signal handler aborts a running wait before it ends as a parent exit.
 		startParentExit();
 		cacheWarmingLifetime.abort();
 		await workReporting.stop();
@@ -455,9 +411,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		moduleAbortController.abort();
 		widgetManager.reset();
 		resetSubagentBatchStopRequest();
-		// A held print-mode run ends here, not only at `session_shutdown`, which Pi emits after the run ends.
 		wakeDurableTurn();
-		// Children and background jobs end with the session (ADR 0007); both stops are bounded.
 		await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
 
 		if (ctx.hasUI) {
@@ -474,10 +428,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		});
 	});
 
-	// Clean up on real session shutdown. Pi also emits this event for the
-	// coordinator-only turn stop after async launches; that must not kill the
-	// children that the stop was created to leave running. A /reload keeps the
-	// process, so it keeps the children and their claims too.
+	// WARNING: Pi also emits session_shutdown for the coordinator-only turn stop, which must not kill the children it leaves running.
 	pi.on("session_shutdown", async (event, ctx) => {
 		traceSubagentLaunch("session.shutdown", {
 			coordinatorOnlyTurnStop: stopAfterCurrentSubagentBatch,
@@ -507,13 +458,11 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 			return;
 		}
 
-		// An exit signal already started the exit work; any other shutdown runs it now.
 		const started = parentExit;
 		parentExit = undefined;
 		await (started ?? endParentSession(ctx));
 	});
 
-	// Tools denied via PI_DENY_TOOLS env var (set by parent agent based on frontmatter)
 	const deniedTools = new Set(
 		(process.env.PI_DENY_TOOLS ?? "")
 			.split(",")
@@ -538,7 +487,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		stopRunningSubagent,
 	});
 
-	// A resumed worktree child's claim is taken with the id of the session that resumes it.
 	const getParentSession = () =>
 		latestContext && {
 			sessionId: latestContext.sessionManager.getSessionId(),
@@ -565,7 +513,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 	registerParentMessaging(pi, shouldRegister);
 	registerSubagentStatusTool(pi, shouldRegister);
 
-	// With the spawning tools: a parent keeps its tool calls short for its children's messages (ADR 0007).
 	if (shouldRegister(SUBAGENT_TOOL_NAME)) registerBackgroundCommandTool(pi, shouldRegister);
 	registerSubagentMessageRenderers(pi, formatElapsed);
 	registerSubagentMessageToolRenderer(pi);

@@ -17,7 +17,7 @@ import {
 } from "../../../test/support/index.ts";
 import { getEntries } from "../../../test/support/project.ts";
 
-function launchMetadata(cwd: string): PersistedSubagentLaunchMetadata {
+function launchMetadata(cwd: string) {
 	return {
 		version: 1,
 		timestamp: "2026-06-01T00:00:00.000Z",
@@ -43,7 +43,7 @@ function launchMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 		agentConfigDir: cwd,
 		cwd,
 		boundarySystemPrompt: true,
-	};
+	} satisfies PersistedSubagentLaunchMetadata;
 }
 
 void describe("child session storage", () => {
@@ -110,7 +110,6 @@ void describe("child session storage", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent-mid.jsonl");
 		const child = join(dir, "child-mid.jsonl");
-		// message → roster → message → leaf: dropping the roster must not orphan the rest.
 		const msg1 = { type: "message", id: "m1", parentId: null, message: { role: "user", content: "first" } };
 		const roster = { type: "custom_message", customType: "subagent_roster", id: "r1", parentId: "m1", content: "x" };
 		const msg2 = { type: "message", id: "m2", parentId: "r1", message: { role: "assistant", content: "second" } };
@@ -126,11 +125,9 @@ void describe("child session storage", () => {
 
 		const byId = new Map(entries.filter((e) => e.id).map((e) => [e.id, e]));
 		assert.ok(!byId.has("r1"), "roster stripped");
-		// m2 must be re-pointed at m1 (not the dropped r1), m3 at m2 — the walk reaches m1.
 		assert.equal(byId.get("m2")?.parentId, "m1");
 		assert.equal(byId.get("m3")?.parentId, "m2");
 
-		// Every entry's parentId resolves to a retained entry (or null) — no dangling refs.
 		for (const e of byId.values()) {
 			if (e.parentId != null) assert.ok(byId.has(e.parentId), `dangling parentId ${e.parentId}`);
 		}

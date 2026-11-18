@@ -7,18 +7,17 @@ import {
 } from "../timeout-sidecar.ts";
 import { assert, createTestDir, rmSync, writeFileSync } from "../../../test/support/index.ts";
 
-/** Writes the sidecar text the parent would have written, byte for byte, next to a fresh session path. */
 interface SidecarFixture {
 	sessionFile: string;
 	cleanup: () => void;
 }
 
-function sidecarFor(raw: string): SidecarFixture {
+function sidecarFor(raw: string) {
 	const dir = createTestDir();
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(`${sessionFile}.timeout`, raw);
 
-	return { sessionFile, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+	return { sessionFile, cleanup: () => rmSync(dir, { recursive: true, force: true }) } satisfies SidecarFixture;
 }
 
 void describe("timeout sidecar reader", () => {
@@ -127,7 +126,6 @@ void describe("timeout sidecar reader", () => {
 	void it("swallows write and clear failures on unwritable sidecar paths", () => {
 		const unwritable = join(createTestDir(), "missing-dir", "child.jsonl");
 
-		// A kill that cannot record its verdict must not crash the parent.
 		writeSubagentTimeoutSidecar(unwritable, { kind: "timeout", blocksResume: true });
 		assert.equal(readSubagentTimeoutSidecar(unwritable), null);
 
