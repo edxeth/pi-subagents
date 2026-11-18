@@ -349,7 +349,17 @@ void test("notice visibility follows Pi's preference and never reports failed or
 /** One step of a parent session while its delegated warms run, as entries appended to it. */
 type ChatStep =
 	| { kind: "warm"; cents: number }
-	| { kind: "cancelled warm" | "no-usage warm" | "shown message" | "hidden message" | "label" | "state" | "card" };
+	| {
+			kind:
+				| "cancelled warm"
+				| "no-usage warm"
+				| "native warm"
+				| "shown message"
+				| "hidden message"
+				| "label"
+				| "state"
+				| "card";
+	  };
 
 /** A parent session and the chat lines its warms drew, rendered live in append order as Pi's chat does. */
 function liveChat() {
@@ -392,6 +402,10 @@ function liveChat() {
 				break;
 			case "no-usage warm":
 				warm(zeroUsage);
+				break;
+			// Pi draws its own warm line, which an extension cannot add to, so it ends a delegated run.
+			case "native warm":
+				session.appendUsage("cache_warm", "offline", "fixture", usage.usage);
 				break;
 			case "shown message":
 			case "hidden message":
@@ -464,6 +478,7 @@ const chatStep: fc.Arbitrary<ChatStep> = fc.oneof(
 		kind: fc.constantFrom(
 			"cancelled warm" as const,
 			"no-usage warm" as const,
+			"native warm" as const,
 			"shown message" as const,
 			"hidden message" as const,
 			"label" as const,
