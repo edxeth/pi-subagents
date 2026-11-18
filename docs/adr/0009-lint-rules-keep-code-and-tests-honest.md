@@ -6,7 +6,7 @@ Agents write most of this code, and an agent optimizes for green checks: it narr
 
 ## Decision
 
-Every rule of Landmines and of `test-honesty` is on at `error`, for `src/`, `test/`, `scripts/` and `tools/`, with no allow-lists. The existing findings are fixed, not grandfathered. The pre-commit hook lints the whole tree, so during the cleanup each area turns the rules on in an `overrides` entry in the commit that cleans it; when every area is clean the entries merge into the top-level `rules`.
+Every rule of Landmines and of `test-honesty` is on at `error`, except `landmines-testing/no-fixed-sleep` (see Waiting), for `src/`, `test/`, `scripts/` and `tools/`, with no allow-lists. The existing findings are fixed, not grandfathered. The pre-commit hook lints the whole tree, so during the cleanup each area turns the rules on in an `overrides` entry in the commit that cleans it; when every area is clean the entries merge into the top-level `rules`.
 
 ### Comments
 
@@ -33,7 +33,8 @@ Every rule of Landmines and of `test-honesty` is on at `error`, for `src/`, `tes
 
 ### Waiting
 
-- Enforced by `landmines-testing/no-fixed-sleep` (test and hook bodies) and `test-honesty/no-fixed-sleep-anywhere` (every function in test code: helpers, fixtures, fake servers): no fixed sleep decides the order of events. A test awaits the operation, or a promise that the event's handler resolves.
+- Enforced by `test-honesty/no-fixed-sleep-anywhere` (every function in test code: helpers, fixtures, fake servers): no fixed sleep decides the order of events, whether it is awaited or returned (`() => delay(10)`, `return sleep(ms)`), and also through a same-file helper whose returned value is a sleep. A test awaits the operation, or a promise that the event's handler resolves.
+- `landmines-testing/no-fixed-sleep` is off: it reports a sleep in a test or hook body even inside a deadline-bounded loop, which is the allowed poll below, and this policy forbids silencing a Landmines rule. The repository rule reports every form it detects outside such a loop (pinned by `test/tooling/test-honesty.test.ts`).
 - A test file may not export a sleep helper: the rule sees sleeps only through helpers defined in the same file.
 - Allowed: a bounded poll of a condition that has no event, such as a process in another process group that has gone, or a file that another process writes. The poll sleeps inside a loop that re-checks the condition and fails at a deadline.
 - `landmines-testing/no-unsignaled-poll` and `landmines-testing/strict-msw` have no findings here (no Vitest polling, no MSW) and stay on as guards.

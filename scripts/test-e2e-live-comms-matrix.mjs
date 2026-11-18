@@ -54,7 +54,8 @@ import {
 	waitUntil,
 } from "./live-comms-matrix-common.mjs";
 import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { holdsFor, pollUntil, waitForAge } from "./live-test-poll.mjs";
 import { GIT_ISOLATION_ENV } from "./live-worktree-repo.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
@@ -64,6 +65,12 @@ const HOLD_WAIT_MS = 4 * 60_000;
 const SCENARIO_LIMIT_MS = 9 * 60_000;
 
 const TOOL_AGE_MS = 2000;
+
+const OBSERVE_WINDOW_MS = 1200;
+
+const STATE_WAIT_MS = 30_000;
+
+const STATE_POLL_MS = 100;
 
 const FLOW_NOTES = 9;
 
@@ -268,7 +275,7 @@ function namesBusyReceiver(receiptText, label) {
 }
 
 async function noteToHeldChild(files, held, label, body) {
-	await sleep(TOOL_AGE_MS);
+	await waitForAge(held.hold.at, TOOL_AGE_MS);
 
 	return sendLetter(
 		{ label, inbox: inboxPathForSession(held.marker.sessionEnv) },
@@ -329,7 +336,7 @@ async function scenarioNested(ctx, files, checks, off, sync) {
 	let receipt;
 
 	if (held && coordinator) {
-		await sleep(TOOL_AGE_MS);
+		await waitForAge(held.hold.at, TOOL_AGE_MS);
 		receipt = await sendLetter(
 			{ label: "coord-hub", inbox: inboxPathForSession(coordinator.sessionEnv) },
 			parentSender(coordinator.parentInbox, files.workDir),
@@ -1056,7 +1063,7 @@ async function scenarioVerifier(ctx, files, checks) {
 			runningSubagents.delete(running.id);
 			releaseAll(files.markers);
 			await cancelVerifiedRun(runDir).catch((error) => console.log(`  cancel failed: ${error}`));
-			await Promise.race([running.completionPromise, sleep(120_000)]);
+			await Promise.race([running.completionPromise, delay(120_000)]);
 		}
 	});
 }
@@ -1268,6 +1275,12 @@ async function scenarioFlow(ctx, files, checks, off) {
 	};
 }
 
+function stateShowsRunningTool(sessionFile, toolName) {
+	const read = readChildStateSidecar(sessionFile);
+
+	return read.kind === "ok" && read.state.runningTools.some((tool) => tool.name === toolName);
+}
+
 async function scenarioObserve(ctx, files, checks, off) {
 	const AGENT = "comms-observed";
 	const sessionFile = join(files.sessionDir, "observed-child.jsonl");
@@ -1288,7 +1301,17 @@ async function scenarioObserve(ctx, files, checks, off) {
 	const held = await waitForHold(files.markers, AGENT, run, HOLD_WAIT_MS);
 
 	checks.check("the child opened hold_step", held !== undefined);
-	await sleep(1200);
+
+	if (held && off)
+		await holdsFor(() => readChildStateSidecar(sessionFile).kind === "missing", {
+			windowMs: OBSERVE_WINDOW_MS,
+			intervalMs: STATE_POLL_MS,
+		});
+	else if (held)
+		await pollUntil(() => (stateShowsRunningTool(sessionFile, "hold_step") ? true : undefined), {
+			timeoutMs: STATE_WAIT_MS,
+			intervalMs: STATE_POLL_MS,
+		});
 	const status = fakePi();
 	const env = topLevelEnv(ctx, { ...extraEnv, PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts") });
 

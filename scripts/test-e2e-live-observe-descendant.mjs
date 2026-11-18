@@ -31,7 +31,8 @@ import {
 	waitForHold,
 } from "./live-comms-matrix-common.mjs";
 import { buildRootPiEnv, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
+import { pollUntil } from "./live-test-poll.mjs";
 
 const SUBAGENT_STATUS = "subagent_status";
 
@@ -39,7 +40,9 @@ const HOLD_WAIT_MS = 5 * 60_000;
 
 const RUN_LIMIT_MS = 9 * 60_000;
 
-const STATE_SETTLE_MS = 2000;
+const STATE_WAIT_MS = 30_000;
+
+const STATE_POLL_MS = 100;
 
 const DESCENDANT_RULE = /is not below you in the tree: a member observes only its own descendants/;
 
@@ -164,7 +167,13 @@ async function callTool(tool, params, ctx) {
 	}
 }
 
-async function observeAsTopLevel(standIn, grandPath) {
+function stateShowsRunningTool(sessionFile, toolName) {
+	const read = readChildStateSidecar(sessionFile);
+
+	return read.kind === "ok" && read.state.runningTools.some((tool) => tool.name === toolName);
+}
+
+async function observeAsTopLevel(standIn, grandPath, grandSessionFile) {
 	const { env, pi, toolCtx } = standIn;
 
 	return withProcessEnv(env, async () => {
@@ -172,7 +181,10 @@ async function observeAsTopLevel(standIn, grandPath) {
 
 		if (!tool) return { tool: false, handlers: [...pi.handlers.keys()] };
 
-		await sleep(STATE_SETTLE_MS);
+		await pollUntil(() => (stateShowsRunningTool(grandSessionFile, "hold_step") ? true : undefined), {
+			timeoutMs: STATE_WAIT_MS,
+			intervalMs: STATE_POLL_MS,
+		});
 		await emit(pi, { type: "agent_start" }, toolCtx);
 
 		return {
@@ -279,7 +291,7 @@ async function runOnce(ctx, files, checks, off) {
 	checks.check("the coordinator started", coordinatorMarker !== undefined);
 	checks.check("the grandchild opened hold_step", held !== undefined);
 	const grandPath = held && coordinatorMarker ? `root/${coordinatorMarker.name}/${held.marker.name}` : undefined;
-	const observed = grandPath ? await observeAsTopLevel(standIn, grandPath) : undefined;
+	const observed = grandPath ? await observeAsTopLevel(standIn, grandPath, held.marker.sessionEnv) : undefined;
 	const grandStateFile = held ? `${held.marker.sessionEnv}.state` : undefined;
 	const grandStateExisted = grandStateFile !== undefined && existsSync(grandStateFile);
 

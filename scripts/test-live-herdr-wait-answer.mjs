@@ -41,7 +41,8 @@ import {
 	terminalFacts,
 	withHerdrAppSpace,
 } from "./live-test-herdr-app.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { holdsFor } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-wait-answer";
 
@@ -269,7 +270,7 @@ async function submitUntil(terminal, text, recorded) {
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
-			await sleep(POLL_MS);
+			await delay(POLL_MS);
 
 			if (recorded()) return;
 		}
@@ -399,7 +400,7 @@ async function watchWait(run, scenario, since, durationMs) {
 		samples.push(facts);
 
 		if (!waitingNow(facts) || facts.runs > 0) misses.push(facts);
-		await sleep(POLL_MS * 2);
+		await delay(POLL_MS * 2);
 	}
 	/* oxlint-enable no-await-in-loop */
 
@@ -639,7 +640,7 @@ async function scenarioTakeover(_ctx, run, checks, scenario) {
 	/* oxlint-disable no-await-in-loop -- Polling is sequential by nature */
 	while (Date.now() < end) {
 		samples.push(waitFacts(run, scenario, escapedAt));
-		await sleep(POLL_MS * 2);
+		await delay(POLL_MS * 2);
 	}
 	/* oxlint-enable no-await-in-loop */
 
@@ -922,7 +923,7 @@ async function typeReload(run, scenario, pane) {
 			const event = reloaded();
 
 			if (event) return { event, enters };
-			await sleep(RELOAD_POLL_MS);
+			await delay(RELOAD_POLL_MS);
 		}
 	}
 	/* oxlint-enable no-await-in-loop */
@@ -1039,9 +1040,14 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 		answerId,
 	);
 	const publishedAt = Date.now();
-	await sleep(RELOAD_WINDOW_HOLD_MS);
+	const answerReceipt = join(childInbox, "receipts", answerId + ".json");
+
+	await holdsFor(
+		() => listPendingLetters(childInbox).some((name) => name.includes(answerId)) && !existsSync(answerReceipt),
+		{ windowMs: RELOAD_WINDOW_HOLD_MS, intervalMs: POLL_MS / 5 },
+	);
 	const pendingInWindow = listPendingLetters(childInbox).some((name) => name.includes(answerId));
-	const receiptInWindow = existsSync(join(childInbox, "receipts", answerId + ".json"));
+	const receiptInWindow = existsSync(answerReceipt);
 	const releasedAt = Date.now();
 	releaseReload(run.markers, agent);
 
@@ -1285,7 +1291,7 @@ async function watchChildTerminals(run, stop) {
 	/* oxlint-disable no-await-in-loop -- Polling is sequential by nature */
 	while (!stop.done) {
 		if (run.parentTerminal) recordChildTerminals(run);
-		await sleep(POLL_MS);
+		await delay(POLL_MS);
 	}
 	/* oxlint-enable no-await-in-loop */
 }

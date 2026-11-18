@@ -3,7 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAssistantTexts, getUserText, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import { pressKeys, readScreen, submit, withHerdrAppSpace } from "./live-test-herdr-app.mjs";
-import { pollUntil, sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { holdsFor, pollUntil } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-escape-result";
 
@@ -101,7 +102,7 @@ async function submitPrompt(parentTerminal, text, isSubmitted) {
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
-			await sleep(POLL_MS);
+			await delay(POLL_MS);
 
 			if (isSubmitted()) return;
 		}
@@ -113,7 +114,7 @@ async function submitPrompt(parentTerminal, text, isSubmitted) {
 	throw new Error(`The parent never took the prompt:\n${readScreen(parentTerminal, { history: 100 })}`);
 }
 
-async function waitForQueuedReport(ctx, fixture, childName, childMarker) {
+async function waitForQueuedReport(ctx, fixture, marker, childName, childMarker) {
 	const ready = await pollUntil(
 		() => {
 			const held = readEvents(fixture.log).some((event) => event.event === "hold_started");
@@ -128,7 +129,14 @@ async function waitForQueuedReport(ctx, fixture, childName, childMarker) {
 
 	if (!ready) throw new Error("The parent never held its turn while the child finished.");
 
-	await sleep(RESULT_QUEUE_GRACE_MS);
+	await holdsFor(
+		() => {
+			const parent = findParent(ctx, marker);
+
+			return parent !== undefined && reportEntries(parent.events, childMarker).length === 0;
+		},
+		{ windowMs: RESULT_QUEUE_GRACE_MS, intervalMs: POLL_MS },
+	);
 
 	return ready;
 }
@@ -200,7 +208,7 @@ async function runLive(ctx, space) {
 
 	await submitPrompt(pi.terminal, prompt, () => Boolean(findParent(ctx, marker)));
 
-	const child = await waitForQueuedReport(ctx, fixture, childName, childMarker);
+	const child = await waitForQueuedReport(ctx, fixture, marker, childName, childMarker);
 	const before = findParent(ctx, marker);
 
 	if (!before || reportEntries(before.events, childMarker).length !== 0) {
@@ -216,7 +224,16 @@ async function runLive(ctx, space) {
 	);
 
 	if (!settled) throw new Error(`The parent did not stop after Escape:\n${readScreen(pi.terminal, { history: 100 })}`);
-	await sleep(NO_NEW_RUN_WINDOW_MS);
+
+	await holdsFor(
+		() => {
+			const events = readEvents(fixture.log);
+			const stoppedAt = events.findLast((event) => event.event === "agent_settled" && event.aborted)?.at;
+
+			return !events.some((event) => event.event === "agent_start" && event.at > stoppedAt);
+		},
+		{ windowMs: NO_NEW_RUN_WINDOW_MS, intervalMs: POLL_MS },
+	);
 
 	const afterEscape = findParent(ctx, marker);
 	assertOneReportAfterStoppedRun(afterEscape, childMarker, fixture);

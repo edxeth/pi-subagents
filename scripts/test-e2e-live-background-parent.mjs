@@ -28,11 +28,13 @@ import {
 } from "./live-comms-matrix-common.mjs";
 import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { holdsFor } from "./live-test-poll.mjs";
 
 const MODES = ["on", "off", "nested"];
 
 const NESTED_HOLD_MS = 12_000;
+
+const NESTED_HOLD_POLL_MS = 500;
 
 const QUESTION = "What is the code word?";
 
@@ -453,7 +455,13 @@ async function runNested(ctx) {
 	checks.check("the coordinator answered the noter's note while the noter held", answered !== undefined);
 	const coordinatorPid = readSessionMarkers(files.markers, "bp-coordinator")[0]?.pid;
 	const markedWhileHeld = answered?.file !== undefined && existsSync(`${answered.file}.durable-wait`);
-	await sleep(NESTED_HOLD_MS);
+	await holdsFor(
+		() =>
+			coordinatorPid !== undefined &&
+			isAlive(coordinatorPid) &&
+			!readAgentEvents(files.markers, "bp-coordinator").some((event) => event.event === "shutdown"),
+		{ windowMs: NESTED_HOLD_MS, intervalMs: NESTED_HOLD_POLL_MS },
+	);
 
 	const coordinatorEvents = readAgentEvents(files.markers, "bp-coordinator");
 	checks.record("durable-wait marker present after the answer", markedWhileHeld);

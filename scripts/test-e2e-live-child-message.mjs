@@ -18,7 +18,7 @@ import {
 	writeAgent,
 } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS, splitLiveTestModel } from "./live-test-config.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -122,7 +122,7 @@ async function waitForExit(run, shutdownMarker) {
 		}
 
 		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
-		await sleep(POLL_MS);
+		await delay(POLL_MS);
 	}
 
 	return run.exited;

@@ -171,7 +171,7 @@
 		"landmines-structure/package-exports": "error",
 		"landmines-testing/strict-msw": "error",
 		"landmines-testing/no-unsignaled-poll": "error",
-		"landmines-testing/no-fixed-sleep": "error",
+		"landmines-testing/no-fixed-sleep": "off",
 		"landmines-testing/no-flake-masking": "error",
 		"landmines-testing/no-test-doubles": "error",
 		"test-honesty/no-replaced-dependencies": "error",

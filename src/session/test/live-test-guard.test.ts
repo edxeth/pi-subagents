@@ -681,6 +681,63 @@ void describe("live script polling", () => {
 	});
 });
 
+void describe("live script observation windows and step ages", () => {
+	let holdsFor: (
+		check: () => boolean | Promise<boolean>,
+		options: { windowMs: number; intervalMs: number },
+	) => Promise<boolean>;
+
+	let waitForAge: (startedAt: number, ageMs: number) => Promise<void>;
+
+	beforeEach(async () => {
+		({ holdsFor, waitForAge } = await import(`../../../scripts/live-test-poll.mjs?ts=${Date.now()}`));
+	});
+
+	void it("ends a window at the first look that sees the condition broken", async () => {
+		let looks = 0;
+
+		const held = await holdsFor(
+			() => {
+				looks += 1;
+
+				return looks < 3;
+			},
+			{ windowMs: 60_000, intervalMs: 1 },
+		);
+
+		assert.equal(held, false);
+		assert.equal(looks, 3);
+	});
+
+	void it("reports a condition that held at every look until the window closed", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+		let looks = 0;
+
+		const window = holdsFor(
+			() => {
+				looks += 1;
+
+				return true;
+			},
+			{ windowMs: 30, intervalMs: 10 },
+		);
+
+		for (let tick = 0; tick < 4; tick += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each round lets the window reach its next look before the clock moves
+			await new Promise((done) => setImmediate(done));
+			t.mock.timers.tick(10);
+		}
+
+		assert.equal(await window, true);
+		assert.equal(looks, 4);
+	});
+
+	void it("returns at once for a step that is already old enough, and throws for a step with no start time", async () => {
+		await waitForAge(Date.now() - 5_000, 2_000);
+		await assert.rejects(waitForAge(Number.NaN, 1), /did not reach an age of 1 ms/);
+	});
+});
+
 void describe("live verified fan-out verifier contract", () => {
 	void it("carries models-store.json into the isolated private config so store-only endpoints resolve", () => {
 		const scratch = mkdtempSync(join(tmpdir(), "vf-config-probe-"));

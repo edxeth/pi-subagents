@@ -58,7 +58,7 @@ import {
 	setup,
 	writeAgent,
 } from "./live-test-common.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { waitForAge } from "./live-test-poll.mjs";
 
 const HOLD_WAIT_MS = 4 * 60_000;
 
@@ -367,7 +367,7 @@ async function sendAsTopLevel(files, standIn, targets, code) {
 			return { sessionId, tool: false, handlers: [...pi.handlers.keys()], raw };
 		}
 
-		await sleep(TOOL_AGE_MS);
+		await waitForAge(Math.max(targets.open.heldAt, targets.closed.heldAt), TOOL_AGE_MS);
 		const spendBefore = sidewaysSpend(topSessionFile);
 
 		const open = await callTool(
@@ -447,6 +447,7 @@ async function scenarioGrandchild(ctx, files, checks, off) {
 			name: held.marker.name,
 			inbox: inboxPathForSession(held.marker.sessionEnv),
 			path: `root/${coordinator.name}/${held.marker.name}`,
+			heldAt: held.hold.at,
 		});
 
 		checks.record("launch names (coordinator, open, closed)", [

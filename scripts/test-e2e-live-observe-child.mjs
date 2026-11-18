@@ -7,7 +7,7 @@ import { formatRosterLine, formatStatusDigest, formatStepsView } from "../src/ru
 import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
 import { isPidAlive } from "../src/runtime/pid-liveness.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
-import { pollUntil, sleep } from "./live-test-poll.mjs";
+import { holdsFor, pollUntil } from "./live-test-poll.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
@@ -16,6 +16,10 @@ const childExtension = join(repoRoot, "src", "tools", "subagent-done.ts");
 const COMMAND = "npm test -- --grep observation";
 
 const STEP_TIMEOUT_MS = 180_000;
+
+const OBSERVE_WINDOW_MS = 1200;
+
+const STATE_POLL_MS = 100;
 
 function writeLongCommandExtension(path, startedFile, releaseFile) {
 	writeFileSync(
@@ -92,7 +96,26 @@ async function runCase(ctx, label, observationOff) {
 		});
 
 		check(started, `${label}: the child never started long_command`, output);
-		await sleep(1200);
+
+		if (observationOff) {
+			await holdsFor(() => readChildStateSidecar(sessionFile).kind === "missing", {
+				windowMs: OBSERVE_WINDOW_MS,
+				intervalMs: STATE_POLL_MS,
+			});
+		} else {
+			await pollUntil(
+				() => {
+					const read = readChildStateSidecar(sessionFile);
+
+					return read.kind === "ok" &&
+						read.state.pid === child.pid &&
+						read.state.runningTools.some((tool) => tool.name === "long_command")
+						? true
+						: undefined;
+				},
+				{ timeoutMs: STEP_TIMEOUT_MS, intervalMs: STATE_POLL_MS },
+			);
+		}
 
 		const observed = {
 			id: label,

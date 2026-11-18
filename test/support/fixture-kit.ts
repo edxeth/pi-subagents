@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../../src/agents/definitions.ts";
 import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
@@ -56,11 +55,6 @@ export function createDeferred<T>() {
 	};
 
 	return deferred;
-}
-
-export function assertNoNetwork(t: TestContext, what: string) {
-	const fetchSpy = t.mock.method(globalThis, "fetch");
-	t.after(() => assert.equal(fetchSpy.mock.callCount(), 0, `${what} must not reach the network`));
 }
 
 const WAIT_UNTIL_POLL_MS = 20;

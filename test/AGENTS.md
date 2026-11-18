@@ -29,7 +29,7 @@
 - Fake a `ChildProcess` with a subclass that overrides `pid` or `kill`, never by patching an instance.
 - Tick the steer idle poll with `mock.timers` and `IDLE_POLL_MS` (`src/runtime/steer-survives-escape.ts`).
 - Fire a background job's time limit with `startJob({ armTimeLimit })`: faking `setTimeout` globally would also freeze `waitUntil`.
-- Guard against network access with `assertNoNetwork(t, what)` from `test/support/fixture-kit.ts`, never a replaced `fetch`; a fake HTTP API is a `node:http` server on port 0.
+- Point every model provider of an offline session at `offlineEndpoint(t, what)` (`test/support/offline-endpoint.ts`, a `node:http` server on port 0 that refuses and records each request and fails the test if one arrived), never a replaced `fetch` and never an unreachable host: a stray model request then stays on the machine. A fake HTTP API is a `node:http` server on port 0 too.
 - To hold or fail a worktree record write, launch with `RECORD_HOLDING_RUNTIME` from `test/support/worktree-run-end.ts` and use `holdRecordWrite`; never patch `fs`.
 - To prove the inbox receiver did not act, wait for its passes (`onPass` of `MessageReceiverOptions`), not for a time.
 - A single `mock.timers.tick(ms)` does not run a timer that its own callback re-arms; tick in 1 ms steps.

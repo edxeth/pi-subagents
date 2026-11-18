@@ -20,7 +20,7 @@ import { deliverCompletedSubagentResult } from "../../src/runtime/result-router.
 import { resetRuntimeStateForTest } from "../../src/runtime/state.ts";
 import { watchEscapeForSteers } from "../../src/runtime/steer-survives-escape.ts";
 import type { CompletedSubagentResult } from "../../src/types.ts";
-import { assertNoNetwork } from "./fixture-kit.ts";
+import { offlineEndpoint } from "./offline-endpoint.ts";
 
 function completed(id: string) {
 	return {
@@ -41,12 +41,11 @@ function completed(id: string) {
 	} satisfies CompletedSubagentResult;
 }
 
-const OFFLINE_MODEL: Model<Api> = {
+const OFFLINE_MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
 	name: "Offline fixture",
 	provider: "offline",
 	api: "anthropic-messages",
-	baseUrl: "https://invalid.example",
 	reasoning: false,
 	input: ["text"],
 	contextWindow: 1_000_000,
@@ -134,7 +133,8 @@ export async function parentSession(
 	resetParentDeliveryForTest();
 	const dir = await mkdtemp(join(tmpdir(), "pi-steer-survives-escape-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
-	assertNoNetwork(t, "a steer-survives-escape test");
+	const endpoint = await offlineEndpoint(t, "a steer-survives-escape test");
+	const offlineModel = { ...OFFLINE_MODEL, baseUrl: endpoint.baseUrl };
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",
@@ -268,10 +268,10 @@ export async function parentSession(
 					},
 				});
 				pi.registerProvider("offline", {
-					api: OFFLINE_MODEL.api,
-					baseUrl: OFFLINE_MODEL.baseUrl,
+					api: offlineModel.api,
+					baseUrl: offlineModel.baseUrl,
 					apiKey: "offline-key",
-					models: [OFFLINE_MODEL],
+					models: [offlineModel],
 					streamSimple(_model, context, streamOptions) {
 						const stream = new AssistantMessageEventStream();
 						requests++;
@@ -334,7 +334,7 @@ export async function parentSession(
 		cwd: dir,
 		agentDir: dir,
 		modelRuntime: runtime,
-		model: OFFLINE_MODEL,
+		model: offlineModel,
 		thinkingLevel: "off",
 		tools: ["slow_tool"],
 		resourceLoader: loader,

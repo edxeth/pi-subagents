@@ -33,7 +33,8 @@ import {
 	terminalStatus,
 	withHerdrAppSpace,
 } from "./live-test-herdr-app.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { holdsFor } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-comms-matrix";
 
@@ -119,7 +120,7 @@ async function prompt(run, text, recorded = (events) => getUserText(events).incl
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
-			await sleep(POLL_MS);
+			await delay(POLL_MS);
 
 			if (recorded(findParent(run).events)) return;
 		}
@@ -369,7 +370,10 @@ async function scenarioEscape(_ctx, run, checks) {
 
 	const secondId = second.details?.messageId;
 
-	await sleep(STOPPED_QUIET_WINDOW_MS);
+	await holdsFor(() => !parentEvents(run).some((event) => event.event === "agent_start" && event.at > aborted.at), {
+		windowMs: STOPPED_QUIET_WINDOW_MS,
+		intervalMs: POLL_MS,
+	});
 	const stopped = findParent(run);
 	const runsWhileStopped = parentEvents(run).filter((event) => event.event === "agent_start" && event.at > aborted.at);
 

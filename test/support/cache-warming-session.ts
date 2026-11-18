@@ -30,7 +30,7 @@ import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
 import type { CacheRuntimeHosts } from "../../src/runtime/cache-warming-runtime.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
-import { assertNoNetwork } from "./fixture-kit.ts";
+import { offlineEndpoint } from "./offline-endpoint.ts";
 
 interface CacheWarmingFixtureState {
 	toolExecutions: number;
@@ -94,7 +94,7 @@ export async function cacheWarmingSession(
 		runtimePrototype?: ModelRuntime;
 	} = {},
 ) {
-	assertNoNetwork(t, "a cache-warming test");
+	const endpoint = await offlineEndpoint(t, "a cache-warming test");
 	const dir = await mkdtemp(join(tmpdir(), "pi-cache-warming-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const savedEnv = new Map<string, string | undefined>();
@@ -127,7 +127,7 @@ export async function cacheWarmingSession(
 		name: "Offline fixture",
 		provider: "offline",
 		api: options.api ?? "anthropic-messages",
-		baseUrl: "https://invalid.example",
+		baseUrl: endpoint.baseUrl,
 		reasoning: false,
 		input: ["text"],
 		contextWindow: 1_000_000,

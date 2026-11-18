@@ -32,7 +32,7 @@ import {
 	terminalFacts,
 	withHerdrAppSpace,
 } from "./live-test-herdr-app.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 
 const SCRIPT_NAME = "test-live-herdr-question";
 
@@ -158,7 +158,7 @@ async function prompt(run, text) {
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
-			await sleep(POLL_MS);
+			await delay(POLL_MS);
 
 			if (getUserText(findParent(run).events).includes(text)) return;
 		}
@@ -452,7 +452,7 @@ async function watchChildTerminals(run, stop) {
 	/* oxlint-disable no-await-in-loop -- Polling is sequential by nature */
 	while (!stop.done) {
 		if (run.parentTerminal) recordChildTerminals(run);
-		await sleep(POLL_MS);
+		await delay(POLL_MS);
 	}
 	/* oxlint-enable no-await-in-loop */
 }

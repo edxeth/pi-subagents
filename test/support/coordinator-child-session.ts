@@ -22,14 +22,14 @@ import { getSubagentExitSidecarPath } from "../../src/session/exit-sidecar.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
 import subagentDoneExtension from "../../src/tools/subagent-done.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { assertNoNetwork, createDeferred } from "./fixture-kit.ts";
+import { createDeferred } from "./fixture-kit.ts";
+import { offlineEndpoint } from "./offline-endpoint.ts";
 
-const OFFLINE_MODEL: Model<Api> = {
+const OFFLINE_MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
 	name: "Offline fixture",
 	provider: "offline",
 	api: "anthropic-messages",
-	baseUrl: "https://invalid.example",
 	reasoning: false,
 	input: ["text"],
 	contextWindow: 1_000_000,
@@ -75,7 +75,8 @@ interface CoordinatorChild {
 }
 
 export async function coordinatorChild(t: TestContext) {
-	assertNoNetwork(t, "a coordinator child test");
+	const endpoint = await offlineEndpoint(t, "a coordinator child test");
+	const offlineModel = { ...OFFLINE_MODEL, baseUrl: endpoint.baseUrl };
 	resetRuntimeStateForTest(() => {});
 	const dir = await mkdtemp(join(tmpdir(), "pi-coordinator-child-"));
 	const savedEnv = new Map(CHILD_ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -164,11 +165,11 @@ export async function coordinatorChild(t: TestContext) {
 
 					return undefined;
 				});
-				pi.registerProvider(OFFLINE_MODEL.provider, {
-					api: OFFLINE_MODEL.api,
-					baseUrl: OFFLINE_MODEL.baseUrl,
+				pi.registerProvider(offlineModel.provider, {
+					api: offlineModel.api,
+					baseUrl: offlineModel.baseUrl,
 					apiKey: "offline-key",
-					models: [OFFLINE_MODEL],
+					models: [offlineModel],
 					streamSimple(model, context) {
 						requests.push({ messages: JSON.stringify(context.messages), sidecarAtStart: sidecar() });
 						const stream = new AssistantMessageEventStream();
@@ -211,7 +212,7 @@ export async function coordinatorChild(t: TestContext) {
 		cwd: dir,
 		agentDir: dir,
 		modelRuntime,
-		model: OFFLINE_MODEL,
+		model: offlineModel,
 		thinkingLevel: "off",
 		tools: [],
 		resourceLoader: loader,

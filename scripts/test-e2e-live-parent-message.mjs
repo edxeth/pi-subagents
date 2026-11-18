@@ -11,6 +11,7 @@ import { inboxPathForSession, listPendingLetters, parentInboxEnvValue } from "..
 import { readJsonString } from "../src/session/session-json.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
+import { waitForAge } from "./live-test-poll.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -31,6 +32,8 @@ const SHORT_STEP_MS = 500;
 const MARKER_WAIT_MS = 5 * 60_000;
 
 const MARKER_POLL_MS = 100;
+
+const TOOL_AGE_BEFORE_SEND_MS = 2000;
 
 const SUBAGENT_MESSAGE_CUSTOM_TYPE = "subagent_message";
 
@@ -332,7 +335,8 @@ async function scenarioOn(ctx, files, checks) {
 	const toolStartedAt = await waitForMarker(run, files, "slow-step-started");
 
 	checks.check("child opened slow_step", toolStartedAt !== undefined);
-	await sleep(2000);
+
+	if (toolStartedAt !== undefined) await waitForAge(toolStartedAt, TOOL_AGE_BEFORE_SEND_MS);
 
 	const receipt = await sendLetter(
 		recipient(files),

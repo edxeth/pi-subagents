@@ -61,7 +61,8 @@ if (cli === "herdr-app") {
     if (process.env.FAKE_HC_RM_FAIL) fail("rm refused");
     state.terminals = state.terminals.filter((terminal) => terminal.address !== address);
     save();
-  } else fail("unsupported fake herdr-core command");
+  } else if (verb === "read") answer({ text: "$ " });
+  else fail("unsupported fake herdr-core command");
 }
 `;
 }

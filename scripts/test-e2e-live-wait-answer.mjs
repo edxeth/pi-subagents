@@ -16,7 +16,7 @@ import {
 } from "../src/session/inbox.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -213,13 +213,13 @@ async function drive(run, scenario, code) {
 
 		if (scenario === "sigterm" && !signalledAt && waitSeenAt) {
 			// oxlint-disable-next-line no-await-in-loop -- The call runs after the response that asks for it is recorded; polling is sequential by nature
-			await sleep(1500);
+			await delay(1500);
 			signalledAt = Date.now();
 			run.child.kill("SIGTERM");
 		}
 
 		// oxlint-disable-next-line no-await-in-loop
-		await sleep(POLL_MS);
+		await delay(POLL_MS);
 	}
 
 	const exit = await run.exited;

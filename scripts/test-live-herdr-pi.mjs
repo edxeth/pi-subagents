@@ -26,7 +26,7 @@ import {
 	withHerdrAppSpace,
 } from "./live-test-herdr-app.mjs";
 import { getLaunchMetadata, validateChildSession, validateParentOutcome } from "./live-test-herdr-validators.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { holdsFor } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-pi";
 
@@ -37,6 +37,10 @@ const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
 const SCENARIO_TIMEOUT_MS = 180_000;
 
 const CHILD_CLEANUP_TIMEOUT_MS = 20_000;
+
+const OPERATOR_WAIT_MS = 2000;
+
+const OPERATOR_WAIT_POLL_MS = 200;
 
 const AUTO_MIN_COLUMNS = 50;
 
@@ -135,9 +139,12 @@ async function operateManualChild(ctx, scenario, childTerminal) {
 		throw new Error(`Manual interactive child ${scenario.childName} closed before the operator closed it`);
 	}
 
-	await sleep(2000);
+	const stayedOpen = await holdsFor(() => terminalFacts(childTerminal)?.state === "live", {
+		windowMs: OPERATOR_WAIT_MS,
+		intervalMs: OPERATOR_WAIT_POLL_MS,
+	});
 
-	if (terminalFacts(childTerminal)?.state !== "live") {
+	if (!stayedOpen) {
 		throw new Error(
 			`Manual interactive child ${scenario.childName} closed by itself instead of waiting for the operator`,
 		);

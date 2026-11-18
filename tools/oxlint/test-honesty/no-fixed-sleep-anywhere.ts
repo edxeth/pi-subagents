@@ -59,7 +59,7 @@ function isTimerCall(node: ESTree.Node | null): node is ESTree.CallExpression {
 
 	if (callee.type === "Identifier") return callee.name === "setTimeout";
 
-	return isMemberOf(callee, "globalThis", "setTimeout") || isMemberOf(callee, "global", "setTimeout");
+	return ["globalThis", "global", "window"].some((object) => isMemberOf(callee, object, "setTimeout"));
 }
 
 function resolvesAfterTimeout(node: ESTree.NewExpression) {
@@ -82,6 +82,20 @@ function resolvesAfterTimeout(node: ESTree.NewExpression) {
 	const call = soleExpression(handler.body);
 
 	return call?.type === "CallExpression" && call.callee.type === "Identifier" && call.callee.name === resolve.name;
+}
+
+function isLoop(node: ESTree.Node) {
+	return node.type === "WhileStatement" || node.type === "DoWhileStatement" || node.type === "ForStatement";
+}
+
+function enclosing(node: ESTree.Node) {
+	for (let current = node.parent; current !== null; current = current.parent) {
+		if (isFunction(current)) return { fn: current, inLoop: false };
+
+		if (isLoop(current)) return { fn: null, inLoop: true };
+	}
+
+	return { fn: null, inLoop: false };
 }
 
 function topLevelFunctions(program: ESTree.Program) {
@@ -162,56 +176,89 @@ export const noFixedSleepAnywhereRule = defineRule({
 
 		const functions = topLevelFunctions(program);
 
-		for (let grew = true; grew;) {
-			grew = false;
+		const awaits: ESTree.AwaitExpression[] = [];
 
-			for (const [name, fn] of functions) {
-				if (helperNames.has(name) || !isSleep(soleExpression(fn.body))) continue;
+		const returns: ESTree.ReturnStatement[] = [];
 
-				helpers.add(fn);
-				helperNames.add(name);
-				grew = true;
-			}
+		const arrows: ESTree.ArrowFunctionExpression[] = [];
+
+		function returnsSleep(fn: FunctionNode) {
+			if (fn.body !== null && fn.body.type !== "BlockStatement") return isSleep(fn.body);
+
+			if (isSleep(soleExpression(fn.body))) return true;
+
+			return returns.some((statement) => enclosing(statement).fn === fn && isSleep(statement.argument));
 		}
 
-		function isAllowed(node: ESTree.AwaitExpression) {
-			for (let current: ESTree.Node | null = node.parent; current !== null; current = current.parent) {
-				if (isFunction(current)) return helpers.has(current);
+		function isAllowed(node: ESTree.Node) {
+			const { fn, inLoop } = enclosing(node);
 
-				if (current.type === "WhileStatement" || current.type === "DoWhileStatement" || current.type === "ForStatement")
-					return true;
-			}
-
-			return false;
+			return inLoop || (fn !== null && helpers.has(fn));
 		}
 
-		for (const item of program.body) {
-			if (item.type !== "ExportNamedDeclaration" || item.source !== null) continue;
+		function reportExportedHelpers() {
+			for (const item of program.body) {
+				if (item.type !== "ExportNamedDeclaration" || item.source !== null) continue;
 
-			const declaration = item.declaration;
+				const declaration = item.declaration;
 
-			if (
-				declaration?.type === "FunctionDeclaration" &&
-				declaration.id !== null &&
-				helperNames.has(declaration.id.name)
-			) {
-				context.report({ node: declaration, messageId: "helper" });
-			} else if (declaration?.type === "VariableDeclaration") {
-				for (const declarator of declaration.declarations) {
-					if (declarator.id.type === "Identifier" && helperNames.has(declarator.id.name))
-						context.report({ node: declarator, messageId: "helper" });
+				if (
+					declaration?.type === "FunctionDeclaration" &&
+					declaration.id !== null &&
+					helperNames.has(declaration.id.name)
+				) {
+					context.report({ node: declaration, messageId: "helper" });
+				} else if (declaration?.type === "VariableDeclaration") {
+					for (const declarator of declaration.declarations) {
+						if (declarator.id.type === "Identifier" && helperNames.has(declarator.id.name))
+							context.report({ node: declarator, messageId: "helper" });
+					}
 				}
-			}
 
-			for (const specifier of item.specifiers) {
-				if (specifier.local.type === "Identifier" && helperNames.has(specifier.local.name))
-					context.report({ node: specifier, messageId: "helper" });
+				for (const specifier of item.specifiers) {
+					if (specifier.local.type === "Identifier" && helperNames.has(specifier.local.name))
+						context.report({ node: specifier, messageId: "helper" });
+				}
 			}
 		}
 
 		return {
 			AwaitExpression(node) {
-				if (isSleep(node.argument) && !isAllowed(node)) context.report({ node, messageId: "sleep" });
+				awaits.push(node);
+			},
+			ReturnStatement(node) {
+				if (node.argument !== null && node.argument.type !== "AwaitExpression") returns.push(node);
+			},
+			ArrowFunctionExpression(node) {
+				if (node.body.type !== "BlockStatement" && node.body.type !== "AwaitExpression") arrows.push(node);
+			},
+			"Program:exit"() {
+				for (let grew = true; grew;) {
+					grew = false;
+
+					for (const [name, fn] of functions) {
+						if (helperNames.has(name) || !returnsSleep(fn)) continue;
+
+						helpers.add(fn);
+						helperNames.add(name);
+						grew = true;
+					}
+				}
+
+				reportExportedHelpers();
+
+				for (const node of awaits) {
+					if (isSleep(node.argument) && !isAllowed(node)) context.report({ node, messageId: "sleep" });
+				}
+
+				for (const node of returns) {
+					if (isSleep(node.argument) && !isAllowed(node)) context.report({ node, messageId: "sleep" });
+				}
+
+				for (const node of arrows) {
+					if (!helpers.has(node) && isSleep(node.body) && !isAllowed(node))
+						context.report({ node: node.body, messageId: "sleep" });
+				}
 			},
 		};
 	},

@@ -20,6 +20,7 @@ import { Type } from "typebox";
 import { deliverCompletedSubagentResult } from "../result-router.ts";
 import { requestSubagentBatchStop, resetRuntimeStateForTest } from "../state.ts";
 import type { CompletedSubagentResult } from "../../types.ts";
+import { offlineEndpoint } from "../../../test/support/offline-endpoint.ts";
 
 function completed(id: string) {
 	const completedSubagentResult: CompletedSubagentResult = {
@@ -46,8 +47,7 @@ async function parentSession(t: TestContext) {
 	resetRuntimeStateForTest(() => {});
 	const dir = await mkdtemp(join(tmpdir(), "pi-completion-handoff-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
-	const fetches = t.mock.method(globalThis, "fetch");
-	t.after(() => assert.equal(fetches.mock.callCount(), 0, "the completion handoff tests stay offline"));
+	const endpoint = await offlineEndpoint(t, "the completion handoff test");
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",
@@ -61,7 +61,7 @@ async function parentSession(t: TestContext) {
 		name: "Offline fixture",
 		provider: "offline",
 		api: "anthropic-messages",
-		baseUrl: "https://invalid.example",
+		baseUrl: endpoint.baseUrl,
 		reasoning: false,
 		input: ["text"],
 		contextWindow: 1_000_000,

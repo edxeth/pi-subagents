@@ -13,7 +13,8 @@ import {
 } from "./live-test-common.mjs";
 import { splitLiveTestModel } from "./live-test-config.mjs";
 import { pressKeys, readScreen, submit, withHerdrAppSpace } from "./live-test-herdr-app.mjs";
-import { pollUntil, sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { pollUntil } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-child-message";
 
@@ -179,7 +180,7 @@ async function submitPrompt(parentTerminal, text, isSubmitted) {
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
-			await sleep(POLL_MS);
+			await delay(POLL_MS);
 
 			if (isSubmitted()) return;
 		}

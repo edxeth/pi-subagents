@@ -16,15 +16,15 @@ import {
 import { installMessageReceiver, resetMessageReceiverForTest } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../../src/session/session-json.ts";
-import { assertNoNetwork, createDeferred, type Deferred } from "./fixture-kit.ts";
+import { createDeferred, type Deferred } from "./fixture-kit.ts";
 import { PARENT_INBOX } from "./message-receiver-harness.ts";
+import { offlineEndpoint } from "./offline-endpoint.ts";
 
-const OFFLINE_MODEL: Model<Api> = {
+const OFFLINE_MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
 	name: "Offline fixture",
 	provider: "offline",
 	api: "anthropic-messages",
-	baseUrl: "https://invalid.example",
 	reasoning: false,
 	input: ["text"],
 	contextWindow: 1_000_000,
@@ -79,7 +79,8 @@ function letterIdOf(value: JsonValue) {
 }
 
 export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOptions = {}) {
-	assertNoNetwork(t, "a receiver session test");
+	const endpoint = await offlineEndpoint(t, "a receiver session test");
+	const offlineModel = { ...OFFLINE_MODEL, baseUrl: endpoint.baseUrl };
 	const dir = options.dir ?? (await mkdtemp(join(tmpdir(), "pi-receiver-session-")));
 
 	const childSession = join(dir, "child.jsonl");
@@ -156,11 +157,11 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 						},
 					};
 				});
-				pi.registerProvider(OFFLINE_MODEL.provider, {
-					api: OFFLINE_MODEL.api,
-					baseUrl: OFFLINE_MODEL.baseUrl,
+				pi.registerProvider(offlineModel.provider, {
+					api: offlineModel.api,
+					baseUrl: offlineModel.baseUrl,
 					apiKey: "offline-key",
-					models: [OFFLINE_MODEL],
+					models: [offlineModel],
 					streamSimple(model, _context, streamOptions = {}) {
 						replies += 1;
 						const stream = new AssistantMessageEventStream();
@@ -241,7 +242,7 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 		cwd: dir,
 		agentDir: dir,
 		modelRuntime,
-		model: OFFLINE_MODEL,
+		model: offlineModel,
 		thinkingLevel: "off",
 		tools: [],
 		resourceLoader: loader,

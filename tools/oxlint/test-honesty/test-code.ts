@@ -8,6 +8,8 @@ export function isTestCode(context: Context) {
 
 	if (path.startsWith("src/")) return path.split("/").slice(1, -1).includes("test");
 
+	if (/^scripts\/(?:test|live)-[^/]*\.mjs$/.test(path)) return true;
+
 	if (path.startsWith("scripts/") && path.endsWith(".mjs")) return importsNodeTest(context.sourceCode.ast);
 
 	return false;

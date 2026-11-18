@@ -141,8 +141,13 @@ export default function (pi: ExtensionAPI) {
       if (pi.getAllTools().some((tool) => tool.name === waitFor)) { found = true; break; }
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    // A negative check needs a bounded settle time: MCP tools register after the first before_agent_start.
-    if (settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
+    // A negative check polls a bounded window, because MCP tools register after the first before_agent_start.
+    const absent = (process.env.PROBE_SETTLE_ABSENT || "").split(",").filter(Boolean);
+    const settleEnd = Date.now() + settleMs;
+    const absentAppeared = () => pi.getAllTools().some((tool) => absent.some((prefix) => tool.name.startsWith(prefix)));
+    while (Date.now() < settleEnd && !absentAppeared()) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
     mkdirSync(dir, { recursive: true });
     // Publish atomically, so a reader never sees a half-written snapshot.
     const snapshotFile = join(dir, child + "." + Date.now() + ".json");
@@ -252,7 +257,7 @@ function writeScenarioAgent(name, fields, body) {
 	writeFileSync(join(ctx.agentsDir, `${name}.md`), scenarioAgentText(name, fields, body), "utf8");
 }
 
-function probeEnv({ waitFor, settleMs, blockBait, rewrite, stallMs } = {}) {
+function probeEnv({ waitFor, settleMs, settleAbsent, blockBait, rewrite, stallMs } = {}) {
 	const lines = [];
 
 	if (blockBait) lines.push("PROBE_BLOCK_BAIT=1");
@@ -260,6 +265,8 @@ function probeEnv({ waitFor, settleMs, blockBait, rewrite, stallMs } = {}) {
 	if (waitFor) lines.push(`PROBE_WAIT_FOR=${waitFor}`);
 
 	if (settleMs) lines.push(`PROBE_SETTLE_MS=${settleMs}`);
+
+	if (settleAbsent) lines.push(`PROBE_SETTLE_ABSENT=${settleAbsent.join(",")}`);
 
 	if (stallMs) lines.push(`PROBE_STALL_MS=${stallMs}`);
 
@@ -553,7 +560,7 @@ const scenarios = [
 					extensions: probeFile,
 					tools: "read,codemode,mcp__*",
 					flags: "--no-mcp",
-					env: probeEnv({ settleMs: 4000 }),
+					env: probeEnv({ settleMs: 4000, settleAbsent: ["mcp__", ...MCP_RESOURCE_TOOLS] }),
 				},
 				"Reply with exactly `V5A_DONE`. Do not call any tool.",
 			);

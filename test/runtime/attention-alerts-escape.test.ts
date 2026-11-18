@@ -23,6 +23,7 @@ import { afterEach, assert, createTestDir, describe, it, join } from "../support
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { createDeferred, type Deferred } from "../support/fixture-kit.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
+import { offlineEndpoint } from "../support/offline-endpoint.ts";
 
 const POLL_MS = 10;
 
@@ -51,12 +52,11 @@ const NO_USAGE: Usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-const MODEL: Model<Api> = {
+const MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
 	name: "Offline fixture",
 	provider: "offline",
 	api: "anthropic-messages",
-	baseUrl: "https://invalid.example",
 	reasoning: false,
 	input: ["text"],
 	contextWindow: 100_000,
@@ -73,8 +73,8 @@ interface ParentOptions {
 }
 
 async function parentSession(t: TestContext, options: ParentOptions = { mode: "tui", holdIn: "tool" }) {
-	const fetches = t.mock.method(globalThis, "fetch");
-	t.after(() => assert.equal(fetches.mock.callCount(), 0, "the offline session made no network request"));
+	const endpoint = await offlineEndpoint(t, "the offline attention-alert session");
+	const offlineModel = { ...MODEL, baseUrl: endpoint.baseUrl };
 	const polls = controlPolls(t);
 	const dir = await mkdtemp(join(tmpdir(), "pi-attention-alert-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
@@ -138,11 +138,11 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 							holdingStarted.abort();
 						}),
 				});
-				pi.registerProvider(MODEL.provider, {
-					api: MODEL.api,
-					baseUrl: MODEL.baseUrl,
+				pi.registerProvider(offlineModel.provider, {
+					api: offlineModel.api,
+					baseUrl: offlineModel.baseUrl,
 					apiKey: "offline-key",
-					models: [MODEL],
+					models: [offlineModel],
 					streamSimple(model, context, streamOptions) {
 						requests += 1;
 						contexts.push(JSON.stringify(context.messages));
@@ -219,7 +219,7 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 		cwd: dir,
 		agentDir: dir,
 		modelRuntime: runtime,
-		model: MODEL,
+		model: offlineModel,
 		thinkingLevel: "off",
 		tools: ["hold"],
 		resourceLoader: loader,

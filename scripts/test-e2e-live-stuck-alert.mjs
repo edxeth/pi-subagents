@@ -10,7 +10,7 @@ import { runningSubagents } from "../src/runtime/state.ts";
 import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
 import { isPidAlive } from "../src/runtime/pid-liveness.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
@@ -142,7 +142,7 @@ async function runCase(ctx, label, observationOff) {
 					roster3 = formatRosterLine(running, read, { now: Date.now(), ...probe });
 			}
 
-			await sleep(PASS_INTERVAL_MS);
+			await delay(PASS_INTERVAL_MS);
 		}
 		// oxlint-enable no-await-in-loop
 	} finally {

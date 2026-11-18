@@ -22,7 +22,8 @@ import {
 	terminalStatus,
 	withHerdrAppSpace,
 } from "./live-test-herdr-app.mjs";
-import { pollUntil, sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { holdsFor, pollUntil, waitForAge } from "./live-test-poll.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-parent-message";
 
@@ -181,7 +182,7 @@ async function submitPrompt(parentTerminal, text, isSubmitted) {
 		const settle = Date.now() + 8000;
 
 		while (Date.now() < settle) {
-			await sleep(POLL_MS);
+			await delay(POLL_MS);
 
 			if (isSubmitted()) return;
 		}
@@ -261,11 +262,11 @@ async function backgroundNote(ctx, run, checks) {
 		`${run.marker}: call subagent once with name "${run.scenario.childName}", agent "${run.scenario.agentName}", title "${run.scenario.title}", and task "Follow your built-in instructions.". Then end your turn.`,
 	);
 
-	await waitFor("the child to open slow_step", () =>
+	const slowStep = await waitFor("the child to open slow_step", () =>
 		readEvents(run.logDir, "child").find((event) => event.event === "slow_step_started"),
 	);
 
-	await sleep(TOOL_AGE_BEFORE_SEND_MS);
+	await waitForAge(slowStep.at, TOOL_AGE_BEFORE_SEND_MS);
 
 	const receipt = await sendThroughParent(
 		ctx,
@@ -343,7 +344,19 @@ async function interactiveWake(ctx, run, checks) {
 		note.details?.verdict === "accepted" && /\(idle/.test(resultText(note)),
 		resultText(note),
 	);
-	await sleep(NOTE_QUIET_WINDOW_MS);
+	await holdsFor(
+		() => {
+			const child = findChild(ctx, run.scenario.childName);
+			const at = envelopeIndex(child?.events ?? [], note.details?.messageId);
+
+			const started = readEvents(run.logDir, "child").some(
+				(event) => event.event === "agent_start" && event.at > idleSince,
+			);
+
+			return !started && assistantTextsAfter(child?.events ?? [], at).length === 0;
+		},
+		{ windowMs: NOTE_QUIET_WINDOW_MS, intervalMs: POLL_MS },
+	);
 	const quiet = findChild(ctx, run.scenario.childName);
 	const noteAt = envelopeIndex(quiet?.events ?? [], note.details?.messageId);
 

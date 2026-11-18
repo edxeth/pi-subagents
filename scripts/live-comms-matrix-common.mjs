@@ -14,7 +14,7 @@ import process from "node:process";
 import { readJsonString } from "../src/session/session-json.ts";
 import { parseJsonl } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS, splitLiveTestModel } from "./live-test-config.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
@@ -206,7 +206,7 @@ export async function waitForExit(run, limitMs = LIVE_PI_RUN_TIMEOUT_MS) {
 		}
 
 		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
-		await sleep(POLL_MS);
+		await delay(POLL_MS);
 	}
 
 	return run.exited;
@@ -268,7 +268,7 @@ export async function waitUntil(step, run, timeoutMs) {
 
 		if (run?.exit) return step();
 		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
-		await sleep(POLL_MS);
+		await delay(POLL_MS);
 	}
 
 	return undefined;

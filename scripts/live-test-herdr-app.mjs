@@ -4,7 +4,7 @@ import { delimiter, join, resolve } from "node:path";
 import process from "node:process";
 import { rootIsolationBlankAssignments, rootIsolationUnsetFlags } from "./live-test-common.mjs";
 import { acquireLiveWindowLock } from "./live-test-guard.mjs";
-import { sleep } from "./live-test-poll.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 import { registerSignalCleanup } from "./live-test-teardown.mjs";
 
 const CLI_TIMEOUT_MS = 10_000;
@@ -13,7 +13,7 @@ const POLL_INTERVAL_MS = 500;
 
 const PI_STARTUP_TIMEOUT_MS = 60_000;
 
-const SHELL_SETTLE_MS = 1500;
+const SHELL_READY_TIMEOUT_MS = 30_000;
 
 const CLEANUP_TIMEOUT_MS = 15_000;
 
@@ -171,7 +171,7 @@ export async function waitFor(probe, timeoutMs, what) {
 
 		if (value) return value;
 		// oxlint-disable-next-line no-await-in-loop -- the poll interval itself.
-		await sleep(POLL_INTERVAL_MS);
+		await delay(POLL_INTERVAL_MS);
 	}
 
 	throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
@@ -288,6 +288,10 @@ export function rootPiCommand(ctx, { cwd = ctx.tmpRoot, piBin = resolvePiBin(), 
 	].join(" ");
 }
 
+function waitForShellPrompt(terminal) {
+	return waitFor(() => readScreen(terminal).trim() !== "", SHELL_READY_TIMEOUT_MS, `the shell prompt in ${terminal}`);
+}
+
 function sleepSync(ms) {
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
@@ -324,7 +328,7 @@ export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario)
 		const created = appJson(["do", "space.new", "--name", name, "--folder", folder]);
 		state.spaceId = created.space;
 		roots.push(created.terminal);
-		await sleep(SHELL_SETTLE_MS);
+		await waitForShellPrompt(created.terminal);
 
 		const space = {
 			id: created.space,
@@ -333,7 +337,7 @@ export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario)
 			async newTab(tabName) {
 				const tab = appJson(["do", "tab.new", "--space", created.space, "--name", tabName, "--folder", folder]);
 				roots.push(tab.terminal);
-				await sleep(SHELL_SETTLE_MS);
+				await waitForShellPrompt(tab.terminal);
 
 				return { tab: tab.tab, terminal: tab.terminal };
 			},

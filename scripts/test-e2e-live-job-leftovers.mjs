@@ -16,6 +16,7 @@ import {
 	writeAgent,
 } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel } from "./live-test-config.mjs";
+import { holdsFor, pollUntil } from "./live-test-poll.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
@@ -267,8 +268,12 @@ async function leftoverRun(ctx, out, marker) {
 	const finalText = getAssistantTexts(entries).at(-1) ?? "";
 	const bashRan = calls.some((call) => call.name === "bash" && String(call.arguments?.command).includes(fixture));
 
-	await sleep(STOP_WAIT_MS / 4);
-	const sleeperGone = !processRuns(sleeper);
+	const sleeperGone =
+		(await pollUntil(() => (processRuns(sleeper) ? undefined : true), {
+			timeoutMs: STOP_WAIT_MS / 4,
+			intervalMs: POLL_MS,
+		})) === true;
+
 	const recordsLeft = recordFiles(ctx);
 
 	const ok =
@@ -336,8 +341,10 @@ async function crashRun(ctx, out, marker, seconds) {
 
 	parent.kill("SIGKILL");
 	await parentExit.catch(() => undefined);
-	await sleep(POLL_MS);
-	const orphanRanOn = error === undefined && processRuns(fixture);
+
+	const orphanRanOn =
+		error === undefined && (await holdsFor(() => processRuns(fixture), { windowMs: POLL_MS, intervalMs: POLL_MS / 5 }));
+
 	const recordKept = recordFiles(ctx).length === 1;
 
 	const second = runPiCapturing(ctx, `${marker}-NEXT Reply with exactly one word: ready.`, {

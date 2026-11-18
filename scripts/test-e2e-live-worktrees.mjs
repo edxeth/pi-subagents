@@ -14,7 +14,7 @@ import {
 	writeAgent,
 } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
-import { pollUntil, sleep } from "./live-test-poll.mjs";
+import { pollUntil } from "./live-test-poll.mjs";
 import { createRootTeardown, stopProcessGroup } from "./live-test-teardown.mjs";
 import {
 	branchExists,
@@ -141,11 +141,13 @@ function writeAgents(ctx) {
 
 	writeFileSync(
 		join(ctx.extensionsDir, "wt-stall.ts"),
-		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+		`import { writeFileSync } from "node:fs";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
   pi.on("before_agent_start", async (_event, ctx) => {
     if (process.env.PI_SUBAGENT_AGENT !== "wt-sleeper") return;
+    writeFileSync(${JSON.stringify(sleeperStalledMarker(ctx))}, String(Date.now()));
     await new Promise<void>((done) => {
       const timer = setTimeout(done, ${SLEEPER_STALL_MS});
       ctx.signal?.addEventListener("abort", () => { clearTimeout(timer); done(); });
@@ -735,6 +737,10 @@ async function collectSweepNotice(ctx) {
 	return { ...collected, stopFailure };
 }
 
+function sleeperStalledMarker(ctx) {
+	return join(ctx.tmpRoot, "wt-sleeper.stalled");
+}
+
 async function waitForSleeperIdentity(ctx) {
 	return pollUntil(
 		() => {
@@ -776,7 +782,18 @@ async function caseSweep(ctx) {
 	}
 
 	const recordBeforeKill = JSON.parse(readFileSync(join(identity.folder, "record.json"), "utf8"));
-	await sleep(2000);
+
+	const stalled = await pollUntil(() => (existsSync(sleeperStalledMarker(ctx)) ? true : undefined), {
+		timeoutMs: SLEEPER_START_TIMEOUT_MS,
+		intervalMs: 500,
+	});
+
+	if (!stalled) {
+		killGroup(parentPid, "SIGKILL");
+		const run = await runPromise;
+		throw new CaseFailure(`sweep: the sleeper never reached its stalled turn; parent exit ${run.code}`);
+	}
+
 	process.kill(parentPid, "SIGKILL");
 	const run = await runPromise;
 	check(failures, run.signal === "SIGKILL", `the parent ended with ${run.signal ?? run.code}, not SIGKILL`);
