@@ -9,26 +9,16 @@ import {
 } from "@earendil-works/pi-ai";
 import type { NativeCachePolicy } from "./cache-warming-runtime.ts";
 
-/**
- * Approved active-run pricing assumption for delegated waits: price a refresh
- * as if the parent will continue. It is not a guarantee of another request
- * within the cache lifetime. The planner and the `cache_warming_decision`
- * event both use this value.
- */
 export const DELEGATED_WAIT_CONTINUATION_PROBABILITY = 1;
 
-/** Pi's own warming threshold: a refresh must be expected to save at least this many dollars. */
 const MINIMUM_EXPECTED_SAVINGS_USD = CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS;
 
-/** Effective outgoing policy, resolved by the provider adapter after retention overrides. */
 interface CacheWarmRequestPolicy {
 	readonly retention: CacheRetention;
-	/** Lifetime metadata alone does not certify a provider's replay support. */
 	readonly replay: "supported" | "unsupported";
 	readonly reasoning?: SimpleStreamOptions["reasoning"];
 }
 
-/** A priced refresh plan, or a reason that no supplemental request may be sent. */
 export type CacheWarmPlan =
 	| {
 			readonly kind: "eligible";
@@ -50,21 +40,15 @@ export type CacheWarmPlan =
 
 type IneligibleReason = Extract<CacheWarmPlan, { kind: "ineligible" }>["reason"];
 
-function ineligible(reason: IneligibleReason): CacheWarmPlan {
-	return { kind: "ineligible", reason };
+function ineligible(reason: IneligibleReason) {
+	return { kind: "ineligible", reason } satisfies CacheWarmPlan;
 }
 
-/** Lifetime metadata alone does not certify replay; the adapter declares support separately. */
-function replaySupported(native: NativeCachePolicy, model: Model<Api>, request: CacheWarmRequestPolicy): boolean {
+function replaySupported(native: NativeCachePolicy, model: Model<Api>, request: CacheWarmRequestPolicy) {
 	return request.replay === "supported" && native.isReplayable(model, { reasoning: request.reasoning });
 }
 
-/** The cache window and its derived warming delay must be finite and schedulable. */
-function cacheLifetime(
-	native: NativeCachePolicy,
-	model: Model<Api>,
-	request: CacheWarmRequestPolicy,
-): { valid: true; ttlMs: number; intervalMs: number } | { valid: false } {
+function cacheLifetime(native: NativeCachePolicy, model: Model<Api>, request: CacheWarmRequestPolicy) {
 	const ttlMs = native.getPromptCacheTtlMs(model, {
 		cacheRetention: request.retention,
 	});
@@ -78,14 +62,15 @@ function cacheLifetime(
 		!Number.isFinite(intervalMs) ||
 		intervalMs <= 0
 	) {
-		return { valid: false };
+		return { valid: false } satisfies { valid: true; ttlMs: number; intervalMs: number } | { valid: false };
 	}
 
-	return { valid: true, ttlMs, intervalMs };
+	return { valid: true, ttlMs, intervalMs } satisfies
+		| { valid: true; ttlMs: number; intervalMs: number }
+		| { valid: false };
 }
 
-/** All three prices must be real numbers, and pricing must not be degenerate. */
-function costsArePriced(hitCost: number, missPrice: number, warmCost: number): boolean {
+function costsArePriced(hitCost: number, missPrice: number, warmCost: number) {
 	const finiteCosts = [hitCost, missPrice, warmCost].every((cost) => Number.isFinite(cost) && cost >= 0);
 	const degenerateZeroPricing = hitCost === 0 && missPrice === 0;
 
@@ -102,13 +87,8 @@ function warmEconomics(model: Model<Api>, promptTokens: number) {
 	return { hitCost, missPrice, warmCost, priced: costsArePriced(hitCost, missPrice, warmCost) };
 }
 
-/** Reuse Pi's lifetime/replay helpers and prices with the approved delegated-wait economics. */
 export function createCacheWarmPlanner(native: NativeCachePolicy) {
-	return function planDelegatedCacheWarm(
-		model: Model<Api>,
-		request: CacheWarmRequestPolicy,
-		promptTokens: number,
-	): CacheWarmPlan {
+	return function planDelegatedCacheWarm(model: Model<Api>, request: CacheWarmRequestPolicy, promptTokens: number) {
 		if (!replaySupported(native, model, request)) return ineligible("unsupported-replay");
 
 		if (request.retention === "none") return ineligible("retention-disabled");
@@ -140,14 +120,11 @@ export function createCacheWarmPlanner(native: NativeCachePolicy) {
 			warmCost: economics.warmCost,
 			missCost,
 			expectedSavings,
-		};
+		} satisfies CacheWarmPlan;
 	};
 }
 
-function price(
-	model: Model<Api>,
-	tokens: Partial<Pick<Usage, "input" | "output" | "cacheRead" | "cacheWrite">>,
-): number {
+function price(model: Model<Api>, tokens: Partial<Pick<Usage, "input" | "output" | "cacheRead" | "cacheWrite">>) {
 	return calculateCost(model, {
 		input: 0,
 		output: 0,

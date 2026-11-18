@@ -7,20 +7,7 @@ import { type KnownSender, type SenderLookup, unknownSenderRefusal } from "./let
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { replyStanding } from "./reply-standing.ts";
 
-/**
- * The message a claimed letter becomes, or why intake drops it (ADR 0006,
- * "Envelope the receiver reads"): the sender as the receiver knows it, the
- * envelope the receiver writes around the body, then the receiver's
- * `message-from` rule, the question and `reply_to` placement and the sizes
- * (`letter-intake-rules.ts`). The receiver builds it when it claims a letter
- * and when it shows a claimed letter again after a crash
- * (`message-receiver.ts`).
- *
- * Typebox-free: it runs in the child extension graph.
- */
-
-/** A claimed letter rebuilt for showing, or the reason intake drops it. */
-export type IncomingLetter =
+type IncomingLetter =
 	| { message: IncomingMessage; content: string; letter: Letter; sender: KnownSender }
 	| { refusal: string };
 
@@ -29,20 +16,20 @@ export function incomingLetter(
 	ctx: Pick<ExtensionContext, "cwd" | "sessionManager">,
 	senders: SenderLookup,
 	messageFrom: MessageRule,
-): IncomingLetter {
+) {
 	const letter = readClaimedLetter(claimed);
 
-	if (!letter) return { refusal: "the letter could not be read" };
+	if (!letter) return refused("the letter could not be read");
 	const sender = senders(letter);
 
-	if (!sender) return { refusal: unknownSenderRefusal(messageFrom) };
+	if (!sender) return refused(unknownSenderRefusal(messageFrom));
 	const standing = replyStanding(letter, sender.relation, ctx.sessionManager.getEntries());
 	const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, ctx.cwd, sender, standing);
 	const refusal = intakeRefusal(letter, sender, content, messageFrom);
 
-	if (refusal) return { refusal };
+	if (refusal) return refused(refusal);
 
-	return {
+	const shown: IncomingLetter = {
 		message: {
 			customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
 			content,
@@ -59,4 +46,12 @@ export function incomingLetter(
 		letter,
 		sender,
 	};
+
+	return shown;
+}
+
+function refused(refusal: string) {
+	const dropped: IncomingLetter = { refusal };
+
+	return dropped;
 }

@@ -11,27 +11,12 @@ import { type FamilyMember, loadTreeMembers } from "./tree-members.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
 import { parentIn, treePath, type TreeMember } from "./tree-view.ts";
 
-/**
- * The members `subagent_status` shows through the tree directory (ADR 0006,
- * "Observation"; ticket 13): the observer's descendants at any depth. The
- * view joins the tree directory's member records with this process's running
- * direct children, so a direct child keeps the facts of its running record
- * (its run id, mode and start time) and a member below it is known from its
- * own record. Its state file and transcript sit beside the session path its
- * inbox names (`sessionPathForInbox`), also for a `no-session` member.
- *
- * Without a tree directory (messaging off, or a launch that passed none) there
- * is no view, and the tool shows the direct children only (ticket 09).
- */
-
 export interface ObserverTree {
 	view: ObserverView;
-	/** The member records by id: their state and time tell a run's start. */
 	records: ReadonlyMap<string, MemberRecord>;
 }
 
-/** The observer as its own runtime knows it: a subagent from its launch, the top-level session from its session. */
-function observerSelf(env: NodeJS.ProcessEnv, sessionFile: string | undefined): TreeMember {
+function observerSelf(env: NodeJS.ProcessEnv, sessionFile: string | undefined) {
 	const launched = env.PI_SUBAGENT_SESSION;
 	const inbox = launched ? inboxPathForSession(launched) : ownInboxPath(sessionFile, env);
 
@@ -48,11 +33,10 @@ function observerSelf(env: NodeJS.ProcessEnv, sessionFile: string | undefined): 
 		verifier: false,
 		messageTo: undefined,
 		messageFrom: undefined,
-	};
+	} satisfies TreeMember;
 }
 
-/** A running direct child as the tree view places it; a verified run is never one (`directChildren`). */
-function familyMember(child: RunningSubagent): FamilyMember {
+function familyMember(child: RunningSubagent) {
 	return {
 		runId: child.id,
 		name: child.name,
@@ -62,19 +46,14 @@ function familyMember(child: RunningSubagent): FamilyMember {
 		running: true,
 		verifier: false,
 		messageFrom: undefined,
-	};
+	} satisfies FamilyMember;
 }
 
-/**
- * The observer's tree, or undefined without a tree directory. `sessionFile` is
- * the observer's own, as Pi reports it; `lastNamed` what its names last
- * resolved to.
- */
 export function loadObserverTree(
 	env: NodeJS.ProcessEnv,
 	sessionFile: string | undefined,
 	lastNamed: ReadonlyMap<string, string>,
-): ObserverTree | undefined {
+) {
 	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1") return undefined;
 	const directory = env.PI_SUBAGENT_SESSION ? launchedTreeDirectory(env) : topLevelTreeDirectory();
 
@@ -91,15 +70,10 @@ export function loadObserverTree(
 
 	const records = new Map(readMemberRecords(directory).map((record) => [record.id, record]));
 
-	return { view: { members, self, lastNamed }, records };
+	return { view: { members, self, lastNamed }, records } satisfies ObserverTree | undefined;
 }
 
-/**
- * The views' facts of a member below the observer, or undefined when no
- * session path is known for it. A running direct child keeps its running
- * record's facts.
- */
-function observedMember(tree: ObserverTree, member: TreeMember): ObservedChild | undefined {
+function observedMember(tree: ObserverTree, member: TreeMember) {
 	const { members, self } = tree.view;
 	const direct = member.parentInbox === self.inbox;
 
@@ -114,7 +88,7 @@ function observedMember(tree: ObserverTree, member: TreeMember): ObservedChild |
 	if (running) {
 		const { id, name, agent, mode, noSession, startTime, sessionFile } = running;
 
-		return { id, name, agent, mode, noSession, startTime, sessionFile, place };
+		return { id, name, agent, mode, noSession, startTime, sessionFile, place } satisfies ObservedChild | undefined;
 	}
 
 	const sessionFile = member.sessionFile ?? sessionPathForInbox(member.inbox);
@@ -128,18 +102,13 @@ function observedMember(tree: ObserverTree, member: TreeMember): ObservedChild |
 		agent: member.agent,
 		mode: undefined,
 		noSession: member.sessionFile === undefined,
-		// A running record is written when its run starts; an ended run's state file is the last one, whatever its age.
 		startTime: record?.state === "running" ? record.updatedAt : 0,
 		sessionFile,
 		place,
-	};
+	} satisfies ObservedChild | undefined;
 }
 
-/**
- * The roster: the running members below the observer, its running direct
- * children first in launch order, then the rest by tree path.
- */
-export function observableRoster(tree: ObserverTree): ObservedChild[] {
+export function observableRoster(tree: ObserverTree) {
 	const order = directChildren().map((child) => inboxPathForSession(child.sessionFile));
 
 	const rank = (member: TreeMember) => {
@@ -154,23 +123,21 @@ export function observableRoster(tree: ObserverTree): ObservedChild[] {
 		.flatMap(({ member }) => observedMember(tree, member) ?? []);
 }
 
-/** A member `who` named: its views' facts, the name or path it was named by, and its member id. */
-export type ObservedResolution =
+type ObservedResolution =
 	| { child: ObservedChild; byName: string | undefined; memberId: string; refusal?: undefined }
 	| { refusal: string; child?: undefined; byName?: undefined; memberId?: undefined };
 
-/** The member `who` names, when it is below the observer; otherwise the refusal. */
-export function resolveObserved(tree: ObserverTree, who: string): ObservedResolution {
+export function resolveObserved(tree: ObserverTree, who: string) {
 	const resolved = resolveObservedMember(tree.view, who);
 
-	if (resolved.refusal !== undefined) return { refusal: resolved.refusal };
+	if (resolved.refusal !== undefined) return { refusal: resolved.refusal } satisfies ObservedResolution;
 	const child = observedMember(tree, resolved.member);
 
 	if (!child) {
 		return {
 			refusal: `Refused: no state file is known for ${resolved.member.name}: its inbox is not beside a session path.`,
-		};
+		} satisfies ObservedResolution;
 	}
 
-	return { child, byName: resolved.byName, memberId: resolved.member.id };
+	return { child, byName: resolved.byName, memberId: resolved.member.id } satisfies ObservedResolution;
 }

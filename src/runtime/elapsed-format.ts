@@ -1,5 +1,4 @@
-/** Formats a watcher elapsed duration given in seconds, e.g. `7s` or `1m 5s`. */
-export function formatElapsed(seconds: number): string {
+export function formatElapsed(seconds: number) {
 	const s = Math.round(seconds);
 	const m = Math.floor(s / 60);
 

@@ -1,14 +1,7 @@
 import { traceSubagentLaunch } from "../launch/trace.ts";
 import { isSubagentChildEnvironment } from "./orchestrator-policy.ts";
 
-/**
- * When the sweep of orphaned hosted terminals runs (`src/mux/herdr-core-cleanup.ts`): after a top-level session that
- * runs in a herdr-core terminal has started, and whenever Pi starts a hosted background child. A child session never
- * sweeps at its start; its own hosted launches sweep.
- */
-
-/** The cleanup module loads only here, so the startup import graph does not grow. */
-async function runHostedTerminalSweep(): Promise<void> {
+async function runHostedTerminalSweep() {
 	try {
 		const { sweepOrphanedHostedTerminals } = await import("../mux/herdr-core-cleanup.ts");
 
@@ -18,12 +11,11 @@ async function runHostedTerminalSweep(): Promise<void> {
 	}
 }
 
-export function sweepHostedTerminalsInBackground(): void {
+export function sweepHostedTerminalsInBackground() {
 	void runHostedTerminalSweep();
 }
 
-/** After the session start's event loop turn, off the startup path. */
-export function scheduleHostedTerminalSweep(env: Readonly<Record<string, string | undefined>> = process.env): void {
+export function scheduleHostedTerminalSweep(env: Readonly<Record<string, string | undefined>> = process.env) {
 	if (isSubagentChildEnvironment(env) || !env.HC_TERMINAL_ID?.trim()) return;
 
 	setTimeout(sweepHostedTerminalsInBackground, 0);

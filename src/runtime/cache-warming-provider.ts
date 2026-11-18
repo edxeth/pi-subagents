@@ -39,19 +39,12 @@ const REPLAY = Symbol("pi-subagents/delegated-cache-replay");
 
 type HookPayload = Parameters<NonNullable<ModelsSimpleStreamOptions["onPayload"]>>[0];
 
-/**
- * Migration-added narrowing at the hook boundary: only a provider-shaped
- * payload reaches the retention probe; any other hook payload shape keeps
- * the undefined slot. May throw when the native env reader rejects the
- * payload; callers own the failure policy (observe marks the capture
- * blocked, replay rethrows).
- */
 function retentionForOutgoingPayload(
 	native: NativeCacheSupport,
 	model: Model<Api>,
 	options: ModelsSimpleStreamOptions,
 	outgoing: HookPayload,
-): CacheRetention | undefined {
+) {
 	return outgoingCacheRetention(
 		native.getProviderEnvValue,
 		model,
@@ -60,7 +53,6 @@ function retentionForOutgoingPayload(
 	);
 }
 
-/** Older Pi and minimal extension hosts may lack these members; callability is all this adapter needs. */
 const CALLABLE_SCHEMA = Type.Function([], Type.Unknown());
 
 const REQUIRED_EXTENSION_API_SCHEMA = Type.Object({
@@ -68,8 +60,6 @@ const REQUIRED_EXTENSION_API_SCHEMA = Type.Object({
 	registerEntryRenderer: CALLABLE_SCHEMA,
 });
 
-// This route cannot honor the output cap. Its owning extension also vetoes
-// warming, but a later extension's override must not accidentally permit it.
 const RESPONSES_LITE_HEADER = "x-openai-internal-codex-responses-lite";
 
 const SUPPORTED_APIS = new Set(["anthropic-messages", "openai-responses", "openai-completions"]);
@@ -80,7 +70,6 @@ interface Capture {
 	context: Context;
 	startedAt: number;
 	cacheWrittenAt: number;
-	/** Producer-minted identity of this capture; stable across republish and re-arm. */
 	captureId: symbol;
 	retention?: CacheRetention;
 	message?: AssistantMessage;
@@ -89,28 +78,17 @@ interface Capture {
 	nativeProvider: unknown;
 }
 
-/**
- * Supplement settled streaming-mode waits using Pi's real request callbacks.
- * The compatibility adapter is deliberately separate from lifecycle and policy:
- * replacing it with a future public request hook must not change either policy.
- */
 export function registerDelegatedCacheWarming(
 	pi: ExtensionAPI,
 	lifetime: AbortSignal,
 	isLegacyCoordinatorStop: () => boolean,
 ) {
-	// Older Pi and minimal extension hosts do not expose the required contracts.
 	if (!Value.Check(REQUIRED_EXTENSION_API_SCHEMA, pi)) return undefined;
 	let ctx: ExtensionContext | undefined;
 	let runner: ExtensionRunner | undefined;
 	let planner: ReturnType<typeof createCacheWarmPlanner> | undefined;
 	let usage: ReturnType<typeof createCacheWarmUsageRecorder> | undefined;
 	let last: Capture | undefined;
-	/**
-	 * Identity of the session's parent-request payload callback, learned from its first capture. Pi gives every
-	 * agent-loop request the same callback, while an extension that reuses the session's id, signal and model
-	 * for auxiliary work brings its own, so a different callback is never parent work.
-	 */
 	let parentPayloadCallback: { readonly onPayload: ModelsSimpleStreamOptions["onPayload"] } | undefined;
 	let unsubscribeErrors: (() => void) | undefined;
 	let disposed = false;
@@ -118,10 +96,7 @@ export function registerDelegatedCacheWarming(
 	let compatible = true;
 	let compatibility: NativeCacheCompatibility | undefined;
 
-	// Pi's native helper files import their own copies of pi-ai and pi-tui,
-	// which takes hundreds of milliseconds. Load them on first use (a parent
-	// request or a persisted usage entry) instead of on every Pi startup.
-	function loadedNative(): NativeCacheSupport | undefined {
+	function loadedNative() {
 		compatibility ??= loadNativeCacheSupport();
 
 		return compatibility.kind === "supported" ? compatibility.native : undefined;
@@ -129,7 +104,6 @@ export function registerDelegatedCacheWarming(
 
 	const mode = () => loadedNative()?.getCacheWarmingMode(pi.getSettings()) ?? "off";
 
-	/** The mode Pi itself runs in, read without loading the native helpers; unset settings use Pi's own default. */
 	const configuredMode = () => SettingsManager.inMemory(pi.getSettings()).getCacheWarmingMode();
 
 	const warmer = new DelegatedCacheWarmer({
@@ -147,27 +121,25 @@ export function registerDelegatedCacheWarming(
 
 	registerCacheWarmUsageRenderer(pi, loadedNative, () => ctx && cacheWarmTranscript(ctx, runner));
 
-	function bindSession(context: ExtensionContext): ExtensionRunner | undefined {
+	function bindSession(context: ExtensionContext) {
 		ctx = context;
 
 		return bridge?.runner(context);
 	}
 
-	function armSession(context: ExtensionContext): void {
+	function armSession(context: ExtensionContext) {
 		parentPayloadCallback = undefined;
 		usage = createCacheWarmUsageRecorder(pi, context);
 		unsubscribeErrors?.();
 		unsubscribeErrors = runner?.onError(invalidate);
 	}
 
-	function sessionFallbackReason(): string {
+	function sessionFallbackReason() {
 		return compatibility?.kind === "unsupported"
 			? compatibility.reason
 			: "Pi's request interception interfaces are unavailable or have been replaced.";
 	}
 
-	// This runs before lifecycle's session_start callback. Native helper
-	// compatibility is checked when the first parent request is observed.
 	subscriptions.push(
 		pi.on("session_start", (_event, context) => {
 			runner = bindSession(context);
@@ -207,18 +179,17 @@ export function registerDelegatedCacheWarming(
 
 	if (lifetime.aborted) dispose();
 
-	function invalidate(): void {
+	function invalidate() {
 		if (last) last.blocked = true;
 		lifecycle.invalidate();
 	}
 
-	function fallbackToNative(reason: string): void {
+	function fallbackToNative(reason: string) {
 		compatible = false;
 		invalidate();
 		bridge?.dispose();
 		traceSubagentLaunch("cache-warming.fallback-to-native", { reason });
 
-		// Only streaming mode has a delegated supplement to disable; Pi's default since 1.5.1 is "idle".
 		if (!warned && ctx?.hasUI && configuredMode() === "streaming") {
 			warned = true;
 			ctx.ui.notify(
@@ -228,39 +199,37 @@ export function registerDelegatedCacheWarming(
 		}
 	}
 
-	function bridgeReplaced(): boolean {
+	function bridgeReplaced() {
 		return compatible && !disposed && !bridge?.intact();
 	}
 
-	function live(capture: Capture): boolean {
+	function live(capture: Capture) {
 		return !disposed && compatible && last === capture && !capture.blocked && bridge?.intact() === true && !!ctx;
 	}
 
-	function registrationUnchanged(capture: Capture): boolean {
+	function registrationUnchanged(capture: Capture) {
 		return (
 			ctx?.modelRegistry.getRegisteredProviderConfig(capture.model.provider) === capture.providerConfig &&
 			ctx?.modelRegistry.getRegisteredNativeProvider(capture.model.provider) === capture.nativeProvider
 		);
 	}
 
-	function current(capture: Capture): boolean {
+	function current(capture: Capture) {
 		if (bridgeReplaced()) fallbackToNative("Pi's request interception methods were replaced.");
 
 		return live(capture) && registrationUnchanged(capture);
 	}
 
-	/** The session-bound collaborators a publish needs; any missing one keeps the capture unpublished. */
 	function warmAdapters() {
 		const native = loadedNative();
 
 		if (!runner || !ctx || !usage || !native) return undefined;
-		// The planner is stateless, so one instance serves every session.
 		planner ??= createCacheWarmPlanner(native);
 
 		return { planner, runner, ctx, usage, native };
 	}
 
-	function publish(capture: Capture): void {
+	function publish(capture: Capture) {
 		if (!current(capture)) return;
 
 		const adapters = warmAdapters();
@@ -315,8 +284,6 @@ export function registerDelegatedCacheWarming(
 
 				if (!transformHeaders || !current(capture)) throw new Error("Cache warming request is no longer current");
 
-				// Pi's refresh options: a one-token cap, no retries, and no continuation of the session's provider
-				// thread (Anthropic message threads), so the replay cannot replace the real conversation's thread.
 				const replayOptions = getCacheWarmingRequestOptions(
 					{
 						...options,
@@ -356,22 +323,19 @@ export function registerDelegatedCacheWarming(
 		lifecycle.capture(request);
 	}
 
-	/** The request-session-bound collaborators a capture depends on, checked before any request work. */
-	function adapterUnavailable(): boolean {
+	function adapterUnavailable() {
 		return !ctx || !runner || !usage || !bridge?.intact();
 	}
 
-	function observeUnavailable(request: CacheRuntimeRequest): boolean {
+	function observeUnavailable(request: CacheRuntimeRequest) {
 		return disposed || !compatible || adapterUnavailable() || isOwnReplay(request);
 	}
 
 	function observe(request: CacheRuntimeRequest) {
 		if (observeUnavailable(request)) return undefined;
 
-		// The unavailable guard above proved the context is present for this synchronous section.
 		const host = ctx;
 
-		// Requests from other sessions, and every request outside streaming mode, never load the native helpers.
 		if (!host || request.options.sessionId !== host.sessionManager.getSessionId()) return undefined;
 
 		if (configuredMode() !== "streaming") return undefined;
@@ -388,15 +352,12 @@ export function registerDelegatedCacheWarming(
 
 		const previous = last;
 
-		// Match the original native replay by context and callback identity as well
-		// as its own signal and cap. A legitimate one-token parent request is not
-		// excluded merely because maxTokens happens to be one.
 		if (previous && isOneTokenReplay(previous, request)) return replayObservation(previous, request);
 
 		return captureObservationOr(request, host, warmNative);
 	}
 
-	function isOneTokenReplay(previous: Capture, request: CacheRuntimeRequest): boolean {
+	function isOneTokenReplay(previous: Capture, request: CacheRuntimeRequest) {
 		return (
 			request.runtime === previous.request.runtime &&
 			request.context === previous.request.context &&
@@ -426,11 +387,11 @@ export function registerDelegatedCacheWarming(
 		};
 	}
 
-	function modelContextChanged(request: CacheRuntimeRequest): boolean {
+	function modelContextChanged(request: CacheRuntimeRequest) {
 		return !ctx?.model || request.model.provider !== ctx.model.provider || request.model.id !== ctx.model.id;
 	}
 
-	function sessionModelAllowed(request: CacheRuntimeRequest): boolean {
+	function sessionModelAllowed(request: CacheRuntimeRequest) {
 		return supportedSessionModel(request) && !modelContextChanged(request);
 	}
 
@@ -457,8 +418,6 @@ export function registerDelegatedCacheWarming(
 			return undefined;
 		}
 
-		// Same session, signal and model do not prove parent origin; ignore auxiliary requests without
-		// invalidating the parent. Requests that fail the gates above still invalidate, as before.
 		if (parentPayloadCallback && parentPayloadCallback.onPayload !== request.options.onPayload) return undefined;
 
 		return createCapture(request, transformHeaders, host, warmNative);
@@ -538,7 +497,7 @@ export function registerDelegatedCacheWarming(
 		return transformed;
 	}
 
-	function completeCapture(capture: Capture, message: AssistantMessage): void {
+	function completeCapture(capture: Capture, message: AssistantMessage) {
 		if (message.stopReason === "error" || message.stopReason === "aborted") {
 			capture.blocked = true;
 
@@ -549,7 +508,7 @@ export function registerDelegatedCacheWarming(
 		publish(capture);
 	}
 
-	function dispose(): void {
+	function dispose() {
 		if (disposed) return;
 		disposed = true;
 		lifecycle.dispose();
@@ -568,12 +527,11 @@ export function registerDelegatedCacheWarming(
 	return { warmer, dispose };
 }
 
-/** A capture's own supplemental replay requests are never re-observed. */
-function isOwnReplay(request: CacheRuntimeRequest): boolean {
+function isOwnReplay(request: CacheRuntimeRequest) {
 	return !!Object.getOwnPropertyDescriptor(request.options, REPLAY)?.value;
 }
 
-function retentionAllowed(request: CacheRuntimeRequest): boolean {
+function retentionAllowed(request: CacheRuntimeRequest) {
 	return !!request.model.promptCache && request.options.cacheRetention !== "none";
 }
 
@@ -583,15 +541,15 @@ function headerCallbackAllowed(
 	return Value.Check(CALLABLE_SCHEMA, transformHeaders);
 }
 
-function supportedSessionModel(request: CacheRuntimeRequest): boolean {
+function supportedSessionModel(request: CacheRuntimeRequest) {
 	return SUPPORTED_APIS.has(request.model.api);
 }
 
-function carriesOwnCredentials(options: ModelsSimpleStreamOptions): boolean {
+function carriesOwnCredentials(options: ModelsSimpleStreamOptions) {
 	return options.apiKey !== undefined || options.headers !== undefined || options.env !== undefined;
 }
 
-function hasResponsesLiteHeader(headers: ProviderHeaders): boolean {
+function hasResponsesLiteHeader(headers: ProviderHeaders) {
 	return Object.entries(headers).some(
 		([name, value]) => name.toLowerCase() === RESPONSES_LITE_HEADER && value != null && value !== "false",
 	);

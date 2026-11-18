@@ -26,6 +26,12 @@ export interface PollResult {
 	errorMessage?: string;
 }
 
+function sentinelResult(exitCode: number) {
+	const result: PollResult = { reason: "sentinel", exitCode };
+
+	return result;
+}
+
 function withDefinedTokens(obj: PollResult, tokens: number | undefined) {
 	if (tokens !== undefined) {
 		obj.outputTokens = tokens;
@@ -151,7 +157,7 @@ function readDoneSentinel(doneSentinelFile: string) {
 
 	const fileMatch = fileText.match(/__SUBAGENT_DONE_(\d+)__/);
 
-	return fileMatch ? ({ reason: "sentinel", exitCode: parseInt(fileMatch[1], 10) } satisfies PollResult) : null;
+	return fileMatch ? sentinelResult(parseInt(fileMatch[1], 10)) : null;
 }
 
 function readInteractiveProcessId(processIdFile: string) {
@@ -228,7 +234,7 @@ export async function pollForExit(
 			const screen = await readScreenAsync(surface, 5);
 			const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
 
-			if (match) return { reason: "sentinel", exitCode: parseInt(match[1], 10) } satisfies PollResult;
+			if (match) return sentinelResult(parseInt(match[1], 10));
 			readFailures = 0;
 		} catch (error) {
 			if (options.sessionFile) {

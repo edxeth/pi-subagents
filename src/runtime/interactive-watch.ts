@@ -26,17 +26,7 @@ type TimeoutOutcomeFields = Pick<
 
 type InteractiveGenerationOutcome = { kind: "restart" } | { kind: "result"; result: SubagentResult };
 
-/**
- * Kill a pane child by closing the surface that owns it.
- *
- * A pane child has no pid here, so this is the only lever, and a close that
- * fails silently would leave the runaway alive while the parent is told it was
- * killed. Retrying and recording the failure is the closest equivalent to the
- * background path's SIGTERM/SIGKILL escalation.
- */
-/** Backoff before a close retry: the first attempt fires immediately, later
- * attempts wait before reclosing. */
-async function waitForCloseBackoff(backoffMs: readonly number[], attempt: number): Promise<void> {
+async function waitForCloseBackoff(backoffMs: readonly number[], attempt: number) {
 	if (backoffMs[attempt] > 0) await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
 }
 
@@ -44,7 +34,7 @@ async function closeTimedOutSurface(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	abortOnFailure: boolean,
-): Promise<boolean> {
+) {
 	const targetSurface = running.surface;
 
 	if (!targetSurface) return true;
@@ -72,9 +62,6 @@ async function closeTimedOutSurface(
 		}
 	}
 
-	// Every attempt failed, so the pane may still be alive. The parent must not
-	// be handed a flat "was killed" for a child that might still be running, and
-	// the watcher must not keep polling a surface that will not die.
 	running.timeoutKillFailed = true;
 
 	if (abortOnFailure) running.abortController?.abort();
@@ -82,12 +69,7 @@ async function closeTimedOutSurface(
 	return false;
 }
 
-/**
- * Close the child's pane after its generation ended. A close that fails may
- * leave the child running, so the reason is kept: a worktree child is then
- * not proven stopped and keeps its folder.
- */
-async function closeSurfaceRecordingFailure(running: RunningSubagent, runtime: InteractiveWatchRuntime): Promise<void> {
+async function closeSurfaceRecordingFailure(running: RunningSubagent, runtime: InteractiveWatchRuntime) {
 	const surface = running.surface;
 
 	try {
@@ -97,7 +79,7 @@ async function closeSurfaceRecordingFailure(running: RunningSubagent, runtime: I
 	}
 }
 
-function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget): SubagentResult {
+function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget) {
 	const timeoutFields = recordTimeoutOutcome(running);
 	const result = buildInteractiveTimeoutExitResult(running, timeoutFields);
 
@@ -109,32 +91,16 @@ function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: 
 	return result;
 }
 
-/**
- * Choose which signal describes the finished child. The poll result is the
- * authoritative exit record, so it must never be dropped just because it
- * carries no context counts.
- */
-export function pickFinalUsageSource(
-	pollResult: PollResult,
-	exitSignal: PollResult | null | undefined,
-): PollResult | null | undefined {
+export function pickFinalUsageSource(pollResult: PollResult, exitSignal: PollResult | null | undefined) {
 	return pollResult.contextTokens === undefined ? (exitSignal ?? pollResult) : pollResult;
 }
 
-/**
- * Record a timeout kill and return the fields the result carries, or nothing
- * when no budget was spent.
- *
- * Only a ping outranks the kill here. Closing the pane makes the child's Pi
- * process publish an ordinary `done` on its way out, so treating that as the
- * child's own verdict would erase every timeout the runtime just enforced.
- */
-function recordTimeoutOutcome(running: RunningSubagent, pollResult?: PollResult): TimeoutOutcomeFields {
+function recordTimeoutOutcome(running: RunningSubagent, pollResult?: PollResult) {
 	const expiry = running.timeoutExpiry;
 
-	if (!expiry) return {};
+	if (!expiry) return {} satisfies TimeoutOutcomeFields;
 
-	if (pollResult?.reason === "ping") return {};
+	if (pollResult?.reason === "ping") return {} satisfies TimeoutOutcomeFields;
 
 	if (!running.noSession) writeTimeoutVerdict(running, expiry.kind);
 
@@ -158,14 +124,11 @@ interface WrapUpRestartResult {
 
 type WrapUpRestartOutcome = WrapUpContinuation | WrapUpRestartResult;
 
-/** Start the report-only wrap-up continuation for an interactive child. The
- * restart itself is bounded by the wrap-up deadline; any failure to start it
- * becomes the sub-agent's final failure result. */
 async function restartForWrapUpGeneration(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
-): Promise<WrapUpRestartOutcome> {
+) {
 	try {
 		if (!runtime.restartForTimeoutWrapUp) {
 			throw new Error("Timeout wrap-up restart is unavailable.");
@@ -184,15 +147,19 @@ async function restartForWrapUpGeneration(
 			},
 		});
 
-		if (restart.kind === "cancelled") return { kind: "result", result: buildInteractiveCancellationResult(running) };
+		if (restart.kind === "cancelled")
+			return { kind: "result", result: buildInteractiveCancellationResult(running) } satisfies WrapUpRestartOutcome;
 
 		if (restart.kind === "timedOut") {
-			return { kind: "result", result: buildInteractiveRestartTimeoutResult(running, restart.expiry) };
+			return {
+				kind: "result",
+				result: buildInteractiveRestartTimeoutResult(running, restart.expiry),
+			} satisfies WrapUpRestartOutcome;
 		}
 
 		running.timeoutWrapUpMode = true;
 
-		return { kind: "continue" };
+		return { kind: "continue" } satisfies WrapUpRestartOutcome;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 
@@ -208,7 +175,7 @@ async function restartForWrapUpGeneration(
 				elapsed: Math.floor((Date.now() - running.startTime) / 1000),
 				error: message,
 			}),
-		};
+		} satisfies WrapUpRestartOutcome;
 	}
 }
 
@@ -216,7 +183,7 @@ export async function watchSubagentWithRuntime(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
-): Promise<SubagentResult> {
+) {
 	try {
 		while (true) {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Each generation must finish before the next restart decision.
@@ -236,13 +203,11 @@ export async function watchSubagentWithRuntime(
 	}
 }
 
-/** A due wrap-up opens the report-only window: pin its deadline, then close
- * the active surface without aborting the wait. */
 function openInteractiveWrapUpWindow(
 	running: RunningSubagent,
 	closeSurface: CloseInteractiveSurface,
 	wrapUp: DueTimeoutWrapUp,
-): void {
+) {
 	running.timeoutWrapUp = wrapUp;
 
 	const baseline = wrapUp.kind === "timeout" ? running.startTime : (running.lastProgressAt ?? running.startTime);
@@ -251,18 +216,15 @@ function openInteractiveWrapUpWindow(
 	closeSurface(false);
 }
 
-/** The soft-deadline wrap-up restart is still available for this outcome. */
-function wrapUpRestartPending(running: RunningSubagent, signal: AbortSignal): boolean {
+function wrapUpRestartPending(running: RunningSubagent, signal: AbortSignal) {
 	return Boolean(running.timeoutWrapUp) && !running.timeoutWrapUpMode && !running.timeoutExpiry && !signal.aborted;
 }
 
-/** The poll result is the authoritative exit record; a separate exit signal
- * only fills the fields it left undefined. */
-function preferPollValue<T>(pollValue: T, exitSignalValue: T | undefined): T | undefined {
+function preferPollValue<T>(pollValue: T, exitSignalValue: T | undefined) {
 	return pollValue ?? exitSignalValue;
 }
 
-function traceInteractivePoll(running: RunningSubagent, surface: string, pollResult: PollResult): void {
+function traceInteractivePoll(running: RunningSubagent, surface: string, pollResult: PollResult) {
 	traceSubagentLaunch("interactive.watch.pollResult", {
 		name: running.name,
 		surface,
@@ -278,13 +240,12 @@ function traceInteractivePoll(running: RunningSubagent, surface: string, pollRes
 	});
 }
 
-/** Assemble the parent-visible result of a finished interactive generation. */
 async function buildInteractiveGenerationResult(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	pollResult: PollResult,
 	exitSignal: PollResult | null | undefined,
-): Promise<InteractiveGenerationOutcome> {
+) {
 	const { name, task, startTime, sessionFile } = running;
 	const elapsed = Math.floor((Date.now() - startTime) / 1000);
 	const { summary, summarySource } = getSummary(running, pollResult);
@@ -303,8 +264,6 @@ async function buildInteractiveGenerationResult(
 			summary,
 			summarySource,
 			sessionFile: running.noSession ? undefined : sessionFile,
-			// A pane closed by the runtime still reports a clean exit; a killed
-			// runaway must never be filed as a success.
 			exitCode: timeoutFields.timedOut ? pollResult.exitCode || 1 : pollResult.exitCode,
 			elapsed,
 			outputTokens: preferPollValue(pollResult.outputTokens, exitSignal?.outputTokens),
@@ -313,15 +272,10 @@ async function buildInteractiveGenerationResult(
 			ping: preferPollValue(pollResult.ping, exitSignal?.ping),
 			errorMessage,
 		}),
-	};
+	} satisfies InteractiveGenerationOutcome;
 }
 
-/** Result carried when a runtime kill spent the budget before the poll failed:
- * the transcript-derived summary plus the timeout verdict fields. */
-function buildInteractiveTimeoutExitResult(
-	running: RunningSubagent,
-	timeoutFields: TimeoutOutcomeFields,
-): SubagentResult {
+function buildInteractiveTimeoutExitResult(running: RunningSubagent, timeoutFields: TimeoutOutcomeFields) {
 	const { summary, summarySource } = getSummary(running, { reason: "error", exitCode: 1 });
 
 	return withTimeoutWrapUp(running, {
@@ -337,15 +291,13 @@ function buildInteractiveTimeoutExitResult(
 	});
 }
 
-/** Finish a generation whose poll threw: cleanup runs to completion while the
- * deadline clock is still alive, then the outcome decides the verdict. */
 async function handleInteractiveWatchError(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 	surface: string,
 	errorMessage: string,
-): Promise<InteractiveGenerationOutcome> {
+) {
 	traceSubagentLaunch("interactive.watch.error", {
 		name: running.name,
 		surface,
@@ -357,17 +309,21 @@ async function handleInteractiveWatchError(
 
 	await closeSurfaceRecordingFailure(running, runtime);
 
-	if (wrapUpRestartPending(running, signal)) return { kind: "restart" };
+	if (wrapUpRestartPending(running, signal)) return { kind: "restart" } satisfies InteractiveGenerationOutcome;
 
-	// A spent budget explains the failed poll: the watcher closed the surface
-	// out from under it. Reporting "cancelled" or a raw surface error here
-	// would hide the only fact the parent needs.
 	const timeoutFields = recordTimeoutOutcome(running);
 
 	if (timeoutFields.timedOut)
-		return { kind: "result", result: buildInteractiveTimeoutExitResult(running, timeoutFields) };
+		return {
+			kind: "result",
+			result: buildInteractiveTimeoutExitResult(running, timeoutFields),
+		} satisfies InteractiveGenerationOutcome;
 
-	if (signal.aborted) return { kind: "result", result: buildInteractiveCancellationResult(running) };
+	if (signal.aborted)
+		return {
+			kind: "result",
+			result: buildInteractiveCancellationResult(running),
+		} satisfies InteractiveGenerationOutcome;
 
 	return {
 		kind: "result",
@@ -381,17 +337,16 @@ async function handleInteractiveWatchError(
 			outputTokens: 0,
 			error: errorMessage,
 		}),
-	};
+	} satisfies InteractiveGenerationOutcome;
 }
 
-/** Watch one interactive generation's surface for its exit signal. */
 function pollInteractiveGeneration(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 	surface: string,
 	onTick: () => void,
-): Promise<PollResult> {
+) {
 	return (runtime.pollForExit ?? pollForExit)(surface, signal, {
 		interval: 1000,
 		sessionFile: running.sessionFile,
@@ -400,15 +355,13 @@ function pollInteractiveGeneration(
 	});
 }
 
-/** A due wrap-up restart owns a plain (non-ping) outcome: close the surface
- * and rerun the generation instead of reporting a result. */
 async function finishForWrapUpRestartIfDue(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 	pollResult: PollResult,
 	exitSignal: PollResult | null | undefined,
-): Promise<boolean> {
+) {
 	if (!(wrapUpRestartPending(running, signal) && pollResult.reason !== "ping" && exitSignal?.reason !== "ping")) {
 		return false;
 	}
@@ -424,7 +377,7 @@ async function watchInteractiveGeneration(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
-): Promise<InteractiveGenerationOutcome> {
+) {
 	const surface = running.surface;
 
 	if (!surface) throw new Error("watchSubagent called on a background agent (no surface)");
@@ -454,14 +407,11 @@ async function watchInteractiveGeneration(
 			pollResult.outputTokens === undefined ? consumeSubagentExitSignal(running.sessionFile) : undefined;
 
 		if (await finishForWrapUpRestartIfDue(running, runtime, signal, pollResult, exitSignal)) {
-			return { kind: "restart" };
+			return { kind: "restart" } satisfies InteractiveGenerationOutcome;
 		}
 
 		return await buildInteractiveGenerationResult(running, runtime, pollResult, exitSignal);
 	} catch (err: unknown) {
-		// The outcome is awaited so the deadline clock in `finally` outlives
-		// asynchronous surface cleanup; disposing first would erase a verdict
-		// the pending cleanup can still earn.
 		return await handleInteractiveWatchError(
 			running,
 			runtime,
@@ -471,12 +421,11 @@ async function watchInteractiveGeneration(
 		);
 	} finally {
 		clock.dispose();
-		// The generation is over; a replacement starts only after this outcome.
 		discardDeclaredWait(running);
 	}
 }
 
-function buildInteractiveCancellationResult(running: RunningSubagent): SubagentResult {
+function buildInteractiveCancellationResult(running: RunningSubagent) {
 	return withTimeoutWrapUp(running, {
 		name: running.name,
 		task: running.task,
@@ -490,7 +439,7 @@ function buildInteractiveCancellationResult(running: RunningSubagent): SubagentR
 	});
 }
 
-function getSummary(running: RunningSubagent, pollResult: PollResult): SubagentOutput {
+function getSummary(running: RunningSubagent, pollResult: PollResult) {
 	if ((!running.noSession || running.timeoutWarnThreshold !== undefined) && existsSync(running.sessionFile)) {
 		const output = findLastSubagentOutputWithSource(getNewEntries(running.sessionFile, running.launchEntryCount ?? 0));
 
@@ -503,16 +452,15 @@ function getSummary(running: RunningSubagent, pollResult: PollResult): SubagentO
 				? `Sub-agent exited with code ${pollResult.exitCode}`
 				: "Sub-agent exited without output",
 		summarySource: "runtime",
-	};
+	} satisfies SubagentOutput;
 }
 
-function cleanupDoneSentinel(running: RunningSubagent): void {
+function cleanupDoneSentinel(running: RunningSubagent) {
 	if (!running.doneSentinelFile) return;
 
 	try {
 		rmSync(running.doneSentinelFile, { force: true });
 		rmSync(getInteractiveProcessFile(running.doneSentinelFile), { force: true });
-		// Written late when the launch stopped waiting for the start acknowledgement.
 		rmSync(getSpawnedMarkerFile(running.doneSentinelFile), { force: true });
 	} catch {}
 }

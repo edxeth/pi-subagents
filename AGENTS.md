@@ -21,6 +21,11 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - Stored launch metadata (`src/session/launch-metadata-reader.ts`) decodes each field on its own: a malformed field is dropped, never the record; a missing spawn grant reads as the restrictive default; a malformed execution-policy field goes into `invalidPolicyFields` so resume refuses rather than widening.
 - A `lineage-only` child gets its session header before the child starts (`src/session/session-files.ts`), or the parent's metadata fallback writes a header the child then duplicates.
 - A message steered at session start in print mode must not trigger a turn (`triggerTurn: ctx.mode !== "print"` in `src/subagents.ts`): the `-p` process has its own prompt, and a second turn at start crashes extensions that hold stale contexts.
+- A pid or a process group id alone proves nothing, because the kernel reuses them. Signal a group only while a recorded member (pid and start time, `startedNear`) is seen in it. Treat a pid listed with another birth as unproven, never as gone (`src/runtime/background-job-sweep.ts`, `src/runtime/background-jobs.ts`).
+- SIGKILL escalation and the stop verdict run on fixed timers, never behind a `ps` scan, which can answer slowly or time out (`src/runtime/background-shutdown.ts`, `src/runtime/background-job-group.ts`).
+- A child the runtime killed is never a success, even after a clean exit or an ordinary `done` written on our SIGTERM. Read the child's own verdict before the signal goes out (`src/runtime/background-watch.ts`, `src/runtime/interactive-watch.ts`).
+- A timer, watcher or event-handler callback catches its own errors: nothing calls it to receive a throw, and an uncaught one ends the Pi process.
+- Pi's `agent_before_settle` replaces the boundary's entries with each handler's returned list: a handler returns the earlier handlers' entries plus its own (`src/runtime/attention-alerts.ts`, `src/runtime/durable-turn.ts`, `src/runtime/message-receiver.ts`).
 - `src/mux/` calls the `herdr-core` binary, never `hc`: some window managers ship their own `hc`.
 - A cleanup of hosted terminals judges only their owner label (`<pid>@<hostname>`), never whether the parent's terminal still runs: Pi often runs in a shell terminal that outlives it.
 

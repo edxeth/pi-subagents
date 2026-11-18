@@ -2,27 +2,15 @@ import { closeSync, writeFileSync } from "node:fs";
 import { loadProcessTools, STOP_ESCALATION_MS } from "./background-job-group.ts";
 import { admitJob, type BackgroundJob, createLog, type JobEntry, notify } from "./background-jobs.ts";
 
-/**
- * Jobs this process runs through another tool (ADR 0008): a background start whose bash belongs to another
- * extension (a sandbox, a remote shell) runs as that bash call, left running after background_command returned. The
- * job registry (`background-jobs.ts`) treats it like a job it spawned: status, stop, the session's end, the
- * durable turn and the exit message see it. Its process belongs to the other tool, so it has no crash record, no
- * leftover scan and no log cap here: a stop aborts the call, and the call's end settles the job.
- */
-
-/** How long a stop waits for the aborted call to end before the session's end reports the job as not seen stopped. */
 const ABORT_GRACE_MS = STOP_ESCALATION_MS + 500;
 
-/** How the call ended: its exit code, or the error it ended with (an abort, a block, a failure). */
 export interface AdoptedOutcome {
 	exitCode?: number | null;
 	error?: string;
 }
 
-/** The starter's side of an adopted job. */
 export interface AdoptedJob {
 	job: BackgroundJob;
-	/** The call's latest output, as the tool reports it (its tail): it replaces the log. */
 	showOutput: (text: string) => void;
 	settle: (outcome: AdoptedOutcome) => void;
 	stop: (state: "stopped" | "timed-out") => void;
@@ -32,12 +20,11 @@ export interface AdoptJobOptions {
 	command: string;
 	cwd: string;
 	logPathFor: (id: string) => string;
-	/** Aborts the call; its end then settles the job. */
 	abort: () => void;
 	onEnd: (job: BackgroundJob) => void;
 }
 
-export function adoptJob(options: AdoptJobOptions): AdoptedJob {
+export function adoptJob(options: AdoptJobOptions) {
 	const { id, logPath, fd } = createLog(options.logPathFor);
 
 	closeSync(fd);
@@ -66,7 +53,6 @@ export function adoptJob(options: AdoptJobOptions): AdoptedJob {
 		stop: (state) => {
 			if (job.state !== "running" || chosenEnd) return;
 			chosenEnd = state;
-			// Referenced like a spawned job's stop timers, so an awaited session end completes on its own.
 			entry.cleanup = Promise.race([
 				ended.then(() => true),
 				new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ABORT_GRACE_MS)),
@@ -107,5 +93,5 @@ export function adoptJob(options: AdoptJobOptions): AdoptedJob {
 			settleEnded(job);
 		},
 		stop: (state) => entry.stop(state),
-	};
+	} satisfies AdoptedJob;
 }
