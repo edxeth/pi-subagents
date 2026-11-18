@@ -13,8 +13,8 @@ import {
 	useOnlyFakeHerdrCore,
 	writeExecutable,
 	writeFileSync,
-	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
+import { writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();

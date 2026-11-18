@@ -5,7 +5,7 @@ import {
 	registerSubagentMessageToolRenderer,
 	subagentMessageRenderers,
 } from "../../src/tools/subagent-message-render.ts";
-import { ExtensionRecorder } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { stripAnsi } from "./overlay-harness.ts";
 import { assert, describe, it } from "../support/index.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";

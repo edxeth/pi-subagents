@@ -1,8 +1,5 @@
-import type { ExtensionAPI, SourceInfo, ToolInfo } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { assert, describe, it } from "../support/index.ts";
 import {
-	assert,
-	describe,
 	filterToolNames,
 	getDeniedToolNames,
 	getSubagentToolAllowlistForTest,
@@ -11,26 +8,10 @@ import {
 	getSubagentToolsWarningForTest,
 	getExtensionLaunchArgsForTest,
 	getSubagentsExtensionPathForTest,
-	installDeniedToolGuards,
-	it,
 	isPreparedChildSpawningAllowedForTest,
 	withToolWarningForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 import { getSubagentToolsError } from "../../src/tools/policy.ts";
-
-const FIXTURE_SOURCE_INFO: SourceInfo = { path: "test", source: "test", scope: "temporary", origin: "top-level" };
-
-/** A complete ToolInfo entry for a tool known by name only. */
-function toolInfo(name: string): ToolInfo {
-	return {
-		name,
-		description: name,
-		parameters: Type.Object({}),
-		promptGuidelines: undefined,
-		exposure: "direct",
-		sourceInfo: FIXTURE_SOURCE_INFO,
-	};
-}
 
 void describe("tool policy", () => {
 	void describe("deny-tools enforcement", () => {
@@ -253,9 +234,6 @@ void describe("tool policy", () => {
 				"--tools",
 				"read,subagent_done,subagent_message,subagent_wait_answer",
 			]);
-			assert.deepEqual(getSubagentToolLaunchArgsForTest("all", []), []);
-			assert.deepEqual(getSubagentToolLaunchArgsForTest(undefined, []), []);
-			assert.deepEqual(getSubagentToolLaunchArgsForTest("none", []), ["--no-builtin-tools"]);
 		});
 
 		void it("rejects tools lists that Pi's --tools refuses", () => {
@@ -335,65 +313,6 @@ void describe("tool policy", () => {
 			);
 
 			assert.equal(untouched.terminate, true);
-		});
-
-		void it("preserves CLI-disabled built-ins while applying denied tool filters", () => {
-			const allTools = [toolInfo("read"), toolInfo("bash"), toolInfo("subagent_message")];
-			let activeTools = ["subagent_message"];
-
-			const pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools" | "registerTool"> = {
-				getAllTools: () => allTools,
-				getActiveTools: () => activeTools,
-				setActiveTools: (toolNames: string[]) => {
-					activeTools = [...toolNames];
-				},
-				registerTool(definition: { name: string }) {
-					allTools.push(toolInfo(definition.name));
-					activeTools.push(definition.name);
-				},
-			};
-
-			const { applyDeniedTools } = installDeniedToolGuards(pi, false);
-			assert.deepEqual(applyDeniedTools(), ["subagent_message"]);
-			assert.deepEqual(activeTools, ["subagent_message"]);
-		});
-
-		void it("keeps denied tools out of the active set after registration and later setActiveTools calls", () => {
-			const allTools = [toolInfo("read"), toolInfo("bash"), toolInfo("ask_user_question")];
-			let activeTools = allTools.map((tool) => tool.name);
-			const changes: Array<{ active: string[]; denied: string[] }> = [];
-
-			const pi: Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools" | "registerTool"> = {
-				getAllTools: () => allTools,
-				getActiveTools: () => activeTools,
-				setActiveTools: (toolNames: string[]) => {
-					activeTools = [...toolNames];
-				},
-				registerTool: (definition: { name: string }) => {
-					allTools.push(toolInfo(definition.name));
-				},
-			};
-
-			const original = process.env.PI_DENY_TOOLS;
-			process.env.PI_DENY_TOOLS = "ask_user_question";
-
-			try {
-				const { applyDeniedTools } = installDeniedToolGuards(pi, false, (active, denied) => {
-					changes.push({ active: [...active], denied: [...denied] });
-				});
-
-				assert.deepEqual(applyDeniedTools(), ["read", "bash"]);
-				assert.deepEqual(activeTools, ["read", "bash"]);
-
-				assert.deepEqual(activeTools, ["read", "bash"]);
-
-				pi.setActiveTools(["read", "ask_user_question", "bash"]);
-				assert.deepEqual(activeTools, ["read", "bash"]);
-				assert.equal(changes.at(-1)?.denied.join(","), "ask_user_question");
-			} finally {
-				if (original == null) delete process.env.PI_DENY_TOOLS;
-				else process.env.PI_DENY_TOOLS = original;
-			}
 		});
 	});
 

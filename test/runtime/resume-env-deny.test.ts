@@ -15,9 +15,9 @@ import {
 	writeExecutable,
 	writeFileSync,
 	useOnlyFakeHerdrCore,
-	writeSubagentLaunchMetadataEntryForTest,
 	sentHerdrCoreCommand,
 } from "../support/index.ts";
+import { writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();

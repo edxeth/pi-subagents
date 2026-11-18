@@ -32,16 +32,9 @@ import {
 	sidecar,
 	textOf,
 } from "../support/child-question.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	toolContext,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 /**

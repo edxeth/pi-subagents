@@ -1,24 +1,23 @@
 import { mock } from "node:test";
 import {
 	assert,
-	commandContext,
 	createTestDir,
 	describe,
-	extensionContext,
 	it,
 	join,
 	readFileSync,
-	recordingUi,
-	toolContext,
 	rmSync,
+	sleep,
+	writeFileSync,
+} from "../support/index.ts";
+import { commandContext, extensionContext, recordingUi, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import {
 	shouldAutoExitOnAgentEnd,
 	shouldMarkUserTookOver,
 	shouldRegisterSubagentDone,
-	sleep,
 	subagentDoneExtension,
-	ExtensionRecorder,
-	writeFileSync,
-} from "../support/index.ts";
+} from "../support/project.ts";
 import {
 	agentEndEvent,
 	agentStartEvent,
@@ -83,11 +82,6 @@ void describe("subagent-done.ts", () => {
 
 	void describe("shouldAutoExitOnAgentEnd", () => {
 		void it("auto-exits after normal completion", () => {
-			const messages = [assistantMessage("stop")];
-			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
-		});
-
-		void it("auto-exits after normal completion even when the user sent the prompt", () => {
 			const messages = [assistantMessage("stop")];
 			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
 		});

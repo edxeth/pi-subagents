@@ -1,16 +1,7 @@
 import { basename } from "node:path";
 import { expandSubagentTask } from "../../src/launch/task-expansion.ts";
-import {
-	after,
-	assert,
-	before,
-	createTestDir,
-	describe,
-	it,
-	join,
-	writeFileSync,
-	writeResumeTaskArtifactForTest,
-} from "../support/index.ts";
+import { after, assert, before, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
+import { writeResumeTaskArtifactForTest } from "../support/project.ts";
 
 function artifactSessionDir(artifactPath: string): string {
 	const match = artifactPath.match(/\/([^/]+)\/context\/[^/]+\.md$/);

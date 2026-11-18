@@ -10,7 +10,8 @@ import {
 	type JsonObject,
 	type JsonValue,
 } from "../../session/session-json.ts";
-import { atomicWriteFileSync, isPidAlive } from "../supervisor/manifest.ts";
+import { atomicWriteFileSync } from "../supervisor/atomic-write.ts";
+import { isPidAlive } from "../../runtime/pid-liveness.ts";
 import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
 import type {
 	VerifiedAttemptCapture,

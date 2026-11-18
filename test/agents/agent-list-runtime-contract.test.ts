@@ -1,16 +1,9 @@
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
 	getAgentListEntriesForTest,
-	it,
-	join,
-	mkdirSync,
 	renderAgentListReminderForTest,
 	resetSubagentStateForTest,
-	writeFileSync,
-} from "../support/index.ts";
+} from "../support/project.ts";
 import { rosterBlock, rosterField } from "../support/roster-field.ts";
 
 function createAgentRoot() {

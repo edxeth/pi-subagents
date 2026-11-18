@@ -16,19 +16,10 @@ import {
 import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	join,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	sleep,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, sleep } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 
 const ALIVE = { isProcessAlive: () => true };

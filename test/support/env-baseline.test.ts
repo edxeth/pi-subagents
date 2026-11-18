@@ -1,3 +1,5 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "./index.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -46,7 +48,7 @@ void describe("test environment baseline", () => {
 	});
 
 	// Regression: a suite's top-level afterEach that deletes the root ran after the restore and left every later
-	// test of the combined test/test.ts process without one, so launches wrote into ~/.pi/history.
+	// test of the process without one, so launches wrote into ~/.pi/history.
 	void it("gives a test the artifact root even when a later-registered afterEach deleted it", () => {
 		const probe = `await import(${JSON.stringify(ENV_MODULE)});
 const { afterEach, test } = await import("node:test");

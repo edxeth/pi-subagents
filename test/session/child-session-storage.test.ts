@@ -1,12 +1,12 @@
 import { ChildSessionStorage } from "../../src/session/child-session-storage.ts";
 import { isJsonObject } from "../../src/session/session-json.ts";
-import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
+import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
+import { readSubagentExtensionEntry, type PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import {
 	ASSISTANT_MSG,
 	assert,
 	createTestDir,
 	describe,
-	getEntries,
 	it,
 	join,
 	MODEL_CHANGE,
@@ -15,6 +15,7 @@ import {
 	USER_MSG,
 	writeFileSync,
 } from "../support/index.ts";
+import { getEntries } from "../support/project.ts";
 
 function launchMetadata(cwd: string): PersistedSubagentLaunchMetadata {
 	return {
@@ -77,8 +78,8 @@ void describe("child session storage", () => {
 			entries.some((entry) => entry.type === "thinking_level_change"),
 			true,
 		);
-		assert.deepEqual(storage.readLaunchMetadata(), metadata);
-		assert.deepEqual(storage.readExtensionEntry(), []);
+		assert.deepEqual(readSubagentLaunchMetadata(child), metadata);
+		assert.deepEqual(readSubagentExtensionEntry(child), []);
 	});
 
 	void it("strips inherited subagent rosters from fork seeds", () => {

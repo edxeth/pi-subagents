@@ -2,7 +2,7 @@ import { rootOwnerPid } from "../session/root-owner.ts";
 import { readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
 import { parentProcessGone } from "./parent-process.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
-import { isProcessAlive } from "./tree-members.ts";
+import { isPidAlive } from "./pid-liveness.ts";
 
 /**
  * Whether a child's parent session has no running process that could answer
@@ -37,12 +37,12 @@ export function parentSessionGone(
 
 	if (!directory || !record) return parentProcessGone(env);
 
-	if (record.state === "running" && isProcessAlive(record.pid)) return false;
+	if (record.state === "running" && isPidAlive(record.pid)) return false;
 
 	if (record.id !== ROOT_MEMBER_ID) return true;
 	const owner = rootOwnerPid(directory);
 
-	return owner === undefined || !isProcessAlive(owner);
+	return owner === undefined || !isPidAlive(owner);
 }
 
 /** The check for the parent this child launched with, as its environment names it: the tree directory and the parent's inbox. */

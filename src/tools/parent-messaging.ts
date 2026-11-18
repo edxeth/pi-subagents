@@ -14,7 +14,8 @@ import {
 	topLevelTreeDirectory,
 	topLevelTreeJoined,
 } from "../runtime/tree-identity.ts";
-import { type FamilyMember, isProcessAlive } from "../runtime/tree-members.ts";
+import { isPidAlive } from "../runtime/pid-liveness.ts";
+import { type FamilyMember } from "../runtime/tree-members.ts";
 import { resolveTreeRecipient } from "../runtime/tree-send.ts";
 import type { TreeMember } from "../runtime/tree-view.ts";
 import { isVerifierRun } from "../runtime/verifier-children.ts";
@@ -234,7 +235,7 @@ export function registerParentMessaging(
 						self: topLevelSelf(ctx, env),
 						parent: undefined,
 						children: familyChildren(),
-						alive: isProcessAlive,
+						alive: isPidAlive,
 					},
 					messageTo,
 					lastNamed: ledger.lastNamed(),

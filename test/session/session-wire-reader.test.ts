@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -8,7 +8,6 @@ import {
 	getEntryCount,
 	getLeafId,
 	getNewEntries,
-	mergeNewEntries,
 	readSessionEntryLike,
 } from "../../src/session/session.ts";
 import { assert, createTestDir, rmSync, writeFileSync } from "../support/index.ts";
@@ -80,30 +79,6 @@ void describe("session JSONL wire reader", () => {
 
 			assert.ok(thrown?.message.startsWith(`Invalid session JSONL at ${file}:2: `));
 			assert.ok(thrown?.cause instanceof SyntaxError);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
-	void it("copies new records verbatim, including fields and record kinds it does not understand", () => {
-		const dir = createTestDir();
-
-		try {
-			const source = join(dir, "source.jsonl");
-			const target = join(dir, "target.jsonl");
-			writeFileSync(source, `${MIXED_LINES.join("\n")}\n`);
-			writeFileSync(target, "");
-
-			const merged = mergeNewEntries(source, target, 1);
-
-			assert.equal(merged.length, MIXED_LINES.length - 1);
-			assert.deepEqual(
-				readFileSync(target, "utf8")
-					.trim()
-					.split("\n")
-					.map((line) => JSON.parse(line)),
-				MIXED_LINES.slice(1).map((line) => JSON.parse(line)),
-			);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

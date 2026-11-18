@@ -40,17 +40,12 @@ export {
 } from "../../src/runtime/state.ts";
 
 export {
-	appendBranchSummary,
-	copySessionFile,
-	findLastAssistantMessage,
-	findLastSubagentOutput,
 	findLastSubagentOutputWithSource,
-	findLatestAssistantContextTokens,
+	findLatestAssistantContextSnapshot,
 	getEntries,
 	getEntryCount,
 	getLeafId,
 	getNewEntries,
-	mergeNewEntries,
 } from "../../src/session/session.ts";
 
 export {
@@ -127,11 +122,6 @@ export {
 	writeSystemPromptArtifactForTest,
 } from "../../src/subagents.ts";
 
-export {
-	filterToolNames,
-	getDeniedToolNames,
-	installDeniedToolGuards,
-	shouldRegisterSubagentDone,
-} from "../../src/tools/denied-tools.ts";
+export { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "../../src/tools/denied-tools.ts";
 
 export { default as subagentDoneExtension, isMissingOptionalDependencyForTest } from "../../src/tools/subagent-done.ts";

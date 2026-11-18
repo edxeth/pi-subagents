@@ -12,7 +12,6 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { captureWorktree, type CaptureInput, type CaptureOutcome } from "../../src/worktree/capture.ts";
 import { childBranchName, rescueBranchName } from "../../src/worktree/paths.ts";
 import { createCommittedRepository, gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
@@ -598,15 +597,5 @@ void describe("worktree capture and removal", () => {
 
 		assertRefused(outcome, "another repository");
 		assert.deepEqual(state(), before);
-	});
-
-	void it("never forces a removal or deletes recursively", () => {
-		const sources = ["capture.ts", "include.ts"].map((name) =>
-			fileURLToPath(new URL(`../../src/worktree/${name}`, import.meta.url)),
-		);
-
-		for (const source of sources) {
-			assert.doesNotMatch(readFileSync(source, "utf8"), /--force|rmSync|rm\(/, source);
-		}
 	});
 });

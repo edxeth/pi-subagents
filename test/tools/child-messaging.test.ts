@@ -6,17 +6,10 @@ import { runningSubagents } from "../../src/runtime/state.ts";
 import { inboxPathForSession, listPendingLetters, readClaimedLetter, claimLetter } from "../../src/session/inbox.ts";
 import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	subagentDoneExtension,
-	toolContext,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 /** The text of a custom message's content, which Pi allows as a string or text blocks. */

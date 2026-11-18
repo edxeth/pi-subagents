@@ -1,19 +1,15 @@
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
 import { detailsOf, textOf } from "./report-details.ts";
+import { afterEach, assert, describe, it, sleep } from "../support/index.ts";
 import {
-	afterEach,
-	assert,
-	describe,
 	getCompletedSubagentResultForTest,
-	it,
 	resetSubagentStateForTest,
 	routeDetachedSubagentCompletionForTest,
 	setRunningSubagentForTest,
 	shutdownSubagentsForTest,
-	sleep,
 	waitForSubagentForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 function waitForResult(
 	result: SubagentResult,

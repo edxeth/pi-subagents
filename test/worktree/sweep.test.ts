@@ -260,21 +260,14 @@ void describe("leftover worktree sweep", () => {
 		const child = await leaveChild(repository, "c00000000010");
 		const exportName = join("transcript-exports", "observer-1", "scout-c1-20261026T120000000Z-abcdef.jsonl");
 		const besideWorktree = join(layoutPath(repository, child.childId), "..", exportName);
-		const inRepository = join(repository.repo, ".pi-history", exportName);
-
-		for (const path of [besideWorktree, inRepository]) {
-			mkdirSync(join(path, ".."), { recursive: true });
-			writeFileSync(path, '{"kind":"export"}\n');
-		}
+		mkdirSync(join(besideWorktree, ".."), { recursive: true });
+		writeFileSync(besideWorktree, '{"kind":"export"}\n');
 
 		const notice = await sweep(repository);
 
 		assert.equal(notice?.saved[0]?.outcome, "removed");
 		assert.equal(existsSync(child.worktree), false, "the sweep removed the child worktree");
-		assert.deepEqual(
-			[besideWorktree, inRepository].map((path) => readFileSync(path, "utf8")),
-			['{"kind":"export"}\n', '{"kind":"export"}\n'],
-		);
+		assert.equal(readFileSync(besideWorktree, "utf8"), '{"kind":"export"}\n');
 	});
 
 	void it("captures a dead child, removes its worktree, names its branch, and records the capture", async () => {

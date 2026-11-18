@@ -1,15 +1,62 @@
 import { resolveResumeHerdrPlacementPolicy } from "../../src/runtime/resume-invocation.ts";
 import {
-	assert,
-	createTestDir,
-	describe,
-	it,
-	join,
+	type ResumeServiceRuntime,
+	type ResumeSessionInput,
+	resumeSubagentSession,
+} from "../../src/runtime/resume-service.ts";
+import type { RunningSubagent } from "../../src/types.ts";
+import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { assert, createTestDir, describe, it, join, writeExecutable, writeFileSync } from "../support/index.ts";
+import {
 	readSubagentLaunchMetadataForTest,
 	resolveResumeLaunchMetadataForTest,
-	writeFileSync,
 	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
+
+isolateAmbientSpawnGrant();
+
+/** A child session file with only its header, as a launch leaves it. */
+function writeChildSession(dir: string, fileName: string): string {
+	const sessionFile = join(dir, fileName);
+	writeFileSync(
+		sessionFile,
+		`${JSON.stringify({ type: "session", version: 3, id: "s", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+	);
+
+	return sessionFile;
+}
+
+/** A watcher that settles at once with an empty result. */
+async function emptyWatch() {
+	return { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
+}
+
+/** Resume through the real resume service with a Pi command that exits at once and watchers that settle at once. */
+async function resumeWithFakePi(dir: string, input: ResumeSessionInput): Promise<RunningSubagent> {
+	const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/usr/bin/env bash\nexit 0\n");
+
+	const runtime: ResumeServiceRuntime = {
+		isMuxAvailable: () => false,
+		getShellReadyDelayMs: () => 0,
+		watchBackgroundSubagent: emptyWatch,
+		watchSubagent: emptyWatch,
+		getWatcherSignal: (_running, controller) => controller.signal,
+		startWidgetRefresh: () => {},
+		getContextWindow: () => undefined,
+		runningSubagents: new Map(),
+	};
+
+	try {
+		const running = await resumeSubagentSession(input, runtime);
+		await running.completionPromise;
+
+		return running;
+	} finally {
+		if (originalCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
+		else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
+	}
+}
 
 void describe("subagent_resume placement", () => {
 	void it("keeps the persisted per-agent policy over the current parent default", () => {
@@ -94,19 +141,10 @@ void describe("subagent_resume name identity", () => {
 		assert.equal(metadata.name, "magician");
 	});
 
-	void it("resolves canonical name overrides user-provided name via params.name fallback", async () => {
+	// The persisted launch name is the child's identity; a caller-supplied name only labels the resume.
+	void it("keeps the persisted launch name over a caller-supplied name", async () => {
 		const dir = createTestDir();
-		const sessionFile = join(dir, "child.jsonl");
-		writeFileSync(
-			sessionFile,
-			`${JSON.stringify({
-				type: "session",
-				version: 3,
-				id: "s",
-				timestamp: new Date().toISOString(),
-				cwd: dir,
-			})}\n`,
-		);
+		const sessionFile = writeChildSession(dir, "child.jsonl");
 
 		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
 			version: 1,
@@ -127,33 +165,17 @@ void describe("subagent_resume name identity", () => {
 			boundarySystemPrompt: false,
 		});
 
-		const launchMetadata = readSubagentLaunchMetadataForTest(sessionFile);
-		const metadata = resolveResumeLaunchMetadataForTest(sessionFile);
-		const canonicalName = launchMetadata?.name ?? metadata.name ?? "Resume";
-		const userProvidedName = "custom-label";
+		const running = await resumeWithFakePi(dir, { sessionFile, name: "custom-label", mode: "background" });
 
-		assert.equal(canonicalName, "scout");
-		assert.notEqual(canonicalName, userProvidedName);
+		assert.equal(running.name, "scout");
 	});
 
-	void it("falls back to Resume when no metadata is available", () => {
+	void it("names a resume without launch metadata or a caller name Resume", async () => {
 		const dir = createTestDir();
-		const sessionFile = join(dir, "empty-child.jsonl");
-		writeFileSync(
-			sessionFile,
-			`${JSON.stringify({
-				type: "session",
-				version: 3,
-				id: "s",
-				timestamp: new Date().toISOString(),
-				cwd: dir,
-			})}\n`,
-		);
+		const sessionFile = writeChildSession(dir, "empty-child.jsonl");
 
-		const launchMetadata = readSubagentLaunchMetadataForTest(sessionFile);
-		const metadata = resolveResumeLaunchMetadataForTest(sessionFile);
-		const canonicalName = launchMetadata?.name ?? metadata.name ?? "Resume";
+		const running = await resumeWithFakePi(dir, { sessionFile, mode: "background" });
 
-		assert.equal(canonicalName, "Resume");
+		assert.equal(running.name, "Resume");
 	});
 });

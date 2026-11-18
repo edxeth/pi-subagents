@@ -22,7 +22,7 @@ import { resolveVerifiedFanOutLaunch } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
 import { VerifierCriteriaError } from "../criteria.ts";
 import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
-import { newRunId } from "../supervisor/run-client.ts";
+import { newRunId } from "../supervisor/run-id.ts";
 import {
 	type AttemptLaunchSnapshot,
 	attemptWorktree,

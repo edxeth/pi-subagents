@@ -314,10 +314,8 @@ void describe("background exit summary and reap", () => {
 
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.timeoutKillFailed, true, "a group that survives SIGTERM and SIGKILL must be recorded");
-		assert.deepEqual(signals.filter((signal) => signal !== "SIGTERM" || signals.indexOf(signal) === 0).slice(-2), [
-			"SIGTERM",
-			"SIGKILL",
-		]);
+		// SIGTERM stops the first generation for its wrap-up; the replacement's spent budget gets SIGTERM, then SIGKILL.
+		assert.deepEqual(signals, ["SIGTERM", "SIGTERM", "SIGKILL"]);
 	});
 
 	void it("summarizes a no-session failed exit from its stderr tail", async () => {

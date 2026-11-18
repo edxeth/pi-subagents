@@ -1,15 +1,9 @@
+import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
 import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	it,
-	join,
 	readSubagentLaunchMetadataForTest,
 	resetSubagentStateForTest,
-	writeFileSync,
 	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 void describe("auto-exit persistence (legacy background metadata)", () => {
 	afterEach(() => {

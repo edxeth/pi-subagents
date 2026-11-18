@@ -10,14 +10,8 @@ import {
 	type PersistedSubagentLaunchMetadata,
 	writeSubagentLaunchMetadataEntry,
 } from "../../src/session/session-files.ts";
-import {
-	assert,
-	createTestDir,
-	resolveResumeLaunchMetadataForTest,
-	rmSync,
-	SESSION_HEADER,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, rmSync, SESSION_HEADER, writeFileSync } from "../support/index.ts";
+import { resolveResumeLaunchMetadataForTest } from "../support/project.ts";
 
 const LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
 

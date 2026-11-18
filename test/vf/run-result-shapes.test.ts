@@ -9,7 +9,6 @@ import {
 } from "../../src/vf/run/types.ts";
 import { waitForVerifiedOutcome } from "../../src/vf/run/launch-delivery.ts";
 import { verifiedRunToSubagentResult } from "../../src/vf/run/launch-delivery.ts";
-import { outcomeErrorMessage, type BodyOutcome } from "../../src/vf/supervisor/outcome-message.ts";
 import { verifiedRunFilePaths } from "../../src/vf/run/types.ts";
 import { assert, createTestDir } from "../support/index.ts";
 
@@ -67,28 +66,6 @@ function minimalManifest(runId: string, overrides: Partial<JsonObject> = {}): Ve
 		...overrides,
 	};
 }
-
-void describe("outcomeErrorMessage", () => {
-	void it("maps every terminal body outcome to its message, clean exits to undefined", () => {
-		assert.equal(outcomeErrorMessage({ kind: "cancelled" }, 45_000), "cancelled");
-		assert.equal(outcomeErrorMessage({ kind: "timeout", timeoutMs: 45_000 }, 45_000), "body timed out after 45000ms");
-		// A cancelled-then-timed-out race can record the sentinel deadline; the
-		// configured limit is what the message renders.
-		assert.equal(outcomeErrorMessage({ kind: "timeout", timeoutMs: 0 }, undefined), "body timed out after 0ms");
-		assert.equal(
-			outcomeErrorMessage({ kind: "exit", code: null, signal: null, spawnError: "spawn ENOENT" }, 45_000),
-			"body spawn failed: spawn ENOENT",
-		);
-		assert.equal(outcomeErrorMessage({ kind: "exit", code: 3, signal: null }, 45_000), "body exited with code 3");
-		assert.equal(outcomeErrorMessage({ kind: "exit", code: 0, signal: "SIGKILL" }, 45_000), "body killed by SIGKILL");
-		assert.equal(outcomeErrorMessage({ kind: "exit", code: 0, signal: null }, 45_000), undefined);
-	});
-
-	void it("keeps BodyOutcome kinds distinct for the union shape", () => {
-		const outcome: BodyOutcome = { kind: "exit", code: 1, signal: "SIGTERM" };
-		assert.equal(outcome.kind, "exit");
-	});
-});
 
 void describe("verifiedRunToSubagentResult shapes", () => {
 	const runDir = "/vf-runs/vf-shape";

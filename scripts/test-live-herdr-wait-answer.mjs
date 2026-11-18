@@ -91,7 +91,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import process from "node:process";
 import { publishLetter } from "../src/runtime/message-sender.ts";
-import { isProcessAlive } from "../src/runtime/tree-members.ts";
+import { isPidAlive } from "../src/runtime/pid-liveness.ts";
 import { getSubagentExitSidecarPath } from "../src/session/exit-sidecar.ts";
 import { createLetterId, inboxPathForSession, listPendingLetters, takeReceipt } from "../src/session/inbox.ts";
 import { readJsonString } from "../src/session/session-json.ts";
@@ -950,18 +950,14 @@ async function scenarioParentGone(_ctx, run, checks, scenario) {
 	);
 	const pid = parentPid(run);
 
-	if (pid === undefined || !isProcessAlive(pid))
+	if (pid === undefined || !isPidAlive(pid))
 		throw new Error("The parent's Pi is not running before the kill: pid " + pid);
 	const sidecarPath = getSubagentExitSidecarPath(childSession(run, agent).file);
 	const sidecarBeforeKill = existsSync(sidecarPath);
 	const killedAt = Date.now();
 	process.kill(pid, "SIGKILL");
 
-	const parentDied = await waitUntil(
-		() => (isProcessAlive(pid) ? undefined : true),
-		undefined,
-		PROCESS_EXIT_TIMEOUT_MS,
-	);
+	const parentDied = await waitUntil(() => (isPidAlive(pid) ? undefined : true), undefined, PROCESS_EXIT_TIMEOUT_MS);
 
 	await waitFor("the child's exit sidecar", () => (existsSync(sidecarPath) ? true : undefined), run, 60_000);
 	const sidecarAt = statSync(sidecarPath).mtimeMs;
@@ -970,7 +966,7 @@ async function scenarioParentGone(_ctx, run, checks, scenario) {
 	const childPids = readSessionMarkers(run.markers, agent).map((marker) => marker.pid);
 
 	const childExited = await waitUntil(
-		() => (childPids.every((childPid) => !isProcessAlive(childPid)) ? true : undefined),
+		() => (childPids.every((childPid) => !isPidAlive(childPid)) ? true : undefined),
 		undefined,
 		PARENT_GONE_LIMIT_MS + PROCESS_EXIT_TIMEOUT_MS,
 	);
@@ -1449,16 +1445,12 @@ async function killScenarioProcesses(run, scenario) {
 		(pid) => pid !== undefined,
 	);
 
-	const killed = pids.filter((pid) => isProcessAlive(pid));
+	const killed = pids.filter((pid) => isPidAlive(pid));
 
 	for (const pid of killed) killIfRunning(pid);
-	await waitUntil(
-		() => (pids.some((pid) => isProcessAlive(pid)) ? undefined : true),
-		undefined,
-		PROCESS_EXIT_TIMEOUT_MS,
-	);
+	await waitUntil(() => (pids.some((pid) => isPidAlive(pid)) ? undefined : true), undefined, PROCESS_EXIT_TIMEOUT_MS);
 
-	return { pids, killed, surviving: pids.filter((pid) => isProcessAlive(pid)) };
+	return { pids, killed, surviving: pids.filter((pid) => isPidAlive(pid)) };
 }
 
 /** Remember the child's terminal as soon as it opens, so its removal can be checked against it. */

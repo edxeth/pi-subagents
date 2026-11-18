@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 import {
 	assert,
-	createSurface,
 	createTestDir,
 	describe,
 	herdrCoreCalls,
@@ -13,6 +12,7 @@ import {
 	writeFakeHerdrApp,
 	writeFileSync,
 } from "../support/index.ts";
+import { createSurface } from "../support/project.ts";
 
 // Placement contract: README "herdr-core children". The app adds a labeled terminal to the tab's outer split and
 // halves the last pane there; a tab id it does not know becomes a new tab. The default minimums (50 columns, 12 rows
@@ -252,19 +252,17 @@ void describe("herdr-core child placement", () => {
 		assert.deepEqual(startedTabs(logFile), ["spa1/tb1", "spa1/tb1"]);
 	});
 
-	// The values are exactly auto, tab and same-tab: a removed value fails the launch and names the variable.
-	for (const value of ["right", "down", "right-stack", "down-stack"]) {
-		void it(`rejects the removed placement value ${value}, naming the variable and the expected values`, async () => {
-			const { logFile } = useFakes(shownCaller(216, 44));
-			process.env.PI_SUBAGENT_HERDR_PLACEMENT = value;
+	// The values are exactly auto, tab and same-tab: any other value fails the launch and names the variable.
+	void it("rejects an unknown placement value, naming the variable and the expected values", async () => {
+		const { logFile } = useFakes(shownCaller(216, 44));
+		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "sideways";
 
-			await assert.rejects(
-				createSurface("one"),
-				new RegExp(`Invalid PI_SUBAGENT_HERDR_PLACEMENT value "${value}"\\. Expected auto, tab, or same-tab\\.`),
-			);
-			assert.deepEqual(startedTabs(logFile), []);
-		});
-	}
+		await assert.rejects(
+			createSurface("one"),
+			/Invalid PI_SUBAGENT_HERDR_PLACEMENT value "sideways"\. Expected auto, tab, or same-tab\./,
+		);
+		assert.deepEqual(startedTabs(logFile), []);
+	});
 
 	void it("a child of a terminal the app does not show opens where its nearest shown ancestor is", async () => {
 		// t1 is a background child's hidden terminal; t0, its parent, is the top-level Pi's pane.

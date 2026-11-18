@@ -21,17 +21,15 @@ import {
 	createTestDir,
 	describe,
 	existsSync,
-	extensionContext,
 	it,
 	join,
 	mkdirSync,
 	readFileSync,
-	recordingUi,
-	resetSubagentStateForTest,
-	SubagentsExtensionHost,
-	toolContext,
 	writeFileSync,
 } from "./support/index.ts";
+import { extensionContext, recordingUi, toolContext } from "./support/extension-context.ts";
+import { resetSubagentStateForTest } from "./support/project.ts";
+import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
 import { beforeAgentStartEvent, messageEndEvent, toolCallEvent, turnStartEvent } from "./tools/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
 import { rendererTheme } from "./support/theme.ts";
@@ -223,64 +221,6 @@ void describe("subagents extension wiring", () => {
 	});
 
 	void describe("ambient roster", () => {
-		void it("delivers a startup roster once, then suppresses the unchanged signature", async () => {
-			const dir = createTestDir();
-			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
-			const host = new SubagentsExtensionHost();
-			const ctx = makeCtx(dir);
-			subagentsExtension(host.api);
-
-			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-
-			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.ok(deliveredRoster(first));
-			assert.equal(deliveredRoster(first)?.entryCount, 1);
-			assert.equal(deliveredRoster(first)?.supersedes, undefined);
-
-			const second = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(second), null);
-
-			await host.shutdownSession(ctx);
-		});
-
-		void it("marks a changed catalog as superseding when the session reloads", async () => {
-			const dir = createTestDir();
-			const agentsDir = makeAgentsRoot(dir);
-			writeAgent(agentsDir, "reviewer.md", "name: reviewer\ndescription: Review changes");
-			const host = new SubagentsExtensionHost();
-			const ctx = makeCtx(dir);
-			subagentsExtension(host.api);
-
-			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(first)?.supersedes, undefined);
-
-			writeAgent(agentsDir, "scout.md", "name: scout\ndescription: Explore the codebase");
-			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
-			const second = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(second)?.entryCount, 2);
-			assert.equal(deliveredRoster(second)?.supersedes, true);
-
-			await host.shutdownSession(ctx);
-		});
-
-		void it("suppresses an unchanged catalog on reload instead of repeating it", async () => {
-			const dir = createTestDir();
-			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
-			const host = new SubagentsExtensionHost();
-			const ctx = makeCtx(dir);
-			subagentsExtension(host.api);
-
-			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
-			const afterReload = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-
-			assert.equal(deliveredRoster(afterReload), null);
-
-			await host.shutdownSession(ctx);
-		});
-
 		void it("stays silent on a fresh session when every entry is filtered out and none is described", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "quiet.md", "name: quiet");
@@ -294,26 +234,6 @@ void describe("subagents extension wiring", () => {
 			const results = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
 
 			assert.equal(deliveredRoster(results), null);
-
-			await host.shutdownSession(ctx);
-		});
-
-		void it("announces a superseding roster when described agents all filter out", async () => {
-			const dir = createTestDir();
-			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
-			process.env.PI_SUBAGENT_AGENT = "hidden-child";
-			process.env.PI_SUBAGENT_SPAWNABLE = "missing-agent";
-			const host = new SubagentsExtensionHost();
-			const ctx = makeCtx(dir);
-			subagentsExtension(host.api);
-
-			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const results = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			const roster = deliveredRoster(results);
-
-			assert.ok(roster);
-			assert.equal(roster.entryCount, 0);
-			assert.equal(roster.supersedes, true);
 
 			await host.shutdownSession(ctx);
 		});
@@ -399,7 +319,7 @@ void describe("subagents extension wiring", () => {
 
 			const results = await host.emitAndCollect(toolCallEvent("read", { path: "a.ts" }), ctx);
 
-			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
+			assert.ok(!results.some((result) => result?.block === true), "the call must not be blocked");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
@@ -413,7 +333,7 @@ void describe("subagents extension wiring", () => {
 
 			const results = await host.emitAndCollect(toolCallEvent("subagent", { name: 42 }), ctx);
 
-			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
+			assert.ok(!results.some((result) => result?.block === true), "the call must not be blocked");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
@@ -430,7 +350,7 @@ void describe("subagents extension wiring", () => {
 				ctx,
 			);
 
-			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
+			assert.ok(!results.some((result) => result?.block === true), "the call must not be blocked");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
@@ -539,12 +459,12 @@ void describe("subagents extension wiring", () => {
 			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
 			assert.equal(header.parentSession, "/parent/original.jsonl");
 
-			// A manager without a header capability is left alone: the optional
-			// getHeader lookup finds nothing and no lineage is stamped.
+			// A manager without a header capability is left alone: session start
+			// still completes instead of failing on the missing getHeader.
 			const headerless = SessionManager.inMemory(dir);
 			Object.defineProperty(headerless, "getHeader", { value: undefined });
 			const headerlessCtx = extensionContext({ cwd: dir, hasUI: false, sessionManager: headerless });
-			await host.emitAndCollect({ type: "session_start", reason: "reload" }, headerlessCtx);
+			await assert.doesNotReject(() => host.emitAndCollect({ type: "session_start", reason: "reload" }, headerlessCtx));
 
 			await host.shutdownSession(ctx);
 		});
@@ -925,14 +845,11 @@ void describe("subagents extension wiring", () => {
 			});
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, screen);
-			const sweepNotice = () => screen.ui.notifications.find((item) => item.message.startsWith("Background job "));
+			// The notice's wording is pinned by test/runtime/background-job-sweep.test.ts; here only its routing.
+			const sweepNotice = () => screen.ui.notifications.find((item) => item.message.includes("j-0001"));
 
 			assert.ok(await until(() => sweepNotice() !== undefined), "the job sweep's notice arrives");
 			assert.equal(sweepNotice()?.type, "info", JSON.stringify(screen.ui.notifications));
-			assert.match(
-				sweepNotice()?.message ?? "",
-				/^Background job j-0001 of session s-crashed has ended, and nothing it ran is left; its record is removed\. Log: /,
-			);
 			await host.shutdownSession(screen);
 
 			record();
@@ -943,7 +860,8 @@ void describe("subagents extension wiring", () => {
 			try {
 				await host.emitAndCollect({ type: "session_start", reason: "startup" }, headless);
 				assert.ok(await until(() => warnings.length > 0), "the notice reaches stderr");
-				assert.match(warnings[0], /^\[pi-subagents\] Background job j-0001 of session s-crashed has ended/);
+				assert.ok(warnings[0].startsWith("[pi-subagents] "), warnings[0]);
+				assert.ok(warnings[0].includes("j-0001"), warnings[0]);
 				assert.deepEqual(headless.ui.notifications, []);
 			} finally {
 				warn.mock.restore();

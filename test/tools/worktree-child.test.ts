@@ -2,20 +2,13 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { ToolCallEventResult } from "@earendil-works/pi-coding-agent";
-import { PI_SUBAGENTS_TOOL_NAMES } from "../../src/tools/tool-names.ts";
 import { createWorktreeChild, PROTECTED_ROOTS_REFRESH_MS } from "../../src/tools/worktree-child.ts";
 import { installWorktreeChild, WORKTREE_NOTE_SECTION } from "../../src/tools/worktree-child-hooks.ts";
 import { createCommittedRepository, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
-import {
-	assert,
-	createDeferred,
-	createTestDir,
-	type Deferred,
-	ExtensionRecorder,
-	extensionContext,
-	join,
-	subagentDoneExtension,
-} from "../support/index.ts";
+import { assert, createDeferred, createTestDir, type Deferred, join } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { startWorktreeChild } from "../support/worktree-child.ts";
 import { listProtectedRoots } from "../../src/worktree/paths.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent, sessionStartEvent } from "./extension-events.ts";
@@ -136,7 +129,8 @@ void describe("worktree child: guard through the child extension", () => {
 		const recorder = loadChild(child.env);
 		const parentFile = join(child.parent, "src", "app.ts");
 
-		assert.deepEqual([...PI_SUBAGENTS_TOOL_NAMES].toSorted(), [
+		// Named here, not read from the production list: a tool that drops out of that list must fail this test.
+		const ownTools = [
 			"subagent",
 			"subagent_done",
 			"subagent_kill",
@@ -144,10 +138,10 @@ void describe("worktree child: guard through the child extension", () => {
 			"subagent_resume",
 			"subagent_status",
 			"subagent_wait_answer",
-		]);
+		];
 
 		const results = await Promise.all(
-			PI_SUBAGENTS_TOOL_NAMES.map(async (toolName) => ({
+			ownTools.map(async (toolName) => ({
 				toolName,
 				result: await callTool(recorder, toolName, { task: `Edit ${parentFile}`, message: parentFile }),
 			})),

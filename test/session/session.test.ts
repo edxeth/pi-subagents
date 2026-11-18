@@ -2,33 +2,27 @@ import {
 	ASSISTANT_MSG,
 	ASSISTANT_MSG_2,
 	after,
-	appendBranchSummary,
 	assert,
 	before,
-	copySessionFile,
 	createSessionFile,
 	createTestDir,
 	describe,
-	findLastAssistantMessage,
-	findLastSubagentOutput,
-	findLastSubagentOutputWithSource,
-	findLatestAssistantContextTokens,
-	getEntries,
-	getEntryCount,
-	getLeafId,
-	getNewEntries,
 	it,
 	join,
 	MODEL_CHANGE,
-	mergeNewEntries,
-	mkdirSync,
-	readFileSync,
 	rmSync,
 	SESSION_HEADER,
 	TOOL_RESULT,
 	USER_MSG,
 	writeFileSync,
 } from "../support/index.ts";
+import {
+	findLastSubagentOutputWithSource,
+	findLatestAssistantContextSnapshot,
+	getEntryCount,
+	getLeafId,
+	getNewEntries,
+} from "../support/project.ts";
 import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../../src/tools/tool-names.ts";
 
@@ -46,15 +40,6 @@ void describe("session.ts", () => {
 
 	after(() => {
 		rmSync(dir, { recursive: true, force: true });
-	});
-
-	void describe("getEntries", () => {
-		void it("throws with file path and line number for invalid json", () => {
-			const file = join(dir, "invalid-session.jsonl");
-			writeFileSync(file, '{"type":"session","id":"ok"}\nnot-json\n');
-
-			assert.throws(() => getEntries(file), /Invalid session JSONL at .*invalid-session\.jsonl:2:/);
-		});
 	});
 
 	void describe("getLeafId", () => {
@@ -106,11 +91,13 @@ void describe("session.ts", () => {
 		});
 	});
 
-	void describe("findLastAssistantMessage", () => {
+	void describe("findLastSubagentOutputWithSource: final assistant message", () => {
 		void it("finds last assistant text", () => {
 			const entries = [USER_MSG, ASSISTANT_MSG, ASSISTANT_MSG_2];
-			const text = findLastAssistantMessage(entries);
-			assert.equal(text, "Updated outline with details.");
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Updated outline with details.",
+				summarySource: "subagent",
+			});
 		});
 
 		void it("joins multiple text blocks with newlines", () => {
@@ -127,28 +114,27 @@ void describe("session.ts", () => {
 				},
 			];
 
-			assert.equal(findLastAssistantMessage(entries), "First line\nSecond line");
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "First line\nSecond line",
+				summarySource: "subagent",
+			});
 		});
 
-		void it("skips thinking blocks, gets text only", () => {
-			const entries = [ASSISTANT_MSG_2];
-			const text = findLastAssistantMessage(entries);
-			assert.equal(text, "Updated outline with details.");
-		});
-
-		void it("skips tool results", () => {
+		void it("prefers the last assistant text over a later tool result", () => {
 			const entries = [ASSISTANT_MSG, TOOL_RESULT];
-			const text = findLastAssistantMessage(entries);
-			assert.equal(text, "Here is my outline...");
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Here is my outline...",
+				summarySource: "subagent",
+			});
 		});
 
 		void it("returns null when no assistant messages", () => {
 			const entries = [USER_MSG];
-			assert.equal(findLastAssistantMessage(entries), null);
+			assert.equal(findLastSubagentOutputWithSource(entries), null);
 		});
 
 		void it("returns null for empty array", () => {
-			assert.equal(findLastAssistantMessage([]), null);
+			assert.equal(findLastSubagentOutputWithSource([]), null);
 		});
 
 		void it("skips empty assistant messages and returns real content above", () => {
@@ -169,7 +155,10 @@ void describe("session.ts", () => {
 			};
 
 			const entries = [realMsg, emptyMsg];
-			assert.equal(findLastAssistantMessage(entries), "Real summary content.");
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Real summary content.",
+				summarySource: "subagent",
+			});
 		});
 
 		void it("surfaces errorMessage when last assistant has stopReason=error and no text", () => {
@@ -192,7 +181,10 @@ void describe("session.ts", () => {
 			};
 
 			const entries = [earlierGood, overloadError];
-			assert.equal(findLastAssistantMessage(entries), "Subagent error: Anthropic 529 Overloaded after 3 retries");
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Subagent error: Anthropic 529 Overloaded after 3 retries",
+				summarySource: "runtime",
+			});
 		});
 
 		void it("prefers text content even when error stopReason is set", () => {
@@ -206,7 +198,10 @@ void describe("session.ts", () => {
 				},
 			};
 
-			assert.equal(findLastAssistantMessage([msg]), "Here is partial output.");
+			assert.deepEqual(findLastSubagentOutputWithSource([msg]), {
+				summary: "Here is partial output.",
+				summarySource: "subagent",
+			});
 		});
 
 		void it("surfaces a generic error when stop=error has no errorMessage", () => {
@@ -227,7 +222,10 @@ void describe("session.ts", () => {
 				},
 			};
 
-			assert.equal(findLastAssistantMessage([earlierStatus, msg]), "Subagent error");
+			assert.deepEqual(findLastSubagentOutputWithSource([earlierStatus, msg]), {
+				summary: "Subagent error",
+				summarySource: "runtime",
+			});
 		});
 
 		void it("marks a final response that the output token limit cut off", () => {
@@ -268,14 +266,14 @@ void describe("session.ts", () => {
 				},
 			};
 
-			assert.equal(
-				findLastAssistantMessage([earlierStatus, finalLengthStop]),
-				"Subagent stopped before producing a result (stopReason: length)",
-			);
+			assert.deepEqual(findLastSubagentOutputWithSource([earlierStatus, finalLengthStop]), {
+				summary: "Subagent stopped before producing a result (stopReason: length)",
+				summarySource: "runtime",
+			});
 		});
 	});
 
-	void describe("findLatestAssistantContextTokens", () => {
+	void describe("findLatestAssistantContextSnapshot", () => {
 		void it("returns the latest assistant usage total", () => {
 			const entries = [
 				{
@@ -298,11 +296,11 @@ void describe("session.ts", () => {
 				},
 			];
 
-			assert.equal(findLatestAssistantContextTokens(entries), 145_000);
+			assert.deepEqual(findLatestAssistantContextSnapshot(entries), { contextTokens: 145_000 });
 		});
 	});
 
-	void describe("findLastSubagentOutput", () => {
+	void describe("findLastSubagentOutputWithSource: assistant output and tool-result fallback", () => {
 		void it("prefers final assistant text", () => {
 			const entries = [
 				TOOL_RESULT,
@@ -315,7 +313,10 @@ void describe("session.ts", () => {
 				},
 			];
 
-			assert.equal(findLastSubagentOutput(entries), "Final assistant summary.");
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Final assistant summary.",
+				summarySource: "subagent",
+			});
 		});
 
 		void it("marks synthesized terminal errors as runtime summaries", () => {
@@ -362,7 +363,10 @@ void describe("session.ts", () => {
 				},
 			];
 
-			assert.equal(findLastSubagentOutput(entries), "Subagent stopped before producing a result (stopReason: length)");
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Subagent stopped before producing a result (stopReason: length)",
+				summarySource: "runtime",
+			});
 		});
 
 		void it("uses a terminating tool result after a textless tool-use boundary", () => {
@@ -418,77 +422,10 @@ void describe("session.ts", () => {
 				},
 			];
 
-			assert.equal(findLastSubagentOutput(entries), "Actual child output.");
-		});
-	});
-
-	void describe("appendBranchSummary", () => {
-		void it("appends valid branch_summary entry", () => {
-			const file = createSessionFile(dir, [SESSION_HEADER, USER_MSG, ASSISTANT_MSG]);
-			const id = appendBranchSummary(file, "user-001", "asst-001", "The outline was created.");
-
-			assert.ok(id, "should return an id");
-
-			const lines = readFileSync(file, "utf8").trim().split("\n");
-			assert.equal(lines.length, 4);
-
-			const summary = JSON.parse(lines[3]);
-			assert.equal(summary.type, "branch_summary");
-			assert.equal(summary.id, id);
-			assert.equal(summary.parentId, "user-001");
-			assert.equal(summary.fromId, "asst-001");
-			assert.equal(summary.summary, "The outline was created.");
-			assert.ok(summary.timestamp);
-		});
-
-		void it("uses branchPointId as fromId fallback", () => {
-			const file = createSessionFile(dir, [SESSION_HEADER]);
-			appendBranchSummary(file, "branch-pt", null, "summary");
-
-			const lines = readFileSync(file, "utf8").trim().split("\n");
-			const summary = JSON.parse(lines[1]);
-			assert.equal(summary.fromId, "branch-pt");
-		});
-	});
-
-	void describe("copySessionFile", () => {
-		void it("creates a copy with different path", () => {
-			const file = createSessionFile(dir, [SESSION_HEADER, USER_MSG]);
-			const copyDir = join(dir, "copies");
-			mkdirSync(copyDir, { recursive: true });
-			const copy = copySessionFile(file, copyDir);
-
-			assert.notEqual(copy, file);
-			assert.ok(copy.endsWith(".jsonl"));
-			assert.equal(readFileSync(copy, "utf8"), readFileSync(file, "utf8"));
-		});
-	});
-
-	void describe("mergeNewEntries", () => {
-		void it("appends new entries from source to target", () => {
-			const sourceFile = join(dir, "merge-source.jsonl");
-			const targetFile = join(dir, "merge-target.jsonl");
-			writeFileSync(
-				sourceFile,
-				`${[SESSION_HEADER, USER_MSG, ASSISTANT_MSG].map((e) => JSON.stringify(e)).join("\n")}\n`,
-			);
-			writeFileSync(targetFile, `${[SESSION_HEADER, USER_MSG].map((e) => JSON.stringify(e)).join("\n")}\n`);
-
-			const merged = mergeNewEntries(sourceFile, targetFile, 2);
-			assert.equal(merged.length, 1);
-			assert.equal(idOf(merged[0]), "asst-001");
-
-			const targetLines = readFileSync(targetFile, "utf8").trim().split("\n");
-			assert.equal(targetLines.length, 3);
-		});
-
-		void it("returns an empty array when there is nothing to merge", () => {
-			const sourceFile = createSessionFile(dir, [SESSION_HEADER, USER_MSG]);
-			const targetFile = join(dir, "merge-empty-target.jsonl");
-			writeFileSync(targetFile, readFileSync(sourceFile, "utf8"));
-
-			assert.deepEqual(mergeNewEntries(sourceFile, targetFile, 2), []);
-			assert.equal(readFileSync(targetFile, "utf8"), readFileSync(sourceFile, "utf8"));
+			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
+				summary: "Actual child output.",
+				summarySource: "subagent",
+			});
 		});
 	});
 

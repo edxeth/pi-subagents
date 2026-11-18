@@ -1,20 +1,26 @@
 import {
 	afterEach,
 	assert,
-	buildPersistedSubagentLaunchMetadataForTest,
 	buildPreparedLaunch,
-	buildResumePiArgsForTest,
-	buildShellChangeDirectoryPrefixForTest,
-	buildSkillLaunchPlanForTest,
 	createSessionFile,
 	createTestDir,
 	describe,
-	enforceAgentFrontmatterForTest,
 	existsSync,
-	getAgentConfigDirForTest,
+	readSessionEntryObjects,
+	it,
+	join,
+	loadAgentDefaultsForTest,
+	mkdirSync,
+	writeFileSync,
+} from "../support/index.ts";
+import {
+	buildPersistedSubagentLaunchMetadataForTest,
+	buildResumePiArgsForTest,
+	buildShellChangeDirectoryPrefixForTest,
+	buildSkillLaunchPlanForTest,
+	enforceAgentFrontmatterForTest,
 	getApprovalLaunchArgsForTest,
 	getBaseSubagentEnvVarsForTest,
-	readSessionEntryObjects,
 	getFlagsLaunchArgs,
 	getNoSessionSeedModeForTest,
 	getPersistedApprovalLaunchArgsForTest,
@@ -26,10 +32,6 @@ import {
 	getSubagentToolLaunchArgsForTest,
 	isInitialPromptInvocationForTest,
 	isOneShotPromptInvocationForTest,
-	it,
-	join,
-	loadAgentDefaultsForTest,
-	mkdirSync,
 	readSubagentLaunchMetadataForTest,
 	resetSubagentStateForTest,
 	resolveResumeLaunchMetadataForTest,
@@ -38,20 +40,14 @@ import {
 	resolveSubagentNoSessionForTest,
 	resolveSubagentReportContextUsageForTest,
 	shouldForceSynchronousLaunchForTest,
-	writeFileSync,
 	writeSubagentLaunchMetadataEntryForTest,
 	writeSubagentModelStateEntriesForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 import { isHeadlessLaunchSession } from "../../src/tools/startup-invocation.ts";
 
 void describe("agent launch configuration", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
-	});
-
-	void it("uses PI_CODING_AGENT_DIR for the global agent config root", () => {
-		process.env.PI_CODING_AGENT_DIR = "/tmp/custom-agent-root";
-		assert.equal(getAgentConfigDirForTest(), "/tmp/custom-agent-root");
 	});
 
 	void it("parses trust-project frontmatter", () => {
@@ -432,12 +428,6 @@ void describe("agent launch configuration", () => {
 			() => buildSkillLaunchPlanForTest("pua", "torpathy", dir),
 			/Cannot inject unavailable skill: torpathy/,
 		);
-	});
-
-	void it("passes flags through getPiInvocation for background children", () => {
-		const args = ["-p", "--session", "/tmp/test.jsonl", "--flags-injected"];
-		const invocation = getPiInvocationForTest(args);
-		assert.ok(invocation.args.includes("--flags-injected"), "flags should appear in pi invocation args");
 	});
 
 	void it("preserves the default launcher when no subagent command override is set", () => {

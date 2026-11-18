@@ -4,18 +4,10 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
 import { stripAnsi } from "./overlay-harness.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	it,
-	resetSubagentStateForTest,
-	toolContext,
-	writeExecutable,
-	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest, writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 

@@ -3,7 +3,10 @@ import { test } from "node:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionEvent } from "@earendil-works/pi-coding-agent";
 import { cacheWarmingSession } from "../support/cache-warming-session.ts";
-import { ExtensionRecorder, extensionContext } from "../support/index.ts";
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "../../src/runtime/delegated-cache-warmer.ts";
 import { registerCacheWarmingLifecycle } from "../../src/runtime/cache-warming-lifecycle.ts";
 

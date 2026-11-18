@@ -218,12 +218,6 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 		}
 	});
 
-	void it("passes the inbox the child was launched with to its timeout wrap-up restart", async () => {
-		const env = await wrapUpParentMessagingEnv({ parentInbox: "/s/parent.jsonl.inbox" });
-
-		assert.equal(env.PI_SUBAGENT_PARENT_INBOX, "/s/parent.jsonl.inbox");
-	});
-
 	// Ticket 07 merged with 04: the child's own rules and its parent's identity reach every start of the child.
 	// Ticket 08: the launching process's pid tells a child's question a parent with no running process.
 	void it("names the child's launch rules, its parent's agent and process at every launch, resume and wrap-up, standalone included", async () => {

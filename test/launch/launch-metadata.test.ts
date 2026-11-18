@@ -1,3 +1,5 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildPersistedSubagentLaunchMetadata } from "../../src/launch/launch-metadata.ts";

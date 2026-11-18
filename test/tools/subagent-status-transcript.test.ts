@@ -13,19 +13,10 @@ import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import { TRANSCRIPT_READING_GUIDE } from "../../src/tools/subagent-transcript-export.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	join,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	toolContext,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import {
 	childStateFixture,
 	OBSERVATION_T0,

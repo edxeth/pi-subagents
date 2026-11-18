@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { readSubagentLaunchMetadataEntries } from "../../src/session/launch-metadata-reader.ts";
@@ -7,18 +6,20 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getSubagentBatchStopMetadataForTest,
 	it,
 	join,
 	mkdirSync,
 	readNonEmptyFileEventually,
+	writeExecutable,
+	writeFileSync,
+} from "../support/index.ts";
+import {
+	getSubagentBatchStopMetadataForTest,
 	readSubagentLaunchMetadataForTest,
 	requestSubagentBatchStopForTest,
 	resetSubagentStateForTest,
-	writeExecutable,
-	writeFileSync,
 	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
@@ -40,19 +41,21 @@ function createResumeRuntime(): ResumeServiceRuntime {
 	};
 }
 
+/** A child session file with only its header, as a launch leaves it. */
+function writeChildSession(dir: string): string {
+	const sessionFile = join(dir, "child.jsonl");
+	writeFileSync(
+		sessionFile,
+		JSON.stringify({ type: "session", version: 3, id: "s", timestamp: new Date().toISOString(), cwd: dir }) + "\n",
+	);
+
+	return sessionFile;
+}
+
 void describe("subagent_resume coordinator-only-turn", () => {
 	afterEach(() => {
 		delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
 		resetSubagentStateForTest();
-	});
-
-	void it("calls requestSubagentBatchStop for async resumes", () => {
-		// Simulate what the resume tool does for an async (non-blocking) resume.
-		// requestSubagentBatchStop should set the batch-stop flag so that
-		// getSubagentBatchStopMetadata returns { terminate: true }.
-		requestSubagentBatchStopForTest();
-		const meta = getSubagentBatchStopMetadataForTest();
-		assert.deepEqual(meta, { terminate: true });
 	});
 
 	void it("respects coordinator-only-turn opt-out for async resumes", () => {
@@ -62,18 +65,12 @@ void describe("subagent_resume coordinator-only-turn", () => {
 		assert.equal(meta.terminate, undefined);
 	});
 
-	void it("does not call batch stop for awaited (sync/blocking) resumes", () => {
-		// When shouldAwait is true, the resume tool returns
-		// runtime.getLaunchedSubagentResult() directly, not the batch-stop path.
-		// getSubagentBatchStopMetadata should be empty in this case.
-		const meta = getSubagentBatchStopMetadataForTest();
-		assert.deepEqual(meta, {});
-	});
-
 	void it("awaits an async resume when the batch contains a sync subagent", async () => {
 		// A sync subagent forms a barrier for other launches and resumes.
 		// Both tools use the same await predicate.
-		const { shouldAwaitSubagentLaunchForTest, markSubagentBatchBlockingForTest } = await import("../support/index.ts");
+		const { shouldAwaitSubagentLaunchForTest, markSubagentBatchBlockingForTest } =
+			await import("../support/project.ts");
+
 		const asyncRunning = { blocking: false, async: true };
 
 		// Without the blocking flag, an async resume should not await.
@@ -741,27 +738,21 @@ void describe("subagent_resume same-session guard", () => {
 		assert.equal(metadata?.requestedThinkingOverride, undefined);
 	});
 
-	void it("detects duplicate sessionFile in running subagents", () => {
+	// The guard names the running child, so the caller can kill it or wait for it.
+	void it("refuses to resume a session another running child holds, naming that child", async () => {
 		const dir = createTestDir();
-		const sessionFile = join(dir, "child.jsonl");
-		writeFileSync(
-			sessionFile,
-			JSON.stringify({
-				type: "session",
-				version: 3,
-				id: "s",
-				timestamp: new Date().toISOString(),
-				cwd: dir,
-			}) + "\n",
-		);
+		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
+		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		process.env.PI_SUBAGENT_PI_COMMAND = bin;
+		const sessionFile = writeChildSession(dir);
 
 		const runningSubagents = new Map<string, RunningSubagent>();
-		const existingId = "existing-001";
-		runningSubagents.set(existingId, {
-			id: existingId,
+		runningSubagents.set("existing-001", {
+			id: "existing-001",
 			name: "magician",
 			agent: "magician",
-			sessionFile,
+			// The same file under another spelling of its path.
+			sessionFile: `${dir}/./child.jsonl`,
 			task: "Do magic",
 			mode: "interactive",
 			executionState: "running",
@@ -772,28 +763,25 @@ void describe("subagent_resume same-session guard", () => {
 			startTime: Date.now(),
 		});
 
-		// Simulate the same-session guard from resume-tool.ts
-		const normalizedFile = resolve(sessionFile);
-		let guard: { id: string; name: string; content: string } | undefined;
-
-		for (const existing of runningSubagents.values()) {
-			if (existing.sessionFile && resolve(existing.sessionFile) === normalizedFile) {
-				guard = {
-					id: existing.id,
-					name: existing.name,
-					content: `Session "${existing.name}" (${existing.agent ?? "subagent"}) is already running with id ${existing.id}.`,
-				};
-				break;
-			}
+		try {
+			await assert.rejects(
+				() =>
+					resumeSubagentSession({ sessionFile, mode: "background" }, { ...createResumeRuntime(), runningSubagents }),
+				/Session "magician" \(magician\) is already running with id existing-001/,
+			);
+		} finally {
+			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
 		}
-
-		assert.ok(guard, "Guard should have triggered");
-		assert.equal(guard.name, "magician");
-		assert.equal(guard.id, existingId);
-		assert.match(guard.content, /existing-001/, "Should reference the existing running subagent id");
 	});
 
-	void it("does not trigger guard when sessionFile differs", () => {
+	void it("resumes a session while another child runs on a different session file", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
+		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		process.env.PI_SUBAGENT_PI_COMMAND = bin;
+		const sessionFile = writeChildSession(dir);
+
 		const runningSubagents = new Map<string, RunningSubagent>();
 		runningSubagents.set("existing-001", {
 			id: "existing-001",
@@ -804,21 +792,21 @@ void describe("subagent_resume same-session guard", () => {
 			deliveryState: "detached",
 			parentClosePolicy: "terminate",
 			async: true,
-			sessionFile: "/tmp/other-session.jsonl",
+			sessionFile: join(dir, "other-session.jsonl"),
 			startTime: Date.now(),
 		});
 
-		const newSessionFile = "/tmp/different-session.jsonl";
-		const normalizedFile = resolve(newSessionFile);
-		let guardResult: { id: string } | undefined;
+		try {
+			const running = await resumeSubagentSession(
+				{ sessionFile, mode: "background" },
+				{ ...createResumeRuntime(), runningSubagents },
+			);
 
-		for (const existing of runningSubagents.values()) {
-			if (existing.sessionFile && resolve(existing.sessionFile) === normalizedFile) {
-				guardResult = { id: existing.id };
-				break;
-			}
+			assert.equal(running.sessionFile, sessionFile);
+			await running.completionPromise;
+		} finally {
+			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
 		}
-
-		assert.equal(guardResult, undefined, "Guard should not trigger for different session files");
 	});
 });

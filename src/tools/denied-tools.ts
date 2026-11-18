@@ -1,6 +1,4 @@
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { SUBAGENT_DONE_TOOL_NAME } from "./tool-names.ts";
-import type { TSchema } from "typebox";
 
 export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI_DENY_TOOLS ?? ""): string[] {
 	const denied = deniedEnv
@@ -35,47 +33,4 @@ export function shouldRegisterSubagentDone(autoExit: boolean, deniedTools: strin
 	if (isInteractive) return false;
 
 	return true;
-}
-
-type ToolControlAPI = Pick<ExtensionAPI, "getAllTools" | "getActiveTools" | "setActiveTools" | "registerTool">;
-
-export function installDeniedToolGuards(
-	pi: ToolControlAPI,
-	autoExit: boolean,
-	onChange?: (activeTools: string[], deniedTools: string[]) => void,
-) {
-	const originalRegisterTool = pi.registerTool.bind(pi);
-	const originalSetActiveTools = pi.setActiveTools.bind(pi);
-
-	const notify = (activeTools: string[], deniedTools: string[]) => {
-		onChange?.(activeTools.toSorted(), [...deniedTools]);
-	};
-
-	const applyDeniedTools = (): string[] => {
-		const deniedTools = getDeniedToolNames(autoExit);
-		const allowedTools = filterToolNames(pi.getActiveTools(), deniedTools);
-		originalSetActiveTools(allowedTools);
-		notify(allowedTools, deniedTools);
-
-		return allowedTools;
-	};
-
-	const guardedSetActiveTools = (toolNames: string[]): void => {
-		const deniedTools = getDeniedToolNames(autoExit);
-		const allowedTools = filterToolNames(toolNames, deniedTools);
-		originalSetActiveTools(allowedTools);
-		notify(allowedTools, deniedTools);
-	};
-
-	const guardedRegisterTool: typeof originalRegisterTool = <TParams extends TSchema, TDetails, TState>(
-		tool: ToolDefinition<TParams, TDetails, TState>,
-	) => {
-		originalRegisterTool(tool);
-		applyDeniedTools();
-	};
-
-	pi.setActiveTools = guardedSetActiveTools;
-	pi.registerTool = guardedRegisterTool;
-
-	return { applyDeniedTools };
 }

@@ -1,5 +1,8 @@
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
-import { assert, describe, extensionContext, it, subagentDoneExtension, ExtensionRecorder } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent } from "./extension-events.ts";
 import { SUBAGENT_ROLE_NOTE } from "../../src/tools/child-system-prompt.ts";
 

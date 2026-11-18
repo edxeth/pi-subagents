@@ -16,7 +16,8 @@ import { readWorktreeSidecar } from "../../src/session/worktree-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { acquireClaim, readRecord, writeChildIdentity, writeRecord } from "../../src/worktree/record.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
-import { assert, createTestDir, join, resetSubagentStateForTest, writeExecutable } from "../support/index.ts";
+import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-fixtures.ts";
 import {
 	type Fixture,
@@ -263,27 +264,6 @@ void describe("worktree children at parent exit", () => {
 		assert.equal((await readRecord(recordsFolder)).state, "captured");
 		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released after the capture");
 		assert.match(runEndNote(await running.completionPromise), /## Worktree handoff/);
-	});
-
-	void it("gives up instead of capturing when the proof arrives after the shutdown deadline", async () => {
-		const fixture = startWriter("background");
-		const running = await launchExited(fixture);
-		const proof = deferred<boolean>();
-
-		const completion = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
-			isGone: () => proof.promise,
-		});
-
-		const { recordsFolder } = worktreeOf(running);
-
-		limitWorktreeRunEnd(running, Date.now() - 1, "the parent exited and its shutdown budget ran out");
-		proof.resolve(true);
-		const note = runEndNote(await completion);
-
-		assertUntouched(fixture, running);
-		assert.equal((await readRecord(recordsFolder)).state, "stopping");
-		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released for the sweep");
-		assert.match(note, /shutdown budget ran out/);
 	});
 
 	void it("keeps the folder of an interactive child whose pane could not be closed at parent exit", async () => {

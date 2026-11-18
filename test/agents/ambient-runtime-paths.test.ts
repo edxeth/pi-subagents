@@ -2,37 +2,38 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	afterEach,
 	assert,
-	buildSubagentSessionTitleForTest,
 	createTestDir,
 	describe,
-	extensionContext,
 	existsSync,
+	it,
+	join,
+	MODEL_CHANGE,
+	mkdirSync,
+	readFileSync,
+	resolveSubagentCwdForTest,
+	SESSION_HEADER,
+	writeFileSync,
+} from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import {
+	buildSubagentSessionTitleForTest,
 	getSessionArtifactDir,
 	getSubagentAgentOverrideErrorForTest,
 	getSubagentAgentRequirementErrorForTest,
 	getSubagentDisplayTitleForTest,
 	getSubagentNameErrorForTest,
 	getTerminalAssistantSummaryForTest,
-	it,
-	join,
-	MODEL_CHANGE,
-	mkdirSync,
-	readFileSync,
 	resetSubagentStateForTest,
 	resolveEffectiveSessionModeForTest,
 	resolveSubagentBlockingForTest,
 	resolveSubagentConfigDir,
-	resolveSubagentCwdForTest,
 	resolveSubagentRuntimePathsForTest,
-	SESSION_HEADER,
 	seedSubagentSessionFileForTest,
 	shouldReapStableTerminalSummaryForTest,
 	subagentsExtension,
-	SubagentsExtensionHost,
-	toolContext,
-	writeFileSync,
 	writeSystemPromptArtifactForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
+import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 import { isolateAmbientSpawnGrant, withoutAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();

@@ -7,19 +7,10 @@ import {
 	type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { buildOrchestratorSessionState } from "../../src/session/orchestrator-state.ts";
-import {
-	afterEach,
-	assert,
-	clearIsolatedSubagentEnv,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	join,
-	type RecordingUi,
-	subagentsExtension,
-} from "../support/index.ts";
+import { afterEach, assert, clearIsolatedSubagentEnv, createTestDir, describe, it, join } from "../support/index.ts";
+import { extensionContext, type RecordingUi } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentsExtension } from "../support/project.ts";
 
 /** The normalized prompt options the orchestrator's prompt override reads. */
 function promptOptions(cwd: string, appendSystemPrompt?: string): BeforeAgentStartEvent["systemPromptOptions"] {

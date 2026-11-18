@@ -9,16 +9,9 @@ import type {
 import { type ChildStateSnapshot, readChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { installChildStateRecorder } from "../../src/session/child-state-recorder.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
-import {
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	join,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 const T0 = 1_800_000_000_000;
 

@@ -176,7 +176,6 @@ const PAST_CLEANUP_DEADLINE_MS = CLEANUP_DEADLINE_MS + POLL_MS;
 function assertSupervisionEnded(watch: DeniedWatch): void {
 	assert.equal(watch.child.listenerCount("error"), 0, "a settled watch left an error listener on the child");
 	assert.equal(watch.child.listenerCount("exit"), 0, "a settled watch left an exit listener on the child");
-	assert.equal(watch.running.timeoutKillTimer, undefined);
 }
 
 void describe("background watch when the operating system denies the kill signal", () => {

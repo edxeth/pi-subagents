@@ -7,13 +7,13 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getPersistedSessionParityArgsForTest,
 	it,
 	join,
 	mkdirSync,
 	SESSION_HEADER,
 	writeFileSync,
 } from "../support/index.ts";
+import { getPersistedSessionParityArgsForTest } from "../support/project.ts";
 
 /** Every launch below runs the parent's own Pi, which is what gates the built-in tool policy on. */
 function runWithParentPi(): void {

@@ -11,7 +11,9 @@ import {
 	buildSections,
 	type AgentDetailDefaults,
 } from "../../src/tools/overlay/data.ts";
-import { assert, createTestDir, describe, extensionContext, it, resetSubagentStateForTest } from "../support/index.ts";
+import { assert, createTestDir, describe, it } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 
 let dir: string | undefined;
 

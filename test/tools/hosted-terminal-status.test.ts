@@ -1,5 +1,7 @@
 import { registerHostedTerminalStatus } from "../../src/tools/hosted-terminal-status.ts";
-import { assert, describe, ExtensionRecorder, extensionContext, it } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import { agentStartEvent, messageEndEvent, sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 

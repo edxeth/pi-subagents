@@ -4,7 +4,8 @@ import type { SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
-import { assert, createTestDir, describe, ExtensionRecorder, it, sleep } from "../support/index.ts";
+import { assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
 	FAST_POLL_MS,
 	letter,

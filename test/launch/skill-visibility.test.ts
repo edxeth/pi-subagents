@@ -1,14 +1,5 @@
-import {
-	assert,
-	buildSkillLaunchPlanForTest,
-	createTestDir,
-	describe,
-	getBaseSubagentEnvVarsForTest,
-	it,
-	join,
-	mkdirSync,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { buildSkillLaunchPlanForTest, getBaseSubagentEnvVarsForTest } from "../support/project.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skill-visibility.ts";
 
 function writeSkill(root: string, name: string, description = `${name} skill.`): string {

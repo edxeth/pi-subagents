@@ -3,14 +3,18 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getAgentListEntriesForTest,
-	getAgentListSignatureForTest,
-	getEffectiveAgentDefinitionsForTest,
-	getExtensionLaunchArgsForTest,
 	it,
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
+	writeFileSync,
+} from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import {
+	getAgentListEntriesForTest,
+	getAgentListSignatureForTest,
+	getEffectiveAgentDefinitionsForTest,
+	getExtensionLaunchArgsForTest,
 	renderAgentListReminderForTest,
 	resetSubagentStateForTest,
 	resolveDenyToolsForTest,
@@ -18,11 +22,9 @@ import {
 	resolveSubagentBlockingForTest,
 	resolveSubagentExtensionsForTest,
 	resolveTaskSessionModeForTest,
-	extensionContext,
 	subagentsExtension,
-	SubagentsExtensionHost,
-	writeFileSync,
-} from "../support/index.ts";
+} from "../support/project.ts";
+import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 import { rosterField } from "../support/roster-field.ts";
 
 /** The extension registers nothing without a named agent; give it one in a private agent dir, never the developer's. */
@@ -195,7 +197,7 @@ void describe("agent definitions and catalog", () => {
 		assert.equal(defs?.reportContextUsage, false);
 	});
 
-	void it("ignores the removed fork and blocking frontmatter keys while reading timeout", () => {
+	void it("reads timeout and keeps the default session mode beside leftover fork and blocking keys", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -211,12 +213,11 @@ void describe("agent definitions and catalog", () => {
 		assert.ok(defs);
 		assert.equal(defs?.sessionMode, undefined);
 		assert.equal(resolveEffectiveSessionModeForTest({ agent: "legacy" }, defs), "lineage-only");
-		assert.equal(resolveSubagentBlockingForTest({}, defs), false);
 		assert.equal(
-			Object.keys(defs).some((key) => ["fork", "blocking"].includes(key)),
+			resolveSubagentBlockingForTest({}, defs),
 			false,
+			"a leftover blocking key does not make the child synchronous",
 		);
-		// `timeout` came back as a real budget; the other two stayed removed.
 		assert.equal(defs?.timeout, 30);
 	});
 

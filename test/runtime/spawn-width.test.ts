@@ -10,17 +10,10 @@ import {
 } from "../../src/runtime/spawn-width.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	describe,
-	ExtensionRecorder,
-	it,
-	type RecordedTool,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	toolContext,
-} from "../support/index.ts";
+import { afterEach, assert, describe, it } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { textOf } from "./report-details.ts";
 

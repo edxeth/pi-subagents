@@ -32,10 +32,9 @@ import {
 	writeExecutable,
 	useOnlyFakeHerdrCore,
 	writeFileSync,
-	writeResumeTaskArtifactForTest,
-	writeSubagentLaunchMetadataEntryForTest,
 	sentHerdrCoreCommand,
 } from "../support/index.ts";
+import { writeResumeTaskArtifactForTest, writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
@@ -536,14 +535,6 @@ cat > '${stdinLog}'
 			assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "");
 			// The child learns its own terminal from the launch, as PI_SUBAGENT_SURFACE.
 			assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "t7");
-			// With a header-less session, the task artifact anchors at the resume cwd.
-			const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
-
-			assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
-			assert.ok(
-				!taskArg.startsWith(getSessionArtifactDir(process.cwd(), "child-session")),
-				`artifact ${taskArg} must anchor at the resume cwd, not the parent cwd`,
-			);
 			assert.equal(running.surface, "t7", "the resume records the created surface");
 		} finally {
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;

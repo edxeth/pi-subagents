@@ -1,6 +1,7 @@
 import { wouldWake } from "../../src/runtime/receiver-wake-rule.ts";
 import type { EnvelopeRelation } from "../../src/runtime/tree-view.ts";
-import { assert, describe, extensionContext, it } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
 
 const RELATIONS: EnvelopeRelation[] = ["parent", "child", "descendant", "sibling", "other"];
 

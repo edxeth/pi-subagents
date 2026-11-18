@@ -46,7 +46,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { isProcessAlive } from "../src/runtime/tree-members.ts";
+import { isPidAlive } from "../src/runtime/pid-liveness.ts";
 import {
 	agentFrontmatter,
 	childToolNames,
@@ -533,11 +533,11 @@ async function watchChildTerminals(run, stop) {
 async function stopParent(run, pi) {
 	const pid = parentPid(run);
 
-	if (pid === undefined || !isProcessAlive(pid)) return;
+	if (pid === undefined || !isPidAlive(pid)) return;
 	pressKeys(run.parentTerminal, "ctrl+d");
 	const exited = await pi.exited(15_000).catch(() => undefined);
 
-	if (exited === undefined && isProcessAlive(pid)) process.kill(pid, "SIGKILL");
+	if (exited === undefined && isPidAlive(pid)) process.kill(pid, "SIGKILL");
 }
 
 async function runScenario(ctx, space, name) {

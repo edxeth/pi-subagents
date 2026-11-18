@@ -16,7 +16,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { isolateGitForSuite } from "../support/git-repository.ts";
-import { assert, subagentDoneExtension } from "../support/index.ts";
+import { assert } from "../support/index.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { startWorktreeChild, type WorktreeChildFixture } from "../support/worktree-child.ts";
 
 /**
@@ -236,20 +237,15 @@ function assertBlockedResult(result: SeenResult | undefined, path: string, equiv
 void describe("worktree child in a real Pi session", () => {
 	isolateGitForSuite();
 
-	void it("records child.json, sends the note, and blocks a write into the parent checkout", async (t) => {
+	// A blocked write into the parent checkout is asserted by the guard matrix below.
+	void it("records child.json and sends the worktree note with the first request", async (t) => {
 		const child = await startWorktreeChild();
-		const parentFile = join(child.parent, "escaped.txt");
-
-		const { requests, results } = await runChildSession(t, child, [
-			{ name: "write", args: { path: parentFile, content: "escaped\n" } },
-		]);
+		const { requests } = await runChildSession(t, child, []);
 
 		assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(child.records, "child.json"), "utf8"))), ["pid", "pgid"]);
 		const first = JSON.stringify(requests[0]);
 		assert.ok(first.includes("# Child worktree"), "the note is in the request");
 		assert.ok(first.includes(child.branch), "the note names the branch");
-		assert.ok(!existsSync(parentFile), "the blocked write never ran");
-		assertBlockedResult(results[0], parentFile, join(child.worktree, "escaped.txt"));
 	});
 
 	void it("runs the guard matrix through Pi's real tools, codemode, and an MCP-style tool", async (t) => {

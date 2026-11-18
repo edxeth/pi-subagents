@@ -3,16 +3,18 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getAgentListEntriesForTest,
-	getAgentListSignatureForTest,
 	it,
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
-	renderAgentListReminderForTest,
-	resetSubagentStateForTest,
 	writeFileSync,
 } from "../support/index.ts";
+import {
+	getAgentListEntriesForTest,
+	getAgentListSignatureForTest,
+	renderAgentListReminderForTest,
+	resetSubagentStateForTest,
+} from "../support/project.ts";
 
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();
@@ -24,6 +26,10 @@ function loadDefinition(frontmatter: string) {
 	return loadAgentDefaultsForTest("tester");
 }
 
+/**
+ * Tester gets `worktree: true` and `message-to: none` in both forms, so the own worktree and the missing ask-parent
+ * line that a verified launch implies are there either way, and the marker is the only roster difference.
+ */
 function writeRosterAgents(markTester: boolean) {
 	const dir = createTestDir();
 	const configDir = join(dir, "agent-root");
@@ -32,7 +38,7 @@ function writeRosterAgents(markTester: boolean) {
 	process.env.PI_CODING_AGENT_DIR = configDir;
 	writeFileSync(
 		join(agentsDir, "tester.md"),
-		`---\nname: tester\ndescription: Does verified work\n${
+		`---\nname: tester\ndescription: Does verified work\nworktree: true\nmessage-to: none\n${
 			markTester ? "llm-as-a-verifier: true\n" : ""
 		}---\n\nTester body.`,
 	);
@@ -83,15 +89,15 @@ void describe("llm-as-a-verifier field", () => {
 		const reminder = renderAgentListReminderForTest(entries);
 		const plainBlock = reminder.match(/- `plain`: Do(?:.|\n)*?(?=\n\n- `|<\/subagent-roster>)/)?.[0] ?? "";
 		assert.match(reminder, /- `tester`: Does verified work\n(?:[^\n]*\n)* {2}llm-as-a-verifier: true/);
-		assert.ok(!plainBlock.includes("verified-fan-out"), `plain block must not carry the marker:\n${plainBlock}`);
+		assert.match(plainBlock, /^- `plain`: Does ordinary work/);
+		assert.ok(!plainBlock.includes("llm-as-a-verifier"), `plain block must not carry the marker:\n${plainBlock}`);
 		assert.match(reminder, /`llm-as-a-verifier: true`: one launch/);
-		assert.ok(JSON.stringify(getAgentListSignatureForTest(entries)).includes("llmAsVerifier"));
+		const markedSignature = getAgentListSignatureForTest(entries);
 
+		// Unmarking an agent changes the roster, so its signature must change and the roster is delivered again.
 		writeRosterAgents(false);
-		const unmarked = renderAgentListReminderForTest(getAgentListEntriesForTest("/tmp"));
-		assert.doesNotMatch(unmarked, /verified-fan-out/);
-		assert.ok(
-			!JSON.stringify(getAgentListSignatureForTest(getAgentListEntriesForTest("/tmp"))).includes("llmAsVerifier"),
-		);
+		const unmarkedEntries = getAgentListEntriesForTest("/tmp");
+		assert.doesNotMatch(renderAgentListReminderForTest(unmarkedEntries), /llm-as-a-verifier/);
+		assert.notEqual(getAgentListSignatureForTest(unmarkedEntries), markedSignature);
 	});
 });

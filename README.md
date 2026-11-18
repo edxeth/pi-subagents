@@ -1692,9 +1692,11 @@ The test suite requires `bun` on `PATH` to compile and run the standalone-runtim
 Unit tests:
 
 ```bash
-npm run typecheck
+npm run lint
 npm test
 ```
+
+`npm test` runs every `test/**/*.test.ts` file in its own process, several files at a time. It sets `NODE_COMPILE_CACHE` to a folder under `node_modules/.cache`, so Node reuses compiled code between the test processes and between runs; delete that folder to start cold.
 
 The verified fan-out suites need no Python and no network: they run the verifier bridge against a fake runtime (`test/support/fake-verifier-runtime.ts`) that answers the runner protocol. `npm run test:live-verifier-runtime` is the opt-in check of the real runtime: it installs the pinned `llm-verifier` from PyPI into temp dirs (network, `python3`, and `uv` or the `venv` module) and runs the same runner contract on it, with no model call (the real DeepSeek probe runs only when `DEEPSEEK_API_KEY` is set).
 
@@ -1702,16 +1704,16 @@ Static checks use local dev-dependency binaries (install with `bun install`):
 
 | Script | Tool | Purpose |
 | --- | --- | --- |
-| `npm run typecheck` | `tsc --noEmit` (TypeScript 7, native compiler) | Independent typecheck. |
-| `npm run lint` / `npm run lint:fix` | Oxlint 1.86.0 + `oxlint-tsgolint` | Type-aware lint with the vendored anti-slop plugin (`tools/oxlint/anti-slop`, see `tools/oxlint/anti-slop/UPSTREAM.md`), plus the `pi-free` zone rules for the files the detached verifier supervisors load (the override in `.oxlintrc.json` and `tools/oxlint/pi-free/`): no `@earendil-works/*` value import, no inline `{ type X }` import or re-export, and no load the import graph cannot follow (`require()` or `import()` without a quoted string, `createRequire` outside `const require = createRequire(import.meta.url)`, `node:module` reached any other way, `process.getBuiltinModule`). A static guard over the module syntax in use, not a sandbox. `lint:fix` applies safe autofixes only. |
+| `npm run lint` / `npm run lint:fix` | Oxlint 1.94.0 + `tsrs` | Typecheck (`options.typeCheck`: the TypeScript compiler diagnostics for the files of `tsconfig.json`) and type-aware lint with the vendored anti-slop plugin (`tools/oxlint/anti-slop`, see `tools/oxlint/anti-slop/UPSTREAM.md`), plus the `pi-free` zone rules for the files the detached verifier supervisor loads (the override in `.oxlintrc.json` and `tools/oxlint/pi-free/`): no `@earendil-works/*` value import, no inline `{ type X }` import or re-export, and no load the import graph cannot follow (`require()` or `import()` without a quoted string, `createRequire` outside `const require = createRequire(import.meta.url)`, `node:module` reached any other way, `process.getBuiltinModule`). A static guard over the module syntax in use, not a sandbox. `lint:fix` applies safe autofixes only. |
 | `npm run format` / `npm run format:check` | Oxfmt | Formatting for `src`, `test`, `scripts`, and `tools/oxlint/pi-free`: tabs, double quotes, semicolons, `printWidth` 120. Import sorting is off. |
 | `npm run check:dead-code` | Fallow | Unused files, exports, types, and dependencies, plus circular imports and the `pi-free` architecture zone (`boundaries` in `.fallowrc.json`: the detached verifier supervisors and `src/worktree/` value-import only zone files; top-level `import type` and `export type` may reach anything). All at `error` severity. |
 | `npm run size` | `scripts/check-file-sizes.mjs` | `src` ≤ 600 LOC, `test` ≤ 1000 LOC. |
 | `npm run verify` | all of the above plus `npm test` | Stops at the first failing check. |
+| `npm run verify:fast` | the static checks plus `npm run test:fast` | A quick check while working, not the gate. `npm test` records how long each test file took (`node_modules/.cache/test-durations.json`); `test:fast` leaves out the files that took 4 s or more, which start real processes or wait on real timers, and runs every file the record does not know. |
 
 Configuration lives in `.oxlintrc.json`, `.oxfmtrc.json`, and `.fallowrc.json`. Oxlint enables the `correctness`, `suspicious`, and `perf` categories at `error`, plus `no-floating-promises`, `no-misused-promises`, `no-explicit-any`, `no-non-null-assertion`, native `oxc/no-accumulating-spread`, and all 18 generic anti-slop rules. Pedantic, style, restriction, and nursery rules stay off. Fix findings instead of suppressing them. Fallow treats `src/index.ts` as a manual entry and `src/launch/run-child.mjs`, `scripts/live-vf-candidate-router.mjs` and `scripts/live-slow-check-fixture.mjs` as dynamically loaded files, because they are launched by computed path. Manually run scripts count as entries only when `package.json` names them, so add a `test:*` script for every new manual script. Fallow writes a cache to `.fallow/` (gitignored).
 
-A tracked pre-commit hook (`.githooks/pre-commit`) runs `format:check`, `lint`, `check:dead-code`, and `typecheck` on every commit, in about 15 seconds. It checks a copy of the staged content, so unstaged edits cannot change the result. `bun install` and `npm install` enable it through the `prepare` script, which sets `core.hooksPath` to `.githooks` in a checkout of this repository. If `core.hooksPath` already has another value, the script leaves it unchanged and prints a warning. File sizes and tests are not in the hook because the test suite takes minutes; run `npm run verify` before you push.
+Two tracked hooks run the checks. The pre-commit hook (`.githooks/pre-commit`) runs `format:check`, `lint` (which includes the typecheck), `check:dead-code`, `size` and the fast test tier (`test:fast`) on every commit, in under a minute; it skips the test tier while no test durations are recorded. The pre-push hook (`.githooks/pre-push`) runs `npm run verify` on every commit that the push sends, which takes minutes and uses every core. Both check a copy of the content in question (the staged files, the pushed commit), so other edits in the working tree cannot change the result. `bun install` and `npm install` enable it through the `prepare` script, which sets `core.hooksPath` to `.githooks` in a checkout of this repository. If `core.hooksPath` already has another value, the script leaves it unchanged and prints a warning.
 
 herdr-core tests run against a fake `herdr-core` binary:
 
@@ -1801,8 +1803,8 @@ Herdr validation record for this release:
 
 - `node --test test/mux/herdr-core.test.ts` passes the fake herdr-core contract suite.
 - `node --test test/launch/interactive-launch.test.ts` passes the fake herdr-core launch parity suite.
-- `npm run typecheck` passes type checking.
-- `npm test` runs the registered Herdr mux and launch suites through the repository test entrypoint.
+- `npm run lint` passes type checking.
+- `npm test` runs the registered Herdr mux and launch suites with every other `test/**/*.test.ts` file.
 - `npm run test:live-herdr-pi` passes its skip guard when `PI_SUBAGENT_ALLOW_LIVE_WINDOWS` and `PI_SUBAGENT_LIVE_MODEL` are unset. A real live run requires the opt-in variables above.
 
 ## Credits

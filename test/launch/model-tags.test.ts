@@ -2,15 +2,11 @@ import { type AgentListEntry, renderAgentListReminder } from "../../src/agents/a
 import { registeredModelCheck } from "../../src/agents/model-refs.ts";
 import { buildChildLaunchPlan, normalizeModelRef } from "../../src/launch/child-launch-plan.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
+import { assert, createTestDir, describe, it, join } from "../support/index.ts";
 import {
-	assert,
-	createTestDir,
-	describe,
 	getPersistedSessionParityArgsForTest,
-	it,
-	join,
 	resolveResumeLaunchMetadataForInvocationForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 /** A registry whose model IDs carry colon tags, one of them ending in a thinking word. */
 const taggedRegistry = {

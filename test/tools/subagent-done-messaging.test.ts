@@ -1,15 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
-import {
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	subagentDoneExtension,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, it } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 const KEYS = ["PI_SUBAGENT_SESSION", "PI_SUBAGENT_DISABLE_MESSAGING"] as const;

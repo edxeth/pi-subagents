@@ -10,7 +10,9 @@ import {
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 	TIME_BUDGET_SECTION,
 } from "../../src/tools/timeout-reminders.ts";
-import { afterEach, assert, describe, extensionContext, it, sleep, ExtensionRecorder } from "../support/index.ts";
+import { afterEach, assert, describe, it, sleep } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent, toolCallEvent } from "./extension-events.ts";
 
 const TIMEOUT_ENV = [

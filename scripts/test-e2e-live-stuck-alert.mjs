@@ -24,7 +24,7 @@ import { startObservationTask } from "../src/runtime/observation-ledger.ts";
 import { ATTENTION_ALERT_MESSAGE_TYPE, takeDueAttentionAlerts } from "../src/runtime/attention-alerts.ts";
 import { runningSubagents } from "../src/runtime/state.ts";
 import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
-import { isPidAlive } from "../src/vf/supervisor/manifest.ts";
+import { isPidAlive } from "../src/runtime/pid-liveness.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { sleep } from "./live-test-poll.mjs";
 

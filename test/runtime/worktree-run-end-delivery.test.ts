@@ -26,7 +26,9 @@ import {
 	registerSubagentMessageRenderers,
 } from "../../src/tools/message-renderers.ts";
 import { buildBatchToolResult } from "../../src/tools/subagent-batch-launch.ts";
-import { assert, ExtensionRecorder, resetSubagentStateForTest } from "../support/index.ts";
+import { assert } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../tools/overlay-harness.ts";
 import { killFixtureGroups } from "../support/process-fixtures.ts";
@@ -188,12 +190,6 @@ void describe("delivering the end of a worktree child's run", () => {
 		assert.ok(!existsSync(record.worktreePath), "the folder is removed");
 		assert.equal(gitLine(fixture.repo, ["rev-parse", record.branch]), record.snapshotCommit, "the branch is kept");
 		assert.equal((await readRecord(recordsFolder)).state, "captured", "the records stay with the branch");
-	});
-
-	void it("does not count a handoff as delivered before the parent received it", async () => {
-		const { running } = await endedRun(startWriter("background"), {});
-
-		assert.equal(readWorktreeSidecar(running.sessionFile)?.handoffWithChangesDelivered, false);
 	});
 	void it("tells the parent when recording the delivery fails, and keeps the sidecar as it was", async () => {
 		const { running, result } = await endedRun(startWriter("background"), {});

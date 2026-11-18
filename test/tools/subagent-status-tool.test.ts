@@ -8,20 +8,10 @@ import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts"
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import { ORCHESTRATOR_ALLOWED_TOOL_NAMES, PI_SUBAGENTS_TOOL_NAMES } from "../../src/tools/tool-names.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	join,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	toolContext,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { childStateFixture, OBSERVATION_T0, ObservationSession, textBlock } from "../support/observation-sessions.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "./overlay-harness.ts";

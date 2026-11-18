@@ -13,7 +13,6 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	extensionContext,
 	it,
 	join,
 	mkdirSync,
@@ -21,6 +20,7 @@ import {
 	USER_MSG,
 	writeFileSync,
 } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
 
 /** ADR 0006, "Topology and the tool", item 6: the roster line of a child whose rules allow siblings. */
 

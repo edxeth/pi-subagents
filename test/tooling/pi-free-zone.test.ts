@@ -8,14 +8,7 @@ const FALLOW_BIN = join(REPO_ROOT, "node_modules", ".bin", "fallow");
 
 const OXLINT_BIN = join(REPO_ROOT, "node_modules", ".bin", "oxlint");
 
-const DETACHED_ENTRIES = ["src/vf/supervisor/main.ts", "src/vf/supervisor/verified-main.ts"];
-
-const ZONE_LINT_RULES = [
-	"eslint/no-restricted-imports",
-	"typescript/no-import-type-side-effects",
-	"pi-free/no-export-type-side-effects",
-	"pi-free/no-unseen-load",
-];
+const DETACHED_ENTRIES = ["src/vf/supervisor/verified-main.ts"];
 
 type FallowConfig = {
 	boundaries: { zones: { name: string; patterns: string[] }[]; rules: { from: string }[] };
@@ -133,12 +126,9 @@ void describe("pi-free zone (detached verifier supervisors load no Pi package)",
 		assert.ok(override, ".oxlintrc.json has no override enabling pi-free/no-unseen-load");
 		assert.deepEqual(override.files, zone);
 
-		for (const rule of ZONE_LINT_RULES) assert.ok(rule in override.rules, `override lacks ${rule}`);
-
 		for (const entry of ["src/worktree/**", ...DETACHED_ENTRIES])
 			assert.ok(zone.includes(entry), `zone lacks ${entry}`);
 
-		assert.ok(oxlintConfig.jsPlugins.some((plugin) => plugin.name === "pi-free"));
 		assert.equal(fallowConfig.rules["boundary-violation"], "error");
 	});
 

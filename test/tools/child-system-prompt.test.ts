@@ -22,7 +22,9 @@ import {
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 } from "../../src/tools/timeout-reminders.ts";
 import { stripRootOnlyBlocks } from "../../src/tools/child-system-prompt.ts";
-import { subagentDoneExtension } from "../support/index.ts";
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 
 /**
  * The child's prompt changes through a real Pi session, no model: the mandatory

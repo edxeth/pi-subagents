@@ -19,19 +19,10 @@ import {
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { installChildStateRecorder } from "../../src/session/child-state-recorder.ts";
 import { readSessionSteps } from "../../src/session/session-steps.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	join,
-	sleep,
-	subagentDoneExtension,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, sleep, writeFileSync } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { assistantMessage } from "../tools/agent-loop-messages.ts";
 import { sessionBeforeCompactEvent, sessionCompactEvent, turnStartEvent } from "../tools/extension-events.ts";
 

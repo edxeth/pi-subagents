@@ -19,17 +19,8 @@ import { resumeParentDelivery, suspendParentDelivery } from "../../src/runtime/p
 import { trackDeliveryState } from "../../src/runtime/receiver-delivery-state.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	it,
-	join,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	sleep,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, sleep } from "../support/index.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { createDeferred, type Deferred } from "../support/fixtures.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 

@@ -6,11 +6,10 @@ import {
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
-	resetSubagentStateForTest,
-	resolveDenyToolsForTest,
 	it,
 	writeFileSync,
 } from "../support/index.ts";
+import { resetSubagentStateForTest, resolveDenyToolsForTest } from "../support/project.ts";
 
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();

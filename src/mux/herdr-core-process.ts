@@ -1,3 +1,4 @@
+import { isPidAlive } from "../runtime/pid-liveness.ts";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { constants } from "node:os";
@@ -30,17 +31,6 @@ function signalName(signal: number | null): NodeJS.Signals | null {
 	const name = Object.entries(constants.signals).find(([, value]) => value === signal)?.[0];
 
 	return name !== undefined && isSignalName(name) ? name : null;
-}
-
-function isProgramRunning(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-
-		return true;
-	} catch (error) {
-		// EPERM: a process holds the pid, though not one this user may signal; hc's own facts decide.
-		return error instanceof Error && "code" in error && error.code === "EPERM";
-	}
 }
 
 /** Where the child launcher reports the child's start (`spawnedFile`) or why it could not start it (`spawnFailedFile`). */
@@ -114,7 +104,7 @@ export class HerdrCoreTerminalProcess extends EventEmitter implements Background
 		this.programTimer = setInterval(() => {
 			this.checkStart();
 
-			if (!isProgramRunning(pid)) void this.check();
+			if (!isPidAlive(pid)) void this.check();
 		}, PROGRAM_CHECK_MS).unref();
 		this.factsTimer = setInterval(() => void this.check(), FACTS_CHECK_MS).unref();
 		this.acknowledgementTimer = setTimeout(() => this.reportSpawn(), acknowledgementMs).unref();

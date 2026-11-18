@@ -17,7 +17,9 @@ import {
 	readSubagentLaunchMetadata,
 	readSubagentLaunchMetadataEntries,
 } from "../../src/session/launch-metadata-reader.ts";
-import { getPersistedSessionParityArgsForTest } from "../support/index.ts";
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
+import { getPersistedSessionParityArgsForTest } from "../support/project.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -381,5 +383,33 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 		assert.equal(await waitForLaunch(launchLog), true);
 		// The command line carries the restrictive defaults for the dropped flags.
 		assert.match(readFileSync(launchLog, "utf8"), /--no-approve/);
+	});
+});
+
+void describe("resume of a child that never reads its task", () => {
+	const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+
+	afterEach(() => {
+		if (originalCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
+		else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
+	});
+
+	// Regression: the fixture command exits without reading stdin. A task larger than a pipe buffer then always
+	// breaks the pipe, and the unhandled stream error ended the parent process.
+	void it("survives the broken pipe when the child exits before it reads a task larger than a pipe buffer", async () => {
+		const { sessionFile, launchLog } = createResumeFixture([{}]);
+		const runningSubagents = new Map<string, RunningSubagent>();
+
+		await resumeSubagentSession(
+			{ sessionFile, task: "x".repeat(1024 * 1024) },
+			{ ...RESUME_RUNTIME, runningSubagents },
+		);
+
+		const [running] = runningSubagents.values();
+		const stdin = running?.childProcess?.stdin;
+
+		assert.ok(stdin, "the resumed background child takes its task on stdin");
+		await new Promise<void>((resolve) => stdin.on("close", () => resolve()));
+		assert.equal(await waitForLaunch(launchLog), true);
 	});
 });

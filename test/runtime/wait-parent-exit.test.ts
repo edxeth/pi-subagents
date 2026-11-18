@@ -11,7 +11,9 @@ import {
 	waitForSubagentForTest,
 } from "../../src/runtime/wiring.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { createTestDir, ExtensionRecorder, extensionContext } from "../support/index.ts";
+import { createTestDir } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 /** A running child whose completion never comes, and a wait runtime that counts the stops it asks for. */
 function waitingChild(parentExit: AbortSignal) {

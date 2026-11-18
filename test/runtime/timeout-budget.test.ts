@@ -299,14 +299,14 @@ void describe("timeout outcome text", () => {
 		assert.doesNotMatch(text, /Mapped the auth flow/);
 	});
 
-	void it("tells the parent resume is refused under block-resume", () => {
-		const text = formatTimeoutOutcome(
-			{ ...base, timedOut: "timeout", timedOutAfter: 900, timeoutBlocksResume: true },
-			true,
-			(elapsed) => `${elapsed}s`,
-		);
+	// The refusal text itself is pinned through delivery in test/runtime/timeout-result-delivery.test.ts.
+	void it("offers a resume under the same limit only when the agent allows a resume", () => {
+		const outcome = { ...base, timedOut: "timeout", timedOutAfter: 900 } as const;
 
-		assert.match(text, /does not allow a resume after a limit stops it/);
-		assert.doesNotMatch(text, /A resume gets the same limit/);
+		assert.match(formatTimeoutOutcome(outcome, true, String), /A resume gets the same limit/);
+		assert.doesNotMatch(
+			formatTimeoutOutcome({ ...outcome, timeoutBlocksResume: true }, true, String),
+			/A resume gets the same limit/,
+		);
 	});
 });

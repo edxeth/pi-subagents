@@ -6,7 +6,9 @@ import type { ExtensionContext, MessageRenderer, ToolResultEvent } from "@earend
 import { registerOutstandingWorkReporting, type WorkReporter } from "../../src/runtime/work-reporting.ts";
 import { join } from "node:path";
 import { findJob, startJob, stopJob } from "../../src/runtime/background-jobs.ts";
-import { createTestDir, extensionContext, ExtensionRecorder, waitUntil } from "../support/index.ts";
+import { createTestDir, waitUntil } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,

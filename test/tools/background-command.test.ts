@@ -16,23 +16,11 @@ import {
 	PI_SUBAGENTS_TOOL_NAMES,
 } from "../../src/tools/tool-names.ts";
 import { mock } from "node:test";
-import {
-	afterEach,
-	assert,
-	callableTools,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	piExecuteTool,
-	recordingUi,
-	rendererTheme,
-	runStartEvent,
-	toolContext,
-	waitUntil,
-	writeExecutable,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
+import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
+import { rendererTheme } from "../support/theme.ts";
 
 /** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;

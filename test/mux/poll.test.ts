@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 import { getEventListeners, once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { consumeSubagentExitSignal, pollForExit, pollForExitTestApi } from "../../src/mux/poll.ts";
+import { consumeSubagentExitSignal, pollForExit } from "../../src/mux/poll.ts";
+import type { JsonObject } from "../../src/session/session-json.ts";
 import { assert, createTestDir, describe, existsSync, it, rmSync, writeFileSync } from "../support/index.ts";
 import { useOnlyFakeHerdrCore } from "../support/herdr-core-fake.ts";
 
@@ -318,129 +319,6 @@ void describe("pollForExit", () => {
 	});
 });
 
-void describe("interpretExitSidecar", () => {
-	const { interpretExitSidecar } = pollForExitTestApi;
-
-	void it("carries the context-pressure completion reason to the parent", () => {
-		// This is the only channel a --no-session child has; dropping it here
-		// silently removes the parent's explanation and the resume block.
-		assert.deepEqual(interpretExitSidecar({ type: "done", completionReason: "context-pressure" }), {
-			reason: "done",
-			exitCode: 0,
-			completionReason: "context-pressure",
-		});
-	});
-
-	void it("does not invent a completion reason", () => {
-		const decoded = interpretExitSidecar({ type: "done", outputTokens: 4 });
-		assert.equal("completionReason" in decoded, false);
-		assert.equal(interpretExitSidecar({ type: "done", completionReason: "bogus" }).completionReason, undefined);
-	});
-
-	void it("decodes ping payloads", () => {
-		assert.deepEqual(
-			interpretExitSidecar({
-				type: "ping",
-				name: "Worker",
-				message: "need help",
-			}),
-			{
-				reason: "ping",
-				exitCode: 0,
-				ping: { name: "Worker", message: "need help" },
-			},
-		);
-	});
-
-	void it("decodes done payloads", () => {
-		assert.deepEqual(interpretExitSidecar({ type: "done" }), {
-			reason: "done",
-			exitCode: 0,
-		});
-	});
-
-	void it("decodes error payloads with non-zero exit code and errorMessage", () => {
-		assert.deepEqual(
-			interpretExitSidecar({
-				type: "error",
-				errorMessage: "Anthropic 529 Overloaded after 3 retries",
-				stopReason: "error",
-			}),
-			{
-				reason: "error",
-				exitCode: 1,
-				errorMessage: "Anthropic 529 Overloaded after 3 retries",
-			},
-		);
-	});
-
-	void it("falls back when error payload has no errorMessage", () => {
-		const result = interpretExitSidecar({ type: "error" });
-		assert.equal(result.reason, "error");
-		assert.equal(result.exitCode, 1);
-		assert.match(result.errorMessage ?? "", /no errorMessage/);
-	});
-
-	void it("treats unknown payload shapes as done", () => {
-		assert.deepEqual(interpretExitSidecar({}), { reason: "done", exitCode: 0 });
-	});
-
-	void it("threads outputTokens through done payloads", () => {
-		assert.deepEqual(interpretExitSidecar({ type: "done", outputTokens: 42 }), {
-			reason: "done",
-			exitCode: 0,
-			outputTokens: 42,
-		});
-	});
-
-	void it("threads outputTokens through error payloads", () => {
-		const result = interpretExitSidecar({
-			type: "error",
-			errorMessage: "timeout",
-			outputTokens: 17,
-		});
-
-		assert.equal(result.outputTokens, 17);
-	});
-
-	void it("falls back to defaults for ping fields that are not strings", () => {
-		assert.deepEqual(interpretExitSidecar({ type: "ping", name: 7, message: { text: "x" } }).ping, {
-			name: "subagent",
-			message: "",
-		});
-		assert.deepEqual(interpretExitSidecar({ type: "ping", name: "", message: "" }).ping, { name: "", message: "" });
-	});
-
-	void it("falls back when the error message is blank or not a string", () => {
-		for (const errorMessage of ["   ", 5, null]) {
-			assert.match(interpretExitSidecar({ type: "error", errorMessage }).errorMessage ?? "", /no errorMessage/);
-		}
-	});
-
-	void it("ignores token counts that are not numbers", () => {
-		assert.deepEqual(interpretExitSidecar({ type: "done", outputTokens: "9", contextTokens: 5, contextWindow: "10" }), {
-			reason: "done",
-			exitCode: 0,
-		});
-	});
-
-	void it("threads final context usage through done payloads", () => {
-		assert.deepEqual(
-			interpretExitSidecar({
-				type: "done",
-				contextTokens: 145_000,
-				contextWindow: 200_000,
-			}),
-			{
-				reason: "done",
-				exitCode: 0,
-				contextTokens: 145_000,
-				contextWindow: 200_000,
-			},
-		);
-	});
-});
-
 /** Consume the given exit sidecar payload through a fresh child session file. */
 function consume(text: string) {
 	const dir = createTestDir();
@@ -455,6 +333,136 @@ function consume(text: string) {
 		rmSync(dir, { recursive: true, force: true });
 	}
 }
+
+/** Decode the given sidecar payload through consumeSubagentExitSignal; the payload must be consumed. */
+function decode(payload: JsonObject) {
+	const { result, consumed } = consume(JSON.stringify(payload));
+	assert.equal(consumed, true);
+	assert.ok(result, "expected a decoded exit signal");
+
+	return result;
+}
+
+void describe("consumeSubagentExitSignal decoding", () => {
+	void it("carries the context-pressure completion reason to the parent", () => {
+		// This is the only channel a --no-session child has; dropping it here
+		// silently removes the parent's explanation and the resume block.
+		assert.deepEqual(decode({ type: "done", completionReason: "context-pressure" }), {
+			reason: "done",
+			exitCode: 0,
+			completionReason: "context-pressure",
+		});
+	});
+
+	void it("does not invent a completion reason", () => {
+		const decoded = decode({ type: "done", outputTokens: 4 });
+		assert.equal("completionReason" in decoded, false);
+		assert.equal(decode({ type: "done", completionReason: "bogus" }).completionReason, undefined);
+	});
+
+	void it("decodes ping payloads", () => {
+		assert.deepEqual(
+			decode({
+				type: "ping",
+				name: "Worker",
+				message: "need help",
+			}),
+			{
+				reason: "ping",
+				exitCode: 0,
+				ping: { name: "Worker", message: "need help" },
+			},
+		);
+	});
+
+	void it("decodes done payloads", () => {
+		assert.deepEqual(decode({ type: "done" }), {
+			reason: "done",
+			exitCode: 0,
+		});
+	});
+
+	void it("decodes error payloads with non-zero exit code and errorMessage", () => {
+		assert.deepEqual(
+			decode({
+				type: "error",
+				errorMessage: "Anthropic 529 Overloaded after 3 retries",
+				stopReason: "error",
+			}),
+			{
+				reason: "error",
+				exitCode: 1,
+				errorMessage: "Anthropic 529 Overloaded after 3 retries",
+			},
+		);
+	});
+
+	void it("falls back when error payload has no errorMessage", () => {
+		const result = decode({ type: "error" });
+		assert.equal(result.reason, "error");
+		assert.equal(result.exitCode, 1);
+		assert.match(result.errorMessage ?? "", /no errorMessage/);
+	});
+
+	void it("treats unknown payload shapes as done", () => {
+		assert.deepEqual(decode({}), { reason: "done", exitCode: 0 });
+	});
+
+	void it("threads outputTokens through done payloads", () => {
+		assert.deepEqual(decode({ type: "done", outputTokens: 42 }), {
+			reason: "done",
+			exitCode: 0,
+			outputTokens: 42,
+		});
+	});
+
+	void it("threads outputTokens through error payloads", () => {
+		const result = decode({
+			type: "error",
+			errorMessage: "timeout",
+			outputTokens: 17,
+		});
+
+		assert.equal(result.outputTokens, 17);
+	});
+
+	void it("falls back to defaults for ping fields that are not strings", () => {
+		assert.deepEqual(decode({ type: "ping", name: 7, message: { text: "x" } }).ping, {
+			name: "subagent",
+			message: "",
+		});
+		assert.deepEqual(decode({ type: "ping", name: "", message: "" }).ping, { name: "", message: "" });
+	});
+
+	void it("falls back when the error message is blank or not a string", () => {
+		for (const errorMessage of ["   ", 5, null]) {
+			assert.match(decode({ type: "error", errorMessage }).errorMessage ?? "", /no errorMessage/);
+		}
+	});
+
+	void it("ignores token counts that are not numbers", () => {
+		assert.deepEqual(decode({ type: "done", outputTokens: "9", contextTokens: 5, contextWindow: "10" }), {
+			reason: "done",
+			exitCode: 0,
+		});
+	});
+
+	void it("threads final context usage through done payloads", () => {
+		assert.deepEqual(
+			decode({
+				type: "done",
+				contextTokens: 145_000,
+				contextWindow: 200_000,
+			}),
+			{
+				reason: "done",
+				exitCode: 0,
+				contextTokens: 145_000,
+				contextWindow: 200_000,
+			},
+		);
+	});
+});
 
 void describe("consumeSubagentExitSignal payload shapes", () => {
 	void it("reads an array payload as a done signal and consumes it", () => {

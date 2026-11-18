@@ -4,16 +4,18 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getAgentListEntriesForTest,
-	getAgentListSignatureForTest,
 	it,
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
-	renderAgentListReminderForTest,
-	resetSubagentStateForTest,
 	writeFileSync,
 } from "../support/index.ts";
+import {
+	getAgentListEntriesForTest,
+	getAgentListSignatureForTest,
+	renderAgentListReminderForTest,
+	resetSubagentStateForTest,
+} from "../support/project.ts";
 
 function loadDefinition(frontmatter: string) {
 	const configDir = join(createTestDir(), "agent-root");
@@ -158,6 +160,5 @@ void describe("worktree field", () => {
 		const roster = renderRoster({ verified: "llm-as-a-verifier: true\n" });
 
 		assert.match(roster, /It needs a Git repository with at least one commit, or the launch fails at once\./);
-		assert.doesNotMatch(roster, /clean Git tree/);
 	});
 });

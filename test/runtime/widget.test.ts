@@ -1,3 +1,5 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -574,7 +576,8 @@ void describe("widget session-derived stats", () => {
 		assert.equal(widget.resolveModelContextWindow("gpt-5.1"), undefined);
 	});
 
-	void it("renders and clears the widget through a bound UI context", () => {
+	// Clearing a drained roster is asserted through the refresh tick in "startRefresh drives one interval…".
+	void it("renders a verified run through a bound UI context", () => {
 		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}, {}] });
 		const agents = [verifiedAgent(runDir)];
 		const ui = recordingUi({ theme: rendererTheme() });
@@ -584,11 +587,6 @@ void describe("widget session-derived stats", () => {
 		const rendered = ui.widgets.findLast((entry) => entry.key === "subagent-status");
 		assert.ok(Array.isArray(rendered?.content));
 		assert.match(rendered.content.map(stripAnsi).join("\n"), /2 attempts · running/);
-
-		agents.length = 0;
-		widget.update();
-		const cleared = ui.widgets.findLast((entry) => entry.key === "subagent-status");
-		assert.equal(cleared?.content, undefined);
 	});
 });
 

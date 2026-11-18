@@ -1,16 +1,8 @@
 import { mock } from "node:test";
 import { startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
-import {
-	assert,
-	commandContext,
-	createTestDir,
-	describe,
-	it,
-	join,
-	publishRunningSubagentCountForTest,
-	rmSync,
-	sleep,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, it, join, rmSync, sleep } from "../support/index.ts";
+import { commandContext } from "../support/extension-context.ts";
+import { publishRunningSubagentCountForTest } from "../support/project.ts";
 import {
 	assertNoExit,
 	cleanupRecoveryChild,

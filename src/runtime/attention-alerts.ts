@@ -12,7 +12,7 @@ import {
 	readChildStateSidecar,
 } from "../session/child-state-sidecar.ts";
 import type { RunningSubagent } from "../types.ts";
-import { isPidAlive } from "../vf/supervisor/manifest.ts";
+import { isPidAlive } from "./pid-liveness.ts";
 import { attentionStreak } from "./child-attention.ts";
 import { continueHeldRun, durableTurnHolding } from "./durable-turn.ts";
 import { currentChildState, type ProcessProbe } from "./child-observation.ts";

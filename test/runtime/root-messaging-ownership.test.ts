@@ -23,17 +23,9 @@ import {
 	writeMemberRecord,
 } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	sleep,
-	toolContext,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
 import { sessionShutdownEvent } from "../tools/extension-events.ts";
 

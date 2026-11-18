@@ -1,14 +1,19 @@
 import {
 	assert,
-	closeSurface,
-	createSurface,
 	createTestDir,
 	describe,
 	HERDR_CORE_APP_LABELS,
 	herdrCoreCalls,
-	isMuxAvailable,
 	it,
 	join,
+	writeExecutable,
+	writeFakeHerdrCore,
+	writeFileSync,
+} from "../support/index.ts";
+import {
+	closeSurface,
+	createSurface,
+	isMuxAvailable,
 	muxSetupHint,
 	pollForExit,
 	readScreen,
@@ -16,10 +21,7 @@ import {
 	sendCommand,
 	sendShellCommand,
 	sendShellCommandToNewSurface,
-	writeExecutable,
-	writeFakeHerdrCore,
-	writeFileSync,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 function useFakeHerdrCore(options: { labels?: string } = {}) {
 	const dir = createTestDir();
@@ -110,26 +112,6 @@ void describe("herdr-core mux backend", async () => {
 				assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1 /);
 			});
 		}
-
-		// PI_SUBAGENT_MUX is removed: a value neither picks another backend nor stands in for a herdr-core terminal.
-		void it("does not read PI_SUBAGENT_MUX", async () => {
-			const { dir, logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
-			writeExecutable(dir, "tmux", "#!/bin/sh\nexit 0\n");
-
-			await withEnv("TMUX", "fake-tmux-socket", () =>
-				withEnv("PI_SUBAGENT_MUX", "tmux", async () => {
-					assert.equal(await createSurface("worker"), "t7");
-				}),
-			);
-			assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1 /);
-
-			delete process.env.HC_TERMINAL_ID;
-			await withEnv("PI_SUBAGENT_MUX", "herdr-core", () => {
-				assert.equal(isMuxAvailable(), false);
-
-				return Promise.resolve();
-			});
-		});
 
 		void it("names only herdr-core in the setup hint", async () => {
 			useFakeHerdrCore();

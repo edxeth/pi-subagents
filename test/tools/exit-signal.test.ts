@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { createExitSignalWriter } from "../../src/tools/exit-signal.ts";
-import { assert, createTestDir, ExtensionRecorder, readFileSync, rmSync, writeFileSync } from "../support/index.ts";
+import { assert, createTestDir, readFileSync, rmSync, writeFileSync } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 function setup() {
 	const dir = createTestDir();

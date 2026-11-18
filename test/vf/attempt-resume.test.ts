@@ -12,7 +12,7 @@ import { assertNotVerifierAttemptSession } from "../../src/vf/run/attempt-sessio
 import { cancelVerifiedRun, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut, verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
-import { isPidAlive } from "../../src/vf/supervisor/manifest.ts";
+import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 import { assert, createTestDir, sleep } from "../support/index.ts";
 import {
 	buildSupervisedRun,

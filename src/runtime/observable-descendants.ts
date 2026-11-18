@@ -6,7 +6,8 @@ import { directChildren } from "./observable-children.ts";
 import { type ObserverView, observableMembers, resolveObservedMember } from "./observed-members.ts";
 import { ownInboxPath } from "./parent-inbox.ts";
 import { topLevelTreeDirectory } from "./tree-identity.ts";
-import { type FamilyMember, isProcessAlive, loadTreeMembers } from "./tree-members.ts";
+import { isPidAlive } from "./pid-liveness.ts";
+import { type FamilyMember, loadTreeMembers } from "./tree-members.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
 import { parentIn, treePath, type TreeMember } from "./tree-view.ts";
 
@@ -85,7 +86,7 @@ export function loadObserverTree(
 		self,
 		parent: undefined,
 		children: directChildren().map(familyMember),
-		alive: isProcessAlive,
+		alive: isPidAlive,
 	});
 
 	const records = new Map(readMemberRecords(directory).map((record) => [record.id, record]));

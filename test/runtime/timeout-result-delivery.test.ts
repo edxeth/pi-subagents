@@ -2,14 +2,8 @@ import { routeSubagentOutcome } from "../../src/runtime/result-router.ts";
 import { formatSessionRef } from "../../src/runtime/final-context-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
-import {
-	afterEach,
-	assert,
-	describe,
-	it,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-} from "../support/index.ts";
+import { afterEach, assert, describe, it } from "../support/index.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 
 function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent {
 	return {

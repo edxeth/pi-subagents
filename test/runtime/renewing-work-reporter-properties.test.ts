@@ -1,6 +1,8 @@
 // Property tests of the outstanding-work writer (src/runtime/renewing-work-reporter.ts): over any sequence of
 // publishes and elapsed time, the transport sees the latest counts, renewal runs exactly while children or jobs run,
 // and stop clears once and silences it.
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import * as fc from "fast-check";

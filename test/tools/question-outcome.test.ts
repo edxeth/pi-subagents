@@ -28,18 +28,9 @@ import {
 	sidecar,
 	textOf,
 } from "../support/child-question.ts";
-import {
-	assert,
-	commandContext,
-	createDeferred,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	recordingUi,
-	toolContext,
-} from "../support/index.ts";
+import { assert, createDeferred, createTestDir, describe, it } from "../support/index.ts";
+import { commandContext, extensionContext, recordingUi, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import {
 	agentEndEvent,

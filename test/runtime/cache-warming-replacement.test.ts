@@ -1,18 +1,8 @@
 import { moduleAbortController } from "../../src/runtime/state.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	join,
-	mkdirSync,
-	resetSubagentStateForTest,
-	subagentsExtension,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest, subagentsExtension } from "../support/project.ts";
 
 function settleHandlers(recorder: ExtensionRecorder): number {
 	return recorder.handlers.get("agent_before_settle")?.length ?? 0;

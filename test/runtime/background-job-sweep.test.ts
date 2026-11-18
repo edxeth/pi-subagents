@@ -10,11 +10,7 @@ import {
 	writeJobRecord,
 } from "../../src/runtime/background-job-records.ts";
 import { startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
-import {
-	PS_IDENTITY_ARGS,
-	readProcessStart,
-	readProcessTableWithPs,
-} from "../../src/runtime/process-group-liveness.ts";
+import { readProcessStart, readProcessTableWithPs } from "../../src/runtime/process-group-liveness.ts";
 import {
 	formatJobSweepNotice,
 	isEmptyJobSweepNotice,
@@ -22,7 +18,8 @@ import {
 	sweepLeftoverJobs,
 } from "../../src/runtime/background-job-sweep.ts";
 import { mock } from "node:test";
-import { afterEach, assert, createTestDir, describe, extensionContext, it, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
 
 /** Long enough for a stop's SIGTERM to land and be seen on a loaded machine. */
 const WAIT_MS = 5000;
@@ -460,7 +457,6 @@ void describe("background job sweep", () => {
 		assert.equal(existsSync(admitted.logPath), true, "the admitted job's log stays");
 		assert.deepEqual(notice.prunedLogs, [], "nothing else was prunable");
 		assert.ok(fillers.every((path) => existsSync(path)));
-		assert.deepEqual(PS_IDENTITY_ARGS.length, 9);
 	});
 
 	void it("a clock stepped after the start makes both births unprovable: the job is reported, never signaled", async () => {

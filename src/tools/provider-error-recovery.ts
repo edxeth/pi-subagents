@@ -84,10 +84,6 @@ export class ProviderErrorRecoveryController {
 		}
 	}
 
-	getConsecutiveFailuresForTest(): number {
-		return this.consecutiveFailures;
-	}
-
 	handleProviderError(errorInfo: SubagentErrorInfo, ctx: ExtensionContext): void {
 		const token = this.supersedePendingTimer();
 		const failureNumber = this.consecutiveFailures + 1;

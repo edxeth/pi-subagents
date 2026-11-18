@@ -1,17 +1,6 @@
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	it,
-	join,
-	loadRegisteredToolNames,
-	mkdirSync,
-	resetSubagentStateForTest,
-	subagentDoneExtension,
-	subagentsExtension,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { loadRegisteredToolNames } from "../support/extension-load.ts";
+import { resetSubagentStateForTest, subagentDoneExtension, subagentsExtension } from "../support/project.ts";
 
 /**
  * A child whose agent has no `extensions:` list loads the mandatory child extension and, from the agent's extensions

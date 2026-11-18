@@ -1,6 +1,7 @@
 import { mock } from "node:test";
 import type { SessionCompactFailedEvent } from "@earendil-works/pi-coding-agent";
-import { assert, commandContext, describe, it } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { commandContext } from "../support/extension-context.ts";
 import {
 	assertNoExit,
 	cleanupRecoveryChild,

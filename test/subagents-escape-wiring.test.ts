@@ -4,16 +4,10 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { parentMessageSink } from "../src/runtime/parent-delivery.ts";
 import subagentsExtension from "../src/subagents.ts";
 import { writeVerifiedRunManifest } from "../src/vf/run/types.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	it,
-	resetSubagentStateForTest,
-	SubagentsExtensionHost,
-} from "./support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "./support/index.ts";
+import { extensionContext } from "./support/extension-context.ts";
+import { resetSubagentStateForTest } from "./support/project.ts";
+import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
 import { ADOPTION_SESSION_ID, adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
 
 /**

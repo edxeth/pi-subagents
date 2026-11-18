@@ -18,7 +18,9 @@ import {
 	takeReceipt,
 	writeLetter,
 } from "../../src/session/inbox.ts";
-import { assert, createTestDir, describe, extensionContext, ExtensionRecorder, it, sleep } from "../support/index.ts";
+import { assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { assistantMessage } from "../tools/agent-loop-messages.ts";
 import { inputEvent, sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
 

@@ -1,13 +1,30 @@
 {
 	"$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
 	"entry": ["src/index.ts"],
+	// Every test file is an entry point (`npm test` runs `test/**/*.test.ts`), so entry files get no free pass for their exports.
+	"includeEntryExports": true,
+	// Entry exports that something outside the import graph reads.
+	"ignoreExports": [
+		// Oxlint loads the default export of each plugin (`jsPlugins` in .oxlintrc.json).
+		{ "file": "tools/oxlint/anti-slop/index.ts", "exports": ["default"] },
+		{ "file": "tools/oxlint/pi-free/index.ts", "exports": ["default"] },
+		// node:test loads the default export of a reporter (the `test` script in package.json).
+		{ "file": "scripts/test-durations-reporter.mjs", "exports": ["default"] },
+		// Vendored with the anti-slop bundle, which stays byte-identical to upstream.
+		{ "file": "tools/oxlint/anti-slop/vendor/eslint-stylistic/padding-line-options.d.ts", "exports": ["MessageIds"] },
+		// Declarations of live-test-herdr-app.mjs exports that only .mjs scripts import.
+		{ "file": "scripts/live-test-herdr-app.d.mts", "exports": ["rootPiCommand", "footerOf"] }
+	],
 	// Vendored opt-in Effect rules. They stay unregistered because the repository does not depend on `effect`.
 	"ignorePatterns": ["tools/oxlint/anti-slop/effect/**"],
+	// Oxlint runs the tsrs binary for its type-aware rules (`options.typeAware` in .oxlintrc.json); nothing imports it.
+	"ignoreDependencies": ["tsrs"],
 	"dynamicallyLoaded": [
 		"src/launch/run-child.mjs",
 		"src/mux/herdr-core-reaper.mjs",
 		"scripts/live-vf-candidate-router.mjs",
 		"scripts/live-slow-check-fixture.mjs",
+		"scripts/test-durations-reporter.mjs",
 		"test/support/background-jobs-exiting-parent.ts",
 		"test/support/background-jobs-crashed-parent.ts"
 	],
@@ -18,8 +35,8 @@
 		{ "implements": "ExtensionAPI", "members": ["*"] },
 		{ "implements": "TUI", "members": ["*"] }
 	],
-	// The detached verifier supervisors (src/vf/supervisor/main.ts and verified-main.ts, spawned by path) run
-	// outside Pi, so their runtime import closure loads no Pi package. The pi-free zone lists that closure; a
+	// The detached verifier supervisor (src/vf/supervisor/verified-main.ts, spawned by path) runs
+	// outside Pi, so its runtime import closure loads no Pi package. The pi-free zone lists that closure; a
 	// pi-free file may value-import pi-free files only. Top-level `import type` / `export type` are erased at
 	// runtime and may reach anything; the inline `{ type X }` forms still load the module, and the oxlint rules
 	// for the same file list reject them (.oxlintrc.json: the override with the pi-free plugin). Zones match in
@@ -30,11 +47,9 @@
 				"name": "pi-free",
 				"patterns": [
 					"src/worktree/**",
-					"src/vf/supervisor/main.ts",
 					"src/vf/supervisor/verified-main.ts",
 					"src/vf/supervisor/attempt-worktrees.ts",
-					"src/vf/supervisor/manifest.ts",
-					"src/vf/supervisor/outcome-message.ts",
+					"src/vf/supervisor/atomic-write.ts",
 					"src/vf/supervisor/verified-settle.ts",
 					"src/vf/verifier/bridge-contract.ts",
 					"src/vf/verifier/bridge.ts",
@@ -44,11 +59,13 @@
 					"src/vf/run/types.ts",
 					"src/vf/flatten.ts",
 					"src/vf/model-ref.ts",
+					"src/launch/child-input.ts",
 					"src/agents/config-dir.ts",
 					"src/agents/definitions.ts",
 					"src/agents/message-rule-fields.ts",
 					"src/agents/message-rule-syntax.ts",
 					"src/agents/model-refs.ts",
+					"src/runtime/pid-liveness.ts",
 					"src/runtime/process-group-liveness.ts",
 					"src/session/session-json.ts",
 					"src/session/session.ts",

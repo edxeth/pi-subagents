@@ -9,13 +9,9 @@ import {
 } from "../../src/tools/message-renderers.ts";
 import { buildBatchToolResult } from "../../src/tools/subagent-batch-launch.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import {
-	assert,
-	ExtensionRecorder,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	waitForSubagentForTest,
-} from "../support/index.ts";
+import { assert } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../support/project.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../tools/overlay-harness.ts";
 import { recordingParent } from "./parent-messages.ts";

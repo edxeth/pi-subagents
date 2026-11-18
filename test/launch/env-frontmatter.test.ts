@@ -3,18 +3,20 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getBaseSubagentEnvVarsForTest,
 	it,
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
+	writeFileSync,
+} from "../support/index.ts";
+import {
+	getBaseSubagentEnvVarsForTest,
 	parseEnvStringForTest,
 	readSubagentLaunchMetadataForTest,
 	resetSubagentStateForTest,
 	resolveSubagentRuntimePathsForTest,
-	writeFileSync,
 	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 void describe("env frontmatter field", () => {
 	afterEach(() => {
@@ -118,11 +120,6 @@ void describe("env frontmatter field", () => {
 			paths.sessionDir,
 			join(childConfigDir, "sessions", `--${dir.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`),
 		);
-	});
-
-	void it("returns empty env record when no env field is set", () => {
-		const env = getBaseSubagentEnvVarsForTest(null);
-		assert.equal(env["FOO"], undefined);
 	});
 
 	void it("persists env in launch metadata", async () => {

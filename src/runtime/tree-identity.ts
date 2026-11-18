@@ -7,7 +7,7 @@ import { getSessionArtifactDir } from "../artifact-storage.ts";
 import { claimRootOwnership, holdsRootOwnership, releaseRootOwnership, type RootGrant } from "../session/root-owner.ts";
 import { readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
 import { ownInboxPath, parentInboxSlot } from "./parent-inbox.ts";
-import { isProcessAlive } from "./tree-members.ts";
+import { isPidAlive } from "./pid-liveness.ts";
 import { launchedTreeDirectory, type OwnMember, writeOwnRecord } from "./tree-membership.ts";
 
 /**
@@ -94,7 +94,7 @@ export function claimTopLevelSession(): boolean {
 
 	// The grant kept across a reload, while its token is still in the lock.
 	if (owner?.directory === directory && holdsRootOwnership(directory, owner.grant)) return true;
-	const ownership = claimRootOwnership(directory, { pid: process.pid, alive: isProcessAlive });
+	const ownership = claimRootOwnership(directory, { pid: process.pid, alive: isPidAlive });
 
 	if (!ownership.owned) {
 		current.owner = undefined;

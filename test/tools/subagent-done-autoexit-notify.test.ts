@@ -1,19 +1,17 @@
 import {
 	assert,
-	commandContext,
 	createTestDir,
 	describe,
-	extensionContext,
 	it,
 	join,
 	readFileSync,
-	recordingUi,
 	rmSync,
 	sleep,
-	subagentDoneExtension,
-	ExtensionRecorder,
 	writeFileSync,
 } from "../support/index.ts";
+import { commandContext, extensionContext, recordingUi } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { agentEndEvent, agentStartEvent, inputEvent, turnStartEvent } from "./extension-events.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 

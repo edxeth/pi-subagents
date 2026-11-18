@@ -9,7 +9,9 @@ import {
 	listPendingLetters,
 	writeReceipt,
 } from "../../src/session/inbox.ts";
-import { assert, createTestDir, describe, extensionContext, ExtensionRecorder, it, sleep } from "../support/index.ts";
+import { assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
 
 const SENDER: LetterSender = { inbox: "/s/root.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };

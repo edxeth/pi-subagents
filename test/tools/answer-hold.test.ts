@@ -8,16 +8,10 @@ import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/sess
 import { isEscapeKey } from "../../src/tools/answer-hold.ts";
 import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { answerLetters, type Child, type ChildEnv, loadChild, QUESTION, sidecar } from "../support/child-question.ts";
-import {
-	assert,
-	commandContext,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	recordingUi,
-	subagentDoneExtension,
-} from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { commandContext, extensionContext, recordingUi } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import { agentEndEvent, agentStartEvent, inputEvent, messageEndEvent } from "./extension-events.ts";
 

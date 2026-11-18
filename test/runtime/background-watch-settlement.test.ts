@@ -368,20 +368,35 @@ void describe("background watch settlement", { timeout: WALL_CLOCK_TIMEOUT_MS },
 		assert.equal(probe.calls(), callsAtSettlement, "a settled watch kept polling the group");
 	});
 
-	void it("leaves no pending kill escalation recorded on a child it finished", async () => {
+	// A finished generation leaves no kill escalation armed: the wrap-up replacement's spent budget is enforced at once.
+	void it("stops a wrap-up replacement at its first check after the hard budget, not after the previous escalation", async () => {
 		const startedAt = enableFakeClock();
-		const child = childWithPid();
+		const firstChild = childWithPid();
+		const replacement = childWithPid();
 		let groupExists = true;
-		const running = makeRunning(child, { timeoutBudget: { timeoutSeconds: 1 }, startTime: startedAt - 2000 });
+		const signals: Array<{ generation: "first" | "replacement"; signal: NodeJS.Signals }> = [];
+
+		const running = makeRunning(firstChild, {
+			timeoutBudget: { timeoutSeconds: 4 },
+			timeoutWarnThreshold: 50,
+			startTime: startedAt,
+		});
 
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
 				cleanupNoSessionSessionFile() {},
-				terminateBackgroundChildProcess(_current, signal) {
+				terminateBackgroundChildProcess(current, signal) {
+					const child = current.childProcess;
+					signals.push({ generation: child === firstChild ? "first" : "replacement", signal });
+
 					if (signal !== "SIGTERM") return;
 					groupExists = false;
-					child.emit("exit", 143);
+					child?.emit("exit", 143);
+				},
+				async restartForTimeoutWrapUp(current) {
+					current.childProcess = replacement;
+					groupExists = true;
 				},
 			},
 			new AbortController().signal,
@@ -398,11 +413,17 @@ void describe("background watch settlement", { timeout: WALL_CLOCK_TIMEOUT_MS },
 			},
 		);
 
-		await advanceClock(POLL_MS + 500);
-		const result = await watching;
+		// Wrap-up at 2 s stops the first generation; the hard budget runs out at 4 s.
+		await advanceClock(4000 + POLL_MS + 100);
 
-		assert.equal(result.timedOut, "timeout");
-		assert.equal(running.timeoutKillTimer, undefined);
+		assert.deepEqual(
+			signals.map(({ generation, signal }) => [generation, signal]),
+			[
+				["first", "SIGTERM"],
+				["replacement", "SIGTERM"],
+			],
+		);
+		assert.equal((await watching).timedOut, "timeout");
 	});
 
 	void it("does not rewrite a consumed timeout verdict when a late scan answer arrives", async () => {

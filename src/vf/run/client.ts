@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isPidAlive } from "../supervisor/manifest.ts";
+import { isPidAlive } from "../../runtime/pid-liveness.ts";
 import { resolveSupervisorRuntime } from "../supervisor/spawn.ts";
 import { defaultVerifierCachePath } from "../verifier/bridge.ts";
 import {

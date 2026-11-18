@@ -20,26 +20,12 @@ import {
 } from "../../src/runtime/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import { BACKGROUND_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import {
-	afterEach,
-	assert,
-	callableTools,
-	createTestDir,
-	type CustomMessageLike,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	piExecuteTool,
-	recordingUi,
-	rendererTheme,
-	runStartEvent,
-	startRun,
-	startSession,
-	stopSession,
-	toolContext,
-	waitUntil,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
+import { startRun, startSession, stopSession } from "../support/extension-load.ts";
+import { type CustomMessageLike, ExtensionRecorder } from "../support/extension-recorder.ts";
+import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
+import { rendererTheme } from "../support/theme.ts";
 
 /** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;
@@ -222,6 +208,16 @@ async function exitText(recorder: ExtensionRecorder, id: string): Promise<string
 	assert.ok(found);
 
 	return contentText(found.message.content);
+}
+
+/**
+ * What the started command wrote into its marker file, or "" while there is none. The shell creates the file
+ * before the command writes into it, so a reader that only waits for the file can see it empty.
+ */
+function markerText(dir: string): string {
+	const marker = join(dir, "marker");
+
+	return existsSync(marker) ? readFileSync(marker, "utf8") : "";
 }
 
 void describe("background_command policy: a job starts as the session's bash call", () => {
@@ -411,8 +407,8 @@ void describe("background_command policy in a Pi session with other extensions",
 
 			assert.equal(data.state, "running");
 			assert.equal(data.pid, undefined, "the earlier extension's bash runs it: no process group of this session");
-			await waitUntil(() => existsSync(join(dir, "marker")), "the command's start", WAIT_MS);
-			assert.equal(readFileSync(join(dir, "marker"), "utf8"), "yes", "the earlier extension's bash ran it");
+			await waitUntil(() => markerText(dir) !== "", "the command's output", WAIT_MS);
+			assert.equal(markerText(dir), "yes", "the earlier extension's bash ran it");
 			assert.equal(findJob(data.id ?? "")?.state, "running", "a job this session can stop");
 		} finally {
 			await stopAllJobs();
@@ -448,8 +444,8 @@ void describe("background_command policy in a Pi session with other extensions",
 
 			assert.equal(data.state, "running");
 			assert.equal(data.pid, undefined, "that bash runs it: no process group of this session");
-			await waitUntil(() => existsSync(join(dir, "marker")), "the command's start", WAIT_MS);
-			assert.equal(readFileSync(join(dir, "marker"), "utf8"), "yes", "that bash ran the command, once");
+			await waitUntil(() => markerText(dir) !== "", "the command's output", WAIT_MS);
+			assert.equal(markerText(dir), "yes", "that bash ran the command, once");
 			const job = findJob(data.id ?? "");
 			const shell = Number(readFileSync(join(dir, "shell.pid"), "utf8").trim());
 
@@ -564,8 +560,8 @@ void describe("background_command policy in a Pi session with other extensions",
 			const data = structured(await promptly(started));
 
 			assert.equal(data.pid, undefined, "the earlier extension's bash runs it: no process group of this session");
-			await waitUntil(() => existsSync(join(dir, "marker")), "the command's start", WAIT_MS);
-			assert.equal(readFileSync(join(dir, "marker"), "utf8"), "yes", "that bash ran the command, once");
+			await waitUntil(() => markerText(dir) !== "", "the command's output", WAIT_MS);
+			assert.equal(markerText(dir), "yes", "that bash ran the command, once");
 			assert.equal(findJob(data.id ?? "")?.state, "running", "a job this session tracks");
 		} finally {
 			await stopAllJobs();

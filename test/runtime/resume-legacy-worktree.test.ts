@@ -16,8 +16,8 @@ import {
 	SESSION_HEADER,
 	writeExecutable,
 	writeFileSync,
-	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
+import { writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 
 /**
  * A session launched before child worktrees existed has no

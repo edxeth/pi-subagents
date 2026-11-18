@@ -15,10 +15,8 @@ import { afterEach, beforeEach } from "node:test";
  * clears them around every test process-wide.
  *
  * Suites opt in explicitly. A registration is process-wide: node:test attaches
- * the hooks to the shared root suite, so in the combined `test/test.ts` run one
- * registration covers every suite in the process. Keep the harness support
- * suites at the end of `test/test.ts`: their own tests must not run before the
- * order-sensitive suites above them (see the timeout-wrap-up restart suite).
+ * the hooks to the shared root suite, so one registration covers every suite
+ * of the test file that makes it.
  */
 export const ISOLATED_AMBIENT_SPAWN_KEYS = [
 	"PI_SUBAGENT_AGENT",

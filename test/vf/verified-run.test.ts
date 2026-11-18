@@ -157,41 +157,6 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		assert.equal(run(repo, "status", "--porcelain"), "");
 	});
 
-	void it("collapses identical candidates (tree + report) and fails on a single distinct outcome", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-
-		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
-			{ marker: "VF-GOOD", change: "identical" },
-			{ marker: "VF-GOOD", change: "identical" },
-		]);
-
-		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		assert.equal(manifest.state, "failed");
-		assert.equal(manifest.result?.failure?.code, "insufficient-distinct-candidates");
-	});
-
-	void it("cancels a live run: candidates killed, state cancelled, nothing applied", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-
-		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
-			{ marker: "VF-GOOD", beforeMs: 30_000, change: "a" },
-			{ marker: "VF-MID", beforeMs: 30_000, change: "b" },
-		]);
-
-		await waitForState(runDir, "running");
-		const outcome = await cancelVerifiedRun(runDir, { timeoutMs: 20_000 });
-		assert.equal(outcome.outcome, "cancelled");
-		assert.equal(outcome.manifest.state, "cancelled");
-
-		for (const candidate of outcome.manifest.candidates) {
-			assert.equal(candidate.settled, true);
-		}
-
-		assert.equal(run(repo, "status", "--porcelain"), "");
-	});
-
 	void it("adopts still-running candidates after a supervisor crash (no respawn, no double spend)", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;

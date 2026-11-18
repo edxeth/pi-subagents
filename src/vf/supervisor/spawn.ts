@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { parseCommandWords } from "../../launch/child-command.ts";
 
@@ -27,10 +26,6 @@ export interface SupervisorRuntime {
 	/** Args before the entry script path (none for node/bun). */
 	preArgs: string[];
 	label: string;
-}
-
-export function getSupervisorMainPath(): string {
-	return fileURLToPath(new URL("./main.ts", import.meta.url));
 }
 
 export function resolveSupervisorRuntime(execPath: string = process.execPath): SupervisorRuntime {

@@ -1,3 +1,5 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "./support/index.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -488,7 +490,7 @@ void describe("live-test-herdr strict session reader", () => {
 		assert.throws(
 			() => validators.validateChildSession({ workDir: dir }, interactiveScenario, absent),
 			(error: NodeJS.ErrnoException) =>
-				error.code === "ENOENT" && error.message === `ENOENT: no such file or directory, open '${absent}'`,
+				error.code === "ENOENT" && error.path === absent && !/missing launch metadata/.test(error.message),
 		);
 	});
 

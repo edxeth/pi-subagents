@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
+import { endChildInput } from "../../launch/child-input.ts";
 import { parseJson, readJsonObject, readJsonString, type JsonValue } from "../../session/session-json.ts";
 import {
 	assertProbeRequest,
@@ -238,12 +239,8 @@ async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBrid
 
 	options.signal?.addEventListener("abort", onAbort, { once: true });
 
-	try {
-		child.stdin?.write(`${JSON.stringify(request)}\n`);
-		child.stdin?.end();
-	} catch {
-		// Child died before we could write; the exit path reports it.
-	}
+	// A child that died before it read the request breaks the pipe; the exit path reports it.
+	endChildInput(child.stdin, `${JSON.stringify(request)}\n`);
 
 	if (!exited) {
 		await new Promise<void>((resolve) => {

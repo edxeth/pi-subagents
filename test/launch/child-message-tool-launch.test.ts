@@ -3,13 +3,13 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getPersistedSessionParityArgsForTest,
 	it,
 	join,
 	mkdirSync,
 	SESSION_HEADER,
 	writeFileSync,
 } from "../support/index.ts";
+import { getPersistedSessionParityArgsForTest } from "../support/project.ts";
 
 /**
  * ADR 0006, item 7, and ticket 04: every child can message its parent, with or

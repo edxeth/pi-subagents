@@ -4,18 +4,14 @@ import { formatResumedSubagentText } from "../../src/runtime/running-registry.ts
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { afterEach, assert, describe, it } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
 import {
-	afterEach,
-	assert,
-	describe,
-	ExtensionRecorder,
 	getLaunchedSubagentResultForTest,
-	it,
-	type RecordedTool,
 	resetSubagentStateForTest,
 	setRunningSubagentForTest,
-	toolContext,
-} from "../support/index.ts";
+} from "../support/project.ts";
 import { sampleRecord } from "../support/worktree-records.ts";
 
 isolateAmbientSpawnGrant();
@@ -201,13 +197,8 @@ void describe("worktree notes in subagent launch results", () => {
 		);
 	});
 
-	void it("names the branch when an async resume restarts a worktree child", () => {
-		const base = { name: "code-writer" } as const;
-
-		assert.equal(
-			formatResumedSubagentText({ ...base, worktree: worktreeOf(BRANCH) }),
-			`Session "code-writer" resumed. ${WORKTREE_SENTENCE}`,
-		);
-		assert.equal(formatResumedSubagentText(base), 'Session "code-writer" resumed.');
+	// The text with a worktree is asserted through the real resume tool in resume-tool-worktree.test.ts.
+	void it("keeps the resume text of a child without a worktree free of a worktree note", () => {
+		assert.equal(formatResumedSubagentText({ name: "code-writer" }), 'Session "code-writer" resumed.');
 	});
 });

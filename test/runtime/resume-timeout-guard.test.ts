@@ -5,17 +5,9 @@ import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-
 import { writeSubagentLaunchMetadataEntry } from "../../src/session/session-files.ts";
 import { readSubagentTimeoutSidecar, writeSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
-import {
-	assert,
-	createTestDir,
-	ExtensionRecorder,
-	existsSync,
-	readFileSync,
-	type RecordedTool,
-	toolContext,
-	writeExecutable,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, existsSync, readFileSync, writeExecutable, writeFileSync } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
 
 const SPAWN_GRANT_VARS = [
 	"PI_SUBAGENT_SPAWNABLE",

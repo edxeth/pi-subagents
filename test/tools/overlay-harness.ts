@@ -58,6 +58,13 @@ export interface OverlayHarness {
 }
 
 /** Build an overlay wired to a recording UI and a recording runtime. */
+const createdOverlays: SubagentsOverlay[] = [];
+
+/** Dispose every overlay that `createOverlay` made, so a failed assertion cannot leave a refresh timer running. */
+export function disposeCreatedOverlays(): void {
+	for (const overlay of createdOverlays.splice(0)) overlay.dispose();
+}
+
 export function createOverlay(
 	options: { cwd?: string; runtime?: OverlayRuntimeOverrides; rows?: number } = {},
 ): OverlayHarness {
@@ -76,6 +83,8 @@ export function createOverlay(
 		runtime,
 		tui,
 	);
+
+	createdOverlays.push(overlay);
 
 	return { overlay, runtime, ui, tui, closed: () => closeCount > 0 };
 }

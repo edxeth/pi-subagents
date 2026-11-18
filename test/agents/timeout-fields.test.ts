@@ -7,9 +7,9 @@ import {
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
-	resetSubagentStateForTest,
 	writeFileSync,
 } from "../support/index.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();

@@ -2,21 +2,14 @@ import { ChildProcess } from "node:child_process";
 import type { RunningSubagent } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
 import { releaseVerifiedRunsForReload, shutdownSubagentsForParentExitWithRuntime } from "../../src/runtime/shutdown.ts";
+import { afterEach, assert, createTestDir, describe, existsSync, it, join, writeFileSync } from "../support/index.ts";
 import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	existsSync,
 	getCompletedSubagentResultForTest,
-	it,
-	join,
 	resetSubagentStateForTest,
 	routeDetachedSubagentCompletionForTest,
 	setRunningSubagentForTest,
 	shutdownSubagentsForTest,
-	writeFileSync,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 void describe("subagent shutdown policy", () => {
 	afterEach(() => {

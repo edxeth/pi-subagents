@@ -3,15 +3,17 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	getAgentListEntriesForTest,
 	it,
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
-	renderAgentListReminderForTest,
-	resetSubagentStateForTest,
 	writeFileSync,
 } from "../support/index.ts";
+import {
+	getAgentListEntriesForTest,
+	renderAgentListReminderForTest,
+	resetSubagentStateForTest,
+} from "../support/project.ts";
 import { VERIFIER_CANDIDATES_ENV_VAR } from "../../src/vf/criteria.ts";
 
 function loadDefinition(frontmatter: string) {

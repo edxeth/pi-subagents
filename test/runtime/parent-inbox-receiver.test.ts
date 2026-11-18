@@ -23,16 +23,9 @@ import { STOPPED_STATE } from "../../src/runtime/receipt-state.ts";
 import { memberIdForInbox, writeMemberRecord } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	sleep,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
 	inputEvent,
 	sessionShutdownEvent,

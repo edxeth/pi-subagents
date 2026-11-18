@@ -1,16 +1,9 @@
 import { getEventListeners } from "node:events";
 import { mock } from "node:test";
-import {
-	assert,
-	createTestDir,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	join,
-	rmSync,
-	subagentDoneExtension,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, it, join, rmSync, writeFileSync } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import { agentEndEvent, sessionBeforeCompactEvent, sessionShutdownEvent } from "./extension-events.ts";
 

@@ -2,18 +2,10 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../../src/runtime/background-jobs.ts";
 import { installJobWidget, jobWidgetLines } from "../../src/runtime/job-widget.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	recordingUi,
-	rendererTheme,
-	waitUntil,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { extensionContext, recordingUi } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { rendererTheme } from "../support/theme.ts";
 
 /** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;

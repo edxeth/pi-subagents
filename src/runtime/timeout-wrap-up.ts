@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
 import { buildAppendSystemInheritancePlan } from "../launch/append-system.ts";
 import { startHostedBackgroundChild } from "../launch/background-host.ts";
+import { endChildInput } from "../launch/child-input.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary.ts";
@@ -315,7 +316,7 @@ async function restartBackgroundWrapUpProcess(
 	const child = spawn(invocation.command, invocation.args, spawnOptions);
 
 	running.childProcess = child;
-	child.stdin?.end(launch.prompt);
+	endChildInput(child.stdin, launch.prompt);
 	child.unref();
 	child.stdout?.on("data", (chunk: Buffer) => {
 		running.stdoutTail = rememberTail(running.stdoutTail, chunk);

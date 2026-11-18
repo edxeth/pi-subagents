@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { formatRosterLine, formatStatusDigest, formatStepsView } from "../src/runtime/child-observation.ts";
 import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
-import { isPidAlive } from "../src/vf/supervisor/manifest.ts";
+import { isPidAlive } from "../src/runtime/pid-liveness.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { pollUntil, sleep } from "./live-test-poll.mjs";
 

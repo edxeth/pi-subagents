@@ -1,6 +1,7 @@
 import type { ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
-import { assert, describe, ExtensionRecorder, it } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import type { SubagentResult } from "../../src/types.ts";
 import { stripAnsi } from "./overlay-harness.ts";

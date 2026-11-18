@@ -89,7 +89,5 @@ void describe("subagent exit sidecars", () => {
 
 		assert.equal(existsSync(exitFile), false);
 		assert.equal(consumeSubagentExitSignal(sessionFile), null);
-		writeFileSync(exitFile, JSON.stringify({ type: "done", outputTokens: 3 }));
-		assert.equal(readFileSync(exitFile, "utf8"), JSON.stringify({ type: "done", outputTokens: 3 }));
 	});
 });

@@ -1,12 +1,9 @@
-import { readSubagentLaunchMetadata } from "./launch-metadata-reader.ts";
 import type {
 	ChildContextBoundaryEntryOptions,
 	PersistedSubagentLaunchMetadata,
-	StoredSubagentLaunchMetadata,
 	SubagentSessionMode,
 } from "./session-files.ts";
 import {
-	readSubagentExtensionEntry,
 	seedSubagentSessionFile,
 	writeChildContextBoundaryEntry,
 	writeSubagentExtensionEntry,
@@ -43,19 +40,11 @@ export class ChildSessionStorage {
 		writeSubagentExtensionEntry(this.path, extensions);
 	}
 
-	readExtensionEntry(): string[] | undefined {
-		return readSubagentExtensionEntry(this.path);
-	}
-
 	writeModelState(metadata: Pick<PersistedSubagentLaunchMetadata, "model" | "thinking">): void {
 		writeSubagentModelStateEntries(this.path, metadata);
 	}
 
 	async writeLaunchMetadataWhenReady(metadata: PersistedSubagentLaunchMetadata, timeoutMs = 5000): Promise<void> {
 		await writeSubagentLaunchMetadataEntryWhenReady(this.path, metadata, timeoutMs);
-	}
-
-	readLaunchMetadata(): StoredSubagentLaunchMetadata | undefined {
-		return readSubagentLaunchMetadata(this.path);
 	}
 }

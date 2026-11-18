@@ -20,19 +20,10 @@ import {
 } from "../../src/session/tree-directory.ts";
 import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	join,
-	sleep,
-	subagentDoneExtension,
-	toolContext,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, sleep } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { drive, mockExit, PAST_FORCED_EXIT_MS } from "../support/child-question.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 

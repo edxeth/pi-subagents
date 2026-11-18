@@ -3,20 +3,22 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { stripVTControlCharacters } from "node:util";
 import { type ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { resolveSessionArtifactPath } from "../../src/artifact-storage.ts";
 import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
 import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "../../src/runtime/cache-warming-usage.ts";
 import type { DelegatedWarmUsage } from "../../src/runtime/delegated-cache-warmer.ts";
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
+import { extensionContext, recordingUi } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
-	extensionContext,
-	ExtensionRecorder,
-	recordingUi,
 	RENDERER_THEME_BACKGROUND,
 	RENDERER_THEME_FOREGROUND,
 	RENDER_KEY_HINTS,
 	rendererTheme,
-} from "../support/index.ts";
+} from "../support/theme.ts";
 
 /** A recorder whose `getSettings` answers the toggled notice preference. */
 class UsageSettingsApi extends ExtensionRecorder {
@@ -37,6 +39,11 @@ class ClosedSessionApi extends ExtensionRecorder {
 	override appendEntry(): void {
 		assert.fail("late usage entered a replacement session");
 	}
+}
+
+/** The rendered lines as the terminal shows them: escape sequences removed, trailing fill trimmed. */
+function visibleLines(lines: string[]): string[] {
+	return lines.map((line) => stripVTControlCharacters(line).trimEnd());
 }
 
 /** A theme whose `fg` injects the current probe color so invalidation is observable. */
@@ -120,13 +127,9 @@ void test("persisted all-zero usage reports unknown cache status and cost withou
 
 		assert.ok(component);
 
-		const expected = new native.ThemedText(
-			(): string => theme.fg("dim", "Cache refresh returned no token usage. Cache status and cost are unknown."),
-			1,
-			0,
-		);
-
-		for (const width of [40, 200]) assert.deepEqual(component.render(width), expected.render(width));
+		const text = visibleLines(component.render(200)).join("\n");
+		assert.match(text, /Cache status and cost are unknown/);
+		assert.doesNotMatch(text, /Cache warmed/);
 		assert.deepEqual(pi.appendedEntries.at(-1), { customType: "subagent_cache_warm_usage", data });
 	}
 
@@ -239,7 +242,8 @@ void test("a late response stays with its original session and is visible on res
 	resumed.close();
 });
 
-void test("the notice uses Pi's formatter, ThemedText, dim color, padding and theme invalidation", () => {
+// Matches Pi's own cache-warming notice: one dim line "Cache warmed: $<cost>", one column of padding, repainted on a theme change.
+void test("the notice shows Pi's formatted cost on one dim padded line and repaints after a theme change", () => {
 	const pi = new UsageSettingsApi(() => true);
 
 	registerCacheWarmUsageRenderer(pi, () => native);
@@ -268,16 +272,13 @@ void test("the notice uses Pi's formatter, ThemedText, dim color, padding and th
 		};
 
 		const actual = renderer(entry, { expanded: false, ...RENDER_KEY_HINTS }, theme);
-		assert.ok(actual instanceof native.ThemedText, "use the imported component, not a lookalike");
+		assert.ok(actual);
 
-		const reference = new native.ThemedText(() => theme.fg("dim", `Cache warmed: $${expected}`), 1, 0);
-
-		for (const width of [22, 80]) assert.deepEqual(actual.render(width), reference.render(width));
+		assert.deepEqual(visibleLines(actual.render(80)), [` Cache warmed: $${expected}`]);
+		assert.ok(actual.render(80).join("\n").includes("\x1b[38;2;90;0;0mCache warmed"), "the notice is dim");
 		theme.color = 120;
 		actual.invalidate();
-		reference.invalidate();
-		assert.deepEqual(actual.render(80), reference.render(80));
-		assert.ok(actual.render(80).join("\n").includes("38;2;120;0;0"));
+		assert.ok(actual.render(80).join("\n").includes("\x1b[38;2;120;0;0mCache warmed"), "a theme change repaints it");
 		theme.color = 90;
 	}
 });

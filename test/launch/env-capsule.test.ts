@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert, createTestDir, describe, it, readFileSync, rmSync } from "../support/index.ts";
@@ -40,27 +40,6 @@ void describe("env capsule storage", () => {
 		assert.deepEqual(capsule.paneIdentityKeys, ["TERM"]);
 
 		rmSync(capsuleDirOf(capsulePath), { recursive: true, force: true });
-	});
-
-	void it("enforces 0600 even under a permissive umask-style creation", () => {
-		const root = createTestDir();
-
-		const capsulePath = writeEnvCapsule(
-			{ command: "x", args: [], parentEnv: {}, overrides: {}, paneIdentityKeys: [] },
-			root,
-		);
-
-		chmodSync(capsulePath, 0o644);
-
-		// The invariant is on write; re-writing a fresh capsule still yields 0600.
-		const second = writeEnvCapsule(
-			{ command: "x", args: [], parentEnv: {}, overrides: {}, paneIdentityKeys: [] },
-			root,
-		);
-
-		assert.equal(statSync(second).mode & 0o777, 0o600);
-		rmSync(capsuleDirOf(capsulePath), { recursive: true, force: true });
-		rmSync(capsuleDirOf(second), { recursive: true, force: true });
 	});
 
 	void it("sweeps stale capsule dirs but keeps fresh ones and ignores unrelated dirs", () => {

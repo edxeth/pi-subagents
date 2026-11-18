@@ -6,7 +6,9 @@ import { inboxPathForSession, listPendingLetters } from "../../src/session/inbox
 import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createTestDir, describe, ExtensionRecorder, it, toolContext } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 /**
  * The sender's tool refuses a member of an llm-as-a-verifier run, under its

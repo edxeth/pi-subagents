@@ -24,7 +24,7 @@ import {
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
 import { releaseAttemptClaims } from "../../src/vf/supervisor/attempt-worktrees.ts";
-import { isPidAlive } from "../../src/vf/supervisor/manifest.ts";
+import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
 import { assert, createTestDir, sleep } from "../support/index.ts";
 import { provisionAttemptRun } from "../support/attempt-runs.ts";
@@ -397,7 +397,11 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		await waitForVerifiedRunState(runDir, "running");
 		const outcome = await cancelVerifiedRun(runDir, { timeoutMs: 30_000 });
 		const manifest = outcome.manifest;
+		assert.equal(outcome.outcome, "cancelled");
 		assert.equal(manifest.state, "cancelled");
+
+		for (const candidate of manifest.candidates) assert.equal(candidate.settled, true, "every candidate was stopped");
+
 		assert.equal(manifest.result?.handoff, null);
 		assert.equal(manifest.result?.attempts?.length, 2, "every attempt was captured at the end");
 

@@ -9,19 +9,10 @@ import {
 	selectContextReminder,
 } from "../../src/tools/context-reminders.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import {
-	assert,
-	createTestDir,
-	ExtensionRecorder,
-	join,
-	readFileSync,
-	rmSync,
-	sleep,
-	subagentDoneExtension,
-	extensionContext,
-	writeFileSync,
-	type RecordedEntryData,
-} from "../support/index.ts";
+import { assert, createTestDir, join, readFileSync, rmSync, sleep, writeFileSync } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder, type RecordedEntryData } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import {
 	agentEndEvent,
 	agentStartEvent,

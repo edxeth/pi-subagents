@@ -14,8 +14,8 @@ import {
 	join,
 	readFileSync,
 	writeExecutable,
-	writeSubagentLaunchMetadataEntryForTest,
 } from "../support/index.ts";
+import { writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 /** Skills named by persisted metadata must exist in the test's own agent configuration. */

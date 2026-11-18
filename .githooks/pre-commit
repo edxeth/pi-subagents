@@ -1,13 +1,13 @@
 #!/bin/sh
-# Runs Oxfmt, Oxlint, Fallow, and the TypeScript typecheck on the exact
-# content of the commit.
+# Runs the fast checks on the exact content of the commit: Oxfmt, Oxlint
+# (lint and typecheck), Fallow, the file-size check, and the fast test tier.
 #
 # The checks run on a copy of the git index, not on the working tree, so
 # unstaged edits and untracked files cannot hide or cause a failure. The copy
 # reuses this checkout's node_modules through a symlink.
 #
-# File sizes and tests stay in `npm run verify`: the test suite takes
-# minutes, which is too slow for every commit.
+# The fast test tier (`npm run test:fast`) leaves out the test files that
+# took long in the last full run. The full suite runs in the pre-push hook.
 set -eu
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -28,10 +28,28 @@ git checkout-index --all --prefix="$snapshot/"
 ln -s "$repo_root/node_modules" "$snapshot/node_modules"
 cd "$snapshot"
 
-for script in format:check lint check:dead-code typecheck; do
+# The tests start Git and Pi themselves: they must not see the variables that
+# Git sets for a hook, or the launch facts of a Pi session that runs the commit.
+unset $(git rev-parse --local-env-vars)
+for name in $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' || true); do
+	unset "$name"
+done
+
+for script in format:check lint check:dead-code size; do
 	echo "pre-commit: npm run $script" >&2
 	if ! npm run --silent "$script"; then
 		echo "pre-commit: 'npm run $script' failed on the staged content. Fix the findings (for formatting: npm run format), stage the fixes, and commit again." >&2
 		exit 1
 	fi
 done
+
+if [ ! -f "$repo_root/node_modules/.cache/test-durations.json" ]; then
+	echo "pre-commit: no test durations are recorded yet, so the fast test tier is skipped. 'npm test' records them; the pre-push hook runs it." >&2
+	exit 0
+fi
+
+echo "pre-commit: npm run test:fast" >&2
+if ! npm run --silent test:fast; then
+	echo "pre-commit: 'npm run test:fast' failed on the staged content. Fix the failing tests, stage the fixes, and commit again." >&2
+	exit 1
+fi

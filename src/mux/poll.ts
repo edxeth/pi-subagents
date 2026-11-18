@@ -115,8 +115,6 @@ function interpretExitSidecar(data: JsonObject): PollResult {
 	return withUsage({ reason: "done" as const, exitCode: 0 });
 }
 
-export const pollForExitTestApi = { interpretExitSidecar };
-
 export function consumeSubagentExitSignal(sessionFile: string): PollResult | null {
 	const exitFile = getSubagentExitSidecarPath(sessionFile);
 

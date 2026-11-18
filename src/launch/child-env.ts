@@ -92,20 +92,6 @@ export function stripVolatileShellEnv(env: Record<string, string>): Record<strin
 	return Object.fromEntries(Object.entries(env).filter(([key]) => !volatileKeys.includes(key)));
 }
 
-/**
- * Extract pane identity from the pane shell's env. Only mux/terminal context is
- * taken; everything else (including secrets) is ignored so the pane's daemon
- * env can never override the parent snapshot.
- */
-export function pickPaneIdentityEnv(paneEnv: Record<string, string | undefined>): Record<string, string> {
-	return Object.fromEntries(
-		Object.entries(paneEnv).filter(
-			(entry): entry is [string, string] =>
-				Boolean(entry[1]) && PANE_IDENTITY_ENV_PATTERNS.some((pattern) => envNameMatchesPattern(entry[0], pattern)),
-		),
-	);
-}
-
 /** Build the parent env snapshot for capsule transport: denied names, launcher-only switches and shell bookkeeping removed. */
 export function buildParentEnvSnapshot(
 	env: Record<string, string | undefined> = process.env,

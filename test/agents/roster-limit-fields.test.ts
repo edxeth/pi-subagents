@@ -1,16 +1,7 @@
 import { getAgentListEntries, getAgentListSignature, renderAgentListReminder } from "../../src/agents/agent-list.ts";
 import { getEffectiveAgentDefinitions } from "../../src/agents/definitions.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	it,
-	join,
-	mkdirSync,
-	resetSubagentStateForTest,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 
 function writeLimitedAgent(dir: string, frontmatter: string): void {
 	const configDir = join(dir, "agent-root");

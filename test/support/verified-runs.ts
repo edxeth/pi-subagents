@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
-import { newRunId } from "../../src/vf/supervisor/run-client.ts";
+import { newRunId } from "../../src/vf/supervisor/run-id.ts";
 import {
 	createAttemptWorktrees,
 	describeAttemptSource,

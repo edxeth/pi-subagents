@@ -10,15 +10,8 @@ import { forgetOpenQuestion, openQuestion, recordOpenQuestion } from "../../src/
 import { noteChildQuestionShown } from "../../src/runtime/unanswered-child-questions.ts";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	describe,
-	it,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	waitForSubagentForTest,
-} from "../support/index.ts";
+import { afterEach, assert, describe, it } from "../support/index.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../support/project.ts";
 import { PARENT_INBOX, receiverHarness, textOf, waitFor } from "../support/message-receiver-harness.ts";
 
 /**

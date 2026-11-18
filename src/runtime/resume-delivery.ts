@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { once } from "node:events";
 import { startHostedBackgroundChild } from "../launch/background-host.ts";
+import { endChildInput } from "../launch/child-input.ts";
 import { getPiInvocation, getSubagentChildProcessEnv, type PiInvocation } from "../launch/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
@@ -64,11 +65,7 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput): Prom
 		throw notStarted(error instanceof Error ? error : new Error(String(error)));
 	}
 
-	if (input.expandedTask !== undefined) {
-		child.stdin?.end(input.expandedTask);
-	} else {
-		child.stdin?.end();
-	}
+	endChildInput(child.stdin, input.expandedTask);
 
 	child.unref();
 	input.running.childProcess = child;

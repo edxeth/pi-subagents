@@ -1,6 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { appendFileSync, copyFileSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import type {
 	SessionContentBlock,
@@ -38,8 +36,7 @@ function parseEntryLine(sessionFile: string, line: string, lineNumber: number): 
  *
  * This is the syntax-strict wire reader: a malformed line throws, and nothing
  * else is filtered. Header, partial, historical and unknown records all come
- * back untouched, so line counts stay aligned with `getEntryCount` and
- * `mergeNewEntries` copies records without losing fields. A line is only known
+ * back untouched, so line counts stay aligned with `getEntryCount`. A line is only known
  * to be JSON; narrow it with the `session-json.ts` readers before trusting a
  * field. It is deliberately not the SDK's `FileEntry`, which no parse here
  * establishes.
@@ -197,10 +194,6 @@ export function findLatestAssistantContextSnapshot(
 	return undefined;
 }
 
-export function findLatestAssistantContextTokens(entries: readonly JsonValue[]): number | undefined {
-	return findLatestAssistantContextSnapshot(entries)?.contextTokens;
-}
-
 /** A final response's text, with a notice appended when the model cut it off at its output token limit. */
 function withTruncationNotice(message: JsonObject, text: string): string {
 	if (getStopReason(message) !== "length") return text;
@@ -233,10 +226,6 @@ function findLastAssistantOutput(entries: readonly JsonValue[]): SubagentOutput 
 	return null;
 }
 
-export function findLastAssistantMessage(entries: readonly JsonValue[]): string | null {
-	return findLastAssistantOutput(entries)?.summary ?? null;
-}
-
 export function findLastSubagentOutputWithSource(entries: readonly JsonValue[]): SubagentOutput | null {
 	const assistantOutput = findLastAssistantOutput(entries);
 
@@ -257,50 +246,6 @@ export function findLastSubagentOutputWithSource(entries: readonly JsonValue[]):
 	}
 
 	return null;
-}
-
-export function findLastSubagentOutput(entries: readonly JsonValue[]): string | null {
-	return findLastSubagentOutputWithSource(entries)?.summary ?? null;
-}
-
-export function appendBranchSummary(
-	sessionFile: string,
-	branchPointId: string,
-	fromId: string | null,
-	summary: string,
-): string {
-	const id = randomBytes(4).toString("hex");
-
-	const entry = {
-		type: "branch_summary",
-		id,
-		parentId: branchPointId,
-		timestamp: new Date().toISOString(),
-		fromId: fromId ?? branchPointId,
-		summary,
-	};
-
-	appendFileSync(sessionFile, `${JSON.stringify(entry)}\n`, "utf8");
-
-	return id;
-}
-
-export function copySessionFile(sessionFile: string, destDir: string): string {
-	const id = randomBytes(4).toString("hex");
-	const dest = join(destDir, `subagent-${id}.jsonl`);
-	copyFileSync(sessionFile, dest);
-
-	return dest;
-}
-
-export function mergeNewEntries(sourceFile: string, targetFile: string, afterLine: number): JsonValue[] {
-	const entries = getNewEntries(sourceFile, afterLine);
-
-	for (const entry of entries) {
-		appendFileSync(targetFile, `${JSON.stringify(entry)}\n`, "utf8");
-	}
-
-	return entries;
 }
 
 function readSessionContentBlock(block: JsonObject): SessionContentBlock {

@@ -17,7 +17,8 @@ import { publishLetter } from "../../src/runtime/message-sender.ts";
 import { createLetterId, inboxPathForSession } from "../../src/session/inbox.ts";
 import { readJsonString } from "../../src/session/session-json.ts";
 import { answerLetters, exitedPid, QUESTION, sidecar } from "../support/child-question.ts";
-import { assert, subagentDoneExtension } from "../support/index.ts";
+import { assert } from "../support/index.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 
 /**
  * A question batched with another tool call in one model response, in a real
@@ -113,7 +114,14 @@ async function runBatch(
 	first: (probe: string) => ToolCall[] = questionAndWrite,
 ): Promise<BatchRun> {
 	const dir = await mkdtemp(join(tmpdir(), "pi-question-batch-"));
-	t.after(() => rm(dir, { recursive: true, force: true }));
+	let live: AgentSession | undefined;
+
+	// One hook, so the folder goes only after the session stopped writing into it.
+	t.after(async () => {
+		await live?.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
+		live?.dispose();
+		await rm(dir, { recursive: true, force: true });
+	});
 	const sessionFile = join(dir, "scout.jsonl");
 	const parentInbox = inboxPathForSession(join(dir, "parent.jsonl"));
 	const probe = join(dir, "probe.txt");
@@ -200,10 +208,7 @@ async function runBatch(
 		settingsManager: settings,
 	});
 
-	t.after(async () => {
-		await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
-		session.dispose();
-	});
+	live = session;
 	await session.bindExtensions({ mode: "print" });
 	onStart(run);
 	await session.prompt("Import the tables.");

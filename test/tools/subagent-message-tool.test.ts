@@ -13,15 +13,9 @@ import {
 	UNUSED_QUESTION_OUTCOME,
 	UNUSED_REPLY_DEADLINE_MS,
 } from "../support/question-outcome.ts";
-import {
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	toolContext,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, it } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 /** The text of a custom message's content, which Pi allows as a string or text blocks. */

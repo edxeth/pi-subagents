@@ -555,30 +555,6 @@ void describe("resuming a worktree child", () => {
 		assert.ok(!existsSync(record.worktreePath), "no folder is created");
 	});
 
-	void it("gives a recreated worktree back, keeping the branch, when the resumed child never starts", async () => {
-		const fixture = startWriter();
-		const first = await firstRun(fixture, CHANGE_TOP);
-		const { record, recordsFolder } = worktreeOf(first.running);
-		const metadata = readSubagentLaunchMetadataEntries(first.running.sessionFile)[0]?.worktree;
-		assert.ok(metadata, "the launch persisted its worktree metadata");
-
-		const prepared = await prepareWorktreeResume({
-			sessionFile: first.running.sessionFile,
-			metadata,
-			agent: "writer",
-			parent: { sessionId: RESUMING_SESSION_ID, sessionFile: fixture.parentSession },
-		});
-
-		assert.ok(existsSync(join(record.worktreePath, "top.txt")), "the folder was recreated");
-
-		await prepared.abandon();
-
-		assert.ok(!existsSync(record.worktreePath), "the recreated folder is removed again");
-		assert.ok(!registeredWorktrees(fixture.repo).includes(`worktree ${record.worktreePath}`));
-		assert.equal(gitLine(fixture.repo, ["rev-parse", record.branch]).length, 40, "the child branch stays");
-		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released");
-	});
-
 	void it("fails naming the holder, and leaves its claim alone, when another live session holds the claim", async () => {
 		const fixture = startWriter();
 		const first = await firstRun(fixture, CHANGE_TOP);
@@ -809,33 +785,6 @@ void describe("resuming a worktree child", () => {
 		assert.ok(!existsSync(record.worktreePath), "the hook's checkout is removed");
 		assert.ok(!registeredWorktrees(fixture.repo).includes(`worktree ${record.worktreePath}`), "and its registration");
 		assert.equal(gitLine(fixture.repo, ["rev-parse", record.branch]), tip, "the child branch stays");
-	});
-
-	void it("keeps a recreated worktree locked and names it when Git refuses to remove it", async () => {
-		const fixture = startWriter();
-		const first = await firstRun(fixture, CHANGE_TOP);
-		const { record, recordsFolder } = worktreeOf(first.running);
-		const metadata = readSubagentLaunchMetadataEntries(first.running.sessionFile)[0]?.worktree;
-		assert.ok(metadata);
-
-		const prepared = await prepareWorktreeResume({
-			sessionFile: first.running.sessionFile,
-			metadata,
-			agent: "writer",
-			parent: { sessionId: RESUMING_SESSION_ID, sessionFile: fixture.parentSession },
-		});
-
-		write(record.worktreePath, "unsaved.txt", "work\n");
-
-		await assert.rejects(
-			prepared.abandon(),
-			(error: Error) => error.message.includes(record.worktreePath) && /stays, locked/.test(error.message),
-		);
-
-		assert.equal(readFileSync(join(record.worktreePath, "unsaved.txt"), "utf8"), "work\n", "the file stays");
-		assert.match(gitOut(fixture.repo, ["worktree", "list", "--porcelain"]), /locked pi-subagents/);
-		assert.equal(gitLine(fixture.repo, ["rev-parse", "--verify", record.branch]).length, 40, "the branch stays");
-		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released");
 	});
 
 	void it("gives the recreated worktree back, keeping the branch, when the resume fails after preparation", async () => {

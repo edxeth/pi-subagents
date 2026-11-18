@@ -31,7 +31,7 @@ import {
 import { findRunningSubagent } from "../runtime/running-registry.ts";
 import { installTaskScope } from "../runtime/task-scope.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION, readChildStateSidecar } from "../session/child-state-sidecar.ts";
-import { isPidAlive } from "../vf/supervisor/manifest.ts";
+import { isPidAlive } from "../runtime/pid-liveness.ts";
 import { registerTranscriptExportCleanup, transcriptView } from "./subagent-transcript-export.ts";
 import { SUBAGENT_STATUS_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 

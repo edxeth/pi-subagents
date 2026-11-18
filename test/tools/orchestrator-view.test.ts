@@ -33,20 +33,16 @@ import {
 } from "../../src/tools/overlay/orchestrator-view.ts";
 import { registerSubagentsView, SubagentsOverlay } from "../../src/tools/subagents-view.ts";
 import { sessionShutdownEvent } from "./extension-events.ts";
+import { assert, createTestDir, it, describe, FixtureTui } from "../support/index.ts";
 import {
-	assert,
 	commandContext,
-	createTestDir,
 	customMounted,
 	extensionContext,
-	it,
-	describe,
 	recordingUi,
 	customResolving,
 	type ExtensionContextOverrides,
-	ExtensionRecorder,
-	FixtureTui,
-} from "../support/index.ts";
+} from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 type SnapshotOverrides = Partial<OrchestratorSnapshot>;
 
@@ -375,7 +371,6 @@ void describe("orchestrator overlay", () => {
 			assert.match(lines.join("\n"), /children|Blocked/);
 			assert.match(lines.join("\n"), /Enter select/);
 			assert.match(lines.join("\n"), /Esc close/);
-			assert.match(lines.join("\n"), /Default for new|Start a fresh|Enter|Esc/);
 		} finally {
 			overlay.dispose();
 		}

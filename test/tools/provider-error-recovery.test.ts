@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
-import { extensionContext, recordingUi } from "../support/index.ts";
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
+import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import {
 	formatCountdown,
 	formatRecoveryExhaustedMessage,
@@ -130,7 +132,6 @@ void describe("provider error recovery", () => {
 			assert.deepEqual(h.sentMessages, []);
 			assert.deepEqual(h.exitSignals, []);
 			assert.equal(h.shutdowns, 0);
-			assert.equal(h.controller.getConsecutiveFailuresForTest(), 0);
 		} finally {
 			mock.timers.reset();
 		}
@@ -145,14 +146,17 @@ void describe("provider error recovery", () => {
 			mock.timers.tick(5);
 			h.error("second retryable provider error");
 
+			// The second error supersedes the first window: no nudge until 30 ms after it.
 			mock.timers.tick(29);
 			assert.deepEqual(h.sentMessages, []);
-			assert.equal(h.controller.getConsecutiveFailuresForTest(), 0);
 
+			// Both errors count as the first failure, so its 30 ms window sends one nudge.
 			mock.timers.tick(1);
-			assert.equal(h.controller.getConsecutiveFailuresForTest(), 1);
 			assert.deepEqual(h.sentMessages, ["continue"]);
-			assert.equal(h.controller.getConsecutiveFailuresForTest(), 1);
+
+			mock.timers.tick(200);
+			assert.deepEqual(h.sentMessages, ["continue"]);
+			assert.deepEqual(h.exitSignals, []);
 		} finally {
 			mock.timers.reset();
 		}
@@ -173,33 +177,6 @@ void describe("provider error recovery", () => {
 			assert.deepEqual(h.sentMessages, ["continue"]);
 			mock.timers.tick(1);
 			assert.deepEqual(h.sentMessages, ["continue", "continue"]);
-			assert.equal(h.controller.getConsecutiveFailuresForTest(), 2);
-		} finally {
-			mock.timers.reset();
-		}
-	});
-
-	void it("does NOT reset the chain on a transient successful message between errors", () => {
-		// Regression: a flaky provider often lets the agent get off one successful
-		// tool call before the connection drops again. That single non-error
-		// assistant message must not snap the failure counter back to 0, or the
-		// recovery loops forever (always "failure 1"). Escalation is driven only by
-		// error agent_ends; a real recovery resets via the successful agent_end path.
-		mock.timers.enable({ apis: ["setTimeout"] });
-
-		try {
-			const h = createHarness();
-
-			// failure 1 -> nudge
-			h.error("first stable failure");
-			mock.timers.tick(30);
-			assert.deepEqual(h.sentMessages, ["continue"]);
-
-			// failure 2 -> nudge (no reset in between, even though no message fires here)
-			h.error("second stable failure");
-			mock.timers.tick(60);
-			assert.deepEqual(h.sentMessages, ["continue", "continue"]);
-			assert.equal(h.controller.getConsecutiveFailuresForTest(), 2);
 		} finally {
 			mock.timers.reset();
 		}

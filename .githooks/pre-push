@@ -1,0 +1,53 @@
+#!/bin/sh
+# Runs the full gate (`npm run verify`) on every commit that the push sends.
+#
+# Each pushed commit is checked on a copy of its own content, not on the
+# working tree, so uncommitted edits cannot hide or cause a failure. The copy
+# reuses this checkout's node_modules through a symlink. The run takes
+# minutes and uses every core: push with nothing else heavy running.
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+
+if [ ! -d "$repo_root/node_modules" ]; then
+	echo "pre-push: $repo_root/node_modules is missing. Run 'bun install' in this checkout, then push again." >&2
+	exit 1
+fi
+
+# Git writes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>.
+# A deleted ref has a local sha of zeros and nothing to check.
+commits=$(while read -r _local_ref local_sha _remote_ref _remote_sha; do
+	case "$local_sha" in
+	*[!0]*) echo "$local_sha" ;;
+	esac
+done | sort -u)
+
+[ -n "$commits" ] || exit 0
+
+# `pwd -P` resolves symlinks such as macOS /var -> /private/var, so the tools
+# see one physical path for the project root.
+work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/pi-subagents-pre-push.XXXXXX")" && pwd -P)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+for commit in $commits; do
+	mkdir "$work/$commit"
+	git -C "$repo_root" archive "$commit" | tar -x -C "$work/$commit"
+	ln -s "$repo_root/node_modules" "$work/$commit/node_modules"
+done
+
+# The tests start Git and Pi themselves: they must not see the variables that
+# Git sets for a hook, or the launch facts of a Pi session that runs the push.
+unset $(git rev-parse --local-env-vars)
+for name in $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' || true); do
+	unset "$name"
+done
+
+for commit in $commits; do
+	echo "pre-push: npm run verify on $commit" >&2
+	if ! (cd "$work/$commit" && npm run --silent verify); then
+		echo "pre-push: 'npm run verify' failed on commit $commit. Fix the failure, commit the fix, and push again." >&2
+		exit 1
+	fi
+done

@@ -8,7 +8,7 @@ import {
 } from "../../src/tools/message-renderers.ts";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import type { MessageKind } from "../../src/session/inbox.ts";
-import { ExtensionRecorder, type CustomMessageLike } from "../support/index.ts";
+import { ExtensionRecorder, type CustomMessageLike } from "../support/extension-recorder.ts";
 import { assert, describe, it } from "../support/index.ts";
 import { stripAnsi } from "./overlay-harness.ts";
 import {

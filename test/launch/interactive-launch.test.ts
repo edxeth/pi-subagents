@@ -11,9 +11,7 @@ import {
 	createSessionFile,
 	createTestDir,
 	describe,
-	enforceAgentFrontmatterForTest,
 	existsSync,
-	extensionContext,
 	HERDR_CORE_APP_LABELS,
 	herdrCoreCalls,
 	it,
@@ -23,13 +21,14 @@ import {
 	mkdirSync,
 	readNonEmptyFileEventually,
 	readFileSync,
-	readSubagentLaunchMetadataForTest,
 	SESSION_HEADER,
 	USER_MSG,
 	writeExecutable,
 	useOnlyFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { enforceAgentFrontmatterForTest, readSubagentLaunchMetadataForTest } from "../support/project.ts";
 
 function clearLaunchEnv(): void {
 	delete process.env.PI_SUBAGENT_HERDR_PLACEMENT;

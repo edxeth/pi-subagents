@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { createAnswerWaitDeclaration } from "../../src/tools/answer-wait-declaration.ts";
 import { PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../../src/tools/timeout-reminders.ts";
-import { afterEach, assert, createTestDir, ExtensionRecorder, subagentDoneExtension } from "../support/index.ts";
+import { afterEach, assert, createTestDir } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 
 const RUN_STARTED_AT = 1_700_000_000_000;
 

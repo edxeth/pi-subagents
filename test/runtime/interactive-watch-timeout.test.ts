@@ -412,11 +412,11 @@ void describe("interactive watcher timeout outcome", () => {
 		// SAFETY: the watcher reads setTimeout from globalThis; a counting
 		// delegate with the same call shape is the only way to observe the
 		// deadline clock's timer arming from a test.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
 		const counting = ((...args: Parameters<RealSetTimeout>) => {
 			armedTimers += 1;
 
 			return realSetTimeout(...args);
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
 		}) as RealSetTimeout;
 
 		globalThis.setTimeout = counting;

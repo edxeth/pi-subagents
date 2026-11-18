@@ -14,16 +14,9 @@ import {
 import { seedSubagentSessionFile } from "../../src/session/session-files.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	ExtensionRecorder,
-	it,
-	sleep,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent } from "../tools/extension-events.ts";
 
 /**

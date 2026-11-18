@@ -4,17 +4,10 @@ import { writeSubagentLaunchMetadataEntry } from "../../src/session/session-file
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { detailsOf } from "./report-details.ts";
-import {
-	assert,
-	createTestDir,
-	ExtensionRecorder,
-	getSubagentBatchStopMetadataForTest,
-	type RecordedTool,
-	resetSubagentStateForTest,
-	toolContext,
-	writeExecutable,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, writeExecutable, writeFileSync } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import { getSubagentBatchStopMetadataForTest, resetSubagentStateForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();

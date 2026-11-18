@@ -1,3 +1,6 @@
+// The light test baseline: the environment reset and the helpers that load neither the extension nor Pi.
+// A helper that loads them lives in its own module (project.ts, extension-*.ts, pi-execute-tool.ts,
+// subagents-extension-host.ts, theme.ts), so a suite pays for that load only when it imports it.
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the recursion guard must evaluate before any support export
 import "./pi-child-recursion-guard.ts";
 
@@ -12,23 +15,9 @@ export * from "./fixtures.ts";
 
 export * from "./node.ts";
 
-export * from "./project.ts";
-
-export * from "./extension-load.ts";
-
 export * from "./prepared-launch.ts";
 
 export * from "./message-collector.ts";
-
-export * from "./extension-recorder.ts";
-
-export * from "./pi-execute-tool.ts";
-
-export * from "./subagents-extension-host.ts";
-
-export * from "./extension-context.ts";
-
-export * from "./theme.ts";
 
 export * from "./tui-stub.ts";
 

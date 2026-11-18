@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOverlay, renderText } from "./overlay-harness.ts";
-import { afterEach, assert, describe, it, resetSubagentStateForTest } from "../support/index.ts";
+import { afterEach, assert, describe, it } from "../support/index.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 
 interface AgentDirFixture {
 	dir: string;

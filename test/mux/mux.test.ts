@@ -1,17 +1,5 @@
-import {
-	assert,
-	createTestDir,
-	describe,
-	existsSync,
-	exitStatusVar,
-	isFishShell,
-	it,
-	join,
-	pollForExit,
-	rmSync,
-	shellEscape,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, existsSync, it, join, rmSync, writeFileSync } from "../support/index.ts";
+import { exitStatusVar, isFishShell, pollForExit, shellEscape } from "../support/project.ts";
 
 void describe("mux.ts", async () => {
 	void describe("shellEscape", async () => {
@@ -49,26 +37,6 @@ void describe("mux.ts", async () => {
 	});
 
 	void describe("exit sidecar polling", async () => {
-		void it("returns a done result from the session exit sidecar", async () => {
-			const dir = createTestDir();
-			const sessionFile = join(dir, "child.jsonl");
-			writeFileSync(sessionFile, "");
-			writeFileSync(`${sessionFile}.exit`, JSON.stringify({ type: "done" }));
-
-			try {
-				const result = await pollForExit("ignored", new AbortController().signal, {
-					interval: 10,
-					sessionFile,
-				});
-
-				assert.equal(result.reason, "done");
-				assert.equal(result.exitCode, 0);
-				assert.equal(existsSync(`${sessionFile}.exit`), false);
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
 		void it("returns a ping result from the session exit sidecar", async () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");

@@ -3,16 +3,9 @@ import { describe, it } from "node:test";
 import { resumeSubagentSession } from "../../src/runtime/resume-service.ts";
 import { SUBAGENT_COMPLETION_ENTRY } from "../../src/tools/context-reminders.ts";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/tools/resume-tool.ts";
-import {
-	assert,
-	createTestDir,
-	ExtensionRecorder,
-	existsSync,
-	type RecordedTool,
-	toolContext,
-	writeExecutable,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, existsSync, writeExecutable, writeFileSync } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
 import { detailsOf } from "./report-details.ts";
 
 const SPAWN_GRANT_VARS = [

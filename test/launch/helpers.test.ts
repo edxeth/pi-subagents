@@ -1,4 +1,5 @@
-import { assert, buildPiPromptArgsForTest, describe, getShellReadyDelayMs, it } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { buildPiPromptArgsForTest, getShellReadyDelayMs } from "../support/project.ts";
 
 void describe("launch helpers", () => {
 	void it("uses a configurable shell-ready delay", () => {

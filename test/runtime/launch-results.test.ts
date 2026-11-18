@@ -3,32 +3,24 @@ import type {
 	BeforeAgentStartEventResult,
 	SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
 	getAgentListEntriesForTest,
 	getAgentListSignatureForTest,
 	getCompletedSubagentResultForTest,
 	getLaunchedSubagentResultForTest,
 	getSubagentBatchStopMetadataForTest,
-	it,
-	join,
 	markSubagentBatchBlockingForTest,
-	mkdirSync,
 	renderAgentListReminderForTest,
 	requestSubagentBatchStopForTest,
 	resetSubagentStateForTest,
 	routeDetachedSubagentCompletionForTest,
 	setRunningSubagentForTest,
 	subagentsExtension,
-	toolContext,
 	waitForSubagentForTest,
-	writeFileSync,
-} from "../support/index.ts";
+} from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { rosterField } from "../support/roster-field.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";

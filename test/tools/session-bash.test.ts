@@ -2,20 +2,10 @@ import { createBashToolDefinition, type ExtensionAPI } from "@earendil-works/pi-
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { registerSessionBash, type SessionBash } from "../../src/tools/session-bash.ts";
-import {
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	extensionContext,
-	it,
-	runStartEvent,
-	startRun,
-	startSession,
-	stopSession,
-	toolContext,
-	writeExecutable,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
+import { extensionContext, runStartEvent, toolContext } from "../support/extension-context.ts";
+import { startRun, startSession, stopSession } from "../support/extension-load.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 interface Session {
 	recorder: ExtensionRecorder;

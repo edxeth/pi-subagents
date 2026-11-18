@@ -1,12 +1,7 @@
-import {
-	afterEach,
-	assert,
-	describe,
-	ExtensionRecorder,
-	it,
-	resetSubagentStateForTest,
-	toolContext,
-} from "../support/index.ts";
+import { afterEach, assert, describe, it } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();

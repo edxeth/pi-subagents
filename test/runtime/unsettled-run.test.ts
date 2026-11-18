@@ -1,6 +1,8 @@
 import { type AgentSettledEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { trackUnsettledRun, type UnsettledRunSlot } from "../../src/runtime/unsettled-run.ts";
-import { assert, describe, ExtensionRecorder, extensionContext, it } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
 /**
  * The run gate `src/runtime/unsettled-run.ts` keeps per consumer across

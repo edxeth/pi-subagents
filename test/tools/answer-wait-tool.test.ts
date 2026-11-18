@@ -16,7 +16,8 @@ import {
 	type ToolResult,
 	textOf,
 } from "../support/child-question.ts";
-import { assert, describe, it, sleep, toolContext } from "../support/index.ts";
+import { assert, describe, it, sleep } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
 import { beforeSettleEvent } from "./extension-events.ts";
 
 /**

@@ -217,17 +217,20 @@ void describe("run-child launcher", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	for (const { forwardSignals, expected } of [
-		{ forwardSignals: false, expected: "1" },
-		{ forwardSignals: undefined, expected: "2" },
+	// Each case sends the child exactly one SIGTERM. A group signal to a forwarding launcher sends two, and the
+	// kernel merges two pending signals into one when the child has not run in between, so that count is not a fact.
+	for (const { forwardSignals, toGroup, name } of [
+		{ forwardSignals: false, toGroup: true, name: "delivers a group SIGTERM to the child once without forwarding" },
+		{ forwardSignals: undefined, toGroup: false, name: "forwards a SIGTERM sent to the launcher alone to the child" },
 	]) {
-		void it(`delivers a group SIGTERM to the child ${expected === "1" ? "once without forwarding" : "twice when forwarding"}`, async () => {
+		void it(name, async () => {
 			const dir = createTestDir();
 			const countFile = join(dir, "count.txt");
 
-			// The child counts SIGTERMs for a moment, records the count and exits as Pi does after its shutdown.
+			// The child counts SIGTERMs for a moment, records the count and exits as Pi does after its shutdown. With no
+			// signal at all it gives up and records zero.
 			const childScript =
-				"let n = 0; process.on('SIGTERM', () => { if (++n === 1) setTimeout(() => { require('node:fs').writeFileSync(process.argv[1], String(n)); process.exit(143); }, 300); }); process.stdout.write('ready\\n'); setInterval(() => {}, 1000);";
+				"let n = 0; const end = () => { require('node:fs').writeFileSync(process.argv[1], String(n)); process.exit(143); }; process.on('SIGTERM', () => { if (++n === 1) setTimeout(end, 300); }); setTimeout(end, 10000); process.stdout.write('ready\\n');";
 
 			const capsule: Parameters<typeof writeEnvCapsule>[0] = {
 				command: process.execPath,
@@ -252,10 +255,10 @@ void describe("run-child launcher", () => {
 			assert.match(String(ready), /ready/);
 			assert.ok(launcher.pid);
 
-			process.kill(-launcher.pid, "SIGTERM");
+			process.kill(toGroup ? -launcher.pid : launcher.pid, "SIGTERM");
 			const [code] = await exited;
 
-			assert.equal(readFileSync(countFile, "utf8"), expected);
+			assert.equal(readFileSync(countFile, "utf8"), "1");
 			assert.equal(code, 143, "the launcher outlives the signal and mirrors the child's exit");
 			rmSync(dir, { recursive: true, force: true });
 		});

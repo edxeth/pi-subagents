@@ -10,7 +10,8 @@ import {
 import { createSendLedger } from "../runtime/message-send-ledger.ts";
 import { launchedParentGone } from "../runtime/parent-presence.ts";
 import { installChildTreeMembership } from "../runtime/tree-membership.ts";
-import { isProcessAlive, type TreeSources } from "../runtime/tree-members.ts";
+import { isPidAlive } from "../runtime/pid-liveness.ts";
+import { type TreeSources } from "../runtime/tree-members.ts";
 import { resolveTreeRecipient } from "../runtime/tree-send.ts";
 import type { TreeMember } from "../runtime/tree-view.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
@@ -151,7 +152,7 @@ export function installChildMessaging(
 		self,
 		parent,
 		children: spawns ? (messageFamily()?.children() ?? []) : [],
-		alive: isProcessAlive,
+		alive: isPidAlive,
 	});
 
 	const ledger = createSendLedger(() => directory, self.id);

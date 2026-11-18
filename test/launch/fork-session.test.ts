@@ -10,28 +10,30 @@ import {
 	createTestDir,
 	describe,
 	existsSync,
-	findLastAssistantMessage,
+	it,
+	join,
+	readSessionEntryObjects,
+	MODEL_CHANGE,
+	SESSION_HEADER,
+	USER_MSG,
+	writeFileSync,
+} from "../support/index.ts";
+import {
+	findLastSubagentOutputWithSource,
 	getCompletedSubagentResultForTest,
 	getLaunchedSubagentResultForTest,
 	getStartedSubagentDetailsForTest,
 	getTerminalAssistantSummaryAfterLaunchForTest,
 	getTerminalAssistantSummaryForTest,
 	isMissingOptionalDependencyForTest,
-	it,
-	join,
-	readSessionEntryObjects,
-	MODEL_CHANGE,
 	markSubagentBatchBlockingForTest,
 	renderSubagentWidgetForTest,
 	resetSubagentStateForTest,
 	routeDetachedSubagentCompletionForTest,
-	SESSION_HEADER,
 	seedSubagentSessionFileForTest,
 	setRunningSubagentForTest,
-	USER_MSG,
 	waitForSubagentForTest,
-	writeFileSync,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 function readFirstText(result: { content: readonly { type: string; text?: string }[] }): string {
 	const item = result.content[0];
@@ -131,7 +133,7 @@ void describe("fork session launch behavior", () => {
 		];
 
 		assert.equal(getTerminalAssistantSummaryAfterLaunchForTest(seededEntries, 2), newSummary);
-		assert.equal(findLastAssistantMessage(seededEntries.slice(2)), newSummary);
+		assert.equal(findLastSubagentOutputWithSource(seededEntries.slice(2))?.summary, newSummary);
 		assert.equal(getTerminalAssistantSummaryAfterLaunchForTest(seededEntries, seededEntries.length), null);
 		assert.equal(getTerminalAssistantSummaryForTest(seededEntries.slice(0, 2)), oldSummary);
 	});

@@ -17,16 +17,8 @@ import {
 	buildOrchestratorSessionState,
 	readOrchestratorSessionState,
 } from "../../src/session/orchestrator-state.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	it,
-	join,
-	type RecordedEntryData,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
+import { ExtensionRecorder, type RecordedEntryData } from "../support/extension-recorder.ts";
 import { beforeAgentStartEvent } from "../tools/extension-events.ts";
 
 function createRuntime(

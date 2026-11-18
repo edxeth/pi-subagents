@@ -5,7 +5,7 @@ import { shouldUseBackgroundLaunch } from "../../src/launch/policy.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { getLiveSlotCount } from "../../src/runtime/spawn-width.ts";
 import { isTerminalRunState, readVerifiedRunManifest } from "../../src/vf/run/types.ts";
-import { isPidAlive } from "../../src/vf/supervisor/manifest.ts";
+import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 import { markInitialPromptLaunchComplete } from "../../src/tools/startup-invocation.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import { applySynchronousLaunchPolicy, getBackgroundAutoExitWarning } from "../../src/tools/policy.ts";
@@ -16,23 +16,22 @@ import {
 	afterEach,
 	createTestDir,
 	describe,
-	ExtensionRecorder,
-	extensionContext,
-	getLaunchedSubagentResultForTest,
 	it,
 	join,
 	mkdirSync,
-	recordingUi,
-	type RecordedTool,
-	rendererTheme,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
 	sleep,
-	subagentsExtension,
-	toolContext,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
+import { extensionContext, recordingUi, toolContext } from "../support/extension-context.ts";
+import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import {
+	getLaunchedSubagentResultForTest,
+	resetSubagentStateForTest,
+	setRunningSubagentForTest,
+	subagentsExtension,
+} from "../support/project.ts";
+import { rendererTheme } from "../support/theme.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
 

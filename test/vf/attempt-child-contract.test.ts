@@ -12,14 +12,10 @@ import { WORKTREE_NOTE_SECTION } from "../../src/tools/worktree-child-hooks.ts";
 import { cancelVerifiedRun } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
-import {
-	assert,
-	createTestDir,
-	ExtensionRecorder,
-	extensionContext,
-	sleep,
-	subagentDoneExtension,
-} from "../support/index.ts";
+import { assert, createTestDir, sleep } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { subagentDoneExtension } from "../support/project.ts";
 import { gitRun as run, setupVerifiedRunFixture } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { beforeAgentStartEvent } from "../tools/extension-events.ts";

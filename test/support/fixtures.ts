@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../../src/agents/definitions.ts";
 import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
@@ -125,10 +125,6 @@ export function writeExecutable(dir: string, name: string, content: string): str
 	chmodSync(file, 0o755);
 
 	return file;
-}
-
-export function getAgentConfigDirForTest(): string {
-	return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 }
 
 export function resolveSubagentCwdForTest(rawCwd: string | null, baseCwd = process.cwd()): string {

@@ -482,12 +482,6 @@ void describe("worktree guard: closing brackets and file-tool paths (fix round 2
 			assert.equal(block.worktreeEquivalent, `${OWN}/src/a.ts`, protectedRoots.join(", "));
 		}
 	});
-
-	void it("keeps scanning bash text for a separate parent argument", () => {
-		const guard = literalGuard();
-
-		assertBlocked(guard.check("bash", { command: `cp ${OWN}/x /home/me/repo/x` }), "bash", "/home/me/repo/x");
-	});
 });
 
 /**

@@ -10,16 +10,8 @@ import {
 } from "../../src/session/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { detailsOf, textOf } from "./report-details.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	it,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	waitForSubagentForTest,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../support/project.ts";
 
 /**
  * No wait cycle (ADR 0006, "Questions"; ticket 14): a parent's wait for a

@@ -6,19 +6,9 @@ import {
 	UNUSED_QUESTION_OUTCOME,
 	UNUSED_REPLY_DEADLINE_MS,
 } from "../support/question-outcome.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	ExtensionRecorder,
-	getEffectiveAgentDefinitionsForTest,
-	it,
-	join,
-	mkdirSync,
-	resetSubagentStateForTest,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { getEffectiveAgentDefinitionsForTest, resetSubagentStateForTest } from "../support/project.ts";
 
 /** Write global agent files (file name to frontmatter lines) and load the effective catalog. */
 function loadCatalog(files: Readonly<Record<string, string>>) {

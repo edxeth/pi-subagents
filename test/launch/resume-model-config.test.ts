@@ -1,11 +1,9 @@
+import { assert, describe, it } from "../support/index.ts";
 import {
-	assert,
-	describe,
 	getPersistedSessionParityArgsForTest,
-	it,
 	resolveAvailableModelRefForTest,
 	resolveResumeLaunchMetadataForInvocationForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 void describe("resume model launch configuration", () => {
 	void it("resolves resume model override unless launch metadata opts out", async () => {

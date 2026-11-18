@@ -1,7 +1,9 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../support/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { booleanField, isCliJsonObject, numberField, parseCliJson, stringField } from "../../src/mux/cli-json.ts";
+import { isCliJsonObject, numberField, parseCliJson, stringField } from "../../src/mux/cli-json.ts";
 
 void describe("multiplexer CLI JSON readers", () => {
 	void it("treats only non-array, non-null objects as objects", () => {
@@ -25,16 +27,13 @@ void describe("multiplexer CLI JSON readers", () => {
 		}
 	});
 
-	void it("reads finite numbers and booleans without coercion", () => {
-		const record = parseCliJson('{"n":0,"s":"5","big":1e999,"t":true,"u":"true","z":0}');
+	void it("reads finite numbers without coercion", () => {
+		const record = parseCliJson('{"n":0,"s":"5","big":1e999,"z":0}');
 
 		assert.ok(isCliJsonObject(record));
 		assert.equal(numberField(record, "n"), 0);
 		assert.equal(numberField(record, "s"), undefined);
 		assert.equal(numberField(record, "big"), undefined);
-		assert.equal(booleanField(record, "t"), true);
-		assert.equal(booleanField(record, "u"), undefined);
-		assert.equal(booleanField(record, "z"), undefined);
 	});
 
 	void it("throws SyntaxError for malformed text", () => {

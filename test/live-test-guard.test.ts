@@ -1,3 +1,5 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "./support/index.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -233,8 +235,6 @@ void describe("live script model contract", () => {
 	};
 
 	let common: {
-		rootIsolationUnsetFlags: () => string;
-		rootIsolationBlankAssignments: () => string;
 		buildRootPiEnv: (configDir: string, baseEnv: NodeJS.ProcessEnv, extraEnv?: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
 	};
 
@@ -444,36 +444,6 @@ void describe("live script model contract", () => {
 		assert.equal(optedIn.PI_SUBAGENT_SPAWNABLE, "other-agent");
 	});
 
-	void it("renders env -u flags for every root lineage key and blanks every identity/denial key", () => {
-		const flags = common.rootIsolationUnsetFlags();
-
-		for (const key of [
-			"PI_SUBAGENT_SPAWNABLE",
-			"PI_SUBAGENT_SPAWN_BUDGET",
-			"PI_SUBAGENT_SPAWN_DEPTH",
-			"PI_SUBAGENT_SPAWN_WIDTH",
-			"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
-			"PI_SUBAGENT_PARENT_SESSION",
-			"PI_SUBAGENT_SESSION",
-		]) {
-			assert.match(flags, new RegExp(`-u ${key}\\b`), key);
-		}
-
-		const blanks = common.rootIsolationBlankAssignments();
-
-		for (const key of [
-			"PI_PACKAGE_DIR",
-			"PI_SUBAGENT_AGENT",
-			"PI_SUBAGENT_NAME",
-			"PI_SUBAGENT_AUTO_EXIT",
-			"PI_SUBAGENT_EXTENSIONS",
-			"PI_DENY_TOOLS",
-			"PI_ARTIFACT_PROJECT_ROOT",
-		]) {
-			assert.match(blanks, new RegExp(`(?:^| )${key}=`), key);
-		}
-	});
-
 	void it("delivers a root-sanitized env to the pi process that the Herdr app harness types into a shell", () => {
 		// Runs the command rootPiCommand builds (live-test-herdr-app.mjs types it into a Herdr app terminal) through
 		// /bin/sh under a poisoned caller env, as the terminal's shell would, with a fake pi that records the PI_*
@@ -521,6 +491,9 @@ void describe("live script model contract", () => {
 					PI_ARTIFACT_PROJECT_ROOT: "/outer/artifacts",
 					PI_PACKAGE_DIR: "/outer/pkg",
 					PI_SUBAGENT_SPAWNABLE: "outer-agent",
+					PI_SUBAGENT_SPAWN_BUDGET: "7",
+					PI_SUBAGENT_SPAWN_DEPTH: "2",
+					PI_SUBAGENT_SPAWN_WIDTH: "3",
 					PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: "2",
 					PI_SUBAGENT_PARENT_SESSION: "/outer/parent.jsonl",
 					PI_SUBAGENT_SESSION: "/outer/child.jsonl",
@@ -551,6 +524,9 @@ void describe("live script model contract", () => {
 			// Lineage and grant keys must be absent, not blank: an empty PI_SUBAGENT_SPAWNABLE is a deny-all grant.
 			for (const key of [
 				"PI_SUBAGENT_SPAWNABLE",
+				"PI_SUBAGENT_SPAWN_BUDGET",
+				"PI_SUBAGENT_SPAWN_DEPTH",
+				"PI_SUBAGENT_SPAWN_WIDTH",
 				"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
 				"PI_SUBAGENT_PARENT_SESSION",
 				"PI_SUBAGENT_SESSION",

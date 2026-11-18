@@ -227,11 +227,6 @@ void describe("absent-typebox tool registration", () => {
 		const done = tools.find((tool) => tool.name === "subagent_done");
 		assert.ok(done, "subagent_done must register without typebox");
 		assert.deepEqual(done.parameters, SUBAGENT_DONE_PLAIN_PARAMS);
-		// Version 3.0.0 removed caller_ping with no alias (ADR 0006, Release).
-		assert.equal(
-			tools.find((tool) => tool.name === "caller_ping"),
-			undefined,
-		);
 	});
 
 	void it("registers the child tools when Bun throws a non-Error missing-package failure", async () => {

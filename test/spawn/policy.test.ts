@@ -1,4 +1,5 @@
-import { afterEach, assert, buildPreparedLaunch, describe, it, resetSubagentStateForTest } from "../support/index.ts";
+import { afterEach, assert, buildPreparedLaunch, describe, it } from "../support/index.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { getBaseSubagentEnvVars } from "../../src/launch/prep.ts";
 import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyInput } from "../../src/spawn/policy.ts";

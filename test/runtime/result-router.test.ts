@@ -2,15 +2,12 @@ import { recordingParent } from "./parent-messages.ts";
 import { deliverCompletedSubagentResult, routeSubagentOutcome } from "../../src/runtime/result-router.ts";
 import { buildCompletedSubagentResult, requestSubagentBatchStop } from "../../src/runtime/state.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
+import { afterEach, assert, describe, it } from "../support/index.ts";
 import {
-	afterEach,
-	assert,
-	describe,
 	getCompletedSubagentResultForTest,
-	it,
 	resetSubagentStateForTest,
 	setRunningSubagentForTest,
-} from "../support/index.ts";
+} from "../support/project.ts";
 
 function makeRunning(overrides: Partial<RunningSubagent> = {}): RunningSubagent {
 	return {

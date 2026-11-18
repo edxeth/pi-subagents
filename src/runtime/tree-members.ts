@@ -41,17 +41,6 @@ export interface TreeSources {
 	alive: (pid: number) => boolean;
 }
 
-/** True while a process with this id exists. Same user, so a permission error still means it exists. */
-export function isProcessAlive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-
-		return true;
-	} catch (error) {
-		return error instanceof Error && "code" in error && error.code === "EPERM";
-	}
-}
-
 /** A rule a record holds; one this version cannot read leaves the rule unknown, which only the receiver then checks. */
 function readRule(text: string): TreeMember["messageFrom"] {
 	try {

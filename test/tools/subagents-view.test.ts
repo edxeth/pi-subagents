@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -6,19 +6,10 @@ import { completedSubagentResults, runningSubagents } from "../../src/runtime/st
 import { buildCompletedItems } from "../../src/tools/overlay/data.ts";
 import { wrapPlainText } from "../../src/tools/overlay/render-helpers.ts";
 import { registerSubagentsView, SubagentsOverlay } from "../../src/tools/subagents-view.ts";
-import {
-	afterEach,
-	assert,
-	commandContext,
-	customResolving,
-	describe,
-	extensionContext,
-	it,
-	recordingUi,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-} from "../support/index.ts";
-import { createOverlay, overlayRuntime, stripAnsi } from "./overlay-harness.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
+import { commandContext, customResolving, extensionContext, recordingUi } from "../support/extension-context.ts";
+import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
+import { createOverlay, disposeCreatedOverlays, overlayRuntime, stripAnsi } from "./overlay-harness.ts";
 import { sessionShutdownEvent } from "./extension-events.ts";
 
 // ── Helpers ────────────────────────────────────────────────────────
@@ -66,10 +57,46 @@ function pressRight(overlay: SubagentsOverlay): void {
 	simulateKey(overlay, "\x1b[C");
 }
 
+// ── Fixtures ───────────────────────────────────────────────────────
+
+/** A running background subagent record with the given id and name. */
+function runningScout(id: string, name: string): Parameters<typeof setRunningSubagentForTest>[0] {
+	return {
+		id,
+		name,
+		task: "Explore codebase",
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy: "terminate",
+		startTime: Date.now(),
+		sessionFile: `/tmp/${id}.jsonl`,
+	};
+}
+
+/** Names on the rows that carry the selection pointer "▸". */
+function selectedRows(overlay: SubagentsOverlay): string[] {
+	return renderLines(overlay)
+		.map(stripAnsi)
+		.flatMap((line) => /▸ \S+ (\S+)/.exec(line)?.[1] ?? []);
+}
+
+/** Points the global agent config at a fresh dir holding one agent, aaa-<name> (env.ts restores the variable). */
+function useAgentDir(name: string): void {
+	const dir = createTestDir();
+	mkdirSync(join(dir, "agents"));
+	writeFileSync(
+		join(dir, "agents", `aaa-${name}.md`),
+		`---\nname: aaa-${name}\ndescription: ${name} test agent\n---\n\nBody.`,
+	);
+	process.env.PI_CODING_AGENT_DIR = dir;
+}
+
 // ── Tests ──────────────────────────────────────────────────────────
 
 void describe("subagents-view overlay", () => {
 	afterEach(() => {
+		disposeCreatedOverlays();
 		resetSubagentStateForTest();
 	});
 
@@ -96,50 +123,33 @@ void describe("subagents-view overlay", () => {
 	});
 
 	void describe("tab navigation", () => {
-		void it("starts on Running tab", () => {
-			const { overlay } = createOverlay();
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("Running"), `Expected "Running" in:\n${text}`);
-			overlay.dispose();
-		});
-
-		void it("switches to Completed tab with right arrow", () => {
-			const { overlay } = createOverlay();
-			pressRight(overlay);
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("Completed"), `Expected "Completed" in:\n${text}`);
-			overlay.dispose();
-		});
-
 		void it("switches to Agents tab with two right arrows", () => {
+			useAgentDir("view-agent");
 			const { overlay } = createOverlay();
 			pressRight(overlay);
 			pressRight(overlay);
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("Agents"), `Expected "Agents" in:\n${text}`);
+			const text = renderLines(overlay).map(stripAnsi).join("\n");
+			assert.ok(text.includes("aaa-view-agent"), `Expected the agent row in:\n${text}`);
+			assert.ok(text.includes("Space disable"), `Expected the Agents-tab toggle hint in:\n${text}`);
 			overlay.dispose();
 		});
 
 		void it("does not go left past Running tab", () => {
 			const { overlay } = createOverlay();
 			pressLeft(overlay); // Should stay on Running
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("Running"), `Expected "Running" in:\n${text}`);
+			const text = renderLines(overlay).map(stripAnsi).join("\n");
+			assert.ok(text.includes("No agents running."), `Expected the Running tab body in:\n${text}`);
 			overlay.dispose();
 		});
 
 		void it("does not go right past Agents tab", () => {
+			useAgentDir("last-tab");
 			const { overlay } = createOverlay();
 			pressRight(overlay);
 			pressRight(overlay);
 			pressRight(overlay); // Should stay on Agents
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("Agents"), `Expected "Agents" in:\n${text}`);
+			const text = renderLines(overlay).map(stripAnsi).join("\n");
+			assert.ok(text.includes("aaa-last-tab"), `Expected the Agents tab body in:\n${text}`);
 			overlay.dispose();
 		});
 	});
@@ -324,62 +334,26 @@ void describe("subagents-view overlay", () => {
 			}
 		});
 
-		void it("highlights the selected item with inverse video", () => {
-			setRunningSubagentForTest({
-				id: "test-1",
-				name: "scout",
-				task: "Explore codebase",
-				mode: "background",
-				executionState: "running",
-				deliveryState: "detached",
-				parentClosePolicy: "terminate",
-				startTime: Date.now(),
-				sessionFile: "/tmp/test.jsonl",
-			});
-			setRunningSubagentForTest({
-				id: "test-2",
-				name: "reviewer",
-				task: "Review code",
-				mode: "background",
-				executionState: "running",
-				deliveryState: "detached",
-				parentClosePolicy: "terminate",
-				startTime: Date.now(),
-				sessionFile: "/tmp/test2.jsonl",
-			});
+		void it("marks the selected item and moves the mark down with the down arrow", () => {
+			setRunningSubagentForTest(runningScout("test-1", "scout"));
+			setRunningSubagentForTest(runningScout("test-2", "reviewer"));
 
 			const { overlay } = createOverlay();
-			const lines1 = renderLines(overlay);
-			// First item should be selected
-			const text1 = lines1.map(stripAnsi).join("\n");
-			assert.ok(text1.includes("scout"), `Expected "scout" in:\n${text1}`);
+			assert.deepEqual(selectedRows(overlay), ["scout"], "the first item starts selected");
 
 			pressDown(overlay);
-			const lines2 = renderLines(overlay);
-			const text2 = lines2.map(stripAnsi).join("\n");
-			assert.ok(text2.includes("reviewer"), `Expected "reviewer" after down:\n${text2}`);
+			assert.deepEqual(selectedRows(overlay), ["reviewer"]);
 
 			overlay.dispose();
 		});
 
 		void it("does not go above the first item", () => {
-			setRunningSubagentForTest({
-				id: "test-1",
-				name: "scout",
-				task: "Explore codebase",
-				mode: "background",
-				executionState: "running",
-				deliveryState: "detached",
-				parentClosePolicy: "terminate",
-				startTime: Date.now(),
-				sessionFile: "/tmp/test.jsonl",
-			});
+			setRunningSubagentForTest(runningScout("test-1", "scout"));
+			setRunningSubagentForTest(runningScout("test-2", "reviewer"));
 
 			const { overlay } = createOverlay();
 			pressUp(overlay); // Should stay on first item
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("scout"), `Expected "scout" after up:\n${text}`);
+			assert.deepEqual(selectedRows(overlay), ["scout"]);
 			overlay.dispose();
 		});
 	});
@@ -457,9 +431,10 @@ void describe("subagents-view overlay", () => {
 			simulateKey(overlay, "i"); // Open detail
 			pressLeft(overlay); // Should NOT switch tab in detail mode
 			simulateKey(overlay, "\x1b"); // Escape closes detail
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("Running"), `Expected back to Running tab:\n${text}`);
+			const text = renderLines(overlay).map(stripAnsi).join("\n");
+			assert.ok(!text.includes("Identity"), `Expected the detail view closed:\n${text}`);
+			assert.deepEqual(selectedRows(overlay), ["scout"], "back on the Running list");
+			assert.ok(text.includes("k kill"), `Expected the Running-tab kill hint:\n${text}`);
 			overlay.dispose();
 		});
 	});
@@ -485,24 +460,44 @@ void describe("subagents-view overlay", () => {
 			overlay.dispose();
 		});
 
-		void it("shows resume hint on Completed tab", () => {
+		void it("shows resume hint on Completed tab", async () => {
+			completedSubagentResults.set("c-hint", {
+				id: "c-hint",
+				name: "finished-scout",
+				task: "",
+				summary: "",
+				exitCode: 0,
+				elapsed: 1000,
+				mode: "background",
+				status: "completed",
+				deliveryState: "detached",
+				parentClosePolicy: "terminate",
+				async: true,
+				deliveredTo: null,
+				sessionFile: "/tmp/finished-scout.jsonl",
+			});
 			const { overlay } = createOverlay();
-			pressRight(overlay);
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			// Completed tab shows "resume" in hints when items exist
-			// With no items, it shows the empty state
-			assert.ok(text.includes("Completed"), `Expected "Completed" tab in:\n${text}`);
-			overlay.dispose();
+
+			try {
+				pressRight(overlay);
+				// Completed items build asynchronously after the tab entry.
+				await pollUntil(() => renderLines(overlay).join("\n").includes("finished-scout"), 2000);
+				const text = renderLines(overlay).map(stripAnsi).join("\n");
+				assert.ok(text.includes("m resume"), `Expected "m resume" hint in:\n${text}`);
+			} finally {
+				overlay.dispose();
+				completedSubagentResults.delete("c-hint");
+			}
 		});
 
 		void it("shows details hint on Agents tab", () => {
+			useAgentDir("details-hint");
 			const { overlay } = createOverlay();
 			pressRight(overlay);
 			pressRight(overlay);
-			const lines = renderLines(overlay);
-			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("Agents"), `Expected "Agents" tab in:\n${text}`);
+			const text = renderLines(overlay).map(stripAnsi).join("\n");
+			assert.ok(text.includes("aaa-details-hint"), `Expected the agent row in:\n${text}`);
+			assert.ok(text.includes("Enter details"), `Expected "Enter details" hint in:\n${text}`);
 			overlay.dispose();
 		});
 	});
@@ -524,7 +519,9 @@ void describe("subagents-view overlay", () => {
 	});
 
 	void describe("runtime stats rendering", () => {
-		void it("shows elapsed time for running agents", () => {
+		void it("shows elapsed time for running agents", (t) => {
+			// A fixed clock: the row shows the time since startTime, and a slow machine must not add to it.
+			t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
 			setRunningSubagentForTest({
 				id: "test-1",
 				name: "scout",
@@ -540,7 +537,7 @@ void describe("subagents-view overlay", () => {
 			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
-			assert.ok(text.includes("s"), `Expected seconds in elapsed:\n${text}`);
+			assert.match(text, /\b5\.0s\b/, `Expected 5.0s elapsed in:\n${text}`);
 			overlay.dispose();
 		});
 
@@ -730,6 +727,7 @@ void describe("subagents-view overlay", () => {
 
 void describe("subagents-view registration", () => {
 	afterEach(() => {
+		disposeCreatedOverlays();
 		resetSubagentStateForTest();
 	});
 

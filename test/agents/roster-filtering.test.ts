@@ -2,19 +2,10 @@ import { getAgentListEntries, getAgentListSignature, renderAgentListReminder } f
 import { getEffectiveAgentDefinitions } from "../../src/agents/definitions.ts";
 import subagentsExtension from "../../src/subagents.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	it,
-	join,
-	mkdirSync,
-	resetSubagentStateForTest,
-	SubagentsExtensionHost,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
+import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 
 function writeAgents(dir: string): string {
 	const configDir = join(dir, "agent-root");

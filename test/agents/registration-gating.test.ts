@@ -1,17 +1,7 @@
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	extensionContext,
-	it,
-	join,
-	mkdirSync,
-	resetSubagentStateForTest,
-	subagentsExtension,
-	SubagentsExtensionHost,
-	writeFileSync,
-} from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
+import { extensionContext } from "../support/extension-context.ts";
+import { resetSubagentStateForTest, subagentsExtension } from "../support/project.ts";
+import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 
 function writeGlobalAgent(configDir: string, frontmatter: string): void {
 	const agentsDir = join(configDir, "agents");

@@ -3,7 +3,6 @@ import { once } from "node:events";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { isProcessAlive } from "../../src/runtime/tree-members.ts";
 import {
 	claimRootOwnership,
 	holdsRootOwnership,
@@ -12,6 +11,7 @@ import {
 	type RootOwnership,
 } from "../../src/session/root-owner.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
+import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 
 /**
  * The claim on a top-level session's messages (ticket 12, review rounds 2
@@ -24,7 +24,7 @@ import { assert, createTestDir, describe, it } from "../support/index.ts";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
 
-const HERE = { pid: process.pid, alive: isProcessAlive };
+const HERE = { pid: process.pid, alive: isPidAlive };
 
 /** Claimants racing in real processes. */
 const RACERS = 4;
@@ -56,10 +56,10 @@ const RACER_SCRIPT = `
 const [tree, go, repository] = process.argv.slice(1);
 const { existsSync } = await import("node:fs");
 const { claimRootOwnership } = await import(repository + "/src/session/root-owner.ts");
-const { isProcessAlive } = await import(repository + "/src/runtime/tree-members.ts");
+const { isPidAlive } = await import(repository + "/src/runtime/pid-liveness.ts");
 const wait = new Int32Array(new SharedArrayBuffer(4));
 while (!existsSync(go)) Atomics.wait(wait, 0, 0, 1);
-const result = claimRootOwnership(tree, { pid: process.pid, alive: isProcessAlive });
+const result = claimRootOwnership(tree, { pid: process.pid, alive: isPidAlive });
 process.stdout.write(JSON.stringify({ owned: result.owned }));
 process.stdin.resume();
 `;

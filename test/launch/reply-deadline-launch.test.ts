@@ -16,9 +16,9 @@ import {
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
-	resetSubagentStateForTest,
 	writeFileSync,
 } from "../support/index.ts";
+import { resetSubagentStateForTest } from "../support/project.ts";
 
 /**
  * The reply deadline of a child's question (ADR 0006, "Questions"; ticket

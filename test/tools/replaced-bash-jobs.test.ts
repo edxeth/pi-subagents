@@ -2,7 +2,8 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { type BackgroundJob, runningJobCount, stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { startThroughReplacedBash } from "../../src/tools/replaced-bash-jobs.ts";
-import { afterEach, assert, createTestDir, describe, it, toolContext, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { toolContext } from "../support/extension-context.ts";
 
 /** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;

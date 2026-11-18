@@ -1,3 +1,5 @@
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "./support/index.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,16 +42,18 @@ const rosterEvent = (content: string, wrapped: boolean): string =>
 
 void describe("findRosterContent", () => {
 	void it("finds the roster payload in message-wrapped and flat custom events", () => {
-		writeSession("a.jsonl", [
+		const wrapped = writeSession("a.jsonl", [
 			JSON.stringify({ type: "session", cwd: "/x" }),
 			rosterEvent('{"agents":["alpha"]}', true),
 		]);
 
 		assert.equal(queries.findRosterContent(sessions), '{"agents":["alpha"]}');
 
+		// The flat event alone in the directory, so only the flat form can supply the payload.
+		rmSync(wrapped);
 		writeSession("b.jsonl", [rosterEvent('{"agents":["beta"]}', false)]);
 
-		assert.ok(queries.findRosterContent(sessions));
+		assert.equal(queries.findRosterContent(sessions), '{"agents":["beta"]}');
 	});
 
 	void it("returns the first roster payload of a file and skips later ones", () => {
