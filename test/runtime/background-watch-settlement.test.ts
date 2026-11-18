@@ -24,8 +24,6 @@ const ZOMBIE_ONLY_TABLE = ` ${UNREACHABLE_PID} Z\n`;
 
 const POLL_MS = 1000;
 
-const WALL_CLOCK_TIMEOUT_MS = 30_000;
-
 const dirs: string[] = [];
 
 const alwaysExists: ProcessProbe = { platform: "linux", kill: () => true };
@@ -141,7 +139,7 @@ function watchAbortedChild(probe: ProcessProbe, readProcessTable: ProcessTableRe
 	return { watching, running };
 }
 
-void describe("background watch settlement", { timeout: WALL_CLOCK_TIMEOUT_MS }, () => {
+void describe("background watch settlement", () => {
 	afterEach(() => {
 		mock.timers.reset();
 

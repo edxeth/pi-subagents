@@ -1,7 +1,7 @@
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
 import { detailsOf, textOf } from "./report-details.ts";
-import { afterEach, assert, describe, it, sleep } from "../support/index.ts";
+import { afterEach, assert, describe, it, waitUntil } from "../support/index.ts";
 import {
 	getCompletedSubagentResultForTest,
 	resetSubagentStateForTest,
@@ -400,7 +400,7 @@ void describe("subagent wait behavior", () => {
 			exitCode: 0,
 			elapsed: 3,
 		});
-		await sleep(0);
+		await waitUntil(() => sent.length > 0, "the late result's delivery", 5000);
 
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].details.id, running.id);
@@ -449,7 +449,7 @@ void describe("subagent wait behavior", () => {
 			exitCode: 0,
 			elapsed: 7,
 		});
-		await sleep(0);
+		await waitUntil(() => sent.length > 0, "the late result's delivery", 5000);
 
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].details.id, running.id);
@@ -598,7 +598,7 @@ void describe("subagent wait behavior", () => {
 			exitCode: 0,
 			elapsed: 8,
 		});
-		await sleep(0);
+		await waitUntil(() => sent.length > 0, "the late result's delivery", 5000);
 
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].options?.deliverAs, "steer");

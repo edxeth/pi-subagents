@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { ChildProcess, execFileSync, spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
@@ -13,7 +14,7 @@ import {
 	describe,
 	it,
 	rmSync,
-	sleep,
+	waitUntil,
 } from "../support/index.ts";
 
 const ZOMBIE_PARENT_SOURCE = `
@@ -57,7 +58,7 @@ async function spawnZombieOnlyGroup() {
 
 	for (let attempt = 0; attempt < 200 && !readStat(zombiePid).startsWith("Z"); attempt += 1) {
 		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: ps is re-read after each delay.
-		await sleep(25);
+		await delay(25);
 	}
 
 	assert.ok(
@@ -344,7 +345,7 @@ void describe("background watcher over a process group that holds only zombies",
 			return result;
 		});
 
-		await sleep(1500);
+		await waitUntil(() => signals.includes("SIGKILL"), "the SIGKILL escalation", 5000);
 		assert.equal(settled, false, "a live member must hold the result back until the kill is confirmed");
 
 		const result = await settleWithin(resultPromise, 4000, "live member after SIGKILL escalation");

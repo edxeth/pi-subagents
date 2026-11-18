@@ -1,6 +1,13 @@
-import fs, { existsSync, mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { mock } from "node:test";
+import {
+	existsSync,
+	mkdirSync,
+	type PathOrFileDescriptor,
+	readdirSync,
+	renameSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { getTranscriptExportsRoot } from "../../src/artifact-storage.ts";
 import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
 import {
@@ -36,39 +43,36 @@ function writeAged(path: string, bytes: number, ageMs: number) {
 	return path;
 }
 
-function between<T>(step: "writeFileSync" | "renameSync", dir: string, interleaved: () => void, body: () => T) {
+function between<T>(
+	step: "writeFileSync" | "renameSync",
+	dir: string,
+	interleaved: () => void,
+	body: (files: { writeFileSync: typeof writeFileSync; renameSync: typeof renameSync }) => T,
+) {
 	let pending = true;
-	const { renameSync, writeFileSync: writeFile } = fs;
 
-	const interleaveBefore = (path: fs.PathOrFileDescriptor) => {
+	const interleaveBefore = (path: PathOrFileDescriptor) => {
 		if (pending && String(path).startsWith(dir)) {
 			pending = false;
 			interleaved();
 		}
 	};
 
-	const hooked =
-		step === "writeFileSync"
-			? mock.method(fs, "writeFileSync", (...args: Parameters<typeof writeFile>) => {
-					interleaveBefore(args[0]);
-					writeFile(...args);
-				})
-			: mock.method(fs, "renameSync", (...args: Parameters<typeof renameSync>) => {
-					interleaveBefore(args[0]);
-					renameSync(...args);
-				});
+	const files = {
+		writeFileSync: ((...args: Parameters<typeof writeFileSync>) => {
+			if (step === "writeFileSync") interleaveBefore(args[0]);
+			writeFileSync(...args);
+		}) satisfies typeof writeFileSync,
+		renameSync: ((...args: Parameters<typeof renameSync>) => {
+			if (step === "renameSync") interleaveBefore(args[0]);
+			renameSync(...args);
+		}) satisfies typeof renameSync,
+	};
 
-	syncBuiltinESMExports();
+	const value = body(files);
+	assert.equal(pending, false, `no ${step} ran inside ${dir}`);
 
-	try {
-		const value = body();
-		assert.equal(pending, false, `no ${step} ran inside ${dir}`);
-
-		return value;
-	} finally {
-		hooked.mock.restore();
-		syncBuiltinESMExports();
-	}
+	return value;
 }
 
 function childSession() {
@@ -153,7 +157,7 @@ void describe("transcript export files", () => {
 			"writeFileSync",
 			join(path, ".."),
 			() => pruneTranscriptExports(exportsRoot, Date.now()),
-			() => writeTranscriptExport(source, path, NOW, TRANSCRIPT_EXPORTS_MAX_BYTES),
+			(files) => writeTranscriptExport(source, path, NOW, TRANSCRIPT_EXPORTS_MAX_BYTES, files),
 		);
 
 		assert.equal(result.kind, "ok");
@@ -172,7 +176,7 @@ void describe("transcript export files", () => {
 			"renameSync",
 			join(path, ".."),
 			() => pruneTranscriptExports(exportsRoot, Date.now(), { keep: exportA, maxBytes: 100 }),
-			() => writeTranscriptExport(source, path, NOW, TRANSCRIPT_EXPORTS_MAX_BYTES),
+			(files) => writeTranscriptExport(source, path, NOW, TRANSCRIPT_EXPORTS_MAX_BYTES, files),
 		);
 
 		assert.equal(result.kind, "ok");

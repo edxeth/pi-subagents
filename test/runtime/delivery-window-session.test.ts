@@ -3,14 +3,34 @@ import { windowSpent } from "../../src/runtime/delivery-window.ts";
 import { inFlightRefusal } from "../../src/runtime/in-flight-letters.ts";
 import { countUnreadFrom, listPendingLetters, writeLetter } from "../../src/session/inbox.ts";
 import { letterIdsInSession } from "../../src/session/inbox-transcript.ts";
+import type { TestContext } from "node:test";
 import { describe, it, assert } from "../support/index.ts";
 import { receiverSdkSession } from "../support/receiver-sdk-session.ts";
 import { assistantMessage } from "../tools/agent-loop-messages.ts";
-import { letter, NO_POLL_MS, PARENT_INBOX, textOf, waitFor } from "../support/message-receiver-harness.ts";
+import {
+	FAST_POLL_MS,
+	letter,
+	NO_POLL_MS,
+	PARENT_INBOX,
+	textOf,
+	waitFor,
+} from "../support/message-receiver-harness.ts";
 
 const REQUEST_BOUND_BYTES = 8192 + 2560;
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+function controlPolls(t: TestContext) {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+
+	return () => t.mock.timers.tick(FAST_POLL_MS);
+}
+
+async function waitFirstWindowClaimed(inbox: string, poll: () => void) {
+	await waitFor(() => {
+		poll();
+
+		return listPendingLetters(inbox).length < 20;
+	}, "the first window claimed");
+}
 
 function fourNotes(inbox: string, batch: number) {
 	for (let index = 0; index < 4; index += 1) {
@@ -60,13 +80,16 @@ function maxBytesBetweenRequests(
 }
 
 void describe("one model request holds at most one delivery window (real Pi session)", () => {
-	void it("under steeringMode all, with another extension's slow turn_end handler", { timeout: 20_000 }, async (t) => {
+	void it("under steeringMode all, with another extension's turn_end handler during which the receiver polls", async (t) => {
+		const poll = controlPolls(t);
+
 		const h = await receiverSdkSession(t, {
 			persisted: true,
+			pollIntervalMs: FAST_POLL_MS,
 			after: [
 				(pi) => {
-					pi.on("turn_end", async () => {
-						await pause(150);
+					pi.on("turn_end", () => {
+						poll();
 					});
 				},
 			],
@@ -77,7 +100,7 @@ void describe("one model request holds at most one delivery window (real Pi sess
 		const run = h.session.prompt("work");
 		await waitFor(() => h.replies === 1, "the first request");
 		fill(h.inbox);
-		await pause(150);
+		await waitFirstWindowClaimed(h.inbox, poll);
 		h.releaseReplies();
 		await run;
 
@@ -87,61 +110,59 @@ void describe("one model request holds at most one delivery window (real Pi sess
 		assert.equal(listPendingLetters(h.inbox).length, 0);
 	});
 
-	void it(
-		"on the first request after a crash, claimed letters shown again included",
-		{ timeout: 20_000 },
-		async (t) => {
-			const h = await receiverSdkSession(t, { persisted: true });
-			h.holdReplies();
-			void h.session.prompt("work");
-			await waitFor(() => h.replies === 1, "the first request");
-			fill(h.inbox);
-			await pause(150);
-			await h.crash();
+	void it("on the first request after a crash, claimed letters shown again included", async (t) => {
+		const poll = controlPolls(t);
+		const h = await receiverSdkSession(t, { persisted: true, pollIntervalMs: FAST_POLL_MS });
+		h.holdReplies();
+		void h.session.prompt("work");
+		await waitFor(() => h.replies === 1, "the first request");
+		fill(h.inbox);
+		await waitFirstWindowClaimed(h.inbox, poll);
+		await h.crash();
 
-			const resumed = await receiverSdkSession(t, { persisted: true, dir: h.dir });
+		const resumed = await receiverSdkSession(t, { persisted: true, dir: h.dir, pollIntervalMs: FAST_POLL_MS });
 
-			assert.ok(maxBytesBetweenRequests(resumed.session.sessionManager.getEntries()) <= REQUEST_BOUND_BYTES);
-		},
-	);
-	void it(
-		"on the first request of a run, with another extension's slow turn_start handler",
-		{ timeout: 20_000 },
-		async (t) => {
-			const h = await receiverSdkSession(t, {
-				persisted: true,
-				after: [
-					(pi) => {
-						pi.on("turn_start", async () => {
-							await pause(150);
-						});
-					},
-				],
-			});
+		assert.ok(maxBytesBetweenRequests(resumed.session.sessionManager.getEntries()) <= REQUEST_BOUND_BYTES);
+	});
+	void it("on the first request of a run, with another extension's turn_start handler during which the receiver polls", async (t) => {
+		const poll = controlPolls(t);
 
-			h.session.setSteeringMode("all");
-			fill(h.inbox);
-			await pause(150);
-			await h.session.prompt("read the notes");
+		const h = await receiverSdkSession(t, {
+			persisted: true,
+			pollIntervalMs: FAST_POLL_MS,
+			after: [
+				(pi) => {
+					pi.on("turn_start", () => {
+						poll();
+					});
+				},
+			],
+		});
 
-			assert.ok(maxBytesBetweenRequests(h.session.sessionManager.getEntries()) <= REQUEST_BOUND_BYTES);
-		},
-	);
+		h.session.setSteeringMode("all");
+		fill(h.inbox);
+		await waitFirstWindowClaimed(h.inbox, poll);
+		await h.session.prompt("read the notes");
 
-	void it("on the first request after a crash with queued steers of several turns", { timeout: 20_000 }, async (t) => {
+		assert.ok(maxBytesBetweenRequests(h.session.sessionManager.getEntries()) <= REQUEST_BOUND_BYTES);
+	});
+
+	void it("on the first request after a crash with queued steers of several turns", async (t) => {
+		const poll = controlPolls(t);
 		let turnStarts = 0;
 		let holdSecondReply: (() => void) | undefined;
 
 		const h = await receiverSdkSession(t, {
 			persisted: true,
+			pollIntervalMs: FAST_POLL_MS,
 			after: [
 				(pi) => {
-					pi.on("turn_start", async () => {
+					pi.on("turn_start", () => {
 						turnStarts += 1;
 
 						if (turnStarts === 2) {
 							holdSecondReply?.();
-							await pause(150);
+							poll();
 						}
 					});
 				},
@@ -153,14 +174,14 @@ void describe("one model request holds at most one delivery window (real Pi sess
 		void h.session.prompt("work");
 		await waitFor(() => h.replies === 1, "the first request");
 		fill(h.inbox);
-		await pause(150);
+		await waitFirstWindowClaimed(h.inbox, poll);
 		h.releaseReplies();
 		await waitFor(() => h.replies === 2, "the second, held request");
-		await pause(150);
+		poll();
 		const recorded = new Set(h.letterIdsInFile());
 		await h.crash();
 
-		const resumed = await receiverSdkSession(t, { persisted: true, dir: h.dir });
+		const resumed = await receiverSdkSession(t, { persisted: true, dir: h.dir, pollIntervalMs: FAST_POLL_MS });
 
 		let shownAgainBytes = 0;
 
@@ -176,8 +197,9 @@ void describe("one model request holds at most one delivery window (real Pi sess
 });
 
 void describe("the window counts what the next request holds in Pi's projection", () => {
-	void it("after the operator navigates back past the model's last answer", { timeout: 20_000 }, async (t) => {
-		const h = await receiverSdkSession(t, { persisted: true });
+	void it("after the operator navigates back past the model's last answer", async (t) => {
+		const poll = controlPolls(t);
+		const h = await receiverSdkSession(t, { persisted: true, pollIntervalMs: FAST_POLL_MS });
 		await h.session.prompt("initial task");
 		fourNotes(h.inbox, 1);
 		await waitFor(() => h.letterIdsInSession().length === 4, "the first four notes");
@@ -196,7 +218,7 @@ void describe("the window counts what the next request holds in Pi's projection"
 		assert.equal((await h.session.navigateTree(answered.id, { summarize: false })).cancelled, false);
 
 		fourNotes(h.inbox, 2);
-		await pause(150);
+		poll();
 
 		assert.ok(lettersSinceAnswer(h.session.sessionManager.buildSessionContext().messages) <= REQUEST_BOUND_BYTES);
 	});
@@ -220,26 +242,22 @@ void describe("the window counts what the next request holds in Pi's projection"
 });
 
 void describe("a receiver whose session has no file frees held letters for their sender", () => {
-	void it(
-		"while idle, in the drain that shows them, without waiting for a settle or a poll",
-		{ timeout: 20_000 },
-		async (t) => {
-			const h = await receiverSdkSession(t, { pollIntervalMs: NO_POLL_MS });
-			await h.session.prompt("initial task");
+	void it("while idle, in the drain that shows them, without waiting for a settle or a poll", async (t) => {
+		const h = await receiverSdkSession(t, { pollIntervalMs: NO_POLL_MS });
+		await h.session.prompt("initial task");
 
-			for (let index = 0; index < 4; index += 1) writeLetter(h.inbox, letter({ body: `note ${index}` }));
-			await waitFor(() => h.letterIdsInSession().length === 4, "four notes held");
+		for (let index = 0; index < 4; index += 1) writeLetter(h.inbox, letter({ body: `note ${index}` }));
+		await waitFor(() => h.letterIdsInSession().length === 4, "four notes held");
 
-			assert.equal(countUnreadFrom(h.inbox, PARENT_INBOX), 0);
-			assert.equal(
-				inFlightRefusal(
-					{ inbox: h.inbox, label: "child" },
-					"child",
-					{ kind: "request", replyTo: undefined },
-					PARENT_INBOX,
-				),
-				undefined,
-			);
-		},
-	);
+		assert.equal(countUnreadFrom(h.inbox, PARENT_INBOX), 0);
+		assert.equal(
+			inFlightRefusal(
+				{ inbox: h.inbox, label: "child" },
+				"child",
+				{ kind: "request", replyTo: undefined },
+				PARENT_INBOX,
+			),
+			undefined,
+		);
+	});
 });

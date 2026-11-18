@@ -94,15 +94,12 @@ async function lateReceiptWritten(h: ReturnType<typeof receiverHarness>, id: str
 }
 
 function reloadedOldEntry(inbox: string) {
-	globalThis.piSubagentsUnansweredChildQuestionsV1 = new Map([
-		[inbox, { questionId: QUESTION_ID, shownAt: Date.now() }],
-	]);
+	noteChildQuestionShown({ id: QUESTION_ID, kind: "question", from: { inbox } }, "child");
 }
 
 void describe("a wait for a child's result after a queued reply to its question", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
-		globalThis.piSubagentsUnansweredChildQuestionsV1 = undefined;
 		forgetOpenQuestion();
 		startObservationTask(undefined);
 	});

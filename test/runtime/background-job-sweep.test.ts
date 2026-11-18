@@ -17,7 +17,6 @@ import {
 	type JobSweepNotice,
 	sweepLeftoverJobs,
 } from "../../src/runtime/background-job-sweep.ts";
-import { mock } from "node:test";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 
@@ -59,6 +58,21 @@ function group(command: string) {
 	const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
 	return { child, birth, exited };
+}
+
+function answeringGroup() {
+	const dir = createTestDir();
+	const ping = join(dir, "ping");
+	const pong = join(dir, "pong");
+	const started = group(`while :; do if [ -e '${ping}' ]; then : > '${pong}'; fi; sleep 0.05; done`);
+
+	return {
+		...started,
+		async answers() {
+			writeFileSync(ping, "");
+			await waitUntil(() => existsSync(pong), `process ${started.birth.pid} to answer`, WAIT_MS);
+		},
+	};
 }
 
 async function goneBirth() {
@@ -181,8 +195,8 @@ void describe("background job sweep", () => {
 
 	void it("an owner pid listed with another start time is unproven: the record is kept and reported, nothing is signaled", async () => {
 		const cwd = project();
-		const other = group("sleep 30");
-		const job = group("sleep 30");
+		const other = answeringGroup();
+		const job = answeringGroup();
 
 		const { path } = recordOf(cwd, {
 			job: job.birth,
@@ -199,7 +213,8 @@ void describe("background job sweep", () => {
 				`^the process ${other.birth.pid} that started job j-0001 in session s-1 is listed with another start time, so the sweep cannot tell whether that session is gone; if the job's processes are gone, delete the record$`,
 			),
 		);
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await job.answers();
+		await other.answers();
 		assert.ok(isLive(job.birth.pid), "a job whose session may still run is never signaled");
 		assert.ok(isLive(other.birth.pid));
 		assert.equal(existsSync(path), true);
@@ -449,7 +464,7 @@ void describe("background job sweep", () => {
 		assert.ok(fillers.every((path) => existsSync(path)));
 	});
 
-	void it("a clock stepped after the start makes both births unprovable: the job is reported, never signaled", async () => {
+	void it("a clock stepped after the start makes both births unprovable: the job is reported, never signaled", async (t) => {
 		const cwd = project();
 		const owner = group("sleep 30");
 		const job = group("sleep 30");
@@ -459,21 +474,16 @@ void describe("background job sweep", () => {
 			owner: { pid: owner.birth.pid, startedAt: await readProcessStart(owner.birth.pid) },
 		});
 
-		const realNow = Date.now;
-		const stepped = mock.method(Date, "now", () => realNow() + 60_000);
+		t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 });
+		const notice = await sweepLeftoverJobs({ cwd });
+		t.mock.timers.reset();
 
-		try {
-			const notice = await sweepLeftoverJobs({ cwd });
-
-			assert.deepEqual(notice.stopped, []);
-			assert.equal(notice.kept.length, 1);
-			assert.match(
-				notice.kept[0].reason,
-				/is listed with another start time, so the sweep cannot tell whether that session is gone/,
-			);
-		} finally {
-			stepped.mock.restore();
-		}
+		assert.deepEqual(notice.stopped, []);
+		assert.equal(notice.kept.length, 1);
+		assert.match(
+			notice.kept[0].reason,
+			/is listed with another start time, so the sweep cannot tell whether that session is gone/,
+		);
 
 		assert.ok(isLive(job.birth.pid), "nothing was signaled");
 		assert.equal(existsSync(path), true);
@@ -489,9 +499,14 @@ void describe("background job sweep", () => {
 		await waitUntil(() => notices.length === 1, "the sweep's notice", WAIT_MS);
 		assert.equal(notices[0].level, "info");
 		assert.match(notices[0].message, new RegExp(`^Background job ${record.jobId} of session s-1 has ended`));
+		recordOf(cwd, { jobId: "j-0002", job: await goneBirth(), owner: await goneBirth() });
 		process.env.PI_SUBAGENT_SESSION = "child";
 		scheduleLeftoverJobSweep(extensionContext({ cwd }), (message, level) => notices.push({ message, level }));
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		delete process.env.PI_SUBAGENT_SESSION;
+		const parentNotices: string[] = [];
+		scheduleLeftoverJobSweep(extensionContext({ cwd }), (message) => parentNotices.push(message));
+		await waitUntil(() => parentNotices.length === 1, "the parent session's later sweep", WAIT_MS);
+		assert.match(parentNotices[0] ?? "", /^Background job j-0002 of session s-1 has ended/);
 		assert.equal(notices.length, 1, "a child session never sweeps");
 	});
 });

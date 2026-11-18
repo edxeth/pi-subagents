@@ -4,10 +4,10 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
-import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
+import { openParentInbox, resetParentInboxForTest } from "../../src/runtime/parent-inbox.ts";
 import { getStartedSubagentDetails } from "../../src/runtime/running-registry.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
-import { openTreeDirectory, topLevelTreeJoined } from "../../src/runtime/tree-identity.ts";
+import { openTreeDirectory, resetTopLevelTreeForTest, topLevelTreeJoined } from "../../src/runtime/tree-identity.ts";
 import {
 	claimLetter,
 	createLetterId,
@@ -23,10 +23,11 @@ import {
 	writeMemberRecord,
 } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
-import { afterEach, assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import type { TestContext } from "node:test";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
+import { drive, exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
 import { sessionShutdownEvent } from "../tools/extension-events.ts";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
@@ -35,7 +36,7 @@ const CWD = "/repo";
 
 const FAST_POLL_MS = 20;
 
-const SETTLE_MS = 400;
+const SHOWN_WITHIN_MS = 5000;
 
 const OWNER_SCRIPT = `
 const [sessionFile, repository] = process.argv.slice(1);
@@ -75,8 +76,8 @@ async function startOwner(sessionFile: string) {
 }
 
 function openHere(sessionFile: string, dir: string) {
-	globalThis.piSubagentsParentInboxV1 = undefined;
-	globalThis.piSubagentsTopLevelTreeV1 = undefined;
+	resetParentInboxForTest();
+	resetTopLevelTreeForTest();
 	runningSubagents.clear();
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, () => true, {}, { pollIntervalMs: FAST_POLL_MS });
@@ -102,6 +103,23 @@ function openHere(sessionFile: string, dir: string) {
 			await tool.execute("call", { to, message: "x" }, undefined, undefined, toolContext({ sessionManager, cwd: CWD }));
 		},
 	};
+}
+
+async function pollOnce(t: TestContext) {
+	t.mock.timers.tick(FAST_POLL_MS);
+	await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function waitShown(t: TestContext, recorder: ExtensionRecorder, count: number) {
+	await waitUntil(
+		() => {
+			t.mock.timers.tick(FAST_POLL_MS);
+
+			return recorder.sentMessages.length >= count;
+		},
+		`${count} shown letters`,
+		SHOWN_WITHIN_MS,
+	);
 }
 
 function rootRecord(tree: string) {
@@ -212,7 +230,8 @@ afterEach(async () => {
 });
 
 void describe("one top-level session in two processes (ADR 0006, Identity; ticket 12 review rounds 2 and 3)", () => {
-	void it("leaves a live owner's messages alone, and takes the session over once the owner has crashed", async () => {
+	void it("leaves a live owner's messages alone, and takes the session over once the owner has crashed", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const { dir, sessionFile, inbox, tree, childInbox } = savedSessionWithScout();
 		const owner = await startOwner(sessionFile);
 		assert.equal(rootRecord(tree)?.pid, owner.pid, "the first process owns the session");
@@ -222,7 +241,7 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		const second = openHere(sessionFile, dir);
 		assert.equal(openTreeDirectory({}), tree, "its children still belong to the session's tree");
 		assert.equal(openParentInbox(sessionFile, {}), inbox);
-		await sleep(SETTLE_MS);
+		await pollOnce(t);
 
 		assert.equal(second.recorder.sentMessages.length, 0, "the owner's claimed letter is not shown twice");
 		assert.deepEqual(
@@ -237,7 +256,7 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		owner.kill("SIGKILL");
 		await once(owner, "exit");
 		const third = openHere(sessionFile, dir);
-		await sleep(SETTLE_MS);
+		await waitShown(t, third.recorder, 1);
 
 		assertShown(third.recorder, [letterId]);
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
@@ -245,13 +264,14 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "exited" });
 	});
 
-	void it("lets a process that has the session open take it over by a send once the owner has crashed", async () => {
+	void it("lets a process that has the session open take it over by a send once the owner has crashed", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const { dir, sessionFile, inbox, tree, childInbox } = savedSessionWithScout();
 		const owner = await startOwner(sessionFile);
 		writeScoutRecord(tree, inbox, childInbox);
 		const claimedId = claimedNoteFromScout(inbox, childInbox, "claimed by the owner");
 		const second = openHere(sessionFile, dir);
-		await sleep(SETTLE_MS);
+		await pollOnce(t);
 		assert.equal(second.recorder.sentMessages.length, 0, "a non-owner shows nothing");
 
 		owner.kill("SIGKILL");
@@ -262,7 +282,7 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
 		assert.equal(topLevelTreeJoined(), true);
 		const newId = noteFromScout(inbox, childInbox, "sent after the takeover");
-		await sleep(SETTLE_MS);
+		await waitShown(t, second.recorder, 3);
 
 		assertShown(second.recorder, [claimedId, queuedId, newId]);
 		second.stop();
@@ -284,11 +304,13 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 	});
 
 	void it("lets a child whose launcher has exited ask the session's current owner, which shows the question", async (t) => {
-		const exit = t.mock.method(process, "exit", () => {});
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const exit = t.mock.fn<(code: number) => void>();
 
 		const { dir, sessionFile, inbox, tree } = savedSessionWithScout();
 
 		const child = loadChild(t, {
+			exit,
 			parentInbox: inbox,
 			env: { PI_SUBAGENT_PARENT_PID: exitedPid(), PI_SUBAGENT_TREE_DIR: tree },
 		});
@@ -298,8 +320,8 @@ void describe("one top-level session in two processes (ADR 0006, Identity; ticke
 		const owner = openHere(sessionFile, dir);
 		assert.partialDeepStrictEqual(rootRecord(tree), { pid: process.pid, state: "running" });
 
-		const result = await child.ask({});
-		await sleep(PAST_FORCED_EXIT_MS);
+		const result = await drive(t, child.ask({}));
+		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 
 		assert.match(textOf(result), /^Accepted by parent .*Your question is open/s);
 		assert.equal(result.terminate, undefined);

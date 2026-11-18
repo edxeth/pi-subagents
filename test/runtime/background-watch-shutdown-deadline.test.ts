@@ -559,7 +559,7 @@ void describe("background shutdown deadlines", () => {
 
 	void it("sends no signal on abort when the child has no pid, and still settles on its exit", async () => {
 		const child = new ChildProcess();
-		const kill = mock.method(child, "kill", () => true);
+		const kill = mock.method(child, "kill");
 		const controller = new AbortController();
 		const running = makeRunning(child, undefined, {});
 

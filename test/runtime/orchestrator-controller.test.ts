@@ -27,10 +27,12 @@ function createRuntime(
 	registeredTools: readonly string[] = activeTools,
 ) {
 	let currentTools = [...activeTools];
+	let appendFailure: string | undefined;
 
 	const recorder = new ExtensionRecorder();
 
 	recorder.appendEntry = (customType: string, data?: RecordedEntryData) => {
+		if (appendFailure !== undefined) throw new Error(appendFailure);
 		assert.equal(customType, "pi-subagents:orchestrator");
 		session.appendCustomEntry(customType, data);
 	};
@@ -50,7 +52,15 @@ function createRuntime(
 		ui: { notify() {} },
 	};
 
-	return { pi, session, ctx, getActiveTools: () => [...currentTools] };
+	return {
+		pi,
+		session,
+		ctx,
+		getActiveTools: () => [...currentTools],
+		failAppends: (message: string | undefined) => {
+			appendFailure = message;
+		},
+	};
 }
 
 function registeredTool(name: string) {
@@ -455,11 +465,7 @@ void describe("orchestrator runtime persistence", () => {
 		assert.equal(controller.setMode(true, runtime.ctx).ok, true);
 		assert.deepEqual(runtime.getActiveTools(), ["subagent"]);
 
-		const recordPersistedState = runtime.pi.appendEntry;
-
-		runtime.pi.appendEntry = () => {
-			throw new Error("disk full");
-		};
+		runtime.failAppends("disk full");
 
 		const emptyBranch = { ...runtime.ctx, sessionManager: SessionManager.inMemory(createTestDir()) };
 
@@ -471,7 +477,7 @@ void describe("orchestrator runtime persistence", () => {
 		assert.deepEqual(snapshot.normalActiveTools, initialTools, "the restricted set must not become the baseline");
 		assert.deepEqual(runtime.getActiveTools(), ["subagent"]);
 
-		runtime.pi.appendEntry = recordPersistedState;
+		runtime.failAppends(undefined);
 		assert.equal(controller.setMode(false, emptyBranch).ok, true);
 		assert.deepEqual(runtime.getActiveTools(), initialTools, "leaving the mode restores the original baseline");
 	});

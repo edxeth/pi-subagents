@@ -1,11 +1,10 @@
-import fs, { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { mock } from "node:test";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import {
 	observeAnswerWait,
 	observeProgressSidecar,
 	observeSessionGrowth,
 } from "../../src/runtime/child-progress-observer.ts";
+import { readEntriesAfter } from "../../src/session/session.ts";
 import { writeAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { checkSubagentTimeout } from "../../src/runtime/timeout-budget.ts";
@@ -100,50 +99,27 @@ void describe("child progress observation", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
 			let appendAfterNextAccess = false;
-			const realStatSync = fs.statSync;
-			const realReadFileSync = fs.readFileSync;
 
-			const appendIfArmed = (path: fs.PathLike | fs.PathOrFileDescriptor) => {
-				if (path !== sessionFile || !appendAfterNextAccess) return;
-				appendAfterNextAccess = false;
-				appendMessage(sessionFile, "assistant");
+			const readThenAppend = (path: string, afterLine: number) => {
+				const read = readEntriesAfter(path, afterLine);
+
+				if (appendAfterNextAccess) {
+					appendAfterNextAccess = false;
+					appendMessage(sessionFile, "assistant");
+				}
+
+				return read;
 			};
 
-			const statSync = mock.method(fs, "statSync", (path: fs.PathLike) => {
-				const stat = realStatSync(path);
-				appendIfArmed(path);
+			assert.equal(observeSessionGrowth(running, 0, readThenAppend), true);
 
-				return stat;
-			});
+			appendAfterNextAccess = true;
+			assert.equal(observeSessionGrowth(running, 900, readThenAppend), true);
+			assert.equal(running.lastProgressAt, undefined, "the record landed after this observation read the file");
 
-			const readFileSync = mock.method(
-				fs,
-				"readFileSync",
-				(path: fs.PathOrFileDescriptor, encoding: BufferEncoding) => {
-					const content = realReadFileSync(path, encoding);
-					appendIfArmed(path);
-
-					return content;
-				},
-			);
-
-			syncBuiltinESMExports();
-
-			try {
-				assert.equal(observeSessionGrowth(running, 0), true);
-
-				appendAfterNextAccess = true;
-				assert.equal(observeSessionGrowth(running, 900), true);
-				assert.equal(running.lastProgressAt, undefined, "the record landed after this observation read the file");
-
-				assert.equal(observeSessionGrowth(running, 1800), true);
-				assert.equal(running.lastProgressAt, 1800, "the next observation examines the record it missed");
-				assert.equal(checkSubagentTimeout(running, 1800), null);
-			} finally {
-				statSync.mock.restore();
-				readFileSync.mock.restore();
-				syncBuiltinESMExports();
-			}
+			assert.equal(observeSessionGrowth(running, 1800, readThenAppend), true);
+			assert.equal(running.lastProgressAt, 1800, "the next observation examines the record it missed");
+			assert.equal(checkSubagentTimeout(running, 1800), null);
 		});
 
 		void it("records child output after a widget read failure once the observer holds a baseline", () => {
@@ -151,30 +127,15 @@ void describe("child progress observation", () => {
 			writeFileSync(sessionFile, "");
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
 			const widget = new SubagentWidgetManager(() => [running]);
-			const realReadFileSync = fs.readFileSync;
-			let failRead = false;
-
-			const readFileSync = mock.method(
-				fs,
-				"readFileSync",
-				(path: fs.PathOrFileDescriptor, encoding: BufferEncoding) => {
-					if (path === sessionFile && failRead) {
-						failRead = false;
-						throw Object.assign(new Error(`Cannot read session ${sessionFile}`), { code: "EIO" });
-					}
-
-					return realReadFileSync(path, encoding);
-				},
-			);
-
-			syncBuiltinESMExports();
 
 			try {
 				assert.equal(observeSessionGrowth(running, 500), true);
 				assert.equal(running.lastProgressAt, undefined);
 
-				failRead = true;
+				rmSync(sessionFile);
+				mkdirSync(sessionFile);
 				widget.refreshRunningSubagentStateForTest(running);
+				rmSync(sessionFile, { recursive: true });
 				writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
 				appendMessage(sessionFile, "assistant");
 
@@ -182,8 +143,6 @@ void describe("child progress observation", () => {
 				assert.equal(running.lastProgressAt, 1000);
 				assert.equal(checkSubagentTimeout(running, 1000), null);
 			} finally {
-				readFileSync.mock.restore();
-				syncBuiltinESMExports();
 				widget.reset();
 			}
 		});

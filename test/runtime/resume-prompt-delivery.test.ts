@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
 import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
+import type { RunningSubagent } from "../../src/types.ts";
 
 function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
@@ -53,6 +55,17 @@ async function pollTail(get: () => string | undefined, settled: (value: string) 
 		// oxlint-disable-next-line no-await-in-loop -- poll: each tail check must follow the previous delay so the 5s budget bounds the wait.
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
+}
+
+async function childClosed(running: RunningSubagent) {
+	const child = running.childProcess;
+	assert.ok(child, "the resume started a child process");
+	const exited = child.exitCode !== null || child.signalCode !== null;
+	const streamsClosed = [child.stdout, child.stderr].every((stream) => stream === null || stream.destroyed);
+
+	if (exited && streamsClosed) return;
+	child.ref();
+	await once(child, "close");
 }
 
 function readResumeCapsule(logFile: string) {
@@ -388,11 +401,7 @@ awk 'BEGIN{for(i=0;i<1000;i++)printf "H"; for(i=0;i<4000;i++)printf "T"}' 1>&2
 				(value) => value.endsWith("B"),
 			);
 
-			await pollTail(
-				() => running.stderrTail,
-				(value) => value.length > 0,
-			);
-			await new Promise((resolve) => setTimeout(resolve, 200));
+			await childClosed(running);
 
 			assert.match(
 				stdoutTail ?? "",
@@ -456,7 +465,7 @@ cat > '${stdinLog}'
 			const running = await resumeSubagentSession({ sessionFile, task: "discard check" }, createResumeRuntime());
 
 			await readNonEmptyFileEventually(stdinLog);
-			await new Promise((resolve) => setTimeout(resolve, 300));
+			await childClosed(running);
 			assert.equal(running.stdoutTail, undefined);
 			assert.equal(running.stderrTail, undefined);
 		} finally {

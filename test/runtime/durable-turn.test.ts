@@ -16,12 +16,36 @@ import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts
 import { hasRunOpenMarker, installRunOpenMarker } from "../../src/session/run-open-marker.ts";
 import { listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { assert, createDeferred, createTestDir, type Deferred, describe, it, sleep } from "../support/index.ts";
+import { assert, createDeferred, createTestDir, type Deferred, describe, it } from "../support/index.ts";
 import { letter, textOf, waitFor } from "../support/message-receiver-harness.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../support/receiver-sdk-session.ts";
 
 const STILL_HELD_MS = 200;
+
+const POLL_TICK_MS = 20;
+
+function controlPolls(t: TestContext) {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	const tick = () => t.mock.timers.tick(POLL_TICK_MS);
+
+	return {
+		async rounds() {
+			for (let round = 0; round < STILL_HELD_MS / POLL_TICK_MS; round += 1) {
+				tick();
+				// oxlint-disable-next-line no-await-in-loop -- each poll lets the session react before the next one
+				await new Promise((resolve) => setImmediate(resolve));
+			}
+		},
+		until(condition: () => boolean) {
+			return () => {
+				tick();
+
+				return condition();
+			};
+		},
+	};
+}
 
 interface FakeChild {
 	running: RunningSubagent;
@@ -210,6 +234,7 @@ function failFirstRequest(h: ReceiverSdkSession) {
 
 void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 	void it("holds the run while children run, and continues it with each report as it arrives", async (t) => {
+		const polls = controlPolls(t);
 		const { h, pi } = await printSession(t);
 		const first = startChild(t, pi);
 		const second = startChild(t, pi);
@@ -217,14 +242,14 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		const isSettled = settled(prompt);
 
 		await waitFor(() => durableTurnHolding(), "the hold");
-		await sleep(STILL_HELD_MS);
+		await polls.rounds();
 		assert.equal(isSettled(), false, "the run does not settle while its children run");
 		assert.equal(h.replies, 1);
 
 		first.report("First scout found the config.");
 		await waitFor(() => h.replies === 2, "a model request after the first report");
 		await waitFor(() => durableTurnHolding(), "the hold after the first report");
-		await sleep(STILL_HELD_MS);
+		await polls.rounds();
 		assert.equal(isSettled(), false, "one child still runs");
 
 		second.report("Second scout found the tests.");
@@ -262,13 +287,14 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 	});
 
 	void it("holds the run while a background job runs, and continues it with the job's report", async (t) => {
+		const polls = controlPolls(t);
 		const { h, pi } = await printSession(t);
 		const job = startJobFor(t, pi);
 		const prompt = h.session.prompt("Run the long check in the background.");
 		const isSettled = settled(prompt);
 
 		await waitFor(() => durableTurnHolding(), "the hold");
-		await sleep(STILL_HELD_MS);
+		await polls.rounds();
 		assert.equal(isSettled(), false, "the run does not settle while the job runs");
 		assert.equal(h.replies, 1);
 
@@ -339,6 +365,7 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 
 	for (const order of ["after", "before"] as const) {
 		void it(`shows a letter that arrives during the hold and continues the run with it (durable turn loaded ${order} the receiver)`, async (t) => {
+			const polls = controlPolls(t);
 			const { h, pi } = await printSession(t, "print", order);
 			const child = startChild(t, pi);
 			const prompt = h.session.prompt("Launch a scout.");
@@ -358,7 +385,7 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 
 			const late = letter({ body: "Too late." });
 			writeLetter(h.inbox, late);
-			await sleep(STILL_HELD_MS);
+			await polls.rounds();
 			assert.equal(listPendingLetters(h.inbox).length, 1, "the late letter stays in the inbox");
 		});
 	}
@@ -512,6 +539,7 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		["during", true],
 	] as const) {
 		void it(`continues the run once for two alerts that are due ${when} the hold (alerts loaded ${withFirst ? "before" : "after"} the durable turn)`, async (t) => {
+			const polls = controlPolls(t);
 			const { h, pi } = await printSession(t, "print", "after", { with: [alerts], withFirst });
 
 			const children = [
@@ -542,8 +570,12 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 				markStuck();
 			}
 
-			await waitFor(() => alertsIn(h) === 2 && durableTurnHolding(), "both alerts and the next hold");
-			await sleep(STILL_HELD_MS);
+			await waitFor(() => h.replies >= 1, "the first request");
+			await waitFor(
+				polls.until(() => alertsIn(h) === 2 && durableTurnHolding()),
+				"both alerts and the next hold",
+			);
+			await polls.rounds();
 			assert.equal(h.replies, 2, "the first request and one continuation for both alerts");
 			assert.equal(remainingAttentionAlerts(), 6, "both alerts charge the per-task budget once");
 

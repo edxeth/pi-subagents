@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -244,13 +245,14 @@ const RESUME_RUNTIME = {
 	runningSubagents: new Map(),
 };
 
-async function waitForLaunch(log: string, attemptsLeft = 50) {
-	if (existsSync(log) && readFileSync(log, "utf8").length > 0) return true;
+async function waitForLaunch(log: string, attempts = 50) {
+	for (let attempt = 0; attempt <= attempts; attempt += 1) {
+		if (existsSync(log) && readFileSync(log, "utf8").length > 0) return true;
+		// oxlint-disable-next-line no-await-in-loop -- polling: another process writes the log
+		await delay(10);
+	}
 
-	if (attemptsLeft === 0) return false;
-	await new Promise((resolve) => setTimeout(resolve, 10));
-
-	return waitForLaunch(log, attemptsLeft - 1);
+	return false;
 }
 
 const EXIT_SIDECAR_TEXT = JSON.stringify({ type: "done", outputTokens: 3 });

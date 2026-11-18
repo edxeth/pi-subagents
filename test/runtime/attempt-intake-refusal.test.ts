@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession, listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
-import { assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { letter, PARENT_INBOX, waitFor } from "../support/message-receiver-harness.ts";
@@ -67,24 +67,26 @@ void describe("a verifier attempt refuses letters at intake (ADR 0006)", () => {
 		}
 	});
 
-	void it("stops refusing at shutdown: a later letter stays queued", async () => {
+	void it("stops refusing at shutdown: a later letter stays queued", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const h = attempt();
 		h.stop();
 		const sent = letter();
 		writeLetter(h.inbox, sent);
-		await sleep(FAST_POLL_MS * 5);
+		t.mock.timers.tick(FAST_POLL_MS * 5);
 
 		assert.equal(takeReceipt(h.inbox, sent.id), undefined);
 		assert.equal(listPendingLetters(h.inbox).length, 1);
 	});
 
-	void it("installs nothing with messaging off", async () => {
+	void it("installs nothing with messaging off", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const h = attempt({ PI_SUBAGENT_DISABLE_MESSAGING: "1" });
 
 		try {
 			const sent = letter();
 			writeLetter(h.inbox, sent);
-			await sleep(FAST_POLL_MS * 5);
+			t.mock.timers.tick(FAST_POLL_MS * 5);
 
 			assert.equal(takeReceipt(h.inbox, sent.id), undefined);
 			assert.equal(listPendingLetters(h.inbox).length, 1);

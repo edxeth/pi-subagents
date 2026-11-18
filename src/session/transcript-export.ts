@@ -331,7 +331,13 @@ function entryRecords(entry: JsonObject, counts: ExportCounts) {
 	}
 }
 
-export function writeTranscriptExport(source: TranscriptExportSource, path: string, now: number, maxBytes: number) {
+export function writeTranscriptExport(
+	source: TranscriptExportSource,
+	path: string,
+	now: number,
+	maxBytes: number,
+	files: { writeFileSync: typeof writeFileSync; renameSync: typeof renameSync } = { writeFileSync, renameSync },
+) {
 	const read = readActiveBranch(source.sessionFile, source.branchMove);
 
 	if (read.kind === "missing") return read satisfies TranscriptExportResult;
@@ -373,8 +379,8 @@ export function writeTranscriptExport(source: TranscriptExportSource, path: stri
 	if (bytes > maxBytes) return { kind: "too-large", bytes, maxBytes } satisfies TranscriptExportResult;
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	const temporary = `${path}.tmp-${process.pid}`;
-	writeFileSync(temporary, text, { mode: 0o600 });
-	renameSync(temporary, path);
+	files.writeFileSync(temporary, text, { mode: 0o600 });
+	files.renameSync(temporary, path);
 
 	return {
 		kind: "ok",

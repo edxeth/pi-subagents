@@ -4,7 +4,8 @@ import type { SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
-import { assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import type { TestContext } from "node:test";
+import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
 	FAST_POLL_MS,
@@ -17,6 +18,11 @@ import {
 	waitFor,
 } from "../support/message-receiver-harness.ts";
 import { beforeSettleEvent, toolExecutionEndEvent, turnEndEvent } from "../tools/extension-events.ts";
+
+async function pollRounds(t: TestContext, rounds: number, intervalMs = FAST_POLL_MS) {
+	for (let round = 0; round < rounds; round += 1) t.mock.timers.tick(intervalMs);
+	await new Promise((resolve) => setImmediate(resolve));
+}
 
 void describe("child message receiver (ADR 0006, Delivery by receiver state)", () => {
 	void it("shows a letter to a working child as a steer and answers with its open tool", async () => {
@@ -233,7 +239,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("deletes a claimed letter only once the transcript records its id in a custom message's details", async () => {
+	void it("deletes a claimed letter only once the transcript records its id in a custom message's details", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const h = receiverHarness();
 		h.start();
 
@@ -248,7 +255,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				`${JSON.stringify({ type: "message", message: { role: "user", content: sent.id } })}\n`,
 			);
 			h.recorder.emit(turnEndEvent({ role: "user", content: "x", timestamp: 1 }), h.ctx);
-			await sleep(FAST_POLL_MS * 3);
+			await pollRounds(t, 3);
 			assert.ok(existsSync(claimed), "an unrecorded letter stays claimed");
 
 			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(sent.id))}\n`);
@@ -259,7 +266,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("drains the inbox once before a print-mode run settles and leaves later letters queued", async () => {
+	void it("drains the inbox once before a print-mode run settles and leaves later letters queued", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const h = receiverHarness({ mode: "print", pollIntervalMs: FAST_POLL_MS });
 		h.start();
 		h.setIdle(false);
@@ -275,7 +283,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 
 			const late = letter({ kind: "request" });
 			writeLetter(h.inbox, late);
-			await sleep(FAST_POLL_MS * 4);
+			await pollRounds(t, 4);
 			assert.equal(h.recorder.sentMessages.length, 1, "after the cutoff no letter is claimed");
 			assert.equal(readdirSync(h.inbox).filter((name) => name.endsWith(".json")).length, 1);
 
@@ -286,7 +294,8 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("returns the letters it drains at the cutoff as entries and asks for one more request", async () => {
+	void it("returns the letters it drains at the cutoff as entries and asks for one more request", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const h = receiverHarness({ mode: "print", pollIntervalMs: NO_POLL_MS });
 		h.setIdle(false);
 		h.start();
@@ -310,7 +319,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				from: { name: "root", agent: "" },
 				replyTo: undefined,
 			});
-			await sleep(FAST_POLL_MS * 3);
+			await pollRounds(t, 3, NO_POLL_MS);
 			assert.equal(h.recorder.sentMessages.length, 0, "the letter is shown once, in the boundary");
 			assert.equal(takeReceipt(h.inbox, closingLetter.id)?.detail, "finishing; it reads this before its run ends");
 		} finally {
@@ -367,17 +376,19 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("stops claiming at session shutdown", async () => {
+	void it("stops claiming at session shutdown", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const h = receiverHarness();
 		h.start();
 		h.stop();
 
 		writeLetter(h.inbox, letter());
-		await sleep(FAST_POLL_MS * 4);
+		await pollRounds(t, 4);
 		assert.equal(h.recorder.sentMessages.length, 0);
 	});
 
-	void it("keeps one consumer when a reloaded runtime starts without the old one's shutdown", async () => {
+	void it("keeps one consumer when a reloaded runtime starts without the old one's shutdown", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		const env = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
 		const first = receiverHarness({ env });
@@ -388,7 +399,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		try {
 			writeLetter(inboxPathForSession(sessionFile), letter());
 			await waitFor(() => second.recorder.sentMessages.length === 1, "the new runtime");
-			await sleep(FAST_POLL_MS * 3);
+			await pollRounds(t, 3);
 			assert.equal(first.recorder.sentMessages.length, 0, "the replaced runtime claims nothing");
 		} finally {
 			second.stop();

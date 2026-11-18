@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
@@ -13,7 +14,7 @@ import {
 import { seedSubagentSessionFile } from "../../src/session/session-files.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent } from "../tools/extension-events.ts";
@@ -93,7 +94,7 @@ async function waitForReceipt(inbox: string, id: string) {
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
 		// oxlint-disable-next-line no-await-in-loop
-		await sleep(FAST_POLL_MS);
+		await delay(FAST_POLL_MS);
 	}
 }
 

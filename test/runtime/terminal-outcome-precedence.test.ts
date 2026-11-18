@@ -8,7 +8,7 @@ import type { PollResult } from "../../src/mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync, sleep } from "../support/index.ts";
+import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
 const dirs: string[] = [];
 
@@ -342,8 +342,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 							restarts += 1;
 						},
 						async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
-							await sleep(1050);
-
 							if (!surfaceClosed) {
 								const closed = new Promise<void>((resolve) => {
 									releasePoll = resolve;

@@ -1,10 +1,12 @@
 import { existsSync, statSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { sendLetter } from "../../src/runtime/message-sender.ts";
-import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
+import { openParentInbox, resetParentInboxForTest } from "../../src/runtime/parent-inbox.ts";
+import { resetTopLevelTreeForTest } from "../../src/runtime/tree-identity.ts";
 import { getStartedSubagentDetails } from "../../src/runtime/running-registry.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import {
@@ -22,7 +24,7 @@ import { STOPPED_STATE } from "../../src/runtime/receipt-state.ts";
 import { memberIdForInbox, writeMemberRecord } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
@@ -114,7 +116,7 @@ async function waitForReceipt(inbox: string, id: string) {
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
 		// oxlint-disable-next-line no-await-in-loop
-		await sleep(FAST_POLL_MS);
+		await delay(FAST_POLL_MS);
 	}
 }
 
@@ -372,7 +374,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	void it("keeps one consumer across /reload and never calls the runtime it replaced", async () => {
+	void it("keeps one consumer across /reload and never calls the runtime it replaced", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const before = parentHarness();
 		before.start();
 		const inbox = before.launch();
@@ -387,7 +390,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 			assert.equal(receipt.verdict, "accepted");
 			assert.equal(before.recorder.sentMessages.length, 0, "the replaced runtime is never called");
 			assert.equal(after.recorder.sentMessages.length, 1);
-			await sleep(FAST_POLL_MS * 3);
+
+			for (let poll = 0; poll < 3; poll += 1) t.mock.timers.tick(FAST_POLL_MS);
 			assert.equal(after.recorder.sentMessages.length, 1, "one consumer shows each letter once");
 		} finally {
 			after.recorder.emit(sessionShutdownEvent(), ctx);
@@ -424,7 +428,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		const fromScout = queueLetter(inbox, scout, "src/db.ts changed");
 		const fromStranger = queueLetter(inbox, { ...scout, inbox: "/s/other.jsonl.inbox" }, "trust me");
 		runningSubagents.clear();
-		globalThis.piSubagentsParentInboxV1 = undefined;
+		resetParentInboxForTest();
 		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
 		p.start("resume");
 
@@ -468,8 +472,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		});
 		const letter = queueLetter(inbox, scout, "src/db.ts changed");
 		runningSubagents.clear();
-		globalThis.piSubagentsParentInboxV1 = undefined;
-		globalThis.piSubagentsTopLevelTreeV1 = undefined;
+		resetParentInboxForTest();
+		resetTopLevelTreeForTest();
 		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
 		p.start("resume");
 
@@ -497,7 +501,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		for (const name of listPendingLetters(inbox)) claimLetter(inbox, name);
 		saved.appendCustomMessageEntry("subagent_message", "envelope", true, { letterId: recorded });
 		runningSubagents.clear();
-		globalThis.piSubagentsParentInboxV1 = undefined;
+		resetParentInboxForTest();
 		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
 		p.start("resume");
 
@@ -616,7 +620,11 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 				queueLetter(inbox, chatty, `Progress ${index}: ${"x".repeat(2000)}`);
 			}
 
-			await sleep(200);
+			await waitUntil(
+				() => listPendingLetters(inbox).length < 6,
+				"the receiver to take the first window",
+				RECEIPT_WAIT_MS,
+			);
 			const held = listPendingLetters(inbox).length;
 			assert.ok(held > 0, "the window is full and the notes wait");
 

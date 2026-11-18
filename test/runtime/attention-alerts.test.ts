@@ -16,7 +16,7 @@ import {
 import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createTestDir, describe, it, join, sleep } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
@@ -122,6 +122,8 @@ function draftedAlerts(entries: readonly SessionBoundaryDraft[] | undefined) {
 			: [],
 	);
 }
+
+const DEFAULT_POLL_MS = 2000;
 
 void describe("needs-attention alerts to the direct parent", () => {
 	afterEach(() => resetSubagentStateForTest());
@@ -515,7 +517,9 @@ void describe("needs-attention alerts to the direct parent", () => {
 		);
 	});
 
-	void it("comes with observation in the parent: on with subagent_status, off with PI_SUBAGENT_DISABLE_OBSERVATION", async () => {
+	void it("comes with observation in the parent: on with subagent_status, off with PI_SUBAGENT_DISABLE_OBSERVATION", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+
 		const parents = [{}, { PI_SUBAGENT_DISABLE_OBSERVATION: "1" }].map((env) => {
 			const recorder = new ExtensionRecorder();
 			registerSubagentStatusTool(recorder.api, () => true, env);
@@ -526,7 +530,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 
 		try {
 			writeState(runningChild(), { callStreak: FAILING });
-			await sleep(2500);
+			t.mock.timers.tick(DEFAULT_POLL_MS);
 		} finally {
 			for (const recorder of parents) recorder.emit({ type: "session_shutdown", reason: "quit" }, extensionContext());
 		}
@@ -537,8 +541,10 @@ void describe("needs-attention alerts to the direct parent", () => {
 		);
 	});
 
-	void it("polls with an unref'd timer that stops at shutdown", async () => {
+	void it("polls with an unref'd timer that stops at shutdown", (t) => {
 		startObservationTask(undefined);
+		const intervals = t.mock.method(globalThis, "setInterval");
+		const clears = t.mock.method(globalThis, "clearInterval");
 		const recorder = new ExtensionRecorder();
 		installAttentionAlerts(recorder.api, 10);
 		const ctx = extensionContext();
@@ -550,14 +556,20 @@ void describe("needs-attention alerts to the direct parent", () => {
 			timersBefore,
 			"the poll keeps no process alive",
 		);
+		const [poll] = intervals.mock.calls.map((call) => call.result);
+		assert.ok(poll, "the session start armed the poll");
 		recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		assert.ok(
+			clears.mock.calls.some((call) => call.arguments[0] === poll),
+			"the shutdown cleared the poll, so no pass runs after it",
+		);
 		writeState(runningChild(), { callStreak: FAILING });
-		await sleep(60);
 
 		assert.equal(alertsOf(recorder).length, 0, "no pass after shutdown");
 	});
 
-	void it("stops and says so when the task budget file cannot be written, instead of crashing", async () => {
+	void it("stops and says so when the task budget file cannot be written, instead of crashing", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const dir = createTestDir();
 		startObservationTask(join(dir, "parent.jsonl"));
 		chmodSync(dir, 0o500);
@@ -568,7 +580,8 @@ void describe("needs-attention alerts to the direct parent", () => {
 		try {
 			recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 			writeState(runningChild(), { callStreak: FAILING });
-			await sleep(60);
+
+			for (let poll = 0; poll < 6; poll += 1) t.mock.timers.tick(10);
 		} finally {
 			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
 			chmodSync(dir, 0o700);

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
@@ -15,7 +16,7 @@ import {
 import { createLetterId, inboxPathForSession, type Letter, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { getTaskBudgetSidecarPath, readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
-import { assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
@@ -73,7 +74,7 @@ async function deliver(inbox: string, body: string) {
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${letter.id}`);
 		// oxlint-disable-next-line no-await-in-loop
-		await sleep(5);
+		await delay(5);
 	}
 }
 

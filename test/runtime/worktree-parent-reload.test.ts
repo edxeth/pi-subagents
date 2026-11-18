@@ -22,6 +22,8 @@ interface ReloadFixture extends Fixture {
 	release: string;
 	pidFile: string;
 	endFile: string;
+	ping: string;
+	pong: string;
 }
 
 const runtimes: ParentRuntime[] = [];
@@ -36,6 +38,8 @@ function startReloadFixture(extra = "") {
 	const release = join(fixture.outer, "release");
 	const pidFile = join(fixture.outer, "child.pid");
 	const endFile = join(fixture.outer, "child.end");
+	const ping = join(fixture.outer, "child.ping");
+	const pong = join(fixture.outer, "child.pong");
 
 	releases.push(release);
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(fixture.outer, "history");
@@ -52,11 +56,11 @@ function startReloadFixture(extra = "") {
 			`trap 'echo "exit $?" >> "${endFile}"' EXIT`,
 			"printf 'changed\\n' > top.txt",
 			`echo $$ > '${pidFile}.tmp' && mv '${pidFile}.tmp' '${pidFile}'`,
-			`while [ ! -e '${release}' ]; do sleep 0.05; done`,
+			`while [ ! -e '${release}' ]; do if [ -e '${ping}' ]; then : > '${pong}'; fi; sleep 0.05; done`,
 		].join("\n"),
 	);
 
-	const reloadFixture: ReloadFixture = { ...fixture, agentDir, release, pidFile, endFile };
+	const reloadFixture: ReloadFixture = { ...fixture, agentDir, release, pidFile, endFile, ping, pong };
 
 	return reloadFixture;
 }
@@ -155,7 +159,10 @@ async function reloadAndCheckKept(fixture: ReloadFixture, sessionManager: Sessio
 	const reloaded = await reloadParentRuntime(lastRuntime(), fixture.repo, fixture.agentDir, sessionManager);
 
 	runtimes.push(reloaded);
-	await new Promise((resolve) => setTimeout(resolve, 300));
+	writeFileSync(fixture.ping, "");
+	await poll("the child to answer after the reload", () =>
+		existsSync(fixture.pong) || existsSync(fixture.endFile) ? true : undefined,
+	);
 
 	assert.equal(
 		isAlive(child.pid),

@@ -9,7 +9,17 @@ import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync, sleep } from "../support/index.ts";
+import {
+	afterEach,
+	assert,
+	createSessionFile,
+	createTestDir,
+	describe,
+	it,
+	rmSync,
+	sleep,
+	waitUntil,
+} from "../support/index.ts";
 
 const dirs: string[] = [];
 
@@ -111,12 +121,7 @@ void describe("background exit summary and reap", () => {
 			new AbortController().signal,
 		);
 
-		const reapDeadline = Date.now() + 6000;
-
-		while (signals.length === 0 && Date.now() < reapDeadline) {
-			// oxlint-disable-next-line eslint/no-await-in-loop -- Reaping: each probe follows the previous interval elapsing.
-			await sleep(100);
-		}
+		await waitUntil(() => signals.length > 0, "the reap of a stable terminal summary", 6000);
 
 		assert.ok(signals.length >= 1, "a stable terminal summary one second apart must reap the child");
 		assert.equal(signals[0], "SIGTERM");
@@ -387,12 +392,7 @@ void describe("background exit summary and reap", () => {
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		Object.defineProperty(child, "pid", { value: 999_999_999 });
-		const directKills: NodeJS.Signals[] = [];
-		child.kill = (signal?: NodeJS.Signals) => {
-			directKills.push(signal ?? "SIGTERM");
-
-			return true;
-		};
+		const kill = mock.method(child, "kill");
 
 		const running = makeRunning(sessionFile, child, {});
 		const controller = new AbortController();
@@ -407,8 +407,12 @@ void describe("background exit summary and reap", () => {
 		);
 
 		controller.abort();
-		await sleep(50);
-		assert.deepEqual(directKills, ["SIGTERM"], "a failed group signal must fall back to a direct child kill");
+		await waitUntil(() => kill.mock.callCount() > 0, "the direct child kill", 5000);
+		assert.deepEqual(
+			kill.mock.calls.map((call) => call.arguments[0] ?? "SIGTERM"),
+			["SIGTERM"],
+			"a failed group signal must fall back to a direct child kill",
+		);
 
 		child.emit("exit", 0);
 		await resultPromise;

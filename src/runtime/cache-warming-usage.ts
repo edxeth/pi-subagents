@@ -165,7 +165,13 @@ export function registerCacheWarmUsageRenderer(
 	}
 }
 
-export function createCacheWarmUsageRecorder(pi: ExtensionAPI, ctx: ExtensionContext) {
+export function createCacheWarmUsageRecorder(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext,
+	writeNotice: (line: string) => void = (line) => {
+		process.stderr.write(line);
+	},
+) {
 	const sessionId = ctx.sessionManager.getSessionId();
 
 	const lateUsagePath = resolveSessionArtifactPath(ctx.cwd, sessionId, "late-cache-warming-usage.jsonl");
@@ -191,7 +197,7 @@ export function createCacheWarmUsageRecorder(pi: ExtensionAPI, ctx: ExtensionCon
 				appendFileSync(lateUsagePath, `${JSON.stringify(entry)}\n`, {
 					mode: 0o600,
 				});
-				process.stderr.write(`Cache refresh usage saved to ${lateUsagePath}\n`);
+				writeNotice(`Cache refresh usage saved to ${lateUsagePath}\n`);
 
 				return;
 			}

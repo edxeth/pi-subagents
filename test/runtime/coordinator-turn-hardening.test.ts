@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import type { Model, TextContent } from "@earendil-works/pi-ai";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -19,7 +20,6 @@ import {
 	it,
 	join,
 	mkdirSync,
-	sleep,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
@@ -152,7 +152,7 @@ async function settleVerifiedSupervisors(artifactRoot: string) {
 
 		while (Date.now() < deadline && !(isTerminalRunState(manifest.state) && !isPidAlive(manifest.lease?.pid))) {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Poll: each manifest read follows the previous sleep.
-			await sleep(50);
+			await delay(50);
 			manifest = readVerifiedRunManifest(runDir);
 		}
 

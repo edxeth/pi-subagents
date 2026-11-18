@@ -6,8 +6,9 @@ import { stopRunningSubagentWithDeps } from "../../src/runtime/running-registry.
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
+import type { TestContext } from "node:test";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync, sleep } from "../support/index.ts";
+import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
 const dirs: string[] = [];
 
@@ -19,6 +20,10 @@ function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
 			timer.unref?.();
 		}),
 	]);
+}
+
+function advance(t: TestContext, ms: number) {
+	for (let elapsed = 0; elapsed < ms; elapsed += 1) t.mock.timers.tick(1);
 }
 
 function makeSession() {
@@ -259,8 +264,6 @@ void describe("interactive watcher timeout outcome", () => {
 					generation += 1;
 
 					if (generation === 1) {
-						await sleep(1050);
-
 						if (!firstSurfaceClosed) {
 							const closed = new Promise<void>((resolve) => {
 								releaseFirstPoll = resolve;
@@ -372,7 +375,8 @@ void describe("interactive watcher timeout outcome", () => {
 		assert.deepEqual(result.timeoutWrapUp, { kind: "timeout", seconds: 1, threshold: 50 });
 	});
 
-	void it("does not rearm the deadline clock after the child completed its own outcome", async () => {
+	void it("does not rearm the deadline clock after the child completed its own outcome", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 		const sessionFile = makeSession();
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
@@ -381,42 +385,27 @@ void describe("interactive watcher timeout outcome", () => {
 			timeoutBudget: { timeoutSeconds: 1 },
 		});
 
-		const realSetTimeout = globalThis.setTimeout;
-		let armedTimers = 0;
-		const wait = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
+		const armed = t.mock.method(globalThis, "setTimeout");
 
-		type RealSetTimeout = typeof setTimeout;
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {},
+			() => {},
+		);
 
-		// WARNING: SAFETY: the watcher only calls setTimeout, and the counting delegate has the same call shape.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
-		const counting = ((...args: Parameters<RealSetTimeout>) => {
-			armedTimers += 1;
+		advance(t, 80);
+		clock.dispose();
+		const armedTimers = armed.mock.callCount();
+		armed.mock.restore();
 
-			return realSetTimeout(...args);
-		}) as RealSetTimeout;
-
-		globalThis.setTimeout = counting;
-
-		try {
-			const clock = createInteractiveDeadlineClock(
-				running,
-				() => {},
-				() => {},
-			);
-
-			await wait(80);
-			clock.dispose();
-
-			assert.ok(
-				armedTimers <= 3,
-				`a sidecar-suppressed expiry must not rearm the deadline clock (${armedTimers} timers armed in 80ms)`,
-			);
-		} finally {
-			globalThis.setTimeout = realSetTimeout;
-		}
+		assert.ok(
+			armedTimers <= 3,
+			`a sidecar-suppressed expiry must not rearm the deadline clock (${armedTimers} timers armed in 80ms)`,
+		);
 	});
 
-	void it("does not report an expiry the exit sidecar already owns", async () => {
+	void it("does not report an expiry the exit sidecar already owns", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 		const sessionFile = makeSession();
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
@@ -435,13 +424,14 @@ void describe("interactive watcher timeout outcome", () => {
 			() => {},
 		);
 
-		await sleep(50);
+		advance(t, 50);
 		clock.dispose();
 
 		assert.deepEqual(expirations, []);
 	});
 
-	void it("reports the hard expiry once when the deadline crosses without a sidecar", async () => {
+	void it("reports the hard expiry once when the deadline crosses without a sidecar", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 		const sessionFile = makeSession();
 
 		const running = makeRunning(sessionFile, {
@@ -451,47 +441,31 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const expirations: Array<{ kind: string; seconds?: number }> = [];
 		const wrapUps: unknown[] = [];
+		const armed = t.mock.method(globalThis, "setTimeout");
 
-		const realSetTimeout = globalThis.setTimeout;
+		const clock = createInteractiveDeadlineClock(
+			running,
+			(e) => {
+				expirations.push({ kind: e.kind, seconds: e.seconds });
+			},
+			(w) => {
+				wrapUps.push(w);
+			},
+		);
 
-		let armedTimers = 0;
+		advance(t, 50);
+		clock.dispose();
+		const armedTimers = armed.mock.callCount();
+		armed.mock.restore();
 
-		type RealSetTimeout = typeof setTimeout;
-
-		const wait = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
-
-		const counting: RealSetTimeout = Object.assign((...args: Parameters<RealSetTimeout>) => {
-			armedTimers += 1;
-
-			return realSetTimeout(...args);
-		}, realSetTimeout);
-
-		globalThis.setTimeout = counting;
-
-		try {
-			const clock = createInteractiveDeadlineClock(
-				running,
-				(e) => {
-					expirations.push({ kind: e.kind, seconds: e.seconds });
-				},
-				(w) => {
-					wrapUps.push(w);
-				},
-			);
-
-			await wait(50);
-			clock.dispose();
-
-			assert.deepEqual(expirations, [{ kind: "timeout", seconds: 1 }]);
-			assert.deepEqual(wrapUps, []);
-			assert.equal(running.timeoutExpiry && running.timeoutExpiry.kind, "timeout");
-			assert.ok(armedTimers <= 3, `a spent budget must not rearm itself (${armedTimers} timers armed in 50ms)`);
-		} finally {
-			globalThis.setTimeout = realSetTimeout;
-		}
+		assert.deepEqual(expirations, [{ kind: "timeout", seconds: 1 }]);
+		assert.deepEqual(wrapUps, []);
+		assert.equal(running.timeoutExpiry && running.timeoutExpiry.kind, "timeout");
+		assert.ok(armedTimers <= 3, `a spent budget must not rearm itself (${armedTimers} timers armed in 50ms)`);
 	});
 
-	void it("does not fire a tick into a settled watch after dispose", async () => {
+	void it("does not fire a tick into a settled watch after dispose", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 		const sessionFile = makeSession();
 
 		const running = makeRunning(sessionFile, {
@@ -510,7 +484,7 @@ void describe("interactive watcher timeout outcome", () => {
 		);
 
 		clock.dispose();
-		await sleep(120);
+		advance(t, 120);
 
 		assert.deepEqual(expirations, []);
 	});
@@ -754,6 +728,11 @@ void describe("interactive watcher timeout outcome", () => {
 		let releaseFirstPoll: (() => void) | undefined;
 		let replacementFinished = false;
 		let replacementClosedEarly = false;
+		let originalCloseRetried!: () => void;
+
+		const retried = new Promise<void>((resolve) => {
+			originalCloseRetried = resolve;
+		});
 
 		const result = await settleWithin(
 			watchSubagentWithRuntime(
@@ -768,6 +747,8 @@ void describe("interactive watcher timeout outcome", () => {
 							if (originalCloseCalls === 1) {
 								throw new Error("transient close failure");
 							}
+
+							originalCloseRetried();
 
 							return;
 						}
@@ -791,19 +772,19 @@ void describe("interactive watcher timeout outcome", () => {
 						generation += 1;
 
 						if (generation === 1) {
-							await sleep(1050);
+							if (originalCloseCalls === 0) {
+								const closed = new Promise<void>((resolve) => {
+									releaseFirstPoll = resolve;
+								});
 
-							const closed = new Promise<void>((resolve) => {
-								releaseFirstPoll = resolve;
-							});
-
-							options.onTick?.(0);
-							await closed;
+								options.onTick?.(0);
+								await closed;
+							}
 
 							return { reason: "sentinel", exitCode: 0 };
 						}
 
-						await sleep(400);
+						await retried;
 						replacementFinished = true;
 
 						return { reason: "done", exitCode: 0 };
@@ -834,6 +815,11 @@ void describe("interactive watcher timeout outcome", () => {
 		let generation = 0;
 		let releaseFirstPoll: (() => void) | undefined;
 		let restartEntered!: () => void;
+		let releaseRestart!: () => void;
+
+		const restartReleased = new Promise<void>((resolve) => {
+			releaseRestart = resolve;
+		});
 
 		const entered = new Promise<void>((resolve) => {
 			restartEntered = resolve;
@@ -858,7 +844,7 @@ void describe("interactive watcher timeout outcome", () => {
 				closeRunningSurface: closeSurface,
 				async restartForTimeoutWrapUp(current: RunningSubagent) {
 					restartEntered();
-					await sleep(100);
+					await restartReleased;
 					current.surface = "replacement-surface";
 					appendFileSync(
 						sessionFile,
@@ -873,8 +859,6 @@ void describe("interactive watcher timeout outcome", () => {
 					generation += 1;
 
 					if (generation === 1) {
-						await sleep(1050);
-
 						if (!originalClosed) {
 							const closed = new Promise<void>((resolve) => {
 								releaseFirstPoll = resolve;
@@ -894,7 +878,9 @@ void describe("interactive watcher timeout outcome", () => {
 		);
 
 		await settleWithin(entered, 2500, "interactive restart entry");
-		await stopRunningSubagentWithDeps(running, closeSurface);
+		const stopping = stopRunningSubagentWithDeps(running, closeSurface);
+		releaseRestart();
+		await stopping;
 		const result = await settleWithin(resultPromise, 3000, "interactive manual stop during restart");
 
 		assert.equal(result.error, "cancelled");

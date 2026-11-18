@@ -8,12 +8,12 @@ import { creditDeclaredWait, hasChildProgress, observeProgressStamp } from "./ti
 // WARNING: keep this count private to the idle clock: the status widget re-reads the transcript every 80 ms, and a count shared with it made busy children hit their idle limit.
 const examinedEntryCounts = new WeakMap<RunningSubagent, number>();
 
-export function observeSessionGrowth(running: RunningSubagent, now: number) {
+export function observeSessionGrowth(running: RunningSubagent, now: number, readEntries = readEntriesAfter) {
 	try {
 		if (!existsSync(running.sessionFile)) return false;
 
 		const previous = examinedEntryCounts.get(running);
-		const { entryCount, newEntries } = readEntriesAfter(running.sessionFile, previous ?? 0);
+		const { entryCount, newEntries } = readEntries(running.sessionFile, previous ?? 0);
 		examinedEntryCounts.set(running, entryCount);
 
 		if (previous !== undefined && hasChildProgress(newEntries)) running.lastProgressAt = now;

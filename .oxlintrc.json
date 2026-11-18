@@ -99,7 +99,10 @@
 				"src/vf/**",
 				"src/agents/test/**",
 				"scripts/**",
-				"test/*.test.ts"
+				"test/*.test.ts",
+				"test/tools/**",
+				"src/tools/test/**",
+				"src/session/test/**"
 			],
 			"rules": {
 				"landmines-testing/no-fixed-sleep": "error",

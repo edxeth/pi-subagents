@@ -32,3 +32,5 @@
 - Guard against network access with `assertNoNetwork(t, what)` from `test/support/fixture-kit.ts`, never a replaced `fetch`; a fake HTTP API is a `node:http` server on port 0.
 - To hold or fail a worktree record write, launch with `RECORD_HOLDING_RUNTIME` from `test/support/worktree-run-end.ts` and use `holdRecordWrite`; never patch `fs`.
 - To prove the inbox receiver did not act, wait for its passes (`onPass` of `MessageReceiverOptions`), not for a time.
+- A single `mock.timers.tick(ms)` does not run a timer that its own callback re-arms; tick in 1 ms steps.
+- To prove that a poller does nothing, mock `setInterval` and tick the poll instead of sleeping.

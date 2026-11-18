@@ -77,7 +77,6 @@ async function reply(running: RunningSubagent, verdict: "accepted" | "dropped") 
 void describe("a wait for a child's result and its open question (ticket 14)", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
-		globalThis.piSubagentsUnansweredChildQuestionsV1 = undefined;
 	});
 
 	void it("refuses to wait for a child whose question it has not answered, and takes no ownership", async () => {

@@ -19,7 +19,7 @@ import { resumeParentDelivery, suspendParentDelivery } from "../../src/runtime/p
 import { trackDeliveryState } from "../../src/runtime/receiver-delivery-state.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
-import { afterEach, assert, createTestDir, describe, it, join, sleep } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { createDeferred, type Deferred } from "../support/fixture-kit.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
@@ -27,6 +27,20 @@ import { childStateFixture } from "../support/observation-sessions.ts";
 const POLL_MS = 10;
 
 const POLLS_MS = 80;
+
+const POLL_ROUNDS = POLLS_MS / POLL_MS;
+
+function controlPolls(t: TestContext) {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+
+	return async (rounds = POLL_ROUNDS) => {
+		for (let round = 0; round < rounds; round += 1) {
+			t.mock.timers.tick(POLL_MS);
+			// oxlint-disable-next-line no-await-in-loop -- each poll lets the run react before the next one
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+	};
+}
 
 const NO_USAGE: Usage = {
 	input: 0,
@@ -54,14 +68,14 @@ interface ParentOptions {
 	mode: "tui" | "rpc" | "print";
 	holdIn: "tool" | "stream" | "nothing";
 	laterResponseMs?: number;
-	slowSettle?: { ms: number; order: "before" | "after" };
+	slowSettle?: { rounds: number; order: "before" | "after" };
 	receiverStateFirst?: boolean;
 }
 
 async function parentSession(t: TestContext, options: ParentOptions = { mode: "tui", holdIn: "tool" }) {
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in the attention-alert session tests");
-	});
+	const fetches = t.mock.method(globalThis, "fetch");
+	t.after(() => assert.equal(fetches.mock.callCount(), 0, "the offline session made no network request"));
+	const polls = controlPolls(t);
 	const dir = await mkdtemp(join(tmpdir(), "pi-attention-alert-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -94,7 +108,7 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 				if (options.receiverStateFirst) trackDeliveryState(pi, {});
 			},
 			(pi) => {
-				if (options.slowSettle?.order === "before") waitAtSettle(pi, options.slowSettle.ms);
+				if (options.slowSettle?.order === "before") waitAtSettle(pi, () => polls(options.slowSettle?.rounds));
 				pi.on("agent_settled", async () => {
 					const gate = settleGate;
 					settleGate = undefined;
@@ -186,7 +200,7 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 				});
 			},
 			(pi) => {
-				if (options.slowSettle?.order === "after") waitAtSettle(pi, options.slowSettle.ms);
+				if (options.slowSettle?.order === "after") waitAtSettle(pi, () => polls(options.slowSettle?.rounds));
 			},
 		],
 	});
@@ -229,6 +243,7 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 	return {
 		session,
 		holding,
+		polls,
 		requests: () => requests,
 		context: (n: number) => contexts[n - 1] ?? "",
 		release: () => release?.(),
@@ -259,8 +274,8 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 	};
 }
 
-function waitAtSettle(pi: ExtensionAPI, ms: number) {
-	pi.on("agent_settled", () => sleep(ms));
+function waitAtSettle(pi: ExtensionAPI, pollWhileWaiting: () => Promise<void>) {
+	pi.on("agent_settled", () => pollWhileWaiting());
 }
 
 function failingChild(id = "c1") {
@@ -305,13 +320,13 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
 		failingChild();
-		await sleep(POLLS_MS);
+		await parent.polls();
 		assert.equal(parent.session.agent.hasQueuedMessages(), false, "nothing waits in Pi's clearable steer queue");
 		assert.equal(parent.alertEntries().length, 0, "the alert waits for the end of the run");
 
 		parent.release();
 		await run;
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		assert.equal(parent.alertEntries().length, 1);
 		assert.equal(parent.requests(), 3, "the run continued once after it would have settled");
@@ -327,12 +342,12 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		await parent.holding;
 		failingChild("c1");
 		failingChild("c2");
-		await sleep(POLLS_MS);
+		await parent.polls();
 		assert.equal(parent.session.agent.hasQueuedMessages(), false);
 
 		parent.release();
 		await run;
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1", "c2"]);
 		assert.equal(parent.requests(), 3, "one continuation reads both");
@@ -343,7 +358,7 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		startObservationTask(undefined);
 		const parent = await parentSession(t, { mode: "tui", holdIn: "nothing" });
 		failingChild();
-		await sleep(POLLS_MS);
+		await parent.polls();
 		await parent.session.waitForIdle();
 
 		assert.equal(parent.alertEntries().length, 1);
@@ -357,12 +372,12 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
 		failingChild();
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		parent.session.clearQueue();
 		await parent.session.abort();
 		await run;
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		assert.equal(parent.alertEntries().length, 1, "recorded once at the settle");
 		assert.equal(parent.requests(), 1, "recording it started no turn");
@@ -379,13 +394,13 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		await run;
 
 		failingChild("c1");
-		await sleep(POLLS_MS);
+		await parent.polls();
 		assert.equal(parent.alertEntries().length, 1, "recorded while the parent is idle");
 		assert.equal(parent.requests(), 1, "recording it started no turn");
 
 		await parent.session.prompt("Continue.");
 		failingChild("c2");
-		await sleep(POLLS_MS);
+		await parent.polls();
 		await parent.session.waitForIdle();
 		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1", "c2"]);
 		assert.equal(parent.requests(), 3, "after the next run, an alert wakes the parent again");
@@ -397,7 +412,7 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
 		failingChild();
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		const settle = parent.holdSettle();
 		parent.session.clearQueue();
@@ -405,11 +420,11 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		await settle.entered;
 		assert.equal(parent.session.isStreaming || parent.session.isCompacting, false, "the TUI would allow the reload");
 		await parent.session.reload();
-		await sleep(POLLS_MS);
+		await parent.polls();
 		settle.release();
 		await aborted;
 		await run;
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		assert.equal(parent.requests(), 1, "no model request after the Escape");
 		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1"], "recorded once, without a turn");
@@ -422,17 +437,17 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
 		failingChild();
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		const settle = parent.holdSettle();
 		parent.session.clearQueue();
 		const aborted = parent.session.abort();
 		await settle.entered;
-		await sleep(POLLS_MS);
+		await parent.polls();
 		settle.release();
 		await aborted;
 		await run;
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		assert.equal(parent.requests(), 1, "no model request after the Escape");
 		assert.deepEqual(alertedChildren(parent.alertEntries()), ["c1"], "recorded once, without a turn");
@@ -446,7 +461,7 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
 		failingChild();
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		parent.session.clearQueue();
 		await parent.session.abort();
@@ -456,7 +471,7 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		assert.equal(parent.alertEntries().length, 1, "recorded once, before the compaction");
 
 		await parent.session.prompt("Continue.");
-		await sleep(POLLS_MS);
+		await parent.polls();
 		assert.equal(parent.alertEntries().length, 1, "no second copy after the next run");
 		assert.equal(remainingAttentionAlerts(), 7);
 	});
@@ -469,14 +484,14 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 				mode: "tui",
 				holdIn: "stream",
 				laterResponseMs: POLLS_MS,
-				slowSettle: { ms: 4 * POLLS_MS, order },
+				slowSettle: { rounds: 4 * POLL_ROUNDS, order },
 			});
 
 			parent.seedHistory();
 			const run = parent.session.prompt("Probe the children.");
 			await parent.holding;
 			failingChild();
-			await sleep(POLLS_MS);
+			await parent.polls();
 
 			await parent.session.compact();
 			await run;
@@ -484,7 +499,7 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 			assert.equal(parent.requests(), 2, "the stopped run and the compaction summary; the alert started no turn");
 
 			await parent.session.prompt("Continue.");
-			await sleep(POLLS_MS);
+			await parent.polls();
 			assert.equal(parent.alertEntries().length, 1, "no second copy after the next run");
 			assert.equal(remainingAttentionAlerts(), 7);
 		});
@@ -498,16 +513,16 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 			const run = parent.session.prompt("Probe the children.");
 			await parent.holding;
 			failingChild();
-			await sleep(POLLS_MS);
+			await parent.polls();
 
 			await parent.session.abort();
 			await run;
-			await sleep(POLLS_MS);
+			await parent.polls();
 			assert.equal(parent.alertEntries().length, 1, "recorded at the settle");
 			assert.equal(parent.requests(), 1, "recording it started no turn");
 
 			await parent.session.prompt("Continue.");
-			await sleep(POLLS_MS);
+			await parent.polls();
 			assert.equal(parent.alertEntries().length, 1, "the next run shows no second copy");
 			assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
 		});
@@ -520,17 +535,17 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		const run = parent.session.prompt("Probe the children.");
 		await parent.holding;
 		failingChild();
-		await sleep(POLLS_MS);
+		await parent.polls();
 
 		parent.session.clearQueue();
 		await parent.session.abort();
 		await run;
-		await sleep(POLLS_MS);
+		await parent.polls();
 		assert.equal(parent.alertEntries().length, 1, "recorded at the settle");
 		assert.equal(parent.requests(), 1, "recording it started no turn");
 
 		await parent.session.prompt("Continue.");
-		await sleep(POLLS_MS);
+		await parent.polls();
 		assert.equal(parent.alertEntries().length, 1, "no second copy after the next run");
 		assert.equal(remainingAttentionAlerts(), 7);
 	});

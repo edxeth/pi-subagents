@@ -9,7 +9,7 @@ import {
 	listPendingLetters,
 	writeReceipt,
 } from "../../src/session/inbox.ts";
-import { assert, createTestDir, describe, it, sleep } from "../support/index.ts";
+import { assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
@@ -110,10 +110,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 			},
 		);
 
-		while (listPendingLetters(inbox).length === 0) {
-			// oxlint-disable-next-line no-await-in-loop -- waits for the sender's write
-			await sleep(5);
-		}
+		await waitUntil(() => listPendingLetters(inbox).length > 0, "the sender's letter", 2000);
 
 		const claimed = claimLetter(inbox, listPendingLetters(inbox)[0]);
 		assert.ok(claimed);

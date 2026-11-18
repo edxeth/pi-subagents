@@ -225,11 +225,6 @@ void test("a late response stays with its original session and is visible on res
 		rmSync(dir, { recursive: true, force: true });
 	});
 	const notices: string[] = [];
-	t.mock.method(process.stderr, "write", (line: string) => {
-		notices.push(line);
-
-		return true;
-	});
 
 	const pi = new ClosedSessionApi();
 
@@ -241,7 +236,7 @@ void test("a late response stays with its original session and is visible on res
 
 	const sessionId = ctx.sessionManager.getSessionId();
 
-	const recorder = createCacheWarmUsageRecorder(pi, ctx);
+	const recorder = createCacheWarmUsageRecorder(pi, ctx, (line) => notices.push(line));
 	recorder.close();
 	recorder.record({ ...usage, cancelled: true });
 

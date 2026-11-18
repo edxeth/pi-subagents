@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { afterEach, describe, it } from "node:test";
@@ -80,11 +81,14 @@ async function stoppedGeneration(identity: ProcessIdentity) {
 }
 
 async function untilGone(identity: ProcessIdentity, attempts = 50) {
-	if (await isProcessProvenGone(identity)) return;
+	for (let attempt = 1; ; attempt += 1) {
+		// oxlint-disable-next-line no-await-in-loop -- polling: a process in another group has no exit event here
+		if (await isProcessProvenGone(identity)) return;
 
-	assert.ok(attempts > 1, `PID ${identity.pid} is proven gone in time`);
-	await new Promise((resolve) => setTimeout(resolve, 100));
-	await untilGone(identity, attempts - 1);
+		assert.ok(attempt < attempts, `PID ${identity.pid} is proven gone in time`);
+		// oxlint-disable-next-line no-await-in-loop -- polling: each check follows the previous delay
+		await delay(100);
+	}
 }
 
 void describe("a worktree child's timeout report-only restart", () => {
