@@ -13,7 +13,7 @@
 	},
 	"type": "module",
 	"scripts": {
-		"test": "NODE_COMPILE_CACHE=\"$PWD/node_modules/.cache/node-compile-cache\" node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/test-durations-reporter.mjs --test-reporter-destination=node_modules/.cache/test-durations.json \"test/**/*.test.ts\"",
+		"test": "NODE_COMPILE_CACHE=\"$PWD/node_modules/.cache/node-compile-cache\" node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/test-durations-reporter.mjs --test-reporter-destination=node_modules/.cache/test-durations.json --test-timeout=300000 \"test/**/*.test.ts\" \"src/**/test/*.test.ts\"",
 		"test:fast": "node scripts/test-fast.mjs",
 		"lint": "oxlint",
 		"lint:fix": "oxlint --fix",

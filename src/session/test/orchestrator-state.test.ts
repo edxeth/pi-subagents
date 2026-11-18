@@ -1,0 +1,67 @@
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { describe, it } from "node:test";
+import {
+	buildOrchestratorSessionState,
+	ORCHESTRATOR_SESSION_CUSTOM_TYPE,
+	readOrchestratorSessionState,
+} from "../orchestrator-state.ts";
+import type { JsonValue } from "../session-json.ts";
+import { assert } from "../../../test/support/index.ts";
+
+function customEntry(id: string, customType: string, data: JsonValue): SessionEntry {
+	return { type: "custom", id, parentId: null, timestamp: "2026-06-01T00:00:00.000Z", customType, data };
+}
+
+function stateEntry(id: string, data: JsonValue): SessionEntry {
+	return customEntry(id, ORCHESTRATOR_SESSION_CUSTOM_TYPE, data);
+}
+
+void describe("orchestrator session state", () => {
+	void it("reads the latest valid state and ignores invalid, foreign and non-custom entries", () => {
+		const branch: SessionEntry[] = [
+			stateEntry("a", { version: 1, enabled: true }),
+			stateEntry("b", { version: 2, enabled: false }),
+			stateEntry("c", { version: 1, enabled: "no" }),
+			stateEntry("d", "not an object"),
+			stateEntry("e", null),
+			customEntry("f", "other", { version: 1, enabled: false }),
+			{ type: "label", id: "g", parentId: null, timestamp: "2026-06-01T00:00:00.000Z", targetId: "a", label: "x" },
+		];
+
+		assert.deepEqual(readOrchestratorSessionState(branch), { enabled: true });
+	});
+
+	void it("keeps only string tool names, once each, and treats a non-array list as absent", () => {
+		assert.deepEqual(
+			readOrchestratorSessionState([
+				stateEntry("a", { version: 1, enabled: true, activeTools: ["read", 3, "bash", "read", null] }),
+			]),
+			{ enabled: true, activeTools: ["read", "bash"] },
+		);
+		assert.deepEqual(
+			readOrchestratorSessionState([stateEntry("a", { version: 1, enabled: false, activeTools: "read" })]),
+			{ enabled: false },
+		);
+	});
+
+	void it("lets the last valid entry win over earlier ones", () => {
+		assert.deepEqual(
+			readOrchestratorSessionState([
+				stateEntry("a", { version: 1, enabled: true, activeTools: ["read"] }),
+				stateEntry("b", { version: 1, enabled: false }),
+			]),
+			{ enabled: false },
+		);
+	});
+
+	void it("builds a versioned payload the reader accepts", () => {
+		const payload = buildOrchestratorSessionState(true, ["read", "read", "bash"]);
+
+		assert.deepEqual(payload, { version: 1, enabled: true, activeTools: ["read", "bash"] });
+		assert.deepEqual(readOrchestratorSessionState([stateEntry("a", { ...payload })]), {
+			enabled: true,
+			activeTools: ["read", "bash"],
+		});
+		assert.deepEqual(buildOrchestratorSessionState(false), { version: 1, enabled: false });
+	});
+});

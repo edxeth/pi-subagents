@@ -126,7 +126,7 @@ void describe("pi-free zone (detached verifier supervisors load no Pi package)",
 		assert.ok(override, ".oxlintrc.json has no override enabling pi-free/no-unseen-load");
 		assert.deepEqual(override.files, zone);
 
-		for (const entry of ["src/worktree/**", ...DETACHED_ENTRIES])
+		for (const entry of ["src/worktree/*.ts", ...DETACHED_ENTRIES])
 			assert.ok(zone.includes(entry), `zone lacks ${entry}`);
 
 		assert.equal(fallowConfig.rules["boundary-violation"], "error");

@@ -28,7 +28,7 @@ try {
 	process.exit(1);
 }
 
-const files = globSync("test/**/*.test.ts").toSorted();
+const files = [...globSync("test/**/*.test.ts"), ...globSync("src/**/test/*.test.ts")].toSorted();
 
 const fast = files.filter((file) => (durations[file] ?? 0) < FAST_FILE_MS);
 
@@ -42,7 +42,7 @@ if (fast.length === 0) {
 	process.exit(1);
 }
 
-const run = spawnSync(process.execPath, ["--test", ...fast], {
+const run = spawnSync(process.execPath, ["--test", "--test-timeout=300000", ...fast], {
 	stdio: "inherit",
 	env: { ...process.env, NODE_COMPILE_CACHE: join(cacheDir, "node-compile-cache") },
 });

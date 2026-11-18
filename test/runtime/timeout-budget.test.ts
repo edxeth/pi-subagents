@@ -299,7 +299,7 @@ void describe("timeout outcome text", () => {
 		assert.doesNotMatch(text, /Mapped the auth flow/);
 	});
 
-	// The refusal text itself is pinned through delivery in test/runtime/timeout-result-delivery.test.ts.
+	// The refusal text itself is pinned through delivery in src/runtime/test/timeout-result-delivery.test.ts.
 	void it("offers a resume under the same limit only when the agent allows a resume", () => {
 		const outcome = { ...base, timedOut: "timeout", timedOutAfter: 900 } as const;
 

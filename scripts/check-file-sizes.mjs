@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Enforce the AGENTS.md file-size contract:
-//   src/**/*.{ts,tsx,js,jsx}  <= 600 lines
-//   test/**/*.{ts,tsx,js,jsx} <= 1000 lines (hard ceiling)
+//   src/**/*.{ts,tsx,js,jsx}  <= 600 lines, except tests
+//   test/**/*.{ts,tsx,js,jsx} and src/**/test/** <= 1000 lines (hard ceiling)
 // Run from anywhere; paths resolve from the repo root (parent of this file).
 // Exits 1 with a per-file report on the first violation, 0 when all are within limits.
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -36,8 +36,12 @@ for (const root of Object.keys(limits)) {
 	for (const file of walk(dir)) {
 		const lines = readFileSync(file, "utf8").split("\n").length;
 
-		if (lines > limits[root]) {
-			over.push(`${lines}/${limits[root]} ${relative(repoRoot, file)}`);
+		const path = relative(repoRoot, file);
+
+		const limit = path.split("/").includes("test") ? limits.test : limits[root];
+
+		if (lines > limit) {
+			over.push(`${lines}/${limit} ${path}`);
 		}
 	}
 }

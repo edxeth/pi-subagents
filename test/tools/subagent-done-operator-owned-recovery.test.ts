@@ -26,7 +26,7 @@ import {
 // and its exhaustion, the close on a permanent error, the deadline on Pi's overflow recovery) is autonomous: it
 // must not start in a run the operator owns. Pi's own retry and compact-and-retry stay Pi's and are not touched.
 // The error stays recorded: a quit without a later successful turn reports it, a later successful turn supersedes it.
-// The same paths without a takeover keep their failures: test/tools/subagent-done-recovery.test.ts (pane by default).
+// The same paths without a takeover keep their failures: src/runtime/test/subagent-done-recovery.test.ts (pane by default).
 const contextOverflowMessage = "Your input exceeds the context window of this model";
 
 const retryableProviderError = "Connection error.";

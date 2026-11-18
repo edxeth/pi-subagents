@@ -8,8 +8,8 @@ import { createTestDir } from "./fixtures.ts";
 import { assert } from "./node.ts";
 
 /**
- * Fixtures for the worktree records-folder suites (`test/worktree/record.test.ts`
- * and `test/worktree/claim.test.ts`): a sample record, fresh records folders,
+ * Fixtures for the worktree records-folder suites (`src/worktree/test/record.test.ts`
+ * and `src/worktree/test/claim.test.ts`): a sample record, fresh records folders,
  * claim files written by hand, and outside sentinels that a planted symlink
  * points at.
  */

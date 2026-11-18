@@ -1696,7 +1696,7 @@ npm run lint
 npm test
 ```
 
-`npm test` runs every `test/**/*.test.ts` file in its own process, several files at a time. It sets `NODE_COMPILE_CACHE` to a folder under `node_modules/.cache`, so Node reuses compiled code between the test processes and between runs; delete that folder to start cold.
+`npm test` runs every `test/**/*.test.ts` and `src/**/test/*.test.ts` file in its own process, several files at a time, and fails a test that runs longer than 5 minutes (`--test-timeout`). It sets `NODE_COMPILE_CACHE` to a folder under `node_modules/.cache`, so Node reuses compiled code between the test processes and between runs; delete that folder to start cold.
 
 The verified fan-out suites need no Python and no network: they run the verifier bridge against a fake runtime (`test/support/fake-verifier-runtime.ts`) that answers the runner protocol. `npm run test:live-verifier-runtime` is the opt-in check of the real runtime: it installs the pinned `llm-verifier` from PyPI into temp dirs (network, `python3`, and `uv` or the `venv` module) and runs the same runner contract on it, with no model call (the real DeepSeek probe runs only when `DEEPSEEK_API_KEY` is set).
 
@@ -1723,7 +1723,7 @@ node --test test/mux/herdr-core-placement.test.ts
 node --test test/launch/interactive-launch.test.ts
 ```
 
-`test/mux/herdr-core.test.ts` covers detection, the setup hint, child terminal creation with Herdr app labels, I/O, screen polling, and close. `test/mux/herdr-core-placement.test.ts` covers the `auto`, `tab`, and `same-tab` policies and the error for any other value. `test/launch/interactive-launch.test.ts` covers launch parity for cwd, env, flags, trust-project approval, session settings, model and thinking resolution, tool narrowing, skills, lifecycle policy, forked children, and the close of a terminal whose launch command never arrives. `test/launch/background-host.test.ts` runs background children through a fake `herdr-core` that executes them, `test/runtime/background-watch-hosted.test.ts` covers the watcher's wait for a hosted exit report, and `test/tools/hosted-terminal-status.test.ts` covers the status reports. `test/mux/herdr-core-work.test.ts` covers the outstanding work label, and `test/mux/herdr-core-ownership.test.ts`, `test/mux/herdr-core-cleanup.test.ts`, and `test/mux/herdr-core-reaper.test.ts` cover the cleanup of hosted terminals.
+`test/mux/herdr-core.test.ts` covers detection, the setup hint, child terminal creation with Herdr app labels, I/O, screen polling, and close. `test/mux/herdr-core-placement.test.ts` covers the `auto`, `tab`, and `same-tab` policies and the error for any other value. `test/launch/interactive-launch.test.ts` covers launch parity for cwd, env, flags, trust-project approval, session settings, model and thinking resolution, tool narrowing, skills, lifecycle policy, forked children, and the close of a terminal whose launch command never arrives. `test/launch/background-host.test.ts` runs background children through a fake `herdr-core` that executes them, `src/runtime/test/background-watch-hosted.test.ts` covers the watcher's wait for a hosted exit report, and `src/tools/test/hosted-terminal-status.test.ts` covers the status reports. `test/mux/herdr-core-work.test.ts` covers the outstanding work label, and `src/mux/test/herdr-core-ownership.test.ts`, `src/mux/test/herdr-core-cleanup.test.ts`, and `test/mux/herdr-core-reaper.test.ts` cover the cleanup of hosted terminals.
 
 Live tests:
 
@@ -1805,7 +1805,7 @@ Herdr validation record for this release:
 - `node --test test/mux/herdr-core.test.ts` passes the fake herdr-core contract suite.
 - `node --test test/launch/interactive-launch.test.ts` passes the fake herdr-core launch parity suite.
 - `npm run lint` passes type checking.
-- `npm test` runs the registered Herdr mux and launch suites with every other `test/**/*.test.ts` file.
+- `npm test` runs the registered Herdr mux and launch suites with every other test file.
 - `npm run test:live-herdr-pi` passes its skip guard when `PI_SUBAGENT_ALLOW_LIVE_WINDOWS` and `PI_SUBAGENT_LIVE_MODEL` are unset. A real live run requires the opt-in variables above.
 
 ## Credits

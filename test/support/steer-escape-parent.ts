@@ -22,7 +22,7 @@ import { watchEscapeForSteers } from "../../src/runtime/steer-survives-escape.ts
 import type { CompletedSubagentResult } from "../../src/types.ts";
 
 /**
- * The parent session of `test/runtime/steer-survives-escape.test.ts`: a real Pi
+ * The parent session of `src/runtime/test/steer-survives-escape.test.ts`: a real Pi
  * `AgentSession` with an offline provider and pi-subagents' Escape adapter
  * (`watchEscapeForSteers`), bound in TUI or print mode, plus fixture extensions
  * that hold a tool call, a model reply, a run start, a settle boundary, a manual

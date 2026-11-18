@@ -1,6 +1,6 @@
 /**
  * The parent of a TERM-immune background job that ends its session and exits at once, as Pi's print mode does
- * after the shutdown handlers (`test/runtime/background-jobs.test.ts`). Argument: the folder for the job's log
+ * after the shutdown handlers (`src/runtime/test/background-jobs.test.ts`). Argument: the folder for the job's log
  * and the grandchild's pid file. Prints the grandchild's pid, then "stopped <unproven count>" after the awaited
  * stop, and exits with code 0 without waiting for anything else.
  */

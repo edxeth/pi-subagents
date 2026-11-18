@@ -27,7 +27,7 @@
 		},
 		{
 			"files": [
-				"src/worktree/**",
+				"src/worktree/*.ts",
 				"src/vf/supervisor/verified-main.ts",
 				"src/vf/supervisor/attempt-worktrees.ts",
 				"src/vf/supervisor/atomic-write.ts",

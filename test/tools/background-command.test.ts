@@ -441,7 +441,7 @@ void describe("background_command", () => {
 		const job = findJob(id);
 
 		assert.ok(job);
-		// The cut itself is the registry's (test/runtime/background-jobs.test.ts); here the record says the log was cut.
+		// The cut itself is the registry's (src/runtime/test/background-jobs.test.ts); here the record says the log was cut.
 		job.logCuts = 3;
 		const status = text(await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx));
 

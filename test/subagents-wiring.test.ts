@@ -191,9 +191,9 @@ function staticImportSpecifiers(source: string): string[] {
 }
 
 /** Every file below `root`, as absolute paths. */
-function listFiles(root: string): string[] {
+function listSourceFiles(root: string): string[] {
 	return readdirSync(root, { recursive: true, withFileTypes: true })
-		.filter((entry) => entry.isFile())
+		.filter((entry) => entry.isFile() && !entry.parentPath.split("/").includes("test"))
 		.map((entry) => join(entry.parentPath, entry.name));
 }
 
@@ -807,7 +807,7 @@ void describe("subagents extension wiring", () => {
 
 			assert.ok(scheduler.includes('await import("../worktree/sweep.ts")'));
 			assert.deepEqual(
-				listFiles(sourceRoot).filter((file) =>
+				listSourceFiles(sourceRoot).filter((file) =>
 					staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>
 						[sweepModule, sweepModule.replace(/\.ts$/, "")].includes(resolvePath(dirname(file), specifier)),
 					),
@@ -877,7 +877,7 @@ void describe("subagents extension wiring", () => {
 
 			assert.ok(scheduler.includes('await import("./background-job-sweep.ts")'));
 			assert.deepEqual(
-				listFiles(sourceRoot).filter((file) =>
+				listSourceFiles(sourceRoot).filter((file) =>
 					staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>
 						[sweepModule, sweepModule.replace(/\.ts$/, "")].includes(resolvePath(dirname(file), specifier)),
 					),

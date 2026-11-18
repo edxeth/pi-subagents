@@ -14,7 +14,7 @@ import { assert, buildPreparedLaunch, describe, it } from "../support/index.ts";
  * ADR 0006, "Identity": the rules a child launched with (its `message-to`,
  * `message-from`) persist for resume, like other launch facts. The launch
  * writes them into the child's environment and its launch metadata; resume
- * and the timeout wrap-up (test/runtime/timeout-wrap-up.test.ts) read them back.
+ * and the timeout wrap-up (src/runtime/test/timeout-wrap-up.test.ts) read them back.
  */
 
 const WORKER: AgentDefaults = {

@@ -44,10 +44,12 @@
 	// order, so pi-free comes before the catch-all. test/tooling/pi-free-zone.test.ts keeps the two lists identical.
 	"boundaries": {
 		"zones": [
+			// Tests next to zone files load in the test runner, not in the supervisor.
+			{ "name": "tests", "patterns": ["src/**/test/**"] },
 			{
 				"name": "pi-free",
 				"patterns": [
-					"src/worktree/**",
+					"src/worktree/*.ts",
 					"src/vf/supervisor/verified-main.ts",
 					"src/vf/supervisor/attempt-worktrees.ts",
 					"src/vf/supervisor/atomic-write.ts",
