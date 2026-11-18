@@ -10,13 +10,6 @@ import type { StoredSubagentLaunchMetadata } from "../../src/session/session-fil
 import { buildResumeSpawnEnv } from "../../src/spawn/policy.ts";
 import { assert, buildPreparedLaunch, describe, it } from "../support/index.ts";
 
-/**
- * ADR 0006, "Identity": the rules a child launched with (its `message-to`,
- * `message-from`) persist for resume, like other launch facts. The launch
- * writes them into the child's environment and its launch metadata; resume
- * and the timeout wrap-up (src/runtime/test/timeout-wrap-up.test.ts) read them back.
- */
-
 const WORKER: AgentDefaults = {
 	messageTo: parseMessageRule("parent, siblings:reviewer"),
 	messageFrom: parseMessageRule("-children"),
@@ -61,7 +54,6 @@ function resumeEnv(first: StoredSubagentLaunchMetadata | undefined) {
 	}).envVars;
 }
 
-/** The rules a child reads from the environment its launch built. */
 function childRules(env: Record<string, string>) {
 	const rules = readOwnMessageRules({ ...env, PI_SUBAGENT_SESSION: "/s/child.jsonl" });
 
@@ -100,7 +92,6 @@ void describe("message rules a child launched with (ADR 0006, Identity)", () => 
 		});
 	});
 
-	// A child can append metadata to its own session; like the grants, the rules stay with the first launch record.
 	void it("keeps the first launch record's rules when a later record names others", () => {
 		const merged = mergeResumeInvocationMetadata(
 			{ version: 1, mode: "background", messageTo: "parent" },

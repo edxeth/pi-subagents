@@ -14,16 +14,6 @@ const SUBAGENT_DONE_PLAIN_PARAMS = {
 	additionalProperties: false,
 };
 
-/**
- * Blocks every first-party resolution of `typebox` in a child process through
- * the real native module loaders (CJS require and ESM import) — no Pi import
- * aliases involved. Resolutions whose importing module is outside this
- * package's own source (SDK dependencies such as pi-ai, which ships its own
- * typebox dependency) still resolve, so the probe exercises exactly the
- * documented boundary: this package's own graph must not require typebox
- * before the optional loader falls back. The failure shape matches what Node
- * itself throws, so the optional loader must classify it as a missing package.
- */
 const BLOCK_TYPEBOX_PRELOAD = `
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -45,17 +35,11 @@ registerHooks({
 });
 `;
 
-// Official compiled Pi uses Bun ResolveMessage objects, not Error instances, for this failure.
 const BUN_BLOCK_TYPEBOX_PRELOAD = BLOCK_TYPEBOX_PRELOAD.replace(
 	"throw failure;",
 	'throw { name: "ResolveMessage", code: failure.code, message: failure.message };',
 );
 
-/**
- * Like the block above, but the failure is a corrupted package, not a missing
- * one: the optional loader must propagate it instead of degrading to the
- * plain-schema fallback.
- */
 const CORRUPT_TYPEBOX_PRELOAD = `
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -75,11 +59,6 @@ registerHooks({
 });
 `;
 
-/**
- * Blocks only the `typebox/value` entry while the package root resolves: the
- * loader must treat a partially broken installed package as a genuine load
- * error, not as absence.
- */
 const BLOCK_TYPEBOX_VALUE_PRELOAD = `
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -101,14 +80,6 @@ registerHooks({
 });
 `;
 
-/**
- * Registers one of the child-side tools against a recording ExtensionAPI and
- * prints the registered definitions as JSON, so the parent test can assert on
- * the parameters the absent-Typebox fallback produced. The sidecar mode drives
- * the real exit-sidecar supersession path, and the value-entry mode calls the
- * optional loader directly, both under this file's resolution blocks. The
- * host-typebox mode provides typebox the way the main extension factory does.
- */
 const REGISTRATION_PROBE = `
 const mode = process.argv[2];
 const srcUrl = new URL("src/tools/", process.argv[3]);
@@ -201,9 +172,6 @@ async function runRegistrationProbe({ preload, mode }: ProbeOptions) {
 	writeFileSync(preloadPath, preload);
 	writeFileSync(probePath, REGISTRATION_PROBE);
 
-	// Child-side registration gating is the background-child shape: no surface,
-	// auto-exit off, no denied tools. TYPEBOX_BLOCK_ROOT
-	// scopes the resolution block to this package's own imports.
 	const childEnv: NodeJS.ProcessEnv = { ...process.env, TYPEBOX_BLOCK_ROOT: REPO_ROOT.pathname };
 	delete childEnv.PI_SUBAGENT_AUTO_EXIT;
 	delete childEnv.PI_SUBAGENT_SURFACE;
@@ -216,8 +184,10 @@ async function runRegistrationProbe({ preload, mode }: ProbeOptions) {
 	});
 }
 
-function registeredTools(stdout: string): Array<{ name: string; parameters: unknown }> {
-	return JSON.parse(stdout);
+function registeredTools(stdout: string) {
+	const tools: Array<{ name: string; parameters: unknown }> = JSON.parse(stdout);
+
+	return tools;
 }
 
 void describe("absent-typebox tool registration", () => {
@@ -254,7 +224,6 @@ void describe("absent-typebox tool registration", () => {
 	void it("uses the host-provided typebox when the package's own resolution fails", async () => {
 		const { stdout } = await runRegistrationProbe({ preload: BLOCK_TYPEBOX_PRELOAD, mode: "host-typebox" });
 
-		// A typebox object schema, unlike the plain fallback, omits additionalProperties.
 		assert.deepEqual(
 			registeredTools(stdout).find((tool) => tool.name === "subagent_done"),
 			{ name: "subagent_done", parameters: { type: "object", properties: {} } },
@@ -274,7 +243,6 @@ void describe("absent-typebox tool registration", () => {
 	void it("supersedes a constructor-bearing error sidecar through the real writer without typebox", async () => {
 		const { stdout } = await runRegistrationProbe({ preload: BLOCK_TYPEBOX_PRELOAD, mode: "exit-sidecar-supersede" });
 
-		// The probe's output shape is fully deterministic, so the assertion is exact.
 		assert.equal(
 			stdout.trim(),
 			JSON.stringify({
@@ -290,8 +258,6 @@ void describe("absent-typebox tool registration", () => {
 			mode: "value-entry-missing",
 		});
 
-		// The loader must treat a missing value entry on a resolved root as a
-		// broken install, not as absence.
 		assert.equal(
 			stdout.trim(),
 			JSON.stringify({ threw: "Cannot find package 'typebox/value'", loaderReturnedNull: false }),

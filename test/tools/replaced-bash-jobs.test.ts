@@ -5,16 +5,16 @@ import { startThroughReplacedBash } from "../../src/tools/replaced-bash-jobs.ts"
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 
-/** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;
 
-/** A bash that reports text only, without the structured exit_code Pi's own bash gives. */
-function textOnlyBash(text: string, isError: boolean): ExtensionToolContext["executeTool"] {
-	return async () => ({
+function textOnlyBash(text: string, isError: boolean) {
+	const executeTool: ExtensionToolContext["executeTool"] = async () => ({
 		toolCall: { type: "toolCall", id: "c1/1", name: "bash", arguments: {} },
 		result: { content: [{ type: "text", text }], details: undefined },
 		isError,
 	});
+
+	return executeTool;
 }
 
 void describe("a background start through another extension's bash", () => {
@@ -22,7 +22,6 @@ void describe("a background start through another extension's bash", () => {
 		await stopAllJobs();
 	});
 
-	// ADR 0008: the bash call's end settles the adopted job, so a call that fails in Pi itself ends it.
 	void it("ends the job once, as failed with Pi's error, when the bash call itself fails", async () => {
 		const cwd = createTestDir();
 		const ends: BackgroundJob[] = [];

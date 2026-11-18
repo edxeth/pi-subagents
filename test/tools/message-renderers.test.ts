@@ -20,7 +20,6 @@ import {
 
 const theme = rendererTheme();
 
-/** The renderer details the tests feed: completion or ping payloads. */
 type RendererDetails = {
 	name: string;
 	agent?: string;
@@ -35,14 +34,19 @@ type RendererDetails = {
 	contextWindow?: number;
 };
 
-/** A complete custom message whose details carry the given renderer payload. */
-function customMessage(customType: string, details: RendererDetails, content = "done"): CustomMessageLike {
-	return { role: "custom", customType, content, display: true, details, timestamp: 1_700_000_000_000 };
+function customMessage(customType: string, details: RendererDetails, content = "done") {
+	return {
+		role: "custom",
+		customType,
+		content,
+		display: true,
+		details,
+		timestamp: 1_700_000_000_000,
+	} satisfies CustomMessageLike;
 }
 
 void describe("subagent message renderers", () => {
 	void it("reuses final lines without repeating formatting or native layout", (t) => {
-		// Keep native layout real and detect allocation-free cache hits without timing thresholds.
 		const renderText = t.mock.method(Text.prototype, "render");
 		const renderBox = t.mock.method(Box.prototype, "render");
 		const recorder = new ExtensionRecorder();
@@ -304,8 +308,6 @@ void describe("subagent message renderers", () => {
 
 			let currentTheme = theme;
 
-			// Supply the test palette and key hints without changing Pi's process-global theme, which Pi's own
-			// injected key formatter reads.
 			const component = new CustomMessageComponent(message, (incoming, options) =>
 				recorder.renderCustomMessage(type, incoming, { ...options, ...RENDER_KEY_HINTS }, currentTheme),
 			);
@@ -352,7 +354,6 @@ void describe("subagent message renderers", () => {
 	});
 
 	void it("renders expandable task previews with the host's configured expand key", () => {
-		// Pi injects the formatter that knows the user's keybindings (Pi 1.5.0); a rebound key must show.
 		const preview = stripAnsi(
 			formatTaskPreview(
 				Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join("\n"),
@@ -586,7 +587,6 @@ void describe("subagent message renderers", () => {
 	void it("names a received question and a reply by what they are", () => {
 		assert.match(renderedIncoming(incomingMessage("question", "Kill descendants?")), /Question received from scout/);
 		assert.match(renderedIncoming(incomingMessage("note", "Yes.", "m-00000001")), /Reply received from scout/);
-		// A question that answers an earlier message still waits for its own answer.
 		assert.match(
 			renderedIncoming(incomingMessage("question", "Which one?", "m-00000001")),
 			/Question received from scout/,
@@ -594,8 +594,7 @@ void describe("subagent message renderers", () => {
 	});
 });
 
-/** A delivered letter from the child scout, as the receiver's runtime records it. */
-function incomingMessage(kind: MessageKind, body: string, replyTo?: string): CustomMessageLike {
+function incomingMessage(kind: MessageKind, body: string, replyTo?: string) {
 	const from = { inbox: "/s/scout.jsonl.inbox", name: "scout", agent: "worker", cwd: "/repo" };
 
 	const content = renderMessageEnvelope({ id: "m-1a2b3c4d", kind, body, replyTo, sentAt: 1, from }, "/repo", {
@@ -611,11 +610,10 @@ function incomingMessage(kind: MessageKind, body: string, replyTo?: string): Cus
 		display: true,
 		details: { letterId: "m-1a2b3c4d", kind, relation: "child", from: { name: "scout", agent: "worker" }, replyTo },
 		timestamp: 1_700_000_000_000,
-	};
+	} satisfies CustomMessageLike;
 }
 
-/** The plain text of a received message, expanded, as the parent's TUI shows it. */
-function renderedIncoming(message: CustomMessageLike): string {
+function renderedIncoming(message: CustomMessageLike) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
 

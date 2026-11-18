@@ -12,8 +12,6 @@ const BUILDER_PATH = fileURLToPath(new URL("../../src/launch/shell-command.ts", 
 
 const PROCESS_TIMEOUT_MS = 30_000;
 
-// Import the real builder at runtime so its import.meta.url still locates the packaged launcher.
-// The fixture never interprets a script argument itself: a compiled app must enter Bun runtime mode.
 const PARENT_SOURCE = `
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -45,7 +43,7 @@ if (mode === "prepare") {
 }
 `;
 
-function fixtureEnv(root: string): NodeJS.ProcessEnv {
+function fixtureEnv(root: string) {
 	return {
 		PATH: process.env.PATH,
 		HOME: root,
@@ -55,7 +53,7 @@ function fixtureEnv(root: string): NodeJS.ProcessEnv {
 	};
 }
 
-function runProcess(command: string, args: string[], root: string, env: NodeJS.ProcessEnv): string {
+function runProcess(command: string, args: string[], root: string, env: NodeJS.ProcessEnv) {
 	const result = spawnSync(command, args, {
 		cwd: root,
 		env,
@@ -69,12 +67,11 @@ function runProcess(command: string, args: string[], root: string, env: NodeJS.P
 	return result.stdout;
 }
 
-function assertChildLaunch(root: string, command: string, entryArgs: string[]): void {
+function assertChildLaunch(root: string, command: string, entryArgs: string[]) {
 	const outputDir = join(root, `${basename(command)} child's working directory`);
 	mkdirSync(outputDir);
 	const outputFile = join(outputDir, "child.json");
 
-	// Isolate the launcher contract from the separate virtual argv[1] resolver behavior.
 	const env = {
 		...fixtureEnv(root),
 		PI_SUBAGENT_PI_COMMAND: [command, ...entryArgs].map(shellEscape).join(" "),

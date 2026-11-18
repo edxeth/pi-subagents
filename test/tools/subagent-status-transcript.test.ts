@@ -28,10 +28,6 @@ import {
 
 let savedRoot: string | undefined;
 
-/**
- * An observer in a project folder with a private artifact storage root: the
- * tool context it calls with, and the folder its exports must land in.
- */
 function observer() {
 	savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
 	const storage = createTestDir();
@@ -45,7 +41,7 @@ function observer() {
 	return { ctx, exportsDir };
 }
 
-function runningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
+function runningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}) {
 	const running: RunningSubagent = {
 		id,
 		name,
@@ -66,7 +62,7 @@ function runningChild(id: string, name: string, overrides: Partial<RunningSubage
 	return running;
 }
 
-function registered(): ExtensionRecorder {
+function registered() {
 	const recorder = new ExtensionRecorder();
 	registerSubagentStatusTool(recorder.api, () => true, {});
 	recorder.emit({ type: "input", text: "next task", source: "interactive" }, extensionContext());
@@ -84,8 +80,7 @@ async function exportCall(recorder: ExtensionRecorder, ctx: ReturnType<typeof to
 	return { result, text };
 }
 
-/** A child that failed in a tool, thought about it, and runs under a system prompt. */
-function failedChild(): RunningSubagent {
+function failedChild() {
 	const child = runningChild("a1b2", "auth-scout");
 	const session = new ObservationSession();
 	session.system();
@@ -99,7 +94,7 @@ function failedChild(): RunningSubagent {
 	return child;
 }
 
-function exportPathIn(text: string): string {
+function exportPathIn(text: string) {
 	const match = /transcript exported to (\S+)$/m.exec(text);
 
 	if (!match) throw new Error(`no export path in: ${text}`);
@@ -147,7 +142,6 @@ void describe("subagent_status transcript level", () => {
 		const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
 		const agentDir = createTestDir();
 
-		// How Pi resolves a package (`pi install`, or `-e <package folder>`): the manifest's `pi.skills` entry.
 		const packages = new DefaultPackageManager({
 			cwd: packageRoot,
 			agentDir,
@@ -193,7 +187,6 @@ void describe("subagent_status transcript level", () => {
 		const { ctx, exportsDir } = observer();
 		const child = runningChild("b1", "big-scout");
 		const session = new ObservationSession();
-		// User and assistant text is not capped, so one prompt can outgrow the bound.
 		session.user("u".repeat(TRANSCRIPT_EXPORTS_MAX_BYTES));
 		session.write(child.sessionFile);
 		writeChildStateSidecar(child.sessionFile, childStateFixture());

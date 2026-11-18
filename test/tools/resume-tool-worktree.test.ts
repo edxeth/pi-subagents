@@ -15,16 +15,10 @@ import { killFixtureGroups, reapedIdentity } from "../support/process-groups.ts"
 import type { Fixture } from "../support/worktree-launch.ts";
 import { childExited, launchBackground, startWriter, useFakePi, worktreeOf } from "../support/worktree-run-end.ts";
 
-/**
- * The async `subagent_resume` result of a worktree child names its child
- * branch (README "What a worktree launch does", step 5), so the parent knows
- * its files change only through the next handoff.
- */
-
 isolateAmbientSpawnGrant();
 
-function resumeRuntime(fixture: Fixture): ResumeServiceRuntime {
-	return {
+function resumeRuntime(fixture: Fixture) {
+	const runtime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
@@ -35,6 +29,8 @@ function resumeRuntime(fixture: Fixture): ResumeServiceRuntime {
 		runningSubagents: new Map(),
 		getParentSession: () => ({ sessionId: "resuming-parent-session", sessionFile: fixture.parentSession }),
 	};
+
+	return runtime;
 }
 
 void describe("subagent_resume result of a worktree child", () => {
@@ -80,7 +76,6 @@ void describe("subagent_resume result of a worktree child", () => {
 			text,
 			`Session "${running.name}" resumed. It edits its own worktree on branch ${worktree.record.branch}; your files change only when you integrate the handoff in its result.`,
 		);
-		// The resumed run ends with its capture; wait for it so no work outlives the test.
 		await Promise.all(runs);
 	});
 });

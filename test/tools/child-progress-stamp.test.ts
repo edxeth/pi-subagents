@@ -11,7 +11,7 @@ const CHILD_ENV = ["PI_SUBAGENT_SESSION", PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_
 
 const savedEnv = new Map(CHILD_ENV.map((name) => [name, process.env[name]]));
 
-function toolExecutionEnd(toolCallId: string, parentToolCallId?: string): ToolExecutionEndEvent {
+function toolExecutionEnd(toolCallId: string, parentToolCallId?: string) {
 	const event: ToolExecutionEndEvent = {
 		type: "tool_execution_end",
 		toolCallId,
@@ -25,8 +25,8 @@ function toolExecutionEnd(toolCallId: string, parentToolCallId?: string): ToolEx
 	return event;
 }
 
-function messageEnd(role: "assistant" | "user"): MessageEndEvent {
-	return {
+function messageEnd(role: "assistant" | "user") {
+	const event: MessageEndEvent = {
 		type: "message_end",
 		message:
 			role === "assistant"
@@ -49,9 +49,10 @@ function messageEnd(role: "assistant" | "user"): MessageEndEvent {
 					}
 				: { role, content: [{ type: "text", text: "steer" }], timestamp: 0 },
 	};
+
+	return event;
 }
 
-/** Load the real child extension for a child whose session lives in a fresh directory. */
 function loadChild(idleTimeout: string | undefined) {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	writeFileSync(sessionFile, "");
@@ -59,7 +60,6 @@ function loadChild(idleTimeout: string | undefined) {
 
 	if (idleTimeout === undefined) delete process.env[PI_SUBAGENT_IDLE_TIMEOUT];
 	else process.env[PI_SUBAGENT_IDLE_TIMEOUT] = idleTimeout;
-	// The parent sets the run's start instant with every budget.
 	process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(Date.now());
 	const recorder = new ExtensionRecorder();
 	subagentDoneExtension(recorder.api);
@@ -84,8 +84,6 @@ void describe("child progress stamp for the parent's idle clock", () => {
 		assert.ok(stamp.startsWith(`${process.pid}:`), "the stamp names this process, so a restart never repeats it");
 	});
 
-	// A no-session child has no transcript, so the stamp is the parent's only view of
-	// ordinary work: top-level tool calls and the child's own messages.
 	void it("records a completed top-level tool call", () => {
 		const { recorder, sessionFile } = loadChild("30");
 
@@ -113,7 +111,6 @@ void describe("child progress stamp for the parent's idle clock", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		assert.equal(readSubagentProgressSidecar(sessionFile), undefined);
 
-		// A directory in the sidecar's place fails with EISDIR, which is not "no stamp yet".
 		mkdirSync(`${sessionFile}.progress`);
 		assert.throws(() => readSubagentProgressSidecar(sessionFile), { code: "EISDIR" });
 	});

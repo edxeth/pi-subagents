@@ -11,7 +11,6 @@ import {
 	createLetterId,
 	inboxPathForSession,
 	listPendingLetters,
-	type Receipt,
 	takeReceipt,
 	writeLetter,
 	writeReceipt,
@@ -41,24 +40,14 @@ import {
 	sessionStartEvent,
 } from "./extension-events.ts";
 
-/**
- * The "needs input" outcome of a child's question (ADR 0006, "Questions" and
- * "Terminal outcome precedence"; `src/tools/question-outcome.ts`), through the
- * real child extension: the ask-and-end backstop and its operator-takeover
- * rules (ported from the `caller_ping` suite it replaces), and the
- * open-question check at the end of a run.
- */
-
 const ASK_AND_END = { PI_SUBAGENT_PARENT_PID: exitedPid() };
 
 const AUTO_EXIT = { PI_SUBAGENT_AUTO_EXIT: "1" };
 
-/** An assistant message that ends a turn with `text` as the report. */
 function report(text: string) {
 	return { ...assistantMessage("stop"), content: [{ type: "text" as const, text }] };
 }
 
-/** End a turn of an auto-exit child normally: the model's last message is `text`. */
 function endTurn(child: Child, text = "Report: the import is done.") {
 	const message = report(text);
 	child.recorder.emit(messageEndEvent(message), extensionContext());
@@ -66,7 +55,6 @@ function endTurn(child: Child, text = "Report: the import is done.") {
 	child.recorder.emit({ type: "agent_settled", aborted: false }, extensionContext());
 }
 
-/** Operator input in the pane during a run: the operator takes the session over. */
 function takeOver(child: Child) {
 	child.recorder.emit(agentStartEvent(), extensionContext());
 	child.recorder.emit(inputEvent(undefined), extensionContext());
@@ -78,8 +66,7 @@ async function autoExit(child: Child) {
 	await command.handler("", commandContext());
 }
 
-/** Ask a live question (the parent accepts it); returns its id. */
-async function askLive(t: TestContext, child: Child): Promise<string> {
+async function askLive(t: TestContext, child: Child) {
 	const ids: string[] = [];
 	await drive(t, child.ask({}), () => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")));
 	assert.equal(ids.length, 1);
@@ -87,8 +74,7 @@ async function askLive(t: TestContext, child: Child): Promise<string> {
 	return ids[0];
 }
 
-/** Ask a live question on real timers: the fake parent accepts it from an interval. Returns its id. */
-async function askLiveOnRealTimers(child: Child): Promise<string> {
+async function askLiveOnRealTimers(child: Child) {
 	const ids: string[] = [];
 	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
 
@@ -103,7 +89,7 @@ async function askLiveOnRealTimers(child: Child): Promise<string> {
 	return ids[0];
 }
 
-async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
+async function waitForReceipt(inbox: string, id: string) {
 	const deadline = Date.now() + 3000;
 
 	for (;;) {
@@ -112,13 +98,11 @@ async function waitForReceipt(inbox: string, id: string): Promise<Receipt> {
 		if (receipt) return receipt;
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
-		// Polling is sequential by nature; real timers run here.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; real timers run here
 		await new Promise((resolve) => setImmediate(resolve));
 	}
 }
 
-/** A job of this process for a test; the test's end reopens job starts and stops every job. */
 function startTestJob(t: TestContext, command: string) {
 	const dir = createTestDir();
 
@@ -130,12 +114,10 @@ function startTestJob(t: TestContext, command: string) {
 	return startJob({ command, cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
 }
 
-/** A job whose shell and sleeper ignore SIGTERM: only the stop's SIGKILL, 2 s later, ends it. */
 function startTermImmuneJob(t: TestContext) {
 	return startTestJob(t, "trap '' TERM; sleep 30 & wait");
 }
 
-/** The question outcome alone, with `jobs` as the session's jobs; returns it and the jobs' reopen calls. */
 function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 	const reopen = t.mock.fn();
 	const jobs: ForcedExitJobs = { any: () => true, stopForExit, reopen };
@@ -154,8 +136,7 @@ function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 	return { outcome, reopen };
 }
 
-/** The parent's receiver, faked: claim the child's question as soon as it is written; returns its id. */
-async function claimQuestion(parentInbox: string): Promise<string> {
+async function claimQuestion(parentInbox: string) {
 	const deadline = Date.now() + 3000;
 
 	for (;;) {
@@ -165,14 +146,12 @@ async function claimQuestion(parentInbox: string): Promise<string> {
 		if (claimed) return claimed.id;
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for a question in ${parentInbox}`);
-		// Polling is sequential by nature; real timers run here.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; real timers run here
 		await new Promise((resolve) => setImmediate(resolve));
 	}
 }
 
-/** The parent writes a letter to the child's inbox, as its runtime does; returns the receipt the child's receiver writes. */
-async function parentWrites(child: Child, body: string, replyTo: string): Promise<Receipt> {
+async function parentWrites(child: Child, body: string, replyTo: string) {
 	const inbox = inboxPathForSession(child.sessionFile);
 	const id = createLetterId();
 	const from = { inbox: child.parentInbox, name: "root", agent: "", cwd: "/repo" };
@@ -192,7 +171,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
 	});
 
-	// Ported from subagent-done's caller_ping case: the outcome carries the output tokens spent so far.
 	void it("records the output tokens of the run so far and asks Pi to shut the session down", async (t) => {
 		mockExit(t);
 		const child = loadChild(t, { env: ASK_AND_END });
@@ -219,7 +197,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		);
 	});
 
-	// ADR 0007 item 8: jobs end with the session, and the forced exit skips the shutdown handlers that stop them.
 	void it("stops the child's background jobs before the forced exit, also a job that ignores SIGTERM", async (t) => {
 		const job = startTermImmuneJob(t);
 		const exited = createDeferred<{ jobKnown: boolean }>();
@@ -236,7 +213,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		assert.deepEqual(liveMembers(rows, job.pid, Date.now()), [], "nothing of the job runs after the exit");
 	});
 
-	// A model that keeps calling tools during the stop cannot start a job the stop misses.
 	void it("refuses a job start while the forced exit stops the jobs", async (t) => {
 		const job = startTermImmuneJob(t);
 		const exited = createDeferred<void>();
@@ -244,7 +220,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		const child = loadChild(t, { env: ASK_AND_END });
 
 		await child.ask({});
-		// Past the 750 ms delay: the stop of the SIGTERM-immune job waits for its SIGKILL at 2 s.
 		await new Promise((resolve) => setTimeout(resolve, PAST_FORCED_EXIT_MS + 150));
 		assert.equal(exit.mock.callCount(), 0, "the stop is still running");
 		assert.throws(() => startTestJob(t, "sleep 30"), /this session is ending and stops its background jobs/);
@@ -266,7 +241,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		);
 		assert.deepEqual(sidecar(child.sessionFile), { type: "done", outputTokens: 3 });
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		// The done sidecar is durable: the parent reads outcomes only when the process exits.
 		assert.equal(exit.mock.callCount(), 1);
 	});
 
@@ -288,7 +262,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 
 		await drive(t, child.ask({}));
 		takeOver(child);
-		// A second operator input hits the already-disabled early return.
 		child.recorder.emit(inputEvent(undefined), extensionContext());
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(exit.mock.callCount(), 0);
@@ -300,7 +273,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 			[[0]],
 		);
 
-		// A fresh child that never asked: takeover, then /auto-exit arms nothing.
 		const fresh = loadChild(t, { env: AUTO_EXIT });
 		takeOver(fresh);
 		await autoExit(fresh);
@@ -325,7 +297,6 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		assert.equal(exit.mock.callCount(), 0);
 	});
 
-	// ADR 0006, "Terminal outcome precedence", Operator takeover: no automatic outcome while the operator holds the pane.
 	void it("with the operator holding the pane, records the outcome but neither shuts down nor exits; /auto-exit re-arms", async (t) => {
 		const exit = mockExit(t);
 		const child = loadChild(t, { env: { ...ASK_AND_END, ...AUTO_EXIT } });
@@ -382,7 +353,6 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		assert.deepEqual(sidecar(child.sessionFile), { type: "done", outputTokens: 0 });
 	});
 
-	// subagent_done exists in a background child without auto-exit.
 	void it("subagent_done with a live question open ends the run as needs input and says so", async (t) => {
 		mockExit(t);
 		const child = loadChild(t);
@@ -424,7 +394,6 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		assert.equal(sidecar(child.sessionFile), undefined);
 	});
 
-	// A cancel, a time-limit kill and SIGTERM all reach the child as session_shutdown (ADR 0006: never "needs input").
 	void it("never runs after a shutdown: the kill's done stays, and a late end records nothing", async (t) => {
 		mockExit(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
@@ -463,10 +432,8 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("a parent's reply with reply_to closes the question when the child shows it", async (t) => {
-		// The child's receiver polls and watches on real timers.
 		const answered = loadChild(t, { env: AUTO_EXIT });
 		answered.start();
-		// The child is in its run when the reply arrives, so its receiver shows the reply as a steer.
 		answered.recorder.emit(agentStartEvent(), extensionContext());
 		const id = await askLiveOnRealTimers(answered);
 
@@ -481,7 +448,6 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		child.start();
 		child.recorder.emit(agentStartEvent(), extensionContext());
 		const asking = child.ask({});
-		// The parent's receiver claims the question and its model answers before the question's receipt reaches the child.
 		const id = await claimQuestion(child.parentInbox);
 		const shown = await parentWrites(child, "Use v2.", id);
 		assert.equal(shown.verdict, "accepted");
@@ -504,7 +470,6 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		assert.equal(sidecar(child.sessionFile)?.type, "ping", "a dropped reply is no answer");
 	});
 
-	// A resume is a new process with the answer in its task; a /reload keeps the run and its question.
 	void it("a reload keeps the run and its open question", async (t) => {
 		mockExit(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
@@ -547,7 +512,6 @@ void describe("the forced exit of a child with background jobs (ADR 0007 item 8)
 		const exit = mockExit(t);
 		outcomeWithJobs(t, () => new Promise<void>(() => {}));
 
-		// The stop starts 750 ms after the outcome; the backstop runs JOB_STOP_BACKSTOP_MS from then.
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		t.mock.timers.tick(JOB_STOP_BACKSTOP_MS - 10);
 		assert.equal(exit.mock.callCount(), 0);

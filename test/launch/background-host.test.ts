@@ -27,10 +27,6 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-// Contract: README "herdr-core children". A background child of a herdr-core parent runs in a terminal of its own under
-// the parent's terminal: the same pi -p argv, environment and input as a spawned child, its own HC_TERMINAL_ID, and the
-// terminal program's process group as the group the runtime signals.
-
 function useHostedFakes() {
 	const dir = createTestDir();
 	const terminals = join(dir, "terminals");
@@ -40,7 +36,6 @@ function useHostedFakes() {
 	return { dir, logFile };
 }
 
-/** A stand-in for pi that records what it was given and exits with \`exitCode\`. */
 function captureInvocation(dir: string, exitCode: number) {
 	const outFile = join(dir, "captured.json");
 
@@ -55,11 +50,14 @@ function captureInvocation(dir: string, exitCode: number) {
 	return { outFile, invocation: { command: process.execPath, args: ["-e", script, outFile] } };
 }
 
-function readCaptured(outFile: string): { stdin: string; env: Record<string, string>; cwd: string } {
-	return JSON.parse(readFileSync(outFile, "utf8"));
+function readCaptured(outFile: string) {
+	const captured: { stdin: string; env: Record<string, string>; cwd: string } = JSON.parse(
+		readFileSync(outFile, "utf8"),
+	);
+
+	return captured;
 }
 
-/** A stand-in for pi that counts how often it ran. */
 function countingInvocation(countFile: string) {
 	const script =
 		"const fs = require('node:fs'); const file = process.argv[1]; fs.writeFileSync(file, String((fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0) + 1));";
@@ -67,13 +65,12 @@ function countingInvocation(countFile: string) {
 	return { command: process.execPath, args: ["-e", script, countFile] };
 }
 
-function exitOf(child: BackgroundChildProcess): Promise<[number | null, NodeJS.Signals | null]> {
-	return new Promise((resolve) => {
+function exitOf(child: BackgroundChildProcess) {
+	return new Promise<[number | null, NodeJS.Signals | null]>((resolve) => {
 		child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => resolve([code, signal]));
 	});
 }
 
-/** The ended generation a wrap-up replaces: a child process that already exited. */
 class HerdrCoreStandInForSpawnedChild extends EventEmitter implements BackgroundChildProcess {
 	readonly pid = undefined;
 
@@ -89,17 +86,16 @@ class HerdrCoreStandInForSpawnedChild extends EventEmitter implements Background
 
 	readonly signalCode = null;
 
-	kill(): boolean {
+	kill() {
 		return false;
 	}
 
-	ref(): void {}
+	ref() {}
 
-	unref(): void {}
+	unref() {}
 }
 
-/** The fields of a running background child that the runtime's group termination reads. */
-function runningWith(child: BackgroundChildProcess): RunningSubagent {
+function runningWith(child: BackgroundChildProcess) {
 	return {
 		id: "hosted",
 		name: "hosted",
@@ -111,7 +107,7 @@ function runningWith(child: BackgroundChildProcess): RunningSubagent {
 		startTime: Date.now(),
 		sessionFile: join(createTestDir(), "hosted.jsonl"),
 		childProcess: child,
-	};
+	} satisfies RunningSubagent;
 }
 
 void describe("background children in herdr-core terminals", () => {
@@ -142,8 +138,6 @@ void describe("background children in herdr-core terminals", () => {
 
 			assert.equal(code, 3);
 			const run = herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
-			// No app labels: the app lists the child under its parent without opening a pane. The ownership labels name
-			// this process, which collects the terminal's output, as its owner.
 			assert.match(
 				run,
 				new RegExp(
@@ -203,7 +197,6 @@ void describe("background children in herdr-core terminals", () => {
 		assert.equal(outcome?.kind, "hosted");
 		assert.ok(outcome?.kind === "hosted");
 		await exitOf(outcome.child);
-		// The sweep runs in the background.
 		await waitUntil(
 			() => herdrCoreCalls(logFile).includes("ls --all --json --label pi-subagents.background.v1=1"),
 			"the sweep's listing of hosted terminals",
@@ -235,7 +228,6 @@ void describe("background children in herdr-core terminals", () => {
 		const countFile = join(dir, "count.txt");
 		const readyFile = join(dir, "ready");
 
-		// Pi's print mode exits at once, skipping its shutdown, on a second SIGTERM; the stand-in counts them.
 		const script =
 			"const fs = require('node:fs'); let n = 0; process.on('SIGTERM', () => { if (++n === 1) setTimeout(() => { fs.writeFileSync(process.argv[1], String(n)); process.exit(143); }, 300); }); fs.writeFileSync(process.argv[2], ''); setInterval(() => {}, 1000);";
 
@@ -268,7 +260,6 @@ void describe("background children in herdr-core terminals", () => {
 		const logFile = useOnlyFakeHerdrCore(dir);
 		const { invocation } = captureInvocation(dir, 0);
 
-		// The plain fake starts t7 but reports no program pid for it.
 		const outcome = startHostedBackgroundChild({
 			name: "untracked",
 			invocation,
@@ -289,10 +280,8 @@ void describe("background children in herdr-core terminals", () => {
 
 	void it("never starts the child in a terminal it cannot track, even when that terminal cannot be closed", async () => {
 		const { dir, logFile } = useHostedFakes();
-		// hc started the terminal but reports no pid, and refuses to kill it: the launcher waits at the start gate.
 		process.env.FAKE_HC_GET_NO_PID = "1";
 		process.env.FAKE_HC_KILL_FAIL = "1";
-		// A slow answer gives the launcher time to look at the gate while the parent still tries to track it.
 		process.env.FAKE_HC_GET_DELAY_MS = "1000";
 		const ranFile = join(dir, "ran");
 
@@ -320,7 +309,6 @@ void describe("background children in herdr-core terminals", () => {
 	void it("takes only its terminal's identity from the core's environment, never values deny-env removes", async () => {
 		const { dir } = useHostedFakes();
 		const { outFile, invocation } = captureInvocation(dir, 0);
-		// The core's environment carries values no deny-env filtered, under the HC_* pane-identity prefix too.
 		process.env.FAKE_HC_CORE_ENV = JSON.stringify({ HERDR_TEST_SECRET: "from-core", HC_TEST_SECRET: "from-core" });
 		process.env.PI_SUBAGENT_HOST_TEST_DENIED = "from-parent";
 
@@ -380,7 +368,6 @@ void describe("background children in herdr-core terminals", () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\necho 'plain child ran'\n");
 
 		try {
-			// The plain fake starts t7 but reports no pid for it, so the launch falls back.
 			const running = await launchBackgroundSubagentWithRuntime(
 				{ name: "plain-child", title: "Plain child", task: "Task", agent: "" },
 				{
@@ -519,7 +506,6 @@ void describe("background children in herdr-core terminals", () => {
 			const [code] = await exitOf(running.childProcess);
 
 			assert.equal(code, 0);
-			// The report-only run receives its instruction on stdin, as a spawned wrap-up run does.
 			assert.match(readFileSync(captured, "utf8"), /\S/);
 			assert.match(running.stdoutTail ?? "", /report written/);
 			assert.match(
@@ -536,7 +522,6 @@ void describe("background children in herdr-core terminals", () => {
 		const countFile = join(dir, "runs");
 		const { renameSync } = fs;
 
-		// The rename happens, then the call reports an I/O error: the gate is open, so the child may run, and only once.
 		const rename = mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
 			renameSync(from, to);
 
@@ -600,7 +585,6 @@ void describe("background children in herdr-core terminals", () => {
 	void it("reports a hosted child stopped before its launcher reported the start as cancelled", async () => {
 		const { dir } = useHostedFakes();
 
-		// A program that never writes a start report, as when the parent stops a child before its launcher reports.
 		const run = JSON.parse(
 			execFileSync("herdr-core", ["run", "--bg", "--json", "--parent", "t1", "--name", "early", "--", "sleep", "30"], {
 				encoding: "utf8",

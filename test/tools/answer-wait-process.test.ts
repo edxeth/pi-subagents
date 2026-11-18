@@ -19,26 +19,6 @@ import {
 import { answerLetters } from "../support/child-question.ts";
 import { assert, sleep } from "../support/index.ts";
 
-/**
- * `subagent_wait_answer` in a real `pi -p` child process (ADR 0006,
- * "Questions" and "Terminal outcome precedence"; ticket 14). The test is the
- * parent: its receiver accepts the question, and it writes the reply letter
- * into the child's inbox. The child process must stay alive while it waits
- * (Pi's print mode exits once nothing referenced is left), end at its reply
- * deadline as "needs input" (exit 0, never a timeout), and exit at once on
- * SIGTERM during the wait (Pi's print-mode signal handler disposes the
- * session; the wait ends at `session_shutdown`). A request from the parent
- * ends the wait too (the model reads it and waits again); a note waits. With
- * Pi's default `steeringMode` (one queued steer per request) a note queued
- * before the request takes the next request, and the request is still queued:
- * the next wait returns at once so that the tool boundary delivers it. A child
- * with an idle budget declares the wait to its parent's idle clock for as long
- * as it runs (`src/tools/answer-wait-declaration.ts`), so the real parent
- * watcher lets it wait out its reply deadline instead of stopping it as an
- * idle-timeout.
- */
-
-/** An idle budget the wait outlasts; the parent's watcher must not spend it while the child waits. */
 const IDLE_TIMEOUT_SECONDS = 2;
 
 const ANSWER = "Use schema v2.";
@@ -47,29 +27,21 @@ const NOTE = "FYI: the staging database is back.";
 
 const REQUEST = "Stop waiting for a moment: check the staging database, then wait for my answer again.";
 
-/** Real time a letter gets to end the wait after it is written, generous for a loaded machine. */
 const WAKE_MS = 10_000;
 
-/** Real time a note gets to (wrongly) end the wait before the test moves on. */
 const NOTE_SETTLE_MS = 2_500;
 
-/** How soon the child must exit after its parent's process is gone: two presence readings 2 s apart, the forced exit, and slack. */
 const PARENT_GONE_MS = 12_000;
 
-/** Pi's print mode exits with 128 + 15 after SIGTERM. */
 const SIGTERM_EXIT_CODE = 143;
 
-/** Startup of a Pi CLI process, generous for a loaded machine. */
 const START_MS = 30_000;
 
-/** How soon the child must exit after SIGTERM, or after its deadline (forced exit 750 ms, plus slack). */
 const PROMPT_EXIT_MS = 3_000;
 
-/** How long a started child may take to end its run after the answer or its short reply deadline, generous for a loaded machine. */
 const RUN_END_MS = 30_000;
 
-/** The messages of a logged request after the system prompt, each as its role and a short text, for a failure message. */
-function outline(request: string): string {
+function outline(request: string) {
 	const messages = parseJson(request);
 
 	if (!Array.isArray(messages)) return request.slice(0, 200);
@@ -94,27 +66,17 @@ function outline(request: string): string {
 		.join("\n");
 }
 
-async function waitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
+async function waitUntil(done: () => boolean, ms: number, what: string) {
 	const deadline = Date.now() + ms;
 
 	while (!done()) {
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
 }
 
-/**
- * The child's exit, or a failure naming the hung child within `ms`: a child
- * that never exits must fail the test, so its cleanup (`t.after`) kills it,
- * rather than hang the suite.
- */
-async function exitWithin(
-	child: WaitChild,
-	ms: number,
-	what: string,
-): Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }> {
+async function exitWithin(child: WaitChild, ms: number, what: string) {
 	let timer: NodeJS.Timeout | undefined;
 
 	const hung = new Promise<never>((_resolve, reject) => {
@@ -131,15 +93,7 @@ async function exitWithin(
 	}
 }
 
-/**
- * Start the child and act as its parent's receiver, which accepts every question; returns the first question's id and
- * `sent`, the ids of the questions accepted so far, in order.
- */
-async function askingChild(
-	t: TestContext,
-	replyDeadlineSeconds: number,
-	options: WaitChildOptions = {},
-): Promise<{ child: WaitChild; id: string; sent: string[] }> {
+async function askingChild(t: TestContext, replyDeadlineSeconds: number, options: WaitChildOptions = {}) {
 	const child = startWaitChild(replyDeadlineSeconds, options);
 	const sent: string[] = [];
 	const parent = setInterval(() => sent.push(...answerLetters(child.parentInbox, "accepted", "idle")), 20);
@@ -147,13 +101,10 @@ async function askingChild(
 		clearInterval(parent);
 		child.process.kill("SIGKILL");
 
-		// A detached child is its own group; the leader's death does not take the group with it.
 		if (options.detached && child.process.pid !== undefined) {
 			try {
 				process.kill(-child.process.pid, "SIGKILL");
-			} catch {
-				// The group is already gone.
-			}
+			} catch {}
 		}
 	});
 	await waitUntil(() => sent.length > 0, START_MS, "the question letter");
@@ -161,10 +112,6 @@ async function askingChild(
 	return { child, id: sent[0], sent };
 }
 
-/**
- * A note, then a request, during the first wait; the model waits again until the answer. Returns the requests
- * after the one that held the wake, and the question's id, once the child has finished.
- */
 async function requestDuringWait(t: TestContext, options: WaitChildOptions) {
 	const { child, id } = await askingChild(t, 60, options);
 	await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
@@ -183,7 +130,6 @@ async function requestDuringWait(t: TestContext, options: WaitChildOptions) {
 	assert.match(woken, new RegExp(`Your question ${id} stays open`));
 	assert.ok(woken.includes(NOTE), "the note that waited comes with the wake");
 
-	// The model reads what it got and waits again, until the answer ends the last wait.
 	await waitUntil(() => child.requests().length >= (options.waits ?? 1) + 1, WAKE_MS, "the last wait call");
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	publishLetter(to, parent, { kind: "note", body: ANSWER, replyTo: id }, createLetterId());
@@ -206,7 +152,6 @@ async function requestDuringWait(t: TestContext, options: WaitChildOptions) {
 void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 	void it("the answer ends the wait, and the child goes on and finishes", async (t) => {
 		const { child, id } = await askingChild(t, 60);
-		// The wait is the second request's tool call; the reply comes while it runs.
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		publishLetter(
@@ -284,7 +229,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 			const to = { label: "scout", inbox: inboxPathForSession(child.sessionFile) };
 			publishLetter(to, parent, { kind: "note", body: ANSWER, replyTo: id }, createLetterId());
 
-			// The model reports and ends its turn; the note the fixture writes at that boundary is what the closing cutoff drains.
 			await waitUntil(() => child.requests().length >= 5, WAKE_MS, "the second wait call");
 			const asked = child.requests()[3];
 			assert.ok(asked.includes(INTERIM_REPORT) && asked.includes(CUTOFF_NOTE), "the cutoff's request holds the note");
@@ -309,7 +253,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 	void it("SIGTERM during the wait exits promptly", async (t) => {
 		const { child } = await askingChild(t, 600, { idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS });
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-		// The tool call starts after the response that asks for it.
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		const signalledAt = Date.now();
 		child.process.kill("SIGTERM");
@@ -317,7 +260,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 
 		assert.ok(exit.at - signalledAt < PROMPT_EXIT_MS, `exited ${exit.at - signalledAt} ms after SIGTERM`);
 		assert.equal(exit.code, SIGTERM_EXIT_CODE, child.stderr());
-		// A stop is no normal end: no "needs input", only the shutdown's done, which the parent's facts outrank.
 		assert.equal(child.sidecar()?.type, "done");
 		assert.equal(readAnswerWaitSidecar(child.sessionFile), undefined, "the stop withdrew the declared wait");
 	});
@@ -350,7 +292,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 	});
 
 	void it("outlives its idle budget under the real parent watcher while it waits, and ends as needs input", async (t) => {
-		// The issue itself: idle-timeout below the reply deadline must not stop a waiting child.
 		const replyDeadlineSeconds = 2 * IDLE_TIMEOUT_SECONDS + 2;
 
 		const { child } = await askingChild(t, replyDeadlineSeconds, {
@@ -359,8 +300,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		});
 
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-		// The declaration follows the wait call within milliseconds; the bound keeps a child that never
-		// declares (the old behavior) observable under the watcher instead of failing here.
 		const declaredBy = Date.now() + PROMPT_EXIT_MS;
 
 		// oxlint-disable-next-line no-await-in-loop -- Polling: the record is re-read after each delay.
@@ -397,7 +336,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 
 		assert.deepEqual(signals, [], "the watcher never stopped the waiting child");
 		assert.equal(result.timedOut, undefined);
-		// The watcher consumed the exit sidecar: the result carries the question as the child's ping.
 		assert.equal(result.ping?.message, WAIT_QUESTION, "the run ended as needs input at the reply deadline");
 		assert.equal(result.exitCode, 0);
 	});

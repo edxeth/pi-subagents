@@ -17,7 +17,7 @@ import { resetSubagentStateForTest } from "../support/project.ts";
 
 let dir: string | undefined;
 
-function writeSession(name: string, lines: unknown[]): string {
+function writeSession(name: string, lines: unknown[]) {
 	dir ??= createTestDir();
 	const sessionFile = join(dir, name);
 
@@ -40,7 +40,6 @@ const baseRunning: RunningSubagent = {
 	executionState: "running",
 	deliveryState: "detached",
 	parentClosePolicy: "terminate",
-	// Falsy sentinels: the bare fixture renders no elapsed or session row.
 	startTime: 0,
 	sessionFile: "",
 };
@@ -62,8 +61,7 @@ const baseCompleted: CompletedSubagentResult = {
 
 const LAUNCH_TIMESTAMP = "2026-01-02T03:04:05.000Z";
 
-/** A real in-memory session manager already pointed at `file`. */
-function sessionManagerFor(file: string): SessionManager {
+function sessionManagerFor(file: string) {
 	const manager = SessionManager.inMemory();
 	manager.setSessionFile(file);
 
@@ -187,7 +185,6 @@ void describe("buildSections", () => {
 		assert.deepEqual(sections.find((section) => section.title === "Capabilities")?.fields, [
 			{ label: "tools", value: "read,grep" },
 			{ label: "deny-tools", value: "bash" },
-			// The extensions row reads the launch record only, never the definition.
 			{ label: "extensions", value: "all" },
 			{ label: "skills", value: "skill-a" },
 			{ label: "inject-skills", value: "skill-b" },
@@ -235,7 +232,6 @@ void describe("buildSections", () => {
 			{ label: "async", value: "false" },
 			{ label: "auto-exit", value: "false" },
 			{ label: "parent-close", value: "terminate" },
-			// A managed record without its own noSession renders the raw undefined.
 			{ label: "no-session", value: "undefined" },
 			{ label: "timeout", value: "none" },
 			{ label: "launched", value: new Date(LAUNCH_TIMESTAMP).toLocaleString() },
@@ -286,7 +282,6 @@ void describe("buildRuntimeSection", () => {
 			activity: "reading files",
 			sessionFile: "/tmp/child.jsonl",
 			surface: "pane-1",
-			// A real (already exited) child process carries the pid the row shows.
 			childProcess: spawn("true"),
 		});
 
@@ -351,8 +346,6 @@ void describe("buildRunningItems", () => {
 			assert.match(item?.stats.join(" ") ?? "", /1\.5K\/200K ctx/);
 			assert.deepEqual(
 				item?.detailSections.map((section) => section.title),
-				// buildSections contributes the static Runtime block; the live
-				// running section is appended after it.
 				["Identity", "Runtime", "Model", "Workspace", "Capabilities", "Runtime"],
 			);
 		} finally {

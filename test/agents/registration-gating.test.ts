@@ -3,7 +3,7 @@ import { extensionContext } from "../support/extension-context.ts";
 import { resetSubagentStateForTest, subagentsExtension } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 
-function writeGlobalAgent(configDir: string, frontmatter: string): void {
+function writeGlobalAgent(configDir: string, frontmatter: string) {
 	const agentsDir = join(configDir, "agents");
 	mkdirSync(agentsDir, { recursive: true });
 	writeFileSync(join(agentsDir, "worker.md"), `---\n${frontmatter}\n---\n\nWorker body.`);
@@ -44,9 +44,6 @@ void describe("extension registration gating", () => {
 		try {
 			const host = new SubagentsExtensionHost();
 			subagentsExtension(host.api);
-			// The host exposes the callable `getSettings`/`registerEntryRenderer`
-			// a real Pi session has, so the cache-warming lifecycle handlers that
-			// production registers appear here too.
 			assert.deepEqual([...host.tools.keys()].toSorted(), [
 				"background_command",
 				"subagent",
@@ -56,10 +53,6 @@ void describe("extension registration gating", () => {
 				"subagent_status",
 			]);
 
-			// Declared to the model even when codemode or an adapter's exec tool
-			// hides the callable tools, and never called from scripts. The
-			// background command has no turn contract, so it keeps Pi's default
-			// exposure and a script may call it (ADR 0007).
 			for (const [name, tool] of host.tools) {
 				assert.equal(tool.exposure, name === "background_command" ? undefined : "model-only", `${name} exposure`);
 			}
@@ -81,7 +74,6 @@ void describe("extension registration gating", () => {
 				"cache_warming_decision",
 				"input",
 				"message_end",
-				// Ticket 02: the Escape adapter watches `message_start` to see Pi take a queued steer.
 				"message_start",
 				"model_select",
 				"session_before_compact",
@@ -95,7 +87,6 @@ void describe("extension registration gating", () => {
 				"session_tree",
 				"thinking_level_select",
 				"tool_call",
-				// The top-level session's message receiver names its open tool in receipts (ticket 04).
 				"tool_execution_end",
 				"tool_execution_start",
 				"tool_result",

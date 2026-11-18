@@ -3,27 +3,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assert, createTestDir, describe, it, join, writeExecutable, writeFileSync } from "../support/index.ts";
 
-// Contract: README "Background children". The reaper a hosted child starts removes the child's terminal once it
-// finishes, and leaves alone a terminal that is gone already or names another owner.
-
 const REAPER = fileURLToPath(new URL("../../src/mux/herdr-core-reaper.mjs", import.meta.url));
 
 const OWNER = "4242@box";
 
 interface FakeTerminal {
-	/** The `get` call from which the terminal reports finished; earlier ones report it live. */
 	finishAfter: number;
 	ownerOnTerminal?: string;
-	/** Whether the terminal still carries the hosted marker; it does unless false. */
 	marker?: boolean;
 	missing?: boolean;
 	rmExit?: number;
 }
 
-/**
- * Run the reaper against a fake herdr-core whose terminal t7 behaves as `terminal` says, with this deadline, or with
- * `args` in place of the usual four arguments.
- */
 function runReaper(terminal: FakeTerminal, deadlineMs = 5000, args?: string[]) {
 	const dir = createTestDir();
 	const log = join(dir, "calls.log");

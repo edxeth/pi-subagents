@@ -10,7 +10,7 @@ interface AgentDirFixture {
 	agentFile: string;
 }
 
-function makeAgentDir(name: string, frontmatter: string): AgentDirFixture {
+function makeAgentDir(name: string, frontmatter: string) {
 	const dir = mkdtempSync(join(tmpdir(), `pi-subagents-${name}-`));
 	const agentsDir = join(dir, "agents");
 	mkdirSync(agentsDir, { recursive: true });
@@ -18,7 +18,7 @@ function makeAgentDir(name: string, frontmatter: string): AgentDirFixture {
 	writeFileSync(agentFile, `---\nname: aaa-${name}\n${frontmatter}description: ${name} test agent\n---\n\nBody.`);
 	process.env.PI_CODING_AGENT_DIR = dir;
 
-	return { dir, agentFile };
+	return { dir, agentFile } satisfies AgentDirFixture;
 }
 
 void describe("agents tab enabled toggle", () => {
@@ -31,8 +31,8 @@ void describe("agents tab enabled toggle", () => {
 		const { overlay } = createOverlay();
 
 		try {
-			overlay.handleInput("\x1b[C"); // Running -> Completed
-			overlay.handleInput("\x1b[C"); // Completed -> Agents
+			overlay.handleInput("\x1b[C");
+			overlay.handleInput("\x1b[C");
 
 			const before = renderText(overlay);
 			assert.ok(before.includes("aaa-togglable"), `Expected agent row in:\n${before}`);

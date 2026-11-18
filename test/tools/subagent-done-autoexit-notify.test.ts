@@ -15,18 +15,6 @@ import { subagentDoneExtension } from "../support/project.ts";
 import { agentEndEvent, agentStartEvent, inputEvent, turnStartEvent } from "./extension-events.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 
-// Regression suite for the auto-exit operator-takeover notification.
-//
-// Requirement: interrupting (Escape) or interacting (steer / follow-up / idle
-// prompt) with an interactive auto-exit subagent must always surface the
-// "Auto-exit disabled" status + toast so the operator learns auto-exit is off.
-//
-// These tests drive the real `subagentDoneExtension` export with the event
-// sequences Pi actually emits (verified against pi-agent-core):
-//   - streaming steer / follow-up drain INSIDE the same run (single agent_start)
-//   - an idle prompt starts a FRESH run (runAgentLoopContinue -> new agent_start)
-//   - Escape (agent.abort) fires NO input event; it is observed at agent_end.
-
 interface Harness {
 	recorder: ExtensionRecorder;
 	emit: ExtensionRecorder["emit"];
@@ -40,7 +28,7 @@ interface Harness {
 	restore: () => void;
 }
 
-function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
+function buildAutoExitHarness(opts: { interactive?: boolean } = {}) {
 	const dir = createTestDir();
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(sessionFile, "");
@@ -112,7 +100,7 @@ function buildAutoExitHarness(opts: { interactive?: boolean } = {}): Harness {
 function fireOperatorInput(
 	h: Harness,
 	input: { streamingBehavior?: "steer" | "followUp"; source?: "interactive" | "extension" },
-): void {
+) {
 	h.emit(inputEvent(input.streamingBehavior, input.source), h.ctx());
 }
 
@@ -125,7 +113,6 @@ void describe("auto-exit operator-takeover notification", () => {
 				h.emit(agentStartEvent(), h.ctx());
 
 				if (stagedSuccess) h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
-				// Escape during before-settle need not produce another agent_end.
 				h.emit({ type: "agent_settled", aborted: true }, h.ctx());
 				assert.equal(h.disabledNotifies().length, 1);
 				assert.equal(h.sidecarExists(), false);
@@ -158,12 +145,8 @@ void describe("auto-exit operator-takeover notification", () => {
 		const h = buildAutoExitHarness({ interactive: true });
 
 		try {
-			// Escape disables auto-exit first (notifies once, session stays open).
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("aborted")]), h.ctx());
-			// Idle operator input (no streamingBehavior) starts a fresh run via
-			// runAgentLoopContinue. The takeover episode was already announced, so
-			// this input must not emit the same warning again.
 			h.emit(inputEvent(undefined), h.ctx());
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
@@ -198,9 +181,6 @@ void describe("auto-exit operator-takeover notification", () => {
 
 		try {
 			h.emit(agentStartEvent(), h.ctx());
-			// Streaming steers/follow-ups drain inside the same run (no new
-			// agent_start), so the input-time notify must not double up with any
-			// agent_end branch.
 			h.emit(inputEvent("steer"), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
@@ -218,11 +198,9 @@ void describe("auto-exit operator-takeover notification", () => {
 
 		try {
 			h.emit(agentStartEvent(), h.ctx());
-			h.emit(inputEvent("steer"), h.ctx()); // disables + notifies
+			h.emit(inputEvent("steer"), h.ctx());
 			await autoExitCommand.handler("", commandContext());
 			const before = h.disabledNotifies().length;
-			// The input that consumes the re-arm is the granted "free" input; it must
-			// NOT notify, and the next normal completion auto-exits.
 			h.emit(inputEvent(undefined), h.ctx());
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
@@ -238,9 +216,7 @@ void describe("auto-exit operator-takeover notification", () => {
 		const h = buildAutoExitHarness({ interactive: true });
 
 		try {
-			// Initial task: agentStarted is false and there is no streamingBehavior.
 			h.emit(inputEvent(undefined), h.ctx());
-			// Extension recovery nudge: source "extension" is not operator input.
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(inputEvent("steer", "extension"), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
@@ -269,9 +245,6 @@ void describe("auto-exit operator-takeover notification", () => {
 	});
 
 	void it("auto-exits after /auto-exit re-arm is consumed by an already-queued steer", async () => {
-		// Reproduces the exact frame: operator steers during a run (auto-exit
-		// disabled), re-arms /auto-exit mid-stream, the queued steer drains as the
-		// next user input, and the following normal completion must auto-exit.
 		const h = buildAutoExitHarness({ interactive: true });
 		const autoExitCommand = h.recorder.commands.get("auto-exit");
 		assert.ok(autoExitCommand);
@@ -279,18 +252,12 @@ void describe("auto-exit operator-takeover notification", () => {
 		try {
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(turnStartEvent(0), h.ctx());
-			// Operator steer disables auto-exit and notifies.
 			h.emit(inputEvent("steer"), h.ctx());
 			assert.equal(h.disabledNotifies().length, 1);
-			// Operator re-arms /auto-exit mid-stream.
 			await autoExitCommand.handler("", commandContext());
-			// The queued steer drains as the next input, consuming the one-shot
-			// re-arm. Pi fires agent_start for the new run before the input, and the
-			// model turn then begins with turn_start.
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(inputEvent("steer"), h.ctx());
 			h.emit(turnStartEvent(1), h.ctx());
-			// The new turn completes normally: the re-arm must now actually fire.
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			await sleep(0);
@@ -302,9 +269,6 @@ void describe("auto-exit operator-takeover notification", () => {
 	});
 
 	void it("auto-exits after /auto-exit re-arm when the queued input never starts a tool turn", async () => {
-		// The answer to a steer can complete with no tool calls, so no turn_start
-		// fires for it. The in-flight steer was sent before the re-arm, so it must
-		// not hold; the first clean completion after the re-arm auto-exits.
 		const h = buildAutoExitHarness({ interactive: true });
 		const autoExitCommand = h.recorder.commands.get("auto-exit");
 		assert.ok(autoExitCommand);
@@ -316,7 +280,6 @@ void describe("auto-exit operator-takeover notification", () => {
 			await autoExitCommand.handler("", commandContext());
 			h.emit(agentStartEvent(), h.ctx());
 			h.emit(inputEvent("steer"), h.ctx());
-			// No turn_start: the answer completes without tools.
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
 			assert.equal(h.sidecarExists(), true, "re-armed auto-exit engages on the first clean completion");
@@ -326,8 +289,6 @@ void describe("auto-exit operator-takeover notification", () => {
 	});
 
 	void it("auto-exit re-arm works for every input path", async () => {
-		// Matrix: steer, follow-up, idle prompt, and mixed sequences. Each path
-		// must disable auto-exit on the input, then re-arm must restore it.
 		const cases = [
 			{ name: "steer then re-arm", inputs: [{ streamingBehavior: "steer" as const }] },
 			{ name: "follow-up then re-arm", inputs: [{ streamingBehavior: "followUp" as const }] },
@@ -362,12 +323,10 @@ void describe("auto-exit operator-takeover notification", () => {
 			}
 		};
 
-		// Cases share process env, so they run one after another.
 		await cases.reduce((previous, c) => previous.then(() => run(c)), Promise.resolve());
 	});
 
 	void it("auto-exit re-arm survives multiple queued inputs before completion", async () => {
-		// Two steers queued before re-arm: both must be ignored once, re-arm survives.
 		const h = buildAutoExitHarness({ interactive: true });
 		const autoExitCommand = h.recorder.commands.get("auto-exit");
 		assert.ok(autoExitCommand);

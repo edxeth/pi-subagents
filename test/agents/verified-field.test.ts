@@ -26,10 +26,6 @@ function loadDefinition(frontmatter: string) {
 	return loadAgentDefaultsForTest("tester");
 }
 
-/**
- * Tester gets `worktree: true` and `message-to: none` in both forms, so the own worktree and the missing ask-parent
- * line that a verified launch implies are there either way, and the marker is the only roster difference.
- */
 function writeRosterAgents(markTester: boolean) {
 	const dir = createTestDir();
 	const configDir = join(dir, "agent-root");
@@ -65,8 +61,6 @@ void describe("llm-as-a-verifier field", () => {
 	});
 
 	void it("keeps the sibling fields from flipping the boolean marker", () => {
-		// Ticket 10 parses the siblings into their own fields; none of them may
-		// set the boolean, which stays true/false only.
 		const defs = loadDefinition(
 			"llm-as-a-verifier-candidates: 5\nllm-as-a-verifier-model: provider/model\nllm-as-a-verifier-criteria: code-change",
 		);
@@ -94,7 +88,6 @@ void describe("llm-as-a-verifier field", () => {
 		assert.match(reminder, /`llm-as-a-verifier: true`: one launch/);
 		const markedSignature = getAgentListSignatureForTest(entries);
 
-		// Unmarking an agent changes the roster, so its signature must change and the roster is delivered again.
 		writeRosterAgents(false);
 		const unmarkedEntries = getAgentListEntriesForTest("/tmp");
 		assert.doesNotMatch(renderAgentListReminderForTest(unmarkedEntries), /llm-as-a-verifier/);

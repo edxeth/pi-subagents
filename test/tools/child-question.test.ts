@@ -37,33 +37,18 @@ import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
-/**
- * A child's `subagent_message` with `kind: "question"` to its own parent,
- * through the real child extension (ADR 0006, "Questions"): the checks in
- * their order, the two paths, and what each path leaves behind (the
- * "needs input" outcome in the `.exit` sidecar, the forced exit, an open
- * question). The parent is either a faithful fake that claims letters and
- * writes receipts as a receiver does, or the real top-level receiver.
- */
-
-/** A parent session that has recorded nothing yet; a restarted parent process reuses it. */
-function newParentSession(): SessionManager {
+function newParentSession() {
 	const dir = createTestDir();
 
 	return SessionManager.create(dir, dir);
 }
 
-/** A parent process that crashed: its receiver stops, and the next process starts with fresh messaging state. */
-function crashParentProcess(): void {
+function crashParentProcess() {
 	globalThis.piSubagentsMessageReceiverV1?.active?.close();
 	globalThis.piSubagentsMessageReceiverV1 = undefined;
 	globalThis.piSubagentsParentInboxV1 = undefined;
 }
 
-/**
- * A real top-level parent that launched the child at `childSession`; `awaited` puts it in a sync wait for it.
- * Its receiver starts with the launch, or, with `deferReceiver`, when the test calls `startReceiver`.
- */
 function realParent(
 	t: TestContext,
 	childSession: string,
@@ -74,7 +59,6 @@ function realParent(
 ) {
 	const parent = new ExtensionRecorder();
 	registerParentMessaging(parent.api, () => true, {}, { pollIntervalMs: 20 });
-	// Pi's agent loop has a live abort signal while the parent runs.
 	const loop = new AbortController();
 
 	const ctx = extensionContext({
@@ -102,7 +86,6 @@ function realParent(
 		sessionFile: childSession,
 	};
 
-	// A sync launch or resume, or a mixed batch, owns the result.
 	if (awaited) launch.resultOwner = { kind: "wait", ownerId: "wait:1" };
 
 	runningSubagents.set("c1", launch);
@@ -115,30 +98,25 @@ function realParent(
 	return { parent, inbox, startReceiver };
 }
 
-/** The letter id in a letter file name (`<order time>-<sequence>-<letter id>.json`). */
-function letterIdOf(fileName: string): string {
+function letterIdOf(fileName: string) {
 	return fileName.replace(/^.*-(m-[0-9a-f]{8})\.json$/, "$1");
 }
 
-/** A receipt file that is not JSON: the sender's receipt reader throws on it. */
-function writeUnreadableReceipt(inbox: string, id: string): void {
+function writeUnreadableReceipt(inbox: string, id: string) {
 	mkdirSync(join(inbox, "receipts"), { recursive: true });
 	writeFileSync(join(inbox, "receipts", `${id}.json`), "{ not json");
 }
 
-/** Let real time pass with the clock mocked: setImmediate is not mocked, and the late-receipt watch polls on a real interval. */
-async function realPause(ms: number): Promise<void> {
+async function realPause(ms: number) {
 	const until = performance.now() + ms;
 
 	while (performance.now() < until) {
-		// Sequential by nature: each turn lets real I/O and timers run.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Sequential by nature: each turn lets real I/O and timers run
 		await new Promise((resolve) => setImmediate(resolve));
 	}
 }
 
-/** The details of every message a parent showed its model. */
-function shownDetails(parent: ExtensionRecorder): unknown[] {
+function shownDetails(parent: ExtensionRecorder) {
 	return parent.sentMessages.map(({ message }) => message.details);
 }
 
@@ -158,7 +136,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		const text = textOf(result);
 		assert.match(text, /^Accepted by parent \(idle; this request starts a turn\)\. Message id: (m-[0-9a-f]{8})\. /);
 		assert.match(text, /Your question is open: keep working on what does not need the answer/);
-		// The screen shows the receiver's state from the details (`subagent-message-render.ts`).
 		assert.deepEqual(result.details, {
 			verdict: "accepted",
 			messageId: /Message id: (m-[0-9a-f]{8})/.exec(text)?.[1],
@@ -173,7 +150,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(exit.mock.callCount(), 0);
 	});
 
-	// ADR 0007: a parent inside a tool call reads the question only after its tool batch; the child is told so.
 	void it("live: a parent inside a tool call accepts the question, and the child is told it reads it only after that tool batch", async (t) => {
 		const exit = mockExit(t);
 		const child = loadChild(t);
@@ -218,8 +194,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		);
 	});
 
-	// Ticket 15: a print-mode parent keeps its run open for the children it runs (the durable turn), so it takes the
-	// question live; the shown question is a steer its held run continues with (`test/runtime/durable-turn.test.ts`).
 	void it("live: a print-mode parent with the durable turn holds the question of a child it runs, and the run goes on", async (t) => {
 		const exit = mockExit(t);
 		const sessionFile = childSessionFile();
@@ -254,7 +228,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(sidecar(child.sessionFile)?.type, "ping");
 	});
 
-	// ADR 0006, "Recover": a parent that crashed after it claimed the question and before its intake decided the path.
 	for (const [label, mode, awaited, reason] of [
 		[
 			"in a sync wait for this child",
@@ -282,7 +255,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 				const [name] = listPendingLetters(inbox);
 
 				if (crashed || !name) return;
-				// The parent's previous process claimed the question, then crashed before its intake.
 				assert.ok(claimLetter(inbox, name));
 				crashed = true;
 				startReceiver();
@@ -308,7 +280,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			const claimed = !id && name ? claimLetter(inbox, name) : undefined;
 
 			if (!claimed) return;
-			// The parent's previous process accepted the question and crashed before its transcript recorded it.
 			markClaimAccepted(claimed);
 			writeReceipt(inbox, { id: claimed.id, verdict: "accepted", detail: "idle; this request starts a turn" });
 			id = claimed.id;
@@ -344,20 +315,17 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			const [name] = listPendingLetters(first.inbox);
 
 			if (crashed || !name) return;
-			// The parent's earlier process claimed the question and crashed before its intake.
 			assert.ok(claimLetter(first.inbox, name));
 			crashed = true;
 			first.startReceiver();
 		});
 
-		// Recovery writes no receipt, so the child's wait ends without one: the live path.
 		assert.match(textOf(result), /^Queued for parent: no receipt yet\..*Your question is open/);
 		assert.equal(shownDetails(first.parent).length, 1, "the live parent shows the recovered question");
 		const [claimed] = listClaimedLetters(first.inbox);
 		assert.ok(claimed);
 		assert.equal(isClaimAccepted(claimed), true, "the live decision is recorded on the claim");
 
-		// The parent crashes again before its transcript records the letter, and comes back in print mode.
 		crashParentProcess();
 		const second = realParent(t, sessionFile, "print", false, true, session);
 		second.startReceiver();
@@ -396,7 +364,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.deepEqual(listPendingLetters(child.parentInbox), [], "no letter is written");
 		assert.equal(existsSync(join(child.parentInbox, "receipts")), false);
 		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
-		// The metadata log holds every message (ADR 0006): no letter, so no id; declined, as a receiver that cannot answer live.
 		assert.partialDeepStrictEqual(readMessageLog(tree), [
 			{ kind: "question", verdict: "declined", detail: "no running parent process", id: undefined },
 		]);
@@ -404,7 +371,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(exit.mock.callCount(), 1);
 	});
 
-	// The brief's contract: a live parent that is busy (a compaction, or held letters) for longer than the receipt wait must not end its child.
 	void it("live: a running parent that takes no letter within the wait keeps the question; the letter waits in its inbox", async (t) => {
 		const exit = mockExit(t, ["setTimeout", "Date"]);
 		const child = loadChild(t);
@@ -440,7 +406,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.deepEqual(listPendingLetters(child.parentInbox), []);
 		assert.equal(sidecar(child.sessionFile), undefined);
 
-		// Nothing is open: the next question goes out.
 		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
 		assert.match(textOf(next), /^Accepted by parent \(idle\)\./);
 	});
@@ -455,7 +420,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			const [name] = listPendingLetters(child.parentInbox);
 
 			if (!claimed && name) {
-				// The parent's receiver claims the letter; its receipt follows after the stop.
 				claimed = claimLetter(child.parentInbox, name)?.id;
 				stop.abort();
 
@@ -476,7 +440,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		);
 	});
 
-	// As a late decline after a stop: the operator stopped the call, so a late drop ends no run.
 	void it("a call stopped after the parent claimed the question records a late drop, and ends no run", async (t) => {
 		const exit = mockExit(t);
 		const child = loadChild(t);
@@ -511,7 +474,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.match(textOf(next), /^Accepted by parent/, "nothing stayed open");
 	});
 
-	// Found in review: the receipt poll read a receipt that arrived with the stop, and the path ignored the stop.
 	for (const [label, receipt, expected] of [
 		[
 			"a drop",
@@ -535,7 +497,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 				const claimed = !done && name ? claimLetter(child.parentInbox, name) : undefined;
 
 				if (!claimed) return;
-				// The receipt and the stop both land before the sender's next poll.
 				writeReceipt(child.parentInbox, { id: claimed.id, ...receipt });
 				stop.abort();
 				done = true;
@@ -549,7 +510,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		});
 	}
 
-	// Found in review: only subagent_wait_answer read a late receipt; a child that keeps working never did.
 	void it("a late decline ends a queued question's run as needs input while the child keeps working", async (t) => {
 		const exit = mockExit(t, ["setTimeout", "Date"]);
 		const child = loadChild(t);
@@ -561,8 +521,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		const until = performance.now() + 3000;
 
 		while (sidecar(child.sessionFile) === undefined && performance.now() < until) {
-			// The late-receipt watch polls on a real interval; only setTimeout is mocked here.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- The late-receipt watch polls on a real interval; only setTimeout is mocked here
 			await new Promise((resolve) => setImmediate(resolve));
 		}
 
@@ -577,7 +536,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		);
 	});
 
-	// Found in review (coverage): the branch for a parent that exits while the send waits for its receipt.
 	void it("a parent that exits while the send waits for a receipt: the letter is taken back, and the run ends as needs input", async (t) => {
 		const exit = mockExit(t, ["setTimeout", "Date"]);
 		const tree = createTestDir();
@@ -589,7 +547,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		});
 
 		const pending = child.ask({});
-		// Inside the 2 s receipt wait: the letter is out and nobody takes it; then the parent process exits.
 		t.mock.timers.tick(500);
 		await new Promise((resolve) => setImmediate(resolve));
 		assert.equal(listPendingLetters(child.parentInbox).length, 1, "the letter is out");
@@ -608,7 +565,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(exit.mock.callCount(), 1);
 	});
 
-	// Found in review (Astra): a stopped call that returned queued lost its stop, and a later drop ended the run.
 	void it("a stopped call that returned queued records a later decline, and ends no run", async (t) => {
 		const exit = mockExit(t, ["setTimeout", "Date"]);
 		const child = loadChild(t);
@@ -619,7 +575,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			const [name] = listPendingLetters(child.parentInbox);
 
 			if (id || !name) return;
-			// The parent claims the letter and writes no receipt before the call returns; the operator stops the call.
 			id = claimLetter(child.parentInbox, name)?.id;
 			stop.abort();
 		});
@@ -632,7 +587,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		});
 		const until = performance.now() + 3000;
 
-		// The late-receipt watch polls on a real interval; only setTimeout and Date are mocked here.
 		while (openQuestion() !== undefined && performance.now() < until) {
 			// oxlint-disable-next-line no-await-in-loop
 			await new Promise((resolve) => setImmediate(resolve));
@@ -649,7 +603,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(exit.mock.callCount(), 0);
 	});
 
-	// Found in review (Astra, coverage): the watch's path for a late receipt it cannot read.
 	void it("a late receipt that cannot be read leaves the queued question open and stops the watch", async (t) => {
 		mockExit(t, ["setTimeout", "Date"]);
 		const errors = t.mock.method(console, "error", () => {});
@@ -664,7 +617,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(errors.mock.callCount(), 1, "the failure is reported once");
 		assert.match(String(errors.mock.calls[0]?.arguments[0]), new RegExp(`late receipt of question ${id} failed`));
 		assert.equal(openQuestion()?.id, id, "the question stays open, as after an unreadable receipt at the send");
-		// The watch stopped: a receipt written now is not read, and the reply deadline is what ends the question.
 		writeReceipt(child.parentInbox, { id, verdict: "declined", detail: "your parent waits for your result" });
 		await realPause(700);
 		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is made up");
@@ -690,18 +642,15 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 
 	void it("a question whose letter cannot be written leaves nothing open", async (t) => {
 		mockExit(t);
-		// A parent inbox below a regular file: writing the letter fails with ENOTDIR.
 		const blocker = join(createTestDir(), "not-a-folder");
 		writeFileSync(blocker, "");
 		const child = loadChild(t, { parentInbox: join(blocker, "parent.jsonl.inbox") });
 
 		await assert.rejects(drive(t, child.ask({})), { code: "ENOTDIR" });
-		// The failed call withdrew its reservation: the next question fails the same way, not as a second open question.
 		await assert.rejects(drive(t, child.ask({})), { code: "ENOTDIR" });
 		assert.equal(sidecar(child.sessionFile), undefined);
 	});
 
-	// A failed receipt read after the letter went out: whether the question is still the child's decides what happens.
 	void it("a receipt that cannot be read while the question is still pending: the letter is taken back and nothing stays open", async (t) => {
 		mockExit(t);
 		const child = loadChild(t);
@@ -749,14 +698,12 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			const [name] = listPendingLetters(child.parentInbox);
 
 			if (!claimed && name) {
-				// The parent's receiver claims the letter; the call is stopped before its receipt comes.
 				claimed = claimLetter(child.parentInbox, name)?.id;
 				stop.abort();
 
 				return;
 			}
 
-			// The late receipt the stopped call waits for cannot be read.
 			if (claimed && stop.signal.aborted) writeUnreadableReceipt(child.parentInbox, claimed);
 		});
 
@@ -780,7 +727,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			if (id || !name) return;
 			id = letterIdOf(name);
 			writeUnreadableReceipt(child.parentInbox, id);
-			// The inbox folder turns read-only: the rename that takes the letter back fails.
 			chmodSync(child.parentInbox, 0o500);
 		});
 
@@ -816,7 +762,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(sidecar(child.sessionFile), undefined);
 		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
 		assert.match(textOf(next), /^Accepted by parent/, "nothing was open");
-		// Both letters are in the metadata log with the verdicts of their receipts.
 		const log = readMessageLog(tree);
 		assert.partialDeepStrictEqual(log, [
 			{ kind: "question", verdict: "dropped" },
@@ -828,7 +773,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 
 	void it("a question to any member but the parent is refused before writing; nothing is recorded and no run ends", async (t) => {
 		const exit = mockExit(t);
-		// The main extension in the same process publishes the children this child launched.
 		const main = new ExtensionRecorder();
 		const sessionFile = childSessionFile();
 		registerParentMessaging(main.api, () => true, { PI_SUBAGENT_SESSION: sessionFile });
@@ -856,7 +800,6 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(child.shutdowns(), 0);
 		assert.equal(exit.mock.callCount(), 0);
 
-		// Nothing is open after the refusal: a question to the parent still goes out.
 		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
 		assert.match(textOf(next), /^Accepted by parent/);
 	});

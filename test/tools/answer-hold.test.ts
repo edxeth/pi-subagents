@@ -15,21 +15,10 @@ import { subagentDoneExtension } from "../support/project.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import { agentEndEvent, agentStartEvent, inputEvent, messageEndEvent } from "./extension-events.ts";
 
-/**
- * An interactive auto-exit child whose question is open stays open at the end
- * of its run (ADR 0006, "Questions"; ticket 14; `src/tools/answer-hold.ts`),
- * through the real child extension: the answer is a wake, the reply deadline
- * and a parent whose process exits end the run as "needs input", and Escape
- * or operator input during the hold is a takeover with no automatic outcome
- * until `/auto-exit`.
- */
-
 const DEADLINE_SECONDS = 60;
 
-/** The poll interval of `src/runtime/parent-presence-watch.ts`. */
 const PRESENCE_POLL_MS = 2000;
 
-/** Real time the receiver's live drain gets to show a letter after a reload. */
 const ANSWER_WAIT_LIMIT_MS = 5000;
 
 const INTERACTIVE_AUTO_EXIT = {
@@ -40,17 +29,14 @@ const INTERACTIVE_AUTO_EXIT = {
 
 const REPORT = "The tables are imported; the schema table waits for the answer.";
 
-/** The parent's reply to question `id`, as the receiver shows it. */
 function answerLetter(id: string) {
 	return { id: "m-1a2b3c4d", kind: "note", replyTo: id, from: { name: "root", agent: "" } };
 }
 
-/** One runtime of the child extension in a TUI pane. */
 interface Runtime {
 	recorder: ExtensionRecorder;
 	ctx: ReturnType<typeof extensionContext>;
 	shutdowns(): number;
-	/** The raw terminal input listener the hold registered, if any. */
 	input(): TerminalInputHandler | undefined;
 }
 
@@ -59,8 +45,7 @@ interface Pane extends Runtime {
 	id: string;
 }
 
-/** A TUI context for `recorder` that counts shutdown requests and keeps the raw input listener. */
-function paneRuntime(recorder: ExtensionRecorder): Runtime {
+function paneRuntime(recorder: ExtensionRecorder) {
 	let shutdowns = 0;
 	let listener: TerminalInputHandler | undefined;
 
@@ -79,11 +64,7 @@ function paneRuntime(recorder: ExtensionRecorder): Runtime {
 	return { recorder, ctx, shutdowns: () => shutdowns, input: () => listener };
 }
 
-/**
- * `/reload` of the idle child: the runtime shuts down for a reload, and a new
- * runtime of the extension starts; `between` runs in the gap, when no receiver reads the inbox.
- */
-function reload(t: TestContext, pane: Pane, between: () => void = () => undefined): Runtime {
+function reload(t: TestContext, pane: Pane, between: () => void = () => undefined) {
 	pane.recorder.emit({ type: "session_shutdown", reason: "reload" }, pane.ctx);
 	between();
 	const recorder = new ExtensionRecorder();
@@ -95,12 +76,11 @@ function reload(t: TestContext, pane: Pane, between: () => void = () => undefine
 	return next;
 }
 
-/** Load the child with `env` over the interactive auto-exit launch, ask a live question on real timers, then mock the clock (and `apis`) from now. */
 async function paneWithOpenQuestion(
 	t: TestContext,
 	env: ChildEnv = {},
 	apis: Array<"setTimeout" | "setInterval" | "Date"> = ["setTimeout", "Date"],
-): Promise<Pane> {
+) {
 	const child = loadChild(t, { env: { ...INTERACTIVE_AUTO_EXIT, ...env } });
 	const ids: string[] = [];
 	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
@@ -112,14 +92,12 @@ async function paneWithOpenQuestion(
 	}
 
 	const runtime = paneRuntime(child.recorder);
-	// The run that asked has started; operator input after this is a takeover.
 	child.recorder.emit(agentStartEvent(), runtime.ctx);
 	t.mock.timers.enable({ apis, now: Date.now() });
 
 	return { ...runtime, child, id: ids[0] };
 }
 
-/** The model ends its turn with `text`; the shutdown request fires on the next tick. */
 function endTurn(t: TestContext, pane: Runtime, text = REPORT) {
 	const message = { ...assistantMessage("stop"), content: [{ type: "text" as const, text }] };
 	pane.recorder.emit(messageEndEvent(message), pane.ctx);
@@ -128,7 +106,7 @@ function endTurn(t: TestContext, pane: Runtime, text = REPORT) {
 	t.mock.timers.tick(1);
 }
 
-function lastStatus(pane: Runtime): string | undefined {
+function lastStatus(pane: Runtime) {
 	return pane.ctx.ui.statuses.at(-1)?.text;
 }
 
@@ -144,7 +122,6 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "child"), false);
 		assert.equal(answersAwaitedQuestion({ replyTo: "m-00000000" }, "parent"), false);
 
-		// The receiver shows the answer; it starts a turn, and the run that follows ends normally.
 		noteShownLetter(answerLetter(pane.id), "parent");
 		pane.recorder.emit(agentStartEvent(), pane.ctx);
 		assert.equal(lastStatus(pane), undefined, "the hold ended with the new run");
@@ -215,7 +192,6 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "ping");
 	});
 
-	// Review round 1, P1: Pi prepares the woken run (compaction, before_agent_start) before agent_start.
 	void it("the shown answer ends the hold: a run preparation that crosses the old deadline ends nothing", async (t) => {
 		const pane = await paneWithOpenQuestion(t);
 		endTurn(t, pane);
@@ -234,7 +210,6 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "done");
 	});
 
-	// Review round 1, P2: Pi allows /reload while the session is idle.
 	void it("a reload keeps the hold: the answer still wakes the child, and its next end closes it", async (t) => {
 		const pane = await paneWithOpenQuestion(t);
 		endTurn(t, pane);
@@ -253,7 +228,6 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "done");
 	});
 
-	// Review round 2, P2: the new receiver's start drain records letters without a turn.
 	void it("an answer that arrives during the reload waits for the restored hold and wakes the child", async (t) => {
 		const pane = await paneWithOpenQuestion(t);
 		endTurn(t, pane);
@@ -277,12 +251,10 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 			);
 		});
 
-		// The live drain (inbox watcher or poll, on real timers) shows it after the restored hold.
 		const limit = performance.now() + ANSWER_WAIT_LIMIT_MS;
 
 		while (next.recorder.sentMessages.length < 2 && performance.now() < limit) {
-			// Polling is sequential by nature; setTimeout is mocked here.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; setTimeout is mocked here
 			await new Promise((done) => setImmediate(done));
 		}
 
@@ -372,7 +344,6 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 	});
 
 	void it("declares the hold to the parent's idle clock, keeps it across a reload, and withdraws it with the hold", async (t) => {
-		// Only a child with an idle budget declares; the parent gave it the run's start instant with the budget.
 		const runStartedAt = Date.now() - 5_000;
 
 		const pane = await paneWithOpenQuestion(t, {
@@ -435,20 +406,17 @@ void describe("isEscapeKey", () => {
 	});
 });
 
-/** Wait on real time, with the clock mocked: setImmediate is not mocked, and the late-receipt watch polls on a real interval. */
-async function realWaitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
+async function realWaitUntil(done: () => boolean, ms: number, what: string) {
 	const until = performance.now() + ms;
 
 	while (!done()) {
 		if (performance.now() > until) throw new Error(`Timed out waiting for ${what}`);
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await new Promise((resolve) => setImmediate(resolve));
 	}
 }
 
-/** Load the child and ask with no receipt within the send's 2 s wait (the parent is busy), then mock the clock. */
-async function paneWithQueuedQuestion(t: TestContext): Promise<Pane> {
+async function paneWithQueuedQuestion(t: TestContext) {
 	const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
 	const result = await child.ask({});
 	const id = /Message id: (m-[0-9a-f]{8})\./.exec(result.content.map((block) => block.text ?? "").join(""))?.[1];
@@ -460,7 +428,6 @@ async function paneWithQueuedQuestion(t: TestContext): Promise<Pane> {
 	return { ...runtime, child, id };
 }
 
-// Found in review: only subagent_wait_answer read a late receipt, and an interactive child never gets that tool.
 void describe("an interactive auto-exit child holding for a queued question reads its late receipt", () => {
 	void it("a late decline ends the held pane as needs input", async (t) => {
 		t.mock.method(process, "exit", () => {});

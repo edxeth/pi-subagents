@@ -26,8 +26,7 @@ import {
 import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../../src/tools/tool-names.ts";
 
-/** The `id` of a raw JSONL record, or undefined when the line is not an object. */
-function idOf(entry: JsonValue | undefined): JsonValue | undefined {
+function idOf(entry: JsonValue | undefined) {
 	return isJsonObject(entry) ? entry.id : undefined;
 }
 
@@ -229,8 +228,6 @@ void describe("session.ts", () => {
 		});
 
 		void it("marks a final response that the output token limit cut off", () => {
-			// Pi 1.2 print mode exits 1 for this case, but the child's own done
-			// sidecar decides a background result, so the summary must say it.
 			const truncated = {
 				type: "message",
 				message: {

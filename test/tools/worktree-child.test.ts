@@ -13,15 +13,7 @@ import { startWorktreeChild } from "../support/worktree-child.ts";
 import { listProtectedRoots } from "../../src/worktree/paths.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent, sessionStartEvent } from "./extension-events.ts";
 
-/**
- * The child side of a worktree child: the prompt note, the `tool_call`
- * guard, and `child.json`. Expected results come from README "The guard" and
- * the env contract of src/launch/worktree-launch.ts. Real Git builds every
- * checkout; a real `ps` gives the process group.
- */
-
-/** The real child extension, loaded with `env` as the launch would set it. */
-function loadChild(env: Record<string, string>): ExtensionRecorder {
+function loadChild(env: Record<string, string>) {
 	Object.assign(process.env, env);
 	const recorder = new ExtensionRecorder();
 	subagentDoneExtension(recorder.api);
@@ -29,13 +21,12 @@ function loadChild(env: Record<string, string>): ExtensionRecorder {
 	return recorder;
 }
 
-/** Run one `tool_call` through every handler and return the block, if any handler blocked. */
 async function callTool(
 	recorder: ExtensionRecorder,
 	toolName: string,
 	input: Record<string, string | Record<string, string | string[]>>,
 	parentToolCallId?: string,
-): Promise<ToolCallEventResult | undefined> {
+) {
 	const event = parentToolCallId
 		? { type: "tool_call" as const, toolCallId: `${parentToolCallId}/1`, parentToolCallId, toolName, input }
 		: { type: "tool_call" as const, toolCallId: "call-1", toolName, input };
@@ -45,21 +36,19 @@ async function callTool(
 	return results.find((result) => result?.block === true);
 }
 
-function assertBlocked(result: ToolCallEventResult | undefined, path: string, equivalent: string): void {
+function assertBlocked(result: ToolCallEventResult | undefined, path: string, equivalent: string) {
 	assert.equal(result?.block, true, `expected a block for ${path}`);
 	assert.ok(result?.reason?.includes(path), `the reason names ${path}: ${result?.reason}`);
 	assert.ok(result?.reason?.includes(equivalent), `the reason names ${equivalent}: ${result?.reason}`);
 }
 
-/** This process's group, read with the same `ps` call Linux and macOS both answer. */
-function ownProcessGroup(): number {
+function ownProcessGroup() {
 	const result = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" });
 
 	return Number(result.stdout.trim());
 }
 
-/** Every file below `folder` with its content, as relative path -> text. */
-function folderContents(folder: string): Map<string, string> {
+function folderContents(folder: string) {
 	const contents = new Map<string, string>();
 
 	for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
@@ -101,7 +90,6 @@ void describe("worktree child: guard through the child extension", () => {
 
 		const mainFile = join(child.main, "src", "app.ts");
 		assertBlocked(await callTool(recorder, "bash", { command: `cat ${mainFile}` }), mainFile, ownFile);
-		// ADR 0007: a background command is checked like bash's, not exempt like the other pi-subagents tools.
 		assertBlocked(
 			await callTool(recorder, "background_command", { action: "start", command: `cat ${mainFile}` }),
 			mainFile,
@@ -129,7 +117,6 @@ void describe("worktree child: guard through the child extension", () => {
 		const recorder = loadChild(child.env);
 		const parentFile = join(child.parent, "src", "app.ts");
 
-		// Named here, not read from the production list: a tool that drops out of that list must fail this test.
 		const ownTools = [
 			"subagent",
 			"subagent_done",
@@ -208,7 +195,6 @@ void describe("worktree child: protected roots refresh", () => {
 		assert.equal((await worktreeChild.checkToolCall("read", { path: parentFile }))?.block, true);
 		gitOut(child.main, ["worktree", "add", "--quiet", "--detach", later]);
 
-		// No git on PATH: the refresh fails (test/support/env.ts restores PATH after the test).
 		const path = process.env.PATH;
 		process.env.PATH = "";
 		now += PROTECTED_ROOTS_REFRESH_MS + 1;
@@ -220,13 +206,12 @@ void describe("worktree child: protected roots refresh", () => {
 	});
 });
 
-/** A promise and whether it has settled, tracked from the call on. */
 interface TrackedPromise<T> {
 	promise: Promise<T>;
 	settled(): boolean;
 }
 
-function track<T>(promise: Promise<T>): TrackedPromise<T> {
+function track<T>(promise: Promise<T>) {
 	let done = false;
 
 	void Promise.allSettled([promise]).then(() => {
@@ -235,11 +220,10 @@ function track<T>(promise: Promise<T>): TrackedPromise<T> {
 		return done;
 	});
 
-	return { promise, settled: () => done };
+	return { promise, settled: () => done } satisfies TrackedPromise<T>;
 }
 
-/** Let every queued promise job and I/O callback run. */
-async function drain(): Promise<void> {
+async function drain() {
 	for (let round = 0; round < 5; round += 1) {
 		// oxlint-disable-next-line no-await-in-loop -- each round waits for the previous one's callbacks
 		await new Promise((resolve) => setImmediate(resolve));
@@ -303,7 +287,6 @@ void describe("worktree child: overlapping calls", () => {
 		assert.equal((await worktreeChild.checkToolCall("read", parentRead))?.block, true);
 		assert.equal(listings, 1);
 
-		// Expired window, a listing held open, two checks arriving during it.
 		now += PROTECTED_ROOTS_REFRESH_MS + 1;
 		hold = createDeferred<void>();
 		const first = track(worktreeChild.checkToolCall("read", parentRead));
@@ -317,7 +300,6 @@ void describe("worktree child: overlapping calls", () => {
 		assert.equal((await second.promise)?.block, true);
 		assert.equal(listings, 2);
 
-		// Expired again, and this listing fails: both overlapping checks keep the last roots.
 		now += PROTECTED_ROOTS_REFRESH_MS + 1;
 		hold = createDeferred<void>();
 		failure = new Error("git worktree list failed");
@@ -381,9 +363,7 @@ void describe("worktree child: process identity", () => {
 		const identity = { pid: process.pid, pgid: ownProcessGroup() };
 		assert.deepEqual(JSON.parse(readFileSync(join(child.records, "child.json"), "utf8")), identity);
 
-		// A stale identity proves the reload overwrites it.
 		writeFileSync(join(child.records, "child.json"), '{"pid":1,"pgid":1}\n');
-		// Pi's reload: session_shutdown on the old runtime, then session_start on a new one, in this process.
 		await first.emitAndCollect({ type: "session_shutdown", reason: "reload" }, extensionContext());
 		const second = loadChild(child.env);
 		await second.emitAndCollect({ type: "session_start", reason: "reload" }, extensionContext());

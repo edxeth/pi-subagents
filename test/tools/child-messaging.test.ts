@@ -12,8 +12,7 @@ import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
-/** The text of a custom message's content, which Pi allows as a string or text blocks. */
-function textOf(content: string | Array<{ type: string; text?: string }>): string {
+function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
 }
 
@@ -33,8 +32,7 @@ const CHILD_KEYS = [
 
 type ChildEnv = Partial<Record<(typeof CHILD_KEYS)[number], string>>;
 
-/** A spawning-denied, auto-exit child named scout (worker), whose parent's inbox is `parentInbox`. */
-function childEnv(sessionFile: string, parentInbox: string, overrides: ChildEnv = {}): ChildEnv {
+function childEnv(sessionFile: string, parentInbox: string, overrides: ChildEnv = {}) {
 	return {
 		PI_SUBAGENT_SESSION: sessionFile,
 		PI_SUBAGENT_PARENT_INBOX: parentInbox,
@@ -46,7 +44,6 @@ function childEnv(sessionFile: string, parentInbox: string, overrides: ChildEnv 
 	};
 }
 
-/** Load the real child extension under `env` and return its recorder; the env stays set until `close`. */
 function loadChild(env: ChildEnv) {
 	const saved = CHILD_KEYS.map((key) => [key, process.env[key]] as const);
 
@@ -57,7 +54,6 @@ function loadChild(env: ChildEnv) {
 
 	const recorder = new ExtensionRecorder();
 
-	// The run is inside Pi's agent loop, which has a live abort signal.
 	const ctx = extensionContext({
 		mode: "print",
 		hasUI: false,
@@ -83,12 +79,11 @@ function loadChild(env: ChildEnv) {
 	};
 }
 
-function childSessionFile(): string {
+function childSessionFile() {
 	return join(createTestDir(), "scout.jsonl");
 }
 
-/** Whether the child loaded under `env` registers `subagent_wait_answer`. */
-function waits(env: ChildEnv): boolean {
+function waits(env: ChildEnv) {
 	const child = loadChild(env);
 	child.close();
 
@@ -100,7 +95,6 @@ afterEach(() => {
 });
 
 void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
-	// Ticket 07: the reach line states the message-to rule the child launched with.
 	void it("states its reach in the description from the message-to rule it launched with", () => {
 		const sessionFile = childSessionFile();
 		const leaf = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox"));
@@ -114,13 +108,11 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 			leaf.tool?.description ?? "",
 			/^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent and your children \(message-to: parent, children\), when the receiver's message-from allows you\. Your final report reaches your parent in full, so findings, results and status go there, not in messages\. Message your parent only when/,
 		);
-		// A child reports results to its parent in its final report, not in messages (ADR 0006, item 4 amendment).
 		assert.ok(
 			leaf.tool?.promptGuidelines?.includes(
 				"Never forward a child's raw message to another agent. Your final report holds every result, also one you already sent.",
 			),
 		);
-		// A child whose rules exclude its parent gets the wording for any receiver, not parent advice it cannot follow.
 		assert.match(
 			noParent.tool?.description ?? "",
 			/allows you\. Use it only when the receiver must act before you finish/,
@@ -142,7 +134,6 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		for (const env of [
 			childEnv(sessionFile, parent, { PI_SUBAGENT_DISABLE_MESSAGING: "1" }),
 			childEnv(sessionFile, parent, { PI_DENY_TOOLS: "subagent,subagent_message" }),
-			// Ticket 07: also a child that may spawn, so it would otherwise reach its own children.
 			childEnv(sessionFile, parent, { PI_SUBAGENT_MESSAGE_TO: "none", PI_DENY_TOOLS: "" }),
 			childEnv(sessionFile, parent, { PI_SUBAGENT_TIMEOUT_WRAP_UP: "1" }),
 			childEnv(attempt, parent),
@@ -154,13 +145,11 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		}
 	});
 
-	// README "Waiting for the answer": the child gets subagent_wait_answer when it can ask its parent (`canAskParent`).
 	void it("gets subagent_wait_answer only when its message-to reaches its parent and the tool is not denied", () => {
 		const sessionFile = childSessionFile();
 		const parent = "/s/parent.jsonl.inbox";
 
 		assert.equal(waits(childEnv(sessionFile, parent)), true);
-		// The child reads that a declared wait is safe under its no-output limit (README "Waiting for the answer").
 		const waiting = loadChild(childEnv(sessionFile, parent));
 		waiting.close();
 		assert.match(
@@ -178,7 +167,6 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 	});
 
 	void it('sends to "parent"; a parent in a sync wait for this child reads it after the child finishes', async () => {
-		// The parent: a top-level session that launched this child and waits for its result.
 		const parent = new ExtensionRecorder();
 		registerParentMessaging(parent.api, () => true, {}, { pollIntervalMs: 20 });
 		const dir = createTestDir();
@@ -190,19 +178,16 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 			cwd: "/repo",
 			sessionManager,
 			isIdle: () => false,
-			// The run is inside Pi's agent loop, which has a live abort signal.
 			signal: new AbortController().signal,
 		});
 
 		parent.emit(sessionStartEvent(), parentCtx);
-		// The parent's run: it sits in the sync wait for this child.
 		parent.emit({ type: "agent_start" }, parentCtx);
 		const parentInbox = inboxPathForSession(sessionManager.getSessionFile() ?? "");
 		const sessionFile = childSessionFile();
 		runningSubagents.set("c1", {
 			id: "c1",
 			name: "scout",
-			// The launch record holds the agent the child was launched from, as the child's own env does.
 			agent: "worker",
 			task: "t",
 			mode: "background",
@@ -215,7 +200,6 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		});
 		const child = loadChild(childEnv(sessionFile, parentInbox));
 		child.start();
-		// Opened after the child's session start: one process here holds both, and one receiver per process reads.
 		assert.equal(openParentInbox(sessionManager.getSessionFile(), {}), parentInbox);
 
 		try {
@@ -274,11 +258,9 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		assert.deepEqual(listPendingLetters(parentInbox), []);
 	});
 
-	// Ticket 07 at the ticket 04 seam: the child's tool checks its own message-to against its parent before writing.
 	void it("refuses its parent under its own message-to before writing, naming its rule", async () => {
 		const parentInbox = inboxPathForSession(join(createTestDir(), "parent.jsonl"));
 
-		/** Send a note to "parent" from a child launched with `overrides`; nobody reads the parent's inbox here. */
 		const sendToParent = async (overrides: ChildEnv) => {
 			const child = loadChild(childEnv(childSessionFile(), parentInbox, overrides));
 			child.close();
@@ -293,14 +275,12 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 			);
 		};
 
-		// The launch of a top-level session's child names its parent's agent as "" (src/runtime/message-rules.ts).
 		const ofTopLevel = { PI_SUBAGENT_PARENT_AGENT: "" };
 
 		await assert.rejects(
 			sendToParent({ ...ofTopLevel, PI_SUBAGENT_MESSAGE_TO: "children" }),
 			/^Error: Refused: your message-to rule \(children\) does not allow parent\.$/,
 		);
-		// root and agent selectors match the parent the launch named.
 		await assert.rejects(
 			sendToParent({ PI_SUBAGENT_PARENT_AGENT: "planner", PI_SUBAGENT_MESSAGE_TO: "root" }),
 			/^Error: Refused: your message-to rule \(root\) does not allow parent\.$/,
@@ -325,7 +305,6 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 	});
 
 	void it("addresses its own running children when it can spawn", async () => {
-		// The main extension in the same process publishes the children it launched.
 		const main = new ExtensionRecorder();
 		registerParentMessaging(main.api, () => true, { PI_SUBAGENT_SESSION: childSessionFile() });
 		const grandchildSession = join(createTestDir(), "fixer.jsonl");

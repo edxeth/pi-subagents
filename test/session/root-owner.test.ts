@@ -13,45 +13,28 @@ import {
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 
-/**
- * The claim on a top-level session's messages (ticket 12, review rounds 2
- * and 3): at most one live claimant holds it, a claim never rests on a
- * superseded look at the lock, and a dead owner is taken over by exactly one
- * claimant. Claimants other than this process use made-up pids, alive while
- * a test says so; the liveness callback is also where a test pauses a
- * claimant between its look at the lock and its next step.
- */
-
 const REPOSITORY = join(import.meta.dirname, "..", "..");
 
 const HERE = { pid: process.pid, alive: isPidAlive };
 
-/** Claimants racing in real processes. */
 const RACERS = 4;
 
-function grantOf(result: RootOwnership): RootGrant {
+function grantOf(result: RootOwnership) {
 	assert.ok(result.owned, JSON.stringify(result));
 
 	return result.grant;
 }
 
-/** A claimant with a made-up pid; a pid is alive while `running` has it. */
 function claimant(pid: number, running: ReadonlySet<number>) {
 	return { pid, alive: (other: number) => running.has(other) };
 }
 
-/** The pid of a process that has exited. */
-function deadPid(): number {
+function deadPid() {
 	return Number(
 		spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout,
 	);
 }
 
-/**
- * Wait for the go file, claim, print the result, and stay alive until stdin
- * closes: a racer that exited early would be a dead owner the later racers
- * rightly take over.
- */
 const RACER_SCRIPT = `
 const [tree, go, repository] = process.argv.slice(1);
 const { existsSync } = await import("node:fs");
@@ -64,15 +47,8 @@ process.stdout.write(JSON.stringify({ owned: result.owned }));
 process.stdin.resume();
 `;
 
-/** Rounds of the thread race; each starts all racers on a fresh tree with a dead owner. */
 const THREAD_ROUNDS = 200;
 
-/**
- * One racer of the thread race: per round, wait until every racer has
- * arrived, claim with a made-up pid (every racer counts as alive), and store
- * 1 when it owns. A racer that fails sets `failed`, so the others stop
- * waiting for it, and ends its thread with the error.
- */
 const THREAD_SCRIPT = `
 const { workerData } = require("node:worker_threads");
 const { repository, trees, arrivals, owned, failed, index, racers, firstPid } = workerData;
@@ -104,7 +80,6 @@ void describe("the claim on a top-level session's messages", () => {
 		const tree = createTestDir();
 		const grant = grantOf(claimRootOwnership(tree, HERE));
 
-		// A reload claims again in the same process: the same grant, not a second one.
 		assert.deepEqual(claimRootOwnership(tree, HERE), { owned: true, grant });
 		assert.equal(holdsRootOwnership(tree, grant), true);
 	});
@@ -149,7 +124,6 @@ void describe("the claim on a top-level session's messages", () => {
 		assert.equal(holdsRootOwnership(tree, second), true);
 	});
 
-	// Review round 3, R2-1: A looks at a dead owner and pauses; B takes over and releases; C claims and lives on.
 	void it("never grants a claim from a superseded look at the lock", () => {
 		const tree = createTestDir();
 		const running = new Set([A, B, C]);
@@ -181,7 +155,6 @@ void describe("the claim on a top-level session's messages", () => {
 		grantOf(claimRootOwnership(tree, claimant(DEAD, new Set())));
 		let b: RootOwnership | undefined;
 
-		// A pauses after seeing the dead owner; B takes it over in that pause.
 		const a = claimRootOwnership(tree, {
 			pid: A,
 			alive: (pid) => {
@@ -226,7 +199,6 @@ void describe("the claim on a top-level session's messages", () => {
 		assert.equal(results.filter((text) => text === '{"owned":false}').length, RACERS - 1, results.join(" "));
 	});
 
-	// Threads start each round together, so a claimant often looks while another is between its takeover and its claim.
 	void it("lets exactly one of several threads take over a dead owner, round after round", async () => {
 		const trees = Array.from({ length: THREAD_ROUNDS }, () => {
 			const tree = createTestDir();

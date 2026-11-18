@@ -67,8 +67,6 @@ void describe("the child's declared wait for its parent's answer", () => {
 		}
 	});
 
-	// A verifier attempt (src/vf/run/launch.ts) gets the idle budget without the run's start instant and never
-	// waits; a throw at load would drop the whole child extension, with its exit record and subagent_done.
 	void describe("the child extension loads without the run's start instant", () => {
 		const savedEnv = new Map(
 			["PI_SUBAGENT_SESSION", PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT].map((name) => [

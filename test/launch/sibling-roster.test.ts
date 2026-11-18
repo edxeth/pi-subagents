@@ -22,11 +22,9 @@ import {
 } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 
-/** ADR 0006, "Topology and the tool", item 6: the roster line of a child whose rules allow siblings. */
-
 const TREE = { PI_SUBAGENT_TREE_DIR: "/a/tree" };
 
-function sibling(id: string, name: string, agent: string, messageFrom?: string): RunningSubagent {
+function sibling(id: string, name: string, agent: string, messageFrom?: string) {
 	return {
 		id,
 		name,
@@ -39,11 +37,11 @@ function sibling(id: string, name: string, agent: string, messageFrom?: string):
 		startTime: 0,
 		sessionFile: `/s/${id}.jsonl`,
 		launchMetadata: messageFrom === undefined ? undefined : { version: 1, mode: "background", messageFrom },
-	};
+	} satisfies RunningSubagent;
 }
 
-function rules(messageTo: string): AgentDefaults {
-	return { messageTo: parseMessageRule(messageTo) };
+function rules(messageTo: string) {
+	return { messageTo: parseMessageRule(messageTo) } satisfies AgentDefaults;
 }
 
 afterEach(() => runningSubagents.clear());
@@ -69,7 +67,6 @@ void describe("the sibling roster line of a child's task (ticket 12)", () => {
 		assert.equal(siblingRosterLine(rules("siblings"), "worker", TREE, new Set(["subagent_message"])), "");
 	});
 
-	// Review round 1: a fork child (and a no-session child seeded like a fork) gets its task directly, with the line too.
 	for (const [label, frontmatter] of [
 		["session-mode: fork", "session-mode: fork"],
 		["no-session: true", "no-session: true"],
@@ -78,7 +75,6 @@ void describe("the sibling roster line of a child's task (ticket 12)", () => {
 			const savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
 			process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
 			const cwd = createTestDir();
-			// The top-level session's tree, which the launch passes on in PI_SUBAGENT_TREE_DIR.
 			bindTopLevelTree(extensionContext({ cwd, sessionManager: SessionManager.create(cwd, cwd) }), {});
 
 			try {

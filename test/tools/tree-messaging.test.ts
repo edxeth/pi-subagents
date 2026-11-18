@@ -27,15 +27,6 @@ import { subagentDoneExtension } from "../support/project.ts";
 import { drive, mockExit, PAST_FORCED_EXIT_MS } from "../support/child-question.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
-/**
- * Messages between any two members of a tree (ADR 0006; ticket 12), through
- * the real child extension and the real main extension in one process: each
- * member writes its own record into the tree directory at session start, the
- * sender resolves the receiver there, and the receiver derives the relation
- * from the records. One process holds one receiver, so the member that must
- * claim a letter starts last.
- */
-
 const ENV_KEYS = [
 	"PI_SUBAGENT_SESSION",
 	"PI_SUBAGENT_PARENT_INBOX",
@@ -58,8 +49,7 @@ const NO_SPAWN = "subagent,subagent_resume,subagent_wait,subagent_kill,subagent_
 
 const started: Array<() => void> = [];
 
-/** Run `body` with exactly these variables set, then restore the environment. */
-function withEnv<T>(env: MemberEnv, body: () => T): T {
+function withEnv<T>(env: MemberEnv, body: () => T) {
 	const saved = ENV_KEYS.map((key) => [key, process.env[key]] as const);
 
 	for (const key of ENV_KEYS) {
@@ -86,8 +76,7 @@ interface Member {
 	quit(): void;
 }
 
-/** Start a subagent of the tree: the real child extension, under its launch's variables. */
-function startChild(name: string, parentInbox: string, directory: string, overrides: MemberEnv = {}): Member {
+function startChild(name: string, parentInbox: string, directory: string, overrides: MemberEnv = {}) {
 	const dir = createTestDir();
 	const sessionManager = SessionManager.create(dir, dir);
 	const sessionFile = sessionManager.getSessionFile() ?? "";
@@ -117,7 +106,6 @@ function startChild(name: string, parentInbox: string, directory: string, overri
 		() => {
 			subagentDoneExtension(recorder.api);
 			recorder.emit(sessionStartEvent(), ctx);
-			// The member's run is under way, so a letter shows as a steer.
 			recorder.emit({ type: "agent_start" }, ctx);
 		},
 	);
@@ -150,7 +138,6 @@ function startChild(name: string, parentInbox: string, directory: string, overri
 	return member;
 }
 
-/** A top-level session that opened its tree for a first launch, as `src/launch/prep.ts` does. */
 function startRoot() {
 	const artifacts = createTestDir();
 	const cwd = createTestDir();
@@ -207,19 +194,17 @@ function startRoot() {
 	return root;
 }
 
-function textOf(content: string | Array<{ type: string; text?: string }>): string {
+function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
 }
 
-/** The pid of a process that has exited: a record that still says running for it reads as exited. */
-function deadPid(): number {
+function deadPid() {
 	const child = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
 
 	return Number(child.stdout);
 }
 
 afterEach(() => {
-	// Members quit in reverse start order, the top-level session last.
 	for (const quit of started.splice(0).toReversed()) quit();
 });
 
@@ -256,7 +241,6 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 			].join("\n"),
 		);
 
-		// The metadata log has the message's metadata and never its body.
 		const [entry] = readMessageLog(root.directory);
 		assert.deepEqual(
 			{ ...entry, time: 0 },
@@ -272,7 +256,6 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 		);
 	});
 
-	// ADR 0006, "Flow control": nothing counts sideways messages per task; the rules and the in-flight limit apply.
 	void it("sends a third sideways message in one task: nothing counts per task", async () => {
 		const root = startRoot();
 		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
@@ -290,7 +273,6 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 		const root = startRoot();
 		const sender = startChild("w1", root.inbox, root.directory);
 		const wide = startChild("w2", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
-		// Started last: this process's one receiver reads r1's inbox.
 		const receiver = startChild("r1", root.inbox, root.directory);
 
 		await assert.rejects(
@@ -303,7 +285,6 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 		);
 		assert.deepEqual(listPendingLetters(receiver.inbox), [], "a refused message writes nothing");
 
-		// The receiver's intake enforces its own message-from against the directory's relation.
 		const id = createLetterId();
 		writeLetter(receiver.inbox, {
 			id,
@@ -328,7 +309,6 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 		const first = startChild("scout", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
 		assert.match(await sender.send("scout", "one"), /^(Accepted by|Queued for) scout/);
 
-		// The scout this sender messaged exits; another member takes the name.
 		first.quit();
 		const second = startChild("scout", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
 		await assert.rejects(
@@ -350,7 +330,6 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 });
 
 void describe("stale names and paths (ADR 0006, Topology and the tool, item 2; ticket 12)", () => {
-	// Review round 1: the memory keeps the member's real tree path, so a path the sender never typed is protected too.
 	void it("refuses the tree path of a member this sender messaged by id, once another member holds it", async () => {
 		const root = startRoot();
 		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
@@ -360,7 +339,6 @@ void describe("stale names and paths (ADR 0006, Topology and the tool, item 2; t
 		first.quit();
 		const second = startChild("scout", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
 
-		// Refusals write nothing, so the two sends cannot affect each other.
 		await Promise.all(
 			["root/scout", "ROOT/Scout"].map((to) =>
 				assert.rejects(
@@ -414,7 +392,6 @@ void describe("top level to a grandchild (ADR 0006, Truth table both sides; tick
 			),
 		);
 
-		// A crashed member: its record still says running, but its process is gone.
 		const inbox = "/tmp/pi-subagents/sessions/x.jsonl.inbox";
 		writeMemberRecord(root.directory, {
 			id: memberIdForInbox(inbox),
@@ -438,11 +415,7 @@ void describe("top level to a grandchild (ADR 0006, Truth table both sides; tick
 });
 
 void describe("a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4)", () => {
-	// Review round 1: only a child's question to its own parent takes the exception; a note or a request is refused.
-	// Ticket 08: that question takes the question path; the parent's record decides it has no running process, even when
-	// the launcher's PI_SUBAGENT_PARENT_PID still runs (review round 4).
 	void it("refuses a note or a request to an exited parent under every address, and leaves a question to its own path", async (t) => {
-		// Each ask-and-end arms the production forced exit; the mocked clock holds it, and the mocked exit records it.
 		const exit = mockExit(t);
 		const root = startRoot();
 		const lead = startChild("lead", root.inbox, root.directory, { PI_DENY_TOOLS: "" });
@@ -450,7 +423,6 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 		lead.quit();
 		const ended = `^Error: Refused: lead \\(${lead.id}\\) has ended, so no message reaches it\\. Use subagent_resume with sessionFile `;
 
-		// Refusals write nothing, so the sends cannot affect each other.
 		await Promise.all(
 			["parent", lead.id, "root/lead"].flatMap((to) => [
 				assert.rejects(fixer.send(to, "x", "note"), new RegExp(ended), `note to ${to}`),
@@ -458,8 +430,6 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 			]),
 		);
 
-		// A question resolves to the parent under every address and is not refused as an exited address: with no running
-		// parent process the child asks and ends. One asker per address, one after the other: the open question is per process.
 		await ["parent", lead.id, "root/lead"].reduce(async (previous, to) => {
 			await previous;
 
@@ -468,7 +438,6 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 			});
 
 			assert.match(
-				// Driven on the mocked clock, so a question that waits for a receipt ends instead of hanging the file.
 				await drive(
 					t,
 					withEnv({ PI_SUBAGENT_PARENT_PID: String(process.pid) }, async () => asker.send(to, "x", "question")),
@@ -480,14 +449,12 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 
 		assert.deepEqual(listPendingLetters(lead.inbox), [], "nothing was written to the exited parent");
 
-		// Any other target gets the question refusal, after the sender's rules (ADR 0006, Questions: check order).
 		const wide = startChild("wide", lead.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "all" });
 		await assert.rejects(
 			wide.send("root", "x", "question"),
 			/^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
 		);
 
-		// The top-level session as the exited parent of its direct child, addressed as root.
 		const scout = startChild("scout", root.inbox, root.directory);
 		root.quit();
 
@@ -501,7 +468,6 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 			),
 		);
 
-		// The top-level session as the parent, addressed as root: a question takes the question path too.
 		assert.match(
 			await drive(
 				t,
@@ -510,7 +476,6 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 			/^Your parent cannot answer while you run \(your parent has no running process\)\./,
 		);
 
-		// The backstop stays armed: past it, each ask-and-end process exits (here, the mocked exit).
 		assert.equal(exit.mock.callCount(), 0);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.ok(exit.mock.callCount() >= 1);
@@ -575,7 +540,6 @@ void describe("the claimed letter carries the sender's runtime identity", () => 
 		const root = startRoot();
 		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
 		const quiet = startChild("r1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
-		// Nobody claims for r1 once another receiver starts in this process.
 		startChild("other", root.inbox, root.directory);
 		assert.match(await sender.send("r1", "note"), /^Queued for r1: no receipt yet\./);
 		const [name] = listPendingLetters(quiet.inbox);

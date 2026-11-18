@@ -6,28 +6,20 @@ import { extensionContext, recordingUi, type RecordingUi } from "../support/exte
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { FixtureTui } from "../support/tui-stub.ts";
 
-/** A passthrough theme so render-text assertions see plain characters. */
-function overlayTheme(): Theme {
+function passthroughTheme() {
 	return {
 		fg: (_tone, text) => text,
 		bg: (_color, text) => text,
 		bold: (text) => text,
-	};
+	} satisfies Theme;
 }
 
-/** Runtime overrides tests commonly need; every member keeps a neutral default. */
 export type OverlayRuntimeOverrides = Partial<Omit<OverlayRuntime, "pi" | "runningSubagents">>;
 
-/**
- * A complete `OverlayRuntime` wired to a fresh `ExtensionRecorder`, so tests
- * can drive watch results and observe `pi` traffic through one object.
- */
-export function overlayRuntime(
-	overrides: OverlayRuntimeOverrides = {},
-): OverlayRuntime & { recorder: ExtensionRecorder } {
+export function overlayRuntime(overrides: OverlayRuntimeOverrides = {}) {
 	const recorder = new ExtensionRecorder();
 
-	return {
+	const runtime: OverlayRuntime & { recorder: ExtensionRecorder } = {
 		recorder,
 		pi: recorder.api,
 		getShellReadyDelayMs: () => 800,
@@ -41,33 +33,29 @@ export function overlayRuntime(
 		wireSubagentSteerBack: () => {},
 		...overrides,
 	};
+
+	return runtime;
 }
 
-function emptyResult(): SubagentResult {
-	return { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
+function emptyResult() {
+	return { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 } satisfies SubagentResult;
 }
 
-/** A closed overlay plus the fixtures that drive it. */
-export interface OverlayHarness {
+interface OverlayHarness {
 	overlay: SubagentsOverlay;
 	runtime: OverlayRuntime & { recorder: ExtensionRecorder };
 	ui: RecordingUi;
 	tui: FixtureTui;
-	/** True once the overlay has invoked its close callback. */
 	closed: () => boolean;
 }
 
-/** Build an overlay wired to a recording UI and a recording runtime. */
 const createdOverlays: SubagentsOverlay[] = [];
 
-/** Dispose every overlay that `createOverlay` made, so a failed assertion cannot leave a refresh timer running. */
-export function disposeCreatedOverlays(): void {
+export function disposeCreatedOverlays() {
 	for (const overlay of createdOverlays.splice(0)) overlay.dispose();
 }
 
-export function createOverlay(
-	options: { cwd?: string; runtime?: OverlayRuntimeOverrides; rows?: number } = {},
-): OverlayHarness {
+export function createOverlay(options: { cwd?: string; runtime?: OverlayRuntimeOverrides; rows?: number } = {}) {
 	let closeCount = 0;
 	const ui = recordingUi();
 	const runtime = overlayRuntime(options.runtime);
@@ -79,25 +67,22 @@ export function createOverlay(
 			closeCount++;
 		},
 		ctx,
-		overlayTheme(),
+		passthroughTheme(),
 		runtime,
 		tui,
 	);
 
 	createdOverlays.push(overlay);
 
-	return { overlay, runtime, ui, tui, closed: () => closeCount > 0 };
+	return { overlay, runtime, ui, tui, closed: () => closeCount > 0 } satisfies OverlayHarness;
 }
 
-/** Matches an ANSI CSI sequence built from an escape byte plus a bracket. */
 const ANSI_SEQUENCE = new RegExp(`${String.fromCharCode(27)}\x5b[0-9;]*[a-zA-Z]`, "g");
 
-/** Strip ANSI escape sequences so assertions match on plain text. */
-export function stripAnsi(text: string): string {
+export function stripAnsi(text: string) {
 	return text.replaceAll(ANSI_SEQUENCE, "");
 }
 
-/** Render the overlay at a width and join it into plain text. */
-export function renderText(overlay: SubagentsOverlay, width = 80): string {
+export function renderText(overlay: SubagentsOverlay, width = 80) {
 	return overlay.render(width).map(stripAnsi).join("\n");
 }

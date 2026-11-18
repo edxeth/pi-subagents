@@ -10,7 +10,6 @@ import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeF
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { getEffectiveAgentDefinitionsForTest, resetSubagentStateForTest } from "../support/project.ts";
 
-/** Write global agent files (file name to frontmatter lines) and load the effective catalog. */
 function loadCatalog(files: Readonly<Record<string, string>>) {
 	const dir = createTestDir();
 	const configDir = join(dir, "agent-root");
@@ -25,7 +24,6 @@ function loadCatalog(files: Readonly<Record<string, string>>) {
 	return getEffectiveAgentDefinitionsForTest(dir);
 }
 
-/** The worker agent with extra frontmatter, beside reviewer and scout agents. */
 function loadWorker(frontmatter: string) {
 	const catalog = loadCatalog({
 		worker: `name: worker\n${frontmatter}`,
@@ -45,12 +43,10 @@ function rules(frontmatter: string) {
 	};
 }
 
-/** The `subagent_message` tool a child launched from the worker agent with this frontmatter registers. */
 function childTool(frontmatter: string) {
 	const recorder = new ExtensionRecorder();
 	const childEnv = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "child", PI_SUBAGENT_AGENT: "worker" };
 	const ruleEnv = messageRuleEnv(launchMessageRules(loadWorker(frontmatter) ?? null));
-	// A subagent's tool comes from the child extension graph (ticket 04).
 	installChildMessaging(
 		recorder.api,
 		{ ...childEnv, ...ruleEnv },
@@ -87,7 +83,6 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 		});
 	});
 
-	// "A word that is neither a keyword nor an agent name is unknown."
 	void it("fails the load on an agent name the catalog does not have, naming the field, the value and the file", () => {
 		assert.throws(
 			() => loadWorker("message-to: helper"),
@@ -134,11 +129,9 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 			);
 		}
 
-		// An indented line belongs to a block value, not to a key.
 		assert.ok(loadWorker("env: |\n  message_level=debug"));
 	});
 
-	// Fail closed (ADR 0006, "Rules in agent files"): whitespace around the colon must not hide a field and turn it into the default.
 	void it("reads a messaging field with whitespace before the colon like any other spelling of it", () => {
 		assert.deepEqual(rules("message-to : none\nmessage-from\t:\tparent, reviewer"), {
 			to: "none",
@@ -146,7 +139,6 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 		});
 		assert.deepEqual(rules("message-to :parent"), { to: "parent", from: undefined });
 
-		// A spaced message-to: none reaches the child as none, so the child registers no tool.
 		assert.deepEqual(messageRuleEnv(launchMessageRules(loadWorker("message-to : none") ?? null)), {
 			PI_SUBAGENT_MESSAGE_TO: "none",
 			PI_SUBAGENT_MESSAGE_FROM: "parent, children",
@@ -167,7 +159,6 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 		}
 	});
 
-	// One field, one value: a second line must not be ignored, whichever line is the malformed one.
 	void it("fails the load when a messaging field is set more than once", () => {
 		for (const [frontmatter, key] of [
 			["message-to: parent\nmessage-to: none, parent", "message-to"],
@@ -200,7 +191,6 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 		}
 	});
 
-	// Quotes around a key do not change which field it is (ADR 0006: a typo never widens reach).
 	void it("reads a messaging field whose key is in single or double quotes like the bare key", () => {
 		assert.deepEqual(rules(`"message-to": none\n'message-from' : parent, reviewer`), {
 			to: "none",
@@ -250,7 +240,6 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 		}
 	});
 
-	// A quoted key ends at its closing quote, so a colon inside the quotes is part of the key, not the separator.
 	void it("fails the load on a quoted unknown message or observ key that contains a colon", () => {
 		for (const [line, key] of [
 			[`"message:to": none`, "message:to"],

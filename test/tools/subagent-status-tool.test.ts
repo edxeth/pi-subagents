@@ -18,10 +18,9 @@ import { stripAnsi } from "./overlay-harness.ts";
 
 const executeContext = toolContext({ hasUI: false, cwd: process.cwd() });
 
-/** 12:01:05 UTC: 65 s after the fixture sessions start. */
 const NOW = OBSERVATION_T0 + 65_000;
 
-function runningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
+function runningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}) {
 	const running: RunningSubagent = {
 		id,
 		name,
@@ -45,9 +44,7 @@ function runningChild(id: string, name: string, overrides: Partial<RunningSubage
 function registered(env: NodeJS.ProcessEnv = {}, shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentStatusTool(recorder.api, shouldRegister, env);
-	// As in Pi, the session starts before any input; the start elects this registration as the task scope's owner.
 	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
-	// Each test is a new task for the observer, whose ledger lives for the process.
 	humanPrompt(recorder);
 
 	return recorder;
@@ -71,11 +68,11 @@ async function call(
 	return { result, text };
 }
 
-function renderText(component: Component): string {
+function renderText(component: Component) {
 	return stripAnsi(component.render(120).join("\n"));
 }
 
-function startRun(recorder: ExtensionRecorder): void {
+function startRun(recorder: ExtensionRecorder) {
 	recorder.emit({ type: "agent_start" }, extensionContext());
 }
 
@@ -83,23 +80,25 @@ function humanPrompt(
 	recorder: ExtensionRecorder,
 	source: "interactive" | "extension" = "interactive",
 	ctx: ExtensionContext = extensionContext(),
-): void {
+) {
 	recorder.emit({ type: "input", text: "next task", source }, ctx);
 }
 
-/** The observer's own session, kept in a file the way a parent's or a child's is. */
 interface ObserverSession {
 	ctx: ExtensionContext;
 	sessionFile: string;
 }
 
-function observerContext(): ObserverSession {
+function observerContext() {
 	const sessionFile = join(createTestDir(), "observer.jsonl");
 
-	return { ctx: extensionContext({ sessionManager: SessionManager.open(sessionFile) }), sessionFile };
+	return {
+		ctx: extensionContext({ sessionManager: SessionManager.open(sessionFile) }),
+		sessionFile,
+	} satisfies ObserverSession;
 }
 
-function budgetSpent(view: Awaited<ReturnType<typeof call>>): boolean {
+function budgetSpent(view: Awaited<ReturnType<typeof call>>) {
 	return view.result.details instanceof Object && "budgetSpent" in view.result.details;
 }
 
@@ -109,11 +108,7 @@ const REPO_ROOT = new URL("../..", import.meta.url);
 
 type ObserverStep = "new task" | "spend budget" | "observe";
 
-/**
- * Run an observer in a new Pi-like process for `sessionFile`: the status tool
- * registered, a session start, then the steps. Prints one line per "observe".
- */
-async function observerProcess(sessionFile: string, steps: ObserverStep[]): Promise<string[]> {
+async function observerProcess(sessionFile: string, steps: ObserverStep[]) {
 	const moduleUrl = (path: string) => JSON.stringify(new URL(path, REPO_ROOT).href);
 
 	const script = `
@@ -147,7 +142,7 @@ for (const step of steps) {
 	return stdout.split("\n").filter((line) => line.length > 0);
 }
 
-function taskIdOf(sessionFile: string): string {
+function taskIdOf(sessionFile: string) {
 	const read = readTaskBudgetSidecar(sessionFile);
 
 	if (read.kind !== "ok") throw new Error(`task budget file not readable: ${JSON.stringify(read)}`);
@@ -189,7 +184,6 @@ void describe("subagent_status", () => {
 		const recorder = registered();
 		const scout = runningChild("a1b2", "auth-scout");
 		runningChild("c3d4", "db-scout", { mode: "interactive" });
-		// Active 5 s ago: no stuck sign joins the flags.
 		writeChildStateSidecar(
 			scout.sessionFile,
 			childStateFixture({ lastActivityAt: NOW - 5000, context: { tokens: 1, window: 4, percent: 25 } }),
@@ -244,7 +238,6 @@ void describe("subagent_status", () => {
 		const scout = runningChild("a1b2", "auth-scout");
 		writeChildStateSidecar(scout.sessionFile, childStateFixture());
 
-		// A verified run fronts its candidates with one entry whose session file is the first candidate's.
 		const candidate = runningChild("vf123456", "best-fix", {
 			verifiedRunDir: join(createTestDir(), "run"),
 			verifiedRunId: "run-0001-vf123456",
@@ -347,13 +340,11 @@ void describe("subagent_status", () => {
 		writeChildStateSidecar(scout.sessionFile, childStateFixture());
 		humanPrompt(recorder);
 
-		// Each limit is its own target, so no call is an unchanged repeat.
 		let delivered = 0;
 		let spent: Awaited<ReturnType<typeof call>> | undefined;
 
 		for (let limit = 80; limit > 70 && !spent; limit--) {
-			// Calls are sequential on purpose: each one spends budget the next one sees.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Calls are sequential on purpose: each one spends budget the next one sees
 			const view = await call(recorder, { who: "auth-scout", detail: "steps", limit });
 
 			if (view.result.details instanceof Object && "budgetSpent" in view.result.details) spent = view;
@@ -382,7 +373,6 @@ void describe("subagent_status", () => {
 		);
 	});
 
-	// fable final review 2: the roster a spent budget returns is free, so only this stop ends a polling loop on it.
 	void it("ends the turn on the third unchanged roster once the budget is spent", async (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: NOW });
 		const recorder = registered();
@@ -405,13 +395,11 @@ void describe("subagent_status", () => {
 		assert.match(third.text, /^running children unchanged since 12:01:05 UTC on 3 calls in this turn\. Stop polling/);
 	});
 
-	// fable final review 2, closure: the call that spends the last bytes notes its roster once, not twice.
 	void it("counts the call whose roster no longer fits as the first sight of the roster", async (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: NOW });
 		const recorder = registered();
 		const scout = runningChild("a1b2", "auth-scout");
 		writeChildStateSidecar(scout.sessionFile, childStateFixture());
-		// One byte left: too little for the first roster, which spends it and switches to the spent-budget roster.
 		chargeObservationBytes(OBSERVATION_TASK_BYTES - 1);
 		startRun(recorder);
 
@@ -439,7 +427,6 @@ void describe("subagent_status", () => {
 
 		assert.ok(taskId, "the spent task is recorded");
 
-		// A task that observes nothing still replaces the spent one; it spent nothing, so it writes no file.
 		assert.deepEqual(await observerProcess(sessionFile, ["new task"]), []);
 		assert.equal(readTaskBudgetSidecar(sessionFile).kind, "missing", "new task input removes the spent task");
 		assert.deepEqual(

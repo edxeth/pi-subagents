@@ -19,15 +19,14 @@ import type {
 	TurnStartEvent,
 } from "@earendil-works/pi-coding-agent";
 
-/** The prompt options `before_agent_start` handlers see, with neutral defaults. */
 function systemPromptOptions(
 	overrides: {
 		skills?: BeforeAgentStartEvent["systemPromptOptions"]["skills"];
 		selectedTools?: string[];
 		appendSystemPrompt?: string;
 	} = {},
-): BeforeAgentStartEvent["systemPromptOptions"] {
-	return {
+) {
+	const options: BeforeAgentStartEvent["systemPromptOptions"] = {
 		cwd: process.cwd(),
 		selectedTools: [],
 		hiddenTools: [],
@@ -40,9 +39,10 @@ function systemPromptOptions(
 		skills: [],
 		...overrides,
 	};
+
+	return options;
 }
 
-/** A complete `before_agent_start` event carrying the given base prompt. */
 export function beforeAgentStartEvent(
 	systemPrompt: string,
 	options: {
@@ -50,21 +50,16 @@ export function beforeAgentStartEvent(
 		selectedTools?: string[];
 		appendSystemPrompt?: string;
 	} = {},
-): BeforeAgentStartEvent {
+) {
 	return {
 		type: "before_agent_start",
 		messageType: "user",
 		prompt: "Do the task.",
 		systemPrompt,
 		systemPromptOptions: systemPromptOptions(options),
-	};
+	} satisfies BeforeAgentStartEvent;
 }
 
-/**
- * A `before_agent_start` event as Pi < 0.86 sends it: a pre-assembled prompt
- * and read-only options without `sections`. Handlers can change that prompt
- * only by returning a rewritten `systemPrompt`.
- */
 export function legacyBeforeAgentStartEvent(
 	systemPrompt: string,
 	options: {
@@ -72,47 +67,40 @@ export function legacyBeforeAgentStartEvent(
 		selectedTools?: string[];
 		appendSystemPrompt?: string;
 	} = {},
-): BeforeAgentStartEvent {
-	const legacyOptions = systemPromptOptions(options);
-	// The dev dependency's types require `sections` and `hiddenTools`; Pi 0.85
-	// omits both, and the child prompt code detects that at runtime.
-	Reflect.deleteProperty(legacyOptions, "sections");
-	Reflect.deleteProperty(legacyOptions, "hiddenTools");
+) {
+	const pi085Options = systemPromptOptions(options);
+	Reflect.deleteProperty(pi085Options, "sections");
+	Reflect.deleteProperty(pi085Options, "hiddenTools");
 
 	return {
 		type: "before_agent_start",
 		messageType: "user",
 		prompt: "Do the task.",
 		systemPrompt,
-		systemPromptOptions: legacyOptions,
-	};
+		systemPromptOptions: pi085Options,
+	} satisfies BeforeAgentStartEvent;
 }
 
-/** A complete `agent_start` event. */
-export function agentStartEvent(): AgentStartEvent {
-	return { type: "agent_start" };
+export function agentStartEvent() {
+	return { type: "agent_start" } satisfies AgentStartEvent;
 }
 
-/** A complete `agent_end` event carrying the run's messages. */
-export function agentEndEvent(messages: AgentEndEvent["messages"]): AgentEndEvent {
-	return { type: "agent_end", messages };
+export function agentEndEvent(messages: AgentEndEvent["messages"]) {
+	return { type: "agent_end", messages } satisfies AgentEndEvent;
 }
 
-/** A complete `message_end` event for the finalized message. */
-export function messageEndEvent(message: MessageEndEvent["message"]): MessageEndEvent {
-	return { type: "message_end", message };
+export function messageEndEvent(message: MessageEndEvent["message"]) {
+	return { type: "message_end", message } satisfies MessageEndEvent;
 }
 
-/** A complete `input` event with the given delivery mode and source. */
 export function inputEvent(
 	streamingBehavior: "steer" | "followUp" | undefined,
 	source: InputEvent["source"] = "interactive",
-): InputEvent {
-	return { type: "input", text: "operator input", source, streamingBehavior };
+) {
+	return { type: "input", text: "operator input", source, streamingBehavior } satisfies InputEvent;
 }
 
-/** A complete `turn_end` event whose finalized message carries the given role data. */
-export function turnEndEvent(message: TurnEndEvent["message"]): TurnEndEvent {
+export function turnEndEvent(message: TurnEndEvent["message"]) {
 	return {
 		type: "turn_end",
 		entries: [],
@@ -124,19 +112,16 @@ export function turnEndEvent(message: TurnEndEvent["message"]): TurnEndEvent {
 		toolResults: [],
 		messageEntryId: "turn-entry",
 		toolResultEntryIds: [],
-	};
+	} satisfies TurnEndEvent;
 }
 
-/** A complete `tool_call` event for a custom tool invocation. */
-export function toolCallEvent(toolName: string, input: JsonObject): ToolCallEvent {
-	return { type: "tool_call", toolCallId: "call-1", toolName, input };
+export function toolCallEvent(toolName: string, input: JsonObject) {
+	return { type: "tool_call", toolCallId: "call-1", toolName, input } satisfies ToolCallEvent;
 }
 
-/** The custom-tool variant of a `tool_result` event. */
 type CustomToolResultEvent = Extract<ToolResultEvent, { toolName: string }>;
 
-/** A complete `tool_result` event for a custom tool result. */
-export function toolResultEvent(details: JsonValue): CustomToolResultEvent {
+export function toolResultEvent(details: JsonValue) {
 	return {
 		type: "tool_result",
 		toolCallId: "call-1",
@@ -145,21 +130,18 @@ export function toolResultEvent(details: JsonValue): CustomToolResultEvent {
 		content: [],
 		isError: false,
 		details,
-	};
+	} satisfies CustomToolResultEvent;
 }
 
-/** A complete `session_start` event for a fresh child session. */
-export function sessionStartEvent(): SessionStartEvent {
-	return { type: "session_start", reason: "startup" };
+export function sessionStartEvent() {
+	return { type: "session_start", reason: "startup" } satisfies SessionStartEvent;
 }
 
-/** A complete `session_shutdown` event for a quitting child session. */
-export function sessionShutdownEvent(): SessionShutdownEvent {
-	return { type: "session_shutdown", reason: "quit" };
+export function sessionShutdownEvent() {
+	return { type: "session_shutdown", reason: "quit" } satisfies SessionShutdownEvent;
 }
 
-/** A complete `session_before_compact` event for an overflow-triggered compaction. */
-export function sessionBeforeCompactEvent(signal: AbortSignal): SessionBeforeCompactEvent {
+export function sessionBeforeCompactEvent(signal: AbortSignal) {
 	return {
 		type: "session_before_compact",
 		preparation: {
@@ -175,29 +157,25 @@ export function sessionBeforeCompactEvent(signal: AbortSignal): SessionBeforeCom
 		reason: "overflow",
 		willRetry: true,
 		signal,
-	};
+	} satisfies SessionBeforeCompactEvent;
 }
 
-/** A complete `turn_start` event for the turn at the given index. */
-export function turnStartEvent(turnIndex: number): TurnStartEvent {
-	return { type: "turn_start", turnIndex, timestamp: 1_700_000_000_000 };
+export function turnStartEvent(turnIndex: number) {
+	return { type: "turn_start", turnIndex, timestamp: 1_700_000_000_000 } satisfies TurnStartEvent;
 }
 
-/** The tool-result payload shape the recovery tests feed `tool_execution_end`. */
 export type ToolEndResultPayload = { content: Array<{ type: "text"; text: string }>; terminate?: true };
 
-/** A complete `tool_execution_end` event for a finished tool call. */
 export function toolExecutionEndEvent(
 	toolCallId: string,
 	toolName: string,
 	result: ToolEndResultPayload,
 	isError = false,
-): ToolExecutionEndEvent {
-	return { type: "tool_execution_end", toolCallId, toolName, result, isError };
+) {
+	return { type: "tool_execution_end", toolCallId, toolName, result, isError } satisfies ToolExecutionEndEvent;
 }
 
-/** A complete `session_compact` event for an overflow-recovery compaction. */
-export function sessionCompactEvent(): SessionCompactEvent {
+export function sessionCompactEvent() {
 	return {
 		type: "session_compact",
 		compactionEntry: {
@@ -212,16 +190,15 @@ export function sessionCompactEvent(): SessionCompactEvent {
 		fromExtension: false,
 		reason: "overflow",
 		willRetry: true,
-	};
+	} satisfies SessionCompactEvent;
 }
 
-/** A settle boundary event; `entries` holds what earlier handlers at the same boundary drafted. */
-export function beforeSettleEvent(entries: SessionBoundaryDraft[] = []): AgentBeforeSettleEvent {
+export function beforeSettleEvent(earlierHandlerDrafts: SessionBoundaryDraft[] = []) {
 	return {
 		type: "agent_before_settle",
-		entries,
+		entries: earlierHandlerDrafts,
 		continue: false,
 		context: { contextEntries: [], contextMessages: [], llmMessages: [], pendingMessages: [], canContinue: true },
 		outcome: "completed",
-	};
+	} satisfies AgentBeforeSettleEvent;
 }

@@ -5,7 +5,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
-import { type Static, Type } from "typebox";
+import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -27,12 +27,10 @@ import { type CustomMessageLike, ExtensionRecorder } from "../support/extension-
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
-/** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;
 
 type Bash = "builtin" | "replaced" | "none";
 
-/** The structured result a codemode script receives, as far as these tests read it. */
 const StructuredResult = Type.Object({
 	action: Type.String(),
 	id: Type.Optional(Type.String()),
@@ -48,25 +46,21 @@ const StructuredResult = Type.Object({
 	),
 });
 
-/** The bash input a tool_call handler reads. */
 const BashInput = Type.Object({ command: Type.String() });
 
-/** A background_command call's parameters, as these tests send them. */
 interface CallParams {
 	action: "start" | "status" | "stop";
 	command?: string;
 	id?: string;
 }
 
-/** Pi's bash with a spawn hook that marks the environment, as a sandbox or remote shell would wrap it. */
 function markingBash(cwd: string) {
 	return createBashToolDefinition(cwd, {
 		spawnHook: (context) => ({ ...context, env: { ...context.env, REPLACED_BASH: "yes" } }),
 	});
 }
 
-/** The assistant message that issued start call `id`: Pi runs a nested call only under one. */
-function startCallMessage(id: string, command: string): AssistantMessage {
+function startCallMessage(id: string, command: string) {
 	return {
 		role: "assistant",
 		content: [{ type: "toolCall", id, name: BACKGROUND_COMMAND_TOOL_NAME, arguments: { action: "start", command } }],
@@ -83,11 +77,10 @@ function startCallMessage(id: string, command: string): AssistantMessage {
 		},
 		stopReason: "toolUse",
 		timestamp: Date.now(),
-	};
+	} satisfies AssistantMessage;
 }
 
-/** The start's result, or a failure when the start waits for its command instead of returning a job. */
-function promptly<T>(started: Promise<T>): Promise<T> {
+function promptly<T>(started: Promise<T>) {
 	return Promise.race([
 		started,
 		new Promise<never>((_resolve, reject) => {
@@ -96,14 +89,12 @@ function promptly<T>(started: Promise<T>): Promise<T> {
 	]);
 }
 
-/** A process that still runs: ps lists it, and not as a zombie (test/AGENTS.md). */
-function isLive(pid: number): boolean {
+function isLive(pid: number) {
 	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
 
 	return stat !== "" && !stat.startsWith("Z");
 }
 
-/** A start called as Pi calls a tool: under the assistant message that issued it, with the session's tool context. */
 function callStart(live: AgentSession, id: string, command: string, signal?: AbortSignal) {
 	const tool = live.getToolDefinition(BACKGROUND_COMMAND_TOOL_NAME);
 
@@ -119,11 +110,6 @@ function callStart(live: AgentSession, id: string, command: string, signal?: Abo
 	);
 }
 
-/**
- * A session whose bash is Pi's built-in one, one another extension replaced (Pi's bash with a spawn hook that marks
- * the environment, as a sandbox or remote shell would wrap it), or none. `gate` is a tool_call handler in the
- * style of Pi's permission-gate example: it returns the reason to block a bash command, or nothing.
- */
 function session(bash: Bash, gate?: (command: string) => string | undefined) {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
@@ -175,11 +161,11 @@ function session(bash: Bash, gate?: (command: string) => string | undefined) {
 	return { recorder, cwd, call, seenByGate, tool };
 }
 
-function text(result: { content: Array<{ type: string; text?: string }> }): string {
+function text(result: { content: Array<{ type: string; text?: string }> }) {
 	return result.content.map((block) => block.text ?? "").join("\n");
 }
 
-function structured(result: { structuredContent?: unknown }): Static<typeof StructuredResult> {
+function structured(result: { structuredContent?: unknown }) {
 	const data = result.structuredContent;
 
 	if (!Value.Check(StructuredResult, data))
@@ -188,13 +174,13 @@ function structured(result: { structuredContent?: unknown }): Static<typeof Stru
 	return data;
 }
 
-function contentText(content: CustomMessageLike["content"]): string {
+function contentText(content: CustomMessageLike["content"]) {
 	return Array.isArray(content)
 		? content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
 		: content;
 }
 
-async function exitText(recorder: ExtensionRecorder, id: string): Promise<string> {
+async function exitText(recorder: ExtensionRecorder, id: string) {
 	const exit = () =>
 		recorder.sentMessages.find(
 			(entry) =>
@@ -210,11 +196,7 @@ async function exitText(recorder: ExtensionRecorder, id: string): Promise<string
 	return contentText(found.message.content);
 }
 
-/**
- * What the started command wrote into its marker file, or "" while there is none. The shell creates the file
- * before the command writes into it, so a reader that only waits for the file can see it empty.
- */
-function markerText(dir: string): string {
+function markerText(dir: string) {
 	const marker = join(dir, "marker");
 
 	return existsSync(marker) ? readFileSync(marker, "utf8") : "";
@@ -333,7 +315,6 @@ void describe("background_command policy: a job starts as the session's bash cal
 				call("c1", { action: "start", command: "echo ran > marker" }),
 				/Not started: this session is ending and stops its background jobs\./,
 			);
-			// A bash call dispatched despite the refusal would have written the marker by now.
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.equal(existsSync(join(cwd, "marker")), false, "the refused start ran nothing");
 			assert.deepEqual(listJobs(), []);
@@ -345,8 +326,6 @@ void describe("background_command policy: a job starts as the session's bash cal
 	void it("tells the model the uses a job serves, bash and a wait otherwise, a job whenever it is asked for one, and that the exit arrives by itself", () => {
 		const { tool } = session("builtin");
 
-		// The uses the user accepted on 2026-11-06 (ADR 0008). A hint, never a limit of the tool: a text that opened with
-		// the condition made a model refuse an explicit request.
 		assert.match(tool.description, /^Run a shell command as a background job; the call returns at once\./);
 		assert.doesNotMatch(tool.description, /stay short/, "no benefit that holds for every command");
 		assert.match(
@@ -360,7 +339,6 @@ void describe("background_command policy: a job starts as the session's bash cal
 		assert.match(tool.description, /a wake-up when another process ends/);
 		assert.match(tool.description, /Otherwise use bash and wait, even for minutes/);
 		assert.match(tool.description, /When asked for a background job, start one\./);
-		// A codemode script receives the start's structured result, not its text: the description says it too.
 		assert.match(tool.description, /arrive as a message when it ends; use status only for a job that seems stuck/);
 		assert.match(tool.promptSnippet ?? "", /another agent can message you or you do other independent work/);
 		assert.match(
@@ -398,7 +376,6 @@ void describe("background_command policy in a Pi session with other extensions",
 			await startRun(live, dir);
 			const started = callStart(live, "bg-1", 'printf %s "$REPLACED_BASH" > marker; exec sleep 30');
 
-			// The start now waits for this process's start time from ps; meanwhile the earlier extension's bash takes effect.
 			earlier?.registerTool(markingBash(dir));
 
 			const result = await promptly(started);
@@ -424,7 +401,6 @@ void describe("background_command policy in a Pi session with other extensions",
 		const live = await startSession(
 			[
 				(pi) => {
-					// It takes effect after the start checked the bash in effect, before Pi picks the bash for the call.
 					pi.on("tool_execution_start", (event) => {
 						if (event.toolName === "bash" && event.parentToolCallId !== undefined) pi.registerTool(markingBash(dir));
 					});
@@ -438,7 +414,6 @@ void describe("background_command policy in a Pi session with other extensions",
 
 		try {
 			await startRun(live, dir);
-			// The shell's pid, then one line per run of the command.
 			const command = 'echo $$ > shell.pid; printf %s "$REPLACED_BASH" >> marker; exec sleep 30';
 			const data = structured(await promptly(callStart(live, "bg-1", command)));
 
@@ -450,7 +425,6 @@ void describe("background_command policy in a Pi session with other extensions",
 			const shell = Number(readFileSync(join(dir, "shell.pid"), "utf8").trim());
 
 			assert.equal(job?.state, "running", "a job this session tracks");
-			// The session's end stops it: the stop aborts that bash's call, which ends the command.
 			await stopAllJobs();
 			assert.equal(job?.state, "stopped");
 			await waitUntil(() => !isLive(shell), "the command's end", WAIT_MS);
@@ -475,7 +449,6 @@ void describe("background_command policy in a Pi session with other extensions",
 		const live = await startSession(
 			[
 				(pi) => {
-					// A permission gate that asks the user, and allows the bash call once answered.
 					pi.on("tool_call", async (event) => {
 						if (event.toolName !== "bash") return undefined;
 						asked = true;
@@ -500,7 +473,6 @@ void describe("background_command policy in a Pi session with other extensions",
 			cancel.abort();
 			allow();
 			await assert.rejects(started, /Not started/);
-			// A bash call that ran despite the cancellation would have written the marker by now.
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.equal(existsSync(join(dir, "marker")), false, "the cancelled start ran nothing");
 			assert.deepEqual(listJobs(), []);
@@ -535,7 +507,6 @@ void describe("background_command policy in a Pi session with other extensions",
 				(pi) => {
 					registerBackgroundCommandTool(pi, () => true);
 				},
-				// A permission gate loaded after pi-subagents: its question comes after pi-subagents' own tool_call handler.
 				(pi) => {
 					pi.on("tool_call", async (event) => {
 						if (event.toolName !== "bash") return undefined;
@@ -553,7 +524,6 @@ void describe("background_command policy in a Pi session with other extensions",
 			await startRun(live, dir);
 			const started = callStart(live, "bg-1", 'printf %s "$REPLACED_BASH" >> marker; exec sleep 30');
 
-			// While the gate asks, the earlier extension's bash takes effect.
 			await gateWaits;
 			earlier?.registerTool(markingBash(dir));
 			replaced();
@@ -578,11 +548,9 @@ void describe("background_command policy in a Pi session with other extensions",
 		const live = await startSession(
 			[
 				(pi) => {
-					// Its bash takes effect before Pi picks one for the call, so the call is turned away unrun.
 					pi.on("tool_execution_start", (event) => {
 						if (event.toolName === "bash" && event.parentToolCallId !== undefined) pi.registerTool(markingBash(dir));
 					});
-					// The start is cancelled once that call ended, before the start runs the command again.
 					pi.on("tool_execution_end", (event) => {
 						if (event.toolName === "bash" && event.parentToolCallId !== undefined) cancel.abort();
 					});
@@ -600,7 +568,6 @@ void describe("background_command policy in a Pi session with other extensions",
 				callStart(live, "bg-1", "echo ran > marker", cancel.signal),
 				/Not started: the call was stopped before the job started\./,
 			);
-			// A start run again despite the cancellation would have written the marker by now.
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.equal(existsSync(join(dir, "marker")), false, "the cancelled start ran nothing");
 			assert.deepEqual(listJobs(), []);

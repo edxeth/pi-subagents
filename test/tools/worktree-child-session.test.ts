@@ -20,16 +20,6 @@ import { assert } from "../support/index.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 import { startWorktreeChild, type WorktreeChildFixture } from "../support/worktree-child.ts";
 
-/**
- * A worktree child in a real Pi session, no model: the mandatory child
- * extension loads as on every launch, and an offline provider answers with a
- * scripted tool calls, one per turn. This proves the Pi side of the wiring
- * that the recorder suites cannot: Pi awaits the `session_start` write,
- * renders the note into the request, runs a real `codemode` script whose
- * nested call reaches the guard, and turns each block into the tool result the
- * model sees without running the tool. Expected results: README "The guard".
- */
-
 const MODEL: Model<Api> = {
 	id: "offline",
 	name: "Offline fixture",
@@ -72,13 +62,11 @@ function assistantReply(content: AssistantMessage["content"], stopReason: Assist
 	return stream;
 }
 
-/** One tool call the offline model makes, in its own turn. */
 interface ScriptedCall {
 	name: string;
 	args: ToolCall["arguments"];
 }
 
-/** What the model saw back for one scripted call. */
 interface SeenResult {
 	text: string;
 	isError: boolean;
@@ -86,19 +74,12 @@ interface SeenResult {
 
 interface ChildSessionRun {
 	requests: TranscriptContext[];
-	/** Tool results by scripted call, in script order. */
 	results: SeenResult[];
 }
 
-/** The name an MCP server's tool has in Pi: `mcp__<server>__<tool>`. */
 const MCP_FIXTURE_TOOL = "mcp__docs__index";
 
-/**
- * An offline stand-in for an MCP tool: a custom tool registered by an
- * extension, with paths nested in objects inside an array, as MCP inputs
- * often are. Each run appends its input to `probe`, so a test sees whether it ran.
- */
-function registerMcpFixtureTool(pi: ExtensionAPI, probe: string): void {
+function registerMcpFixtureTool(pi: ExtensionAPI, probe: string) {
 	pi.registerTool({
 		name: MCP_FIXTURE_TOOL,
 		label: "docs index",
@@ -112,7 +93,7 @@ function registerMcpFixtureTool(pi: ExtensionAPI, probe: string): void {
 	});
 }
 
-function seenResults(request: TranscriptContext | undefined, count: number): SeenResult[] {
+function seenResults(request: TranscriptContext | undefined, count: number) {
 	const results: SeenResult[] = [];
 
 	for (let index = 1; index <= count; index += 1) {
@@ -131,17 +112,12 @@ function seenResults(request: TranscriptContext | undefined, count: number): See
 	return results;
 }
 
-/**
- * Run one prompt in a worktree child's session whose model makes `calls`,
- * one per turn, then stops. `codemode` and the MCP fixture tool are active
- * next to Pi's built-in tools.
- */
 async function runChildSession(
 	t: TestContext,
 	child: WorktreeChildFixture,
 	calls: readonly ScriptedCall[],
 	mcpProbe: string = join(child.outer, "mcp-probe.jsonl"),
-): Promise<ChildSessionRun> {
+) {
 	Object.assign(process.env, child.env);
 	t.mock.method(globalThis, "fetch", () => {
 		throw new Error("Network forbidden in worktree child session tests");
@@ -172,7 +148,6 @@ async function runChildSession(
 			createCodemodeExtension({ models: false }),
 			(pi) => {
 				registerMcpFixtureTool(pi, mcpProbe);
-				// codemode registers inactive; a child whose agent lists it gets it active.
 				pi.on("session_start", () => pi.setActiveTools([...pi.getActiveTools(), "codemode"]));
 				pi.registerProvider("offline", {
 					api: MODEL.api,
@@ -225,10 +200,10 @@ async function runChildSession(
 
 	assert.equal(requests.length, calls.length + 1, "each tool result goes back to the model");
 
-	return { requests, results: seenResults(requests.at(-1), calls.length) };
+	return { requests, results: seenResults(requests.at(-1), calls.length) } satisfies ChildSessionRun;
 }
 
-function assertBlockedResult(result: SeenResult | undefined, path: string, equivalent: string): void {
+function assertBlockedResult(result: SeenResult | undefined, path: string, equivalent: string) {
 	assert.equal(result?.isError, true, `blocked: ${JSON.stringify(result)}`);
 	assert.ok(result?.text.includes(`Blocked: ${path}`), `the result names ${path}: ${result?.text}`);
 	assert.ok(result?.text.includes(equivalent), `the result names ${equivalent}: ${result?.text}`);
@@ -237,7 +212,6 @@ function assertBlockedResult(result: SeenResult | undefined, path: string, equiv
 void describe("worktree child in a real Pi session", () => {
 	isolateGitForSuite();
 
-	// A blocked write into the parent checkout is asserted by the guard matrix below.
 	void it("records child.json and sends the worktree note with the first request", async (t) => {
 		const child = await startWorktreeChild();
 		const { requests } = await runChildSession(t, child, []);
@@ -257,7 +231,6 @@ void describe("worktree child in a real Pi session", () => {
 		const mainApp = join(child.main, "src", "app.ts");
 		const bashProbe = join(child.worktree, "bash-ran");
 
-		// A launched child with a parent inbox has subagent_message; nobody reads that inbox here.
 		const launched = {
 			PI_SUBAGENT_SESSION: join(child.outer, "child.jsonl"),
 			PI_SUBAGENT_PARENT_INBOX: join(child.outer, "parent.jsonl.inbox"),
@@ -317,7 +290,6 @@ void describe("worktree child in a real Pi session", () => {
 			"only the call without a protected path ran",
 		);
 
-		// The protocol tool ran although its message names a parent path: nobody reads the parent's inbox here.
 		assert.ok(!message?.text.includes("Blocked"), message?.text);
 		assert.match(message?.text ?? "", /^Queued for parent: no receipt yet\./);
 	});

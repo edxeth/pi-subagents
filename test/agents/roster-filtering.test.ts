@@ -7,7 +7,7 @@ import { extensionContext } from "../support/extension-context.ts";
 import { resetSubagentStateForTest } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 
-function writeAgents(dir: string): string {
+function writeAgents(dir: string) {
 	const configDir = join(dir, "agent-root");
 	const agentsDir = join(configDir, "agents");
 	mkdirSync(agentsDir, { recursive: true });
@@ -116,10 +116,8 @@ void describe("roster filtering", () => {
 			extensionContext({ cwd: dir, hasUI: false, sessionManager: SessionManager.inMemory(dir) }),
 		);
 
-		// The roster handler is the only `before_agent_start` handler that answers.
 		const message = results.find((candidate) => candidate?.message)?.message;
 		assert.ok(message);
-		// The superseding roster carries the empty filtered roster and its signature.
 		assert.deepEqual(message.details, {
 			entries: [],
 			signature: getAgentListSignature([]),

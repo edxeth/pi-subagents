@@ -1,8 +1,7 @@
-import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { rmSync } from "node:fs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
-/** The read-only session-manager surface extension contexts expose. */
 type ReadonlySessionManagerLike = Pick<
 	SessionManager,
 	| "getCwd"
@@ -61,8 +60,8 @@ const baseSnapshot: OrchestratorSnapshot = {
 	isChildSession: false,
 };
 
-function guardSnapshot(blockedReason: OrchestratorSnapshot["blockedReason"]): OrchestratorSnapshot {
-	return { ...baseSnapshot, blockedReason };
+function guardSnapshot(blockedReason: OrchestratorSnapshot["blockedReason"]) {
+	return { ...baseSnapshot, blockedReason } satisfies OrchestratorSnapshot;
 }
 
 interface OrchestratorCalls {
@@ -74,7 +73,7 @@ function orchestratorController(
 	calls: OrchestratorCalls,
 	snapshotBox: { current: OrchestratorSnapshot },
 	saveGlobalDefaultError?: string,
-): OrchestratorController {
+) {
 	return {
 		getSnapshot: () => snapshotBox.current,
 		setMode(enabled: boolean) {
@@ -118,7 +117,7 @@ function orchestratorController(
 		handleToolCall() {
 			return undefined;
 		},
-	};
+	} satisfies OrchestratorController;
 }
 
 function createRuntime(overrides: SnapshotOverrides = {}, saveGlobalDefaultError?: string) {
@@ -149,7 +148,7 @@ function createRuntime(overrides: SnapshotOverrides = {}, saveGlobalDefaultError
 	};
 }
 
-function createOverlayContext(overrides: ExtensionContextOverrides = {}): ExtensionContext {
+function createOverlayContext(overrides: ExtensionContextOverrides = {}) {
 	return extensionContext({ mode: "tui", hasUI: true, cwd: "/tmp", ...overrides });
 }
 
@@ -176,17 +175,17 @@ function createOverlay(overrides: SnapshotOverrides = {}, rows = 18, saveGlobalD
 	return { overlay, calls, setSnapshot, getResult: () => result };
 }
 
-function renderText(overlay: SubagentsOverlay, width = 80): string {
+function renderText(overlay: SubagentsOverlay, width = 80) {
 	return overlay.render(width).join("\n");
 }
 
-function renderBottomViewport(overlay: SubagentsOverlay, width: number, rows: number, piFooterRows = 2): string {
+function renderBottomViewport(overlay: SubagentsOverlay, width: number, rows: number, piFooterRows = 2) {
 	const piFooter = Array.from({ length: piFooterRows }, (_, index) => `Pi footer row ${index + 1}`);
 
 	return [...overlay.render(width), ...piFooter].slice(-rows).join("\n");
 }
 
-function openOrchestrator(overlay: SubagentsOverlay): void {
+function openOrchestrator(overlay: SubagentsOverlay) {
 	for (let i = 0; i < 3; i++) overlay.handleInput("\x1b[C");
 }
 
@@ -295,13 +294,10 @@ void describe("orchestrator overlay", () => {
 			overlay.handleInput("\r");
 			assert.match(renderText(overlay), /\[ Cancel \]/);
 
-			// Cancel is the explicit default. Enter must leave the session unchanged.
 			overlay.handleInput("\r");
 			assert.equal(getResult(), undefined);
 			assert.match(renderText(overlay), /Start a fresh orchestrator session/);
 
-			// The same selected Fresh action must reopen confirmation; no extra Down
-			// may move selection onto the global preference row.
 			overlay.handleInput("\r");
 			assert.match(renderText(overlay), /\[ Cancel \]/);
 			setSnapshot({ blockedReason: "parent-busy", parentIdle: false });
@@ -383,7 +379,6 @@ void describe("orchestrator overlay", () => {
 			bold: (text: string) => text,
 		};
 
-		// Guard banners only exist for a set blockedReason (buildLayout gates on it).
 		const reasons = ["running-subagents", "parent-busy", "pending-messages", "child-session"] as const;
 
 		const narrow = {
@@ -403,31 +398,14 @@ void describe("orchestrator overlay", () => {
 		for (const reason of reasons) {
 			const snap = guardSnapshot(reason);
 
-			// Narrow band (width < 20): one-word banners.
 			const narrowOut = renderOrchestrator(snap, 0, 0, plainTheme, 18, 24).join("\n");
 			assert.ok(narrowOut.includes(narrow[reason]), `narrow band must render the ${reason} banner`);
 
-			// Mid band (20 <= width < 40): sentence banners. Short fragments survive
-			// the word-boundary wrap; the full sentences are the production literals.
 			const midOut = renderOrchestrator(snap, 0, 0, plainTheme, 39, 24).join("\n");
 			assert.ok(midOut.includes(mid[reason]), `mid band must render the ${reason} banner`);
 
-			// Wide band (width >= 40) and the compact status line (one status row):
-			// guard text must be present rather than silently dropped.
 			const wideOut = renderOrchestrator(snap, 0, 0, plainTheme, 80, 24).join("\n");
 			assert.ok(wideOut.length > 0, "wide band must render");
-
-			// Compact status line (one status row, width < 32): the TUI clips after the
-			// "Current session: On · " prefix, leaving four visible characters. Those
-			// four are distinct per reason except child-session vs running-subagents
-			// (both start "chil" at this width) — the false-flip and the other reasons
-			// are still pinned.
-			// Compact status line (one status row, width < 32): the TUI clips after the
-			// "Current session: Off · " prefix, leaving ~3 visible characters. Pin the
-			// three reasons whose 3-char prefixes are distinct ("par", "mes", "con").
-			// running-subagents and child-session both clip to "chi" at this width, so
-			// their compact branch cannot be pinned without a wider window; those two
-			// reasons stay covered by the narrow and mid bands above.
 
 			const compactOut = renderOrchestrator(snap, 0, 0, plainTheme, 31, 4).join("\n");
 
@@ -439,7 +417,6 @@ void describe("orchestrator overlay", () => {
 			const vis = compactVisible.get(reason);
 
 			if (vis !== undefined) {
-				// SAFETY: `reason in compactVisible` guards the key; the value is always a string literal.
 				assert.ok(compactOut.includes(vis), `compact status line must render the ${reason} guard text`);
 			}
 		}
@@ -532,12 +509,6 @@ void describe("subagents command bridge", () => {
 		assert.deepEqual(recorder.sentUserMessages, [{ content: "/subagents", options: { expandPromptTemplates: true } }]);
 	});
 
-	/**
-	 * A `ui.custom` override that mounts the component through its factory like
-	 * the real UI does and settles through the factory's done callback, unlike
-	 * `customResolving` which skips the factory. Delivered results land in
-	 * `results` in completion order, so tests can assert what done delivered.
-	 */
 	void it("keeps command open idempotent while Alt+S closes the mounted overlay", async () => {
 		const { runtime } = createRuntime();
 		const recorder = new ExtensionRecorder();
@@ -551,8 +522,6 @@ void describe("subagents command bridge", () => {
 		const mount = customMounted(results);
 		const ctx = commandContext({ ui: recordingUi({ custom: mount }) });
 
-		// The first open mounts the overlay through the factory; the open guard
-		// keeps every later open from stacking a second manager.
 		const first = command.handler("", ctx);
 		await Promise.resolve();
 		assert.equal(ctx.ui.customRequests.length, 1);
@@ -561,15 +530,11 @@ void describe("subagents command bridge", () => {
 		assert.equal(ctx.ui.customRequests.length, 1);
 		assert.deepEqual(results, []);
 
-		// Alt+S closes the mounted overlay: the close result is delivered through
-		// the factory's done callback, not by dispatching /subagents again.
 		await shortcut.handler(extensionContext());
 		await first;
 		assert.deepEqual(results, [null]);
 		assert.deepEqual(recorder.sentUserMessages, []);
 
-		// The closed overlay released the guard: the next open mounts a fresh
-		// manager, and session shutdown disposes it through done as well.
 		const third = command.handler("", ctx);
 		await Promise.resolve();
 		assert.equal(ctx.ui.customRequests.length, 2);
@@ -590,21 +555,16 @@ void describe("subagents command bridge", () => {
 		const mount = customMounted(results);
 		const ctx = commandContext({ ui: recordingUi({ custom: mount }) });
 
-		// The first manager mounts, then its session shuts down: the shutdown
-		// handler clears the open guard and disposes the overlay.
 		const first = command.handler("", ctx);
 		await Promise.resolve();
 		assert.equal(ctx.ui.customRequests.length, 1);
 		recorder.emit(sessionShutdownEvent(), extensionContext());
 
-		// A newer manager mounts before the stale completion cleanup runs.
 		const second = command.handler("", ctx);
 		await first;
 		await Promise.resolve();
 		assert.equal(ctx.ui.customRequests.length, 2);
 
-		// The stale completion's cleanup must not clear the newer manager's
-		// open guard: the guarded third open must not stack a third manager.
 		const third = command.handler("", ctx);
 		await third;
 		assert.equal(ctx.ui.customRequests.length, 2);
@@ -655,8 +615,6 @@ void describe("subagents command bridge", () => {
 				getCwd: () => delegate.getCwd(),
 				getSessionDir: () => delegate.getSessionDir(),
 				getSessionId: () => delegate.getSessionId(),
-				// startFreshSession reads the session file before re-checking the
-				// guard; the flip lands exactly at that re-check point.
 				getSessionFile: () => {
 					setSnapshot(blocked);
 
@@ -776,16 +734,16 @@ void describe("orchestrator confirm key actions", () => {
 
 		try {
 			openOrchestrator(off.overlay);
-			off.overlay.handleInput("\x1b[B"); // select session-fresh
-			off.overlay.handleInput("\r"); // open confirmation; Cancel is the default
+			off.overlay.handleInput("\x1b[B");
+			off.overlay.handleInput("\r");
 			assert.match(renderText(off.overlay), /\[ Cancel \]/);
 
-			off.overlay.handleInput("\x1b[D"); // left keeps Cancel focused
-			off.overlay.handleInput("\r"); // enter on Cancel dismisses to the list
-			off.overlay.handleInput("\r"); // reopen
-			off.overlay.handleInput("\x1b[C"); // right focuses Start
+			off.overlay.handleInput("\x1b[D");
+			off.overlay.handleInput("\r");
+			off.overlay.handleInput("\r");
+			off.overlay.handleInput("\x1b[C");
 			assert.match(renderText(off.overlay), /\[ Start \]/);
-			off.overlay.handleInput("\r"); // submit
+			off.overlay.handleInput("\r");
 			assert.deepEqual(off.getResult(), { kind: "fresh-session", targetMode: true });
 		} finally {
 			off.overlay.dispose();
@@ -817,8 +775,6 @@ void describe("fresh-session failure reporting", () => {
 		assert.ok(command);
 
 		try {
-			// Two sequential cases (unrolled so no await sits inside a loop): each mode gets its own UI
-			// and asserts its own target-mode wording.
 			const runCase = async (targetMode: boolean) => {
 				const ctx = commandContext({
 					cwd: dir,
@@ -851,30 +807,30 @@ void describe("fresh-session confirm key actions", () => {
 
 		try {
 			openOrchestrator(off.overlay);
-			off.overlay.handleInput("\x1b[B"); // select session-fresh
-			off.overlay.handleInput("\r"); // open confirmation; Cancel is the default
+			off.overlay.handleInput("\x1b[B");
+			off.overlay.handleInput("\r");
 			assert.match(renderText(off.overlay), /\[ Cancel \]/);
 
-			off.overlay.handleInput("n"); // n cancels back to the list
+			off.overlay.handleInput("n");
 			assert.match(renderText(off.overlay), /Session actions/);
 
-			off.overlay.handleInput("\r"); // reopen
-			off.overlay.handleInput("x"); // unbound key: no-op, still confirming
+			off.overlay.handleInput("\r");
+			off.overlay.handleInput("x");
 			assert.match(renderText(off.overlay), /\[ Cancel \]/);
 
-			off.overlay.handleInput("\x1b[A"); // up focuses Cancel
+			off.overlay.handleInput("\x1b[A");
 			assert.match(renderText(off.overlay), /\[ Cancel \]/);
 
-			off.overlay.handleInput("\x1b"); // escape cancels back to the list
+			off.overlay.handleInput("\x1b");
 			assert.match(renderText(off.overlay), /Session actions/);
 
-			off.overlay.handleInput("\r"); // reopen
-			off.overlay.handleInput("\x1b[B"); // down focuses Start
+			off.overlay.handleInput("\r");
+			off.overlay.handleInput("\x1b[B");
 			assert.match(renderText(off.overlay), /\[ Start \]/);
 
-			off.overlay.handleInput("y"); // y keeps Start focused
+			off.overlay.handleInput("y");
 			assert.match(renderText(off.overlay), /\[ Start \]/);
-			off.overlay.handleInput("\r"); // submit
+			off.overlay.handleInput("\r");
 			assert.deepEqual(off.getResult(), { kind: "fresh-session", targetMode: true });
 		} finally {
 			off.overlay.dispose();
@@ -887,18 +843,18 @@ void describe("fresh-session confirm key actions", () => {
 		try {
 			openOrchestrator(off.overlay);
 
-			off.overlay.handleInput("\x1b[A"); // up at the first row: clamps, stays on the tab
+			off.overlay.handleInput("\x1b[A");
 			assert.match(renderText(off.overlay), /Delegate-only/);
 
-			off.overlay.handleInput("\x1b[D"); // left: back to the previous tab
+			off.overlay.handleInput("\x1b[D");
 			assert.doesNotMatch(renderText(off.overlay), /Delegate-only/);
 
-			off.overlay.handleInput("\x1b[C"); // right: forward again
-			off.overlay.handleInput("\x1b[C"); // right: onto Orchestrator
+			off.overlay.handleInput("\x1b[C");
+			off.overlay.handleInput("\x1b[C");
 			assert.match(renderText(off.overlay), /Delegate-only/);
 
-			off.overlay.handleInput("\x1b[B"); // down moves the action selection
-			off.overlay.handleInput("\x1b[A"); // up moves it back
+			off.overlay.handleInput("\x1b[B");
+			off.overlay.handleInput("\x1b[A");
 			assert.match(renderText(off.overlay), /Delegate-only/);
 		} finally {
 			off.overlay.dispose();

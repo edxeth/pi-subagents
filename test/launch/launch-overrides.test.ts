@@ -24,7 +24,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-function extractTaskArtifactPath(argvLog: string): string {
+function extractTaskArtifactPath(argvLog: string) {
 	const match = argvLog.match(/\s@([^\s]+)/);
 
 	if (!match?.[1]) throw new Error(`Expected task artifact argument in ${argvLog}`);
@@ -37,13 +37,13 @@ interface CapturedWarnings<T> {
 	warnings: string[];
 }
 
-function captureWarnings<T>(run: () => T): CapturedWarnings<T> {
+function captureWarnings<T>(run: () => T) {
 	const warnings: string[] = [];
 	const originalWarn = console.warn;
 	console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(" "));
 
 	try {
-		return { value: run(), warnings };
+		return { value: run(), warnings } satisfies CapturedWarnings<T>;
 	} finally {
 		console.warn = originalWarn;
 	}
@@ -136,8 +136,6 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		);
 
 		assert.equal(launch.forcedCwd, worktree);
-		// Blueprint resolution stays source-based: the forced cwd never leaks
-		// into runtime path resolution or persisted metadata.
 		assert.equal(launch.prepared.runtimePaths.effectiveCwd, null);
 		assert.equal(launch.prepared.runtimePaths.cwdBase, source);
 		assert.equal(launch.launchMetadata.cwd, source);
@@ -243,8 +241,6 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			{ getContextWindow: () => undefined },
 		);
 
-		// The ARGV= line is the fake child's final write; waiting for it proves
-		// every env and task-artifact line above was already flushed.
 		const childLogText = await readNonEmptyFileEventually(
 			childLog,
 			(text) => hasNonWhitespace(text) && text.includes("ARGV="),
@@ -255,13 +251,11 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		assert.ok(childLogText.includes("PORT_OFFSET=1000"), childLogText);
 		assert.ok(childLogText.includes("FRONTMATTER_KEY=from-frontmatter"), childLogText);
 		assert.ok(childLogText.includes("COLLIDING=from-launch"), childLogText);
-		// A timeout budget makes the parent stamp its own clock into the child env.
 		const startedAt = Number(childLogText.match(/^TIMEOUT_STARTED_AT=(\d+)$/m)?.[1]);
 		assert.ok(
 			Number.isFinite(startedAt) && startedAt >= clockWindowStart && startedAt <= Date.now(),
 			`parent clock stamped for the child: ${childLogText}`,
 		);
-		// Task expansion ran once against the SOURCE tree, not the worktree.
 		const taskArtifact = readFileSync(extractTaskArtifactPath(childLogText), "utf8");
 		assert.ok(taskArtifact.includes(source), "task artifact embeds the source cwd");
 		assert.ok(!taskArtifact.includes(worktree), "task artifact must not embed the worktree cwd");

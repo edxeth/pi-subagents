@@ -6,7 +6,7 @@ import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../..
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
-import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
+import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
 	getLaunchedSubagentResultForTest,
 	resetSubagentStateForTest,
@@ -16,7 +16,6 @@ import { sampleRecord } from "../support/worktree-records.ts";
 
 isolateAmbientSpawnGrant();
 
-/** The parent-facing texts this suite pins (README "Child worktrees"). */
 const FALLBACK_WARNING =
 	'Warning: sub-agent "notes-writer" works directly in /work/notes, not in a child worktree: it is not inside a Git repository. Its edits land there, and its result has no handoff to integrate.';
 
@@ -24,10 +23,9 @@ const BRANCH = "pi-subagents/writer/0123456789ab";
 
 const WORKTREE_SENTENCE = `It edits its own worktree on branch ${BRANCH}; your files change only when you integrate the handoff in its result.`;
 
-/** What a launch adds to the running child: a fallback, a worktree, or a launch failure. */
 type Placement = Pick<RunningSubagent, "worktreeFallback" | "worktree"> | Error;
 
-function worktreeOf(branch: string): NonNullable<RunningSubagent["worktree"]> {
+function worktreeOf(branch: string) {
 	return {
 		claim: {
 			folder: "/records",
@@ -40,7 +38,7 @@ function worktreeOf(branch: string): NonNullable<RunningSubagent["worktree"]> {
 	};
 }
 
-async function watch(running: RunningSubagent): Promise<SubagentResult> {
+async function watch(running: RunningSubagent) {
 	return {
 		name: running.name,
 		task: running.task,
@@ -49,11 +47,11 @@ async function watch(running: RunningSubagent): Promise<SubagentResult> {
 		sessionFile: running.sessionFile,
 		exitCode: 0,
 		elapsed: 1,
-	};
+	} satisfies SubagentResult;
 }
 
-function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Placement>>): SubagentToolRuntime {
-	const launch = async (params: SubagentParamsInput, mode: "background" | "interactive"): Promise<RunningSubagent> => {
+function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Placement>>) {
+	const launch = async (params: SubagentParamsInput, mode: "background" | "interactive") => {
 		const placement = placements[params.name];
 
 		if (placement instanceof Error) throw placement;
@@ -80,7 +78,7 @@ function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Pl
 		return running;
 	};
 
-	return {
+	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => defs,
 		resolveEffectiveSessionMode: () => "lineage-only",
 		resolveTaskSessionMode: () => "lineage-only",
@@ -94,9 +92,11 @@ function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Pl
 		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResultForTest(running, signal),
 		stopRunningSubagent: async () => {},
 	};
+
+	return runtime;
 }
 
-function registerTool(runtime: SubagentToolRuntime): RecordedTool {
+function registerTool(runtime: SubagentToolRuntime) {
 	const recorder = new ExtensionRecorder();
 	registerSubagentCoreTools(recorder, () => true, runtime);
 	const tool = recorder.tools.get("subagent");
@@ -108,8 +108,8 @@ function registerTool(runtime: SubagentToolRuntime): RecordedTool {
 
 type ChildInput = Pick<SubagentParamsInput, "agent" | "name" | "title" | "task">;
 
-function child(name: string): ChildInput {
-	return { agent: "writer", name, title: `Title of ${name}`, task: "Write the notes" };
+function child(name: string) {
+	return { agent: "writer", name, title: `Title of ${name}`, task: "Write the notes" } satisfies ChildInput;
 }
 
 async function launchText(
@@ -197,7 +197,6 @@ void describe("worktree notes in subagent launch results", () => {
 		);
 	});
 
-	// The text with a worktree is asserted through the real resume tool in resume-tool-worktree.test.ts.
 	void it("keeps the resume text of a child without a worktree free of a worktree note", () => {
 		assert.equal(formatResumedSubagentText({ name: "code-writer" }), 'Session "code-writer" resumed.');
 	});

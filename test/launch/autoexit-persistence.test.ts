@@ -14,7 +14,6 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 
-		// Write minimal session header
 		writeFileSync(
 			sessionFile,
 			JSON.stringify({
@@ -26,7 +25,6 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			}) + "\n",
 		);
 
-		// Write metadata with auto-exit: false (as the agent file specifies)
 		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
@@ -49,7 +47,6 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			boundarySystemPrompt: false,
 		});
 
-		// Read back the metadata
 		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
 		assert.equal(metadata.autoExit, false, "autoExit should be false in persisted metadata");
@@ -62,7 +59,6 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 
-		// Session header
 		writeFileSync(
 			sessionFile,
 			JSON.stringify({
@@ -74,7 +70,6 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			}) + "\n",
 		);
 
-		// Write metadata as it would be persisted after the fix
 		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
@@ -96,15 +91,12 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			boundarySystemPrompt: true,
 		});
 
-		// Legacy metadata remains readable so the resume service can identify the
-		// background mode before applying its forced auto-exit policy.
 		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
 
 		assert.equal(metadata.mode, "background");
 		assert.equal(metadata.autoExit, false, "legacy auto-exit should remain readable");
 
-		// Verify model params are also preserved
 		assert.equal(metadata.modelRef, "zai-messages/glm-5-turbo:low", "modelRef with thinking should be preserved");
 	});
 
@@ -123,7 +115,6 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			}) + "\n",
 		);
 
-		// Metadata without autoExit field
 		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
@@ -143,7 +134,6 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 
 		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
 		assert.ok(metadata, "metadata should be readable even without autoExit");
-		// autoExit should be undefined when not set
 		assert.equal(metadata.autoExit, undefined, "autoExit should be undefined when not in metadata");
 	});
 

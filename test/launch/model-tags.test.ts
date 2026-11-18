@@ -8,7 +8,6 @@ import {
 	resolveResumeLaunchMetadataForInvocationForTest,
 } from "../support/project.ts";
 
-/** A registry whose model IDs carry colon tags, one of them ending in a thinking word. */
 const taggedRegistry = {
 	getAvailable: () => [
 		{ provider: "synthetic", id: "engine", reasoning: true },
@@ -105,7 +104,6 @@ void describe("tagged model IDs at launch", () => {
 	});
 
 	void it("allows an untagged model at a thinking level when a registered tag has the same text", async () => {
-		// `taggedRegistry` holds both `engine` and `engine:high`.
 		const plan = await planFor("synthetic/engine", "high", { allowedModels: "synthetic/engine" });
 
 		assert.deepEqual(modelOf(plan), {
@@ -151,7 +149,6 @@ void describe("tagged model IDs in the roster", () => {
 		assert.match(roster, /\n {2}models: synthetic\/engine thinking=high \| synthetic\/other\n/);
 		assert.match(roster, /`provider\/model` goes in `model`, `level` in `thinking`/);
 
-		// Follow the listed fields: the launch must run the agent default, untagged `engine` at `high`.
 		const [, model, thinking] = /default_model: (\S+) thinking=(\S+)/.exec(roster) ?? [];
 
 		const plan = await planFor(model, thinking, {
@@ -239,7 +236,6 @@ void describe("tagged model IDs at resume", () => {
 	});
 
 	void it("keeps the stored model when a resume changes only the thinking level", async () => {
-		// The stored launch ran untagged `engine` at `high`; its joined ref is also the ID of a registered model.
 		const collisionLaunch: StoredSubagentLaunchMetadata = {
 			...storedLaunch,
 			model: "synthetic/engine",

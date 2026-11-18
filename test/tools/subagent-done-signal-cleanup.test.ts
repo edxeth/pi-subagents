@@ -33,7 +33,6 @@ void it("releases the recovery callback after a retained compaction signal abort
 			ctx,
 		);
 		const controller = new AbortController();
-		// The public signal may remain reachable in another extension after abort.
 		const retainedSignal = controller.signal;
 		recorder.emit(sessionBeforeCompactEvent(retainedSignal), ctx);
 		assert.equal(getEventListeners(retainedSignal, "abort").length, 1);

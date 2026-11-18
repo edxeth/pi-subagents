@@ -43,7 +43,6 @@ function useFakeHerdrCore(options: { labels?: string } = {}) {
 
 const calls = herdrCoreCalls;
 
-/** A Herdr TUI CLI that reports a running server and a current pane, as the real one does. */
 const ANSWERING_HERDR_TUI = `#!/bin/sh
 if [ "$1" = "status" ]; then
   printf '%s\\n' '{"status":"running","running":true,"compatible":true,"protocol":22,"version":"0.9.5"}'
@@ -52,8 +51,7 @@ fi
 printf '%s\\n' '{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"wGY:p1","workspace_id":"wGY","tab_id":"wGY:t1","focused":true}}}'
 `;
 
-/** Run with one variable set, then restore it: nothing in src reads these, so test/support/env.ts does not track them. */
-async function withEnv(key: string, value: string, run: () => Promise<void>): Promise<void> {
+async function withUntrackedEnv(key: string, value: string, run: () => Promise<void>) {
 	const previous = process.env[key];
 	process.env[key] = value;
 
@@ -88,7 +86,6 @@ void describe("herdr-core mux backend", async () => {
 			assert.equal(isMuxAvailable(), true);
 		});
 
-		// herdr-core is the only backend: other multiplexers' variables and binaries never route a child elsewhere.
 		for (const [envKey, command] of [
 			["TMUX", "tmux"],
 			["ZELLIJ", "zellij"],
@@ -100,12 +97,10 @@ void describe("herdr-core mux backend", async () => {
 			void it(`ignores ${envKey} and a ${command} binary: the child starts in herdr-core`, async () => {
 				const { dir, logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
 				writeExecutable(dir, command, command === "herdr" ? ANSWERING_HERDR_TUI : "#!/bin/sh\nexit 0\n");
-				// What a Herdr TUI pane sets for the programs it runs.
 				process.env.TERM_PROGRAM = command;
 
-				// A Herdr TUI pane also sets HERDR_ENV=1, and its pane id is the one the server reports as current.
-				await withEnv("HERDR_ENV", command === "herdr" ? "1" : "", () =>
-					withEnv(envKey, command === "herdr" ? "wGY:p1" : "fake-runtime", async () => {
+				await withUntrackedEnv("HERDR_ENV", command === "herdr" ? "1" : "", () =>
+					withUntrackedEnv(envKey, command === "herdr" ? "wGY:p1" : "fake-runtime", async () => {
 						assert.equal(await createSurface("worker"), "t7");
 					}),
 				);
@@ -124,7 +119,6 @@ void describe("herdr-core mux backend", async () => {
 	void describe("surfaces", async () => {
 		void it("starts a named child terminal of the caller in the caller's Herdr app tab", async () => {
 			const { logFile } = useFakeHerdrCore();
-			// Placement policies have their own suite (herdr-core-placement.test.ts); this one shares the parent's tab.
 			process.env.PI_SUBAGENT_HERDR_PLACEMENT = "same-tab";
 
 			const surface = await createSurface("worker");
@@ -220,7 +214,6 @@ void describe("herdr-core mux backend", async () => {
 
 		void it("keeps a done marker on the fifth line from the end of a newline-terminated screen", async () => {
 			const { screenFile } = useFakeHerdrCore();
-			// poll.ts reads 5 lines; a trailing newline must not count as one of them.
 			writeFileSync(screenFile, "old\n__SUBAGENT_DONE_0__\nA\nB\nC\nD\n");
 
 			for (const screen of [readScreen("t7", 5), await readScreenAsync("t7", 5)]) {
@@ -232,7 +225,6 @@ void describe("herdr-core mux backend", async () => {
 
 		void it("counts a blank last line as a line, so an older done marker stays out of the window", async () => {
 			const { screenFile } = useFakeHerdrCore();
-			// Six lines: an old marker, four lines of output, and a blank line, each ended by its newline.
 			writeFileSync(screenFile, "__SUBAGENT_DONE_0__\nA\nB\nC\nD\n\n");
 
 			assert.equal(readScreen("t7", 5), "A\nB\nC\nD\n");

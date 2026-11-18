@@ -340,12 +340,10 @@ void describe("resume model launch configuration", () => {
 	});
 
 	void it("fails closed when a bare model id is ambiguous across providers", () => {
-		// Both providers carry glm-5.1 in the shared test registry.
 		assert.throws(
 			() => resolveAvailableModelRefForTest("glm-5.1", undefined, false),
 			/Ambiguous model override 'glm-5\.1'\. Use provider\/model\./,
 		);
-		// A parent model outside the matching providers cannot disambiguate either.
 		assert.throws(
 			() => resolveAvailableModelRefForTest("glm-5.1", undefined, false, "nahcrof/glm-9"),
 			/Ambiguous model override 'glm-5\.1'\. Use provider\/model\./,

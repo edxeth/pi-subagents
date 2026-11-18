@@ -18,12 +18,6 @@ import {
 	sessionShutdownEvent,
 } from "./extension-events.ts";
 
-// Ticket 23: Escape while Pi's overflow compaction runs calls Pi's abortCompaction() only, so the run ends with
-// session_compact_failed(aborted) and agent_settled(aborted: false), never an aborted agent_end or agent_settled.
-// README "Child lifecycle" (auto-exit): after an Escape the child warns the operator and stays open until
-// /auto-exit re-arms it; background children are unaffected. Pi gives no abort source, so every abort of that
-// signal while the recovery waits counts as the operator's in a pane. Pi-native overflow recovery fails 180 s
-// after the error when no compaction starts, and 180 s after a retried overflow compaction starts.
 const contextOverflowMessage = "Your input exceeds the context window of this model";
 
 const NATIVE_RECOVERY_WINDOW_MS = 180_000;
@@ -46,25 +40,27 @@ function withFakeTimers(interactive: boolean, body: (h: RecoveryChild) => Promis
 	};
 }
 
-/** Pi's event for an overflow compaction that ended without a summary; `aborted` covers an extension's cancel too. */
-function overflowCompactionFailed(): SessionCompactFailedEvent {
-	return { type: "session_compact_failed", reason: "overflow", aborted: true, willRetry: false, fromExtension: false };
+function overflowCompactionFailed() {
+	return {
+		type: "session_compact_failed",
+		reason: "overflow",
+		aborted: true,
+		willRetry: false,
+		fromExtension: false,
+	} satisfies SessionCompactFailedEvent;
 }
 
-/** The operator's prompt ends on a context overflow, and Pi starts its retried overflow compaction. */
 function overflowThenCompaction(h: RecoveryChild, signal: AbortSignal) {
 	h.emit(agentStartEvent(), h.ctx);
 	h.emit(agentEndEvent([assistantMessage("error", contextOverflowMessage)]), h.ctx);
 	h.emit(sessionBeforeCompactEvent(signal), h.ctx);
 }
 
-/** What Pi emits after the compaction's signal aborted: the failed compaction, then a settlement that is not aborted. */
 function compactionAbortedRunSettles(h: RecoveryChild) {
 	h.emit(overflowCompactionFailed(), h.ctx);
 	h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 }
 
-/** Escape during the active overflow compaction, as the real TUI orders it. */
 function escapeDuringCompaction(h: RecoveryChild) {
 	const compaction = new AbortController();
 	overflowThenCompaction(h, compaction.signal);

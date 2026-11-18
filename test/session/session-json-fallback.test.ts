@@ -2,13 +2,6 @@ import { describe, it } from "node:test";
 import { assert } from "../support/index.ts";
 import { runTypeboxBlockedProbe } from "../support/typebox-block.ts";
 
-/**
- * Exercises every session-json wire reader through its plain-JSON fallback —
- * the copy that runs when this package cannot resolve `typebox`. The fallback
- * must recognize only what `JSON.parse` can produce, and must not be fooled by
- * own properties named `constructor` (valid JSON data that a data-property
- * read would shadow).
- */
 const WIRE_READER_PROBE = `
 const root = process.argv[2];
 const { parseJson, isJsonObject, readJsonString, readJsonNumber, readPositiveJsonNumber, readJsonBoolean, readJsonStringArray, readJsonObject } =

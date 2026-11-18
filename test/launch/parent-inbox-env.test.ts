@@ -19,7 +19,6 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-/** Launch env for a child of a parent whose session file is `parentSessionFile`. */
 function launchEnv(parentSessionFile: string | null, sessionMode: "standalone" | "lineage-only") {
 	return getBaseSubagentEnvVars(
 		{
@@ -49,8 +48,7 @@ function resumeEnv(parentSessionFile: string | undefined) {
 	}).envVars;
 }
 
-/** Run `body` with `PI_SUBAGENT_SESSION` set as in a subagent process, then restore it. */
-function asSubagentProcess<T>(sessionFile: string, body: () => T): T {
+function asSubagentProcess<T>(sessionFile: string, body: () => T) {
 	const saved = process.env.PI_SUBAGENT_SESSION;
 	process.env.PI_SUBAGENT_SESSION = sessionFile;
 
@@ -62,7 +60,6 @@ function asSubagentProcess<T>(sessionFile: string, body: () => T): T {
 	}
 }
 
-/** The variables a child reads to message its parent, as a wrap-up restart receives them. */
 const PARENT_MESSAGING_KEYS = [
 	"PI_SUBAGENT_PARENT_INBOX",
 	"PI_SUBAGENT_PARENT_AGENT",
@@ -71,8 +68,7 @@ const PARENT_MESSAGING_KEYS = [
 	"PI_SUBAGENT_MESSAGE_FROM",
 ] as const;
 
-/** The parent messaging variables a background wrap-up restart of `running` receives, read by a stand-in for pi. */
-async function wrapUpParentMessagingEnv(running: Partial<RunningSubagent>): Promise<Record<string, string>> {
+async function wrapUpParentMessagingEnv(running: Partial<RunningSubagent>) {
 	const dir = createTestDir();
 	const captured = join(dir, "parent-messaging-env.json");
 	const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
@@ -88,7 +84,6 @@ process.stdin.on("end", () => {});
 `,
 	);
 
-	// The process that restarts the child may itself carry a grandparent's values; they must not leak through.
 	for (const key of PARENT_MESSAGING_KEYS) process.env[key] = `grandparent-${key}`;
 
 	const sessionFile = join(dir, "child.jsonl");
@@ -129,12 +124,13 @@ process.stdin.on("end", () => {});
 	try {
 		await restartSubagentForTimeoutWrapUp(record, { getShellReadyDelayMs: () => 0 });
 		assert.ok(record.childProcess);
-		// The restart unrefs its child; the test owns this wait.
 		record.childProcess.ref();
 		await once(record.childProcess, "exit");
 		assert.ok(existsSync(captured), "the stand-in for pi ran");
 
-		return JSON.parse(readFileSync(captured, "utf8"));
+		const childEnv: Record<string, string> = JSON.parse(readFileSync(captured, "utf8"));
+
+		return childEnv;
 	} finally {
 		if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
@@ -157,7 +153,6 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 	});
 
 	void it("names a subagent parent's own inbox, the one its receiver reads, also when Pi gives it no session file", () => {
-		// A no-session subagent runs with --no-session: Pi reports no file, but its inbox sits beside PI_SUBAGENT_SESSION.
 		asSubagentProcess("/s/mid.jsonl", () => {
 			assert.equal(launchEnv(null, "standalone").PI_SUBAGENT_PARENT_INBOX, "/s/mid.jsonl.inbox");
 			assert.equal(launchEnv("/s/mid.jsonl", "lineage-only").PI_SUBAGENT_PARENT_INBOX, "/s/mid.jsonl.inbox");
@@ -218,8 +213,6 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 		}
 	});
 
-	// Ticket 07 merged with 04: the child's own rules and its parent's identity reach every start of the child.
-	// Ticket 08: the launching process's pid tells a child's question a parent with no running process.
 	void it("names the child's launch rules, its parent's agent and process at every launch, resume and wrap-up, standalone included", async () => {
 		const DEFAULT_RULE = "parent, children";
 
@@ -230,12 +223,10 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 		]) {
 			assert.equal(env.PI_SUBAGENT_MESSAGE_TO, DEFAULT_RULE);
 			assert.equal(env.PI_SUBAGENT_MESSAGE_FROM, DEFAULT_RULE);
-			// The top-level session writes "" as its agent, in its letters and here.
 			assert.equal(env.PI_SUBAGENT_PARENT_AGENT, "");
 			assert.equal(env.PI_SUBAGENT_PARENT_PID, String(process.pid));
 		}
 
-		// A subagent parent launched without an agent file names the placeholder its letters carry.
 		asSubagentProcess("/s/mid.jsonl", () => {
 			assert.equal(launchEnv("/s/mid.jsonl", "standalone").PI_SUBAGENT_PARENT_AGENT, "subagent");
 			assert.equal(resumeEnv(undefined).PI_SUBAGENT_PARENT_AGENT, "subagent");

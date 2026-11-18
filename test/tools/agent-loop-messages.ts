@@ -16,8 +16,7 @@ const ZERO_USAGE: AssistantMessage["usage"] = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-/** A complete pi-ai assistant message that ended with `stopReason`. */
-export function assistantMessage(stopReason: StopReason, errorMessage?: string, outputTokens = 0): AssistantMessage {
+export function assistantMessage(stopReason: StopReason, errorMessage?: string, outputTokens = 0) {
 	return {
 		role: "assistant",
 		content: [],
@@ -28,19 +27,18 @@ export function assistantMessage(stopReason: StopReason, errorMessage?: string, 
 		stopReason,
 		errorMessage,
 		timestamp: FIXTURE_TIMESTAMP_MS,
-	};
+	} satisfies AssistantMessage;
 }
 
-/** A complete pi-ai user message carrying one text block. */
-export function userMessageWithText(text: string): UserMessage {
-	return { role: "user", content: [{ type: "text", text }], timestamp: FIXTURE_TIMESTAMP_MS };
+export function userMessageWithText(text: string) {
+	return { role: "user", content: [{ type: "text", text }], timestamp: FIXTURE_TIMESTAMP_MS } satisfies UserMessage;
 }
 
-export function userMessage(): UserMessage {
-	return { role: "user", content: [], timestamp: FIXTURE_TIMESTAMP_MS };
+export function userMessage() {
+	return { role: "user", content: [], timestamp: FIXTURE_TIMESTAMP_MS } satisfies UserMessage;
 }
 
-export function toolResultMessage(): ToolResultMessage {
+export function toolResultMessage() {
 	return {
 		role: "toolResult",
 		toolCallId: "call-1",
@@ -48,15 +46,20 @@ export function toolResultMessage(): ToolResultMessage {
 		content: [],
 		isError: false,
 		timestamp: FIXTURE_TIMESTAMP_MS,
-	};
+	} satisfies ToolResultMessage;
 }
 
-/** The SDK agent loop also carries these roles; auto-exit must scan past them. */
-export function customMessage(): CustomMessage {
-	return { role: "custom", customType: "fixture", content: "note", display: false, timestamp: FIXTURE_TIMESTAMP_MS };
+export function customMessage() {
+	return {
+		role: "custom",
+		customType: "fixture",
+		content: "note",
+		display: false,
+		timestamp: FIXTURE_TIMESTAMP_MS,
+	} satisfies CustomMessage;
 }
 
-export function bashExecutionMessage(): BashExecutionMessage {
+export function bashExecutionMessage() {
 	return {
 		role: "bashExecution",
 		command: "true",
@@ -65,5 +68,5 @@ export function bashExecutionMessage(): BashExecutionMessage {
 		cancelled: false,
 		truncated: false,
 		timestamp: FIXTURE_TIMESTAMP_MS,
-	};
+	} satisfies BashExecutionMessage;
 }

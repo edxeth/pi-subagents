@@ -20,23 +20,14 @@ import {
 } from "../support/worktree-launch.ts";
 import { assertChildWorktreeError } from "../support/worktree-records.ts";
 
-/**
- * Who owns a child worktree while its launch is still provisional: a launch
- * that fails before its child starts removes what it created
- * and ends its claim; what Git refuses to remove stays, locked and recorded,
- * and only the claim is given up.
- */
-
-/** An executable post-checkout hook, which `git worktree add` runs in the new checkout. */
-function installPostCheckoutHook(fixture: Fixture, body: string): void {
+function installPostCheckoutHook(fixture: Fixture, body: string) {
 	const hooks = join(fixture.outer, "hooks");
 	mkdirSync(hooks, { recursive: true });
 	writeFileSync(join(hooks, "post-checkout"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 	gitOut(fixture.repo, ["config", "core.hooksPath", hooks]);
 }
 
-/** The one records folder a launch made under `<common dir>/pi-subagents`. */
-function onlyRecordsFolder(fixture: Fixture): string {
+function onlyRecordsFolder(fixture: Fixture) {
 	const recordsRoot = join(fixture.repo, ".git", "pi-subagents");
 	const folders = readdirSync(recordsRoot);
 	assert.equal(folders.length, 1, `one records folder: ${folders.join(", ")}`);
@@ -44,8 +35,7 @@ function onlyRecordsFolder(fixture: Fixture): string {
 	return join(recordsRoot, folders[0]);
 }
 
-/** A checkout Git refused to remove stays locked with its branch and record; the launch no longer holds its claim. */
-async function assertKeptWithoutClaim(fixture: Fixture): Promise<void> {
+async function assertKeptWithoutClaim(fixture: Fixture) {
 	const records = onlyRecordsFolder(fixture);
 	const record = await readRecord(records);
 	const porcelain = gitOut(fixture.repo, ["worktree", "list", "--porcelain"]);
@@ -62,7 +52,6 @@ async function assertKeptWithoutClaim(fixture: Fixture): Promise<void> {
 	assert.ok(!existsSync(join(records, "claim")), "the claim is released");
 }
 
-/** Launch an interactive child of `agent`; `spawnAcknowledgementTimeoutMs` replaces the production wait budget. */
 function launchInteractive(fixture: Fixture, agent: string, spawnAcknowledgementTimeoutMs?: number) {
 	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 };
 
@@ -73,28 +62,20 @@ function launchInteractive(fixture: Fixture, agent: string, spawnAcknowledgement
 	return launchInteractiveSubagent(params(agent), launchContext(fixture.repo, fixture.parentSession), runtime);
 }
 
-/** Run in a herdr-core terminal, with a fake that starts child terminals but refuses to send them a command. */
-function useHerdrCoreRefusingSends(fixture: Fixture): void {
+function useHerdrCoreRefusingSends(fixture: Fixture) {
 	const bin = join(fixture.outer, "herdr-core-bin");
 	mkdirSync(bin, { recursive: true });
 	useOnlyFakeHerdrCore(bin);
 	process.env.FAKE_HC_SEND_EXIT = "9";
 }
 
-/** The pane launcher's acknowledgement markers next to the done sentinel. */
 const SPAWN_MARKER = /\.(spawned|spawn-failed)$/;
 
-function accessDenied(operation: string, path: string): NodeJS.ErrnoException {
+function accessDenied(operation: string, path: string) {
 	return Object.assign(new Error(`EACCES: permission denied, ${operation} '${path}'`), { code: "EACCES" });
 }
 
-/**
- * Fail every `fs.<operation>` call on a spawn marker with EACCES while `body`
- * runs; other paths pass through. The parent reads and removes the markers in
- * this process (the pane launcher runs in its own), so only the parent's
- * marker handling sees the failure.
- */
-async function withMarkerAccessDenied<T>(operation: "read" | "remove", body: () => Promise<T>): Promise<T> {
+async function withMarkerAccessDenied<T>(operation: "read" | "remove", body: () => Promise<T>) {
 	const { readFileSync, rmSync } = fs;
 
 	const denied =
@@ -124,8 +105,7 @@ async function withMarkerAccessDenied<T>(operation: "read" | "remove", body: () 
 	}
 }
 
-/** The console warnings `body` printed, in order. */
-async function collectWarnings<T>(body: () => Promise<T>): Promise<{ value: T; warnings: string[] }> {
+async function collectWarnings<T>(body: () => Promise<T>) {
 	const warn = mock.method(console, "warn", () => {});
 
 	try {
@@ -165,7 +145,6 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
 		useHerdrCoreRefusingSends(fixture);
-		// The surface stays open, but no launcher can start the child without the capsule the launch took back.
 		process.env.FAKE_HC_KILL_EXIT = "1";
 		process.env.FAKE_HC_KILL_KIND = "internal";
 
@@ -183,7 +162,6 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		useHerdrCoreRefusingSends(fixture);
 		const { rmSync } = fs;
 
-		// Removing the withdrawn copy fails; the withdrawal itself still proves the child cannot start.
 		const denied = mock.method(fs, "rmSync", (path: fs.PathLike, options?: fs.RmOptions) => {
 			if (String(path).endsWith(".withdrawn")) throw accessDenied("unlink", String(path));
 			rmSync(path, options);
@@ -208,7 +186,6 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
 		useHerdrCoreRefusingSends(fixture);
-		// The command arrives and its launcher consumes the capsule and runs the child, then the send reports a failure.
 		process.env.FAKE_HC_SEND_RUNS = "1";
 		const ranFile = join(fixture.outer, "child-ran");
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
@@ -280,7 +257,6 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
 		useFakeHerdrCoreTerminal(fixture, true);
-		// The launcher writes the spawn-failed marker, but the parent cannot read it: that proves nothing.
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 
 		const { value: running, warnings } = await collectWarnings(() =>
@@ -381,7 +357,6 @@ void describe("a failed worktree launch gives up its claim", () => {
 	void it("keeps the refused checkout, its branch, and its record, but releases the claim, when a later launch step fails", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "isolated", "mode: background\nworktree: true");
-		// The hook succeeds, so the worktree is created; its untracked file makes Git refuse the discard.
 		installPostCheckoutHook(fixture, "echo stray > stray.txt");
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 

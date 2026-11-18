@@ -15,7 +15,7 @@ function createAgentRoot() {
 	return { baseCwd, agentsDir };
 }
 
-function withAgentRoot<T>(agentsDir: string, run: () => T): T {
+function withAgentRoot<T>(agentsDir: string, run: () => T) {
 	const saved = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = join(agentsDir, "..");
 
@@ -27,14 +27,14 @@ function withAgentRoot<T>(agentsDir: string, run: () => T): T {
 	}
 }
 
-function writeAgent(agentsDir: string, name: string, frontmatter: string): void {
+function writeAgent(agentsDir: string, name: string, frontmatter: string) {
 	writeFileSync(
 		join(agentsDir, `${name}.md`),
 		`---\nname: ${name}\ndescription: ${name} behavior\n${frontmatter}\n---\n\nAgent body.`,
 	);
 }
 
-function blockFor(reminder: string, name: string): string {
+function blockFor(reminder: string, name: string) {
 	return rosterBlock(reminder, name) ?? "";
 }
 
@@ -53,11 +53,8 @@ void describe("agent-list runtime contract", () => {
 			assert.equal(rosterField(reminder, "sync-worker", "tool_return"), "wait_here");
 			assert.equal(rosterField(reminder, "async-worker", "tool_return"), "later_message");
 			assert.equal(rosterField(reminder, "default-worker", "tool_return"), "later_message");
-			// The shared line alone answers for no agent: a name the roster does not hold has no value.
 			assert.equal(rosterField(reminder, "absent-worker", "tool_return"), undefined);
-			// A name is compared literally: "s.nc-worker" is absent, although as a pattern its dot matches "sync-worker".
 			assert.equal(rosterField(reminder, "s.nc-worker", "tool_return"), undefined);
-			// Two of the three entries report later, so the roster states that once and only the exception has a line.
 			assert.match(reminder, /^Unless an entry has its own line for a field: tool_return: later_message, /m);
 			assert.match(blockFor(reminder, "sync-worker"), /^ {2}tool_return: wait_here$/m);
 			assert.doesNotMatch(blockFor(reminder, "async-worker"), /tool_return:/);
@@ -154,9 +151,6 @@ void describe("agent-list runtime contract", () => {
 		});
 	});
 
-	// Found in review: the advice names subagent_message and subagent_wait_answer, so it is only for agents whose
-	// children get both and may ask this session (`canAskParent`, as the child decides at launch).
-	// ADR 0007: a parent whose children can ask is told to keep its tool calls short with background_command.
 	void it("tells a parent whose hidden children can ask to run long commands with background_command, when the tool is active", () => {
 		const { baseCwd, agentsDir } = createAgentRoot();
 		writeAgent(agentsDir, "asker", "mode: background\nasync: true");
@@ -191,7 +185,6 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "no-wait", "mode: background\nasync: true\ndeny-tools: subagent_wait_answer");
 		writeAgent(agentsDir, "no-parent", "mode: background\nasync: true\nmessage-to: children");
 		writeAgent(agentsDir, "silent", "mode: background\nasync: true\nmessage-to: none");
-		// Found in review: its launches run verifier attempts, which get neither messaging tool (`child-messaging.ts`).
 		writeAgent(agentsDir, "verifier", "mode: background\nasync: true\nllm-as-a-verifier: true");
 
 		withAgentRoot(agentsDir, () => {

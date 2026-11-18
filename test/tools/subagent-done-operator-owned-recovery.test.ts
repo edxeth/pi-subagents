@@ -20,23 +20,14 @@ import {
 	turnStartEvent,
 } from "./extension-events.ts";
 
-// Ticket 24. README "Child lifecycle" (auto-exit): once the operator interrupts (Escape) or sends input, auto-exit
-// is disabled for the session and the child stays open until /auto-exit re-arms it; background children are
-// unaffected. The child's own recovery (provider-error nudges and their forced close, the tool-use boundary nudge
-// and its exhaustion, the close on a permanent error, the deadline on Pi's overflow recovery) is autonomous: it
-// must not start in a run the operator owns. Pi's own retry and compact-and-retry stay Pi's and are not touched.
-// The error stays recorded: a quit without a later successful turn reports it, a later successful turn supersedes it.
-// The same paths without a takeover keep their failures: src/runtime/test/subagent-done-recovery.test.ts (pane by default).
 const contextOverflowMessage = "Your input exceeds the context window of this model";
 
 const retryableProviderError = "Connection error.";
 
 const permanentProviderError = "insufficient_quota";
 
-/** The harness asks for 10, 20 and 30 ms provider-recovery windows; each is raised to the 10 s minimum. */
 const PROVIDER_RECOVERY_WINDOW_MS = 10_000;
 
-/** Past both 180 s native-recovery windows and all three provider-recovery windows. */
 const PAST_EVERY_RECOVERY_WINDOW_MS = 400_000;
 
 const NATIVE_RECOVERY_WINDOW_MS = 180_000;
@@ -59,11 +50,16 @@ function withFakeTimers(interactive: boolean, body: (h: RecoveryChild) => Promis
 	};
 }
 
-function overflowCompactionFailed(aborted: boolean): SessionCompactFailedEvent {
-	return { type: "session_compact_failed", reason: "overflow", aborted, willRetry: false, fromExtension: false };
+function overflowCompactionFailed(aborted: boolean) {
+	return {
+		type: "session_compact_failed",
+		reason: "overflow",
+		aborted,
+		willRetry: false,
+		fromExtension: false,
+	} satisfies SessionCompactFailedEvent;
 }
 
-/** Every way the operator takes a pane over, each as Pi emits it. */
 const takeovers: Array<{ name: string; takeOver: (h: RecoveryChild) => void }> = [
 	{
 		name: "Escape during the run",
@@ -107,13 +103,11 @@ const takeovers: Array<{ name: string; takeOver: (h: RecoveryChild) => void }> =
 
 const escapeTakeover = takeovers[0].takeOver;
 
-/** The operator types a new prompt into the idle pane and Pi starts its run. */
 function operatorPrompt(h: RecoveryChild) {
 	h.emit(inputEvent(undefined), h.ctx);
 	h.emit(agentStartEvent(), h.ctx);
 }
 
-/** /auto-exit, then the operator's next prompt, which consumes the re-arm. */
 async function reArmThenPrompt(h: RecoveryChild) {
 	await h.commands.get("auto-exit")?.handler("", commandContext());
 	operatorPrompt(h);
@@ -128,7 +122,6 @@ function endRun(h: RecoveryChild, stopReason: "stop" | "toolUse" | "error", erro
 	h.emit(agentEndEvent([assistantMessage(stopReason, errorMessage)]), h.ctx);
 }
 
-/** Pi's own compact-and-retry of the overflow starts and fails; Pi then settles the run. */
 function piOverflowRecoveryFails(h: RecoveryChild) {
 	h.emit(sessionBeforeCompactEvent(new AbortController().signal), h.ctx);
 	h.emit(overflowCompactionFailed(false), h.ctx);

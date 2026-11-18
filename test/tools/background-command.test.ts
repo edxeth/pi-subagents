@@ -22,10 +22,8 @@ import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
-/** Long enough for a job's end on a loaded machine. */
 const WAIT_MS = 5000;
 
-/** Real processes: a `sleep` outlives the test unless the job is stopped. */
 const LONG_COMMAND = "sleep 30";
 
 interface ExitMessage {
@@ -38,19 +36,15 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
 
-	// Logs and crash records are project artifacts: file them under the test's folder, not the user's history.
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
 
-	// Pi's built-in bash, turned on: a start runs as this session's bash call (ADR 0008).
 	recorder.builtinToolNames.add("bash");
 	recorder.setActiveTools(["bash"]);
 	registerBackgroundCommandTool(recorder.api, shouldRegister);
-	// A session starts before any tool call, as in Pi; its TUI has a theme, which the jobs widget draws with.
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ cwd, ui: recordingUi({ theme: rendererTheme() }) }),
 	);
-	// Pi's bash is taken over when a run starts (ADR 0008).
 	recorder.emit(runStartEvent(cwd), extensionContext({ cwd }));
 	let caller = "";
 
@@ -70,7 +64,6 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 	if (tool) {
 		const execute = tool.execute.bind(tool);
 
-		// Pi names a nested call after the calling one: record which call is running.
 		tool.execute = (id, ...rest) => {
 			caller = id;
 
@@ -81,7 +74,6 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 	return { recorder, cwd, ctx, tool };
 }
 
-/** The registered tool, for the cases that call it. */
 function registeredTool() {
 	const { recorder, cwd, ctx, tool } = registered();
 
@@ -90,18 +82,17 @@ function registeredTool() {
 	return { recorder, cwd, ctx, tool };
 }
 
-/** Runs until the test calls `release` on the job's folder: the job is still running wherever the test looks first. */
 const UNTIL_RELEASED = "until [ -e release ]; do sleep 0.01; done";
 
-function release(cwd: string): void {
+function release(cwd: string) {
 	writeFileSync(join(cwd, "release"), "");
 }
 
-function text(result: { content: Array<{ type: string; text?: string }> }): string {
+function text(result: { content: Array<{ type: string; text?: string }> }) {
 	return result.content.map((block) => block.text ?? "").join("\n");
 }
 
-async function exitMessage(recorder: ExtensionRecorder): Promise<ExitMessage> {
+async function exitMessage(recorder: ExtensionRecorder) {
 	const exit = () => recorder.sentMessages.find((entry) => entry.message.customType === "background_command_exit");
 
 	await waitUntil(() => exit() !== undefined, "the exit message", WAIT_MS);
@@ -110,11 +101,12 @@ async function exitMessage(recorder: ExtensionRecorder): Promise<ExitMessage> {
 	assert.ok(sent);
 	assert.deepEqual(sent.options, { deliverAs: "steer", triggerTurn: true });
 	assert.equal(sent.message.display, true);
+	const message: ExitMessage = sent.message;
 
-	return sent.message;
+	return message;
 }
 
-function idOf(startText: string): string {
+function idOf(startText: string) {
 	const match = /Started job (j-[0-9a-f]{4})/.exec(startText);
 
 	assert.ok(match, `a job id in: ${startText}`);
@@ -296,7 +288,6 @@ void describe("background_command", () => {
 		const marker = join(cwd, "ran");
 		const call = tool.execute("c1", { action: "start", command: `touch ${marker}` }, controller.signal, undefined, ctx);
 
-		// The call has yielded to the birth lookup (ps); the stop lands before the spawn.
 		controller.abort();
 		await assert.rejects(call, /stopped before the job started/);
 		assert.equal(runningJobCount(), 0);
@@ -441,7 +432,6 @@ void describe("background_command", () => {
 		const job = findJob(id);
 
 		assert.ok(job);
-		// The cut itself is the registry's (src/runtime/test/background-jobs.test.ts); here the record says the log was cut.
 		job.logCuts = 3;
 		const status = text(await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx));
 
@@ -486,7 +476,6 @@ void describe("background_command", () => {
 
 	void it("a job started after a clock step is left alone by a sweep under that clock: both births are read at the start", async () => {
 		const { cwd, ctx, tool } = registeredTool();
-		// An earlier start in this process has read this process's birth; the clock steps; a new job starts.
 		await tool.execute("c0", { action: "start", command: "true" }, undefined, undefined, ctx);
 		const realNow = Date.now;
 		const stepped = mock.method(Date, "now", () => realNow() + 60_000);
@@ -561,10 +550,8 @@ void describe("background_command", () => {
 		const bin = createTestDir();
 		const realPs = spawnSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).stdout.trim();
 
-		// A ps that answers a second late: the scan that follows the shell's exit stays pending that long.
 		writeExecutable(bin, "ps", `#!/bin/sh\nsleep 1\nexec ${realPs} "$@"\n`);
 		process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
-		// A process left in the job's group: the scan after the shell's exit has a group to read.
 		const command = `${LONG_COMMAND} & echo $! > sleeper.pid; exit 0`;
 		const id = idOf(text(await tool.execute("c1", { action: "start", command }, undefined, undefined, ctx)));
 
@@ -582,13 +569,11 @@ void describe("background_command", () => {
 				state: Type.Literal("stopping"),
 			});
 
-			// The output schema is what a codemode script receives (ADR 0008).
 			assert.ok(tool.outputSchema, "the tool declares its output schema");
 			assert.ok(Value.Check(tool.outputSchema, stop.structuredContent), JSON.stringify(stop.structuredContent));
 			assert.ok(Value.Check(stopping, stop.structuredContent), JSON.stringify(stop.structuredContent));
 			await exitMessage(recorder);
 		} finally {
-			// The stop reaches the leftover by its identity; a failed assertion must not leave it running.
 			spawnSync("kill", ["-KILL", String(sleeper)]);
 		}
 	});
@@ -596,7 +581,6 @@ void describe("background_command", () => {
 	void it("a crash record that cannot be written is said in the start result; the job runs anyway", async () => {
 		const { cwd, ctx, tool } = registeredTool();
 
-		// A file where the records folder must be: the folder cannot be created.
 		mkdirSync(join(jobRecordsDir(cwd), ".."), { recursive: true });
 		writeFileSync(jobRecordsDir(cwd), "in the way");
 
@@ -654,7 +638,6 @@ void describe("background_command", () => {
 
 		assert.ok(job);
 		await waitUntil(() => readFileSync(job.logPath, "utf8") === "early\n", "the early output", WAIT_MS);
-		// A job without a record (its owner's birth could not be read, say) whose last output is old: unprotected by anything else.
 
 		for (const entry of readJobRecords(jobRecordsDir(cwd))) if ("record" in entry) rmSync(entry.path);
 		utimesSync(job.logPath, eightDaysAgo, eightDaysAgo);

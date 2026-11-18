@@ -38,8 +38,7 @@ import { isolateAmbientSpawnGrant, withoutAmbientSpawnGrant } from "../support/a
 
 isolateAmbientSpawnGrant();
 
-/** Register the real extension factory on a fresh recording host. */
-function startRecordedSubagentsExtension(): SubagentsExtensionHost {
+function startRecordedSubagentsExtension() {
 	const host = new SubagentsExtensionHost();
 	subagentsExtension(host.api);
 
@@ -470,7 +469,6 @@ void describe("ambient agents and runtime paths", () => {
 		const child = join(dir, "child.jsonl");
 		writeFileSync(parent, `${[SESSION_HEADER, MODEL_CHANGE].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
-		// No context window provided — should succeed and produce a valid child session.
 		seedSubagentSessionFileForTest("fork", parent, child, dir);
 		const header = JSON.parse(readFileSync(child, "utf8").split("\n")[0]);
 		assert.equal(header.parentSession, parent);

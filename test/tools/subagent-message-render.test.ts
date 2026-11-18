@@ -21,7 +21,6 @@ interface MessageArgs {
 
 const ARGS: MessageArgs = { to: "scout", message: `${"x".repeat(120)}\nsecond line` };
 
-/** A render context like the TUI hands tool renderers. */
 function context(args: MessageArgs, isError = false, expanded = false) {
 	return {
 		args,
@@ -42,8 +41,7 @@ function context(args: MessageArgs, isError = false, expanded = false) {
 	};
 }
 
-/** The plain text a rendered component shows, ANSI stripped and line padding removed. */
-function shown(component: Component): string {
+function shown(component: Component) {
 	return component
 		.render(400)
 		.map((line) => stripAnsi(line).replace(/\s+$/, ""))
@@ -51,11 +49,11 @@ function shown(component: Component): string {
 		.trim();
 }
 
-function call(args: MessageArgs, isError = false): string {
+function call(args: MessageArgs, isError = false) {
 	return shown(subagentMessageRenderers.renderCall(args, theme, context(args, isError)));
 }
 
-function receipt(result: AgentToolResult<unknown>, isError = false): string {
+function receipt(result: AgentToolResult<unknown>, isError = false) {
 	const options: ToolRenderResultOptions = { expanded: false, isPartial: false };
 
 	return shown(subagentMessageRenderers.renderResult({ ...result, isError }, options, theme, context(ARGS, isError)));

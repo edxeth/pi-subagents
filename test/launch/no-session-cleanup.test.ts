@@ -4,14 +4,6 @@ import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
 import { createLetterId, inboxPathForSession, writeLetter } from "../../src/session/inbox.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 
-/**
- * The parent's cleanup after a `no-session` child ends: its temporary session
- * path and the inbox beside it (ADR 0006, "Session without a file"). The
- * child removes its own inbox when it quits; this covers a child that never
- * reached its shutdown (a kill, a crash), ran with messaging off, or was
- * written to after it quit.
- */
-
 function childWithLetter() {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	writeFileSync(sessionFile, "");

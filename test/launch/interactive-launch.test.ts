@@ -30,7 +30,7 @@ import {
 import { extensionContext } from "../support/extension-context.ts";
 import { enforceAgentFrontmatterForTest, readSubagentLaunchMetadataForTest } from "../support/project.ts";
 
-function clearLaunchEnv(): void {
+function clearLaunchEnv() {
 	delete process.env.PI_SUBAGENT_HERDR_PLACEMENT;
 	delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
 	delete process.env.PI_SUBAGENT_HERDR_MIN_ROWS;
@@ -45,21 +45,20 @@ interface FakeHerdrCore {
 	logFile: string;
 }
 
-/** The fake herdr-core with caller terminal t1 shown in app tab tb1 of space spa1; children start as t7, t8, ... */
-function useFakeHerdrCore(): FakeHerdrCore {
+function useFakeHerdrCore() {
 	const dir = createTestDir();
 	clearLaunchEnv();
 	const logFile = useOnlyFakeHerdrCore(dir);
 	process.env.FAKE_HC_LABELS = HERDR_CORE_APP_LABELS;
 
-	return { dir, logFile };
+	return { dir, logFile } satisfies FakeHerdrCore;
 }
 
-function writeParentSession(dir: string): string {
+function writeParentSession(dir: string) {
 	return createSessionFile(dir, [SESSION_HEADER, MODEL_CHANGE, USER_MSG, ASSISTANT_MSG]);
 }
 
-function extractCapsulePath(commandText: string): string {
+function extractCapsulePath(commandText: string) {
 	const match = commandText.match(/run-child\.mjs' '([^']+)'/);
 
 	if (!match?.[1]) throw new Error("Expected the launch command to invoke the capsule launcher");
@@ -67,17 +66,18 @@ function extractCapsulePath(commandText: string): string {
 	return match[1];
 }
 
-function readLaunchCapsule(launchScript: string): {
-	args: string[];
-	overrides: Record<string, string>;
-	parentEnv: Record<string, string>;
-	cwd?: string;
-} {
-	return JSON.parse(readFileSync(extractCapsulePath(launchScript), "utf8"));
+function readLaunchCapsule(launchScript: string) {
+	const capsule: {
+		args: string[];
+		overrides: Record<string, string>;
+		parentEnv: Record<string, string>;
+		cwd?: string;
+	} = JSON.parse(readFileSync(extractCapsulePath(launchScript), "utf8"));
+
+	return capsule;
 }
 
-/** The staged script the launch sent to child terminal t7. */
-function extractLaunchScriptPath(logFile: string): string {
+function extractLaunchScriptPath(logFile: string) {
 	const send = herdrCoreCalls(logFile).find((line) => line.startsWith("send t7 "));
 	const match = send?.match(/^send t7 '([^']+)'/);
 
@@ -87,12 +87,11 @@ function extractLaunchScriptPath(logFile: string): string {
 	return match[1];
 }
 
-function readLaunchScript(logFile: string): string {
+function readLaunchScript(logFile: string) {
 	return readFileSync(extractLaunchScriptPath(logFile), "utf8");
 }
 
-/** The `run` call that started the child terminal. */
-function childRun(logFile: string): string {
+function childRun(logFile: string) {
 	return herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
 }
 
@@ -162,7 +161,6 @@ void describe("interactive launch parity", () => {
 			assert.equal(existsSync(extractCapsulePath(launchScript)), false, "capsule must be consumed after one run");
 			const result = spawnSync(launchScriptPath, { encoding: "utf8" });
 			assert.equal(result.error, undefined);
-			// The capsule is one-shot: a re-run still records a sentinel status, not a stale 42.
 			assert.match(readFileSync(sentinelFile, "utf8"), /__SUBAGENT_DONE_\d+__/);
 		} finally {
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
@@ -254,7 +252,6 @@ void describe("interactive launch parity", () => {
 		const alphaIndex = capsule.args.indexOf("--alpha");
 		assert.notEqual(alphaIndex, -1);
 		assert.equal(capsule.args[alphaIndex + 1], "two words");
-		// The observable pane command must not carry env material.
 		assert.doesNotMatch(launchScript, /CUSTOM_ENV=/);
 		assert.doesNotMatch(launchScript, /PI_SUBAGENT_SURFACE=/);
 	});
@@ -305,12 +302,10 @@ void describe("interactive launch parity", () => {
 			"builtin:mcp",
 		]);
 
-		// Generated tool arguments come first; the flag after them is the one Pi keeps.
 		const toolFlags = args.flatMap((arg, index) => (arg === "--tools" ? [args[index + 1]] : []));
 
 		assert.equal(toolFlags.length, 2);
 		assert.match(toolFlags[0], /^read,codemode,mcp__\*,subagent_done/);
-		// Ticket 04: a non-spawning child keeps the tool that messages its parent in its narrowed allowlist.
 		assert.equal(toolFlags[0].split(",").includes("subagent_message"), true);
 		assert.equal(toolFlags[1], "read,codemode");
 		assert.equal(args.includes("--no-mcp"), false);
@@ -364,7 +359,6 @@ void describe("interactive launch parity", () => {
 
 		assert.equal(running.surface, "t7");
 		assert.equal(readSubagentLaunchMetadataForTest(running.sessionFile)?.herdrPlacementPolicy, "tab");
-		// A tab of its own in the parent's space, not the parent's tab tb1.
 		assert.match(childRun(logFile), / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
 	});
 
@@ -480,12 +474,10 @@ void describe("interactive launch parity", () => {
 		assert.match(taskArtifact, /Check the forked task\./);
 	});
 
-	// Review round 1: the fork task form carries the sibling roster line too (ADR 0006, "Topology and the tool", item 6).
 	void it("gives a forked interactive child the roster of the siblings its rules allow", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
-		// The top-level session's tree, which the launch passes on in PI_SUBAGENT_TREE_DIR.
 		bindTopLevelTree(extensionContext({ cwd, sessionManager: SessionManager.create(cwd, cwd) }), {});
 		runningSubagents.set("a1", {
 			id: "a1",
@@ -654,7 +646,6 @@ void describe("interactive launch parity", () => {
 		assert.equal(metadata?.noContextFiles, true);
 		assert.equal(metadata?.inheritAppendSystem, false);
 
-		// parent-close-policy continue: the child terminal outlives its parent.
 		assert.match(childRun(logFile), / --outlive-parent /);
 		const launchScript = readLaunchScript(logFile);
 		const capsule = readLaunchCapsule(launchScript);
@@ -679,7 +670,6 @@ void describe("interactive launch parity", () => {
 		assert.ok(capsule.args[noExtIndex + 2].endsWith("/tools/subagent-done.ts"));
 		const toolsIndex = capsule.args.indexOf("--tools");
 		assert.notEqual(toolsIndex, -1);
-		// Ticket 14: a narrowed allowlist keeps the protocol tool subagent_wait_answer (src/tools/policy.ts); only a background child registers it.
 		assert.equal(capsule.args[toolsIndex + 1], "read,grep,subagent_done,subagent_message,subagent_wait_answer");
 		const excludeIndex = capsule.args.indexOf("--exclude-tools");
 		assert.notEqual(excludeIndex, -1);

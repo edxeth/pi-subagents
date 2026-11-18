@@ -2,12 +2,6 @@ import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeF
 import { loadRegisteredToolNames } from "../support/extension-load.ts";
 import { resetSubagentStateForTest, subagentDoneExtension, subagentsExtension } from "../support/project.ts";
 
-/**
- * A child whose agent has no `extensions:` list loads the mandatory child extension and, from the agent's extensions
- * folder, the full extension (README "Extensions"). Pi refuses to load an extension that registers a tool name another
- * loaded extension already registered, and the child then fails to start, so the two must never share a tool name.
- * The conflict is a load error, so the session is loaded and never started.
- */
 void describe("child and full extension in one Pi session", () => {
 	afterEach(() => resetSubagentStateForTest());
 

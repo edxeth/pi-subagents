@@ -18,7 +18,7 @@ import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from ".
 
 const deniedTools = new Set(["subagent"]);
 
-function parameterDescriptions(): Record<string, { description?: string }> {
+function parameterDescriptions() {
 	const recorder = new ExtensionRecorder();
 
 	registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
@@ -26,8 +26,6 @@ function parameterDescriptions(): Record<string, { description?: string }> {
 
 	if (!tool) throw new Error("subagent tool was not registered");
 
-	// The registered definition is the SubagentParams TypeBox object; serializing it
-	// keeps the model/thinking/title description pins free of type assertions.
 	const schema: { parameters?: { properties?: Record<string, { description?: string }> } } = JSON.parse(
 		JSON.stringify(tool),
 	);
@@ -35,8 +33,8 @@ function parameterDescriptions(): Record<string, { description?: string }> {
 	return schema.parameters?.properties ?? {};
 }
 
-function makeRunning(params: SubagentParamsInput): RunningSubagent {
-	return {
+function makeRunning(params: SubagentParamsInput) {
+	const running: RunningSubagent = {
 		id: params.name,
 		name: params.name,
 		task: params.task,
@@ -50,9 +48,10 @@ function makeRunning(params: SubagentParamsInput): RunningSubagent {
 		startTime: Date.now(),
 		sessionFile: `/tmp/${params.name}.jsonl`,
 	};
+
+	return running;
 }
 
-/** Registers the real subagent tool against a recording runtime and returns the launched inputs with the tool. */
 function harnessRuntime() {
 	const launched: SubagentParamsInput[] = [];
 
@@ -106,7 +105,6 @@ const child = (name: string) => ({
 	agent: "worker-a",
 });
 
-/** Launch one child of an agent with these defaults and return the tool result text and the launched inputs. */
 async function launchWithAgentDefaults(agentDefaults: AgentDefaults) {
 	const launched: SubagentParamsInput[] = [];
 	const recorder = new ExtensionRecorder();
@@ -243,7 +241,6 @@ void describe("subagent tool input boundary", () => {
 
 		assert.match(noEntry.text, /selects neither "codemode" nor "tool_search"/);
 
-		// Default extensions load every built-in, so a pattern that matches an entry point is enough.
 		for (const tools of ["read,code*,mcp__*", "read,tool_*,mcp__*", "read,grep,mcp"]) {
 			// oxlint-disable-next-line no-await-in-loop -- sequential launches keep the registered tools independent.
 			const { text } = await launchWithAgentDefaults({ tools });
@@ -280,7 +277,6 @@ void describe("subagent tool input boundary", () => {
 		const tools = "read,*,mcp__*";
 		const noEntryPoint = /selects neither "codemode" nor "tool_search"/;
 
-		// B1 implies no built-in for a bare *, so with extensions: none only builtin:mcp loads.
 		assert.match((await launchWithAgentDefaults({ tools, extensions: "none" })).text, noEntryPoint);
 		assert.match((await launchWithAgentDefaults({ tools, extensions: "builtin:mcp" })).text, noEntryPoint);
 		assert.match(
@@ -396,8 +392,6 @@ void describe("subagent tool input boundary", () => {
 
 		if (!tool) throw new Error("subagent tool was not registered");
 
-		// Each pinned substring spans one or more string-concat joins; any `+ -> -`
-		// flip in the interactive after-launch guidance breaks the sentence.
 		assert.ok(
 			(tool.promptSnippet ?? "").includes(
 				"After launch:\n" +
@@ -456,7 +450,6 @@ void describe("subagent tool input boundary", () => {
 			"Omit unless the user named a thinking level for this launch. Use one the model and Pi support.",
 		);
 		assert.match(props.title?.description ?? "", /sentence case, 3-8 words/);
-		// getSubagentNameError checks syntax only, so the description is the sole guard against generic names.
 		assert.match(props.name?.description ?? "", /Do not use generic names or prose/);
 	});
 
@@ -627,7 +620,6 @@ void describe("subagent tool input boundary", () => {
 
 		assert.deepEqual(named, { name: "result-name", task: undefined, title: undefined, agent: undefined });
 
-		// Only an absent result name falls back; an empty one is still the result's own name.
 		const emptyName = buildBatchChildDetails({ content: [], details: { name: "" } }, child("batch-three"));
 
 		assert.equal(emptyName.name, "");

@@ -26,12 +26,6 @@ import { stripRootOnlyBlocks } from "../../src/tools/child-system-prompt.ts";
 import "../support/index.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 
-/**
- * The child's prompt changes through a real Pi session, no model: the mandatory
- * child extension loads first, as on every generated launch, and a later
- * extension adds its own prompt section, as the MCP extension and tool adapters
- * do. The offline provider records the request the model would receive.
- */
 const CHILD_ENV = [
 	PI_SUBAGENT_SKILL_VISIBILITY,
 	PI_SUBAGENT_APPEND_SYSTEM_PROMPT,
@@ -43,14 +37,10 @@ const CHILD_ENV = [
 
 const LATER_SECTION_TEXT = "Section added by an extension that loads after the child helper.";
 
-/**
- * The role note of every child, as the design settled it: it states only facts that hold for every child, so it
- * names no tool the child may lack (messaging rules stay with the `subagent_message` tool).
- */
 const ROLE_NOTE =
 	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.";
 
-async function writeSkill(dir: string, name: string, manual: boolean): Promise<string> {
+async function writeSkill(dir: string, name: string, manual: boolean) {
 	const skillDir = join(dir, "skills", name);
 	await mkdir(skillDir, { recursive: true });
 	const file = join(skillDir, "SKILL.md");
@@ -63,17 +53,7 @@ async function writeSkill(dir: string, name: string, manual: boolean): Promise<s
 	return file;
 }
 
-/**
- * Run one prompt in a child-shaped session and return the request the provider received. With `contextFile`, the
- * session loads that text as its `AGENTS.md`. With `olderPi`, the prompt options reach the child helper without
- * `sections`, as Pi before 0.86 passes them, so the helper takes its pre-rendered prompt path.
- */
-async function childRequest(
-	t: TestContext,
-	env: Record<string, string>,
-	contextFile?: string,
-	olderPi = false,
-): Promise<string> {
+async function childRequest(t: TestContext, env: Record<string, string>, contextFile?: string, olderPi = false) {
 	const saved = new Map(CHILD_ENV.map((name) => [name, process.env[name]]));
 
 	for (const name of CHILD_ENV) delete process.env[name];
@@ -209,7 +189,7 @@ async function childRequest(
 	return JSON.stringify(requests[0]?.messages);
 }
 
-function count(text: string, needle: string): number {
+function count(text: string, needle: string) {
 	return text.split(needle).length - 1;
 }
 
@@ -234,7 +214,6 @@ void test("every child request carries the role note once, in its own section, b
 	const request = await childRequest(t, {});
 
 	assert.equal(count(request, ROLE_NOTE), 1, "one role note");
-	// The request is JSON text, so the section's line breaks appear as \n escapes.
 	assert.ok(request.includes(`<subagent_role>\\n${ROLE_NOTE}\\n</subagent_role>`), "the note is its own section");
 	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
 });
@@ -302,12 +281,10 @@ void test("stripRootOnlyBlocks removes each closed block and reports a marker wi
 		unmatched: true,
 	});
 	assert.deepEqual(stripRootOnlyBlocks("no markers"), { text: "no markers", unmatched: false });
-	// Blocks nest: the outermost pair decides, so text after an inner close is still inside the block.
 	assert.deepEqual(
 		stripRootOnlyBlocks(`a\n${ROOT_ONLY_OPEN}\nb\n${ROOT_ONLY_OPEN}\nc\n${ROOT_ONLY_CLOSE}\nd\n${ROOT_ONLY_CLOSE}\ne`),
 		{ text: "a\ne", unmatched: false },
 	);
-	// An outer block that never closes keeps all of its text, the closed inner block included.
 	const unclosedOuter = `a\n${ROOT_ONLY_OPEN}\nb\n${ROOT_ONLY_OPEN}\nc\n${ROOT_ONLY_CLOSE}\nd`;
 
 	assert.deepEqual(stripRootOnlyBlocks(unclosedOuter), { text: unclosedOuter, unmatched: true });
@@ -325,7 +302,6 @@ void test("the pre-rendered prompt path of Pi before 0.86 keeps a root-only bloc
 
 	const request = await childRequest(t, {}, contextFile, true);
 
-	// That prompt does not mark where a context file ends, so the helper filters nothing on this path.
 	assert.ok(request.includes("Shared rule for every session."));
 	assert.ok(request.includes("Only the root session follows this."), "the block stays");
 	assert.ok(request.includes("Tail rule for every session."));

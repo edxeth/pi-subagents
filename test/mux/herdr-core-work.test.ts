@@ -13,10 +13,8 @@ const environment = { HC_TERMINAL_ID: "t4" };
 
 const context = { mode: "tui" };
 
-/** One herdr-core label call: its assignments, joined by a space. */
 type Write = { terminal: string; assignment: string };
 
-/** The jobs part of a write that reports no running background commands. */
 const noJobs = ` ${HERDR_CORE_JOBS_LABEL}=`;
 
 function recorder(fail: () => boolean = () => false) {

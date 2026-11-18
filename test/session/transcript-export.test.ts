@@ -15,14 +15,13 @@ import {
 	toolCallBlock,
 } from "../support/observation-sessions.ts";
 
-/** The export's lines as parsed JSON: the header first, then the records. */
 interface ExportFile {
 	header: JsonObject;
 	records: JsonObject[];
 	text: string;
 }
 
-function readExport(path: string): ExportFile {
+function readExport(path: string) {
 	const text = readFileSync(path, "utf8");
 	const lines = text.split("\n").filter((line) => line !== "");
 
@@ -34,11 +33,10 @@ function readExport(path: string): ExportFile {
 		return value;
 	});
 
-	return { header: parsed[0], records: parsed.slice(1), text };
+	return { header: parsed[0], records: parsed.slice(1), text } satisfies ExportFile;
 }
 
-/** A JSON object field of a parsed export line. */
-function objectField(record: JsonObject | undefined, name: string): JsonObject {
+function objectField(record: JsonObject | undefined, name: string) {
 	const value = record?.[name];
 
 	if (!isJsonObject(value)) throw new Error(`${name} is not a JSON object`);
@@ -62,8 +60,7 @@ function exportOf(session: ObservationSession, options: Partial<TranscriptExport
 	return { result, path, sessionFile };
 }
 
-/** The record fields a test compares: everything except the entry time and id. */
-function stepOf(record: JsonObject): JsonObject {
+function stepOf(record: JsonObject) {
 	const { at: _at, entry: _entry, ...rest } = record;
 
 	return rest;
@@ -204,7 +201,6 @@ void describe("transcript export file", () => {
 	});
 
 	void it("never splits a multi-byte character where it cuts", () => {
-		// Every alignment of 2-, 3- and 4-byte characters against the cut points.
 		for (const char of ["é", "€", "😀"]) {
 			for (let pad = 0; pad < 4; pad++) {
 				const session = new ObservationSession();

@@ -35,7 +35,6 @@ import {
 import { assertChildWorktreeError } from "../support/worktree-records.ts";
 import { childExited } from "../support/worktree-run-end.ts";
 
-/** The internal env a worktree child receives. */
 const WORKTREE_ENV_KEYS = [
 	"PI_SUBAGENT_WORKTREE_ROOT",
 	"PI_SUBAGENT_WORKTREE_PATH",
@@ -45,14 +44,13 @@ const WORKTREE_ENV_KEYS = [
 	"PI_SUBAGENT_REPOSITORY_ROOT",
 ] as const;
 
-function headerCwd(sessionFile: string): string {
+function headerCwd(sessionFile: string) {
 	const header: { cwd?: string } = JSON.parse(readFileSync(sessionFile, "utf8").split("\n")[0]);
 
 	return header.cwd ?? "";
 }
 
-/** Point PI_SUBAGENT_PI_COMMAND at a fake pi that logs the repository root it received and its argv, one `ARG=` line per word, to `<outer>/<name>.log`. */
-function logNextChild(fixture: Fixture, name: string): string {
+function logNextChild(fixture: Fixture, name: string) {
 	const childLog = join(fixture.outer, `${name}.log`);
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 		createTestDir(),
@@ -68,8 +66,7 @@ function logNextChild(fixture: Fixture, name: string): string {
 	return childLog;
 }
 
-/** Launch a background child of `agent` from `cwd` and return the log of {@link logNextChild}. */
-async function launchLogged(fixture: Fixture, agent: string, cwd: string, parentSession: string): Promise<string> {
+async function launchLogged(fixture: Fixture, agent: string, cwd: string, parentSession: string) {
 	const childLog = logNextChild(fixture, agent);
 
 	const running = await launchBackgroundSubagentWithRuntime(params(agent), launchContext(cwd, parentSession), {
@@ -81,21 +78,18 @@ async function launchLogged(fixture: Fixture, agent: string, cwd: string, parent
 	return readNonEmptyFileEventually(childLog, (text) => text.includes("\nEND\n"));
 }
 
-/** The argv words a fake child logged; no fixture word holds a line break. */
-function loggedArgv(log: string): string[] {
+function loggedArgv(log: string) {
 	return log
 		.split("\n")
 		.filter((line) => line.startsWith("ARG="))
 		.map((line) => line.slice("ARG=".length));
 }
 
-/** How often `--skill <file>` appears in `argv`. */
-function skillArgCount(argv: readonly string[], file: string): number {
+function skillArgCount(argv: readonly string[], file: string) {
 	return argv.filter((word, index) => word === file && argv[index - 1] === "--skill").length;
 }
 
-/** Set the env a child process received as this process's env, as if the test now ran inside that child. */
-function becomeChild(envVars: Readonly<Record<string, string>>): void {
+function becomeChild(envVars: Readonly<Record<string, string>>) {
 	for (const key of WORKTREE_ENV_KEYS) process.env[key] = envVars[key];
 }
 
@@ -110,9 +104,7 @@ void describe("launching into a child worktree", () => {
 			"mode: background\nauto-exit: true\nworktree: true\ncwd: pkg/sub\ntools: read,bash\nskills: probe",
 		);
 		const source = join(fixture.repo, "pkg", "sub");
-		// Pi discovers project skills in the cwd's .pi folder: the source cwd's, which no worktree holds.
 		write(source, ".pi/skills/probe/SKILL.md", "---\nname: probe\ndescription: Probe skill.\n---\nProbe.\n");
-		// Uncommitted parent work makes the launch snapshot a commit of its own.
 		write(fixture.repo, "parent-edit.txt", "uncommitted\n");
 		const childLog = join(fixture.outer, "child.log");
 		const envLines = WORKTREE_ENV_KEYS.map((key) => `printf '${key}=%s\\n' "\${${key}-unset}" >> '${childLog}'`);
@@ -252,7 +244,6 @@ void describe("launching into a child worktree", () => {
 		});
 	}
 
-	// The tool reads the fallback from the running child (README "When a launch gets a worktree").
 	void it("carries the fallback into the running child of a background and an interactive launch", async () => {
 		const fixture = startFixture("none");
 		writeAgent(projectAgents(fixture), "hidden", "mode: background\nworktree: true");
@@ -312,14 +303,12 @@ void describe("launching into a child worktree", () => {
 
 		assert.equal(registeredWorktrees(fixture.repo).length, 1);
 
-		// Without a session file no worktree is tried, so a checkout that would fail a worktree launch does not matter.
 		gitLine(fixture.repo, ["sparse-checkout", "set", "pkg"]);
 		const sparse = await coordinate("isolated", fixture.repo, null);
 
 		assert.deepEqual(sparse.worktreeFallback, { folder: fixture.repo, reason: "this session has no session file" });
 	});
 
-	// Only a missing repository or an unborn HEAD falls back; a repository that Git refuses or cannot use is a real fault.
 	void it("fails worktree: true and the global default in a repository Git cannot read or with sparse checkout", async () => {
 		const unreadable = startFixture();
 		writeFileSync(join(unreadable.repo, ".git", "config"), "[core\n");
@@ -350,7 +339,6 @@ void describe("launching into a child worktree", () => {
 	void it("removes the worktree, branch, records, and claim when the launch fails before the child starts", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "isolated", "worktree: true\nauto-exit: true");
-		// A fake herdr-core that opens the terminal but fails to deliver the command: the child never starts.
 		writeFakeHerdrCoreTerminal(fixture, "exit 7");
 
 		await assert.rejects(
@@ -381,7 +369,6 @@ void describe("launching into a child worktree", () => {
 
 	void it("lets a worktree child launch worktree children from its worktree under the inherited root, filing artifacts under the top-level repository", async () => {
 		const fixture = startFixture();
-		// Global definitions: a project's ignored .pi folder does not reach a child worktree.
 		const globalAgents = join(fixture.outer, "agent", "agents");
 		writeAgent(globalAgents, "lead", "mode: background\nworktree: true");
 		writeAgent(globalAgents, "helper", "mode: background\nworktree: true");
@@ -390,10 +377,8 @@ void describe("launching into a child worktree", () => {
 
 		assert.ok(lead.worktree && lead.forcedCwd);
 		const leadWorktree = lead.worktree.created.worktreePath;
-		// The lead edits a file in its worktree without committing; its own child must see the edit.
 		write(leadWorktree, "pkg/sub/file.txt", "edited by the lead\n");
 		becomeChild(lead.envVars);
-		// A project or frontmatter override in the lead's environment cannot move the inherited root.
 		process.env.PI_SUBAGENT_WORKTREE_DIR = join(fixture.outer, "elsewhere");
 
 		const helper = await coordinate("helper", lead.forcedCwd, lead.prepared.subagentSessionFile);
@@ -419,7 +404,6 @@ void describe("launching into a child worktree", () => {
 	});
 });
 
-/** A source-only project skill (the fixture ignores .pi/) and a skill in the agent config dir; returns their files. */
 function writeSkills(fixture: Fixture) {
 	const probe = join(fixture.repo, ".pi", "skills", "probe", "SKILL.md");
 	const userSkill = join(fixture.outer, "agent", "skills", "user-skill", "SKILL.md");
@@ -435,9 +419,7 @@ void describe("skills of a child in a child worktree", () => {
 	void it("passes a default-skills worktree child the skills Pi discovers at the source cwd under the child's project trust", async () => {
 		const fixture = startFixture();
 		const { probe, userSkill } = writeSkills(fixture);
-		// Pi's --approve trusts project-local files, so a child in the source cwd would load .pi/skills/probe.
 		writeAgent(projectAgents(fixture), "trusted", "mode: background\nworktree: true\nflags: --approve");
-		// A background child gets --no-approve: Pi ignores project-local skills, in the source cwd too.
 		writeAgent(projectAgents(fixture), "untrusted", "mode: background\nworktree: true\nskills: all");
 
 		const trusted = loggedArgv(await launchLogged(fixture, "trusted", fixture.repo, fixture.parentSession));
@@ -455,7 +437,6 @@ void describe("skills of a child in a child worktree", () => {
 	void it("reads the child's project trust the way Pi parses its command line: an option value or a word after -- is no approval", async () => {
 		const fixture = startFixture();
 		const { probe, userSkill } = writeSkills(fixture);
-		// Pi reads "--approve" as the value of --system-prompt, and every word after -- as a message.
 		writeAgent(
 			projectAgents(fixture),
 			"quoted",
@@ -497,8 +478,6 @@ void describe("skills of a child in a child worktree", () => {
 		const { probe } = writeSkills(fixture);
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true\ntrust-project: true");
 		const capsuleCopy = join(fixture.outer, "capsule.json");
-		// A fake herdr-core that keeps the launch capsule (the child's command and args) it is sent, then fails to deliver
-		// it. The send carries a staged script, which names the capsule.
 		writeFakeHerdrCoreTerminal(
 			fixture,
 			`script=$(printf '%s' "$3" | cut -d"'" -f2); cp "$(grep -o "[^']*/capsule.json" "$script" | head -n 1)" '${capsuleCopy}'; exit 7`,
@@ -525,7 +504,6 @@ void describe("the repository root of a child without a worktree", () => {
 
 	void it("keeps the inherited repository root below a worktree child despite frontmatter env, launchEnv, and deny-env", async () => {
 		const fixture = startFixture();
-		// Global definitions: a project's ignored .pi folder does not reach a child worktree.
 		const globalAgents = join(fixture.outer, "agent", "agents");
 		writeAgent(globalAgents, "lead", "mode: background\nworktree: true");
 		writeAgent(

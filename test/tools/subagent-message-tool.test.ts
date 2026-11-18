@@ -18,8 +18,7 @@ import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
-/** The text of a custom message's content, which Pi allows as a string or text blocks. */
-function textOf(content: string | Array<{ type: string; text?: string }>): string {
+function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
 }
 
@@ -32,11 +31,6 @@ function loadTool(env: NodeJS.ProcessEnv = {}, shouldRegister: (name: string) =>
 	return recorder.tools.get("subagent_message");
 }
 
-/**
- * The tool of a session launched with `env`, as a real Pi process loads it: a
- * subagent's comes from the child extension graph (ticket 04), beside the main
- * extension, which publishes the subagent's own children.
- */
 function loadSessionTool(env: NodeJS.ProcessEnv) {
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, ALLOW_ALL, env);
@@ -55,7 +49,6 @@ function loadSessionTool(env: NodeJS.ProcessEnv) {
 	return recorder.tools.get("subagent_message");
 }
 
-/** A parent tool context whose session file names the parent's inbox. */
 function parentContext() {
 	const dir = createTestDir();
 	const sessionManager = SessionManager.create(dir, dir);
@@ -63,7 +56,7 @@ function parentContext() {
 	return toolContext({ sessionManager, cwd: "/repo", hasUI: true });
 }
 
-function addRunningChild(id: string, name: string, launch: { agent?: string; messageFrom?: string } = {}): string {
+function addRunningChild(id: string, name: string, launch: { agent?: string; messageFrom?: string } = {}) {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
 	runningSubagents.set(id, {
 		id,
@@ -85,11 +78,10 @@ function addRunningChild(id: string, name: string, launch: { agent?: string; mes
 	return sessionFile;
 }
 
-/** Send a request from the parent in `ctx` to a running child whose launch named `parentInbox` as its parent's. */
 async function sendsToChild(
 	ctx: ReturnType<typeof toolContext>,
 	parentInbox = inboxPathForSession(ctx.sessionManager.getSessionFile() ?? ""),
-): Promise<void> {
+) {
 	const tool = loadTool();
 	const childSession = addRunningChild("c1", "scout");
 	const child = new ExtensionRecorder();
@@ -101,7 +93,6 @@ async function sendsToChild(
 		},
 	);
 
-	// The run is inside Pi's agent loop, which has a live abort signal.
 	const childCtx = extensionContext({
 		mode: "print",
 		hasUI: false,
@@ -111,7 +102,6 @@ async function sendsToChild(
 	});
 
 	child.emit(sessionStartEvent(), childCtx);
-	// The child's print-mode run: busy, and positively running.
 	child.emit({ type: "agent_start" }, childCtx);
 
 	try {
@@ -139,7 +129,6 @@ async function sendsToChild(
 	}
 }
 
-/** Send "x" to `to` with the tool of a session launched with `env`. */
 async function sendFrom(env: NodeJS.ProcessEnv, to: string) {
 	const tool = loadSessionTool(env);
 	assert.ok(tool);
@@ -170,7 +159,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 	});
 
 	void it("is left to the child extension in a subagent, which registers it with the parent in its reach", () => {
-		// test/tools/child-messaging.test.ts covers the subagent's tool.
 		assert.equal(loadTool({ PI_SUBAGENT_SESSION: "/s/mid.jsonl", PI_SUBAGENT_NAME: "planner" }), undefined);
 	});
 
@@ -192,7 +180,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 
 	void it("sends from its private temporary inbox when the top-level session has no session file", async () => {
 		const ctx = toolContext({ cwd: "/repo" });
-		// A launch gives the child this inbox as its parent's (test/launch/parent-inbox-env.test.ts).
 		const parentInbox = openParentInbox(ctx.sessionManager.getSessionFile(), {});
 
 		assert.ok(parentInbox.startsWith(join(tmpdir(), "pi-subagents-inbox-")), parentInbox);
@@ -211,7 +198,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 				ctx = parentContext(),
 			) => tool.execute("call", params, undefined, undefined, ctx);
 
-			// Ticket 12: an unknown address lists every reachable member of the tree with its agent, id and tree path.
 			await assert.rejects(
 				call({ to: "nobody", message: "x" }),
 				/^Error: Refused: "nobody" is not a member you can reach\. You can reach: scout \(subagent, id c2, root\/scout\)\.$/,
@@ -233,7 +219,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			runningSubagents.delete("c2");
 		}
 	});
-	// ADR 0006, "Flow control": a sender runs at most 4 unread letters ahead of a receiver; nothing counts per task.
 	void it("refuses a fifth unread note or request to one receiver without writing it; a reply to its open question passes", async () => {
 		const tool = loadTool();
 		assert.ok(tool);
@@ -264,7 +249,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 
 			assert.equal(listPendingLetters(childInbox).length, 4, "a refused message writes no letter");
 
-			// The child waits for an answer: a reply to its open question is never refused for this reason.
 			const question = createLetterId();
 
 			noteChildQuestionShown({ id: question, kind: "question", from: { inbox: childInbox } }, "child");
@@ -284,7 +268,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		}
 	});
 
-	// ADR 0006, item 4 and "Rules in agent files": the description states the reach; `message-to: none` registers no tool.
 	void it("states the reach of the session's message-to rule, and is absent under message-to: none", () => {
 		const child = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "planner", PI_SUBAGENT_AGENT: "worker" };
 
@@ -330,7 +313,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		);
 	});
 
-	// Both ends enforce, and the sender refuses before writing (ADR 0006, Receipts: refused).
 	void it("refuses under its own message-to or the child's message-from before writing, and sends when both allow", async () => {
 		const scout = addRunningChild("c3", "scout", { agent: "scout", messageFrom: "children" });
 		const reviewer = addRunningChild("c4", "rev", { agent: "reviewer", messageFrom: "parent:worker" });
@@ -345,7 +327,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 				sendFrom({}, "scout"),
 				/^Error: Refused: the message-from rule of scout \(children\) does not allow you\.$/,
 			);
-			// The top-level session is not launched from the worker agent.
 			await assert.rejects(sendFrom({}, "rev"), /the message-from rule of rev \(parent:worker\) does not allow you/);
 			assert.deepEqual(listPendingLetters(inboxPathForSession(scout)), []);
 			assert.deepEqual(listPendingLetters(inboxPathForSession(reviewer)), []);

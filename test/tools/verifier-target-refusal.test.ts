@@ -10,16 +10,8 @@ import { afterEach, assert, createTestDir, describe, it } from "../support/index
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 
-/**
- * The sender's tool refuses a member of an llm-as-a-verifier run, under its
- * name and its run id (ADR 0006, "Delivery by receiver state": attempts stay
- * independent and take no messages). Two markers make a child part of such a
- * run: an attempt's session sidecar, and the run directory of the run that
- * adopted the attempts.
- */
-
-function running(id: string, name: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
-	return {
+function running(id: string, name: string, overrides: Partial<RunningSubagent> = {}) {
+	const subagent: RunningSubagent = {
 		id,
 		name,
 		agent: "worker",
@@ -33,15 +25,17 @@ function running(id: string, name: string, overrides: Partial<RunningSubagent> =
 		launchMetadata: { version: 1, mode: "background", messageFrom: "all" },
 		...overrides,
 	};
+
+	return subagent;
 }
 
-function verifierRefusal(name: string, id: string): RegExp {
+function verifierRefusal(name: string, id: string) {
 	return new RegExp(
 		`^Error: Refused: ${name} \\(${id}\\) is part of an llm-as-a-verifier run; its attempts stay independent and take no messages\\.$`,
 	);
 }
 
-async function sendFromTopLevel(to: string): Promise<void> {
+async function sendFromTopLevel(to: string) {
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, () => true, {});
 	const tool = recorder.tools.get("subagent_message");
@@ -62,7 +56,6 @@ void describe("a member of an llm-as-a-verifier run takes no messages (ADR 0006;
 		runningSubagents.set(attempt.id, attempt);
 		runningSubagents.set(adopted.id, adopted);
 
-		// Refusals write nothing, so the sends cannot affect each other.
 		await Promise.all(
 			(
 				[

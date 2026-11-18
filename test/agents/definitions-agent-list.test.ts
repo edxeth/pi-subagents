@@ -27,8 +27,7 @@ import {
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 import { rosterField } from "../support/roster-field.ts";
 
-/** The extension registers nothing without a named agent; give it one in a private agent dir, never the developer's. */
-function useAgentDirWithOneAgent(): void {
+function useAgentDirWithOneAgent() {
 	const configDir = join(createTestDir(), "agent-root");
 	mkdirSync(join(configDir, "agents"), { recursive: true });
 	writeFileSync(join(configDir, "agents", "worker.md"), "---\nname: worker\ndescription: Do work\n---\n\nWorker body.");
@@ -166,8 +165,6 @@ void describe("agent definitions and catalog", () => {
 	});
 
 	void it("keeps unrecognized enum and boolean frontmatter values off", () => {
-		// Fail-closed contract: a misspelled literal must not silently enable a
-		// launch mode, lifecycle flag, or parent-close policy.
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -186,7 +183,6 @@ void describe("agent definitions and catalog", () => {
 		assert.equal(defs?.parentClosePolicy, undefined);
 		assert.equal(defs?.systemPromptMode, undefined);
 		assert.equal(defs?.taskExpansion, undefined);
-		// Only the literal "false" disables; only the literal "true" enables.
 		assert.equal(defs?.enabled, true);
 		assert.equal(defs?.async, false);
 		assert.equal(defs?.autoExit, false);
@@ -430,7 +426,6 @@ void describe("agent definitions and catalog", () => {
 		const reminder = renderAgentListReminderForTest(entries);
 		assert.match(reminder, /default_model: zai-messages\/glm-5\.1:high/);
 		assert.match(reminder, /models: zai-messages\/glm-5\.1:high \| openai-ws\/gpt-5\.5:low \| nahcrof\/glm-5\.1:off/);
-		// Both agents behave alike, so the roster states the behavior once and the model line follows the description.
 		assert.match(reminder, /- `scout`: Inspect files\n {2}models: any model ref/);
 		assert.match(reminder, /`models:` lists accepted overrides/);
 
@@ -507,17 +502,9 @@ void describe("agent definitions and catalog", () => {
 
 		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir));
 
-		// `rosterField` reads one agent's own block, then the line the roster states once for the other entries, so
-		// an assertion cannot pass on the next agent's completion line.
-		// Interactive children without `auto-exit` are told to stay open for the
-		// operator and never receive `subagent_done`, so their results only
-		// arrive after the pane is closed. The roster must not promise otherwise.
-		// An omitted `mode` takes the interactive launch path as well.
 		assert.equal(rosterField(reminder, "pairing", "completion"), "human_or_agent_must_finish");
 		assert.equal(rosterField(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
 		assert.equal(rosterField(reminder, "fire-and-forget", "completion"), "exits_automatically");
-		// Background children must call `subagent_done` themselves, so the
-		// default contract stays exits_automatically for them.
 		assert.equal(rosterField(reminder, "runner", "completion"), "exits_automatically");
 		assert.equal(rosterField(reminder, "pinned-open", "completion"), "human_or_agent_must_finish");
 	});

@@ -89,7 +89,12 @@
 			"files": [
 				"scripts/**",
 				"src/mux/**",
-				"src/agents/**"
+				"src/agents/**",
+				"test/tools/**",
+				"test/launch/**",
+				"test/agents/**",
+				"test/mux/**",
+				"test/session/**"
 			],
 			"rules": {
 				"landmines-style/no-comments": [

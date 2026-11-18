@@ -23,19 +23,8 @@ import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support
 import { childStateFixture, OBSERVATION_T0, ObservationSession, textBlock } from "../support/observation-sessions.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
-/**
- * `subagent_status` through the tree directory (ADR 0006, "Observation";
- * ticket 13): a member observes its descendants at any depth, and nobody
- * else. The top-level session runs the real main-extension registrations
- * (messaging binds its tree, the status tool reads it); the members below it
- * are member records, state files and session files written the way their
- * own runtimes write them.
- */
-
-/** 12:01:05 UTC: 65 s after the fixture sessions start. */
 const NOW = OBSERVATION_T0 + 65_000;
 
-/** A member record written when the run started, a minute before the fixtures' state. */
 const RUN_STARTED = OBSERVATION_T0 - 60_000;
 
 const ACTIVE = { lastActivityAt: NOW - 5000 };
@@ -58,8 +47,8 @@ interface Observer {
 	}>;
 }
 
-function observeWith(recorder: ExtensionRecorder, ctx: ReturnType<typeof toolContext>): Observer["observe"] {
-	return async (params) => {
+function observeWith(recorder: ExtensionRecorder, ctx: ReturnType<typeof toolContext>) {
+	const observe: Observer["observe"] = async (params) => {
 		const tool = recorder.tools.get("subagent_status");
 		assert.ok(tool, "subagent_status is registered");
 		const result = await tool.execute("call-status", params, undefined, undefined, ctx);
@@ -67,10 +56,11 @@ function observeWith(recorder: ExtensionRecorder, ctx: ReturnType<typeof toolCon
 
 		return { text, isError: result.isError === true, terminate: result.terminate === true };
 	};
+
+	return observe;
 }
 
-/** The top-level session: the main extension's messaging and status registrations, its tree opened by a first launch. */
-function startTopLevel(env: NodeJS.ProcessEnv = {}): Observer {
+function startTopLevel(env: NodeJS.ProcessEnv = {}) {
 	const savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
 	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
 	const cwd = createTestDir();
@@ -93,12 +83,14 @@ function startTopLevel(env: NodeJS.ProcessEnv = {}): Observer {
 		else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;
 	});
 
-	return {
+	const observer: Observer = {
 		directory,
 		inbox,
 		recorder,
 		observe: observeWith(recorder, toolContext({ hasUI: false, cwd, sessionManager })),
 	};
+
+	return observer;
 }
 
 interface Placed {
@@ -116,8 +108,7 @@ interface MemberOptions {
 	updatedAt?: number;
 }
 
-/** A member's own record in the tree directory, as its runtime writes it at the start of its run. */
-function addMember(directory: string, name: string, parentInbox: string, options: MemberOptions = {}): Placed {
+function addMember(directory: string, name: string, parentInbox: string, options: MemberOptions = {}) {
 	const sessionFile = join(createTestDir(), `${name}.jsonl`);
 	const inbox = inboxPathForSession(sessionFile);
 	const id = memberIdForInbox(inbox);
@@ -140,8 +131,7 @@ function addMember(directory: string, name: string, parentInbox: string, options
 	return { id, name, inbox, sessionFile };
 }
 
-/** The same member as this process's running direct child, as a launch registers it. */
-function asRunningChild(member: Placed, runId: string, overrides: Partial<RunningSubagent> = {}): RunningSubagent {
+function asRunningChild(member: Placed, runId: string, overrides: Partial<RunningSubagent> = {}) {
 	const running: RunningSubagent = {
 		id: runId,
 		name: member.name,
@@ -162,14 +152,12 @@ function asRunningChild(member: Placed, runId: string, overrides: Partial<Runnin
 	return running;
 }
 
-/** The pid of a process that has exited: a record that still says running for it reads as exited. */
-function deadPid(): number {
+function deadPid() {
 	const child = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
 
 	return Number(child.stdout);
 }
 
-/** root → lead (a running direct child) → fixer (a grandchild only the tree directory knows). */
 function rootLeadFixer(env: NodeJS.ProcessEnv = {}) {
 	const root = startTopLevel(env);
 	const lead = addMember(root.directory, "lead", root.inbox);
@@ -224,7 +212,6 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 		const { root, lead } = rootLeadFixer();
 		writeChildStateSidecar(lead.sessionFile, childStateFixture(ACTIVE));
 
-		// A distinct limit per call: each is a new target, so none reads as unchanged.
 		for (const [index, who] of ["lead-run", "lead", "root/lead", lead.id].entries()) {
 			// oxlint-disable-next-line no-await-in-loop -- one call per address, each asserted on its own
 			const { text } = await root.observe({ who, detail: "steps", limit: index + 1 });
@@ -307,7 +294,6 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 		const root = startTopLevel();
 		const lead = addMember(root.directory, "lead", root.inbox);
 		const scout = addMember(root.directory, "scout", lead.inbox, { noSession: true });
-		// Its state file sits beside the session path its launch named, next to its inbox.
 		writeChildStateSidecar(scout.sessionFile, childStateFixture({ ...ACTIVE, transcript: false }));
 
 		const status = await root.observe({ who: "root/lead/scout" });
@@ -351,10 +337,6 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 	});
 });
 
-/**
- * root → lead (the observer) → fixer → probe, and root → review → cousin.
- * The observer is a subagent whose main extension runs the status tool.
- */
 function coordinatorTree() {
 	const directory = join(createTestDir(), "tree");
 	const rootInbox = join(createTestDir(), "root.jsonl.inbox");
@@ -476,7 +458,6 @@ void describe("descendants under the observation limits (ADR 0006, Budgets; tick
 		chargeObservationBytes(OBSERVATION_TASK_BYTES);
 		root.recorder.emit({ type: "agent_start" }, extensionContext());
 
-		// Every call returns the same roster once the budget is spent, whatever it names.
 		const first = await root.observe({ who: "root/lead/fixer", detail: "steps" });
 
 		assert.match(first.text, new RegExp(`^- fixer \\[${fixer.id}\\] \\(worker\\) · root/lead/fixer`, "m"));

@@ -12,21 +12,18 @@ import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support
 import { createOverlay, disposeCreatedOverlays, overlayRuntime, stripAnsi } from "./overlay-harness.ts";
 import { sessionShutdownEvent } from "./extension-events.ts";
 
-// ── Helpers ────────────────────────────────────────────────────────
-
-function simulateKey(overlay: SubagentsOverlay, key: string): void {
+function simulateKey(overlay: SubagentsOverlay, key: string) {
 	overlay.handleInput(key);
 }
 
-function renderLines(overlay: SubagentsOverlay, width = 80): string[] {
+function renderLines(overlay: SubagentsOverlay, width = 80) {
 	return overlay.render(width);
 }
 
-/** Bounded poll: each probe follows the previous delay instead of awaiting inside a loop. */
-async function pollUntil(check: () => boolean, timeoutMs: number, stepMs = 25): Promise<boolean> {
+async function pollUntil(check: () => boolean, timeoutMs: number, stepMs = 25) {
 	const deadline = Date.now() + timeoutMs;
 
-	const probe = async (): Promise<boolean> => {
+	const probe = async () => {
 		if (check()) return true;
 
 		if (Date.now() >= deadline) return false;
@@ -39,29 +36,24 @@ async function pollUntil(check: () => boolean, timeoutMs: number, stepMs = 25): 
 	return probe();
 }
 
-// ── Helpers to avoid direct key imports ────────────────────────────
-
-function pressUp(overlay: SubagentsOverlay): void {
+function pressUp(overlay: SubagentsOverlay) {
 	simulateKey(overlay, "\x1b[A");
 }
 
-function pressDown(overlay: SubagentsOverlay): void {
+function pressDown(overlay: SubagentsOverlay) {
 	simulateKey(overlay, "\x1b[B");
 }
 
-function pressLeft(overlay: SubagentsOverlay): void {
+function pressLeft(overlay: SubagentsOverlay) {
 	simulateKey(overlay, "\x1b[D");
 }
 
-function pressRight(overlay: SubagentsOverlay): void {
+function pressRight(overlay: SubagentsOverlay) {
 	simulateKey(overlay, "\x1b[C");
 }
 
-// ── Fixtures ───────────────────────────────────────────────────────
-
-/** A running background subagent record with the given id and name. */
-function runningScout(id: string, name: string): Parameters<typeof setRunningSubagentForTest>[0] {
-	return {
+function runningScout(id: string, name: string) {
+	const scout: Parameters<typeof setRunningSubagentForTest>[0] = {
 		id,
 		name,
 		task: "Explore codebase",
@@ -72,17 +64,17 @@ function runningScout(id: string, name: string): Parameters<typeof setRunningSub
 		startTime: Date.now(),
 		sessionFile: `/tmp/${id}.jsonl`,
 	};
+
+	return scout;
 }
 
-/** Names on the rows that carry the selection pointer "▸". */
-function selectedRows(overlay: SubagentsOverlay): string[] {
+function selectedRows(overlay: SubagentsOverlay) {
 	return renderLines(overlay)
 		.map(stripAnsi)
 		.flatMap((line) => /▸ \S+ (\S+)/.exec(line)?.[1] ?? []);
 }
 
-/** Points the global agent config at a fresh dir holding one agent, aaa-<name> (env.ts restores the variable). */
-function useAgentDir(name: string): void {
+function useAgentDir(name: string) {
 	const dir = createTestDir();
 	mkdirSync(join(dir, "agents"));
 	writeFileSync(
@@ -91,8 +83,6 @@ function useAgentDir(name: string): void {
 	);
 	process.env.PI_CODING_AGENT_DIR = dir;
 }
-
-// ── Tests ──────────────────────────────────────────────────────────
 
 void describe("subagents-view overlay", () => {
 	afterEach(() => {
@@ -111,7 +101,7 @@ void describe("subagents-view overlay", () => {
 
 		void it("shows loading or empty state on Completed tab", () => {
 			const { overlay } = createOverlay();
-			pressRight(overlay); // Switch to Completed tab
+			pressRight(overlay);
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
 			assert.ok(
@@ -136,7 +126,7 @@ void describe("subagents-view overlay", () => {
 
 		void it("does not go left past Running tab", () => {
 			const { overlay } = createOverlay();
-			pressLeft(overlay); // Should stay on Running
+			pressLeft(overlay);
 			const text = renderLines(overlay).map(stripAnsi).join("\n");
 			assert.ok(text.includes("No agents running."), `Expected the Running tab body in:\n${text}`);
 			overlay.dispose();
@@ -147,7 +137,7 @@ void describe("subagents-view overlay", () => {
 			const { overlay } = createOverlay();
 			pressRight(overlay);
 			pressRight(overlay);
-			pressRight(overlay); // Should stay on Agents
+			pressRight(overlay);
 			const text = renderLines(overlay).map(stripAnsi).join("\n");
 			assert.ok(text.includes("aaa-last-tab"), `Expected the Agents tab body in:\n${text}`);
 			overlay.dispose();
@@ -246,9 +236,6 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("uses the per-message context snapshot, not cumulative totalTokens, for the ctx ratio", () => {
-			// totalTokens accumulates every assistant turn and can far exceed the
-			// window; contextTokens is the last-message snapshot. The overlay must
-			// show the snapshot ratio so it matches the widget.
 			setRunningSubagentForTest({
 				id: "ctx-snapshot",
 				name: "ctx-scout",
@@ -352,7 +339,7 @@ void describe("subagents-view overlay", () => {
 			setRunningSubagentForTest(runningScout("test-2", "reviewer"));
 
 			const { overlay } = createOverlay();
-			pressUp(overlay); // Should stay on first item
+			pressUp(overlay);
 			assert.deepEqual(selectedRows(overlay), ["scout"]);
 			overlay.dispose();
 		});
@@ -428,9 +415,9 @@ void describe("subagents-view overlay", () => {
 			});
 
 			const { overlay } = createOverlay();
-			simulateKey(overlay, "i"); // Open detail
-			pressLeft(overlay); // Should NOT switch tab in detail mode
-			simulateKey(overlay, "\x1b"); // Escape closes detail
+			simulateKey(overlay, "i");
+			pressLeft(overlay);
+			simulateKey(overlay, "\x1b");
 			const text = renderLines(overlay).map(stripAnsi).join("\n");
 			assert.ok(!text.includes("Identity"), `Expected the detail view closed:\n${text}`);
 			assert.deepEqual(selectedRows(overlay), ["scout"], "back on the Running list");
@@ -480,7 +467,6 @@ void describe("subagents-view overlay", () => {
 
 			try {
 				pressRight(overlay);
-				// Completed items build asynchronously after the tab entry.
 				await pollUntil(() => renderLines(overlay).join("\n").includes("finished-scout"), 2000);
 				const text = renderLines(overlay).map(stripAnsi).join("\n");
 				assert.ok(text.includes("m resume"), `Expected "m resume" hint in:\n${text}`);
@@ -513,14 +499,12 @@ void describe("subagents-view overlay", () => {
 		void it("dispose clears the refresh timer", () => {
 			const { overlay } = createOverlay();
 			overlay.dispose();
-			// Should not throw — timer is cleared
 			overlay.dispose();
 		});
 	});
 
 	void describe("runtime stats rendering", () => {
 		void it("shows elapsed time for running agents", (t) => {
-			// A fixed clock: the row shows the time since startTime, and a slow machine must not add to it.
 			t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
 			setRunningSubagentForTest({
 				id: "test-1",
@@ -565,8 +549,6 @@ void describe("subagents-view overlay", () => {
 		void it("reports completed context tokens as the final-message snapshot, not a cumulative sum", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "subagents-completed-"));
 			const childSession = join(dir, "child.jsonl");
-			// Two assistant turns: cumulative usageTotal would be 250k, but the
-			// context footprint is the last turn's 150k snapshot.
 			writeFileSync(
 				childSession,
 				`${JSON.stringify({
@@ -592,8 +574,6 @@ void describe("subagents-view overlay", () => {
 
 			const parentSession = join(dir, "parent.jsonl");
 
-			// A real parent session starts with the session header entry;
-			// SessionManager.open rejects headerless files.
 			const sessionHeader = `${JSON.stringify({
 				type: "session",
 				version: 3,
@@ -639,9 +619,6 @@ void describe("subagents-view overlay", () => {
 		void it("excludes inherited parent history from forked completed-session stats", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "subagents-fork-completed-"));
 			const childSession = join(dir, "forked-child.jsonl");
-			// Forked child: parent transcript is seeded BEFORE the launch marker,
-			// then the child's own activity follows. Stats must count only the
-			// child's turns, not the inherited parent history.
 			writeFileSync(
 				childSession,
 				`${JSON.stringify({
@@ -674,8 +651,6 @@ void describe("subagents-view overlay", () => {
 
 			const parentSession = join(dir, "parent.jsonl");
 
-			// A real parent session starts with the session header entry;
-			// SessionManager.open rejects headerless files.
 			const sessionHeader = `${JSON.stringify({
 				type: "session",
 				version: 3,
@@ -710,12 +685,9 @@ void describe("subagents-view overlay", () => {
 			const item = items.find((i) => i.name === "forked-scout");
 			assert.ok(item, "expected recovered forked completed item");
 			const fields = item.detailSections.flatMap((s) => s.fields);
-			// Context snapshot = child's last turn (120K), not the parent's 900K.
 			assert.equal(fields.find((f) => f.label === "context tokens")?.value, "120K");
-			// Input/output are cumulative over CHILD activity only: 110K / 10K.
 			assert.equal(fields.find((f) => f.label === "input tokens")?.value, "110K");
 			assert.equal(fields.find((f) => f.label === "output tokens")?.value, "10K");
-			// Only the child's single assistant message is counted.
 			assert.equal(fields.find((f) => f.label === "messages")?.value, "1");
 			assert.ok(
 				!item.stats.some((s) => s.includes("900K") || s.includes("1M")),
@@ -729,18 +701,6 @@ void describe("subagents-view registration", () => {
 	afterEach(() => {
 		disposeCreatedOverlays();
 		resetSubagentStateForTest();
-	});
-
-	void it("registers /subagents command and alt+s shortcut", () => {
-		const runtime = overlayRuntime();
-
-		registerSubagentsView(runtime.recorder.api, runtime);
-
-		assert.equal(runtime.recorder.commands.size, 1);
-		const command = runtime.recorder.commands.get("subagents");
-		assert.ok(command);
-		assert.ok(command.description?.includes("subagent"));
-		assert.ok(runtime.recorder.shortcuts.has("alt+s"));
 	});
 
 	void it("opens the manager as an editor replacement instead of a chat overlay", async () => {
@@ -764,13 +724,12 @@ void describe("subagents-view registration", () => {
 		const ctx = commandContext({ ui: recordingUi({ custom: customResolving(null) }) });
 		await command.handler("", ctx);
 
-		// The manager opens through ui.custom, and the editor-replacement path
-		// passes no custom options.
 		assert.equal(ctx.ui.customRequests.length, 1);
 		assert.equal(ctx.ui.customRequests[0]?.options, undefined);
 	});
 
 	void it("shows notification when no subagents or agent definitions exist", async () => {
+		process.env.PI_CODING_AGENT_DIR = createTestDir();
 		const runtime = overlayRuntime();
 		registerSubagentsView(runtime.recorder.api, runtime);
 		const command = runtime.recorder.commands.get("subagents");
@@ -779,10 +738,7 @@ void describe("subagents-view registration", () => {
 		const ctx = commandContext({ ui: recordingUi({ custom: customResolving(null) }) });
 		await command.handler("", ctx);
 
-		// Environment-dependent: with global agent definitions present, the
-		// manager opens instead of notifying.
-		if (ctx.ui.notifications.length === 0) return;
-
+		assert.equal(ctx.ui.customRequests.length, 0);
 		assert.ok(ctx.ui.notifications[0]?.message.includes("No subagents"));
 	});
 
@@ -791,7 +747,6 @@ void describe("subagents-view registration", () => {
 		registerSubagentsView(runtime.recorder.api, runtime);
 
 		assert.ok(runtime.recorder.handlers.get("session_shutdown"));
-		// Should not throw
 		runtime.recorder.emit(sessionShutdownEvent(), extensionContext());
 	});
 
@@ -801,7 +756,6 @@ void describe("subagents-view registration", () => {
 		const shortcut = runtime.recorder.shortcuts.get("alt+s");
 		assert.ok(shortcut, "alt+s handler should be registered");
 
-		// No active overlay yet, so the handler forwards the command prompt.
 		await shortcut.handler(extensionContext());
 
 		assert.equal(runtime.recorder.sentUserMessages.length, 1);
@@ -833,27 +787,25 @@ void describe("resume editor submission and fresh-session failure reporting", ()
 			parentClosePolicy: "terminate",
 			async: true,
 			deliveredTo: null,
-			// A path that does not exist: the resume must surface the service's rejection.
 			sessionFile: join(dir, "missing.jsonl"),
 		});
 
 		const h = createOverlay();
 
 		try {
-			simulateKey(h.overlay, "\x1b[C"); // switch to the Completed tab
+			simulateKey(h.overlay, "\x1b[C");
 
-			// Completed items build asynchronously after the tab entry; the tab shows Loading… until then.
 			await pollUntil(() => /scout/.test(renderLines(h.overlay).join("\n")), 2000);
 
 			assert.match(renderLines(h.overlay).join("\n"), /scout/);
-			simulateKey(h.overlay, "\x1b[B"); // select the completed run
+			simulateKey(h.overlay, "\x1b[B");
 
-			simulateKey(h.overlay, "m"); // open the resume editor for the completed run
-			simulateKey(h.overlay, "\r"); // empty submit: no-op
+			simulateKey(h.overlay, "m");
+			simulateKey(h.overlay, "\r");
 			assert.equal(h.ui.notifications.length, 0);
 
 			for (const ch of "fix it") h.overlay.handleInput(ch);
-			simulateKey(h.overlay, "\r"); // submit; the resume service rejects the unknown file
+			simulateKey(h.overlay, "\r");
 			await new Promise((resolve) => setTimeout(resolve, 100));
 
 			assert.match(h.ui.notifications.map((entry) => entry.message).join("\n"), /Failed: Session file not found/);
@@ -869,12 +821,12 @@ void describe("resume editor submission and fresh-session failure reporting", ()
 		const h = createOverlay();
 
 		try {
-			simulateKey(h.overlay, "\x1bs"); // escape-prefixed alt+s
+			simulateKey(h.overlay, "\x1bs");
 
 			assert.equal(h.closed(), true);
 
 			const notificationsBefore = h.ui.notifications.length;
-			simulateKey(h.overlay, "i"); // input after finish: the guard swallows it
+			simulateKey(h.overlay, "i");
 
 			assert.equal(h.ui.notifications.length, notificationsBefore);
 			assert.equal(h.closed(), true);

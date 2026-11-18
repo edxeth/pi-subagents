@@ -20,13 +20,6 @@ import {
 } from "../support/index.ts";
 import { resetSubagentStateForTest } from "../support/project.ts";
 
-/**
- * The reply deadline of a child's question (ADR 0006, "Questions"; ticket
- * 14): the agent file's `reply-deadline` in whole seconds, 600 s when unset.
- * The launch passes it in `PI_SUBAGENT_REPLY_DEADLINE` and records it in the
- * launch metadata, so a resume waits as long as the launch did.
- */
-
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();
 	const configDir = join(dir, "agent-root");
@@ -94,7 +87,6 @@ void describe("reply-deadline (ADR 0006, Questions; ticket 14)", () => {
 
 	void it("passes the agent's deadline to the child, and a blank value when it sets none", () => {
 		assert.equal(launchEnv({ replyDeadline: 90 })[PI_SUBAGENT_REPLY_DEADLINE], "90");
-		// Always set, so a child never inherits its parent's own deadline.
 		assert.equal(launchEnv({})[PI_SUBAGENT_REPLY_DEADLINE], "");
 		assert.equal(launchEnv(null)[PI_SUBAGENT_REPLY_DEADLINE], "");
 	});
