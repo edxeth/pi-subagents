@@ -1,6 +1,8 @@
 import { ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync } from "node:fs";
-import { mock } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { type MockTimers, mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import { createProcessGroupInspector } from "../../src/runtime/process-group-liveness.ts";
 import { stopRunningSubagentWithDeps } from "../../src/runtime/running-registry.ts";
@@ -9,7 +11,16 @@ import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { readSubagentTimeoutSidecar } from "../../src/session/timeout-sidecar.ts";
 import type { RunningSubagent, SubagentTimeoutBudget } from "../../src/types.ts";
-import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync, sleep } from "../support/index.ts";
+import {
+	afterEach,
+	assert,
+	createDeferred,
+	createSessionFile,
+	createTestDir,
+	describe,
+	it,
+	rmSync,
+} from "../support/index.ts";
 
 const dirs: string[] = [];
 
@@ -19,6 +30,24 @@ function pidOf(child: ChildProcess) {
 	if (child.pid === undefined) throw new Error("The spawned child has no pid.");
 
 	return child.pid;
+}
+
+class GroupChild extends ChildProcess {
+	override readonly pid: number;
+
+	constructor(pid: number) {
+		super();
+		this.pid = pid;
+	}
+}
+
+class ExitedChild extends ChildProcess {
+	override readonly pid = 42;
+	override exitCode: number | null = 0;
+}
+
+function advance(timers: MockTimers, ms: number) {
+	for (let elapsed = 0; elapsed < ms; elapsed += 1) timers.tick(1);
 }
 
 function spawnDetachedGroup() {
@@ -65,9 +94,16 @@ function killSpawnedGroups() {
 	}
 }
 
-async function waitForProcessGroupExit(pid: number) {
-	// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: the group is re-probed after each delay.
-	while (isProcessGroupAlive(pid)) await sleep(10);
+const GROUP_EXIT_POLL_MS = 10;
+
+async function waitForProcessGroupExit(pid: number, timeoutMs: number) {
+	const deadline = Date.now() + timeoutMs;
+
+	while (isProcessGroupAlive(pid)) {
+		if (Date.now() > deadline) throw new Error(`process group ${pid} did not exit within ${timeoutMs}ms`);
+		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: the group is re-probed after each delay.
+		await delay(GROUP_EXIT_POLL_MS);
+	}
 }
 
 function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
@@ -168,9 +204,7 @@ function psIsMissing() {
 
 async function runExitSidecarRace(timerOrder: "group" | "poll") {
 	const sessionFile = makeSession();
-	const child = new ChildProcess();
-	Object.defineProperty(child, "pid", { value: 42 });
-	Object.defineProperty(child, "exitCode", { value: 0, writable: true });
+	const child = new ExitedChild();
 	const exitedAt = Date.now();
 
 	const groupGoneAt = exitedAt + (timerOrder === "group" ? 25 : 1000);
@@ -228,10 +262,9 @@ void describe("background watcher timeout budgets", () => {
 		const sessionFile = makeSession();
 		const pid = spawnDetachedGroup();
 		process.kill(-pid, "SIGKILL");
-		await settleWithin(waitForProcessGroupExit(pid), 2000, "detached process group exit");
+		await waitForProcessGroupExit(pid, 2000);
 
-		const child = new ChildProcess();
-		Object.defineProperty(child, "pid", { value: pid });
+		const child = new GroupChild(pid);
 		const running = makeRunning(sessionFile, child, {}, { noSession: true });
 		running.timeoutBudget = undefined;
 
@@ -311,9 +344,13 @@ void describe("background watcher timeout budgets", () => {
 	void it("keeps a live Windows child supervised until its real exit", async () => {
 		const sessionFile = makeSession();
 
-		const child = spawn(process.execPath, ["-e", "setTimeout(() => process.exit(0), 2600)"], {
-			stdio: "ignore",
-		});
+		const child = spawn(
+			process.execPath,
+			["-e", "process.stdin.resume(); process.stdin.on('end', () => process.exit(0))"],
+			{
+				stdio: ["pipe", "ignore", "ignore"],
+			},
+		);
 
 		const running = makeRunning(sessionFile, child, {}, { noSession: true });
 		running.timeoutBudget = undefined;
@@ -337,7 +374,15 @@ void describe("background watcher timeout budgets", () => {
 			},
 		};
 
-		const options = { processProbe };
+		const polls = [createDeferred<undefined>(), createDeferred<undefined>()];
+		let pollCount = 0;
+
+		const onPoll = () => {
+			polls[pollCount]?.resolve(undefined);
+			pollCount += 1;
+		};
+
+		const options = { processProbe, onPoll };
 		let settled = false;
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
@@ -355,11 +400,14 @@ void describe("background watcher timeout budgets", () => {
 		});
 
 		try {
-			await sleep(1200);
+			await polls[0]?.promise;
 			assert.equal(settled, false);
 			assert.deepEqual(probedPids, [-pidOf(child)]);
+			await polls[1]?.promise;
+			assert.equal(settled, false, "a live child stays supervised after the platform turned out to be Windows");
+			assert.ok(probedPids.includes(pidOf(child)), "later polls probe the child itself");
+			child.stdin?.end();
 			const result = await settleWithin(resultPromise, 2000, "live Windows child exit");
-			assert.ok(probedPids.includes(pidOf(child)));
 			assert.equal(result.exitCode, 0);
 		} finally {
 			if (child.exitCode === null) child.kill("SIGKILL");
@@ -496,7 +544,8 @@ void describe("background watcher timeout budgets", () => {
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 	});
 
-	void it("does not kill a child that published its outcome before the deadline", async () => {
+	void it("does not kill a child that published its outcome before the deadline", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000 });
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
@@ -509,10 +558,10 @@ void describe("background watcher timeout budgets", () => {
 			new AbortController().signal,
 		);
 
-		await sleep(1600);
+		advance(t.mock.timers, 1600);
 		const signalsAfterDeadline = [...signals];
 		child.emit("exit", 0);
-		const result = await settleWithin(resultPromise, 5000, "already-finished child");
+		const result = await resultPromise;
 
 		assert.deepEqual(signalsAfterDeadline, [], "a child that already finished must not be killed");
 		assert.equal(result.timedOut, undefined);
@@ -520,7 +569,8 @@ void describe("background watcher timeout budgets", () => {
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 	});
 
-	void it("keeps a working child alive past the idle budget while its session grows", async () => {
+	void it("keeps a working child alive past the idle budget while its session grows", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000 });
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
@@ -533,8 +583,7 @@ void describe("background watcher timeout budgets", () => {
 		);
 
 		for (let tick = 0; tick < 4; tick++) {
-			// oxlint-disable-next-line eslint/no-await-in-loop -- Entries must land one interval apart to model a progressing child.
-			await sleep(900);
+			advance(t.mock.timers, 900);
 			appendAssistantEntry(sessionFile, `m${tick}`, `Still working, step ${tick}.`);
 		}
 
@@ -542,14 +591,15 @@ void describe("background watcher timeout budgets", () => {
 
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 		child.emit("exit", 0);
-		const result = await settleWithin(resultPromise, 5000, "producing child");
+		const result = await resultPromise;
 
 		assert.deepEqual(signalsWhileWorking, [], "a child that keeps producing must not be killed");
 		assert.equal(result.timedOut, undefined);
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 	});
 
-	void it("does not let a runtime-written prompt restart the idle clock", async () => {
+	void it("does not let a runtime-written prompt restart the idle clock", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000 });
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
@@ -561,12 +611,12 @@ void describe("background watcher timeout budgets", () => {
 			new AbortController().signal,
 		);
 
-		await sleep(1200);
+		advance(t.mock.timers, 1200);
 		appendRuntimeSteer(sessionFile, "warn", "You have produced no output for 1s of your 2s idle budget.");
-		await sleep(1400);
+		advance(t.mock.timers, 1400);
 
 		assert.deepEqual(signals, ["SIGTERM"], "the parent prompt must not buy the child a second budget");
-		const result = await settleWithin(resultPromise, 5000, "warned idle child");
+		const result = await resultPromise;
 		assert.equal(result.timedOut, "idle-timeout");
 	});
 
@@ -728,8 +778,8 @@ void describe("background watcher timeout budgets", () => {
 
 						wrapUpChild.emit("exit", signal === "SIGKILL" ? 137 : 143);
 					},
-					async restartForTimeoutWrapUp(current) {
-						await sleep(1300);
+					async restartForTimeoutWrapUp(current, restartSignal) {
+						await once(restartSignal, "abort");
 						current.childProcess = wrapUpChild;
 						appendAssistantEntry(sessionFile, "late-wrap-up", "This report started too late.");
 						setTimeout(() => wrapUpChild.emit("exit", 0), 20);
@@ -784,9 +834,9 @@ void describe("background watcher timeout budgets", () => {
 
 					wrapUpChild.emit("exit", signal === "SIGKILL" ? 137 : 143);
 				},
-				async restartForTimeoutWrapUp(current) {
+				async restartForTimeoutWrapUp(current, restartSignal) {
 					restartEntered();
-					await sleep(100);
+					await once(restartSignal, "abort");
 					current.childProcess = wrapUpChild;
 					appendAssistantEntry(sessionFile, "cancelled-wrap-up", "Must not be reported as complete.");
 					setTimeout(() => wrapUpChild.emit("exit", 0), 20);
@@ -803,7 +853,8 @@ void describe("background watcher timeout budgets", () => {
 		assert.notEqual(result.exitCode, 0);
 		assert.ok(signals.length >= 2, "the replacement created after abort must be terminated");
 	});
-	void it("never bounds a child whose agent set no budget", async () => {
+	void it("never bounds a child whose agent set no budget", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000 });
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
@@ -816,12 +867,12 @@ void describe("background watcher timeout budgets", () => {
 			new AbortController().signal,
 		);
 
-		await sleep(2500);
+		advance(t.mock.timers, 2500);
 		const signalsWhileWorking = [...signals];
 
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 		child.emit("exit", 0);
-		const result = await settleWithin(resultPromise, 5000, "unbounded child");
+		const result = await resultPromise;
 
 		assert.deepEqual(signalsWhileWorking, []);
 		assert.equal(result.timedOut, undefined);
@@ -847,9 +898,9 @@ void describe("background watcher timeout budgets", () => {
 	});
 	void it("escalates to SIGKILL when the child ignores the first signal", async () => {
 		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		Object.defineProperty(child, "pid", { value: spawnDetachedGroup() });
+		const child = new GroupChild(spawnDetachedGroup());
 		const signals: Array<NodeJS.Signals> = [];
+		const killed = createDeferred<undefined>();
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
@@ -860,6 +911,8 @@ void describe("background watcher timeout budgets", () => {
 					signals.push(signal);
 
 					if (signal === "SIGKILL") {
+						killed.resolve(undefined);
+
 						try {
 							process.kill(-pidOf(child), signal);
 						} catch {}
@@ -870,7 +923,7 @@ void describe("background watcher timeout budgets", () => {
 			{ timeoutKillEscalationMs: 300 },
 		);
 
-		await sleep(1800);
+		await settleWithin(killed.promise, 5000, "the SIGKILL escalation");
 		assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
 
 		child.emit("exit", 137);
@@ -879,9 +932,9 @@ void describe("background watcher timeout budgets", () => {
 	});
 	void it("escalates against a child that publishes a done sidecar but does not die", async () => {
 		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		Object.defineProperty(child, "pid", { value: spawnDetachedGroup() });
+		const child = new GroupChild(spawnDetachedGroup());
 		const signals: Array<NodeJS.Signals> = [];
+		const killed = createDeferred<undefined>();
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
@@ -894,6 +947,8 @@ void describe("background watcher timeout budgets", () => {
 					if (signal === "SIGTERM") writeSubagentExitSidecar(sessionFile, { type: "done" });
 
 					if (signal === "SIGKILL") {
+						killed.resolve(undefined);
+
 						try {
 							process.kill(-pidOf(child), signal);
 						} catch {}
@@ -904,7 +959,7 @@ void describe("background watcher timeout budgets", () => {
 			{ timeoutKillEscalationMs: 300 },
 		);
 
-		await sleep(1800);
+		await settleWithin(killed.promise, 5000, "the SIGKILL escalation");
 		assert.deepEqual(
 			signals,
 			["SIGTERM", "SIGKILL"],
@@ -914,7 +969,8 @@ void describe("background watcher timeout budgets", () => {
 		child.emit("exit", 0);
 		await settleWithin(resultPromise, 5000, "publishing-but-alive child");
 	});
-	void it("does not escalate once the child's process group is gone", async () => {
+	void it("does not escalate once the child's process group is gone", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000 });
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: Array<NodeJS.Signals> = [];
@@ -932,10 +988,10 @@ void describe("background watcher timeout budgets", () => {
 			{ timeoutKillEscalationMs: 300 },
 		);
 
-		await sleep(1800);
+		advance(t.mock.timers, 1800);
 		assert.deepEqual(signals, ["SIGTERM"], "a dead process group must not be signalled again");
 
 		child.emit("exit", 143);
-		await settleWithin(resultPromise, 5000, "already-dead child");
+		await resultPromise;
 	});
 });

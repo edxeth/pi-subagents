@@ -84,35 +84,6 @@
 				"pi-free/no-export-type-side-effects": "error",
 				"pi-free/no-unseen-load": "error"
 			}
-		},
-		{
-			"files": [
-				"test/launch/**",
-				"src/launch/test/**",
-				"src/worktree/test/**",
-				"test/worktree/**",
-				"src/mux/test/**",
-				"test/mux/**",
-				"test/vf/**",
-				"test/agents/**",
-				"test/session/**",
-				"src/vf/**",
-				"src/agents/test/**",
-				"scripts/**",
-				"test/*.test.ts",
-				"test/tools/**",
-				"src/tools/test/**",
-				"src/session/test/**",
-				"src/runtime/test/**"
-			],
-			"rules": {
-				"landmines-testing/no-fixed-sleep": "error",
-				"landmines-testing/no-flake-masking": "error",
-				"landmines-testing/no-test-doubles": "error",
-				"test-honesty/no-replaced-dependencies": "error",
-				"test-honesty/no-fixed-sleep-anywhere": "error",
-				"test-honesty/no-test-time-limits": "error"
-			}
 		}
 	],
 	"jsPlugins": [
@@ -199,6 +170,12 @@
 		"landmines-structure/test-file-names": "error",
 		"landmines-structure/package-exports": "error",
 		"landmines-testing/strict-msw": "error",
-		"landmines-testing/no-unsignaled-poll": "error"
+		"landmines-testing/no-unsignaled-poll": "error",
+		"landmines-testing/no-fixed-sleep": "error",
+		"landmines-testing/no-flake-masking": "error",
+		"landmines-testing/no-test-doubles": "error",
+		"test-honesty/no-replaced-dependencies": "error",
+		"test-honesty/no-fixed-sleep-anywhere": "error",
+		"test-honesty/no-test-time-limits": "error"
 	}
 }

@@ -58,10 +58,6 @@ export function createDeferred<T>() {
 	return deferred;
 }
 
-export function sleep(ms: number) {
-	return new Promise<void>((resolve) => setTimeout(resolve, ms));
-}
-
 export function assertNoNetwork(t: TestContext, what: string) {
 	const fetchSpy = t.mock.method(globalThis, "fetch");
 	t.after(() => assert.equal(fetchSpy.mock.callCount(), 0, `${what} must not reach the network`));

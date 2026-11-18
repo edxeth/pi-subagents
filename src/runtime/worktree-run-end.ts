@@ -13,6 +13,7 @@ import { proveStopped, type StopProofOptions } from "./worktree-stop-proof.ts";
 
 export interface WorktreeRunEndOptions extends StopProofOptions {
 	captureHooks?: CaptureHooks;
+	onTakeOver?: (phase: RunEndPhaseKind) => void;
 }
 
 type RunEndPhase =
@@ -22,11 +23,14 @@ type RunEndPhase =
 	| { kind: "done" }
 	| { kind: "given-up"; note: string; relinquished: Promise<string> };
 
+type RunEndPhaseKind = RunEndPhase["kind"];
+
 interface RunEnd {
 	phase: RunEndPhase;
 	startFailure?: string;
 	deadline?: { at: number; reason: string };
 	work: Set<Promise<void>>;
+	onTakeOver?: (phase: RunEndPhaseKind) => void;
 }
 
 declare global {
@@ -217,7 +221,7 @@ export async function watchWorktreeRun(
 
 	if (!worktree) return watch();
 
-	const runEnd: RunEnd = { phase: { kind: "watching" }, work: new Set() };
+	const runEnd: RunEnd = { phase: { kind: "watching" }, work: new Set(), onTakeOver: options.onTakeOver };
 
 	runEnds.set(worktree, runEnd);
 
@@ -248,6 +252,8 @@ export async function watchWorktreeRun(
 async function takeOver(worktree: RunningChildWorktree, note: string, writeStopping: boolean) {
 	const runEnd = runEndOf(worktree);
 	const { phase } = runEnd;
+
+	runEnd.onTakeOver?.(phase.kind);
 
 	if (phase.kind === "capturing") {
 		await phase.settled;

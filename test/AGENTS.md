@@ -34,3 +34,4 @@
 - To prove the inbox receiver did not act, wait for its passes (`onPass` of `MessageReceiverOptions`), not for a time.
 - A single `mock.timers.tick(ms)` does not run a timer that its own callback re-arms; tick in 1 ms steps.
 - To prove that a poller does nothing, mock `setInterval` and tick the poll instead of sleeping.
+- To prove that shutdown waits for a worktree run end in flight, await `onTakeOver` of the `watchWorktreeRun` options and assert the phase it found; never wait a fixed time.

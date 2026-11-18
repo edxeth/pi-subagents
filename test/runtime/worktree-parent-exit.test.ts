@@ -228,6 +228,7 @@ void describe("worktree children at parent exit", () => {
 		running.abortController = new AbortController();
 		const indexUpdated = deferred<undefined>();
 		const resumeCapture = deferred<undefined>();
+		const takenOver = deferred<string>();
 		running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
 			captureHooks: {
 				afterIndexUpdate: () => {
@@ -236,6 +237,7 @@ void describe("worktree children at parent exit", () => {
 					return resumeCapture.promise;
 				},
 			},
+			onTakeOver: (phase) => takenOver.resolve(phase),
 		});
 		const { record, recordsFolder } = worktreeOf(running);
 		await indexUpdated.promise;
@@ -247,8 +249,7 @@ void describe("worktree children at parent exit", () => {
 			shutdownReturned = true;
 		})();
 
-		await new Promise((resolve) => setTimeout(resolve, 200));
-
+		assert.equal(await takenOver.promise, "capturing", "shutdown takes the run over while its capture runs");
 		assert.equal(shutdownReturned, false, "shutdown waits for the capture in flight");
 		assert.ok(existsSync(join(recordsFolder, "claim")), "the claim is held while the capture runs");
 		resumeCapture.resolve(undefined);
@@ -338,7 +339,10 @@ void describe("worktree children at parent exit", () => {
 		const fixture = startWriter("background", "\nparent-close-policy: continue");
 		const running = await launchExited(fixture);
 		const { recordsFolder } = worktreeOf(running);
-		running.completionPromise = watchWorktreeRun(running, () => new Promise<SubagentResult>(() => {}));
+		const takenOver = deferred<string>();
+		running.completionPromise = watchWorktreeRun(running, () => new Promise<SubagentResult>(() => {}), {
+			onTakeOver: (phase) => takenOver.resolve(phase),
+		});
 		await recordSays(recordsFolder, "running");
 		openWrapUp(running);
 		useFakePi("cat > /dev/null");
@@ -355,9 +359,9 @@ void describe("worktree children at parent exit", () => {
 				handedOver = true;
 			})();
 
+			assert.equal(await takenOver.promise, "watching", "the hand-over takes the run over while it still runs");
 			restarting.release();
 			await started.reached;
-			await new Promise((resolve) => setTimeout(resolve, 100));
 
 			assert.equal(handedOver, false, "the hand-over waits for the restart in flight");
 			assert.ok(existsSync(join(recordsFolder, "claim")), "the claim is held while the restart runs");
@@ -382,10 +386,12 @@ void describe("worktree children at parent exit", () => {
 		running.abortController = new AbortController();
 		const { recordsFolder } = worktreeOf(running);
 		const held = holdRecordWrite(recordsFolder, "stopping");
+		const takenOver = deferred<string>();
 
 		try {
 			running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
 				isGone: () => Promise.resolve(true),
+				onTakeOver: (phase) => takenOver.resolve(phase),
 			});
 			limitWorktreeRunEnd(running, Date.now() - 1, "the parent exited and its shutdown budget ran out");
 			await held.reached;
@@ -396,7 +402,7 @@ void describe("worktree children at parent exit", () => {
 				shutdownReturned = true;
 			})();
 
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			assert.equal(await takenOver.promise, "given-up", "shutdown takes over the give-up in flight");
 
 			assert.equal(shutdownReturned, false, "shutdown waits for the give-up in flight");
 			held.release();

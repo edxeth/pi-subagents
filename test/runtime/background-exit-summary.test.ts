@@ -1,5 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mock } from "node:test";
 import {
 	buildBackgroundCancellationResult,
@@ -17,7 +18,6 @@ import {
 	describe,
 	it,
 	rmSync,
-	sleep,
 	waitUntil,
 } from "../support/index.ts";
 
@@ -29,6 +29,15 @@ function pidOf(child: ChildProcess) {
 	if (child.pid === undefined) throw new Error("The spawned child has no pid.");
 
 	return child.pid;
+}
+
+class GroupChild extends ChildProcess {
+	override readonly pid: number;
+
+	constructor(pid: number) {
+		super();
+		this.pid = pid;
+	}
 }
 
 function spawnDetachedGroup() {
@@ -254,8 +263,8 @@ void describe("background exit summary and reap", () => {
 
 						wrapUpChild.emit("exit", signal === "SIGKILL" ? 137 : 143);
 					},
-					async restartForTimeoutWrapUp(current) {
-						await sleep(900);
+					async restartForTimeoutWrapUp(current, restartSignal) {
+						await once(restartSignal, "abort");
 						current.childProcess = wrapUpChild;
 						setTimeout(() => wrapUpChild.emit("exit", 0), 20);
 					},
@@ -275,8 +284,7 @@ void describe("background exit summary and reap", () => {
 	void it("records the kill failure when a timed-out replacement group survives escalation", async () => {
 		const sessionFile = makeSession();
 		const firstChild = new ChildProcess();
-		const wrapUpChild = new ChildProcess();
-		Object.defineProperty(wrapUpChild, "pid", { value: spawnDetachedGroup() });
+		const wrapUpChild = new GroupChild(spawnDetachedGroup());
 		const signals: Array<NodeJS.Signals> = [];
 
 		const running = makeRunning(
@@ -303,8 +311,8 @@ void describe("background exit summary and reap", () => {
 							return;
 						}
 					},
-					async restartForTimeoutWrapUp(current) {
-						await sleep(900);
+					async restartForTimeoutWrapUp(current, restartSignal) {
+						await once(restartSignal, "abort");
 						current.childProcess = wrapUpChild;
 					},
 				},
@@ -390,8 +398,7 @@ void describe("background exit summary and reap", () => {
 
 	void it("falls back to killing the child directly when abort cannot signal the group", async () => {
 		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		Object.defineProperty(child, "pid", { value: 999_999_999 });
+		const child = new GroupChild(999_999_999);
 		const kill = mock.method(child, "kill");
 
 		const running = makeRunning(sessionFile, child, {});
