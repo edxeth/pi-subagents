@@ -82,6 +82,7 @@ export function registerDelegatedCacheWarming(
 	pi: ExtensionAPI,
 	lifetime: AbortSignal,
 	isLegacyCoordinatorStop: () => boolean,
+	readSettings: () => ReturnType<ExtensionAPI["getSettings"]> = () => pi.getSettings(),
 ) {
 	if (!Value.Check(REQUIRED_EXTENSION_API_SCHEMA, pi)) return undefined;
 	let ctx: ExtensionContext | undefined;
@@ -102,9 +103,9 @@ export function registerDelegatedCacheWarming(
 		return compatibility.kind === "supported" ? compatibility.native : undefined;
 	}
 
-	const mode = () => loadedNative()?.getCacheWarmingMode(pi.getSettings()) ?? "off";
+	const mode = () => loadedNative()?.getCacheWarmingMode(readSettings()) ?? "off";
 
-	const configuredMode = () => SettingsManager.inMemory(pi.getSettings()).getCacheWarmingMode();
+	const configuredMode = () => SettingsManager.inMemory(readSettings()).getCacheWarmingMode();
 
 	const warmer = new DelegatedCacheWarmer({
 		getMode: mode,

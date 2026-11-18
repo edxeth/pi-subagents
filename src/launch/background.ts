@@ -6,7 +6,7 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { buildPiPromptArgs, type PersistedVerifierRunLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
-import type { BackgroundChildProcess, RunningSubagent, SubagentParamsInput } from "../types.ts";
+import type { BackgroundChildProcess, RunningChildWorktree, RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { startHostedBackgroundChild } from "./background-host.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "./child-command.ts";
@@ -41,6 +41,7 @@ import { type ProvisionedChildWorktree, runDiscardingOnFailure, runningChildWork
 
 export interface BackgroundLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
+	writeWorktreeRecord?: RunningChildWorktree["writeRecord"];
 }
 
 interface BackgroundLaunchPlan {
@@ -208,7 +209,7 @@ function buildBackgroundRunningRecord(
 		launchMetadata: launch.launchMetadata,
 		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
 		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
-		worktree: runningChildWorktree(launch.worktree),
+		worktree: runningChildWorktree(launch.worktree, runtime.writeWorktreeRecord),
 		worktreeFallback: launch.worktreeFallback,
 	};
 

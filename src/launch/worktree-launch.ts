@@ -310,7 +310,10 @@ export async function childSkillLaunchArgs(
 	});
 }
 
-export function runningChildWorktree(worktree: LaunchedChildWorktree | undefined) {
+export function runningChildWorktree(
+	worktree: LaunchedChildWorktree | undefined,
+	writeRecord?: RunningChildWorktree["writeRecord"],
+) {
 	if (!worktree) return undefined;
 
 	return {
@@ -318,5 +321,6 @@ export function runningChildWorktree(worktree: LaunchedChildWorktree | undefined
 		record: worktree.created.record,
 		recordsFolder: worktree.created.recordsFolder,
 		commonDir: worktree.metadata.commonDir,
+		writeRecord,
 	} satisfies RunningChildWorktree;
 }

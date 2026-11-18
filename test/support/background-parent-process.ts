@@ -163,10 +163,17 @@ export default function (pi) {
 `;
 }
 
-function childProviderSource(requestLog: string, pidFile: string, script: ChildScript) {
+function signalRecorderSource(signalLog: string | undefined) {
+	if (!signalLog) return "";
+
+	return `for (const name of ["SIGTERM", "SIGWINCH"]) process.on(name, () => appendFileSync(${JSON.stringify(signalLog)}, name + "\\n"));
+`;
+}
+
+function childProviderSource(requestLog: string, pidFile: string, script: ChildScript, signalLog: string | undefined) {
 	return `${header(requestLog)}
 writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-
+${signalRecorderSource(signalLog)}
 function stall(signal) {
 	const stream = new AssistantMessageEventStream();
 	// A pending model call holds no handle; this one keeps the process alive as a real request would.
@@ -198,6 +205,16 @@ export default function (pi) {
 			}
 			return reply([{ type: "text", text: ${JSON.stringify(CHILD_REPORT)} + " Last message: " + newest }], "stop");
 		},
+	});
+}
+`;
+}
+
+function settleMarkerSource(settleLog: string) {
+	return `import { appendFileSync } from "node:fs";
+export default function (pi) {
+	pi.on("agent_before_settle", () => {
+		appendFileSync(${JSON.stringify(settleLog)}, "settle\\n");
 	});
 }
 `;
@@ -250,6 +267,8 @@ export interface ParentRun {
 	parentRequests(): string[];
 	childRequests(): string[];
 	childPid(): number | undefined;
+	settleBoundaries(): number;
+	childSignals(): string[];
 	sessionFile: string | undefined;
 	childSessionFile(): string | undefined;
 	parentEntries(): SessionEntry[];
@@ -300,6 +319,9 @@ export function startBackgroundParent(options: ParentRunOptions) {
 	const childProvider = join(dir, "child-provider.mjs");
 	const sessionDir = join(dir, "sessions");
 	const notesFile = join(dir, "import-notes.txt");
+	const settleMarker = join(dir, "settle-marker.mjs");
+	const settleLog = join(dir, "settle-boundaries.log");
+	const childSignalLog = options.childClosePolicy === "continue" ? join(dir, "child-signals.log") : undefined;
 
 	if (options.streamPastReport === "mixed-batch") writeFileSync(notesFile, "The import reads three tables.\n");
 
@@ -309,7 +331,8 @@ export function startBackgroundParent(options: ParentRunOptions) {
 			? streamingParentProviderSource(parentLog, childPidFile, notesFile, options.streamPastReport)
 			: parentProviderSource(parentLog),
 	);
-	writeFileSync(childProvider, childProviderSource(childLog, childPidFile, options.child));
+	writeFileSync(childProvider, childProviderSource(childLog, childPidFile, options.child, childSignalLog));
+	writeFileSync(settleMarker, settleMarkerSource(settleLog));
 	writeScoutAgent(join(agentDir, "agents"), childProvider, options.childTimeoutSeconds, options.childClosePolicy);
 
 	const env: NodeJS.ProcessEnv = { ...process.env };
@@ -341,6 +364,8 @@ export function startBackgroundParent(options: ParentRunOptions) {
 			"--no-skills",
 			"--no-context-files",
 			...(sessionFile ? ["-e", CHILD_EXTENSION] : []),
+			"-e",
+			settleMarker,
 			"-e",
 			PARENT_EXTENSION,
 			"-e",
@@ -375,6 +400,8 @@ export function startBackgroundParent(options: ParentRunOptions) {
 
 			return text ? Number(text) : undefined;
 		},
+		settleBoundaries: () => readLines(settleLog).length,
+		childSignals: () => (childSignalLog ? readLines(childSignalLog) : []),
 		childSessionFile() {
 			return sessionFile
 				? sessionFiles(sessionDir)

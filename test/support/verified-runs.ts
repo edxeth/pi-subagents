@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import {
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
 import { pointAtFakeVerifierRuntime } from "./fake-verifier-runtime.ts";
-import { createTestDir, sleep, writeExecutable } from "./fixture-kit.ts";
+import { createTestDir, writeExecutable } from "./fixture-kit.ts";
 
 const FAKE_PI = `
 import { execFileSync } from "node:child_process";
@@ -486,6 +487,6 @@ export async function waitForVerifiedRunState(runDir: string, state: string) {
 
 		if (Date.now() > deadline) throw new Error(`timed out waiting for state ${state}`);
 		// oxlint-disable-next-line no-await-in-loop -- poll: each manifest read must follow the previous sleep.
-		await sleep(100);
+		await delay(100);
 	}
 }

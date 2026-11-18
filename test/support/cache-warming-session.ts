@@ -28,6 +28,7 @@ import { type AdoptedJob, adoptJob } from "../../src/runtime/adopted-jobs.ts";
 import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
+import { assertNoNetwork } from "./fixture-kit.ts";
 
 interface CacheWarmingFixtureState {
 	toolExecutions: number;
@@ -67,9 +68,7 @@ export async function cacheWarmingSession(
 		piWarmsWaits?: boolean;
 	} = {},
 ) {
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in cache-warming tests");
-	});
+	assertNoNetwork(t, "a cache-warming test");
 	const dir = await mkdtemp(join(tmpdir(), "pi-cache-warming-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const savedEnv = new Map<string, string | undefined>();
@@ -93,11 +92,9 @@ export async function cacheWarmingSession(
 		defaultTools: [],
 	});
 
-	const cacheWarming = options.cacheWarming ?? "streaming";
+	const cacheWarming = options.cacheWarming ?? (options.piWarmsWaits ? "idle" : "streaming");
 
 	if (cacheWarming !== "unset") settings.setCacheWarmingMode(cacheWarming);
-
-	if (options.piWarmsWaits) t.mock.method(settings, "getCacheWarmingMode", () => "idle");
 
 	const model: Model<Api> = {
 		id: "offline",
@@ -174,7 +171,13 @@ export async function cacheWarmingSession(
 			...(options.extension ? [options.extension] : []),
 			(pi) => {
 				if (options.childIdentity) subagentsExtension(pi);
-				else binding = registerDelegatedCacheWarming(pi, lifetime.signal, () => state.legacyStop);
+				else
+					binding = registerDelegatedCacheWarming(
+						pi,
+						lifetime.signal,
+						() => state.legacyStop,
+						options.piWarmsWaits ? () => ({ ...pi.getSettings(), cacheWarming: "streaming" }) : undefined,
+					);
 				pi.on("before_provider_headers", (event) => {
 					if (state.hookFailure === "header") throw new Error("header hook failed");
 					event.headers["x-test-dynamic"] = String(++state.headerCalls);

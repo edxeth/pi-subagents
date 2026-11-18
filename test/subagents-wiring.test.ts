@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { readdirSync, realpathSync } from "node:fs";
-import { mock } from "node:test";
 import { dirname, resolve as resolvePath } from "node:path";
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
 import type { BeforeAgentStartEventResult, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
@@ -14,7 +13,7 @@ import {
 } from "../src/runtime/state.ts";
 import { getArtifactProjectName } from "../src/artifact-storage.ts";
 import { jobRecordsDir, writeJobRecord } from "../src/runtime/background-job-records.ts";
-import { readVerifiedRunDeliveryReceipt, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
+import { readVerifiedRunDeliveryReceipt, verifiedRunFilePaths, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import {
 	afterEach,
 	assert,
@@ -25,6 +24,7 @@ import {
 	join,
 	mkdirSync,
 	readFileSync,
+	waitUntil,
 	writeFileSync,
 } from "./support/index.ts";
 import { extensionContext, recordingUi, toolContext } from "./support/extension-context.ts";
@@ -33,45 +33,26 @@ import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
 import { beforeAgentStartEvent, messageEndEvent, toolCallEvent, turnStartEvent } from "./tools/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
 import { rendererTheme } from "./support/theme.ts";
-import { adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
+import { ADOPTION_SESSION_ID, adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
 import { createCommittedRepository, isolateGitForSuite } from "./support/git-repository.ts";
 
 isolateAmbientSpawnGrant();
-
-interface ChildHeaderStub {
-	parentSession?: string;
-}
 
 function statusWidgets(ui: { widgets: Array<{ key: string; content: unknown }> }) {
 	return ui.widgets.filter((widget) => widget.key === "subagent-status");
 }
 
-async function until(condition: () => boolean, timeoutMs = 6000) {
-	const deadline = Date.now() + timeoutMs;
+const UNTIL_MS = 6000;
 
-	const probe = async () => {
-		if (condition()) return true;
-
-		if (Date.now() >= deadline) return condition();
-
-		await new Promise((resolve) => setTimeout(resolve, 50));
-
-		return probe();
-	};
-
-	return probe();
-}
+const DELIVERY_CONFIRMATION_MS = 15_000;
 
 function adoptionCtx(
 	dir: string,
-	overrides: { mode?: "print"; sessionFile?: string; ui?: ReturnType<typeof recordingUi> } = {},
+	overrides: { mode?: "print"; persisted?: boolean; ui?: ReturnType<typeof recordingUi> } = {},
 ) {
-	const sessionManager = SessionManager.inMemory(dir);
-	Object.defineProperty(sessionManager, "getSessionId", { value: () => "session-origin" });
-
-	if (overrides.sessionFile !== undefined) {
-		Object.defineProperty(sessionManager, "getSessionFile", { value: () => overrides.sessionFile });
-	}
+	const sessionManager = overrides.persisted
+		? SessionManager.create(dir, join(dir, "sessions"), { id: ADOPTION_SESSION_ID })
+		: SessionManager.inMemory(dir, { id: ADOPTION_SESSION_ID });
 
 	return extensionContext({
 		cwd: dir,
@@ -179,11 +160,11 @@ function listSourceFiles(root: string) {
 		.map((entry) => join(entry.parentPath, entry.name));
 }
 
-function makeHostWithAgent(dir: string, frontmatter: string) {
+function makeHostWithAgent(dir: string, frontmatter: string, options: Parameters<typeof subagentsExtension>[1] = {}) {
 	writeAgent(makeAgentsRoot(dir), "worker.md", frontmatter);
 	const host = new SubagentsExtensionHost();
 
-	subagentsExtension(host.api);
+	subagentsExtension(host.api, options);
 
 	return host;
 }
@@ -409,9 +390,9 @@ void describe("subagents extension wiring", () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
 			const host = new SubagentsExtensionHost();
-			const header: ChildHeaderStub = {};
 			const sessionManager = SessionManager.inMemory(dir);
-			Object.defineProperty(sessionManager, "getHeader", { value: () => header });
+			const header = sessionManager.getHeader();
+			assert.ok(header, "an in-memory session has a header");
 			const ctx = extensionContext({ cwd: dir, hasUI: false, sessionManager });
 			subagentsExtension(host.api);
 
@@ -428,11 +409,6 @@ void describe("subagents extension wiring", () => {
 			header.parentSession = "/parent/original.jsonl";
 			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
 			assert.equal(header.parentSession, "/parent/original.jsonl");
-
-			const headerless = SessionManager.inMemory(dir);
-			Object.defineProperty(headerless, "getHeader", { value: undefined });
-			const headerlessCtx = extensionContext({ cwd: dir, hasUI: false, sessionManager: headerless });
-			await assert.doesNotReject(() => host.emitAndCollect({ type: "session_start", reason: "reload" }, headerlessCtx));
 
 			await host.shutdownSession(ctx);
 		});
@@ -556,7 +532,7 @@ void describe("subagents extension wiring", () => {
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 
-			assert.ok(await until(() => host.sentMessages.length > 0), "the settled run was never delivered");
+			await waitUntil(() => host.sentMessages.length > 0, "the settled run was never delivered", UNTIL_MS);
 			const sent = host.sentMessages[0];
 			assert.equal(sent?.message.customType, "subagent_result");
 			assert.equal(sent?.options?.triggerTurn, true);
@@ -576,7 +552,7 @@ void describe("subagents extension wiring", () => {
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 
-			assert.ok(await until(() => host.sentMessages.length > 0), "the settled run was never delivered");
+			await waitUntil(() => host.sentMessages.length > 0, "the settled run was never delivered", UNTIL_MS);
 			assert.equal(host.sentMessages[0]?.options?.triggerTurn, false);
 
 			await host.shutdownSession(ctx);
@@ -587,16 +563,18 @@ void describe("subagents extension wiring", () => {
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
 			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
 			const runDir = seedSettledRun("run-adopt-3", dir);
-			const sessionFile = join(dir, "session.jsonl");
-			writeFileSync(sessionFile, "");
 			const host = new SubagentsExtensionHost();
-			const ctx = adoptionCtx(dir, { sessionFile });
+			const ctx = adoptionCtx(dir, { persisted: true });
 			subagentsExtension(host.api);
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 
-			assert.ok(await until(() => host.sentMessages.length > 0), "the settled run was never delivered");
-			await new Promise((resolve) => setTimeout(resolve, 5400));
+			await waitUntil(() => host.sentMessages.length > 0, "the settled run was never delivered", UNTIL_MS);
+			await waitUntil(
+				() => !existsSync(verifiedRunFilePaths(runDir).deliveryLease),
+				"the unconfirmed delivery's lease release",
+				DELIVERY_CONFIRMATION_MS,
+			);
 			assert.ok(!readVerifiedRunDeliveryReceipt(runDir));
 
 			await host.shutdownSession(ctx);
@@ -613,7 +591,7 @@ void describe("subagents extension wiring", () => {
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 
 			const refusal = () => ctx.ui.notifications.find((notice) => notice.message.includes("run-adopt-legacy"));
-			assert.ok(await until(() => refusal() !== undefined), "the refusal notice arrives");
+			await waitUntil(() => refusal() !== undefined, "the refusal notice arrives", UNTIL_MS);
 			assert.equal(refusal()?.type, "warning");
 			assert.match(
 				refusal()?.message ?? "",
@@ -647,7 +625,7 @@ void describe("subagents extension wiring", () => {
 				usable.ui.notifications.filter((notice) => notice.message.includes("run-adopt-legacy-stale"));
 
 			await host.emitAndCollect({ type: "session_start", reason: "reload" }, usable);
-			assert.ok(await until(() => refusals().length > 0), "the next start shows the refusal");
+			await waitUntil(() => refusals().length > 0, "the next start shows the refusal", UNTIL_MS);
 			await host.emitAndCollect({ type: "session_start", reason: "reload" }, usable);
 			assert.equal(refusals().length, 1, "exactly one notice once it was shown");
 
@@ -667,7 +645,7 @@ void describe("subagents extension wiring", () => {
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 
 			assert.equal(ctx.ui.notifications.length, 0, "the sweep runs after the startup turn, not inside session_start");
-			assert.ok(await until(() => ctx.ui.notifications.length > 0), "the sweep notice arrives");
+			await waitUntil(() => ctx.ui.notifications.length > 0, "the sweep notice arrives", UNTIL_MS);
 			assert.equal(ctx.ui.notifications.length, 1);
 			assert.equal(ctx.ui.notifications[0]?.type, "warning");
 			assert.ok(ctx.ui.notifications[0]?.message.includes(recordFile), ctx.ui.notifications[0]?.message);
@@ -692,7 +670,7 @@ void describe("subagents extension wiring", () => {
 			}
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, topCtx);
-			assert.ok(await until(() => topCtx.ui.notifications.length > 0), "the top-level sweep notice arrives");
+			await waitUntil(() => topCtx.ui.notifications.length > 0, "the top-level sweep notice arrives", UNTIL_MS);
 
 			assert.deepEqual(childCtx.ui.notifications, [], "the child session showed no sweep notice");
 			assert.deepEqual(readdirSync(dirname(child.recordFile)), ["record.json"]);
@@ -710,7 +688,7 @@ void describe("subagents extension wiring", () => {
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 
-			assert.ok(await until(() => ctx.ui.notifications.length > 0), "the failure notice arrives");
+			await waitUntil(() => ctx.ui.notifications.length > 0, "the failure notice arrives", UNTIL_MS);
 			assert.equal(ctx.ui.notifications[0]?.type, "error");
 			assert.match(ctx.ui.notifications[0]?.message ?? "", /leftover worktree sweep .* failed: ENOTDIR/);
 			assert.ok(ctx.ui.notifications[0]?.message.includes(namespace), ctx.ui.notifications[0]?.message);
@@ -743,7 +721,7 @@ void describe("subagents extension wiring", () => {
 								.find((line) => line.includes('"worktree-sweep.notice-undelivered"'))
 						: undefined;
 
-				assert.ok(await until(() => undelivered() !== undefined), "the undelivered notice reaches the trace log");
+				await waitUntil(() => undelivered() !== undefined, "the undelivered notice reaches the trace log", UNTIL_MS);
 				assert.ok(undelivered()?.includes(recordFile), undelivered());
 				assert.ok(undelivered()?.includes("ctx is stale"), undelivered());
 			} finally {
@@ -769,7 +747,11 @@ void describe("subagents extension wiring", () => {
 
 		void it("shows the background job sweep's notice on the session's screen, or on stderr when the session has no screen", async () => {
 			const dir = createTestDir();
-			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const warnings: string[] = [];
+
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works", {
+				warn: (message) => warnings.push(message),
+			});
 
 			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
 			const gone = await goneProcessBirth();
@@ -798,24 +780,18 @@ void describe("subagents extension wiring", () => {
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, screen);
 			const sweepNotice = () => screen.ui.notifications.find((item) => item.message.includes("j-0001"));
 
-			assert.ok(await until(() => sweepNotice() !== undefined), "the job sweep's notice arrives");
+			await waitUntil(() => sweepNotice() !== undefined, "the job sweep's notice arrives", UNTIL_MS);
 			assert.equal(sweepNotice()?.type, "info", JSON.stringify(screen.ui.notifications));
 			await host.shutdownSession(screen);
 
 			record();
-			const warnings: string[] = [];
-			const warn = mock.method(console, "warn", (message: string) => warnings.push(message));
 			const headless = makeCtx(dir);
 
-			try {
-				await host.emitAndCollect({ type: "session_start", reason: "startup" }, headless);
-				assert.ok(await until(() => warnings.length > 0), "the notice reaches stderr");
-				assert.ok(warnings[0].startsWith("[pi-subagents] "), warnings[0]);
-				assert.ok(warnings[0].includes("j-0001"), warnings[0]);
-				assert.deepEqual(headless.ui.notifications, []);
-			} finally {
-				warn.mock.restore();
-			}
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, headless);
+			await waitUntil(() => warnings.length > 0, "the notice reaches stderr", UNTIL_MS);
+			assert.ok(warnings[0].startsWith("[pi-subagents] "), warnings[0]);
+			assert.ok(warnings[0].includes("j-0001"), warnings[0]);
+			assert.deepEqual(headless.ui.notifications, []);
 
 			await host.shutdownSession(headless);
 		});

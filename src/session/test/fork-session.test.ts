@@ -25,7 +25,6 @@ import {
 	getStartedSubagentDetailsForTest,
 	getTerminalAssistantSummaryAfterLaunchForTest,
 	getTerminalAssistantSummaryForTest,
-	isMissingOptionalDependencyForTest,
 	markSubagentBatchBlockingForTest,
 	renderSubagentWidgetForTest,
 	resetSubagentStateForTest,
@@ -354,34 +353,6 @@ void describe("fork session launch behavior", () => {
 		assert.equal(cached.parentClosePolicy, "terminate");
 		assert.equal(cached.status, "completed");
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
-	});
-
-	void it("recognizes optional dependency resolution failures from node and bun-style errors", () => {
-		assert.equal(
-			isMissingOptionalDependencyForTest(
-				Object.assign(new Error("Cannot find module '@earendil-works/pi-tui' from '/tmp/ext.ts'"), {
-					code: "MODULE_NOT_FOUND",
-				}),
-				"@earendil-works/pi-tui",
-			),
-			true,
-		);
-		assert.equal(
-			isMissingOptionalDependencyForTest(
-				{
-					message: "Cannot find module '@earendil-works/pi-tui' from '/tmp/ext.ts'",
-				},
-				"@earendil-works/pi-tui",
-			),
-			true,
-		);
-		assert.equal(
-			isMissingOptionalDependencyForTest(
-				{ message: "Cannot find package 'typebox' imported from /tmp/ext.ts" },
-				"typebox",
-			),
-			true,
-		);
 	});
 
 	void it("returns an awaited result immediately when launched as blocking", async () => {

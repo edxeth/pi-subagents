@@ -8,7 +8,7 @@ import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
 import { writeVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { recordingParent } from "../runtime/parent-messages.ts";
-import { assert, createTestDir, sleep } from "../support/index.ts";
+import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import { storedHandedBackManifest, storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
 
 const STORED_RUN_ID = "vf-stored-notice";
@@ -127,13 +127,7 @@ void describe("verified-run provenance notice", () => {
 		assert.equal(sent.length, 0, "nothing is sent while the run is live");
 
 		writeVerifiedRunManifest(runDir, finished);
-		const deadline = Date.now() + 10_000;
-
-		while (sent.length === 0 && Date.now() < deadline) {
-			// oxlint-disable-next-line no-await-in-loop -- poll: each message check must follow the previous sleep.
-			await sleep(100);
-		}
-
+		await waitUntil(() => sent.length > 0, "the observer's notice", 10_000);
 		assert.equal(sent.length, 1, "the observer learns its watched run handed back a winner");
 		assert.equal(sent[0].options?.triggerTurn, false, "a notice never starts a turn");
 		assert.ok(sent[0].content.includes(`branch \`${WINNER_BRANCH}\``), "the notice names the handed-back branch");

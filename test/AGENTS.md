@@ -29,3 +29,5 @@
 - Fake a `ChildProcess` with a subclass that overrides `pid` or `kill`, never by patching an instance.
 - Tick the steer idle poll with `mock.timers` and `IDLE_POLL_MS` (`src/runtime/steer-survives-escape.ts`).
 - Fire a background job's time limit with `startJob({ armTimeLimit })`: faking `setTimeout` globally would also freeze `waitUntil`.
+- Guard against network access with `assertNoNetwork(t, what)` from `test/support/fixture-kit.ts`, never a replaced `fetch`; a fake HTTP API is a `node:http` server on port 0.
+- To hold or fail a worktree record write, launch with `RECORD_HOLDING_RUNTIME` from `test/support/worktree-run-end.ts` and use `holdRecordWrite`; never patch `fs`.

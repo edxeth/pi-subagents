@@ -18,11 +18,7 @@ import { installChildStateRecorder } from "../session/child-state-recorder.ts";
 import { installRunOpenMarker } from "../session/run-open-marker.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { type FinalContextSnapshot, getFinalContextSnapshot } from "./final-context-snapshot.ts";
-import {
-	isMissingOptionalDependency,
-	lazyTypeboxSchemas,
-	type ModuleResolutionFailure,
-} from "./optional-dependency.ts";
+import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { type CompactionAbortTakeover, installPiNativeRecovery } from "./pi-native-recovery.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
@@ -39,10 +35,6 @@ import { registerHostedTerminalStatus } from "./hosted-terminal-status.ts";
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
 
 const MAX_CONSECUTIVE_TOOL_BOUNDARY_ENDS = 3;
-
-export function isMissingOptionalDependencyForTest(error: ModuleResolutionFailure, id: string) {
-	return isMissingOptionalDependency(error, id);
-}
 
 const doneSchemas = lazyTypeboxSchemas((Type) => ({
 	terminatingResult: Type.Object({ terminate: Type.Literal(true) }),

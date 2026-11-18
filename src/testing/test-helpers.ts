@@ -23,7 +23,6 @@ import {
 import { parseEnvString } from "../launch/env.ts";
 import {
 	enforceAgentFrontmatter,
-	getSubagentAgentOverrideError,
 	getSubagentAgentRequirementError,
 	resolveSubagentBlocking,
 	resolveSubagentExtensions,
@@ -303,13 +302,6 @@ export function getSubagentToolsWarningForTest(tools?: string) {
 
 export function withToolWarningForTest(result: Parameters<typeof withToolWarning>[0], warningPrefix: string) {
 	return withToolWarning(result, warningPrefix);
-}
-
-export function getSubagentAgentOverrideErrorForTest(
-	params: Partial<SubagentParamsInput>,
-	agentDefs: AgentDefaults | null,
-) {
-	return getSubagentAgentOverrideError(params, agentDefs);
 }
 
 export function resolveSubagentBlockingForTest(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {

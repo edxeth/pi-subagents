@@ -18,7 +18,6 @@ import { extensionContext, toolContext } from "../support/extension-context.ts";
 import {
 	buildSubagentSessionTitleForTest,
 	getSessionArtifactDir,
-	getSubagentAgentOverrideErrorForTest,
 	getSubagentAgentRequirementErrorForTest,
 	getSubagentDisplayTitleForTest,
 	getSubagentNameErrorForTest,
@@ -106,44 +105,6 @@ void describe("ambient agents and runtime paths", () => {
 		assert.equal(unknown?.details.agent, "does-not-exist");
 	});
 
-	void it("ignores frontmatter-governed call-time duplicates for named agents", () => {
-		const defs = {
-			path: "/tmp/reviewer.md",
-			mode: "interactive" as const,
-			async: true,
-			cwd: "./agents/reviewer",
-		};
-
-		const override = getSubagentAgentOverrideErrorForTest(
-			{
-				agent: "reviewer",
-				background: true,
-				blocking: true,
-				model: "gpt-x",
-				systemPrompt: "override",
-				skills: "debugger",
-				tools: "bash",
-				cwd: "packages/worker",
-			},
-			defs,
-		);
-
-		assert.equal(override, null);
-	});
-
-	void it("allows redundant launch-time execution values that match named-agent frontmatter", () => {
-		const defs = {
-			path: "/tmp/reviewer.md",
-			mode: "background" as const,
-			async: true,
-		};
-
-		assert.equal(
-			getSubagentAgentOverrideErrorForTest({ agent: "reviewer", background: true, blocking: false }, defs),
-			null,
-		);
-	});
-
 	void it("derives session mode from agent frontmatter alone", () => {
 		const defs = {
 			path: "/tmp/reviewer.md",
@@ -176,20 +137,6 @@ void describe("ambient agents and runtime paths", () => {
 		assert.equal(resolveSubagentBlockingForTest({ blocking: true }, { async: true }), false);
 		assert.equal(resolveSubagentBlockingForTest({ blocking: false }, { async: false }), true);
 		assert.equal(resolveSubagentBlockingForTest({ blocking: true }, {}), false);
-
-		const blockingOverride = getSubagentAgentOverrideErrorForTest(
-			{ agent: "reviewer", async: false },
-			{ path: "/tmp/reviewer.md", mode: "interactive" },
-		);
-
-		assert.equal(blockingOverride, null);
-
-		const harmlessAsync = getSubagentAgentOverrideErrorForTest(
-			{ agent: "reviewer", async: true },
-			{ path: "/tmp/reviewer.md", mode: "interactive", async: true },
-		);
-
-		assert.equal(harmlessAsync, null);
 	});
 
 	void it("ignores named-agent duplicate fields before session checks", async () => {

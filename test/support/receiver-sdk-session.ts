@@ -13,10 +13,10 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
+import { installMessageReceiver, resetMessageReceiverForTest } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../../src/session/session-json.ts";
-import { createDeferred, type Deferred } from "./fixture-kit.ts";
+import { assertNoNetwork, createDeferred, type Deferred } from "./fixture-kit.ts";
 import { PARENT_INBOX } from "./message-receiver-harness.ts";
 
 const OFFLINE_MODEL: Model<Api> = {
@@ -77,9 +77,7 @@ function letterIdOf(value: JsonValue) {
 }
 
 export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOptions = {}) {
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in receiver session tests");
-	});
+	assertNoNetwork(t, "a receiver session test");
 	const dir = options.dir ?? (await mkdtemp(join(tmpdir(), "pi-receiver-session-")));
 
 	const childSession = join(dir, "child.jsonl");
@@ -294,10 +292,8 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 			const transcript = existsSync(childSession) ? readFileSync(childSession) : undefined;
 			const inboxCopy = join(dir, "inbox-at-crash");
 			cpSync(inbox, inboxCopy, { recursive: true });
-			globalThis.piSubagentsMessageReceiverV1?.active?.close();
-			globalThis.piSubagentsMessageReceiverV1 = undefined;
+			resetMessageReceiverForTest();
 			session.dispose();
-			await new Promise<void>((done) => setTimeout(done, POLL_MS * 5));
 			rmSync(childSession, { force: true });
 
 			if (transcript) writeFileSync(childSession, transcript);

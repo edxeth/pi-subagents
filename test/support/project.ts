@@ -74,7 +74,6 @@ export {
 	getResumeCwdForTest,
 	getShellReadyDelayMs,
 	getStartedSubagentDetailsForTest,
-	getSubagentAgentOverrideErrorForTest,
 	getSubagentAgentRequirementErrorForTest,
 	getSubagentChildProcessEnvForTest,
 	getSubagentDisplayTitleForTest,
@@ -124,4 +123,4 @@ export {
 
 export { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "../../src/tools/denied-tools.ts";
 
-export { default as subagentDoneExtension, isMissingOptionalDependencyForTest } from "../../src/tools/subagent-done.ts";
+export { default as subagentDoneExtension } from "../../src/tools/subagent-done.ts";

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { mock } from "node:test";
@@ -26,17 +28,15 @@ const freshKey = overlay ? "sk-ant-oat-fresh-offline-key" : "fresh-offline-key";
 
 const dir = await mkdtemp(join(tmpdir(), "pi-cache-sdk-"));
 
-const originalFetch = globalThis.fetch;
-
 const originalStream = sdk.ModelRuntime.prototype.streamSimple;
 
 const originalEmit = sdk.ExtensionRunner.prototype.emit;
 
-globalThis.fetch = () => {
-	throw new Error("NETWORK FORBIDDEN");
-};
+const fetchSpy = mock.method(globalThis, "fetch");
 
 let session;
+
+let server;
 
 let close = () => {};
 
@@ -48,16 +48,19 @@ try {
 	const transportErrors = [];
 	events.on("cache-test:transport-error", (error) => transportErrors.push(error));
 
-	if (overlay)
-		globalThis.fetch = async (input, init) => {
+	let baseUrl = "https://invalid.example";
+
+	if (overlay) {
+		const serve = async (request, response) => {
 			try {
-				const request = new Request(input, init);
-				assert.equal(new URL(request.url).hostname, "invalid.example");
-				const body = JSON.parse(await request.text());
+				const chunks = [];
+
+				for await (const chunk of request) chunks.push(chunk);
+				const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 				wireBodies.push(body);
 				calls.push({
-					key: request.headers.get("authorization")?.replace(/^Bearer /, ""),
-					nonce: request.headers.get("x-offline-nonce"),
+					key: request.headers.authorization?.replace(/^Bearer /, ""),
+					nonce: request.headers["x-offline-nonce"],
 					cap: body.max_tokens,
 				});
 
@@ -106,15 +109,22 @@ try {
 					{ type: "message_stop" },
 				];
 
-				return new Response(
-					streamEvents.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-					{ headers: { "content-type": "text/event-stream" } },
-				);
+				response.writeHead(200, { "content-type": "text/event-stream" });
+				response.end(streamEvents.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
 			} catch (error) {
 				transportErrors.push(String(error));
-				throw error;
+				response.writeHead(500);
+				response.end(String(error));
 			}
 		};
+
+		server = createServer((request, response) => {
+			void serve(request, response);
+		});
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		baseUrl = `http://127.0.0.1:${server.address().port}`;
+	}
 
 	let tools = 0;
 	let headers = 0;
@@ -137,7 +147,7 @@ try {
 		provider,
 		name: "Offline fixture",
 		api: "anthropic-messages",
-		baseUrl: "https://invalid.example",
+		baseUrl,
 		reasoning: false,
 		input: ["text"],
 		contextWindow: 1_000_000,
@@ -202,7 +212,7 @@ export default function(pi) {
 			: ""
  }
  if (process.argv.includes("--cache-offline-smoke")) {
-  globalThis.fetch = () => { throw new Error("NETWORK FORBIDDEN"); };
+  const fetchSpy = offlineClock.method(globalThis, "fetch");
   const sent = [];
   pi.events.on("cache-test:sent", request => sent.push(request));
   pi.on("before_agent_start", () => { offlineClock.timers.enable({apis:["Date","setTimeout"],now:0}); });
@@ -212,6 +222,7 @@ export default function(pi) {
    assert.equal(sent.length,2);
    assert.equal(sent[1].cap,1);
    assert.equal(sent[1].nonce,"2");
+   assert.equal(fetchSpy.mock.callCount(),0,"the offline smoke must not reach the network");
    pi.events.emit("cache-test:close",{});
    offlineClock.timers.reset();
    process.stdout.write("PASS bundled CLI offline cache replay\\n");
@@ -324,6 +335,11 @@ export default function(pi) {
 	assert.equal(sdk.ModelRuntime.prototype.streamSimple, originalStream);
 	assert.equal(sdk.ExtensionRunner.prototype.emit, originalEmit);
 	assert.deepEqual(errors, []);
+	assert.deepEqual(
+		fetchSpy.mock.calls.map((call) => new URL(new Request(call.arguments[0], call.arguments[1]).url).origin),
+		overlay ? calls.map(() => baseUrl) : [],
+		"requests reach only the local fixture server",
+	);
 	console.log(
 		`PASS Pi ${sdk.VERSION}${overlay ? ` + Claude overlay (${longRetention ? "long" : "short"} retention)` : ""}: file-loaded adapter, fresh auth, dynamic headers, payload hooks, usage and cleanup; no network calls.`,
 	);
@@ -374,6 +390,7 @@ export default function(pi) {
 	close();
 	session?.dispose();
 	mock.timers.reset();
-	globalThis.fetch = originalFetch;
+	fetchSpy.mock.restore();
+	server?.close();
 	await rm(dir, { recursive: true, force: true });
 }

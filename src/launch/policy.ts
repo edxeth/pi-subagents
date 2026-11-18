@@ -40,10 +40,6 @@ export function getSubagentAgentRequirementError(
 	return null;
 }
 
-export function getSubagentAgentOverrideError(_params: Partial<SubagentParamsInput>, _agentDefs: AgentDefaults | null) {
-	return null;
-}
-
 export function resolveSubagentBlocking(_params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	return agentDefs?.async === false;
 }

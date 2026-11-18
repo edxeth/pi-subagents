@@ -20,6 +20,7 @@ import { deliverCompletedSubagentResult } from "../../src/runtime/result-router.
 import { resetRuntimeStateForTest } from "../../src/runtime/state.ts";
 import { watchEscapeForSteers } from "../../src/runtime/steer-survives-escape.ts";
 import type { CompletedSubagentResult } from "../../src/types.ts";
+import { assertNoNetwork } from "./fixture-kit.ts";
 
 function completed(id: string) {
 	return {
@@ -133,9 +134,7 @@ export async function parentSession(
 	resetParentDeliveryForTest();
 	const dir = await mkdtemp(join(tmpdir(), "pi-steer-survives-escape-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in steer-survives-escape tests");
-	});
+	assertNoNetwork(t, "a steer-survives-escape test");
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",

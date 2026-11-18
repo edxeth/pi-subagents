@@ -201,8 +201,12 @@ function getBackgroundLaunchRuntime() {
 	} satisfies BackgroundLaunchRuntime;
 }
 
-export async function launchBackgroundSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext) {
-	const running = await launchBackgroundSubagentWithRuntime(params, ctx, getBackgroundLaunchRuntime());
+export async function launchBackgroundSubagent(
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	runtime = getBackgroundLaunchRuntime(),
+) {
+	const running = await launchBackgroundSubagentWithRuntime(params, ctx, runtime);
 	runningSubagents.set(running.id, running);
 
 	return running;

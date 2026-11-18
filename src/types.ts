@@ -190,6 +190,7 @@ export interface RunningChildWorktree {
 	record: WorktreeRecord;
 	recordsFolder: string;
 	commonDir: string;
+	writeRecord?: (folder: string, record: WorktreeRecord) => Promise<void>;
 }
 
 export interface StartedSubagentToolDetails {

@@ -4,7 +4,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { parentMessageSink } from "../src/runtime/parent-delivery.ts";
 import subagentsExtension from "../src/subagents.ts";
 import { writeVerifiedRunManifest } from "../src/vf/run/types.ts";
-import { afterEach, assert, createTestDir, describe, it } from "./support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "./support/index.ts";
 import { extensionContext } from "./support/extension-context.ts";
 import { resetSubagentStateForTest } from "./support/project.ts";
 import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
@@ -16,8 +16,7 @@ function startHost(dir: string) {
 	writeFileSync(join(agentsDir, "worker.md"), "---\nname: worker\ndescription: Works\n---\n\nBody.");
 	process.env.PI_CODING_AGENT_DIR = join(dir, "agent-root");
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
-	const sessionManager = SessionManager.inMemory(dir);
-	Object.defineProperty(sessionManager, "getSessionId", { value: () => ADOPTION_SESSION_ID });
+	const sessionManager = SessionManager.inMemory(dir, { id: ADOPTION_SESSION_ID });
 	const run = new AbortController();
 
 	const ctx = extensionContext({ cwd: dir, hasUI: false, sessionManager, isIdle: () => false, signal: run.signal });
@@ -32,19 +31,7 @@ function sendsOf(host: SubagentsExtensionHost, customType: string) {
 	return host.sentMessages.filter(({ message }) => message.customType === customType).map(({ options }) => options);
 }
 
-async function until(condition: () => boolean, timeoutMs = 6000) {
-	const deadline = Date.now() + timeoutMs;
-
-	const probe = async () => {
-		if (condition() || Date.now() >= deadline) return condition();
-
-		await new Promise((done) => setTimeout(done, 50));
-
-		return probe();
-	};
-
-	return probe();
-}
+const UNTIL_MS = 6000;
 
 const QUEUED_THEN_RECORDED = [
 	{ triggerTurn: true, deliverAs: "steer" },
@@ -82,7 +69,7 @@ void describe("Escape keeps child results in the real extension", () => {
 		await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 		await host.emitAndCollect({ type: "agent_start" }, ctx);
 		writeVerifiedRunManifest(runDir, { ...settled, lease });
-		assert.ok(await until(() => sendsOf(host, "subagent_result").length > 0), "the watcher delivered the result");
+		await waitUntil(() => sendsOf(host, "subagent_result").length > 0, "the watcher delivered the result", UNTIL_MS);
 
 		await host.emitAndCollect({ type: "agent_settled", aborted: true }, ctx);
 

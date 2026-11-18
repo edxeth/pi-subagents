@@ -92,7 +92,14 @@
 				"src/worktree/test/**",
 				"test/worktree/**",
 				"src/mux/test/**",
-				"test/mux/**"
+				"test/mux/**",
+				"test/vf/**",
+				"test/agents/**",
+				"test/session/**",
+				"src/vf/**",
+				"src/agents/test/**",
+				"scripts/**",
+				"test/*.test.ts"
 			],
 			"rules": {
 				"landmines-testing/no-fixed-sleep": "error",

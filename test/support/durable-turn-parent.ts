@@ -187,14 +187,8 @@ export function registerParentLifecycleCases(label: string, durableTurn: boolean
 		const run = start(t, "stall", durableTurn);
 		await waitUntil(() => run.childRequests().length > 0, RUN_MS, "the child's model request");
 
-		if (durableTurn)
-			await waitUntil(
-				() => run.parentEntries().some((entry) => entry.role === "toolResult"),
-				RUN_MS,
-				"the launch result",
-			);
+		if (durableTurn) await waitUntil(() => run.settleBoundaries() > 0, RUN_MS, "the parent's held settle boundary");
 
-		await new Promise((resolve) => setTimeout(resolve, 500));
 		const childPid = run.childPid();
 		assert.ok(childPid !== undefined && isLive(childPid), "the child runs");
 		const signalledAt = Date.now();
@@ -211,14 +205,8 @@ export function registerParentLifecycleCases(label: string, durableTurn: boolean
 		const run = start(t, "stall", durableTurn, undefined, false, undefined, "continue");
 		await waitUntil(() => run.childRequests().length > 0, RUN_MS, "the child's model request");
 
-		if (durableTurn)
-			await waitUntil(
-				() => run.parentEntries().some((entry) => entry.role === "toolResult"),
-				RUN_MS,
-				"the launch result",
-			);
+		if (durableTurn) await waitUntil(() => run.settleBoundaries() > 0, RUN_MS, "the parent's held settle boundary");
 
-		await new Promise((resolve) => setTimeout(resolve, 500));
 		const childPid = run.childPid();
 		assert.ok(childPid !== undefined && isLive(childPid), "the child runs");
 		const signalledAt = Date.now();
@@ -227,7 +215,13 @@ export function registerParentLifecycleCases(label: string, durableTurn: boolean
 
 		assert.ok(exit.at - signalledAt < PROMPT_EXIT_MS, `exited ${exit.at - signalledAt} ms after SIGTERM`);
 		assert.equal(exit.code, SIGTERM_EXIT_CODE, run.stderr());
-		await new Promise((resolve) => setTimeout(resolve, CHILD_STOP_MS));
+		process.kill(childPid, "SIGWINCH");
+		await waitUntil(
+			() => run.childSignals().includes("SIGWINCH"),
+			CHILD_STOP_MS,
+			"the child's receipt of a later probe signal",
+		);
+		assert.deepEqual(run.childSignals(), ["SIGWINCH"], "the parent sent the child no SIGTERM");
 		assert.ok(isLive(childPid), "the child keeps running (parent-close-policy: continue)");
 	});
 

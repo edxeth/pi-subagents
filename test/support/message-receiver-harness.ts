@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
@@ -5,7 +6,7 @@ import { createLetterId, inboxPathForSession, type Letter } from "../../src/sess
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
 import { extensionContext } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
-import { createTestDir, sleep } from "./fixture-kit.ts";
+import { createTestDir } from "./fixture-kit.ts";
 
 export function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
@@ -25,7 +26,7 @@ export async function waitFor(condition: () => boolean, what: string) {
 	while (!condition()) {
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
 		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
-		await sleep(5);
+		await delay(5);
 	}
 }
 

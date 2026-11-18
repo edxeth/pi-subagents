@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -13,7 +14,7 @@ import { cancelVerifiedRun, waitForVerifiedRunResult } from "../../src/vf/run/cl
 import { launchVerifiedFanOut, verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
 import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
-import { assert, createTestDir, sleep } from "../support/index.ts";
+import { assert, createTestDir } from "../support/index.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
@@ -135,7 +136,7 @@ async function waitForCaptures(captureDir: string, count: number) {
 		if (readdirSync(captureDir).filter((name) => name.startsWith("argv-")).length >= count) return;
 
 		// oxlint-disable-next-line no-await-in-loop -- poll: each look follows the previous sleep.
-		await sleep(100);
+		await delay(100);
 	}
 
 	throw new Error(`fewer than ${count} attempts started in ${captureDir}`);
@@ -153,7 +154,7 @@ async function waitForSupervisorExit(runDir: string) {
 		if (!isPidAlive(readVerifiedRunManifest(runDir).lease?.pid)) return;
 
 		// oxlint-disable-next-line no-await-in-loop -- poll: each look follows the previous sleep.
-		await sleep(100);
+		await delay(100);
 	}
 
 	throw new Error(`the supervisor of ${runDir} did not exit`);

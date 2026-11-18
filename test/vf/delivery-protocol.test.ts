@@ -18,8 +18,9 @@ import {
 import { getLiveSlotCount, resetSpawnWidthForTest } from "../../src/runtime/spawn-width.ts";
 import { resetSubagentStateForTest, runningSubagents, stopRunningSubagent } from "../../src/runtime/wiring.ts";
 import { moduleAbortController } from "../../src/runtime/state.ts";
+import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 import { recordingParent } from "../runtime/parent-messages.ts";
-import { assert, createTestDir, sleep } from "../support/index.ts";
+import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
@@ -155,7 +156,7 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(getLiveSlotCount(), 2, "the origin's watcher holds the fan-out slots");
 		assert.equal(messages.length, 0, "nothing delivered while candidates still run");
 		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		await sleep(1_000);
+		await waitUntil(() => getLiveSlotCount() === 0, "the adopted watcher's end", RUN_TIMEOUT);
 		assert.equal(messages.length, 1);
 		assert.match(messages[0].content, /Final report for VF-GOOD/);
 		assert.equal(getLiveSlotCount(), 0, "adopted watcher released its slots");
@@ -357,7 +358,7 @@ void describe("verified fan-out reattach", () => {
 		assert.ok(supervisorLease, "the supervisor claimed the run");
 		const supervisorPid = supervisorLease.pid;
 		process.kill(supervisorPid, "SIGKILL");
-		await sleep(300);
+		await waitUntil(() => !isPidAlive(supervisorPid), "the killed supervisor's exit", RUN_TIMEOUT);
 
 		writeFileSync(
 			join(runDir, "care.lease"),
@@ -381,11 +382,7 @@ void describe("verified fan-out reattach", () => {
 		respawnVerifiedSupervisor(runDir);
 		await waitForState(runDir, "running");
 
-		for (let i = 0; i < 50 && existsSync(join(runDir, "care.lease")); i += 1) {
-			// oxlint-disable-next-line no-await-in-loop -- poll: each file check must follow the previous sleep.
-			await sleep(100);
-		}
-
+		await waitUntil(() => !existsSync(join(runDir, "care.lease")), "the new supervisor's care lease release", 5_000);
 		assert.equal(existsSync(join(runDir, "care.lease")), false, "care lease released by the new supervisor");
 		await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
 		rmSync(artifactRoot, { recursive: true, force: true });

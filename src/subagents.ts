@@ -14,7 +14,6 @@ import {
 	loadAgentDefaults as loadAgentDefaultsFromDefinitions,
 } from "./agents/definitions.ts";
 import {
-	getSubagentAgentOverrideError,
 	getSubagentAgentRequirementError,
 	resolveSubagentBlocking,
 	resolveSubagentNoSession,
@@ -174,7 +173,7 @@ function applySubagentLineage(ctx: ExtensionContext) {
 	const parentSession = process.env.PI_SUBAGENT_PARENT_SESSION?.trim();
 
 	if (!parentSession) return;
-	const header = ctx.sessionManager.getHeader?.();
+	const header = ctx.sessionManager.getHeader();
 
 	if (!header || header.parentSession) return;
 	header.parentSession = parentSession;
@@ -271,9 +270,8 @@ function classifySubagentToolCall(event: ToolCallEvent) {
 	const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd) : null;
 
 	const agentError = getSubagentAgentRequirementError(input, agentDefs);
-	const agentOverrideError = getSubagentAgentOverrideError(input, agentDefs);
 
-	if (!agentError && !agentOverrideError) {
+	if (!agentError) {
 		if (resolveSubagentBlocking(input, agentDefs)) {
 			markSubagentBatchBlocking();
 		} else {
@@ -284,7 +282,9 @@ function classifySubagentToolCall(event: ToolCallEvent) {
 	return {} satisfies Record<string, never>;
 }
 
-export default function subagentsExtension(pi: ExtensionAPI) {
+export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (message: string) => void } = {}) {
+	const warn = options.warn ?? console.warn;
+
 	if (getEffectiveAgentDefinitions().length === 0) return;
 
 	publishRunningSubagentCount(() => runningSubagents.size);
@@ -320,7 +320,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 		);
 		scheduleLeftoverJobSweep(ctx, (message, level) => {
 			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "background-job-sweep");
-			else console.warn(`[pi-subagents] ${message}`);
+			else warn(`[pi-subagents] ${message}`);
 		});
 		scheduleHostedTerminalSweep();
 

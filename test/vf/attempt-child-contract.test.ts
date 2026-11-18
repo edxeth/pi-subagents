@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -11,7 +12,7 @@ import { WORKTREE_NOTE_SECTION } from "../../src/tools/worktree-child-hooks.ts";
 import { cancelVerifiedRun } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
-import { assert, createTestDir, sleep } from "../support/index.ts";
+import { assert, createTestDir } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";
@@ -79,7 +80,7 @@ async function readCaptures(captureDir: string, count: number) {
 		}
 
 		// oxlint-disable-next-line no-await-in-loop -- poll: each look follows the previous sleep.
-		await sleep(100);
+		await delay(100);
 	}
 
 	throw new Error(`fewer than ${count} attempts started in ${captureDir}`);

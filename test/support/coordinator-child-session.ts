@@ -22,7 +22,7 @@ import { getSubagentExitSidecarPath } from "../../src/session/exit-sidecar.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
 import subagentDoneExtension from "../../src/tools/subagent-done.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { createDeferred } from "./fixture-kit.ts";
+import { assertNoNetwork, createDeferred } from "./fixture-kit.ts";
 
 const OFFLINE_MODEL: Model<Api> = {
 	id: "offline",
@@ -75,9 +75,7 @@ interface CoordinatorChild {
 }
 
 export async function coordinatorChild(t: TestContext) {
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in coordinator child tests");
-	});
+	assertNoNetwork(t, "a coordinator child test");
 	resetRuntimeStateForTest(() => {});
 	const dir = await mkdtemp(join(tmpdir(), "pi-coordinator-child-"));
 	const savedEnv = new Map(CHILD_ENV_KEYS.map((key) => [key, process.env[key]]));

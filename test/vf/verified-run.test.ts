@@ -19,7 +19,8 @@ import {
 	resetSpawnWidthForTest,
 } from "../../src/runtime/spawn-width.ts";
 import { resetSubagentStateForTest, runningSubagents } from "../../src/runtime/wiring.ts";
-import { assert, createTestDir, sleep } from "../support/index.ts";
+import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
+import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
@@ -149,7 +150,7 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		const supervisorPid = running.lease?.pid;
 		assert.ok(supervisorPid, "supervisor lease recorded");
 		process.kill(supervisorPid, "SIGKILL");
-		await sleep(400);
+		await waitUntil(() => !isPidAlive(supervisorPid), "the killed supervisor's exit", RUN_TIMEOUT);
 		respawnVerifiedSupervisor(runDir);
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "completed", manifest.result?.failure?.message);
@@ -220,15 +221,11 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		assert.ok(result.deliveryId, "origin delivery carries a lease deliveryId");
 		assert.equal(result.deliveryId, `${runId}-g1`);
 		writeFileSync(join(parent, "parent-session.jsonl"), `{"deliveryId":"${result.deliveryId}"}\n`);
-		let receiptSeen = false;
-
-		for (let i = 0; i < 60 && !receiptSeen; i += 1) {
-			// oxlint-disable-next-line no-await-in-loop -- poll: each receipt check must follow the previous sleep.
-			await sleep(150);
-			receiptSeen = existsSync(verifiedRunFilePaths(runDir).deliveryReceipt);
-		}
-
-		assert.equal(receiptSeen, true, "receipt written after the deliveryId persisted in the origin session");
+		await waitUntil(
+			() => existsSync(verifiedRunFilePaths(runDir).deliveryReceipt),
+			"receipt written after the deliveryId persisted in the origin session",
+			9_000,
+		);
 		assert.equal(
 			existsSync(verifiedRunFilePaths(runDir).deliveryClaim),
 			false,

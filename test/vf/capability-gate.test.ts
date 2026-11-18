@@ -10,7 +10,7 @@ import {
 } from "../../src/vf/run/types.ts";
 import { defaultVerifierCachePath } from "../../src/vf/verifier/bridge.ts";
 import { fakeVerifierRuntimeRoot } from "../support/fake-verifier-runtime.ts";
-import { assert, createTestDir, sleep } from "../support/index.ts";
+import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import { describeVerifierCapabilityContract } from "../support/verifier-runtime-contract.ts";
 import {
 	buildSupervisedRun,
@@ -52,17 +52,8 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 
 		const readLeasePid = () => readVerifiedRunManifest(runDir).lease?.pid ?? 0;
 
-		const pollLeasePid = async (remaining: number) => {
-			const pid = readLeasePid();
-
-			if (pid > 0 || remaining <= 1) return pid;
-
-			await sleep(20);
-
-			return pollLeasePid(remaining - 1);
-		};
-
-		const supervisorPid = await pollLeasePid(100);
+		await waitUntil(() => readLeasePid() > 0, "the supervisor's run lease", RUN_TIMEOUT);
+		const supervisorPid = readLeasePid();
 
 		assert.ok(supervisorPid > 0, "the supervisor claimed the run lease");
 		let leadsOwnGroup = false;

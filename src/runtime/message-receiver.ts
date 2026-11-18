@@ -444,3 +444,8 @@ export function installMessageReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv,
 
 	return receiver;
 }
+
+export function resetMessageReceiverForTest() {
+	globalThis.piSubagentsMessageReceiverV1?.active?.close();
+	globalThis.piSubagentsMessageReceiverV1 = undefined;
+}

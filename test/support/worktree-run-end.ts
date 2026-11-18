@@ -1,10 +1,8 @@
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
-import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
+import { type BackgroundLaunchRuntime, launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "../../src/launch/interactive.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
+import { type WorktreeRecord, writeRecord } from "../../src/worktree/record.ts";
 import { assert, createTestDir, writeExecutable } from "./index.ts";
 import { type Fixture, launchContext, params, projectAgents, startFixture, writeAgent } from "./worktree-launch.ts";
 
@@ -22,10 +20,17 @@ export function startWriter(mode: "background" | "interactive", extra = "") {
 	return fixture;
 }
 
+export const RECORD_HOLDING_RUNTIME: BackgroundLaunchRuntime = {
+	getContextWindow: () => undefined,
+	writeWorktreeRecord: (folder, record) => heldWrite(folder, record),
+};
+
 export function launchBackground(fixture: Fixture) {
-	return launchBackgroundSubagentWithRuntime(params("writer"), launchContext(fixture.repo, fixture.parentSession), {
-		getContextWindow: () => undefined,
-	});
+	return launchBackgroundSubagentWithRuntime(
+		params("writer"),
+		launchContext(fixture.repo, fixture.parentSession),
+		RECORD_HOLDING_RUNTIME,
+	);
 }
 
 export function launchInteractive(fixture: Fixture) {
@@ -82,11 +87,26 @@ export function deferred<T>() {
 	return held;
 }
 
-interface RenameHost {
-	rename: (from: string, to: string) => Promise<void>;
+interface RecordHold {
+	state: string;
+	reached: Deferred<undefined>;
+	outcome: Deferred<Error | undefined>;
 }
 
-const fsPromises: RenameHost = createRequire(import.meta.url)("node:fs/promises");
+const recordHolds = new Map<string, Set<RecordHold>>();
+
+async function heldWrite(folder: string, record: WorktreeRecord) {
+	const hold = [...(recordHolds.get(folder) ?? [])].find((candidate) => candidate.state === record.state);
+
+	if (hold) {
+		hold.reached.resolve(undefined);
+		const error = await hold.outcome.promise;
+
+		if (error) throw error;
+	}
+
+	return writeRecord(folder, record);
+}
 
 interface HeldRecordWrite {
 	reached: Promise<void>;
@@ -95,31 +115,19 @@ interface HeldRecordWrite {
 }
 
 export function holdRecordWrite(recordsFolder: string, state: string) {
-	const original = fsPromises.rename;
-	const reached = deferred<undefined>();
-	const outcome = deferred<Error | undefined>();
-	const target = join(recordsFolder, "record.json");
-
-	fsPromises.rename = async (from, to) => {
-		if (to === target && readFileSync(from, "utf8").includes(`"state": "${state}"`)) {
-			reached.resolve(undefined);
-			const error = await outcome.promise;
-
-			if (error) throw error;
-		}
-
-		return original(from, to);
-	};
-
-	syncBuiltinESMExports();
+	const hold: RecordHold = { state, reached: deferred<undefined>(), outcome: deferred<Error | undefined>() };
+	const holds = recordHolds.get(recordsFolder) ?? new Set();
+	recordHolds.set(recordsFolder, holds);
+	holds.add(hold);
 
 	const held: HeldRecordWrite = {
-		reached: reached.promise,
-		release: (error) => outcome.resolve(error),
+		reached: hold.reached.promise,
+		release: (error) => hold.outcome.resolve(error),
 		restore: () => {
-			outcome.resolve(undefined);
-			fsPromises.rename = original;
-			syncBuiltinESMExports();
+			hold.outcome.resolve(undefined);
+			holds.delete(hold);
+
+			if (holds.size === 0) recordHolds.delete(recordsFolder);
 		},
 	};
 

@@ -35,6 +35,7 @@ import {
 	exitedResult,
 	holdRecordWrite,
 	launchInteractive,
+	RECORD_HOLDING_RUNTIME,
 	runEndNote,
 	startWriter,
 	useFakePi,
@@ -69,7 +70,13 @@ const CHANGE = "printf 'changed\\n' > top.txt";
 
 async function launchExited(fixture: Fixture) {
 	useFakePi(CHANGE_FILES);
-	const running = await launchBackgroundSubagent(params("writer"), launchContext(fixture.repo, fixture.parentSession));
+
+	const running = await launchBackgroundSubagent(
+		params("writer"),
+		launchContext(fixture.repo, fixture.parentSession),
+		RECORD_HOLDING_RUNTIME,
+	);
+
 	await childExited(running);
 
 	return running;

@@ -19,7 +19,7 @@ export function setWorktreeState(
 			lastCaptureCommit: lastCaptureCommit === undefined ? worktree.record.lastCaptureCommit : lastCaptureCommit,
 		};
 
-		await writeRecord(worktree.recordsFolder, record);
+		await (worktree.writeRecord ?? writeRecord)(worktree.recordsFolder, record);
 		worktree.record = record;
 	};
 

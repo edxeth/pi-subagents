@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ import {
 import { releaseAttemptClaims } from "../../src/vf/supervisor/attempt-worktrees.ts";
 import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
-import { assert, createTestDir, sleep } from "../support/index.ts";
+import { assert, createTestDir } from "../support/index.ts";
 import { provisionAttemptRun } from "../support/attempt-runs.ts";
 import { adoptFixtureGroup, killFixtureGroups } from "../support/process-groups.ts";
 import {
@@ -142,7 +143,7 @@ async function waitForRecord(
 		}
 
 		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous sleep.
-		await sleep(100);
+		await delay(100);
 	}
 }
 
