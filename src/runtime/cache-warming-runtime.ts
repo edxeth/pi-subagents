@@ -11,7 +11,6 @@ import {
 	type Model,
 	type ModelsSimpleStreamOptions,
 	type SimpleStreamOptions,
-	type Usage,
 } from "@earendil-works/pi-ai";
 import {
 	type ExtensionAPI,
@@ -39,7 +38,8 @@ export interface NativeCachePolicy {
 
 /** Native request-policy and notice primitives, not extension copies of their implementations. */
 export interface NativeCacheSupport extends NativeCachePolicy {
-	formatCacheWarmingUsage: (entry: { usage: Usage; note?: string }) => string;
+	/** Pi's notice text for the total cost of one or more back-to-back warms. */
+	formatCacheWarmingUsage: (totalCost: number) => string;
 	getProviderEnvValue: (name: string, env?: Record<string, string>) => string | undefined;
 	ThemedText: new (build: () => string, paddingX?: number, paddingY?: number) => Component;
 	getCacheWarmingMode: (settings: Settings) => "off" | "streaming" | "idle";
@@ -227,7 +227,7 @@ export function loadNativeCacheSupport(): NativeCacheCompatibility {
 			getCacheWarmingDelayMs,
 			getPromptCacheTtlMs,
 			isReplayable: isCacheWarmingReplayable,
-			formatCacheWarmingUsage: ({ usage, note }) => modules.value.cache.formatCacheWarmingUsage(usage.cost.total, note),
+			formatCacheWarmingUsage: (totalCost) => modules.value.cache.formatCacheWarmingUsage(totalCost),
 			ThemedText: modules.value.ui.ThemedText,
 			getProviderEnvValue: envHelper.value.getProviderEnvValue,
 			...settings.value,
@@ -250,10 +250,9 @@ interface NativeCacheProbe {
 	readonly holds: (native: NativeCacheSupport, harness: ProbeHarness) => boolean;
 }
 
-/** Fixtures the probes share: a probe model, an empty usage record, and one text node. */
+/** Fixtures the probes share: a probe model and one text node. */
 interface ProbeHarness {
 	readonly model: Model<Api>;
-	readonly usage: Usage;
 	readonly text: InstanceType<NativeCacheSupport["ThemedText"]>;
 }
 
@@ -272,16 +271,7 @@ function probeHarness(native: NativeCacheSupport): ProbeHarness {
 		cost: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
 	};
 
-	const usage: Usage = {
-		input: 0,
-		output: 0,
-		cacheRead: 0,
-		cacheWrite: 0,
-		totalTokens: 0,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-	};
-
-	return { model, usage, text: new native.ThemedText(() => "probe", 1, 0) };
+	return { model, text: new native.ThemedText(() => "probe", 1, 0) };
 }
 
 const NATIVE_CACHE_PROBES: readonly NativeCacheProbe[] = [
@@ -320,7 +310,7 @@ const NATIVE_CACHE_PROBES: readonly NativeCacheProbe[] = [
 	},
 	{
 		name: "usage renders as a string",
-		holds: (native, { usage }) => Value.Check(STRING_SCHEMA, native.formatCacheWarmingUsage({ usage })),
+		holds: (native) => Value.Check(STRING_SCHEMA, native.formatCacheWarmingUsage(0)),
 	},
 	{
 		name: "probe text is renderable",

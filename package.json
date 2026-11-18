@@ -55,6 +55,7 @@
 		"test:live-herdr-timeout-wrap-up": "node scripts/test-live-herdr-timeout-wrap-up.mjs",
 		"test:live-herdr-escape-result": "node scripts/test-live-herdr-escape-result.mjs",
 		"test:live-herdr-parent-message": "node scripts/test-live-herdr-parent-message.mjs",
+		"test:live-herdr-cache-warming": "node scripts/test-live-herdr-cache-warming.mjs",
 		"test:live-herdr-child-message": "node scripts/test-live-herdr-child-message.mjs",
 		"test:live-herdr-comms-matrix": "node scripts/test-live-herdr-comms-matrix.mjs",
 		"test:live-herdr-question": "node scripts/test-live-herdr-question.mjs",

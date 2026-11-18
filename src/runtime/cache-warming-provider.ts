@@ -26,7 +26,11 @@ import {
 	loadNativeCacheSupport,
 	observeCacheRuntime,
 } from "./cache-warming-runtime.ts";
-import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "./cache-warming-usage.ts";
+import {
+	cacheWarmTranscript,
+	createCacheWarmUsageRecorder,
+	registerCacheWarmUsageRenderer,
+} from "./cache-warming-usage.ts";
 import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 import { traceSubagentLaunch } from "../launch/trace.ts";
 import { cacheWarmingWork } from "./cache-warming-work.ts";
@@ -141,7 +145,7 @@ export function registerDelegatedCacheWarming(
 		fail: () => fallbackToNative("Pi's request observation contract could not be preserved."),
 	});
 
-	registerCacheWarmUsageRenderer(pi, loadedNative);
+	registerCacheWarmUsageRenderer(pi, loadedNative, () => ctx && cacheWarmTranscript(ctx, runner));
 
 	function bindSession(context: ExtensionContext): ExtensionRunner | undefined {
 		ctx = context;

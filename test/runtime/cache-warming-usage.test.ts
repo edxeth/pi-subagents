@@ -3,8 +3,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import * as fc from "fast-check";
 import { stripVTControlCharacters } from "node:util";
-import { type ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
+import type { Component } from "@earendil-works/pi-tui";
 import { resolveSessionArtifactPath } from "../../src/artifact-storage.ts";
 import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
 import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "../../src/runtime/cache-warming-usage.ts";
@@ -103,7 +105,11 @@ const zeroUsage: DelegatedWarmUsage = {
 
 void test("persisted all-zero usage reports unknown cache status and cost without changing accounting", () => {
 	const pi = new UsageSettingsApi(() => true);
-	registerCacheWarmUsageRenderer(pi, () => native);
+	registerCacheWarmUsageRenderer(
+		pi,
+		() => native,
+		() => undefined,
+	);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = rendererTheme();
@@ -138,7 +144,11 @@ void test("persisted all-zero usage reports unknown cache status and cost withou
 
 void test("any reported token counter preserves native success formatting even with zero cost", () => {
 	const pi = new UsageSettingsApi(() => true);
-	registerCacheWarmUsageRenderer(pi, () => native);
+	registerCacheWarmUsageRenderer(
+		pi,
+		() => native,
+		() => undefined,
+	);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = rendererTheme();
@@ -173,7 +183,11 @@ void test("supplemental usage is persisted outside context and rendered visibly"
 		ui: recordingUi({ setStatus: (_key, value) => statuses.push(value), notify: () => {} }),
 	});
 
-	registerCacheWarmUsageRenderer(pi, () => native);
+	registerCacheWarmUsageRenderer(
+		pi,
+		() => native,
+		() => undefined,
+	);
 	const recorder = createCacheWarmUsageRecorder(pi, ctx);
 	recorder.record(usage);
 	assert.deepEqual(pi.appendedEntries, [{ customType: "subagent_cache_warm_usage", data: usage }]);
@@ -246,7 +260,11 @@ void test("a late response stays with its original session and is visible on res
 void test("the notice shows Pi's formatted cost on one dim padded line and repaints after a theme change", () => {
 	const pi = new UsageSettingsApi(() => true);
 
-	registerCacheWarmUsageRenderer(pi, () => native);
+	registerCacheWarmUsageRenderer(
+		pi,
+		() => native,
+		() => undefined,
+	);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = new CountingTheme();
@@ -287,7 +305,11 @@ void test("notice visibility follows Pi's preference and never reports failed or
 	let enabled: boolean | undefined;
 	const pi = new UsageSettingsApi(() => enabled);
 
-	registerCacheWarmUsageRenderer(pi, () => native);
+	registerCacheWarmUsageRenderer(
+		pi,
+		() => native,
+		() => undefined,
+	);
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
 	const theme = rendererTheme();
@@ -322,4 +344,188 @@ void test("notice visibility follows Pi's preference and never reports failed or
 		);
 		enabled = undefined;
 	}
+});
+
+/** One step of a parent session while its delegated warms run, as entries appended to it. */
+type ChatStep =
+	| { kind: "warm"; cents: number }
+	| { kind: "cancelled warm" | "no-usage warm" | "shown message" | "hidden message" | "label" | "state" | "card" };
+
+/** A parent session and the chat lines its warms drew, rendered live in append order as Pi's chat does. */
+function liveChat() {
+	const session = SessionManager.inMemory();
+	// A label needs an entry to mark; this one draws nothing.
+	session.appendCustomMessageEntry("prompt", "start", false);
+	const pi = new UsageSettingsApi(() => true);
+
+	registerCacheWarmUsageRenderer(
+		pi,
+		() => native,
+		// "card" stands for another extension's entry with a renderer; "state" for one without.
+		() => ({ getBranch: () => session.getBranch(), rendersCustomType: (customType) => customType === "card" }),
+	);
+	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
+	assert.ok(renderer);
+	const theme = rendererTheme();
+	const lines: Component[] = [];
+
+	function render(id: string): void {
+		const entry = session.getEntry(id);
+
+		if (entry?.type !== "custom" || entry.customType !== "subagent_cache_warm_usage") return;
+		const line = renderer?.(entry, { expanded: false, ...RENDER_KEY_HINTS }, theme);
+
+		if (line) lines.push(line);
+	}
+
+	function warm(data: DelegatedWarmUsage): void {
+		render(session.appendCustomEntry("subagent_cache_warm_usage", data));
+	}
+
+	function append(step: ChatStep): void {
+		switch (step.kind) {
+			case "warm":
+				warm({ ...usage, usage: { ...usage.usage, cost: { ...usage.usage.cost, total: step.cents / 100 } } });
+				break;
+			case "cancelled warm":
+				warm({ ...usage, cancelled: true });
+				break;
+			case "no-usage warm":
+				warm(zeroUsage);
+				break;
+			case "shown message":
+			case "hidden message":
+				session.appendCustomMessageEntry("subagent_result", "done", step.kind === "shown message");
+				break;
+			case "label":
+				session.appendLabelChange(session.getLeafId() ?? "", "mark");
+				break;
+			case "state":
+			case "card":
+				session.appendCustomEntry(step.kind, {});
+				break;
+		}
+	}
+
+	const text = () => lines.map((line) => visibleLines(line.render(200)).join("\n").trim());
+
+	return { session, append, text, render, lines };
+}
+
+/** The lines Pi draws for the same steps: back-to-back warms add up, anything drawn in between starts a new line. */
+function expectedLines(steps: readonly ChatStep[]): string[] {
+	const lines: string[] = [];
+	let run: number | undefined;
+
+	for (const step of steps) {
+		if (step.kind === "warm") {
+			run = (run ?? 0) + step.cents / 100;
+			continue;
+		}
+
+		if (
+			step.kind === "cancelled warm" ||
+			step.kind === "hidden message" ||
+			step.kind === "label" ||
+			step.kind === "state"
+		)
+			continue;
+
+		if (run !== undefined) lines.push(native.formatCacheWarmingUsage(run));
+		run = undefined;
+
+		if (step.kind === "no-usage warm")
+			lines.push("Cache refresh returned no token usage. Cache status and cost are unknown.");
+	}
+
+	if (run !== undefined) lines.push(native.formatCacheWarmingUsage(run));
+
+	return lines;
+}
+
+// Regression: Pi shows consecutive warms as one "Cache warmed: $<total>" line; delegated warms drew one line each.
+void test("back-to-back delegated warms show one line whose total grows with each warm", () => {
+	const chat = liveChat();
+
+	chat.append({ kind: "warm", cents: 10 });
+	assert.deepEqual(chat.text(), ["Cache warmed: $0.100"]);
+	chat.append({ kind: "warm", cents: 5 });
+	chat.append({ kind: "label" });
+	chat.append({ kind: "warm", cents: 7 });
+	assert.deepEqual(chat.text(), ["Cache warmed: $0.220"]);
+	chat.append({ kind: "shown message" });
+	chat.append({ kind: "warm", cents: 3 });
+	assert.deepEqual(chat.text(), ["Cache warmed: $0.220", "Cache warmed: $0.030"]);
+});
+
+const chatStep: fc.Arbitrary<ChatStep> = fc.oneof(
+	fc.record({ kind: fc.constant("warm" as const), cents: fc.integer({ min: 0, max: 50 }) }),
+	fc.record({
+		kind: fc.constantFrom(
+			"cancelled warm" as const,
+			"no-usage warm" as const,
+			"shown message" as const,
+			"hidden message" as const,
+			"label" as const,
+			"state" as const,
+			"card" as const,
+		),
+	}),
+);
+
+// Pi's merge rule over any session: a run of warms with nothing drawn between them is one line with the run's total.
+void test("live and resumed rendering each show one line per run of back-to-back warms with the run's total", () => {
+	fc.assert(
+		fc.property(fc.array(chatStep, { maxLength: 30 }), (steps) => {
+			const chat = liveChat();
+
+			for (const step of steps) chat.append(step);
+			assert.deepEqual(chat.text(), expectedLines(steps), "live");
+
+			// A resume or a full chat rebuild renders every entry again, in order.
+			chat.lines.length = 0;
+
+			for (const entry of chat.session.getBranch()) chat.render(entry.id);
+			assert.deepEqual(chat.text(), expectedLines(steps), "re-rendered");
+		}),
+	);
+});
+
+void test("without a readable session each warm keeps its own line", () => {
+	const pi = new UsageSettingsApi(() => true);
+
+	registerCacheWarmUsageRenderer(
+		pi,
+		() => native,
+		() => ({
+			getBranch: () => assert.fail("a replaced session's context throws"),
+			rendersCustomType: () => false,
+		}),
+	);
+	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
+	assert.ok(renderer);
+
+	const lines = ["first", "second"].map((id, index) =>
+		renderer(
+			{
+				type: "custom",
+				customType: "subagent_cache_warm_usage",
+				data: usage,
+				id,
+				parentId: index ? "first" : null,
+				timestamp: new Date(0).toISOString(),
+			},
+			{ expanded: false, ...RENDER_KEY_HINTS },
+			rendererTheme(),
+		),
+	);
+
+	assert.deepEqual(
+		lines.map((line) =>
+			visibleLines(line?.render(200) ?? [])
+				.join("")
+				.trim(),
+		),
+		["Cache warmed: $0.100025", "Cache warmed: $0.100025"],
+	);
 });
