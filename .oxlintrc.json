@@ -84,50 +84,6 @@
 				"pi-free/no-export-type-side-effects": "error",
 				"pi-free/no-unseen-load": "error"
 			}
-		},
-		{
-			"files": [
-				"scripts/**",
-				"src/mux/**",
-				"src/agents/**",
-				"test/tools/**",
-				"test/launch/**",
-				"test/agents/**",
-				"test/mux/**",
-				"test/session/**",
-				"src/tools/**",
-				"test/*.test.ts",
-				"test/support/**",
-				"test/tooling/**",
-				"test/spawn/**",
-				"test/worktree/**",
-				"tools/oxlint/pi-free/**",
-				"tools/oxlint/test-honesty/**",
-				"test/runtime/**",
-				"src/session/**",
-				"src/*.ts",
-				"src/spawn/**",
-				"src/testing/**",
-				"src/runtime/**",
-				"src/vf/**",
-				"test/vf/**",
-				"src/worktree/**",
-				"src/launch/**"
-			],
-			"rules": {
-				"landmines-style/no-comments": [
-					"error",
-					{
-						"publicApi": []
-					}
-				],
-				"landmines-types/no-explicit-return-types": "error",
-				"landmines-structure/colocated-tests": "error",
-				"landmines-structure/test-file-names": "error",
-				"landmines-structure/package-exports": "error",
-				"landmines-testing/strict-msw": "error",
-				"landmines-testing/no-unsignaled-poll": "error"
-			}
 		}
 	],
 	"jsPlugins": [
@@ -202,6 +158,18 @@
 		"anti-slop/no-unsafe-dictionary-type": "error",
 		"anti-slop/no-widen-then-assert": "error",
 		"anti-slop/require-readable-spacing": "error",
-		"anti-slop/require-safety-comment-for-type-assertion": "error"
+		"anti-slop/require-safety-comment-for-type-assertion": "error",
+		"landmines-style/no-comments": [
+			"error",
+			{
+				"publicApi": []
+			}
+		],
+		"landmines-types/no-explicit-return-types": "error",
+		"landmines-structure/colocated-tests": "error",
+		"landmines-structure/test-file-names": "error",
+		"landmines-structure/package-exports": "error",
+		"landmines-testing/strict-msw": "error",
+		"landmines-testing/no-unsignaled-poll": "error"
 	}
 }
