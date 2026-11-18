@@ -17,6 +17,7 @@ import {
 	createAgentSession,
 	DefaultResourceLoader,
 	type ExtensionFactory,
+	ExtensionRunner,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
@@ -27,6 +28,7 @@ import subagentsExtension from "../../src/index.ts";
 import { type AdoptedJob, adoptJob } from "../../src/runtime/adopted-jobs.ts";
 import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
+import type { CacheRuntimeHosts } from "../../src/runtime/cache-warming-runtime.ts";
 import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
 import { assertNoNetwork } from "./fixture-kit.ts";
 
@@ -45,6 +47,29 @@ interface CacheWarmingFixtureState {
 const TOOL_GATE_MAX_TURNS = 100;
 
 const TICK_SETTLE_TURNS = 8;
+
+export function modelRuntimePrototype(streamSimple: { writable: boolean }) {
+	const descriptor = Object.getOwnPropertyDescriptor(ModelRuntime.prototype, "streamSimple");
+	assert.ok(descriptor, "Pi's ModelRuntime defines streamSimple on its prototype");
+
+	const prototype: ModelRuntime = Object.create(ModelRuntime.prototype, {
+		streamSimple: { ...descriptor, writable: streamSimple.writable },
+	});
+
+	return prototype;
+}
+
+function runtimeHosts(runtimePrototype: ModelRuntime | undefined) {
+	if (!runtimePrototype) return undefined;
+
+	return { ExtensionRunner, ModelRuntime: { prototype: runtimePrototype } } satisfies CacheRuntimeHosts;
+}
+
+function runtimeOnHost(runtime: ModelRuntime, runtimePrototype: ModelRuntime | undefined) {
+	if (runtimePrototype) Object.setPrototypeOf(runtime, runtimePrototype);
+
+	return runtime;
+}
 
 async function flushImmediatesUntil(done: () => boolean, turnsLeft: number) {
 	if (done() || turnsLeft <= 0) return;
@@ -66,6 +91,7 @@ export async function cacheWarmingSession(
 		leaves?: "child" | "job" | "nothing";
 		cacheWarming?: "streaming" | "idle" | "off" | "unset";
 		piWarmsWaits?: boolean;
+		runtimePrototype?: ModelRuntime;
 	} = {},
 ) {
 	assertNoNetwork(t, "a cache-warming test");
@@ -177,6 +203,7 @@ export async function cacheWarmingSession(
 						lifetime.signal,
 						() => state.legacyStop,
 						options.piWarmsWaits ? () => ({ ...pi.getSettings(), cacheWarming: "streaming" }) : undefined,
+						runtimeHosts(options.runtimePrototype),
 					);
 				pi.on("before_provider_headers", (event) => {
 					if (state.hookFailure === "header") throw new Error("header hook failed");
@@ -312,13 +339,16 @@ export async function cacheWarmingSession(
 	await loader.reload();
 	assert.equal(loader.getExtensions().errors.length, 0);
 
-	const runtime = await ModelRuntime.create({
-		authPath: join(dir, "auth.json"),
-		modelsPath: null,
-		modelsStorePath: join(dir, "models-store.json"),
-		allowModelNetwork: false,
-		refreshOnCreate: false,
-	});
+	const runtime = runtimeOnHost(
+		await ModelRuntime.create({
+			authPath: join(dir, "auth.json"),
+			modelsPath: null,
+			modelsStorePath: join(dir, "models-store.json"),
+			allowModelNetwork: false,
+			refreshOnCreate: false,
+		}),
+		options.runtimePrototype,
+	);
 
 	const { session } = await createAgentSession({
 		cwd: dir,

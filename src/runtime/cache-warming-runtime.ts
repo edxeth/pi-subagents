@@ -362,7 +362,14 @@ interface HostMethods {
 	streamSimple: ModelRuntime["streamSimple"];
 }
 
-function installBridge({ emit: originalEmit, streamSimple: originalStream }: HostMethods) {
+export interface CacheRuntimeHosts {
+	readonly ExtensionRunner: { readonly prototype: ExtensionRunner };
+	readonly ModelRuntime: { readonly prototype: ModelRuntime };
+}
+
+const PI_HOSTS: CacheRuntimeHosts = { ExtensionRunner, ModelRuntime };
+
+function installBridge(hosts: CacheRuntimeHosts, { emit: originalEmit, streamSimple: originalStream }: HostMethods) {
 	const clients = new Set<CacheRuntimeObserver>();
 
 	const runners = new WeakMap<ExtensionContext["sessionManager"], ExtensionRunner>();
@@ -390,8 +397,8 @@ function installBridge({ emit: originalEmit, streamSimple: originalStream }: Hos
 		return response;
 	};
 
-	ExtensionRunner.prototype.emit = emit;
-	ModelRuntime.prototype.streamSimple = stream;
+	hosts.ExtensionRunner.prototype.emit = emit;
+	hosts.ModelRuntime.prototype.streamSimple = stream;
 
 	return { clients, runners, emit, stream, originalEmit, originalStream } satisfies Bridge;
 }
@@ -461,35 +468,37 @@ function tapStreamResult(
 	return response;
 }
 
-function hostPrototypesRecognized() {
+function hostPrototypesRecognized(hosts: CacheRuntimeHosts) {
 	return (
-		Value.Check(EXTENSION_RUNNER_PROTOTYPE_SCHEMA, ExtensionRunner?.prototype) &&
-		Value.Check(MODEL_RUNTIME_PROTOTYPE_SCHEMA, ModelRuntime?.prototype)
+		Value.Check(EXTENSION_RUNNER_PROTOTYPE_SCHEMA, hosts.ExtensionRunner?.prototype) &&
+		Value.Check(MODEL_RUNTIME_PROTOTYPE_SCHEMA, hosts.ModelRuntime?.prototype)
 	);
 }
 
-function writableHostDescriptors() {
-	const emitDescriptor = Object.getOwnPropertyDescriptor(ExtensionRunner.prototype, "emit");
-	const streamDescriptor = Object.getOwnPropertyDescriptor(ModelRuntime.prototype, "streamSimple");
+function writableHostDescriptors(hosts: CacheRuntimeHosts) {
+	const emitDescriptor = Object.getOwnPropertyDescriptor(hosts.ExtensionRunner.prototype, "emit");
+	const streamDescriptor = Object.getOwnPropertyDescriptor(hosts.ModelRuntime.prototype, "streamSimple");
 
 	if (emitDescriptor?.writable !== true || streamDescriptor?.writable !== true) return undefined;
 
 	return { emit: emitDescriptor.value, streamSimple: streamDescriptor.value } satisfies HostMethods | undefined;
 }
 
-export function observeCacheRuntime(observer: CacheRuntimeObserver) {
-	if (!hostPrototypesRecognized()) return undefined;
+export function observeCacheRuntime(observer: CacheRuntimeObserver, hosts = PI_HOSTS) {
+	if (!hostPrototypesRecognized(hosts)) return undefined;
 
-	const methods = writableHostDescriptors();
+	const methods = writableHostDescriptors(hosts);
 
 	if (!methods) return undefined;
 
+	const runnerPrototype = hosts.ExtensionRunner.prototype;
+	const runtimePrototype = hosts.ModelRuntime.prototype;
 	const bridges = registry();
-	let bridge = bridges.get(ModelRuntime.prototype);
+	let bridge = bridges.get(runtimePrototype);
 
 	if (!bridge) {
-		bridge = installBridge(methods);
-		bridges.set(ModelRuntime.prototype, bridge);
+		bridge = installBridge(hosts, methods);
+		bridges.set(runtimePrototype, bridge);
 	}
 
 	const owned = bridge;
@@ -501,11 +510,7 @@ export function observeCacheRuntime(observer: CacheRuntimeObserver) {
 			return owned.runners.get(ctx.sessionManager);
 		},
 		intact() {
-			return (
-				!disposed &&
-				ExtensionRunner.prototype.emit === owned.emit &&
-				ModelRuntime.prototype.streamSimple === owned.stream
-			);
+			return !disposed && runnerPrototype.emit === owned.emit && runtimePrototype.streamSimple === owned.stream;
 		},
 		dispose() {
 			if (disposed) return;
@@ -514,11 +519,10 @@ export function observeCacheRuntime(observer: CacheRuntimeObserver) {
 
 			if (owned.clients.size !== 0) return;
 
-			if (ExtensionRunner.prototype.emit === owned.emit) ExtensionRunner.prototype.emit = owned.originalEmit;
+			if (runnerPrototype.emit === owned.emit) runnerPrototype.emit = owned.originalEmit;
 
-			if (ModelRuntime.prototype.streamSimple === owned.stream)
-				ModelRuntime.prototype.streamSimple = owned.originalStream;
-			bridges.delete(ModelRuntime.prototype);
+			if (runtimePrototype.streamSimple === owned.stream) runtimePrototype.streamSimple = owned.originalStream;
+			bridges.delete(runtimePrototype);
 		},
 	};
 }

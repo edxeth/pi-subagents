@@ -5,9 +5,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ModelRuntime, VERSION } from "@earendil-works/pi-coding-agent";
+import { VERSION } from "@earendil-works/pi-coding-agent";
 import { loadNativeCacheSupport } from "../cache-warming-runtime.ts";
-import { cacheWarmingSession } from "../../../test/support/cache-warming-session.ts";
+import { cacheWarmingSession, modelRuntimePrototype } from "../../../test/support/cache-warming-session.ts";
 
 void test("missing or mismatched installed cache contracts disable only the supplement", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-cache-contract-"));
@@ -39,28 +39,16 @@ void test("missing or mismatched installed cache contracts disable only the supp
 });
 
 void test("an unavailable runtime interception surface leaves normal Pi requests working and warns once", async (t) => {
-	const descriptor = Object.getOwnPropertyDescriptor(ModelRuntime.prototype, "streamSimple");
-
-	assert.ok(descriptor);
-	Object.defineProperty(ModelRuntime.prototype, "streamSimple", {
-		...descriptor,
-		writable: false,
-	});
-
-	try {
-		const h = await cacheWarmingSession(t);
-		await h.tick(270_000);
-		assert.equal(h.calls.length, 1);
-		assert.equal(h.settings.getCacheWarmingMode(), "streaming", "do not change Pi's mode on fallback");
-		assert.equal(h.notices.length, 1);
-		assert.match(h.notices[0], /native cache warming behavior is unchanged/);
-		await h.session.prompt("Another normal parent request.");
-		await h.tick(270_000);
-		assert.equal(h.calls.length, 2);
-		assert.equal(h.notices.length, 1);
-	} finally {
-		Object.defineProperty(ModelRuntime.prototype, "streamSimple", descriptor);
-	}
+	const h = await cacheWarmingSession(t, { runtimePrototype: modelRuntimePrototype({ writable: false }) });
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+	assert.equal(h.settings.getCacheWarmingMode(), "streaming", "do not change Pi's mode on fallback");
+	assert.equal(h.notices.length, 1);
+	assert.match(h.notices[0], /native cache warming behavior is unchanged/);
+	await h.session.prompt("Another normal parent request.");
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 2);
+	assert.equal(h.notices.length, 1);
 });
 
 void test("under Pi's default idle mode, broken helpers are neither loaded nor reported", async (t) => {

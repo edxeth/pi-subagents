@@ -20,6 +20,7 @@ import { registerCacheWarmingLifecycle } from "./cache-warming-lifecycle.ts";
 import { createCacheWarmPlanner, DELEGATED_WAIT_CONTINUATION_PROBABILITY } from "./cache-warming-policy.ts";
 import { isProviderPayload, outgoingCacheRetention } from "./cache-warming-retention.ts";
 import {
+	type CacheRuntimeHosts,
 	type CacheRuntimeRequest,
 	type NativeCacheCompatibility,
 	type NativeCacheSupport,
@@ -83,6 +84,7 @@ export function registerDelegatedCacheWarming(
 	lifetime: AbortSignal,
 	isLegacyCoordinatorStop: () => boolean,
 	readSettings: () => ReturnType<ExtensionAPI["getSettings"]> = () => pi.getSettings(),
+	runtimeHosts?: CacheRuntimeHosts,
 ) {
 	if (!Value.Check(REQUIRED_EXTENSION_API_SCHEMA, pi)) return undefined;
 	let ctx: ExtensionContext | undefined;
@@ -115,10 +117,13 @@ export function registerDelegatedCacheWarming(
 
 	const subscriptions: Array<() => void> = [];
 
-	const bridge = observeCacheRuntime({
-		request: observe,
-		fail: () => fallbackToNative("Pi's request observation contract could not be preserved."),
-	});
+	const bridge = observeCacheRuntime(
+		{
+			request: observe,
+			fail: () => fallbackToNative("Pi's request observation contract could not be preserved."),
+		},
+		runtimeHosts,
+	);
 
 	registerCacheWarmUsageRenderer(pi, loadedNative, () => ctx && cacheWarmTranscript(ctx, runner));
 

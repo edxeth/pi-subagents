@@ -5,7 +5,7 @@ import { test } from "node:test";
 import type { Api, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { type CacheWarmingDecisionEventResult, ExtensionRunner, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { observeCacheRuntime } from "../cache-warming-runtime.ts";
-import { cacheWarmingSession } from "../../../test/support/cache-warming-session.ts";
+import { cacheWarmingSession, modelRuntimePrototype } from "../../../test/support/cache-warming-session.ts";
 
 function prototypeMethod<K extends keyof T, T>(proto: T, key: K) {
 	const descriptor = Object.getOwnPropertyDescriptor(proto, key);
@@ -141,24 +141,21 @@ void test("provider registration is preserved and a later replacement invalidate
 });
 
 void test("a later runtime method wrapper disables replay and is never overwritten during cleanup", async (t) => {
-	const baseline = prototypeMethod(ModelRuntime.prototype, "streamSimple");
-	const h = await cacheWarmingSession(t);
-	const ours = prototypeMethod(ModelRuntime.prototype, "streamSimple");
+	const runtimePrototype = modelRuntimePrototype({ writable: true });
+	const piStream = prototypeMethod(runtimePrototype, "streamSimple");
+	const h = await cacheWarmingSession(t, { runtimePrototype });
+	const ours = prototypeMethod(runtimePrototype, "streamSimple");
+	assert.notEqual(ours, piStream, "the bridge observes the runtime class it was given");
 
 	const later: ModelRuntime["streamSimple"] = function (this: ModelRuntime, model, context, options) {
 		return ours.call(this, model, context, options);
 	};
 
-	ModelRuntime.prototype.streamSimple = later;
-
-	try {
-		await h.tick(270_000);
-		assert.equal(h.calls.length, 1);
-		h.lifetime.abort();
-		assert.equal(prototypeMethod(ModelRuntime.prototype, "streamSimple"), later);
-	} finally {
-		ModelRuntime.prototype.streamSimple = baseline;
-	}
+	runtimePrototype.streamSimple = later;
+	await h.tick(270_000);
+	assert.equal(h.calls.length, 1);
+	h.lifetime.abort();
+	assert.equal(prototypeMethod(runtimePrototype, "streamSimple"), later);
 });
 
 void test("an auxiliary request sharing the parent's session, signal and model cannot reopen invalidated capture", async (t) => {
