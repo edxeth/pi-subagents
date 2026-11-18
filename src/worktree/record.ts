@@ -8,6 +8,7 @@ import {
 	assertAbsolute,
 	CHILD_FILE,
 	type ClaimFolderContents,
+	type ClaimFolderReader,
 	decodeJson,
 	describeSchemaError,
 	EXISTING_ENTRY_SCHEMA,
@@ -65,6 +66,7 @@ export interface Claim {
 
 export interface ClaimOptions {
 	isGone?: (owner: ClaimOwner) => Promise<boolean>;
+	claimFolderReader?: ClaimFolderReader;
 }
 
 const RECORDS_NAMESPACE = "pi-subagents";
@@ -239,7 +241,7 @@ function claimHeld(claimPath: string, holder: ClaimOwner) {
 	);
 }
 
-export async function readClaimOwner(folder: string) {
+export async function readClaimOwner(folder: string, reader?: ClaimFolderReader) {
 	const claimPath = join(folder, CLAIM_DIR);
 	const ownerPath = join(claimPath, OWNER_FILE);
 
@@ -248,7 +250,7 @@ export async function readClaimOwner(folder: string) {
 	let contents: ClaimFolderContents;
 
 	try {
-		contents = await inspectClaimFolder(claimPath, OWNER_FILE);
+		contents = await inspectClaimFolder(claimPath, OWNER_FILE, reader);
 	} catch (error) {
 		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return undefined;
 
@@ -305,12 +307,17 @@ async function createClaim(folder: string, owner: ClaimOwner) {
 	}
 }
 
-async function takeOver(folder: string, owner: ClaimOwner, isGone: (holder: ClaimOwner) => Promise<boolean>) {
+async function takeOver(
+	folder: string,
+	owner: ClaimOwner,
+	isGone: (holder: ClaimOwner) => Promise<boolean>,
+	reader: ClaimFolderReader | undefined,
+) {
 	const takeoverPath = await enterTakeover(folder, owner);
 	let holder: ClaimOwner | undefined;
 
 	try {
-		holder = await readClaimOwner(folder);
+		holder = await readClaimOwner(folder, reader);
 
 		if (holder !== undefined && !(await isGone(holder))) throw claimHeld(join(folder, CLAIM_DIR), holder);
 	} catch (error) {
@@ -394,7 +401,7 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 		if (await createClaim(folder, owner)) return claim;
 
 		// oxlint-disable-next-line no-await-in-loop
-		const holder = await readClaimOwner(folder);
+		const holder = await readClaimOwner(folder, options.claimFolderReader);
 
 		if (holder === undefined) continue;
 
@@ -402,7 +409,7 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 		if (!(await isGone(holder))) throw claimHeld(join(folder, CLAIM_DIR), holder);
 
 		// oxlint-disable-next-line no-await-in-loop
-		if (await takeOver(folder, owner, isGone)) return claim;
+		if (await takeOver(folder, owner, isGone, options.claimFolderReader)) return claim;
 	}
 
 	throw new ChildWorktreeError(

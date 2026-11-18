@@ -1,4 +1,4 @@
-import { renameSync, rmSync } from "node:fs";
+import { renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../agents/titles.ts";
@@ -36,7 +36,12 @@ import {
 import { writeSystemPromptArtifact, writeTaskArtifact } from "./prompt-artifacts.ts";
 import { siblingRosterLine } from "./sibling-roster.ts";
 import { expandSubagentTask } from "./task-expansion.ts";
-import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "./spawn-acknowledgement.ts";
+import {
+	awaitSpawnAcknowledgement,
+	type LaunchFiles,
+	SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS,
+	SYSTEM_LAUNCH_FILES,
+} from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "./trace.ts";
 import {
 	ChildMayHaveStartedError,
@@ -49,6 +54,7 @@ export interface InteractiveLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
 	getShellReadyDelayMs(): number;
 	getSpawnAcknowledgementTimeoutMs?(): number;
+	launchFiles?: LaunchFiles;
 }
 
 interface PanePromptInstructions {
@@ -167,7 +173,7 @@ function interactiveEnvVars(
 
 type CapsuleWithdrawal = { withdrawn: false } | { withdrawn: true; leftover: string | undefined };
 
-function withdrawCapsule(capsulePath: string) {
+function withdrawCapsule(capsulePath: string, files: LaunchFiles) {
 	const withdrawn = `${capsulePath}.withdrawn`;
 
 	try {
@@ -177,7 +183,7 @@ function withdrawCapsule(capsulePath: string) {
 	}
 
 	try {
-		rmSync(withdrawn, { force: true });
+		files.remove(withdrawn);
 	} catch (error) {
 		return {
 			withdrawn: true,
@@ -192,14 +198,14 @@ function sendLaunchCommand(
 	surface: string,
 	command: string,
 	surfacePreCreated: boolean,
-	options: { worktreeLaunch: boolean; capsulePath: string },
+	options: { worktreeLaunch: boolean; capsulePath: string; runtime: InteractiveLaunchRuntime },
 ) {
 	try {
 		if (surfacePreCreated) sendShellCommand(surface, command);
 		else sendShellCommandToNewSurface(surface, command);
 	} catch (error) {
 		const sendFailure = error instanceof Error ? error.message : String(error);
-		const withdrawal = withdrawCapsule(options.capsulePath);
+		const withdrawal = withdrawCapsule(options.capsulePath, options.runtime.launchFiles ?? SYSTEM_LAUNCH_FILES);
 
 		if (withdrawal.withdrawn && withdrawal.leftover !== undefined) {
 			throw new Error(`${sendFailure}; ${withdrawal.leftover}`, { cause: error });
@@ -314,7 +320,7 @@ async function confirmWorktreeChildStarted(
 	runtime: InteractiveLaunchRuntime,
 ) {
 	const timeoutMs = runtime.getSpawnAcknowledgementTimeoutMs?.() ?? SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS;
-	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, timeoutMs);
+	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, timeoutMs, runtime.launchFiles);
 
 	if (acknowledgement.outcome === "unconfirmed") {
 		console.warn(

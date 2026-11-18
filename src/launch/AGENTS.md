@@ -14,3 +14,4 @@
 - A compiled Bun app runs a script only in runtime mode (`BUN_BE_BUN=1`), so `src/launch/shell-command.ts` sets it on the launcher command under any Bun; the child's environment still comes from the capsule.
 - `src/launch/run-child.mjs` stays plain JavaScript without package imports (it runs under the parent's runtime in whatever shell the pane gives) and reads the child's environment from the capsule as JSON, never as shell source.
 - Pi reads a plain `--tools` list as an allowlist that also filters extension tools (`_isAllowedTool` in `core/agent-session.js`), so a narrowed `tools:` list carries `subagent_message` and `subagent_done`; only `deny-tools` takes them out.
+- `src/launch/run-child.mjs` writes its PID file only after its signal handlers are installed, just before the start gate: the PID file means the launcher is ready at its gate.

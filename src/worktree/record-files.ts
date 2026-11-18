@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { Stats } from "node:fs";
 import { lstat, open, readdir, rename, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { type TSchema, Type } from "typebox";
@@ -104,14 +105,24 @@ export interface ClaimFolderContents {
 	foreign: string[];
 }
 
-export async function inspectClaimFolder(path: string, file: string) {
-	if (!(await lstat(path)).isDirectory()) return { owned: [], foreign: ["."] } satisfies ClaimFolderContents;
+export interface ClaimFolderReader {
+	lstat(path: string): Promise<Stats>;
+	readdir(path: string): Promise<string[]>;
+}
+
+const FILE_SYSTEM_READER: ClaimFolderReader = {
+	lstat: (path) => lstat(path),
+	readdir: (path) => readdir(path),
+};
+
+export async function inspectClaimFolder(path: string, file: string, reader = FILE_SYSTEM_READER) {
+	if (!(await reader.lstat(path)).isDirectory()) return { owned: [], foreign: ["."] } satisfies ClaimFolderContents;
 
 	const contents: ClaimFolderContents = { owned: [], foreign: [] };
 
-	for (const name of await readdir(path)) {
+	for (const name of await reader.readdir(path)) {
 		// oxlint-disable-next-line no-await-in-loop -- the lists keep the order of the entries
-		const ownFile = isOwnedInnerFile(name, file) && (await lstat(join(path, name))).isFile();
+		const ownFile = isOwnedInnerFile(name, file) && (await reader.lstat(join(path, name))).isFile();
 
 		(ownFile ? contents.owned : contents.foreign).push(name);
 	}

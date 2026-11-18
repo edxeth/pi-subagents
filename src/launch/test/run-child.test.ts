@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assert, createTestDir, describe, it, readFileSync, rmSync } from "../../../test/support/index.ts";
+import { assert, createTestDir, describe, it, readFileSync, rmSync, waitUntil } from "../../../test/support/index.ts";
 import { PANE_IDENTITY_ENV_PATTERNS } from "../child-env.ts";
 import { writeEnvCapsule } from "../env-capsule.ts";
 
@@ -256,15 +256,18 @@ void describe("run-child launcher", () => {
 	void it("starts the child only once the parent opens the start gate", async () => {
 		const dir = createTestDir();
 		const ranFile = join(dir, "ran");
+		const openedFile = join(dir, "opened");
+		const processIdFile = join(dir, "launcher.pid");
 		const gateFile = join(createTestDir(), "open");
 
 		const capsulePath = writeEnvCapsule(
 			{
-				command: process.execPath,
-				args: ["-e", "require('node:fs').writeFileSync(process.argv[1], String(Date.now()))", ranFile],
+				command: "/bin/sh",
+				args: ["-c", 'if [ -e "$1" ]; then echo opened > "$2"; else echo early > "$2"; fi', "sh", openedFile, ranFile],
 				parentEnv: {},
 				overrides: {},
 				paneIdentityKeys: [],
+				processIdFile,
 				startGateFile: gateFile,
 				startGateTimeoutMs: 10_000,
 			},
@@ -278,14 +281,18 @@ void describe("run-child launcher", () => {
 
 		const exited = once(launcher, "exit");
 
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		await waitUntil(
+			() => existsSync(processIdFile) || existsSync(ranFile),
+			"the launcher to reach its start gate",
+			10_000,
+		);
 		assert.equal(existsSync(ranFile), false, "the child waits for the gate");
-		const openedAt = Date.now();
+		writeFileSync(openedFile, "");
 		writeFileSync(gateFile, "");
 		const [code] = await exited;
 
 		assert.equal(code, 0);
-		assert.ok(Number(readFileSync(ranFile, "utf8")) >= openedAt, "the child ran after the gate opened");
+		assert.equal(readFileSync(ranFile, "utf8"), "opened\n", "the child ran after the gate opened");
 		assert.equal(existsSync(gateFile), false, "the launcher consumes the gate");
 	});
 
@@ -315,6 +322,7 @@ void describe("run-child launcher", () => {
 	void it("exits without starting the child on a signal that arrives before the start gate opens", async () => {
 		const dir = createTestDir();
 		const ranFile = join(dir, "ran");
+		const processIdFile = join(dir, "launcher.pid");
 		const gateFile = join(createTestDir(), "open");
 
 		const capsulePath = writeEnvCapsule(
@@ -325,6 +333,7 @@ void describe("run-child launcher", () => {
 				overrides: {},
 				paneIdentityKeys: [],
 				forwardSignals: false,
+				processIdFile,
 				startGateFile: gateFile,
 				startGateTimeoutMs: 10_000,
 			},
@@ -338,11 +347,13 @@ void describe("run-child launcher", () => {
 
 		const exited = once(launcher, "exit");
 
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await waitUntil(
+			() => existsSync(processIdFile) || existsSync(ranFile),
+			"the launcher to reach its start gate",
+			10_000,
+		);
 		launcher.kill("SIGTERM");
 		const [code] = await exited;
-		writeFileSync(gateFile, "");
-		await new Promise((resolve) => setTimeout(resolve, 200));
 
 		assert.equal(code, 143);
 		assert.equal(existsSync(ranFile), false);

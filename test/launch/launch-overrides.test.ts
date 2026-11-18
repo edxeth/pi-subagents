@@ -1,3 +1,4 @@
+import { mock } from "node:test";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { coordinateSubagentLaunch } from "../../src/launch/launch-coordinator.ts";
 import {
@@ -38,14 +39,15 @@ interface CapturedWarnings<T> {
 }
 
 function captureWarnings<T>(run: () => T) {
-	const warnings: string[] = [];
-	const originalWarn = console.warn;
-	console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(" "));
+	const warn = mock.method(console, "warn");
 
 	try {
-		return { value: run(), warnings } satisfies CapturedWarnings<T>;
+		const value = run();
+		const warnings = warn.mock.calls.map((call) => call.arguments.map(String).join(" "));
+
+		return { value, warnings } satisfies CapturedWarnings<T>;
 	} finally {
-		console.warn = originalWarn;
+		warn.mock.restore();
 	}
 }
 

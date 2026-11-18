@@ -97,10 +97,6 @@ function mergeEnv(parts) {
 
 const env = mergeEnv([capsule.parentEnv, pickPaneIdentity(process.env, capsule.paneIdentityKeys), capsule.overrides]);
 
-if (isString(capsule.processIdFile) && capsule.processIdFile) {
-	writeFileSync(capsule.processIdFile, `${process.pid}\n`, "utf8");
-}
-
 const clearProcessId = () => {
 	if (!isString(capsule.processIdFile) || !capsule.processIdFile) return;
 
@@ -184,6 +180,10 @@ function startChild() {
 			process.exit(code ?? 1);
 		}
 	});
+}
+
+if (isString(capsule.processIdFile) && capsule.processIdFile) {
+	writeFileSync(capsule.processIdFile, `${process.pid}\n`, "utf8");
 }
 
 const startGateFile = isString(capsule.startGateFile) ? capsule.startGateFile : "";

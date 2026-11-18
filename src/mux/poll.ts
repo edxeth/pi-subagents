@@ -160,8 +160,18 @@ function readDoneSentinel(doneSentinelFile: string) {
 	return fileMatch ? sentinelResult(parseInt(fileMatch[1], 10)) : null;
 }
 
-function readInteractiveProcessId(processIdFile: string) {
-	if (!existsSync(processIdFile)) return null;
+export interface PollProbes {
+	fileExists(path: string): boolean;
+	probeProcess(pid: number): void;
+}
+
+const SYSTEM_PROBES: PollProbes = {
+	fileExists: existsSync,
+	probeProcess: (pid) => process.kill(pid, 0),
+};
+
+function readInteractiveProcessId(processIdFile: string, probes: PollProbes) {
+	if (!probes.fileExists(processIdFile)) return null;
 
 	try {
 		const pid = Number(readFileSync(processIdFile, "utf8").trim());
@@ -173,19 +183,19 @@ function readInteractiveProcessId(processIdFile: string) {
 	}
 }
 
-function hasInteractiveProcessExited(doneSentinelFile: string) {
+function hasInteractiveProcessExited(doneSentinelFile: string, probes: PollProbes) {
 	const processIdFile = getInteractiveProcessFile(doneSentinelFile);
-	const pid = readInteractiveProcessId(processIdFile);
+	const pid = readInteractiveProcessId(processIdFile, probes);
 
 	if (pid === null) return false;
 
 	try {
-		process.kill(pid, 0);
+		probes.probeProcess(pid);
 
 		return false;
 	} catch (error) {
 		if (!(error instanceof Error && hasErrorCode(error, "ESRCH"))) return false;
-		const markerOutlivedProcess = readInteractiveProcessId(processIdFile) === pid;
+		const markerOutlivedProcess = readInteractiveProcessId(processIdFile, probes) === pid;
 
 		return markerOutlivedProcess;
 	}
@@ -199,9 +209,11 @@ export async function pollForExit(
 		sessionFile?: string;
 		doneSentinelFile?: string;
 		onTick?: (elapsed: number) => void;
+		probes?: Partial<PollProbes>;
 	},
 ) {
 	const start = Date.now();
+	const probes = { ...SYSTEM_PROBES, ...options.probes };
 	let readFailures = 0;
 
 	while (true) {
@@ -220,7 +232,7 @@ export async function pollForExit(
 
 			if (sentinel) return sentinel;
 
-			if (hasInteractiveProcessExited(options.doneSentinelFile)) {
+			if (hasInteractiveProcessExited(options.doneSentinelFile, probes)) {
 				return {
 					reason: "error",
 					exitCode: 1,

@@ -56,7 +56,9 @@ export function parseCommandWords(command: string) {
 	return words;
 }
 
-export function getPiInvocation(args: string[]) {
+type ParentProcess = Pick<NodeJS.Process, "argv" | "execPath">;
+
+export function getPiInvocation(args: string[], parent: ParentProcess = process) {
 	const override = process.env.PI_SUBAGENT_PI_COMMAND?.trim();
 
 	if (override) {
@@ -69,28 +71,28 @@ export function getPiInvocation(args: string[]) {
 		return { command: parts[0], args: [...parts.slice(1), ...args] } satisfies PiInvocation;
 	}
 
-	return getParentPiInvocation(args) ?? { command: "pi", args };
+	return getParentPiInvocation(args, parent) ?? { command: "pi", args };
 }
 
-function getParentPiInvocation(args: string[]) {
-	const currentScript = process.argv[1];
+function getParentPiInvocation(args: string[], parent: ParentProcess) {
+	const currentScript = parent.argv[1];
 
 	if (currentScript && existsSync(currentScript)) {
-		return { command: process.execPath, args: [currentScript, ...args] } satisfies PiInvocation;
+		return { command: parent.execPath, args: [currentScript, ...args] } satisfies PiInvocation;
 	}
 
-	const execName = basename(process.execPath).toLowerCase();
+	const execName = basename(parent.execPath).toLowerCase();
 	const isGenericRuntime = /^(node|bun)(\.exe)?$/.test(execName);
 
 	if (!isGenericRuntime) {
-		return { command: process.execPath, args } satisfies PiInvocation;
+		return { command: parent.execPath, args } satisfies PiInvocation;
 	}
 
 	return undefined;
 }
 
-export function childRunsParentPi() {
-	return !process.env.PI_SUBAGENT_PI_COMMAND?.trim() && getParentPiInvocation([]) !== undefined;
+export function childRunsParentPi(parent: ParentProcess = process) {
+	return !process.env.PI_SUBAGENT_PI_COMMAND?.trim() && getParentPiInvocation([], parent) !== undefined;
 }
 
 export function getSubagentChildProcessEnv(

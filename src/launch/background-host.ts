@@ -42,11 +42,23 @@ export interface HostedBackgroundStart {
 	onOutput: (tail: string) => void;
 }
 
+export interface HostedStartGate {
+	rename(from: string, to: string): void;
+	timeoutMs: number;
+}
+
+const SYSTEM_START_GATE: HostedStartGate = { rename: renameSync, timeoutMs: START_GATE_TIMEOUT_MS };
+
 type HostedBackgroundOutcome =
 	| { kind: "hosted"; terminal: string; child: HerdrCoreTerminalProcess }
 	| { kind: "fallback"; reason: string };
 
-function hostedCapsule(start: HostedBackgroundStart, startGateFile: string, markers: StartMarkers) {
+function hostedCapsule(
+	start: HostedBackgroundStart,
+	startGateFile: string,
+	startGateTimeoutMs: number,
+	markers: StartMarkers,
+) {
 	const capsule: EnvCapsule = {
 		command: start.invocation.command,
 		args: start.invocation.args,
@@ -56,7 +68,7 @@ function hostedCapsule(start: HostedBackgroundStart, startGateFile: string, mark
 		// WARNING: keep false: the runtime signals the terminal program's whole group, so the child already gets every signal once.
 		forwardSignals: false,
 		startGateFile,
-		startGateTimeoutMs: START_GATE_TIMEOUT_MS,
+		startGateTimeoutMs,
 		spawnedFile: markers.spawnedFile,
 		spawnFailedFile: markers.spawnFailedFile,
 	};
@@ -98,9 +110,9 @@ function fallBack(name: string, reason: string, parts: HostedStartParts) {
 	return { kind: "fallback", reason } satisfies HostedBackgroundOutcome;
 }
 
-function openStartGate(readyFile: string, gateFile: string) {
+function openStartGate(readyFile: string, gateFile: string, gate: HostedStartGate) {
 	try {
-		renameSync(readyFile, gateFile);
+		gate.rename(readyFile, gateFile);
 
 		return undefined;
 	} catch (error) {
@@ -110,8 +122,10 @@ function openStartGate(readyFile: string, gateFile: string) {
 	}
 }
 
-export function startHostedBackgroundChild(start: HostedBackgroundStart) {
+export function startHostedBackgroundChild(start: HostedBackgroundStart, gateOverrides: Partial<HostedStartGate> = {}) {
 	if (!isMuxAvailable()) return undefined;
+
+	const gate = { ...SYSTEM_START_GATE, ...gateOverrides };
 
 	const gateFolder = mkdtempSync(join(tmpdir(), "pi-subagent-gate-"));
 	const readyFile = join(gateFolder, "ready");
@@ -125,7 +139,7 @@ export function startHostedBackgroundChild(start: HostedBackgroundStart) {
 	};
 
 	writeFileSync(readyFile, "");
-	const capsulePath = writeEnvCapsule(hostedCapsule(start, gateFile, markers));
+	const capsulePath = writeEnvCapsule(hostedCapsule(start, gateFile, gate.timeoutMs, markers));
 	const argv = nodeScriptArgv(getRunChildLauncherPath(), [capsulePath]);
 	const parts: HostedStartParts = { gateFolder, markerFolder, capsulePath, terminal: undefined };
 	let child: HerdrCoreTerminalProcess;
@@ -156,7 +170,7 @@ export function startHostedBackgroundChild(start: HostedBackgroundStart) {
 		return fallBack(start.name, error instanceof Error ? error.message : String(error), parts);
 	}
 
-	const shut = openStartGate(readyFile, gateFile);
+	const shut = openStartGate(readyFile, gateFile, gate);
 
 	if (shut === undefined) {
 		sweepHostedTerminalsInBackground();

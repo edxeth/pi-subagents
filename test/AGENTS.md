@@ -24,3 +24,5 @@
 - To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/runtime/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.
 - Pi runs an event's handlers in extension load order and awaits each, and reports idle before it awaits the `agent_settled` handlers of a run; a wake sent while they run starts its run after the last of them (pattern: `src/session/test/claimed-letter-recovery.test.ts`).
 - Pi's `isIdle` is false while a manual compaction runs too, but only a run takes a steer: a `triggerTurn: true` message during a compaction without a run starts a run (`src/session/test/message-receiver-delivery-state.test.ts`).
+- To fail a file operation or a process probe in a launch, pass a fake through the module's own seam (`runtime.launchFiles`, the hosted gate argument, `claimFolderReader`, the poll `probes`) instead of patching `node:fs` or `process`.
+- Wait for `run-child.mjs`'s PID file (written once its signal handlers are installed) or the fake terminal's `terminals/<id>.exit` file, never a fixed delay.

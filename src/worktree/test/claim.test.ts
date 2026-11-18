@@ -9,10 +9,9 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { promises as fsPromises } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { lstat, readdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { after, describe, it, mock } from "node:test";
+import { after, describe, it } from "node:test";
 import { Type } from "typebox";
 import type { ProcessProbe } from "../../runtime/process-group-liveness.ts";
 import { ChildWorktreeError } from "../errors.ts";
@@ -170,7 +169,7 @@ void describe("worktree claim", () => {
 		assert.equal(readOwnerFile(folder).nonce, won[0].value.owner.nonce);
 	});
 
-	void it("lets exactly one of two claimant processes succeed", { timeout: 30_000 }, async () => {
+	void it("lets exactly one of two claimant processes succeed", async () => {
 		const folder = freshFolder();
 		const contenders = [startContender(folder, "process-a"), startContender(folder, "process-b")];
 
@@ -464,9 +463,6 @@ void describe("worktree claim", () => {
 	});
 
 	void it("takes the free slot when the holder releases while the claim is being inspected", async () => {
-		const realLstat = fsPromises.lstat;
-		const realReaddir = fsPromises.readdir;
-
 		for (const step of ["lstat", "readdir"] as const) {
 			const folder = freshFolder();
 			const claimPath = join(folder, "claim");
@@ -474,41 +470,34 @@ void describe("worktree claim", () => {
 			const holder = await acquireClaim(folder, liveClaimant("holder"));
 			let released = false;
 
-			const releaseBefore = async (path: string) => {
-				const fromInspection = new Error("call site").stack?.includes("inspectClaimFolder") === true;
-
-				if (released || path !== claimPath || !fromInspection) return;
+			const releaseBefore = async (call: "lstat" | "readdir", path: string) => {
+				if (released || call !== step || path !== claimPath) return;
 
 				released = true;
 				await holder.release();
 			};
 
-			if (step === "lstat") {
-				mock.method(fsPromises, "lstat", async (path: string) => {
-					await releaseBefore(path);
+			const claimFolderReader = {
+				lstat: async (path: string) => {
+					await releaseBefore("lstat", path);
 
-					return realLstat(path);
-				});
-			} else {
-				mock.method(fsPromises, "readdir", async (path: string) => {
-					await releaseBefore(path);
+					return lstat(path);
+				},
+				readdir: async (path: string) => {
+					await releaseBefore("readdir", path);
 
-					return realReaddir(path);
-				});
-			}
+					return readdir(path);
+				},
+			};
 
-			syncBuiltinESMExports();
+			// oxlint-disable-next-line eslint/no-await-in-loop -- Each step is one independent case.
+			const claim = await acquireClaim(folder, liveClaimant("next"), {
+				isGone: () => Promise.resolve(false),
+				claimFolderReader,
+			});
 
-			try {
-				// oxlint-disable-next-line eslint/no-await-in-loop -- Each step is one independent case.
-				const claim = await acquireClaim(folder, liveClaimant("next"), { isGone: () => Promise.resolve(false) });
-
-				assert.equal(released, true, `${step}: the holder must have released during the inspection`);
-				assert.deepEqual(readOwnerFile(folder), claim.owner, step);
-			} finally {
-				mock.restoreAll();
-				syncBuiltinESMExports();
-			}
+			assert.equal(released, true, `${step}: the holder must have released during the inspection`);
+			assert.deepEqual(readOwnerFile(folder), claim.owner, step);
 		}
 	});
 
@@ -516,30 +505,26 @@ void describe("worktree claim", () => {
 		const folder = freshFolder();
 		const claimPath = join(folder, "claim");
 		const holder = await acquireClaim(folder, liveClaimant("holder"));
-		const realReaddir = fsPromises.readdir;
 
-		mock.method(fsPromises, "readdir", async (path: string) => {
-			if (path === claimPath)
-				throw Object.assign(new Error(`EACCES: permission denied, scandir '${path}'`), { code: "EACCES" });
+		const claimFolderReader = {
+			lstat: (path: string) => lstat(path),
+			readdir: async (path: string) => {
+				if (path === claimPath)
+					throw Object.assign(new Error(`EACCES: permission denied, scandir '${path}'`), { code: "EACCES" });
 
-			return realReaddir(path);
-		});
-		syncBuiltinESMExports();
+				return readdir(path);
+			},
+		};
 
-		try {
-			await assert.rejects(
-				acquireClaim(folder, liveClaimant("next"), { isGone: () => Promise.resolve(true) }),
-				(error: Error) => {
-					assertChildWorktreeError(error, "claim-unreadable", claimPath);
-					assert.match(error.message, /EACCES/);
+		await assert.rejects(
+			acquireClaim(folder, liveClaimant("next"), { isGone: () => Promise.resolve(true), claimFolderReader }),
+			(error: Error) => {
+				assertChildWorktreeError(error, "claim-unreadable", claimPath);
+				assert.match(error.message, /EACCES/);
 
-					return true;
-				},
-			);
-		} finally {
-			mock.restoreAll();
-			syncBuiltinESMExports();
-		}
+				return true;
+			},
+		);
 
 		assert.deepEqual(readOwnerFile(folder), holder.owner);
 		assert.deepEqual(readdirSync(folder), ["claim"]);

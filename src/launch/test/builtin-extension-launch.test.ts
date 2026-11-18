@@ -248,20 +248,16 @@ void describe("the child runs the parent's Pi", () => {
 		assert.equal(getPiInvocation(["-p"]).command, process.execPath);
 	});
 
-	void it("is true for a bundled executable that is not node or bun", async () => {
+	void it("is true for a bundled executable that is not node or bun", () => {
 		runWithParentPi();
-		const originalExecPath = process.execPath;
 
-		await withoutParentEntrypoint(() => {
-			Object.defineProperty(process, "execPath", { value: "/opt/pi/pi-bundled", configurable: true });
+		const bundled = {
+			execPath: "/opt/pi/pi-bundled",
+			argv: [process.argv[0], join(createTestDir(), "no-such-entrypoint.js")],
+		};
 
-			try {
-				assert.equal(childRunsParentPi(), true);
-				assert.deepEqual(getPiInvocation(["-p"]), { command: "/opt/pi/pi-bundled", args: ["-p"] });
-			} finally {
-				Object.defineProperty(process, "execPath", { value: originalExecPath, configurable: true });
-			}
-		});
+		assert.equal(childRunsParentPi(bundled), true);
+		assert.deepEqual(getPiInvocation(["-p"], bundled), { command: "/opt/pi/pi-bundled", args: ["-p"] });
 	});
 });
 

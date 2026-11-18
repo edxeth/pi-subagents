@@ -6,13 +6,23 @@ type SpawnAcknowledgement =
 	| { outcome: "failed"; error: string; cleanupWarning?: string }
 	| { outcome: "unconfirmed"; reason: string };
 
+export interface LaunchFiles {
+	read(path: string): string;
+	remove(path: string): void;
+}
+
+export const SYSTEM_LAUNCH_FILES: LaunchFiles = {
+	read: (path) => readFileSync(path, "utf8"),
+	remove: (path) => rmSync(path, { force: true }),
+};
+
 export const SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS = 5000;
 
 const SPAWN_ACKNOWLEDGEMENT_POLL_MS = 50;
 
-function readMarker(path: string) {
+function readMarker(path: string, files: LaunchFiles) {
 	try {
-		return readFileSync(path, "utf8");
+		return files.read(path);
 	} catch (error) {
 		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
 
@@ -20,13 +30,13 @@ function readMarker(path: string) {
 	}
 }
 
-function readAcknowledgement(doneSentinelFile: string) {
+function readAcknowledgement(doneSentinelFile: string, files: LaunchFiles) {
 	try {
-		const failed = readMarker(getSpawnFailedMarkerFile(doneSentinelFile));
+		const failed = readMarker(getSpawnFailedMarkerFile(doneSentinelFile), files);
 
 		if (failed !== undefined) return { outcome: "failed", error: failed.trim() } satisfies SpawnAcknowledgement;
 
-		if (readMarker(getSpawnedMarkerFile(doneSentinelFile)) !== undefined)
+		if (readMarker(getSpawnedMarkerFile(doneSentinelFile), files) !== undefined)
 			return { outcome: "spawned" } satisfies SpawnAcknowledgement;
 
 		return undefined;
@@ -40,12 +50,12 @@ function readAcknowledgement(doneSentinelFile: string) {
 	}
 }
 
-function consumeMarkers(doneSentinelFile: string) {
+function consumeMarkers(doneSentinelFile: string, files: LaunchFiles) {
 	const problems: string[] = [];
 
 	for (const marker of [getSpawnedMarkerFile(doneSentinelFile), getSpawnFailedMarkerFile(doneSentinelFile)]) {
 		try {
-			rmSync(marker, { force: true });
+			files.remove(marker);
 		} catch (error) {
 			problems.push(`cannot remove ${marker}: ${error instanceof Error ? error.message : String(error)}`);
 		}
@@ -54,13 +64,13 @@ function consumeMarkers(doneSentinelFile: string) {
 	return problems.length > 0 ? problems.join("; ") : undefined;
 }
 
-async function pollAcknowledgement(doneSentinelFile: string, deadline: number, timeoutMs: number) {
-	const acknowledgement = readAcknowledgement(doneSentinelFile);
+async function pollAcknowledgement(doneSentinelFile: string, deadline: number, timeoutMs: number, files: LaunchFiles) {
+	const acknowledgement = readAcknowledgement(doneSentinelFile, files);
 
 	if (acknowledgement?.outcome === "unconfirmed") return acknowledgement;
 
 	if (acknowledgement) {
-		const cleanupWarning = consumeMarkers(doneSentinelFile);
+		const cleanupWarning = consumeMarkers(doneSentinelFile, files);
 
 		return (
 			cleanupWarning === undefined ? acknowledgement : { ...acknowledgement, cleanupWarning }
@@ -74,14 +84,15 @@ async function pollAcknowledgement(doneSentinelFile: string, deadline: number, t
 		} satisfies SpawnAcknowledgement;
 	await new Promise<void>((resolve) => setTimeout(resolve, SPAWN_ACKNOWLEDGEMENT_POLL_MS));
 
-	return pollAcknowledgement(doneSentinelFile, deadline, timeoutMs);
+	return pollAcknowledgement(doneSentinelFile, deadline, timeoutMs, files);
 }
 
-export function awaitSpawnAcknowledgement(doneSentinelFile: string, timeoutMs: number) {
+export function awaitSpawnAcknowledgement(doneSentinelFile: string, timeoutMs: number, files = SYSTEM_LAUNCH_FILES) {
 	const acknowledgement: Promise<SpawnAcknowledgement> = pollAcknowledgement(
 		doneSentinelFile,
 		Date.now() + timeoutMs,
 		timeoutMs,
+		files,
 	);
 
 	return acknowledgement;

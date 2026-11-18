@@ -1,8 +1,8 @@
-import fs, { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { describe, it, mock } from "node:test";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "../../src/launch/interactive.ts";
+import { type LaunchFiles, SYSTEM_LAUNCH_FILES } from "../../src/launch/spawn-acknowledgement.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, join, useOnlyFakeHerdrCore, writeExecutable } from "../support/index.ts";
@@ -52,12 +52,19 @@ async function assertKeptWithoutClaim(fixture: Fixture) {
 	assert.ok(!existsSync(join(records, "claim")), "the claim is released");
 }
 
-function launchInteractive(fixture: Fixture, agent: string, spawnAcknowledgementTimeoutMs?: number) {
+function launchInteractive(
+	fixture: Fixture,
+	agent: string,
+	options: { spawnAcknowledgementTimeoutMs?: number; launchFiles?: LaunchFiles } = {},
+) {
 	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 };
+	const { spawnAcknowledgementTimeoutMs, launchFiles } = options;
 
 	if (spawnAcknowledgementTimeoutMs !== undefined) {
 		runtime.getSpawnAcknowledgementTimeoutMs = () => spawnAcknowledgementTimeoutMs;
 	}
+
+	if (launchFiles !== undefined) runtime.launchFiles = launchFiles;
 
 	return launchInteractiveSubagent(params(agent), launchContext(fixture.repo, fixture.parentSession), runtime);
 }
@@ -75,38 +82,25 @@ function accessDenied(operation: string, path: string) {
 	return Object.assign(new Error(`EACCES: permission denied, ${operation} '${path}'`), { code: "EACCES" });
 }
 
-async function withMarkerAccessDenied<T>(operation: "read" | "remove", body: () => Promise<T>) {
-	const { readFileSync, rmSync } = fs;
+function launchFilesDenying(operation: "read" | "remove", denied: RegExp) {
+	const files: LaunchFiles = {
+		read: (path) => {
+			if (operation === "read" && denied.test(path)) throw accessDenied("open", path);
 
-	const denied =
-		operation === "remove"
-			? mock.method(fs, "rmSync", (path: fs.PathLike, options?: fs.RmOptions) => {
-					if (SPAWN_MARKER.test(String(path))) throw accessDenied("unlink", String(path));
+			return SYSTEM_LAUNCH_FILES.read(path);
+		},
+		remove: (path) => {
+			if (operation === "remove" && denied.test(path)) throw accessDenied("unlink", path);
 
-					rmSync(path, options);
-				})
-			: mock.method(
-					fs,
-					"readFileSync",
-					(path: fs.PathOrFileDescriptor, options?: Parameters<typeof readFileSync>[1]) => {
-						if (SPAWN_MARKER.test(String(path))) throw accessDenied("open", String(path));
+			SYSTEM_LAUNCH_FILES.remove(path);
+		},
+	};
 
-						return readFileSync(path, options);
-					},
-				);
-
-	syncBuiltinESMExports();
-
-	try {
-		return await body();
-	} finally {
-		denied.mock.restore();
-		syncBuiltinESMExports();
-	}
+	return files;
 }
 
 async function collectWarnings<T>(body: () => Promise<T>) {
-	const warn = mock.method(console, "warn", () => {});
+	const warn = mock.method(console, "warn");
 
 	try {
 		const value = await body();
@@ -160,24 +154,10 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
 		useHerdrCoreRefusingSends(fixture);
-		const { rmSync } = fs;
-
-		const denied = mock.method(fs, "rmSync", (path: fs.PathLike, options?: fs.RmOptions) => {
-			if (String(path).endsWith(".withdrawn")) throw accessDenied("unlink", String(path));
-			rmSync(path, options);
-		});
-
-		syncBuiltinESMExports();
-
-		try {
-			await assert.rejects(
-				launchInteractive(fixture, "pane"),
-				/^Error: herdr-core send t7 failed: send refused; removing the withdrawn launch capsule .*\.withdrawn also failed: EACCES/,
-			);
-		} finally {
-			denied.mock.restore();
-			syncBuiltinESMExports();
-		}
+		await assert.rejects(
+			launchInteractive(fixture, "pane", { launchFiles: launchFilesDenying("remove", /\.withdrawn$/) }),
+			/^Error: herdr-core send t7 failed: send refused; removing the withdrawn launch capsule .*\.withdrawn also failed: EACCES/,
+		);
 
 		assertNoChildWorktreeLeft(fixture);
 	});
@@ -237,7 +217,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(fixture.outer, "fake-pi", "#!/bin/sh\nexit 0\n");
 
 		const { value: running, warnings } = await collectWarnings(() =>
-			withMarkerAccessDenied("remove", () => launchInteractive(fixture, "pane")),
+			launchInteractive(fixture, "pane", { launchFiles: launchFilesDenying("remove", SPAWN_MARKER) }),
 		);
 
 		assert.equal(running.executionState, "running", "a confirmed start stands");
@@ -250,7 +230,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 			warnings.join("\n"),
 		);
 		await running.worktree.claim.release();
-		fs.rmSync(`${running.doneSentinelFile}.spawned`, { force: true });
+		rmSync(`${running.doneSentinelFile}.spawned`, { force: true });
 	});
 
 	void it("keeps the worktree and its claim, and warns, when the acknowledgement cannot be read", async () => {
@@ -260,7 +240,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 
 		const { value: running, warnings } = await collectWarnings(() =>
-			withMarkerAccessDenied("read", () => launchInteractive(fixture, "pane")),
+			launchInteractive(fixture, "pane", { launchFiles: launchFilesDenying("read", SPAWN_MARKER) }),
 		);
 
 		assert.equal(running.executionState, "running", "an unconfirmed child is tracked");
@@ -277,7 +257,7 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 			warnings.join("\n"),
 		);
 		await running.worktree.claim.release();
-		fs.rmSync(`${running.doneSentinelFile}.spawn-failed`, { force: true });
+		rmSync(`${running.doneSentinelFile}.spawn-failed`, { force: true });
 	});
 
 	void it("still removes everything when the child never started, even if its failure report cannot be removed", async () => {
@@ -287,11 +267,9 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 
 		const { value: rejection, warnings } = await collectWarnings(() =>
-			withMarkerAccessDenied("remove", () =>
-				launchInteractive(fixture, "pane").then(
-					() => undefined,
-					(error: Error) => error,
-				),
+			launchInteractive(fixture, "pane", { launchFiles: launchFilesDenying("remove", SPAWN_MARKER) }).then(
+				() => undefined,
+				(error: Error) => error,
 			),
 		);
 
@@ -299,17 +277,17 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		assertNoChildWorktreeLeft(fixture);
 		const failedMarker = warnings.join("\n").match(/cannot remove (\S+\.spawn-failed)/)?.[1];
 		assert.ok(failedMarker, warnings.join("\n"));
-		fs.rmSync(failedMarker, { force: true });
+		rmSync(failedMarker, { force: true });
 	});
 
 	void it("keeps the worktree and its claim, and warns, when the pane never acknowledges the child", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
 		useFakeHerdrCoreTerminal(fixture, false);
-		const warn = mock.method(console, "warn", () => {});
+		const warn = mock.method(console, "warn");
 
 		try {
-			const running = await launchInteractive(fixture, "pane", 100);
+			const running = await launchInteractive(fixture, "pane", { spawnAcknowledgementTimeoutMs: 100 });
 
 			assert.equal(running.executionState, "running", "an unconfirmed child may still start; the launch stands");
 			assert.ok(running.worktree);

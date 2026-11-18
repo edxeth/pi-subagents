@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { hostname } from "node:os";
-import fs, { existsSync, mkdirSync, mkdtempSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { existsSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import { mock } from "node:test";
 import { HerdrCoreTerminalProcess } from "../../src/mux/herdr-core-process.ts";
 import { startHostedBackgroundChild } from "../../src/launch/background-host.ts";
@@ -63,6 +62,14 @@ function countingInvocation(countFile: string) {
 		"const fs = require('node:fs'); const file = process.argv[1]; fs.writeFileSync(file, String((fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0) + 1));";
 
 	return { command: process.execPath, args: ["-e", script, countFile] };
+}
+
+async function terminalEnd(dir: string, terminal: string) {
+	const exitFile = join(dir, "terminals", `${terminal}.exit`);
+
+	await waitUntil(() => existsSync(exitFile), `terminal ${terminal} to end`, 20_000);
+
+	return readFileSync(exitFile, "utf8").trim();
 }
 
 function exitOf(child: BackgroundChildProcess) {
@@ -244,10 +251,7 @@ void describe("background children in herdr-core terminals", () => {
 		assert.ok(outcome?.kind === "hosted");
 		const exited = exitOf(outcome.child);
 
-		while (!existsSync(readyFile)) {
-			// oxlint-disable-next-line no-await-in-loop -- waits for the stand-in to install its handler.
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		}
+		await waitUntil(() => existsSync(readyFile), "the stand-in to install its handler", 10_000);
 
 		terminateBackgroundChildProcess(runningWith(outcome.child), "SIGTERM");
 		await exited;
@@ -285,25 +289,27 @@ void describe("background children in herdr-core terminals", () => {
 		process.env.FAKE_HC_GET_DELAY_MS = "1000";
 		const ranFile = join(dir, "ran");
 
-		const outcome = startHostedBackgroundChild({
-			name: "untracked",
-			invocation: {
-				command: process.execPath,
-				args: ["-e", "require('node:fs').writeFileSync(process.argv[1], '')", ranFile],
+		const outcome = startHostedBackgroundChild(
+			{
+				name: "untracked",
+				invocation: {
+					command: process.execPath,
+					args: ["-e", "require('node:fs').writeFileSync(process.argv[1], '')", ranFile],
+				},
+				cwd: dir,
+				envOverrides: {},
+				denyPatterns: [],
+				parentClosePolicy: "terminate",
+				onOutput: () => {},
 			},
-			cwd: dir,
-			envOverrides: {},
-			denyPatterns: [],
-			parentClosePolicy: "terminate",
-			onOutput: () => {},
-		});
+			{ timeoutMs: 3000 },
+		);
 
 		assert.deepEqual(outcome, { kind: "fallback", reason: "herdr-core terminal t7 reports no program pid" });
 		assert.ok(herdrCoreCalls(logFile).includes("kill t7"), "the untracked terminal is asked to end");
-		await new Promise((resolve) => setTimeout(resolve, 1500));
+		const launcherEnd = await terminalEnd(dir, "t7");
 		assert.equal(existsSync(ranFile), false, "the child never ran there, so a plain start runs it only once");
-		const launcherGroup = JSON.parse(readFileSync(join(dir, "terminals", "t7.json"), "utf8")).pid;
-		process.kill(-launcherGroup, "SIGKILL");
+		assert.equal(launcherEnd, "3", "the launcher gave up at its start gate");
 	});
 
 	void it("takes only its terminal's identity from the core's environment, never values deny-env removes", async () => {
@@ -520,18 +526,14 @@ void describe("background children in herdr-core terminals", () => {
 	void it("counts a start once its gate's ready file is gone, even when the rename reported an error", async () => {
 		const { dir } = useHostedFakes();
 		const countFile = join(dir, "runs");
-		const { renameSync } = fs;
 
-		const rename = mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
+		const rename = mock.fn((from: string, to: string) => {
 			renameSync(from, to);
-
-			if (String(from).endsWith("/ready")) throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
+			throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
 		});
 
-		syncBuiltinESMExports();
-
-		try {
-			const outcome = startHostedBackgroundChild({
+		const outcome = startHostedBackgroundChild(
+			{
 				name: "published",
 				invocation: countingInvocation(countFile),
 				cwd: dir,
@@ -539,31 +541,27 @@ void describe("background children in herdr-core terminals", () => {
 				denyPatterns: [],
 				parentClosePolicy: "terminate",
 				onOutput: () => {},
-			});
+			},
+			{ rename },
+		);
 
-			assert.equal(outcome?.kind, "hosted");
-			assert.ok(outcome?.kind === "hosted");
-			await exitOf(outcome.child);
-			assert.equal(readFileSync(countFile, "utf8"), "1");
-		} finally {
-			rename.mock.restore();
-			syncBuiltinESMExports();
-		}
+		assert.equal(rename.mock.callCount(), 1);
+		assert.equal(outcome?.kind, "hosted");
+		assert.ok(outcome?.kind === "hosted");
+		await exitOf(outcome.child);
+		assert.equal(readFileSync(countFile, "utf8"), "1");
 	});
 
 	void it("falls back without starting the child when the gate's rename fails and its ready file stays", async () => {
 		const { dir } = useHostedFakes();
 		const countFile = join(dir, "runs");
 
-		const rename = mock.method(fs, "renameSync", () => {
+		const rename = mock.fn(() => {
 			throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
 		});
 
-		syncBuiltinESMExports();
-		let outcome: ReturnType<typeof startHostedBackgroundChild>;
-
-		try {
-			outcome = startHostedBackgroundChild({
+		const outcome = startHostedBackgroundChild(
+			{
 				name: "shut",
 				invocation: countingInvocation(countFile),
 				cwd: dir,
@@ -571,14 +569,13 @@ void describe("background children in herdr-core terminals", () => {
 				denyPatterns: [],
 				parentClosePolicy: "terminate",
 				onOutput: () => {},
-			});
-		} finally {
-			rename.mock.restore();
-			syncBuiltinESMExports();
-		}
+			},
+			{ rename },
+		);
 
+		assert.equal(rename.mock.callCount(), 1);
 		assert.deepEqual(outcome, { kind: "fallback", reason: "EIO: i/o error, rename" });
-		await new Promise((resolve) => setTimeout(resolve, 1500));
+		await terminalEnd(dir, "t7");
 		assert.equal(existsSync(countFile), false, "the shut gate never let the child run");
 	});
 

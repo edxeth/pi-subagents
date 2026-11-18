@@ -6,26 +6,25 @@ import {
 	it,
 	join,
 	readNonEmptyFileEventually,
-	sleep,
 	writeFileSync,
 } from "../support/index.ts";
 
 void describe("readNonEmptyFileEventually", () => {
 	void it("waits for a file that does not exist yet", async () => {
 		const file = join(createTestDir(), "late.log");
-		const write = sleep(30).then(() => writeFileSync(file, "ready\n"));
+		const reading = readNonEmptyFileEventually(file);
+		writeFileSync(file, "ready\n");
 
-		assert.equal(await readNonEmptyFileEventually(file), "ready\n");
-		await write;
+		assert.equal(await reading, "ready\n");
 	});
 
 	void it("treats an empty file as not ready by default", async () => {
 		const file = join(createTestDir(), "partial.log");
 		writeFileSync(file, "");
-		const write = sleep(30).then(() => writeFileSync(file, "done"));
+		const reading = readNonEmptyFileEventually(file);
+		writeFileSync(file, "done");
 
-		assert.equal(await readNonEmptyFileEventually(file), "done");
-		await write;
+		assert.equal(await reading, "done");
 	});
 
 	void it("accepts whitespace by default but not with hasNonWhitespace", async () => {
@@ -34,19 +33,19 @@ void describe("readNonEmptyFileEventually", () => {
 
 		assert.equal(await readNonEmptyFileEventually(file), "\n");
 
-		const write = sleep(30).then(() => writeFileSync(file, "\nfinal\n"));
+		const reading = readNonEmptyFileEventually(file, hasNonWhitespace);
+		writeFileSync(file, "\nfinal\n");
 
-		assert.equal(await readNonEmptyFileEventually(file, hasNonWhitespace), "\nfinal\n");
-		await write;
+		assert.equal(await reading, "\nfinal\n");
 	});
 
 	void it("keeps polling until the custom predicate accepts the text", async () => {
 		const file = join(createTestDir(), "predicate.log");
 		writeFileSync(file, "A=1");
-		const write = sleep(30).then(() => writeFileSync(file, "A=1\nB=2"));
+		const reading = readNonEmptyFileEventually(file, (text) => text.includes("B="));
+		writeFileSync(file, "A=1\nB=2");
 
-		assert.equal(await readNonEmptyFileEventually(file, (text) => text.includes("B=")), "A=1\nB=2");
-		await write;
+		assert.equal(await reading, "A=1\nB=2");
 	});
 
 	void it("throws with the last content when the file never becomes ready", async () => {

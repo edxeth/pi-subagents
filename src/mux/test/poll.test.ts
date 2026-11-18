@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { getEventListeners, once } from "node:events";
-import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { consumeSubagentExitSignal, pollForExit } from "../poll.ts";
 import type { JsonObject } from "../../session/session-json.ts";
+import { mock } from "node:test";
 import { assert, createTestDir, describe, existsSync, it, rmSync, writeFileSync } from "../../../test/support/index.ts";
 import { useOnlyFakeHerdrCore } from "../../../test/support/herdr-core-fake.ts";
 
@@ -23,10 +23,10 @@ void describe("pollForExit", () => {
 		configureFakeHerdrCore(dir);
 		writeFileSync(processIdFile, `${process.pid}\n`);
 
-		const originalExistsSync = fs.existsSync.bind(fs);
 		let removed = false;
-		fs.existsSync = (path: Parameters<typeof fs.existsSync>[0]) => {
-			const exists = originalExistsSync(path);
+
+		const fileExists = (path: string) => {
+			const exists = existsSync(path);
 
 			if (!removed && exists && path === processIdFile) {
 				removed = true;
@@ -36,18 +36,16 @@ void describe("pollForExit", () => {
 			return exists;
 		};
 
-		syncBuiltinESMExports();
-
 		try {
 			const result = await pollForExit("surface:pid-removal-race", new AbortController().signal, {
 				interval: 10,
 				doneSentinelFile,
+				probes: { fileExists },
 			});
 
+			assert.equal(removed, true, "the marker vanished between the check and the read");
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 		} finally {
-			fs.existsSync = originalExistsSync;
-			syncBuiltinESMExports();
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
@@ -60,25 +58,22 @@ void describe("pollForExit", () => {
 		configureFakeHerdrCore(dir);
 		writeFileSync(processIdFile, `${pid}\n`);
 
-		const originalKill = process.kill.bind(process);
-		process.kill = (candidatePid: Parameters<typeof process.kill>[0], signal?: Parameters<typeof process.kill>[1]) => {
-			if (candidatePid === pid && signal === 0) {
-				rmSync(processIdFile, { force: true });
-				throw Object.assign(new Error("No such process"), { code: "ESRCH" });
-			}
-
-			return originalKill(candidatePid, signal);
-		};
+		const probeProcess = mock.fn((candidatePid: number) => {
+			assert.equal(candidatePid, pid);
+			rmSync(processIdFile, { force: true });
+			throw Object.assign(new Error("No such process"), { code: "ESRCH" });
+		});
 
 		try {
 			const result = await pollForExit("surface:pid-exit-race", new AbortController().signal, {
 				interval: 10,
 				doneSentinelFile,
+				probes: { probeProcess },
 			});
 
+			assert.equal(probeProcess.mock.callCount(), 1);
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 		} finally {
-			process.kill = originalKill;
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
@@ -247,25 +242,21 @@ void describe("pollForExit", () => {
 			configureFakeHerdrCore(dir);
 			writeFileSync(`${doneSentinelFile}.pid`, `${pid}\n`);
 
-			const originalKill = process.kill.bind(process);
-			process.kill = (
-				candidatePid: Parameters<typeof process.kill>[0],
-				signal?: Parameters<typeof process.kill>[1],
-			) => {
-				if (candidatePid === pid && signal === 0) throw probe.error();
-
-				return originalKill(candidatePid, signal);
-			};
+			const probeProcess = mock.fn((candidatePid: number) => {
+				assert.equal(candidatePid, pid);
+				throw probe.error();
+			});
 
 			try {
 				const result = await pollForExit(`surface:probe-${probe.name}`, new AbortController().signal, {
 					interval: 10,
 					doneSentinelFile,
+					probes: { probeProcess },
 				});
 
+				assert.equal(probeProcess.mock.callCount(), 1);
 				assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 			} finally {
-				process.kill = originalKill;
 				rmSync(dir, { recursive: true, force: true });
 			}
 		});

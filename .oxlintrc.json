@@ -84,6 +84,24 @@
 				"pi-free/no-export-type-side-effects": "error",
 				"pi-free/no-unseen-load": "error"
 			}
+		},
+		{
+			"files": [
+				"test/launch/**",
+				"src/launch/test/**",
+				"src/worktree/test/**",
+				"test/worktree/**",
+				"src/mux/test/**",
+				"test/mux/**"
+			],
+			"rules": {
+				"landmines-testing/no-fixed-sleep": "error",
+				"landmines-testing/no-flake-masking": "error",
+				"landmines-testing/no-test-doubles": "error",
+				"test-honesty/no-replaced-dependencies": "error",
+				"test-honesty/no-fixed-sleep-anywhere": "error",
+				"test-honesty/no-test-time-limits": "error"
+			}
 		}
 	],
 	"jsPlugins": [
