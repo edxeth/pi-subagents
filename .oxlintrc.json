@@ -74,7 +74,8 @@
 	],
 	"jsPlugins": [
 		{ "name": "anti-slop", "specifier": "./tools/oxlint/anti-slop/index.ts" },
-		{ "name": "pi-free", "specifier": "./tools/oxlint/pi-free/index.ts" }
+		{ "name": "pi-free", "specifier": "./tools/oxlint/pi-free/index.ts" },
+		{ "name": "test-honesty", "specifier": "./tools/oxlint/test-honesty/index.ts" }
 	],
 	"ignorePatterns": [
 		".agent/**",

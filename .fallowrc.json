@@ -8,6 +8,7 @@
 		// Oxlint loads the default export of each plugin (`jsPlugins` in .oxlintrc.json).
 		{ "file": "tools/oxlint/anti-slop/index.ts", "exports": ["default"] },
 		{ "file": "tools/oxlint/pi-free/index.ts", "exports": ["default"] },
+		{ "file": "tools/oxlint/test-honesty/index.ts", "exports": ["default"] },
 		// node:test loads the default export of a reporter (the `test` script in package.json).
 		{ "file": "scripts/test-durations-reporter.mjs", "exports": ["default"] },
 		// Vendored with the anti-slop bundle, which stays byte-identical to upstream.
