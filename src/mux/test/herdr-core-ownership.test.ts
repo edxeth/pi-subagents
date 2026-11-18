@@ -3,11 +3,7 @@ import { HOSTED_BACKGROUND_LABEL, HOSTED_OWNER_LABEL, hostedOwnerLabels } from "
 import { isHostedOwnerGone, type ProcessSignalProbe } from "../herdr-core-cleanup.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
-// Contract: README "Background children": a hosted terminal names the Pi process that collects its output, and a
-// cleanup removes it only once that process is gone for certain.
-
-/** A process probe whose signal-0 check fails with `code`, or succeeds without one; it records the pids it probes. */
-function probe(code?: string): ProcessSignalProbe & { probed: number[] } {
+function probe(code?: string) {
 	const probed: number[] = [];
 
 	return {
@@ -20,7 +16,7 @@ function probe(code?: string): ProcessSignalProbe & { probed: number[] } {
 
 			return true;
 		},
-	};
+	} satisfies ProcessSignalProbe & { probed: number[] };
 }
 
 void describe("hosted terminal ownership", () => {

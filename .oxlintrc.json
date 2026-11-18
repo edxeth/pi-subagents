@@ -87,7 +87,9 @@
 		},
 		{
 			"files": [
-				"scripts/**"
+				"scripts/**",
+				"src/mux/**",
+				"src/agents/**"
 			],
 			"rules": {
 				"landmines-style/no-comments": [

@@ -1,17 +1,10 @@
 import { assertModelAllowed, buildModelRef, splitModelRef } from "../model-refs.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
-/**
- * Pi's thinking levels as of Pi 1.2: `ModelThinkingLevelSchema` in pi-ai and
- * `VALID_THINKING_LEVELS` in pi-coding-agent's CLI argument parser. A colon
- * suffix is a thinking level only when it is one of these words.
- */
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-/** Colon tags that real model IDs carry (Ollama, OpenRouter, dated builds) plus near-misses of level words. */
 const NON_LEVEL_SUFFIXES = ["latest", "32b", "free", "exacto", "1017", "High", "ultra", "none", ""];
 
-/** Model IDs, each without a trailing thinking level. */
 const UNSUFFIXED_MODEL_IDS = [
 	"provider/model",
 	"provider/model:32b",
@@ -20,10 +13,8 @@ const UNSUFFIXED_MODEL_IDS = [
 	"bare:latest",
 ];
 
-/** A resolved model and its separate thinking level. */
 const parts = (model: string, thinking?: string) => ({ model, thinking });
 
-/** A registry that holds one model whose ID ends with a thinking word. */
 const isRegistered = (ref: string) => ref === "synthetic/engine:high" || ref === "engine:high";
 
 void describe("model refs with tagged model IDs", () => {
@@ -72,7 +63,6 @@ void describe("model refs with tagged model IDs", () => {
 	});
 
 	void it("compares allowlist entries as exact model identities", () => {
-		// README "allowed-models": `provider/model` admits any thinking level of that model only; a tag names a different model.
 		assert.doesNotThrow(() => assertModelAllowed(parts("ollama/qwen3", "high"), "ollama/qwen3", "agent"));
 		assert.throws(
 			() => assertModelAllowed(parts("ollama/qwen3:32b"), "ollama/qwen3", "agent"),
@@ -105,7 +95,6 @@ void describe("model refs with tagged model IDs", () => {
 	});
 
 	void it("keeps an untagged model at a thinking level apart from a registered tag with the same text", () => {
-		// `synthetic/engine` at level `high` and the registered model `synthetic/engine:high` join to the same text.
 		assert.doesNotThrow(() =>
 			assertModelAllowed(parts("synthetic/engine", "high"), "synthetic/engine", "agent", [], isRegistered),
 		);

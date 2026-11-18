@@ -20,17 +20,12 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 
-// Contract: README "Background children". A finished hosted terminal whose owner is gone is removed by a reaper the
-// child starts at its session's end, or by a sweep; nothing else is ever removed.
-
 const OWNER = "pi-subagents.owner.v1";
 
 const BACKGROUND = "pi-subagents.background.v1";
 
-/** Owner label values the tests' owner check reads: "gone" is gone, anything else is alive. */
 const isGone = (owner: string | undefined) => owner === "gone";
 
-/** An in-memory herdr-core with these terminals; it records each call. */
 function fakeCore(terminals: Record<string, HerdrCoreTerminalLabels>, overrides: Partial<HostedTerminalCore> = {}) {
 	const calls: string[] = [];
 
@@ -63,16 +58,19 @@ function fakeCore(terminals: Record<string, HerdrCoreTerminalLabels>, overrides:
 	return { core, calls, terminals };
 }
 
-/** A live hosted terminal's facts: the hosted marker and this owner. */
-function hosted(owner: string): HerdrCoreTerminalLabels {
-	return { state: "live", labels: { [BACKGROUND]: "1", [OWNER]: owner } };
+function hosted(owner: string) {
+	const facts: HerdrCoreTerminalLabels = { state: "live", labels: { [BACKGROUND]: "1", [OWNER]: owner } };
+
+	return facts;
 }
 
-function finished(owner?: string): HerdrCoreTerminalLabels {
-	return {
+function finished(owner?: string) {
+	const facts: HerdrCoreTerminalLabels = {
 		state: "finished",
 		labels: owner === undefined ? { [BACKGROUND]: "1" } : { [BACKGROUND]: "1", [OWNER]: owner },
 	};
+
+	return facts;
 }
 
 void describe("sweep of orphaned hosted terminals", () => {
@@ -81,7 +79,6 @@ void describe("sweep of orphaned hosted terminals", () => {
 			t1: finished("gone"),
 			t2: finished("alive"),
 			t3: finished(),
-			// Listed as finished, then running again when read (a kept terminal's new program).
 			t4: finished("gone"),
 			"vps/t5": finished("gone"),
 		});
@@ -142,7 +139,6 @@ void describe("sweep of orphaned hosted terminals", () => {
 	});
 
 	void it("leaves a terminal whose hosted marker is gone when it is read again", async () => {
-		// Listed while it carried the marker; the read before removal no longer finds it.
 		const { core, terminals } = fakeCore({ t7: { state: "finished", labels: { [OWNER]: "gone" } } });
 
 		await sweepOrphanedHostedTerminals(core, isGone);
@@ -215,7 +211,6 @@ void describe("hand-off of a hosted terminal at its child's end", () => {
 	});
 });
 
-/** The fake herdr-core CLI with a folder of terminal records (FAKE_HC_TERMINALS). */
 function useTerminals() {
 	const dir = createTestDir();
 	const terminals = join(dir, "terminals");

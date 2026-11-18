@@ -12,7 +12,7 @@ import {
 } from "../../../test/support/index.ts";
 import { resetSubagentStateForTest } from "../../../test/support/project.ts";
 
-function writeLimitedAgent(dir: string, frontmatter: string): void {
+function writeLimitedAgent(dir: string, frontmatter: string) {
 	const configDir = join(dir, "agent-root");
 	const agentsDir = join(configDir, "agents");
 	mkdirSync(agentsDir, { recursive: true });
@@ -119,17 +119,13 @@ void describe("roster limit fields", () => {
 
 	void it("omits a context-warn schedule that collapsed below three stages", () => {
 		const dir = createTestDir();
-		// 95% with the default 5% step yields thresholds [95, 99]: the runtime
-		// never delivers the final stop instruction, so no stop behavior exists.
 		writeLimitedAgent(dir, "context-warn-threshold: 95%");
 		const reminder = renderAgentListReminder(listEntries(dir));
 		assert.doesNotMatch(reminder, /context-warn/);
 
-		// The same 80% start with a 10% step keeps three stages and renders.
 		writeLimitedAgent(dir, "context-warn-threshold: 80%\ncontext-warn-step: 10%");
 		assert.match(renderAgentListReminder(listEntries(dir)), /context-warn: 80%/);
 
-		// A step that collapses the schedule hides the line again.
 		writeLimitedAgent(dir, "context-warn-threshold: 80%\ncontext-warn-step: 20%");
 		assert.doesNotMatch(renderAgentListReminder(listEntries(dir)), /context-warn/);
 	});

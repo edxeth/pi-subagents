@@ -20,7 +20,7 @@ export class MuxRuntimeProbe {
 		this.commandExists = options.commandExists ?? defaultCommandExists;
 	}
 
-	hasCommand(command: string): boolean {
+	hasCommand(command: string) {
 		const path = this.getPath();
 		const cached = this.commandAvailability.get(command);
 
@@ -35,7 +35,7 @@ export class MuxRuntimeProbe {
 
 export const defaultMuxRuntimeProbe = new MuxRuntimeProbe();
 
-function defaultCommandExists(command: string): boolean {
+function defaultCommandExists(command: string) {
 	if (process.platform === "win32") {
 		try {
 			execFileSync("where.exe", [command], { stdio: "ignore" });
@@ -49,7 +49,7 @@ function defaultCommandExists(command: string): boolean {
 	return shellCommandExists(command);
 }
 
-function shellCommandExists(command: string): boolean {
+function shellCommandExists(command: string) {
 	try {
 		execSync(`command -v ${command}`, { stdio: "ignore" });
 

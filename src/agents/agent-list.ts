@@ -36,19 +36,12 @@ export interface AgentListEntry {
 	spawnWidth?: number;
 	timeout?: number;
 	idleTimeout?: number;
-	/** `llm-as-a-verifier` marker: launches fan out to ranked candidates. */
 	llmAsVerifier?: boolean;
-	/** Explicit `llm-as-a-verifier-candidates` count, when set. */
 	llmAsVerifierCandidates?: number;
 	contextWarnThreshold?: string;
 	contextWarnStep?: string;
 	reportContextUsage?: boolean;
-	/** The child edits its own child worktree and hands back a branch: launches try a worktree, or llm-as-a-verifier attempts. */
 	ownWorktree: boolean;
-	/**
-	 * A background child of this agent can ask this session a question and wait for the answer (`canAskParent`);
-	 * never an `llm-as-a-verifier` agent, whose launches run attempts without messaging tools.
-	 */
 	asksParent: boolean;
 	visibleTo: string[];
 }
@@ -64,7 +57,7 @@ export function getAgentListEntries(
 	baseCwd: string,
 	resolveSessionMode: ResolveSubagentSessionMode,
 	options: AgentListOptions = { callerAgent: null, callerSpawnable: true },
-): AgentListEntry[] {
+) {
 	return getEffectiveAgentDefinitions(baseCwd)
 		.filter((agent) => agent.description?.trim())
 		.filter(
@@ -80,20 +73,15 @@ export function getAgentListEntries(
 		.map((agent) => toAgentListEntry(agent, resolveSessionMode, parentFactsForChildren()));
 }
 
-/**
- * Assign an optional field only when a value was decided, so the key stays
- * absent rather than present-with-undefined (serialization and readers rely on absence).
- */
-function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined): void {
+function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined) {
 	if (value !== undefined) target[key] = value;
 }
 
-/** Absent limit fields stay absent from the entry; they are not set to undefined. */
 function toAgentListEntry(
 	agent: ResolvedAgentDefinition,
 	resolveSessionMode: ResolveSubagentSessionMode,
 	parent: MemberFacts,
-): AgentListEntry {
+) {
 	const entry: Omit<AgentListEntry, "visibleTo"> = {
 		name: agent.name,
 		source: agent.source,
@@ -108,8 +96,6 @@ function toAgentListEntry(
 		allowModelOverride: agent.allowModelOverride,
 		spawning: agent.spawning ?? false,
 		ownWorktree: resolveSubagentWorktree(agent) || agent.llmAsVerifier === true,
-		// The rules and denied tools its launch passes the child (`launchMessageRules`, `applySpawnEnvVars`). A verifier
-		// launch runs attempts, which register neither messaging tool (`child-messaging.ts`).
 		asksParent:
 			agent.llmAsVerifier !== true &&
 			canAskParent(agent.messageTo ?? DEFAULT_MESSAGE_RULE, [...resolveDenyTools(agent)], parent),
@@ -125,33 +111,18 @@ function toAgentListEntry(
 	setOptionalField(entry, "contextWarnStep", agent.contextWarnStep);
 	setOptionalField(entry, "reportContextUsage", agent.reportContextUsage);
 
-	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] };
+	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] } satisfies AgentListEntry;
 }
 
-/** Controls how launch timing is described in the agent roster. */
 export interface AgentListRenderOptions {
-	/**
-	 * The session awaits every launch (headless parent), so no subagent reports
-	 * later regardless of its own `async` setting.
-	 */
 	awaitAllLaunches?: boolean;
-	/** The session awaits `llm-as-a-verifier` launches (the durable turn does not hold for them). */
 	awaitVerifierLaunches?: boolean;
-	/**
-	 * The session has `subagent_message` among its active tools, so it can answer a child's questions while the
-	 * child runs; messaging off, the tool denied, or `message-to: none` leave it out.
-	 */
 	messaging?: boolean;
-	/**
-	 * The session has `background_command` among its active tools (ADR 0007); denied, or in orchestrator mode, the
-	 * rule that names it is left out.
-	 */
 	backgroundCommand?: boolean;
-	/** The parent's model registry, so a registered ID that ends with a thinking word keeps its separate thinking level. */
 	isKnownModel?: IsKnownModel;
 }
 
-function getToolReturn(entry: AgentListEntry, options: AgentListRenderOptions): "wait_here" | "later_message" {
+function getToolReturn(entry: AgentListEntry, options: AgentListRenderOptions) {
 	const awaited =
 		options.awaitAllLaunches === true ||
 		entry.async === false ||
@@ -160,37 +131,25 @@ function getToolReturn(entry: AgentListEntry, options: AgentListRenderOptions): 
 	return awaited ? "wait_here" : "later_message";
 }
 
-function getRunsAs(entry: AgentListEntry): "visible_terminal" | "hidden_process" {
+function getRunsAs(entry: AgentListEntry) {
 	return entry.mode === "background" ? "hidden_process" : "visible_terminal";
 }
 
-function getContext(entry: AgentListEntry): "fresh_chat_needs_full_brief" | "copy_of_this_chat" {
+function getContext(entry: AgentListEntry) {
 	return entry.sessionMode === "fork" ? "copy_of_this_chat" : "fresh_chat_needs_full_brief";
 }
 
-function getCompletion(entry: AgentListEntry): "exits_automatically" | "human_or_agent_must_finish" {
+function getCompletion(entry: AgentListEntry) {
 	if (entry.autoExit === true) return "exits_automatically";
 
 	if (entry.autoExit === false) return "human_or_agent_must_finish";
 
-	// Undefined `auto-exit` resolves to manual lifecycle at launch: interactive
-	// children are told to stay open for the operator and never receive
-	// `subagent_done`, so their result only arrives once a human (or
-	// subagent_kill) closes the pane. Background children must call
-	// `subagent_done` themselves and keep the exits_automatically contract.
 	return entry.mode === "background" ? "exits_automatically" : "human_or_agent_must_finish";
 }
 
-/** Marks a roster default whose model and thinking level must stay in separate launch fields. */
 const SPLIT_THINKING_LABEL = "thinking=";
 
-/**
- * The agent default as the roster shows it: normally the joined ref. When the
- * joined text is the ID of a different registered model (`engine` at `high`
- * versus a model whose ID is `engine:high`), copying it would select that
- * model, so the roster shows the model and its thinking level apart.
- */
-function rosterDefaultModel(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined): string | undefined {
+function rosterDefaultModel(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined) {
 	const ref = buildModelRef(entry.model, entry.thinking, isKnownModel);
 	const model = entry.model?.trim();
 
@@ -199,13 +158,13 @@ function rosterDefaultModel(entry: AgentListEntry, isKnownModel: IsKnownModel | 
 	return `${model} ${SPLIT_THINKING_LABEL}${entry.thinking?.trim()}`;
 }
 
-function renderDefaultModelLine(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined): string | undefined {
+function renderDefaultModelLine(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined) {
 	const ref = rosterDefaultModel(entry, isKnownModel);
 
 	return ref ? `  default_model: ${ref}` : undefined;
 }
 
-function renderModelsLine(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined): string | undefined {
+function renderModelsLine(entry: AgentListEntry, isKnownModel: IsKnownModel | undefined) {
 	if (entry.allowModelOverride === false) return undefined;
 	const allowed = parseAllowedModels(entry.allowedModels);
 
@@ -216,7 +175,7 @@ function renderModelsLine(entry: AgentListEntry, isKnownModel: IsKnownModel | un
 	return `  models: ${choices.join(" | ")}`;
 }
 
-function renderSpawningLines(entry: AgentListEntry): string[] {
+function renderSpawningLines(entry: AgentListEntry) {
 	if (entry.spawning === false || (Array.isArray(entry.spawning) && entry.spawning.length === 0)) return [];
 
 	return [
@@ -226,13 +185,7 @@ function renderSpawningLines(entry: AgentListEntry): string[] {
 	];
 }
 
-/**
- * The starting percentage of a schedule that reaches the final "stop" stage,
- * or undefined when the policy is off or the schedule collapsed to fewer than
- * three distinct thresholds — a collapsed schedule warns the child but never
- * instructs it to stop, so no parent-facing stop behavior exists.
- */
-function getContextWarnPercent(entry: AgentListEntry): number | undefined {
+function getContextWarnPercent(entry: AgentListEntry) {
 	if (entry.contextWarnThreshold === undefined) return undefined;
 	const percent = parseContextWarnThreshold(entry.contextWarnThreshold);
 
@@ -242,12 +195,9 @@ function getContextWarnPercent(entry: AgentListEntry): number | undefined {
 	return getContextReminderThresholds(percent, step).length === 3 ? percent : undefined;
 }
 
-function renderVerifiedFanOutLine(entry: AgentListEntry): string | undefined {
+function renderVerifiedFanOutLine(entry: AgentListEntry) {
 	if (entry.llmAsVerifier !== true) return undefined;
 
-	// Resolved N: explicit field > PI_SUBAGENT_LLM_VERIFIER_CANDIDATES > 3.
-	// The roster is advisory, so a bad env value surfaces inline here; the
-	// same error fails the actual launch closed at pre-flight.
 	try {
 		return `  llm-as-a-verifier: true (${resolveVerifierCandidateCount(entry.llmAsVerifierCandidates)} attempts)`;
 	} catch (error) {
@@ -255,7 +205,7 @@ function renderVerifiedFanOutLine(entry: AgentListEntry): string | undefined {
 	}
 }
 
-function renderLimitLines(entry: AgentListEntry): string[] {
+function renderLimitLines(entry: AgentListEntry) {
 	const contextWarnPercent = getContextWarnPercent(entry);
 
 	return [
@@ -268,9 +218,7 @@ function renderLimitLines(entry: AgentListEntry): string[] {
 
 type AgentListReminderFlags = {
 	backAndForth: boolean;
-	/** A back-and-forth is possible, and the parent can keep its tool calls short for it (`backgroundCommand`). */
 	longCommands: boolean;
-	/** The runs_as=hidden_process agents whose children cannot ask this session. */
 	cannotAsk: string[];
 	hasModelInfo: boolean;
 	hasSplitDefaultModel: boolean;
@@ -283,10 +231,9 @@ type AgentListReminderFlags = {
 	hasOwnWorktree: boolean;
 };
 
-function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentListRenderOptions): AgentListReminderFlags {
+function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentListRenderOptions) {
 	const { isKnownModel } = options;
 
-	// A child that can hold one: hidden, not awaited, able to ask, and a parent that can answer.
 	const backAndForth =
 		options.messaging === true &&
 		entries.some(
@@ -315,17 +262,16 @@ function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentList
 		hasHiddenContextReport: entries.some((entry) => entry.reportContextUsage === false),
 		hasVerifiedFanOut: entries.some((entry) => entry.llmAsVerifier === true),
 		hasOwnWorktree: entries.some((entry) => entry.ownWorktree),
-	};
+	} satisfies AgentListReminderFlags;
 }
 
-/** The fields that say how a launched subagent behaves. Every entry has a value for each. */
 const BEHAVIOR_FIELDS = ["tool_return", "runs_as", "context", "completion"] as const;
 
 type BehaviorField = (typeof BEHAVIOR_FIELDS)[number];
 
 type SharedBehavior = Partial<Record<BehaviorField, string>>;
 
-function getBehavior(entry: AgentListEntry, options: AgentListRenderOptions): Record<BehaviorField, string> {
+function getBehavior(entry: AgentListEntry, options: AgentListRenderOptions) {
 	return {
 		tool_return: getToolReturn(entry, options),
 		runs_as: getRunsAs(entry),
@@ -334,11 +280,7 @@ function getBehavior(entry: AgentListEntry, options: AgentListRenderOptions): Re
 	};
 }
 
-/**
- * The value that most entries have for each behavior field, so that the roster states it once. A tie goes to the
- * earlier entry. A roster of one entry shares nothing: its entry carries every field.
- */
-function getSharedBehavior(entries: AgentListEntry[], options: AgentListRenderOptions): SharedBehavior {
+function getSharedBehavior(entries: AgentListEntry[], options: AgentListRenderOptions) {
 	if (entries.length < 2) return {};
 	const behaviors = entries.map((entry) => getBehavior(entry, options));
 	const shared: SharedBehavior = {};
@@ -347,7 +289,6 @@ function getSharedBehavior(entries: AgentListEntry[], options: AgentListRenderOp
 		const counts = new Map<string, number>();
 
 		for (const behavior of behaviors) counts.set(behavior[field], (counts.get(behavior[field]) ?? 0) + 1);
-		// A Map iterates in insertion order and `>` keeps the first maximum, so the earlier entry wins a tie.
 		let most: [string, number] | undefined;
 
 		for (const count of counts) if (!most || count[1] > most[1]) most = count;
@@ -358,13 +299,13 @@ function getSharedBehavior(entries: AgentListEntry[], options: AgentListRenderOp
 	return shared;
 }
 
-function renderSharedBehaviorLine(shared: SharedBehavior): string | undefined {
+function renderSharedBehaviorLine(shared: SharedBehavior) {
 	const values = BEHAVIOR_FIELDS.flatMap((field) => (shared[field] ? [`${field}: ${shared[field]}`] : []));
 
 	return values.length > 0 ? `Unless an entry has its own line for a field: ${values.join(", ")}.` : undefined;
 }
 
-function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOptions, shared: SharedBehavior): string {
+function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOptions, shared: SharedBehavior) {
 	const behavior = getBehavior(entry, options);
 
 	return [
@@ -383,7 +324,7 @@ function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOpt
 		.join("\n");
 }
 
-function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRenderOptions): string[] {
+function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRenderOptions) {
 	if (entries.length === 0) return ["No agents are spawnable in this session."];
 
 	const shared = getSharedBehavior(entries, options);
@@ -392,7 +333,7 @@ function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRen
 	return [...(sharedLine ? [sharedLine] : []), ...entries.map((entry) => renderAgentListEntry(entry, options, shared))];
 }
 
-function renderToolReturnRules(awaitAllLaunches: boolean): string[] {
+function renderToolReturnRules(awaitAllLaunches: boolean) {
 	const waitRule = "- tool_return=wait_here: the call waits until the subagent finishes.";
 
 	if (awaitAllLaunches) {
@@ -405,11 +346,11 @@ function renderToolReturnRules(awaitAllLaunches: boolean): string[] {
 	];
 }
 
-function renderOptionalRule(enabled: boolean, rule: string): string[] {
+function renderOptionalRule(enabled: boolean, rule: string) {
 	return enabled ? [rule] : [];
 }
 
-function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: boolean): string[] {
+function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: boolean) {
 	return [
 		"- Agent names are exact values for subagent.agent or children[].agent.",
 		...renderToolReturnRules(awaitAllLaunches),
@@ -417,9 +358,6 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		"- context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output.",
 		"- context=copy_of_this_chat: the subagent starts from this conversation; give scope, boundary, and expected output, not the background again.",
 		"- completion=exits_automatically: the subagent closes itself when its task is done. completion=human_or_agent_must_finish: the session stays open until the human or the subagent ends it.",
-		// A parent that awaits a launch declines the child's questions (`question-intake.ts`), an interactive child has
-		// no subagent_wait_answer, and an agent whose children cannot ask is named (`canAskParent`). The benchmark
-		// behind it is described at `subagent_message`'s own line.
 		...renderOptionalRule(
 			flags.backAndForth,
 			"- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it." +
@@ -427,8 +365,6 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 					? ` These agents cannot ask you: ${flags.cannotAsk.map((name) => `\`${name}\``).join(", ")}.`
 					: ""),
 		),
-		// Pi delivers a child's message only after the whole tool batch returns (ADR 0007); the wording was reviewed for
-		// its incentives: no backgrounding of short commands, no success claim before the exit message.
 		...renderOptionalRule(
 			flags.longCommands,
 			"- A subagent's message reaches you only after your whole tool batch returns. While a subagent that can ask you runs, start a command expected to take over a minute with background_command, do only independent work meanwhile, and rely on its result only after its exit message (exit status and log) arrives.",
@@ -471,7 +407,7 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 	];
 }
 
-export function renderAgentListReminder(entries: AgentListEntry[], options: AgentListRenderOptions = {}): string {
+export function renderAgentListReminder(entries: AgentListEntry[], options: AgentListRenderOptions = {}) {
 	const awaitAllLaunches = options.awaitAllLaunches === true;
 	const flags = getAgentListReminderFlags(entries, options);
 	const agentLines = renderAgentListEntries(entries, options);
@@ -489,7 +425,7 @@ export function renderAgentListReminder(entries: AgentListEntry[], options: Agen
 	return `<system-reminder>\n${body}\n</system-reminder>`;
 }
 
-export function getAgentListSignature(entries: AgentListEntry[]): string {
+export function getAgentListSignature(entries: AgentListEntry[]) {
 	return JSON.stringify(
 		entries.map((entry) => ({
 			name: entry.name,

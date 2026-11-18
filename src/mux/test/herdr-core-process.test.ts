@@ -12,11 +12,7 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 
-// The handle of a hosted background child's terminal (README "herdr-core children"): once the program ended it keeps
-// the terminal's last output and removes the finished terminal, and it never touches a terminal that is not its own.
-
-/** A pid that no process holds any more: a child that already exited and was reaped. */
-function endedPid(): number {
+function endedPid() {
 	const result = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
 
 	return Number(result.stdout);
@@ -24,8 +20,7 @@ function endedPid(): number {
 
 const ACKNOWLEDGEMENT_MS = 5000;
 
-/** The order in which the handle reported its start, failure and exit. */
-function recordEvents(child: HerdrCoreTerminalProcess): string[] {
+function recordEvents(child: HerdrCoreTerminalProcess) {
 	const events: string[] = [];
 	child.on("spawn", () => events.push("spawn"));
 	child.on("error", (error: Error) => events.push(`error: ${error.message}`));
@@ -47,7 +42,6 @@ function useFinishedTerminal(
 	const markers = join(dir, "markers");
 	mkdirSync(markers);
 
-	// What the launcher reported before it ended; its reports are best effort, so it may have reported nothing.
 	if (startReport === "spawned") writeFileSync(join(markers, "spawned"), "1\n");
 
 	if (startReport === "spawn-failed") writeFileSync(join(markers, "spawn-failed"), "spawn ENOENT\n");
@@ -58,8 +52,8 @@ function useFinishedTerminal(
 	};
 }
 
-function exitOf(child: HerdrCoreTerminalProcess): Promise<[number | null, NodeJS.Signals | null]> {
-	return new Promise((resolve) => {
+function exitOf(child: HerdrCoreTerminalProcess) {
+	return new Promise<[number | null, NodeJS.Signals | null]>((resolve) => {
 		child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => resolve([code, signal]));
 	});
 }
@@ -83,7 +77,6 @@ void it("removes the finished terminal even when its output cannot be read", asy
 
 void it("treats an address that now names another program as its own terminal gone, and leaves that terminal alone", async () => {
 	const pid = endedPid();
-	// hc reports t7 with another program: the terminal this handle watched no longer exists.
 	const { logFile, markers } = useFinishedTerminal({ pid: pid + 1, state: "finished", exit_code: 0, signal: null });
 
 	const child = new HerdrCoreTerminalProcess("t7", pid, ["launcher"], markers, ACKNOWLEDGEMENT_MS, () => {
@@ -120,7 +113,6 @@ void it("reports a launcher's affirmative failure to start the child as an error
 });
 
 void it("counts the start as unconfirmed once the acknowledgement time passed, while the child still runs", async () => {
-	// A running program whose launcher never reports: a start confirmation must not wait for its exit.
 	const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
 	assert.ok(sleeper.pid);
 	const { markers } = useFinishedTerminal({ pid: sleeper.pid, state: "live", exit_code: null, signal: null }, "none");

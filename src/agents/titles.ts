@@ -1,11 +1,10 @@
 import type { SessionContentBlock, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 
-function areSubagentSessionTitlesDisabled(): boolean {
+function areSubagentSessionTitlesDisabled() {
 	return process.env.PI_SUBAGENT_DISABLE_SESSION_TITLES === "1";
 }
 
-// Split patterns live in named consts: an inline regex argument to .split()
-// derails simple TS tokenizers.
+// WARNING: keep regexes out of inline .split() arguments and chained .replace() calls, and write quotes and brackets in them as \x escapes: literal ones derail simple TS tokenizers.
 const LINE_BREAKS = /\r?\n/;
 
 const WHITESPACE_RUN = /\s+/;
@@ -16,16 +15,13 @@ const MAX_SUBAGENT_SESSION_TITLE_DESCRIPTION = 72;
 
 const MAX_SUBAGENT_SESSION_TITLE_WORDS = 15;
 
-// Quote and bracket characters are written as \x escapes: the classes match
-// the identical characters, and literal quote or bracket characters inside a
-// regex derail simple TS tokenizers.
 const TITLE_CASE_WORD = /^[\x22\x27\x60\x28\x5b\x7b]*\p{Lu}\p{Ll}+[\p{Ll}\p{N}\x27’-]*[\x22\x27\x60\x5d\x29\x7d,:;]*$/u;
 
-function isTitleCaseWord(word: string): boolean {
+function isTitleCaseWord(word: string) {
 	return TITLE_CASE_WORD.test(word);
 }
 
-function sentenceCaseSubagentTitle(title: string): string {
+function sentenceCaseSubagentTitle(title: string) {
 	const words = title.split(WHITESPACE_RUN).filter(Boolean);
 	const plainWords = words.filter((word) => /\p{L}/u.test(word));
 
@@ -44,7 +40,6 @@ function sentenceCaseSubagentTitle(title: string): string {
 			continue;
 		}
 
-		// The first title-cased word starts the sentence and keeps its case.
 		if (!keptFirst) {
 			keptFirst = true;
 			cased.push(word);
@@ -57,22 +52,17 @@ function sentenceCaseSubagentTitle(title: string): string {
 	return cased.join("");
 }
 
-function stripOuterQuotes(value: string): string {
-	// The quote characters are \x escapes: the class matches the identical
-	// characters, and literal quote characters inside a regex derail simple TS
-	// tokenizers.
+function stripOuterQuotes(value: string) {
 	return value.replace(/^[\x22\x27\x60]+|[\x22\x27\x60]+$/g, "");
 }
 
-function collapseWhitespace(value: string): string {
+function collapseWhitespace(value: string) {
 	let collapsed = value.replace(/[\r\n]+/g, " ");
 
 	return collapsed.replace(/\s+/g, " ");
 }
 
-function cleanSubagentSessionTitleDescription(raw: string): string {
-	// Each regex replace sits in its own chain segment: chained regex-literal
-	// replace calls derail simple TS tokenizers.
+function cleanSubagentSessionTitleDescription(raw: string) {
 	let title = collapseWhitespace(stripOuterQuotes(raw))
 		.replace(/[\p{Cf}]/gu, "")
 		.trim();
@@ -105,7 +95,7 @@ function cleanSubagentSessionTitleDescription(raw: string): string {
 	return title.replace(/[.!?]+$/g, "").trim();
 }
 
-function summarizeSubagentTaskForSessionTitle(task: string): string {
+function summarizeSubagentTaskForSessionTitle(task: string) {
 	const firstMeaningfulLine =
 		task
 			.split(LINE_BREAKS)
@@ -115,13 +105,13 @@ function summarizeSubagentTaskForSessionTitle(task: string): string {
 	return cleanSubagentSessionTitleDescription(firstMeaningfulLine);
 }
 
-export function getSubagentDisplayTitle(params: Pick<SubagentParamsInput, "title" | "task">): string {
+export function getSubagentDisplayTitle(params: Pick<SubagentParamsInput, "title" | "task">) {
 	return cleanSubagentSessionTitleDescription(params.title ?? "") || summarizeSubagentTaskForSessionTitle(params.task);
 }
 
 export type SubagentTitleParams = Pick<SubagentParamsInput, "name" | "task" | "title"> & { agent?: string };
 
-export function buildSubagentSessionTitle(params: SubagentTitleParams): string | undefined {
+export function buildSubagentSessionTitle(params: SubagentTitleParams) {
 	if (areSubagentSessionTitlesDisabled()) return undefined;
 	const agentType = (params.agent ?? params.name).trim();
 
@@ -131,14 +121,13 @@ export function buildSubagentSessionTitle(params: SubagentTitleParams): string |
 	return description ? `[${agentType}] ${description}` : `[${agentType}]`;
 }
 
-/** The non-blank text blocks of the terminal assistant message, in content order. */
-function terminalAssistantTexts(message: { content?: SessionContentBlock[] }): string[] {
+function terminalAssistantTexts(message: { content?: SessionContentBlock[] }) {
 	return (message.content ?? []).flatMap((block) =>
 		block.type === "text" && block.text !== undefined && block.text.trim() !== "" ? [block.text] : [],
 	);
 }
 
-export function getTerminalAssistantSummary(entries: SessionEntryLike[]): string | null {
+export function getTerminalAssistantSummary(entries: SessionEntryLike[]) {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
 
@@ -157,6 +146,6 @@ export function getTerminalAssistantSummary(entries: SessionEntryLike[]): string
 	return null;
 }
 
-export function shouldReapStableTerminalSummary(running: Pick<{ autoExit?: boolean }, "autoExit">): boolean {
+export function shouldReapStableTerminalSummary(running: Pick<{ autoExit?: boolean }, "autoExit">) {
 	return running.autoExit === true;
 }

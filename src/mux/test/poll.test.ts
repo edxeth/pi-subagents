@@ -8,8 +8,7 @@ import type { JsonObject } from "../../session/session-json.ts";
 import { assert, createTestDir, describe, existsSync, it, rmSync, writeFileSync } from "../../../test/support/index.ts";
 import { useOnlyFakeHerdrCore } from "../../../test/support/herdr-core-fake.ts";
 
-/** Run in a fake herdr-core terminal whose child terminal shows `screen`. */
-function configureFakeHerdrCore(dir: string, screen = "__SUBAGENT_DONE_0__\n"): void {
+function configureFakeHerdrCore(dir: string, screen = "__SUBAGENT_DONE_0__\n") {
 	const screenFile = join(dir, "screen.txt");
 	writeFileSync(screenFile, screen);
 	useOnlyFakeHerdrCore(dir);
@@ -126,8 +125,6 @@ void describe("pollForExit", () => {
 				onTick: () => {
 					tickTimes.push(Date.now());
 
-					// Publish after a tick count, not a wall-clock delay: under CPU load a fake read can take longer than the
-					// whole delay, and the watch would see the sentinel after too few ticks.
 					if (tickTimes.length === 3) writeFileSync(doneSentinelFile, "__SUBAGENT_DONE_5__\n");
 				},
 			});
@@ -136,7 +133,6 @@ void describe("pollForExit", () => {
 			assert.ok(tickTimes.length >= 3, `expected several ticks, saw ${tickTimes.length}`);
 
 			for (let i = 1; i < tickTimes.length; i++) {
-				// Each interval wait finishes before the next poll starts (timer slack of a few ms).
 				assert.ok(tickTimes[i] - tickTimes[i - 1] >= 55, `ticks ${i - 1}->${i} were closer than the interval`);
 			}
 
@@ -146,7 +142,6 @@ void describe("pollForExit", () => {
 		}
 	});
 
-	// A live run saw one `hc read` of a healthy child time out; the watch must not end the child for it.
 	void it("keeps polling through reads that fail while the terminal is still there", async () => {
 		const dir = createTestDir();
 		configureFakeHerdrCore(dir);
@@ -197,7 +192,6 @@ void describe("pollForExit", () => {
 
 	void it("aborts immediately during the interval wait and leaves no abort listener", async () => {
 		const dir = createTestDir();
-		// A clean pane forces the interval wait.
 		configureFakeHerdrCore(dir, "");
 		const controller = new AbortController();
 		const abortTimer = setTimeout(() => controller.abort(), 50);
@@ -319,7 +313,6 @@ void describe("pollForExit", () => {
 	});
 });
 
-/** Consume the given exit sidecar payload through a fresh child session file. */
 function consume(text: string) {
 	const dir = createTestDir();
 
@@ -334,7 +327,6 @@ function consume(text: string) {
 	}
 }
 
-/** Decode the given sidecar payload through consumeSubagentExitSignal; the payload must be consumed. */
 function decode(payload: JsonObject) {
 	const { result, consumed } = consume(JSON.stringify(payload));
 	assert.equal(consumed, true);
@@ -345,8 +337,6 @@ function decode(payload: JsonObject) {
 
 void describe("consumeSubagentExitSignal decoding", () => {
 	void it("carries the context-pressure completion reason to the parent", () => {
-		// This is the only channel a --no-session child has; dropping it here
-		// silently removes the parent's explanation and the resume block.
 		assert.deepEqual(decode({ type: "done", completionReason: "context-pressure" }), {
 			reason: "done",
 			exitCode: 0,
@@ -373,13 +363,6 @@ void describe("consumeSubagentExitSignal decoding", () => {
 				ping: { name: "Worker", message: "need help" },
 			},
 		);
-	});
-
-	void it("decodes done payloads", () => {
-		assert.deepEqual(decode({ type: "done" }), {
-			reason: "done",
-			exitCode: 0,
-		});
 	});
 
 	void it("decodes error payloads with non-zero exit code and errorMessage", () => {

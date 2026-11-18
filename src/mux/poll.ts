@@ -13,11 +13,6 @@ import {
 import { isHerdrCoreTerminalMissing } from "./herdr-core.ts";
 import { readScreenAsync } from "./io.ts";
 
-/**
- * How many screen reads in a row may fail before the watch gives the child up. A read of a terminal that is still
- * there can fail once, as an `hc read` that hit its CLI timeout while a child Pi started; a read that says the
- * terminal is gone ends the watch at once.
- */
 const MAX_CONSECUTIVE_READ_FAILURES = 3;
 
 export interface PollResult {
@@ -26,17 +21,12 @@ export interface PollResult {
 	outputTokens?: number;
 	contextTokens?: number;
 	contextWindow?: number;
-	/** Set when the child's exit was owned by its context-warning policy. */
 	completionReason?: "context-pressure" | "context-pressure-failure";
 	ping?: { name: string; message: string };
 	errorMessage?: string;
 }
 
-/**
- * Interpret an `.exit` sidecar payload. Centralized so both
- * consumeSubagentExitSignal and pollForExit decode the same way.
- */
-function withDefinedTokens(obj: PollResult, tokens: number | undefined): PollResult {
+function withDefinedTokens(obj: PollResult, tokens: number | undefined) {
 	if (tokens !== undefined) {
 		obj.outputTokens = tokens;
 	}
@@ -48,7 +38,7 @@ function withDefinedContextUsage(
 	obj: PollResult,
 	contextTokens: number | undefined,
 	contextWindow: number | undefined,
-): PollResult {
+) {
 	if (contextTokens !== undefined && contextWindow !== undefined) {
 		obj.contextTokens = contextTokens;
 		obj.contextWindow = contextWindow;
@@ -57,7 +47,7 @@ function withDefinedContextUsage(
 	return obj;
 }
 
-function withDefinedCompletionReason(obj: PollResult, reason: JsonValue | undefined): PollResult {
+function withDefinedCompletionReason(obj: PollResult, reason: JsonValue | undefined) {
 	if (reason === "context-pressure") {
 		obj.completionReason = "context-pressure";
 	}
@@ -69,8 +59,7 @@ function withDefinedCompletionReason(obj: PollResult, reason: JsonValue | undefi
 	return obj;
 }
 
-/** The ping half of an `.exit` sidecar payload, before usage fields attach. */
-function decodePingPayload(data: JsonObject): PollResult {
+function decodePingPayload(data: JsonObject) {
 	return {
 		reason: "ping" as const,
 		exitCode: 0,
@@ -81,8 +70,7 @@ function decodePingPayload(data: JsonObject): PollResult {
 	};
 }
 
-/** The error half of an `.exit` sidecar payload, before usage fields attach. */
-function decodeErrorPayload(data: JsonObject): PollResult {
+function decodeErrorPayload(data: JsonObject) {
 	const reportedMessage = readJsonString(data.errorMessage);
 
 	const errorMessage =
@@ -93,11 +81,7 @@ function decodeErrorPayload(data: JsonObject): PollResult {
 	return { reason: "error" as const, exitCode: 1, errorMessage };
 }
 
-/**
- * Interpret an `.exit` sidecar payload. Centralized so both
- * consumeSubagentExitSignal and pollForExit decode the same way.
- */
-function interpretExitSidecar(data: JsonObject): PollResult {
+function interpretExitSidecar(data: JsonObject) {
 	const tokens = readJsonNumber(data.outputTokens);
 	const contextTokens = readJsonNumber(data.contextTokens);
 	const contextWindow = readJsonNumber(data.contextWindow);
@@ -115,7 +99,7 @@ function interpretExitSidecar(data: JsonObject): PollResult {
 	return withUsage({ reason: "done" as const, exitCode: 0 });
 }
 
-export function consumeSubagentExitSignal(sessionFile: string): PollResult | null {
+export function consumeSubagentExitSignal(sessionFile: string) {
 	const exitFile = getSubagentExitSidecarPath(sessionFile);
 
 	if (!existsSync(exitFile)) return null;
@@ -123,7 +107,6 @@ export function consumeSubagentExitSignal(sessionFile: string): PollResult | nul
 	try {
 		const parsed = parseJson(readFileSync(exitFile, "utf8"));
 
-		// Arrays count as payloads without a known type, so they read as done.
 		if (!isJsonObject(parsed) && !Array.isArray(parsed)) return null;
 		clearSubagentExitSidecar(sessionFile);
 
@@ -151,11 +134,11 @@ async function waitForNextPoll(interval: number, signal: AbortSignal) {
 	});
 }
 
-function hasErrorCode(error: Error, code: string): boolean {
+function hasErrorCode(error: Error, code: string) {
 	return "code" in error && error.code === code;
 }
 
-function readDoneSentinel(doneSentinelFile: string): PollResult | null {
+function readDoneSentinel(doneSentinelFile: string) {
 	if (!existsSync(doneSentinelFile)) return null;
 	let fileText: string;
 
@@ -168,10 +151,10 @@ function readDoneSentinel(doneSentinelFile: string): PollResult | null {
 
 	const fileMatch = fileText.match(/__SUBAGENT_DONE_(\d+)__/);
 
-	return fileMatch ? { reason: "sentinel", exitCode: parseInt(fileMatch[1], 10) } : null;
+	return fileMatch ? ({ reason: "sentinel", exitCode: parseInt(fileMatch[1], 10) } satisfies PollResult) : null;
 }
 
-function readInteractiveProcessId(processIdFile: string): number | null {
+function readInteractiveProcessId(processIdFile: string) {
 	if (!existsSync(processIdFile)) return null;
 
 	try {
@@ -184,7 +167,7 @@ function readInteractiveProcessId(processIdFile: string): number | null {
 	}
 }
 
-function hasInteractiveProcessExited(doneSentinelFile: string): boolean {
+function hasInteractiveProcessExited(doneSentinelFile: string) {
 	const processIdFile = getInteractiveProcessFile(doneSentinelFile);
 	const pid = readInteractiveProcessId(processIdFile);
 
@@ -195,13 +178,10 @@ function hasInteractiveProcessExited(doneSentinelFile: string): boolean {
 
 		return false;
 	} catch (error) {
-		// Only ESRCH proves that the launcher is absent. Permission and unknown
-		// probe failures leave the child supervised.
 		if (!(error instanceof Error && hasErrorCode(error, "ESRCH"))) return false;
+		const markerOutlivedProcess = readInteractiveProcessId(processIdFile) === pid;
 
-		// Normal launcher completion removes the marker before the shell publishes
-		// its sentinel. Re-read it so that transition does not look abrupt.
-		return readInteractiveProcessId(processIdFile) === pid;
+		return markerOutlivedProcess;
 	}
 }
 
@@ -214,7 +194,7 @@ export async function pollForExit(
 		doneSentinelFile?: string;
 		onTick?: (elapsed: number) => void;
 	},
-): Promise<PollResult> {
+) {
 	const start = Date.now();
 	let readFailures = 0;
 
@@ -239,7 +219,7 @@ export async function pollForExit(
 					reason: "error",
 					exitCode: 1,
 					errorMessage: "Interactive child process exited without a completion signal.",
-				};
+				} satisfies PollResult;
 			}
 		}
 
@@ -248,7 +228,7 @@ export async function pollForExit(
 			const screen = await readScreenAsync(surface, 5);
 			const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
 
-			if (match) return { reason: "sentinel", exitCode: parseInt(match[1], 10) };
+			if (match) return { reason: "sentinel", exitCode: parseInt(match[1], 10) } satisfies PollResult;
 			readFailures = 0;
 		} catch (error) {
 			if (options.sessionFile) {

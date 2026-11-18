@@ -40,38 +40,15 @@ export interface AgentDefaults {
 	noSession?: boolean;
 	trustProject?: boolean;
 	taskExpansion?: "shell";
-	/** Wall-clock seconds a child may run before the parent kills it. */
 	timeout?: number;
-	/** Seconds a child may go without session growth before the parent kills it. */
 	idleTimeout?: number;
-	/** `reply-deadline`: seconds a child may wait for its parent's answer to a question (`src/runtime/reply-deadline.ts`). */
 	replyDeadline?: number;
-	/** Raw `timeout-warn-threshold` value; launch policy validates it. */
 	timeoutWarnThreshold?: string;
-	/** What the parent allows after a timeout kill. Defaults to `report`. */
 	onTimeout?: "report" | "block-resume";
-	/**
-	 * `llm-as-a-verifier` frontmatter flag. Marks every launch of this
-	 * definition as a verified fan-out (ticket 01 owns the boolean only; the
-	 * count/model/criteria siblings are parsed below (ticket 10).
-	 */
 	llmAsVerifier?: boolean;
-	/**
-	 * `llm-as-a-verifier-candidates`: candidate count for the fan-out
-	 * (integer >= 2; default resolved at pre-flight, env/3).
-	 */
 	llmAsVerifierCandidates?: number;
-	/**
-	 * `llm-as-a-verifier-model`: verifier override as a canonical
-	 * `provider/model[:thinking]` ref; null means the default verifier profile.
-	 */
 	llmAsVerifierModel?: string | null;
-	/**
-	 * `llm-as-a-verifier-criteria`: built-in rubric name or path, stored
-	 * verbatim; resolved to an absolute file at pre-flight.
-	 */
 	llmAsVerifierCriteria?: string;
-	/** `worktree`: run each child in its own child worktree. Unset means `PI_SUBAGENT_WORKTREE` decides; VF agents ignore it. */
 	worktree?: boolean;
 	contextWarnThreshold?: string;
 	contextWarnStep?: string;
@@ -79,12 +56,9 @@ export interface AgentDefaults {
 
 	flags?: string;
 	env?: string;
-	/** Comma- or newline-separated env names (with `*` globs) excluded from the inherited parent env. */
 	denyEnv?: string;
 	parentClosePolicy?: "terminate" | "continue";
-	/** `message-to`: whom this agent may message; unset means `parent, children`. */
 	messageTo?: MessageRule;
-	/** `message-from`: who may message this agent; unset means `parent, children`. */
 	messageFrom?: MessageRule;
 }
 
@@ -95,52 +69,31 @@ export interface ResolvedAgentDefinition extends AgentDefaults {
 	path: string;
 }
 
-/**
- * Take a frontmatter value only when it is one of the allowed literals.
- *
- * Unrecognized values must resolve to `undefined`, never to a default: a typo
- * like `mode: backgroun` must not silently enable a launch mode.
- */
-function oneOf<T extends string>(raw: string | undefined, allowed: readonly T[]): T | undefined {
+function oneOf<T extends string>(raw: string | undefined, allowed: readonly T[]) {
 	return allowed.find((value) => value === raw);
 }
 
-/**
- * Resolve the `description` field. One pair of matching surrounding quotes is
- * removed, so a description quoted for YAML highlighting reaches the roster
- * without them. Inner text is kept as written: there is no escape handling.
- */
-function parseDescription(raw: string | undefined): string | undefined {
+function parseDescription(raw: string | undefined) {
 	if (raw === undefined || raw.length < 2) return raw;
 	const quote = raw[0];
 
 	return (quote === '"' || quote === "'") && raw.at(-1) === quote ? raw.slice(1, -1) : raw;
 }
 
-/** Resolve an optional boolean frontmatter flag; only the literal "true" enables. */
-function parseOptionalBoolean(raw: string | undefined): boolean | undefined {
+function parseOptionalBoolean(raw: string | undefined) {
 	if (raw === undefined) return undefined;
 
 	return raw === "true";
 }
 
-/**
- * Resolve the `worktree` field, rejecting anything but `true`/`false`. It
- * asks for isolation, so a typo fails agent loading instead of silently
- * leaving the choice to `PI_SUBAGENT_WORKTREE`.
- */
-function parseWorktree(raw: string | undefined, present: boolean, path: string): boolean | undefined {
+function parseWorktree(raw: string | undefined, present: boolean, path: string) {
 	if (!present) return undefined;
 
 	if (raw === "true" || raw === "false") return raw === "true";
 	throw new Error(`worktree must be "true" or "false" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
 }
 
-/**
- * Assign an optional field only when a value was decided, so the key stays
- * absent rather than present-with-undefined (serialization and readers rely on absence).
- */
-function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined): void {
+function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined) {
 	if (value !== undefined) target[key] = value;
 }
 
@@ -150,7 +103,7 @@ function parseAgentDefinition(
 	cwdBase: string,
 	knownNames: Set<string>,
 	includeDisabled = false,
-): ResolvedAgentDefinition | null {
+) {
 	const content = readFileSync(path, "utf8");
 	const match = content.match(/^---\n([\s\S]*?)\n---/);
 
@@ -242,8 +195,6 @@ function parseAgentDefinition(
 	const spawning = parseSpawning(spawningRaw);
 	const spawnDepth = parsePositiveInteger("spawn-depth", spawnDepthRaw, hasKey("spawn-depth"));
 	const spawnWidth = parsePositiveInteger("spawn-width", spawnWidthRaw, hasKey("spawn-width"));
-	// A malformed budget must never resolve to "unbounded": that turns a typo
-	// into the exact runaway the field exists to prevent.
 	const timeout = parsePositiveInteger("timeout", timeoutRaw, hasKey("timeout"));
 	const idleTimeout = parsePositiveInteger("idle-timeout", idleTimeoutRaw, hasKey("idle-timeout"));
 	const replyDeadline = parsePositiveInteger("reply-deadline", get("reply-deadline"), hasKey("reply-deadline"));
@@ -255,7 +206,6 @@ function parseAgentDefinition(
 		description: parseDescription(get("description")),
 		source,
 		path,
-		// Only the literal "false" disables; unrecognized values stay enabled.
 		enabled: enabledRaw === undefined ? undefined : enabledRaw !== "false",
 		model: get("model"),
 		allowedModels: get("allowed-models"),
@@ -311,14 +261,14 @@ function parseAgentDefinition(
 
 const RESERVED_SPAWNING_NAMES = new Set(["root", "all", "true", "false"]);
 
-function parseCommaSeparated(value: string): string[] {
+function parseCommaSeparated(value: string) {
 	return value
 		.split(",")
 		.map((token) => token.trim())
 		.filter(Boolean);
 }
 
-function parseSpawning(raw: string | undefined): true | string[] | false {
+function parseSpawning(raw: string | undefined) {
 	if (raw === undefined || raw === "false") return false;
 
 	if (raw === "true") return true;
@@ -333,7 +283,7 @@ function parseSpawning(raw: string | undefined): true | string[] | false {
 	return names;
 }
 
-function parsePositiveInteger(key: string, raw: string | undefined, present: boolean): number | undefined {
+function parsePositiveInteger(key: string, raw: string | undefined, present: boolean) {
 	if (!present) return undefined;
 
 	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) {
@@ -343,45 +293,21 @@ function parsePositiveInteger(key: string, raw: string | undefined, present: boo
 	return Number(raw);
 }
 
-/**
- * Resolve the `on-timeout` policy, rejecting anything unrecognised.
- *
- * This one fails closed on purpose. Silently taking the permissive default
- * would mean a typo like `block-resuem` re-enables resume for exactly the
- * agent that asked to be protected from a second partial run.
- */
-function parseOnTimeout(
-	raw: string | undefined,
-	present: boolean,
-	path: string,
-): "report" | "block-resume" | undefined {
+function parseOnTimeout(raw: string | undefined, present: boolean, path: string) {
 	if (!present) return undefined;
 
 	if (raw === "report" || raw === "block-resume") return raw;
 	throw new Error(`on-timeout must be "report" or "block-resume" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
 }
 
-/**
- * Resolve the `llm-as-a-verifier` flag, rejecting anything but `true`/`false`.
- *
- * The candidate count moved to `llm-as-a-verifier-candidates` (ticket 10), so
- * an integer here is a stale or mistyped definition. Accepting it would either
- * guess a count the author meant to put on the sibling field or silently run
- * the default — both wrong, so it fails agent loading instead.
- */
-function parseLlmAsVerifier(raw: string | undefined, present: boolean, path: string): boolean | undefined {
+function parseLlmAsVerifier(raw: string | undefined, present: boolean, path: string) {
 	if (!present) return undefined;
 
 	if (raw === "true" || raw === "false") return raw === "true";
 	throw new Error(`llm-as-a-verifier must be "true" or "false" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
 }
 
-/**
- * Resolve `llm-as-a-verifier-candidates`. Invalid values fail agent loading
- * rather than falling back to the default: a typo must never silently turn a
- * 5-candidate fan-out into 3.
- */
-function parseLlmAsVerifierCandidates(raw: string | undefined, present: boolean, path: string): number | undefined {
+function parseLlmAsVerifierCandidates(raw: string | undefined, present: boolean, path: string) {
 	if (!present) return undefined;
 	const message = `llm-as-a-verifier-candidates must be an integer >= 2 (got ${JSON.stringify(raw ?? "")}) in ${path}.`;
 
@@ -392,12 +318,7 @@ function parseLlmAsVerifierCandidates(raw: string | undefined, present: boolean,
 	return Number(raw);
 }
 
-/**
- * Resolve `llm-as-a-verifier-model`, storing the canonical ref. The value is
- * validated here so an unparseable ref fails agent loading — before any
- * candidate spend — instead of exploding inside the bridge later.
- */
-function parseLlmAsVerifierModel(raw: string | undefined, present: boolean, path: string): string | null | undefined {
+function parseLlmAsVerifierModel(raw: string | undefined, present: boolean, path: string) {
 	if (!present) return undefined;
 
 	if (raw === undefined || !raw.trim()) {
@@ -414,12 +335,7 @@ function parseLlmAsVerifierModel(raw: string | undefined, present: boolean, path
 	}
 }
 
-/**
- * Resolve `llm-as-a-verifier-criteria`. The value is stored verbatim — a
- * built-in name or a path — and resolved to an absolute file at pre-flight
- * (ticket 10), where an unresolvable file aborts the launch before any spend.
- */
-function parseLlmAsVerifierCriteria(raw: string | undefined, present: boolean, path: string): string | undefined {
+function parseLlmAsVerifierCriteria(raw: string | undefined, present: boolean, path: string) {
 	if (!present) return undefined;
 
 	if (raw === undefined || !raw.trim()) {
@@ -431,7 +347,7 @@ function parseLlmAsVerifierCriteria(raw: string | undefined, present: boolean, p
 	return raw.trim();
 }
 
-function parseVisibleTo(raw: string | undefined): string[] {
+function parseVisibleTo(raw: string | undefined) {
 	if (raw === undefined) return ["all"];
 	const names = parseCommaSeparated(raw);
 
@@ -444,10 +360,7 @@ function parseVisibleTo(raw: string | undefined): string[] {
 
 export type ResolveAgentCwd = (cwdHint: string | null, baseCwd: string) => string;
 
-export function getEffectiveAgentDefinitions(
-	baseCwd = process.cwd(),
-	options: { includeDisabled?: boolean } = {},
-): ResolvedAgentDefinition[] {
+export function getEffectiveAgentDefinitions(baseCwd = process.cwd(), options: { includeDisabled?: boolean } = {}) {
 	const configDir = getAgentConfigDir();
 	const agents = new Map<string, ResolvedAgentDefinition>();
 	const knownNames = new Set<string>();
@@ -489,15 +402,7 @@ export function getEffectiveAgentDefinitions(
 	return [...agents.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
-/**
- * Rewrite the `enabled` frontmatter key of an agent file in place.
- *
- * Only the `enabled:` line changes; the rest of the file is preserved
- * byte-for-byte, so comments, key order, and the agent body survive. The key
- * is appended to the frontmatter block when the file does not set it yet.
- * Node fs only — no shell, so the behavior is identical on every platform.
- */
-export function setAgentEnabled(agentPath: string, enabled: boolean): void {
+export function setAgentEnabled(agentPath: string, enabled: boolean) {
 	const content = readFileSync(agentPath, "utf8");
 	const match = content.match(/^---\n([\s\S]*?)\n---/);
 
@@ -517,7 +422,7 @@ export function loadAgentDefaults(
 	cwdHint: string | null | undefined,
 	baseCwd: string,
 	resolveAgentCwd: ResolveAgentCwd,
-): AgentDefaults | null {
+) {
 	const resolvedBaseCwd = resolveAgentCwd(cwdHint ?? null, baseCwd);
 
 	return getEffectiveAgentDefinitions(resolvedBaseCwd).find((agent) => agent.name === agentName) ?? null;

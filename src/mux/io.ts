@@ -9,12 +9,12 @@ import {
 	sendHerdrCoreCommand,
 } from "./herdr-core.ts";
 
-export function sendCommand(surface: string, command: string): void {
+export function sendCommand(surface: string, command: string) {
 	requireMux();
 	sendHerdrCoreCommand(surface, command);
 }
 
-function stageShellCommand(command: string): string {
+function stageShellCommand(command: string) {
 	const shell = (process.env.SHELL ?? "/bin/sh").trim() || "/bin/sh";
 	const ext = isFishShell() ? ".fish" : ".sh";
 	const scriptPath = join(tmpdir(), `pi-subagent-shell-${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
@@ -24,12 +24,11 @@ function stageShellCommand(command: string): string {
 	return scriptPath;
 }
 
-function buildStagedShellCommand(scriptPath: string): string {
+function buildStagedShellCommand(scriptPath: string) {
 	return `${shellEscape(scriptPath)}; rm -f ${shellEscape(scriptPath)}`;
 }
 
-/** Send a shell command staged in a script, so a long command reaches the terminal as one short line. */
-export function sendShellCommand(surface: string, command: string): void {
+export function sendShellCommand(surface: string, command: string) {
 	const scriptPath = stageShellCommand(command);
 
 	try {
@@ -43,11 +42,7 @@ export function sendShellCommand(surface: string, command: string): void {
 	}
 }
 
-/**
- * Send the launch command to a surface this launch created. A failed send means nothing will ever run there, so the
- * surface is closed instead of staying open and empty; a close that fails too is added to the send error.
- */
-export function sendShellCommandToNewSurface(surface: string, command: string): void {
+export function sendShellCommandToNewSurface(surface: string, command: string) {
 	try {
 		sendShellCommand(surface, command);
 	} catch (sendError) {
@@ -68,24 +63,23 @@ export function sendShellCommandToNewSurface(surface: string, command: string): 
 	}
 }
 
-export function readScreen(surface: string, lines = 50): string {
+export function readScreen(surface: string, lines = 50) {
 	requireMux();
 
 	return readHerdrCoreScreen(surface, lines);
 }
 
-export function readScreenAsync(surface: string, lines = 50): Promise<string> {
+export function readScreenAsync(surface: string, lines = 50) {
 	requireMux();
 
 	return readHerdrCoreScreenAsync(surface, lines);
 }
 
-/** closeSurface as a promise, so concurrent closes of one surface can share it. */
-export async function closeSurfaceAsync(surface: string): Promise<void> {
+export async function closeSurfaceAsync(surface: string) {
 	closeSurface(surface);
 }
 
-export function closeSurface(surface: string): void {
+export function closeSurface(surface: string) {
 	requireMux();
 	closeHerdrCoreTerminal(surface);
 }

@@ -9,6 +9,9 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - `src/artifact-storage.ts` owns artifact roots and paths; `src/launch/prompt-artifacts.ts` writes launch prompt and task files. `src/types.ts` holds shared runtime types only.
 - Tests live in `src/<area>/test/` beside their subject, or in `test/` when they span areas; read `test/AGENTS.md` before writing a test in either place.
 - Name files after the behavior they own, never after history or shape (shared, helpers2, part-1, utils). A barrel is a public entrypoint only.
+- An agent frontmatter field that bounds or isolates a child (`timeout`, `idle-timeout`, `on-timeout`, `worktree`, `message-to`/`message-from`, `llm-as-a-verifier*`) fails the agent load on a malformed value and never falls back to a default: a typo must not widen what the agent may do.
+- `src/mux/` calls the `herdr-core` binary, never `hc`: some window managers ship their own `hc`.
+- A cleanup of hosted terminals judges only their owner label (`<pid>@<hostname>`), never whether the parent's terminal still runs: Pi often runs in a shell terminal that outlives it.
 
 ## Commands
 

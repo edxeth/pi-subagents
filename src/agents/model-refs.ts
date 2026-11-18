@@ -1,6 +1,6 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 
-export function parseAllowedModels(raw: string | undefined): string[] {
+export function parseAllowedModels(raw: string | undefined) {
 	if (!raw?.trim()) return [];
 
 	return raw
@@ -9,43 +9,30 @@ export function parseAllowedModels(raw: string | undefined): string[] {
 		.filter(Boolean);
 }
 
-/** A model ID and its separate thinking level. Keeping them apart avoids re-parsing a joined ref. */
 export interface ModelRefParts {
 	model: string;
 	thinking?: string;
 }
 
-/** The parts of a resolved model, or undefined when no model was resolved. */
-export function modelRefParts(model: string | undefined, thinking: string | undefined): ModelRefParts | undefined {
+export function modelRefParts(model: string | undefined, thinking: string | undefined) {
 	return model ? { model, thinking } : undefined;
 }
 
-function formatModelRefParts(parts: ModelRefParts): string {
+function formatModelRefParts(parts: ModelRefParts) {
 	return parts.thinking ? `${parts.model}:${parts.thinking}` : parts.model;
 }
 
-/**
- * Reports whether a whole ref is the ID of a registered model, as
- * `provider/id` or a bare `id`. Callers pass one when a model registry is
- * available, so a registered ID such as `engine:high` stays a model ID.
- */
 export type IsKnownModel = (ref: string) => boolean;
 
-/** The registry surface the check reads: Pi's `ModelRegistry.getAvailable()`. */
 interface ModelIdRegistry {
 	getAvailable(): Array<{ provider: string; id: string }>;
 }
 
-/**
- * The registry's exact model IDs as an `IsKnownModel` check, or undefined
- * without a registry. The registry is read on the first check, because only
- * a ref that ends with a thinking word needs it.
- */
-export function registeredModelCheck(modelRegistry: ModelIdRegistry | undefined): IsKnownModel | undefined {
+export function registeredModelCheck(modelRegistry: ModelIdRegistry | undefined) {
 	if (!modelRegistry) return undefined;
 	let registered: Set<string> | undefined;
 
-	return (ref) => {
+	return (ref: string) => {
 		registered ??= new Set(
 			modelRegistry.getAvailable().flatMap((candidate) => [candidate.id, `${candidate.provider}/${candidate.id}`]),
 		);
@@ -54,11 +41,6 @@ export function registeredModelCheck(modelRegistry: ModelIdRegistry | undefined)
 	};
 }
 
-/**
- * Pi's thinking levels. Pi exports the type but no runtime list from its
- * package roots; keying the record by the type makes `tsc` fail when Pi adds
- * or removes a level.
- */
 const PI_THINKING_LEVELS: Record<ModelThinkingLevel, true> = {
 	off: true,
 	minimal: true,
@@ -69,17 +51,11 @@ const PI_THINKING_LEVELS: Record<ModelThinkingLevel, true> = {
 	max: true,
 };
 
-export function isThinkingLevel(value: string): boolean {
+export function isThinkingLevel(value: string) {
 	return Object.hasOwn(PI_THINKING_LEVELS, value);
 }
 
-/**
- * Split Pi's provider/model[:thinking] syntax the way Pi's own `--model`
- * parser does: the text after the last colon is a thinking level only when it
- * is a Pi thinking level and the whole ref is not a registered model ID. Any
- * other colon tag (`qwen3:32b`, `:latest`, `:free`) stays part of the model ID.
- */
-export function splitModelRef(ref: string, isKnownModel?: IsKnownModel): ModelRefParts {
+export function splitModelRef(ref: string, isKnownModel?: IsKnownModel) {
 	const idx = ref.lastIndexOf(":");
 
 	if (idx === -1) return { model: ref };
@@ -93,34 +69,25 @@ export function splitModelRef(ref: string, isKnownModel?: IsKnownModel): ModelRe
 interface SplitModelRefThinking {
 	model: string | undefined;
 	thinking: string | undefined;
-	/** The thinking level came from the model's own suffix, not from the fallback. */
 	explicitThinking: boolean;
 }
 
-/** Split a requested model; without a thinking suffix, the fallback thinking level applies. */
 export function splitModelRefThinking(
 	model: string | undefined,
 	fallbackThinking: string | undefined,
 	isKnownModel?: IsKnownModel,
-): SplitModelRefThinking {
-	if (!model) return { model, thinking: fallbackThinking, explicitThinking: false };
+) {
+	if (!model) return { model, thinking: fallbackThinking, explicitThinking: false } satisfies SplitModelRefThinking;
 	const split = splitModelRef(model, isKnownModel);
 
-	return split.thinking === undefined
-		? { model, thinking: fallbackThinking, explicitThinking: false }
-		: { model: split.model, thinking: split.thinking, explicitThinking: true };
+	return (
+		split.thinking === undefined
+			? { model, thinking: fallbackThinking, explicitThinking: false }
+			: { model: split.model, thinking: split.thinking, explicitThinking: true }
+	) satisfies SplitModelRefThinking;
 }
 
-/**
- * Combine a model and a separate thinking level into one ref. If the model
- * string already carries a valid thinking suffix, it wins and `thinking` is
- * ignored. Returns undefined when no model is given.
- */
-export function buildModelRef(
-	model: string | undefined,
-	thinking: string | undefined,
-	isKnownModel?: IsKnownModel,
-): string | undefined {
+export function buildModelRef(model: string | undefined, thinking: string | undefined, isKnownModel?: IsKnownModel) {
 	const trimmedModel = model?.trim();
 
 	if (!trimmedModel) return undefined;
@@ -131,25 +98,19 @@ export function buildModelRef(
 	return trimmedThinking ? `${trimmedModel}:${trimmedThinking}` : trimmedModel;
 }
 
-/** Exact model identity: a different colon tag is a different model; an entry without thinking admits any level. */
-function isModelAllowed(effective: ModelRefParts, allowed: ModelRefParts): boolean {
+function isModelAllowed(effective: ModelRefParts, allowed: ModelRefParts) {
 	if (allowed.model !== effective.model) return false;
 
 	return !allowed.thinking || allowed.thinking === effective.thinking;
 }
 
-/**
- * Check the resolved model against `allowed-models`. The effective model and
- * the implicit entries arrive already split, so a joined ref is never
- * re-parsed; only the written allowlist entries are parsed here.
- */
 export function assertModelAllowed(
 	effective: ModelRefParts | undefined,
 	allowedModelsRaw: string | undefined,
 	agentName: string | undefined,
 	implicitAllowed: ModelRefParts[] = [],
 	isKnownModel?: IsKnownModel,
-): void {
+) {
 	const explicitAllowedModels = parseAllowedModels(allowedModelsRaw);
 
 	if (explicitAllowedModels.length === 0) return;
