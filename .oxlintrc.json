@@ -110,7 +110,9 @@
 				"src/testing/**",
 				"src/runtime/**",
 				"src/vf/**",
-				"test/vf/**"
+				"test/vf/**",
+				"src/worktree/**",
+				"src/launch/**"
 			],
 			"rules": {
 				"landmines-style/no-comments": [

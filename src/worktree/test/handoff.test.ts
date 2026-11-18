@@ -15,7 +15,6 @@ import { assert, createTestDir, join } from "../../../test/support/index.ts";
 
 const BRANCH = "pi-subagents/worker/0123456789ab";
 
-/** Parent settings that change or break a plain `git diff | git apply`. */
 const HOSTILE_PARENT_CONFIG = [
 	["diff.relative", "true"],
 	["diff.context", "0"],
@@ -25,19 +24,16 @@ const HOSTILE_PARENT_CONFIG = [
 ] as const;
 
 interface ChildFixture {
-	/** Real path of the parent checkout's top-level folder. */
 	parentRoot: string;
 	snapshotCommit: string;
-	/** The child worktree folder, on `BRANCH` at the launch snapshot. */
 	child: string;
 }
 
-/** A parent checkout at `root`, its launch snapshot (taken after `beforeLaunch`), and a child worktree on `BRANCH`. */
 async function launchChild(
 	root: string,
 	files: Readonly<Record<string, string>>,
 	beforeLaunch: (parent: string) => void = () => {},
-): Promise<ChildFixture> {
+) {
 	createCommittedRepository(root, files);
 	beforeLaunch(root);
 	const checkout = await describeCheckout(root);
@@ -48,15 +44,14 @@ async function launchChild(
 	return { parentRoot: checkout.topLevel, snapshotCommit: snapshot.commit, child };
 }
 
-/** Commit everything in the child worktree (empty commits allowed) and return the capture commit. */
-function captureChild(child: string): string {
+function captureChild(child: string) {
 	gitOut(child, ["add", "-A"]);
 	gitOut(child, ["commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "capture"]);
 
 	return gitLine(child, ["rev-parse", "HEAD"]);
 }
 
-function firstRun(fixture: ChildFixture, captureCommit: string): HandoffInput {
+function firstRun(fixture: ChildFixture, captureCommit: string) {
 	return {
 		parentRoot: fixture.parentRoot,
 		branch: BRANCH,
@@ -65,29 +60,21 @@ function firstRun(fixture: ChildFixture, captureCommit: string): HandoffInput {
 		previousCaptureCommit: null,
 		rescue: null,
 		priorHandoffWithChanges: false,
-	};
+	} satisfies HandoffInput;
 }
 
-/** The integration commands of a block: every line that pipes an anchored `git diff` into `git apply`. */
-function commandsIn(text: string): string[] {
+function commandsIn(text: string) {
 	return text.split("\n").filter((line) => /^git -C .* diff .* \| git -C .* apply /.test(line));
 }
 
-/** The `<from> <to>` commits of an integration command. */
-function rangeOf(command: string): [string, string] {
+function rangeOf(command: string) {
 	const match = /([0-9a-f]{40}) ([0-9a-f]{40}) \| /.exec(command);
 	assert.ok(match, `no range in ${command}`);
 
-	return [match[1], match[2]];
+	return [match[1], match[2]] as const;
 }
 
-interface ShellRun {
-	status: number | null;
-	stderr: string;
-}
-
-/** Run a command line exactly as generated, through `bash -c`, from `cwd`. */
-function runInBash(command: string, cwd: string): ShellRun {
+function runInBash(command: string, cwd: string) {
 	const result = spawnSync("bash", ["-c", command], { cwd, encoding: "utf8" });
 
 	if (result.error) throw result.error;
@@ -95,8 +82,7 @@ function runInBash(command: string, cwd: string): ShellRun {
 	return { status: result.status, stderr: result.stderr };
 }
 
-/** A blob's bytes, read with `git show <commit>:<path>`. */
-function blobBytes(repo: string, commit: string, path: string): Buffer {
+function blobBytes(repo: string, commit: string, path: string) {
 	const result = spawnSync("git", ["show", `${commit}:${path}`], { cwd: repo });
 
 	if (result.error) throw result.error;
@@ -106,8 +92,7 @@ function blobBytes(repo: string, commit: string, path: string): Buffer {
 	return result.stdout;
 }
 
-/** The notes every block carries. */
-function assertCommonNotes(text: string): void {
+function assertCommonNotes(text: string) {
 	assert.ok(text.includes(`\`${BRANCH}\``), "the block names the child branch");
 	assert.match(text, /do not push/i, "the block warns not to push the branch");
 	assert.match(text, /uncommitted files from launch/, "the block says why: the parent's uncommitted files");
@@ -120,7 +105,7 @@ function assertCommonNotes(text: string): void {
 
 const NUMBERED_LINES = Array.from({ length: 30 }, (_, index) => `line ${index + 1}\n`);
 
-function numbered(changes: Readonly<Record<number, string>>): string {
+function numbered(changes: Readonly<Record<number, string>>) {
 	return NUMBERED_LINES.map((line, index) => changes[index + 1] ?? line).join("");
 }
 
@@ -144,7 +129,6 @@ void describe("worktree handoff", () => {
 			},
 			(parent) => {
 				for (const [key, value] of HOSTILE_PARENT_CONFIG) gitOut(parent, ["config", key, value]);
-				// Uncommitted at launch, so the snapshot carries it.
 				writeFileSync(join(parent, "sub", "inside.txt"), "inside, edited before launch\n");
 				writeFileSync(join(parent, "untracked-at-launch.txt"), "untracked\n");
 			},
@@ -165,7 +149,6 @@ void describe("worktree handoff", () => {
 		writeFileSync(join(child, "sub", "inside.txt"), "inside, edited by the child\n");
 		const capture = captureChild(child);
 
-		// The parent keeps working after launch: outside the patch context of a touched file, and in another file.
 		writeFileSync(join(parentRoot, "src", "edit.txt"), numbered({ 2: "line 2, edited by the parent\n" }));
 		writeFileSync(join(parentRoot, "other.txt"), numbered({ 5: "line 5, edited by the parent\n" }));
 
@@ -176,7 +159,6 @@ void describe("worktree handoff", () => {
 		assert.ok(handoff.text.includes(fixture.snapshotCommit), "the block names the launch snapshot");
 		assert.ok(handoff.text.includes(capture), "the block names the capture commit");
 		assert.match(handoff.text, / src\/edit\.txt +\| +2 \+-/, "the block carries a diffstat");
-		// Nine changes: a rename counts once.
 		assert.match(handoff.text, /9 files changed/);
 		assertCommonNotes(handoff.text);
 		const commands = commandsIn(handoff.text);
@@ -233,7 +215,6 @@ void describe("worktree handoff", () => {
 		writeFileSync(join(fixture.child, "a.txt"), "changed by the child\n");
 		writeFileSync(join(fixture.child, "b.txt"), "b, changed by the child\n");
 		const capture = captureChild(fixture.child);
-		// After launch the parent changes only whitespace in the line the child replaced.
 		writeFileSync(join(fixture.parentRoot, "a.txt"), "a  b\n");
 
 		const [command] = commandsIn((await renderHandoff(firstRun(fixture, capture))).text);
@@ -322,7 +303,6 @@ void describe("worktree handoff", () => {
 		assert.deepEqual(commands.map(rangeOf), [[first, second]], "only the own range has a command");
 		assertCommonNotes(handoff.text);
 
-		// A parent that integrated the first run returns to the snapshot content with the own-range command.
 		const [firstCommand] = commandsIn(firstHandoff.text);
 		assert.equal(runInBash(firstCommand, fixture.parentRoot).status, 0);
 		assert.equal(readFileSync(join(fixture.parentRoot, "a.txt"), "utf8"), "a, first run\n");
@@ -381,7 +361,6 @@ void describe("worktree handoff", () => {
 			"the block has the whole-range command",
 		);
 		const [command] = commands;
-		// The parent never ran the first run's command.
 		const run = runInBash(command, fixture.parentRoot);
 
 		assert.equal(run.status, 0, run.stderr);

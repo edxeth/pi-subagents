@@ -8,7 +8,7 @@ import { buildPiPromptArgs, type PersistedVerifierRunLaunchMetadata } from "../s
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import type { BackgroundChildProcess, RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
-import { type HostedBackgroundOutcome, startHostedBackgroundChild } from "./background-host.ts";
+import { startHostedBackgroundChild } from "./background-host.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "./child-command.ts";
 import { resolveDenyEnvPatterns } from "./child-env.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
@@ -43,24 +43,15 @@ export interface BackgroundLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
 }
 
-export interface BackgroundLaunchPlan {
+interface BackgroundLaunchPlan {
 	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>;
-	/** Complete child argv after the executable. */
 	args: string[];
-	/** The composed prompt text (role block + task); the verifier `problem`. */
 	fullTask: string;
-	/** The `@<artifact>` prompt arg that carries fullTask. */
 	taskArg: string;
 	invocation: ReturnType<typeof getPiInvocation>;
 	denyPatterns: string[];
 }
 
-/**
- * Resolve one background launch up to (but not including) the spawn. The
- * verified fan-out orchestrator reuses this to build N launches: with a
- * frozen `taskArg` the task is not re-expanded and no new artifact is
- * written, so every candidate receives byte-identical prompt bytes.
- */
 export async function buildBackgroundLaunchPlan(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
@@ -68,12 +59,10 @@ export async function buildBackgroundLaunchPlan(
 		frozenTaskArg?: string;
 		frozenFullTask?: string;
 		spawningDenied?: boolean;
-		/** The worktree a verified fan-out attempt runs in, made by the fan-out launch. */
 		provisionedWorktree?: ProvisionedChildWorktree;
-		/** The verified run and attempt index of a fan-out attempt. */
 		verifierRun?: PersistedVerifierRunLaunchMetadata;
 	} = {},
-): Promise<BackgroundLaunchPlan> {
+) {
 	const launch = await coordinateSubagentLaunch(
 		params,
 		{ ...ctx, autoExit: true },
@@ -88,14 +77,12 @@ async function planCoordinatedBackgroundLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
 	options: { frozenTaskArg?: string; frozenFullTask?: string; spawningDenied?: boolean },
-): Promise<BackgroundLaunchPlan> {
+) {
 	const { prepared, directTask } = launch;
 	const subagentDonePath = join(dirname(dirname(fileURLToPath(import.meta.url))), "tools", "subagent-done.ts");
 	let fullTask: string;
 
 	if (options.frozenFullTask !== undefined) {
-		// Byte-identical fan-out candidates: skip expansion entirely and reuse
-		// the frozen text from candidate 1.
 		fullTask = options.frozenFullTask;
 	} else {
 		const roleBlock = getPreparedRoleBlock(prepared);
@@ -115,7 +102,6 @@ async function planCoordinatedBackgroundLaunch(
 
 		const roster = siblingRosterLine(prepared.agentDefs, params.agent, launch.envVars, prepared.denySet);
 
-		// A fork's task comes straight after the inherited transcript; it carries the roster too.
 		fullTask = directTask
 			? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)
 			: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
@@ -166,25 +152,24 @@ async function planCoordinatedBackgroundLaunch(
 		taskArg,
 		invocation: getPiInvocation(args),
 		denyPatterns: resolveDenyEnvPatterns(prepared.agentDefs?.denyEnv),
-	};
+	} satisfies BackgroundLaunchPlan;
 }
 
 const OUTPUT_TAIL_CHARS = 4000;
 
-function rememberTail(current: string | undefined, chunk: Buffer | string): string {
+function rememberTail(current: string | undefined, chunk: Buffer | string) {
 	return `${current ?? ""}${chunk.toString()}`.slice(-OUTPUT_TAIL_CHARS);
 }
 
-/** The child receives the parent's clock so its launch contract and any report-only continuation match the deadline the watcher enforces. */
 function stampTimeoutClock(
 	envVars: Record<string, string>,
 	agentDefs: AgentDefaults | null | undefined,
 	startTime: number,
-): void {
+) {
 	if (agentDefs?.timeout || agentDefs?.idleTimeout) envVars[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startTime);
 }
 
-function resolveBackgroundAsyncFlag(params: SubagentParamsInput): boolean {
+function resolveBackgroundAsyncFlag(params: SubagentParamsInput) {
 	return params.async ?? !(params.blocking ?? false);
 }
 
@@ -196,8 +181,8 @@ function buildBackgroundRunningRecord(
 	startTime: number,
 	child: BackgroundChildProcess,
 	runtime: BackgroundLaunchRuntime,
-): RunningSubagent {
-	return {
+) {
+	const running: RunningSubagent = {
 		id,
 		name: params.name,
 		task: params.task,
@@ -226,15 +211,12 @@ function buildBackgroundRunningRecord(
 		worktree: runningChildWorktree(launch.worktree),
 		worktreeFallback: launch.worktreeFallback,
 	};
+
+	return running;
 }
 
-/**
- * Wait until the child process exists. A start failure (a missing command,
- * say) arrives as the child's first `error` event, not as an exception from
- * `spawn`, so a launch that must clean up after it waits for one or the other.
- */
-function confirmSpawned(child: ChildProcess): Promise<void> {
-	return new Promise((resolve, reject) => {
+function confirmSpawned(child: ChildProcess) {
+	return new Promise<void>((resolve, reject) => {
 		const onSpawn = () => {
 			child.off("error", onError);
 			resolve();
@@ -254,7 +236,7 @@ export async function launchBackgroundSubagentWithRuntime(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
 	runtime: BackgroundLaunchRuntime,
-): Promise<RunningSubagent> {
+) {
 	const id = Math.random().toString(16).slice(2, 10);
 	const plan = await buildBackgroundLaunchPlan(params, ctx);
 	const { launch, invocation, denyPatterns } = plan;
@@ -267,37 +249,32 @@ export async function launchBackgroundSubagentWithRuntime(
 
 	const cwd = launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
 	const parentClosePolicy = resolveSubagentParentClosePolicy(prepared.agentDefs);
-	// The hosted terminal's output arrives after the record exists.
 	let outputSink: ((tail: string) => void) | undefined;
 
-	const { child, hosted } = await runDiscardingOnFailure(
-		launch.worktree,
-		async (): Promise<{ child: BackgroundChildProcess; hosted: HostedBackgroundOutcome | undefined }> => {
-			const outcome = startHostedBackgroundChild({
-				name: prepared.sessionTitle ?? params.name,
-				invocation,
-				cwd,
-				envOverrides: launch.envVars,
-				denyPatterns,
-				parentClosePolicy,
-				onOutput: (tail) => outputSink?.(tail),
-			});
+	const { child, hosted } = await runDiscardingOnFailure(launch.worktree, async () => {
+		const outcome = startHostedBackgroundChild({
+			name: prepared.sessionTitle ?? params.name,
+			invocation,
+			cwd,
+			envOverrides: launch.envVars,
+			denyPatterns,
+			parentClosePolicy,
+			onOutput: (tail) => outputSink?.(tail),
+		});
 
-			if (outcome?.kind === "hosted") return { child: outcome.child, hosted: outcome };
+		if (outcome?.kind === "hosted") return { child: outcome.child, hosted: outcome };
 
-			const started = spawn(invocation.command, invocation.args, {
-				cwd,
-				detached: true,
-				stdio: parentClosePolicy === "continue" ? ["ignore", "ignore", "ignore"] : ["ignore", "pipe", "pipe"],
-				env: getSubagentChildProcessEnv(invocation, launch.envVars, denyPatterns),
-			});
+		const started = spawn(invocation.command, invocation.args, {
+			cwd,
+			detached: true,
+			stdio: parentClosePolicy === "continue" ? ["ignore", "ignore", "ignore"] : ["ignore", "pipe", "pipe"],
+			env: getSubagentChildProcessEnv(invocation, launch.envVars, denyPatterns),
+		});
 
-			// A worktree launch still owns its provisional worktree until the process exists.
-			if (launch.worktree) await confirmSpawned(started);
+		if (launch.worktree) await confirmSpawned(started);
 
-			return { child: started, hosted: outcome };
-		},
-	);
+		return { child: started, hosted: outcome };
+	});
 
 	child.unref();
 
@@ -306,7 +283,6 @@ export async function launchBackgroundSubagentWithRuntime(
 	if (hosted?.kind === "hosted") running.hostedTerminal = hosted.terminal;
 
 	if (hosted?.kind === "fallback") running.backgroundHostFallback = hosted.reason;
-	// A terminal merges stdout and stderr, so its output stands for both tails.
 	outputSink = (tail) => {
 		running.stdoutTail = tail;
 		running.stderrTail = tail;

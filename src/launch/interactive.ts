@@ -48,22 +48,20 @@ import {
 export interface InteractiveLaunchRuntime {
 	getContextWindow(model: string | undefined): number | undefined;
 	getShellReadyDelayMs(): number;
-	/** How long a worktree launch waits for the pane to acknowledge the child's start; defaults to {@link SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS}. */
 	getSpawnAcknowledgementTimeoutMs?(): number;
 }
 
-/** Lifecycle instructions the pane prompt opens and closes with. */
 interface PanePromptInstructions {
 	modeHint: string;
 	summaryInstruction: string;
 }
 
-function interactiveLifecycleInstructions(prepared: PreparedSubagentLaunch): PanePromptInstructions {
+function interactiveLifecycleInstructions(prepared: PreparedSubagentLaunch) {
 	if (prepared.agentDefs?.autoExit) {
 		return {
 			modeHint: "Complete your task autonomously.",
 			summaryInstruction: "Your FINAL assistant message should summarize what you accomplished.",
-		};
+		} satisfies PanePromptInstructions;
 	}
 
 	return {
@@ -71,17 +69,16 @@ function interactiveLifecycleInstructions(prepared: PreparedSubagentLaunch): Pan
 			"Manual lifecycle: the operator must close this foreground pane when done. Stay in this pane and wait for the operator to interact with you. Do not exit on your own. The operator can interact with you at any time.",
 		summaryInstruction:
 			"After writing your response, stay in this pane for operator interaction. Do not exit. The operator will close the pane when finished.",
-	};
+	} satisfies PanePromptInstructions;
 }
 
-/** Compose the full prompt text the child pane receives. */
 async function interactiveTask(
 	params: SubagentParamsInput,
 	prepared: PreparedSubagentLaunch,
 	ctx: SubagentLaunchContext,
 	directTask: boolean,
 	envVars: Record<string, string>,
-): Promise<string> {
+) {
 	const { modeHint, summaryInstruction } = interactiveLifecycleInstructions(prepared);
 	const roster = siblingRosterLine(prepared.agentDefs, params.agent, envVars, prepared.denySet);
 
@@ -92,7 +89,6 @@ async function interactiveTask(
 		cwd: prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
 	});
 
-	// A fork's task comes straight after the inherited transcript; it carries the roster too.
 	let fullTask = directTask
 		? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)
 		: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
@@ -104,13 +100,12 @@ async function interactiveTask(
 	return fullTask;
 }
 
-/** System-prompt inheritance flags, materializing --system-prompt text as a launch artifact. */
 function pushAppendSystemPromptArgs(
 	piArgs: string[],
 	plan: AppendSystemInheritancePlan,
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
-): void {
+) {
 	for (let i = 0; i < plan.promptArgs.length; i += 2) {
 		const flag = plan.promptArgs[i];
 		const text = plan.promptArgs[i + 1] ?? "";
@@ -120,13 +115,12 @@ function pushAppendSystemPromptArgs(
 	}
 }
 
-/** Every pi CLI argument except the final prompt: extensions, model, tool and skill wiring. */
 function interactivePiArgs(
 	prepared: PreparedSubagentLaunch,
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
 	launch: Pick<CoordinatedSubagentLaunch, "launchMetadata" | "boundarySystemPrompt" | "skillLaunchArgs">,
-): string[] {
+) {
 	const { launchMetadata, boundarySystemPrompt } = launch;
 	const piArgs = getPreparedSessionLaunchArgs(prepared);
 	const subagentDonePath = join(dirname(dirname(fileURLToPath(import.meta.url))), "tools", "subagent-done.ts");
@@ -155,18 +149,15 @@ function interactivePiArgs(
 	return piArgs;
 }
 
-/** Environment the child pane runs with; the parent's clock owns the timeout deadline. */
 function interactiveEnvVars(
 	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>,
 	prepared: PreparedSubagentLaunch,
 	surface: string,
 	startTime: number,
-): InteractiveShellCommandInput["envOverrides"] {
+) {
 	const envVars = { ...launch.envVars };
 	envVars.PI_SUBAGENT_SURFACE = surface;
 
-	// The child receives the parent's clock, not its own: pane startup time
-	// belongs to the same deadline the watcher enforces.
 	if (prepared.agentDefs?.timeout || prepared.agentDefs?.idleTimeout) {
 		envVars[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startTime);
 	}
@@ -174,49 +165,35 @@ function interactiveEnvVars(
 	return envVars;
 }
 
-/** A capsule taken back from the pane, and why its copy stayed on disk when removing it failed. */
 type CapsuleWithdrawal = { withdrawn: false } | { withdrawn: true; leftover: string | undefined };
 
-/**
- * Take the launch capsule back from the pane. Once this rename succeeds no launcher can start the child: one that has
- * not read the capsule finds none, and one that read it cannot remove it, which makes the launcher exit before it
- * starts the child (run-child.mjs). A failed rename means a launcher consumed the capsule: the child may have started.
- */
-function withdrawCapsule(capsulePath: string): CapsuleWithdrawal {
+function withdrawCapsule(capsulePath: string) {
 	const withdrawn = `${capsulePath}.withdrawn`;
 
 	try {
 		renameSync(capsulePath, withdrawn);
 	} catch {
-		// Consumed (or never readable): only a successful rename proves the child cannot start.
-		return { withdrawn: false };
+		return { withdrawn: false } satisfies CapsuleWithdrawal;
 	}
 
-	// The capsule holds the child's environment; it is the parent's again, so it goes.
 	try {
 		rmSync(withdrawn, { force: true });
 	} catch (error) {
 		return {
 			withdrawn: true,
 			leftover: `removing the withdrawn launch capsule ${withdrawn} also failed: ${error instanceof Error ? error.message : String(error)}`,
-		};
+		} satisfies CapsuleWithdrawal;
 	}
 
-	return { withdrawn: true, leftover: undefined };
+	return { withdrawn: true, leftover: undefined } satisfies CapsuleWithdrawal;
 }
 
-/**
- * Send the launch command. A worktree launch discards its worktree when the launch fails, which is safe only when the
- * child cannot have run: after a failed send, that holds only when the capsule could be withdrawn. A send that may have
- * arrived (a timed-out send, a surface left open) with its capsule consumed keeps the worktree instead. The send error
- * stays the reported failure; a capsule copy that could not be removed is added to it.
- */
 function sendLaunchCommand(
 	surface: string,
 	command: string,
 	surfacePreCreated: boolean,
 	options: { worktreeLaunch: boolean; capsulePath: string },
-): void {
+) {
 	try {
 		if (surfacePreCreated) sendShellCommand(surface, command);
 		else sendShellCommandToNewSurface(surface, command);
@@ -234,7 +211,6 @@ function sendLaunchCommand(
 	}
 }
 
-/** Trace the pane, wait for the shell, and send the command. */
 async function openInteractiveSurface(options: {
 	surface: string;
 	command: string;
@@ -248,9 +224,8 @@ async function openInteractiveSurface(options: {
 	capsulePath: string;
 	envKeys: string[];
 	dispose: () => void;
-	/** A worktree launch: a failed send may keep the worktree (sendLaunchCommand). */
 	worktreeLaunch: boolean;
-}): Promise<string> {
+}) {
 	const { surface, command, surfacePreCreated, runtime } = options;
 
 	try {
@@ -280,19 +255,15 @@ async function openInteractiveSurface(options: {
 
 		return surface;
 	} catch (error) {
-		// The pane never received the command, so nothing will consume the
-		// capsule. Delete it rather than leaving credentials on disk.
 		options.dispose();
 		throw error;
 	}
 }
 
-/** Whether the launch was asked to run asynchronously when no explicit choice was made. */
-function isAsyncLaunch(params: SubagentParamsInput): boolean {
+function isAsyncLaunch(params: SubagentParamsInput) {
 	return params.async ?? !(params.blocking ?? false);
 }
 
-/** Delivery flags a detached interactive child starts with. */
 function interactiveDeliveryFlags(params: SubagentParamsInput, prepared: PreparedSubagentLaunch) {
 	return {
 		blocking: params.blocking ?? false,
@@ -301,12 +272,11 @@ function interactiveDeliveryFlags(params: SubagentParamsInput, prepared: Prepare
 	};
 }
 
-/** Where the child pane lands: an explicit pre-created surface, or a new herdr-core terminal. */
 async function resolveSurface(
 	options: { surface?: string },
 	surfaceName: string,
 	launchMetadata: PersistedSubagentLaunchMetadata,
-): Promise<{ surfacePreCreated: boolean; surface: string }> {
+) {
 	if (options.surface) return { surfacePreCreated: true, surface: options.surface };
 
 	const surface = await createSurface(surfaceName, {
@@ -317,14 +287,13 @@ async function resolveSurface(
 	return { surfacePreCreated: false, surface };
 }
 
-/** The input that becomes the child pane's shell command and credential capsule. */
 function interactiveShellCommandInput(
 	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>,
 	prepared: PreparedSubagentLaunch,
 	piArgs: string[],
 	envVars: Record<string, string>,
 	doneSentinelFile: string,
-): InteractiveShellCommandInput {
+) {
 	const shellCommandInput: InteractiveShellCommandInput = {
 		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
 		piArgs,
@@ -333,25 +302,17 @@ function interactiveShellCommandInput(
 		doneSentinelFile,
 	};
 
-	// Only a worktree launch waits for the start: it must remove its worktree if the child never ran.
 	if (launch.worktree) shellCommandInput.acknowledgeSpawn = true;
 
 	return shellCommandInput;
 }
 
-/**
- * Hold a worktree launch until the pane launcher reports the child's start.
- * Only a child the launcher reports as not started fails the launch, so the
- * caller discards the worktree. Without a readable report in time, the child
- * may still start: the launch stands, everything is kept, and the uncertainty
- * is reported. A report that cannot be removed changes nothing but a warning.
- */
 async function confirmWorktreeChildStarted(
 	worktree: LaunchedChildWorktree,
 	params: SubagentParamsInput,
 	doneSentinelFile: string,
 	runtime: InteractiveLaunchRuntime,
-): Promise<void> {
+) {
 	const timeoutMs = runtime.getSpawnAcknowledgementTimeoutMs?.() ?? SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS;
 	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, timeoutMs);
 
@@ -377,7 +338,7 @@ export async function launchInteractiveSubagent(
 	ctx: SubagentLaunchContext,
 	runtime: InteractiveLaunchRuntime,
 	options?: { surface?: string },
-): Promise<RunningSubagent> {
+) {
 	const id = Math.random().toString(16).slice(2, 10);
 
 	const launch = await coordinateSubagentLaunch(params, ctx, {
@@ -389,7 +350,6 @@ export async function launchInteractiveSubagent(
 	);
 }
 
-/** Everything a coordinated interactive launch needs to open its pane. */
 interface InteractiveStart {
 	id: string;
 	params: SubagentParamsInput;
@@ -398,11 +358,10 @@ interface InteractiveStart {
 	options: { surface?: string } | undefined;
 }
 
-/** Open the pane and send the child command; the child starts when the pane runs it. */
 async function startInteractiveChild(
 	launch: CoordinatedSubagentLaunch,
 	{ id, params, ctx, runtime, options }: InteractiveStart,
-): Promise<RunningSubagent> {
+) {
 	const { prepared, sessionMode, noSession, directTask } = launch;
 	traceSubagentLaunch("interactive.prepared", {
 		id,
@@ -464,7 +423,7 @@ async function startInteractiveChild(
 
 	if (launch.worktree) await confirmWorktreeChildStarted(launch.worktree, params, doneSentinelFile, runtime);
 
-	return {
+	const running: RunningSubagent = {
 		id,
 		name: params.name,
 		task: params.task,
@@ -492,4 +451,6 @@ async function startInteractiveChild(
 		worktree: runningChildWorktree(launch.worktree),
 		worktreeFallback: launch.worktreeFallback,
 	};
+
+	return running;
 }

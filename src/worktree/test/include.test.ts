@@ -28,7 +28,7 @@ interface ChildFixture {
 
 const CHILD_BRANCH = "pi-subagents/worker/abcdef012345";
 
-function writeFile(root: string, relativePath: string, content: string, mode?: number): void {
+function writeFile(root: string, relativePath: string, content: string, mode?: number) {
 	const file = join(root, relativePath);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, content);
@@ -36,21 +36,13 @@ function writeFile(root: string, relativePath: string, content: string, mode?: n
 	if (mode !== undefined) chmodSync(file, mode);
 }
 
-function link(root: string, relativePath: string, target: string): void {
+function link(root: string, relativePath: string, target: string) {
 	const file = join(root, relativePath);
 	mkdirSync(dirname(file), { recursive: true });
 	symlinkSync(target, file);
 }
 
-/**
- * A parent checkout whose committed files are `files`, after `prepare` has
- * added its ignored and untracked content, and a child worktree created from
- * HEAD the way create.ts will create it: locked, on its own branch, outside the parent.
- */
-function createChild(
-	files: Readonly<Record<string, string>>,
-	prepare: (parent: string, outer: string) => void,
-): ChildFixture {
+function createChild(files: Readonly<Record<string, string>>, prepare: (parent: string, outer: string) => void) {
 	const outer = realpathSync(createTestDir());
 	const parent = createCommittedRepository(join(outer, "repo"), files);
 	prepare(parent, outer);
@@ -71,7 +63,7 @@ function createChild(
 	return { outer, parent, worktree };
 }
 
-async function copyIncludes(child: ChildFixture): Promise<string[]> {
+async function copyIncludes(child: ChildFixture) {
 	return copyWorktreeIncludes({
 		parentRoot: child.parent,
 		worktreePath: child.worktree,
@@ -79,7 +71,7 @@ async function copyIncludes(child: ChildFixture): Promise<string[]> {
 	});
 }
 
-function assertIncludeError(error: Error, code: string, named: readonly string[]): true {
+function assertIncludeError(error: Error, code: string, named: readonly string[]) {
 	assert.ok(
 		error instanceof ChildWorktreeError,
 		`expected ChildWorktreeError, got ${error.constructor.name}: ${error.message}`,
@@ -92,7 +84,7 @@ function assertIncludeError(error: Error, code: string, named: readonly string[]
 	return true;
 }
 
-function untrackedEntries(worktree: string): string[] {
+function untrackedEntries(worktree: string) {
 	const status = gitOut(worktree, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]);
 
 	return status.split("\n").filter((line) => line.startsWith("??"));
@@ -137,7 +129,6 @@ void describe("worktree include copies", () => {
 			},
 		);
 
-		// The parent's files change after the child exists; a copy of a tracked file would carry the change.
 		writeFileSync(join(child.parent, "settings.json"), "edited in the parent after launch\n");
 
 		const copied = await copyIncludes(child);
@@ -174,7 +165,6 @@ void describe("worktree include copies", () => {
 		assert.ok(lstatSync(bin).isSymbolicLink(), "the .bin entry is a link, not a copy of its target");
 		assert.equal(readlinkSync(bin), "../pkg/bin/tool.js");
 		assert.ok(lstatSync(join(child.worktree, "node_modules/pkg/bin/tool.js")).isFile());
-		// The script must load its library from its copy: change the parent's library first.
 		writeFileSync(join(child.parent, "node_modules/pkg/lib/message.js"), 'exports.message = "ran from the parent";\n');
 		const run = spawnSync(process.execPath, [bin], { encoding: "utf8" });
 		assert.equal(run.status, 0, run.stderr);
@@ -187,7 +177,6 @@ void describe("worktree include copies", () => {
 		const cases: Array<{ name: string; prepare: (parent: string, outer: string) => void }> = [
 			{
 				name: "relative",
-				// From the child's links/ folder, ../../../../repo is the parent checkout.
 				prepare: (parent) => link(parent, "links/escape", "../../../../repo/a.txt"),
 			},
 			{
@@ -219,8 +208,7 @@ void describe("worktree include copies", () => {
 		];
 
 		for (const { name, prepare } of cases) {
-			// Subtests run one at a time on purpose: each builds its own repository and worktree.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- subtests run one at a time on purpose: each builds its own repository and worktree
 			await t.test(name, async () => {
 				const child = createChild(
 					{ ".gitignore": "links/\n", ".worktreeinclude": "links/\n", "a.txt": "a\n" },
@@ -309,8 +297,7 @@ void describe("worktree include copies", () => {
 		];
 
 		for (const { name, occupy } of cases) {
-			// Subtests run one at a time on purpose: each builds its own repository and worktree.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- subtests run one at a time on purpose: each builds its own repository and worktree
 			await t.test(name, async () => {
 				const child = createChild(
 					{ ".gitignore": "deps/\n.env\n", ".worktreeinclude": "deps/\n.env\n", "a.txt": "a\n" },
@@ -343,8 +330,6 @@ void describe("worktree include copies", () => {
 	});
 
 	void it("fails naming a copied entry that the child worktree would track", async () => {
-		// The parent's .gitignore ignores itself, so the launch snapshot does not carry it and
-		// the child has no rule that ignores the copy.
 		const child = createChild({ "a.txt": "a\n" }, (parent) => {
 			writeFile(parent, ".gitignore", ".gitignore\n.worktreeinclude\nsecret.env\n");
 			writeFile(parent, ".worktreeinclude", "secret.env\n");

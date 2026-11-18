@@ -46,25 +46,19 @@ const CONTENDER_REPORT_SCHEMA = Type.Object({
 	code: Type.Optional(Type.String()),
 });
 
-/** "exists" succeeds; any other answer is thrown as an error with that code. */
-function answer(code: string): true {
-	if (code === "exists") return true;
+function answer(code: string) {
+	if (code === "exists") return true as const;
 
 	throw Object.assign(new Error(code), { code });
 }
 
-/** The probe answers of a holder: `kill(pid, 0)` with `pidAnswer`, `kill(-pgid, 0)` with `groupAnswer` ("exists" or an error code). */
-function probeAnswering(pidAnswer: string, groupAnswer: string): ProcessProbe {
-	return { platform: process.platform, kill: (pid: number) => answer(pid < 0 ? groupAnswer : pidAnswer) };
+function probeAnswering(pidAnswer: string, groupAnswer: string) {
+	return {
+		platform: process.platform,
+		kill: (pid: number) => answer(pid < 0 ? groupAnswer : pidAnswer),
+	} satisfies ProcessProbe;
 }
 
-interface ContenderReport {
-	ok: boolean;
-	nonce?: string;
-	code?: string;
-}
-
-/** A separate process that takes the claim when it reads "go", reports, and releases it when its stdin ends. */
 const CONTENDER_SOURCE = `
 const { acquireClaim } = await import(process.env.RECORD_MODULE_URL);
 let claim;
@@ -93,8 +87,7 @@ process.stdin.on("end", () => {
 process.stdout.write("ready\\n");
 `;
 
-/** Every entry below `folder`, keyed by relative path: a folder as "<folder>", a file as its text. */
-function folderContents(folder: string): Map<string, string> {
+function folderContents(folder: string) {
 	const contents = new Map<string, string>();
 
 	for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
@@ -105,7 +98,7 @@ function folderContents(folder: string): Map<string, string> {
 	return contents;
 }
 
-function lineReader(child: ChildProcessWithoutNullStreams): () => Promise<string> {
+function lineReader(child: ChildProcessWithoutNullStreams) {
 	let buffered = "";
 	const waiting: Array<() => void> = [];
 
@@ -115,7 +108,7 @@ function lineReader(child: ChildProcessWithoutNullStreams): () => Promise<string
 		for (const wake of waiting.splice(0)) wake();
 	});
 
-	const next = async (): Promise<string> => {
+	const next = async () => {
 		while (!buffered.includes("\n")) {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Wait for the next chunk of output.
 			await new Promise<void>((resolve) => waiting.push(resolve));
@@ -189,7 +182,7 @@ void describe("worktree claim", () => {
 		for (const contender of contenders) contender.child.stdin.write("go\n");
 
 		const reports = await Promise.all(
-			contenders.map(async (contender): Promise<ContenderReport> => {
+			contenders.map(async (contender) => {
 				const parsed: unknown = JSON.parse(await contender.nextLine());
 
 				if (!Value.Check(CONTENDER_REPORT_SCHEMA, parsed))
@@ -224,7 +217,6 @@ void describe("worktree claim", () => {
 
 		const second = await acquireClaim(folder, liveClaimant("second"));
 
-		// Release is one-shot per handle: a later call does nothing.
 		await first.release();
 		assert.equal(readOwnerFile(folder).nonce, second.owner.nonce, "a stale handle must not release the new claim");
 		await second.release();
@@ -311,7 +303,7 @@ void describe("worktree claim", () => {
 		let staleJudgements = 0;
 		const secondSawOwners: string[] = [];
 
-		const judgeStale = async (): Promise<void> => {
+		const judgeStale = async () => {
 			staleJudgements += 1;
 
 			if (staleJudgements === 2) bothJudged.resolve();
@@ -333,7 +325,6 @@ void describe("worktree claim", () => {
 
 				if (owner.nonce !== stale.owner.nonce) return false;
 				await judgeStale();
-				// The second contender acts only after the first finished its takeover.
 				await firstDone.promise;
 
 				return true;
@@ -379,7 +370,6 @@ void describe("worktree claim", () => {
 	void it("refuses a leftover takeover/ folder when no claim exists, and creates, moves, or deletes nothing", async () => {
 		const folder = freshFolder();
 		const stopped = await reapedIdentity();
-		// A stopped child whose claim was released, then a takeover interrupted after it moved a claim aside.
 		const released = await acquireClaim(folder, { ...stopped, sessionId: "dead-session" });
 		await writeRecord(folder, sampleRecord());
 		await writeChildIdentity(folder, stopped);
@@ -416,7 +406,6 @@ void describe("worktree claim", () => {
 		);
 		assert.deepEqual(readOwnerFile(folder), held.owner);
 
-		// PID 1 belongs to another user: a non-root caller gets EPERM, root sees it alive.
 		const otherFolder = freshFolder();
 		const foreign = await acquireClaim(otherFolder, { pid: 1, pgid: 1, sessionId: "foreign-session" });
 
@@ -457,7 +446,6 @@ void describe("worktree claim", () => {
 		for (const nonce of ["x/../../outside-empty-folder", "a".repeat(31), "A".repeat(32), `${HEX_A}/..`]) {
 			const base = createTestDir();
 			const folder = join(base, "pi-subagents", CHILD_ID);
-			// Where `stale.<nonce>` would point for the path-bearing nonce: an empty folder outside the records folder.
 			const sentinel = join(base, "pi-subagents", "outside-empty-folder");
 			const ownerText = JSON.stringify({ pid: 4243, pgid: 4242, sessionId: "crafted", nonce });
 			mkdirSync(sentinel, { recursive: true });
@@ -479,7 +467,6 @@ void describe("worktree claim", () => {
 		const realLstat = fsPromises.lstat;
 		const realReaddir = fsPromises.readdir;
 
-		// Each case releases the holder right before one file-system step of the inspection, then lets that step run.
 		for (const step of ["lstat", "readdir"] as const) {
 			const folder = freshFolder();
 			const claimPath = join(folder, "claim");
@@ -487,7 +474,7 @@ void describe("worktree claim", () => {
 			const holder = await acquireClaim(folder, liveClaimant("holder"));
 			let released = false;
 
-			const releaseBefore = async (path: string): Promise<void> => {
+			const releaseBefore = async (path: string) => {
 				const fromInspection = new Error("call site").stack?.includes("inspectClaimFolder") === true;
 
 				if (released || path !== claimPath || !fromInspection) return;
@@ -496,7 +483,6 @@ void describe("worktree claim", () => {
 				await holder.release();
 			};
 
-			// The code under test calls both with the path alone, so these one-argument wrappers pass every call through.
 			if (step === "lstat") {
 				mock.method(fsPromises, "lstat", async (path: string) => {
 					await releaseBefore(path);
@@ -511,7 +497,6 @@ void describe("worktree claim", () => {
 				});
 			}
 
-			// Publish the wrapper to the ES-module named imports of node:fs/promises.
 			syncBuiltinESMExports();
 
 			try {
@@ -564,7 +549,6 @@ void describe("worktree claim", () => {
 		const dead = await reapedIdentity();
 		const deadOwner = JSON.stringify({ ...dead, sessionId: "dead-session", nonce: HEX_A });
 
-		// claim/ itself is a link to an outside folder whose owner.json names a dead holder.
 		const linkedClaimFolder = freshFolder();
 		const outsideClaim = outsideSentinelFolder(linkedClaimFolder);
 		writeFileSync(join(outsideClaim, "owner.json"), deadOwner);
@@ -578,7 +562,6 @@ void describe("worktree claim", () => {
 		assert.equal(lstatSync(join(linkedClaimFolder, "claim")).isSymbolicLink(), true);
 		assert.deepEqual(readdirSync(linkedClaimFolder), ["claim"]);
 
-		// claim/owner.json is a link to an outside file with the same content.
 		const linkedOwnerFolder = freshFolder();
 		const outsideOwner = outsideSentinelFolder(linkedOwnerFolder);
 		const held = await acquireClaim(linkedOwnerFolder, liveClaimant("holder"));
@@ -612,7 +595,6 @@ void describe("worktree claim", () => {
 			return true;
 		});
 
-		// The claim was moved aside in one step; the removal of that folder stopped before deleting anything.
 		const released = join(folder, `released.${claim.owner.nonce}`);
 
 		assert.deepEqual(readdirSync(released).toSorted(), ["notes.txt", "owner.json", `owner.json.${HEX_B}.tmp`]);

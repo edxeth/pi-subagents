@@ -8,11 +8,11 @@ interface NpmSource {
 	version?: string;
 }
 
-function isGitSource(source: string): boolean {
+function isGitSource(source: string) {
 	return /^(?:git:|https?:\/\/|ssh:\/\/|git:\/\/)/.test(source);
 }
 
-function parseNpmSource(source: string): NpmSource | undefined {
+function parseNpmSource(source: string) {
 	if (!source.startsWith("npm:")) return undefined;
 	const spec = source.slice("npm:".length).trim();
 
@@ -23,13 +23,13 @@ function parseNpmSource(source: string): NpmSource | undefined {
 		return {
 			name: spec.slice(0, versionSeparator),
 			version: spec.slice(versionSeparator + 1),
-		};
+		} satisfies NpmSource;
 	}
 
-	return { name: spec };
+	return { name: spec } satisfies NpmSource;
 }
 
-function isProjectTrustedForLaunch(agentDefs: AgentDefaults | null, mode: ResumeMode): boolean {
+function isProjectTrustedForLaunch(agentDefs: AgentDefaults | null, mode: ResumeMode) {
 	let trusted = mode !== "background" && agentDefs?.trustProject === true;
 
 	for (const flag of parseCommandWords(agentDefs?.flags ?? "")) {
@@ -41,12 +41,6 @@ function isProjectTrustedForLaunch(agentDefs: AgentDefaults | null, mode: Resume
 	return trusted;
 }
 
-/**
- * Reuse configured, unfiltered package installations for child allowlists.
- * Unversioned npm sources match by package name. Git sources require the exact
- * configured source, including any ref, so managed reuse cannot change refs.
- * Other sources retain Pi's normal temporary CLI resolution semantics.
- */
 export function resolveConfiguredExtensionSources(
 	sources: string[] | undefined,
 	options: {
@@ -55,7 +49,7 @@ export function resolveConfiguredExtensionSources(
 		agentDefs: AgentDefaults | null;
 		mode: ResumeMode;
 	},
-): string[] | undefined {
+) {
 	if (sources === undefined || sources.length === 0) return sources;
 
 	const projectTrusted = isProjectTrustedForLaunch(options.agentDefs, options.mode);

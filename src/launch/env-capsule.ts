@@ -2,46 +2,19 @@ import { chmodSync, mkdtempSync, readdirSync, rmSync, rmdirSync, statSync, unlin
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-/**
- * One-shot launch capsule: the transport that carries a child's environment
- * from the parent pi process to a pane shell it does not own.
- *
- * Security contract:
- * - lives in a private 0700 mkdtemp dir under the system tmpdir, never in the
- *   model-context artifact tree
- * - file mode 0600; readable only by the launching uid
- * - consumed exactly once: the launcher unlinks it before spawning the child
- * - stale capsules whose pane never ran are removed by an age sweep on write
- */
 export interface EnvCapsule {
 	command: string;
 	args: string[];
 	cwd?: string;
-	/** Parent process env snapshot: deny-filtered, shell-volatile vars stripped. */
 	parentEnv: Record<string, string>;
-	/** Controlled launch overrides: frontmatter `env:` plus PI_* control vars. */
 	overrides: Record<string, string>;
-	/** Env name patterns whose values must come from the child pane, not the parent. */
 	paneIdentityKeys: string[];
 	processIdFile?: string;
-	/** Set only when the parent waits for it: the launcher writes the child's pid here once the child started. */
 	spawnedFile?: string;
-	/** Set together with `spawnedFile`: the launcher writes the error here when the child could not start. */
 	spawnFailedFile?: string;
-	/** The child's standard input: this text, piped and closed (a resumed background run's prompt). */
 	stdinText?: string;
-	/** Give the child no standard input (/dev/null), as a spawned background child has; ignored with `stdinText`. */
 	stdinIgnore?: boolean;
-	/**
-	 * False when every signal that reaches the launcher also reaches the child, because both are in one process group
-	 * that the parent signals (a background child in a herdr-core terminal). The launcher then only outlives the
-	 * signal: Pi's print mode exits at once, without its shutdown, on a second SIGTERM or SIGHUP.
-	 */
 	forwardSignals?: boolean;
-	/**
-	 * Hold the child until this file exists (the parent writes it once it tracks the launcher), for at most
-	 * `startGateTimeoutMs`; at the deadline the launcher exits without starting the child.
-	 */
 	startGateFile?: string;
 	startGateTimeoutMs?: number;
 }
@@ -52,19 +25,13 @@ const ENV_CAPSULE_FILE_NAME = "capsule.json";
 
 export const DEFAULT_ENV_CAPSULE_MAX_AGE_MS = 60 * 60 * 1000;
 
-/**
- * Root directory for new capsules. PI_SUBAGENT_ENV_CAPSULE_DIR redirects the
- * root (used by the test suite so ambient env snapshots never land in the
- * shared system tmpdir); the parent process env is the source either way.
- */
-function resolveEnvCapsuleRoot(): string {
+function resolveEnvCapsuleRoot() {
 	const redirect = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR?.trim();
 
 	return redirect || tmpdir();
 }
 
-/** Remove capsule dirs older than maxAge. Returns how many were removed. */
-export function sweepStaleEnvCapsules(maxAgeMs = DEFAULT_ENV_CAPSULE_MAX_AGE_MS, dir = tmpdir()): number {
+export function sweepStaleEnvCapsules(maxAgeMs = DEFAULT_ENV_CAPSULE_MAX_AGE_MS, dir = tmpdir()) {
 	let entries: string[];
 
 	try {
@@ -87,27 +54,16 @@ export function sweepStaleEnvCapsules(maxAgeMs = DEFAULT_ENV_CAPSULE_MAX_AGE_MS,
 				rmSync(path, { recursive: true, force: true });
 				removed++;
 			}
-		} catch {
-			// A capsule dir disappearing mid-sweep is fine; it was consumed.
-		}
+		} catch {}
 	}
 
 	return removed;
 }
 
-/**
- * Delete a capsule and its directory. Safe to call at any time: after the
- * pane's launcher has consumed the file this is a no-op, and a directory that
- * is not empty is left alone. Failure-path ownership: every launch site must
- * call this when surface creation or command delivery throws, so a capsule is
- * never left behind for a child that cannot run it.
- */
-export function disposeEnvCapsule(capsulePath: string): void {
+export function disposeEnvCapsule(capsulePath: string) {
 	try {
 		unlinkSync(capsulePath);
-	} catch {
-		// Already consumed or never readable; nothing to protect.
-	}
+	} catch {}
 
 	const dir = dirname(capsulePath);
 
@@ -115,13 +71,10 @@ export function disposeEnvCapsule(capsulePath: string): void {
 
 	try {
 		rmdirSync(dir);
-	} catch {
-		// Not empty or already removed.
-	}
+	} catch {}
 }
 
-/** Write a capsule and return its path. Stale capsules are swept first. */
-export function writeEnvCapsule(capsule: EnvCapsule, dir = tmpdir()): string {
+export function writeEnvCapsule(capsule: EnvCapsule, dir = tmpdir()) {
 	const root = dir === tmpdir() ? resolveEnvCapsuleRoot() : dir;
 	sweepStaleEnvCapsules(DEFAULT_ENV_CAPSULE_MAX_AGE_MS, root);
 	const capsuleDir = mkdtempSync(join(root, ENV_CAPSULE_DIR_PREFIX));

@@ -14,7 +14,6 @@ void describe("worktree git runner", () => {
 		const repoHead = gitLine(repo, ["rev-parse", "HEAD"]);
 		const otherHead = gitLine(other, ["rev-parse", "HEAD"]);
 		assert.notEqual(repoHead, otherHead);
-		// The fixture helpers inherit process.env too, so every expectation is computed above this line.
 		process.env.GIT_DIR = join(other, ".git");
 		process.env.GIT_WORK_TREE = other;
 		process.env.GIT_INDEX_FILE = join(other, ".git", "index");
@@ -79,17 +78,19 @@ void describe("worktree git runner", () => {
 
 	void it("keeps Git's diagnostic when Git exits before reading a large input", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"));
-		// Larger than a pipe buffer, so the write is still pending when Git rejects its options and exits.
-		const input = "x".repeat(8 * 1024 * 1024);
+		const largerThanAPipeBuffer = "x".repeat(8 * 1024 * 1024);
 
-		await assert.rejects(git(repo, ["hash-object", "--stdin", "--no-such-option"], { input }), (error: Error) => {
-			assert.ok(error instanceof GitError);
-			assert.equal(error.status, 129);
-			assert.match(error.stderr, /unknown option/);
-			assert.match(error.message, /unknown option/);
+		await assert.rejects(
+			git(repo, ["hash-object", "--stdin", "--no-such-option"], { input: largerThanAPipeBuffer }),
+			(error: Error) => {
+				assert.ok(error instanceof GitError);
+				assert.equal(error.status, 129);
+				assert.match(error.stderr, /unknown option/);
+				assert.match(error.message, /unknown option/);
 
-			return true;
-		});
+				return true;
+			},
+		);
 	});
 
 	void it("splits NUL-terminated output into records", () => {

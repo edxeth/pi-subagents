@@ -1,11 +1,6 @@
 import { buildChildLaunchPlan } from "../child-launch-plan.ts";
 import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../test/support/index.ts";
 
-/**
- * The child launch plan is the foundation seam for agent definition and launch
- * parameter resolution. Callers should not need to re-learn child capability,
- * model, cwd, and session path rules in separate modules.
- */
 void describe("child launch plan", () => {
 	void it("resolves model, runtime paths, and child capability facts in one place", async () => {
 		const cwd = createTestDir();
@@ -358,7 +353,6 @@ void describe("child launch plan", () => {
 			() => launchWithModel("zai-messages/glm-5.2:xhigh"),
 			/does not support thinking level 'xhigh'.*Supported levels: off, minimal, low, medium, high, max/,
 		);
-		// `ultra` is not a Pi thinking level, so Pi's --model parser reads it as part of the model id.
 		await assert.rejects(
 			() => launchWithModel("zai-messages/glm-5.2:ultra"),
 			/Unknown model override 'zai-messages\/glm-5\.2:ultra'/,
@@ -543,12 +537,6 @@ void describe("child launch plan", () => {
 		assert.equal(plan.effectiveModelRef, "zai-messages/glm-5-turbo:off");
 	});
 
-	/*
-	 * Thinking support. A model with `reasoning: false` supports only `off`
-	 * (`getSupportedThinkingLevels` from pi-ai). The launch-time `thinking`
-	 * parameter is an explicit choice and must fail loudly; a level inherited
-	 * from the agent file is dropped, per `resolveSupportedThinking`'s contract.
-	 */
 	void describe("thinking the resolved model does not support", () => {
 		const plainModelRegistry = {
 			getAvailable: () => [{ provider: "test-provider", id: "plain", reasoning: false }],
@@ -601,8 +589,6 @@ void describe("child launch plan", () => {
 		void it("drops an inherited level from a bare agent default model that allowed-models resolves", async () => {
 			const cwd = createTestDir();
 
-			// `model` is always allowed (README "allowed-models"), so the default must
-			// resolve without error even though its inherited level is unsupported.
 			const plan = await buildChildLaunchPlan({
 				params: { name: "code-review", task: "review the diff", title: "Code review", agent: "reviewer" },
 				agentDefs: { model: "plain", thinking: "high", allowedModels: "other-provider/other-model" },
@@ -619,9 +605,6 @@ void describe("child launch plan", () => {
 	void it("always allows a qualified agent default model that the registry does not list", async () => {
 		const cwd = createTestDir();
 
-		// README "allowed-models": the agent `model` is the default and is always
-		// allowed. A qualified default passes through untouched, as it does without
-		// allowed-models, so a provider the registry does not list still launches.
 		const plan = await buildChildLaunchPlan({
 			params: { name: "code-review", task: "review the diff", title: "Code review", agent: "reviewer" },
 			agentDefs: { model: "ext-provider/custom-model", allowedModels: "test-provider/listed-model" },

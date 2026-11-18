@@ -11,20 +11,9 @@ import {
 } from "../../../test/support/index.ts";
 import { getPersistedSessionParityArgsForTest } from "../../../test/support/project.ts";
 
-/**
- * ADR 0006, item 7, and ticket 04: every child can message its parent, with or
- * without `spawning`. Pi 1.4.0 treats a plain `--tools` list as an allowlist
- * that also filters extension tools (`core/agent-session.js`, `_isAllowedTool`),
- * so a narrowed `tools:` list must carry `subagent_message` like `subagent_done`
- * and `subagent_done`. Only `deny-tools` takes it out of the list; `message-to:
- * none`, the off switch, a verifier attempt and the wrap-up run keep the child
- * extension from registering it (test/tools/child-messaging.test.ts).
- */
-
 const SPAWNING_DENIED = ["subagent", "subagent_resume", "subagent_kill"];
 
-/** The value of the first `--tools` argument, split into names. */
-function toolsList(args: string[]): string[] {
+function toolsList(args: string[]) {
 	const index = args.indexOf("--tools");
 
 	assert.notEqual(index, -1, `no --tools in ${JSON.stringify(args)}`);
@@ -32,7 +21,7 @@ function toolsList(args: string[]): string[] {
 	return args[index + 1].split(",");
 }
 
-async function backgroundArgs(frontmatter: string[]): Promise<string[]> {
+async function backgroundArgs(frontmatter: string[]) {
 	const cwd = createTestDir();
 	mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 	writeFileSync(

@@ -16,12 +16,6 @@ import {
 } from "../../../test/support/git-repository.ts";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
 
-/**
- * Worktree folders that Git lost track of: the folder stays after a failed
- * `git worktree remove` whose registration Git deleted anyway. Real
- * repositories; the registration is deleted by hand, as Git does.
- */
-
 const BRANCH = "child";
 
 interface LostWorktree {
@@ -31,11 +25,10 @@ interface LostWorktree {
 	adminDir: string;
 }
 
-/** A repository with `files` committed and a worktree on `BRANCH` at that commit whose registration is gone. */
 function loseWorktree(
 	files: Readonly<Record<string, string>>,
 	options: { repoName?: string; prepare?: (repo: string) => void } = {},
-): LostWorktree {
+) {
 	const outer = realpathSync(createTestDir());
 	const repo = createCommittedRepository(join(outer, options.repoName ?? "repo"), files);
 	options.prepare?.(repo);
@@ -47,16 +40,16 @@ function loseWorktree(
 	return { repo, commonDir, worktree, adminDir };
 }
 
-function dropRegistration(lost: LostWorktree): void {
+function dropRegistration(lost: LostWorktree) {
 	rmSync(lost.adminDir, { recursive: true });
 }
 
-function write(root: string, relativePath: string, content: string): void {
+function write(root: string, relativePath: string, content: string) {
 	mkdirSync(dirname(join(root, relativePath)), { recursive: true });
 	writeFileSync(join(root, relativePath), content);
 }
 
-async function removeLost(lost: LostWorktree): ReturnType<typeof removeUnregisteredWorktree> {
+async function removeLost(lost: LostWorktree) {
 	const adminDir = await findLostRegistration(lost.commonDir, lost.worktree);
 
 	assert.equal(adminDir, lost.adminDir, "the registration is found lost");
@@ -72,7 +65,6 @@ async function removeLost(lost: LostWorktree): ReturnType<typeof removeUnregiste
 void describe("worktrees Git lost track of", () => {
 	isolateGitForSuite();
 
-	// Git writes the admin path verbatim, and a folder name may hold a newline.
 	void it("finds the lost registration of a repository whose path holds a newline", async () => {
 		const lost = loseWorktree({ "a.txt": "a\n" }, { repoName: "repo\nname" });
 		dropRegistration(lost);
@@ -80,7 +72,6 @@ void describe("worktrees Git lost track of", () => {
 		assert.equal(await findLostRegistration(lost.commonDir, lost.worktree), lost.adminDir);
 	});
 
-	// Without its .git file, nothing shows that a folder at the recorded path is still the child's worktree.
 	void it("never takes a folder without a .git file, or a registered one, for a lost worktree", async () => {
 		const lost = loseWorktree({ "a.txt": "a\n" });
 
@@ -91,13 +82,11 @@ void describe("worktrees Git lost track of", () => {
 
 		assert.equal(await findLostRegistration(lost.commonDir, lost.worktree), undefined, "no .git file");
 
-		// A .git file of another lost worktree of the repository does not make this folder that worktree.
 		writeFileSync(join(lost.worktree, ".git"), `gitdir: ${join(lost.commonDir, "worktrees", "c00000000099")}\n`);
 
 		assert.equal(await findLostRegistration(lost.commonDir, lost.worktree), undefined, "another worktree's .git file");
 	});
 
-	// Git never reads into a gitlink folder, so only a look at the folder shows what removal would delete.
 	void it("keeps a lost worktree with files in a gitlink folder", async () => {
 		const lost = loseWorktree(
 			{ "a.txt": "a\n" },
@@ -120,7 +109,6 @@ void describe("worktrees Git lost track of", () => {
 		assert.equal(readFileSync(join(lost.worktree, "module", "unsaved.txt"), "utf8"), "only here\n");
 	});
 
-	// core.ignorecase=true on a case-sensitive file system would hide a name that differs only in case.
 	void it("keeps a lost worktree with a file named like a tracked one in another case, whatever core.ignorecase says", async () => {
 		const lost = loseWorktree(
 			{ "notes.txt": "base\n" },
@@ -138,7 +126,6 @@ void describe("worktrees Git lost track of", () => {
 		assert.equal(readFileSync(join(lost.worktree, "NOTES.txt"), "utf8"), "only here\n");
 	});
 
-	// The preservation rule: the folder goes only when every file that is not ignored is on the branch as it is.
 	void it("deletes a lost worktree exactly when the branch holds all of its files that are not ignored", async () => {
 		const name = fc.constantFrom("a.txt", "b.txt", "dir/c.txt");
 		const content = fc.constantFrom("base\n", "changed\n", "other\n");
@@ -167,7 +154,6 @@ void describe("worktrees Git lost track of", () => {
 
 				dropRegistration(lost);
 
-				// Independent oracle: an added file, or a file whose content differs from the commit, is not on the branch.
 				const unsaved =
 					Object.keys(added).length > 0 ||
 					Object.entries(edits).some(([path, next]) => next !== null && next !== committed.get(path));

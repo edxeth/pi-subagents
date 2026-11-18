@@ -38,12 +38,6 @@ import {
 import { liveClaimant, readOwnerFile, writeRawClaim } from "../../../test/support/worktree-records.ts";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
 
-/**
- * The leftover sweep against
- * real repositories, real child worktrees, and fixture processes standing in
- * for children and claim holders.
- */
-
 const AGENT = "writer";
 
 const MANUAL_REMEDY = "only when no Pi session uses this repository";
@@ -53,7 +47,6 @@ interface Repository {
 	repo: string;
 	commonDir: string;
 	launch: string;
-	/** The worktree root the sweep is told about through `PI_SUBAGENT_WORKTREE_DIR`. */
 	root: string;
 }
 
@@ -66,12 +59,11 @@ interface LeftoverChild {
 }
 
 interface LeftoverOptions {
-	/** The identity in child.json: a reaped process by default; null writes no child.json. */
 	identity?: FixtureIdentity | null;
 	record?: Partial<WorktreeRecord>;
 }
 
-function startRepository(): Repository {
+function startRepository() {
 	const outer = realpathSync(createTestDir());
 	const repo = createCommittedRepository(join(outer, "repo"), { "a.txt": "alpha\n" });
 
@@ -80,21 +72,11 @@ function startRepository(): Repository {
 	return { outer, repo, commonDir, launch: gitLine(repo, ["rev-parse", "HEAD"]), root: join(outer, "worktree-root") };
 }
 
-/** Where a launch puts the child's worktree: `<root>/<repository key>/<child id>`. */
-function layoutPath(repository: Repository, childId: string): string {
+function layoutPath(repository: Repository, childId: string) {
 	return childWorktreePath(repository.root, repositoryKey(repository.commonDir), childId);
 }
 
-/**
- * A child worktree as a launch leaves it, with an uncommitted edit: locked,
- * on its child branch at the launch commit, with record.json and, unless
- * told otherwise, the child.json of a process that has exited.
- */
-async function leaveChild(
-	repository: Repository,
-	childId: string,
-	options: LeftoverOptions = {},
-): Promise<LeftoverChild> {
+async function leaveChild(repository: Repository, childId: string, options: LeftoverOptions = {}) {
 	const branch = childBranchName(AGENT, childId);
 	const worktree = layoutPath(repository, childId);
 	gitOut(repository.repo, [
@@ -122,7 +104,7 @@ async function leaveChild(
 	return { childId, branch, worktree, folder, record };
 }
 
-function childRecord(repository: Repository, childId: string, overrides: Partial<WorktreeRecord>): WorktreeRecord {
+function childRecord(repository: Repository, childId: string, overrides: Partial<WorktreeRecord>) {
 	return {
 		childSessionId: `${childId}-session`,
 		childId,
@@ -136,10 +118,10 @@ function childRecord(repository: Repository, childId: string, overrides: Partial
 		owner: { kind: "session", sessionFile: join(repository.outer, "parent.jsonl") },
 		state: "running",
 		...overrides,
-	};
+	} satisfies WorktreeRecord;
 }
 
-function branchTip(repository: Repository, branch: string): string | undefined {
+function branchTip(repository: Repository, branch: string) {
 	const result = spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], {
 		cwd: repository.repo,
 		encoding: "utf8",
@@ -148,11 +130,11 @@ function branchTip(repository: Repository, branch: string): string | undefined {
 	return result.status === 0 ? result.stdout.trim() : undefined;
 }
 
-function isRegistered(repository: Repository, worktree: string): boolean {
+function isRegistered(repository: Repository, worktree: string) {
 	return gitOut(repository.repo, ["worktree", "list", "--porcelain"]).includes(`worktree ${worktree}\n`);
 }
 
-function sweep(repository: Repository, claimant: Claimant = liveClaimant()): Promise<SweepNotice | null> {
+function sweep(repository: Repository, claimant: Claimant = liveClaimant()) {
 	return sweepLeftoverWorktrees({
 		cwd: repository.repo,
 		claimant: () => Promise.resolve(claimant),
@@ -162,33 +144,27 @@ function sweep(repository: Repository, claimant: Claimant = liveClaimant()): Pro
 
 const NOTHING_TO_REPORT: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
 
-/** A child left untouched: folder, edit, lock, branch, and record as they were, and no claim left behind. */
-async function assertUntouched(repository: Repository, child: LeftoverChild, label: string): Promise<void> {
+async function assertUntouched(repository: Repository, child: LeftoverChild, label: string) {
 	assert.equal(readFileSync(join(child.worktree, "a.txt"), "utf8"), `edited by ${child.childId}\n`, label);
 	assert.equal(isRegistered(repository, child.worktree), true, label);
 	assert.equal(branchTip(repository, child.branch), repository.launch, `${label}: the branch did not move`);
 	assert.deepEqual(await readRecord(child.folder), child.record, label);
 }
 
-/** Delete Git's admin folder of the child's worktree, as a `git worktree remove` that fails halfway does. */
-function loseRegistration(repository: Repository, child: LeftoverChild): void {
+function loseRegistration(repository: Repository, child: LeftoverChild) {
 	rmSync(join(repository.commonDir, "worktrees", basename(child.worktree)), { recursive: true });
 }
 
-function write(root: string, relativePath: string, content: string): void {
+function write(root: string, relativePath: string, content: string) {
 	mkdirSync(dirname(join(root, relativePath)), { recursive: true });
 	writeFileSync(join(root, relativePath), content);
 }
 
-function claimFree(child: LeftoverChild): boolean {
+function claimFree(child: LeftoverChild) {
 	return !existsSync(join(child.folder, "claim"));
 }
 
-/**
- * Run `run` with a `git` on PATH that logs each call's arguments, then runs
- * the real Git. Returns what `run` returned and the logged calls.
- */
-async function recordGitCalls<T>(run: () => Promise<T>): Promise<{ result: T; calls: string[] }> {
+async function recordGitCalls<T>(run: () => Promise<T>) {
 	const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
 	const bin = join(createTestDir(), "bin");
 	const log = join(bin, "calls.log");
@@ -217,7 +193,7 @@ void describe("leftover worktree sweep", () => {
 		const outside = createTestDir();
 		let claimantRequests = 0;
 
-		const claimant = async (): Promise<Claimant> => {
+		const claimant = async () => {
 			claimantRequests += 1;
 
 			return liveClaimant();
@@ -237,7 +213,6 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(claimantRequests, 0, "no claimant is needed when there is nothing to sweep");
 	});
 
-	// The sweep cannot act where Git refuses the repository; it must leave every child as it is.
 	void it("skips a repository Git cannot read and leaves its children untouched", async () => {
 		const repository = startRepository();
 		const child = await leaveChild(repository, "c00000000009");
@@ -253,7 +228,6 @@ void describe("leftover worktree sweep", () => {
 		assert.ok(claimFree(child), "no claim is left behind");
 	});
 
-	// Transcript exports (src/runtime/transcript-export-lifetime.ts) are not worktree records: the sweep never removes them.
 	void it("leaves transcript export files alone, even beside the worktree it removes", async () => {
 		const repository = startRepository();
 		const child = await leaveChild(repository, "c00000000010");
@@ -574,7 +548,6 @@ void describe("leftover worktree sweep", () => {
 		const childId = "c00000000121";
 		const branch = childBranchName(AGENT, childId);
 
-		/** Each case returns the recorded worktree path, the repositories it touches, and the files whose bytes must stay. */
 		const cases: Array<{
 			label: string;
 			build: (repository: Repository) => { worktreePath?: string; repos: string[]; files: string[] };
@@ -668,7 +641,7 @@ void describe("leftover worktree sweep", () => {
 			// oxlint-disable-next-line no-await-in-loop -- Each target is one independent case.
 			await writeChildIdentity(folder, await reapedIdentity());
 
-			const state = (): string[] => [
+			const state = () => [
 				...repos.flatMap((repo) => [
 					gitOut(repo, ["for-each-ref", "--format=%(refname) %(objectname)"]),
 					gitOut(repo, ["worktree", "list", "--porcelain"]),
@@ -696,7 +669,7 @@ void describe("leftover worktree sweep", () => {
 		const child = await leaveChild(repository, "c00000000131");
 		gitOut(child.worktree, ["switch", "--quiet", "--detach"]);
 		gitOut(repository.repo, ["branch", "-D", child.branch]);
-		const refs = (): string => gitOut(repository.repo, ["for-each-ref", "--format=%(refname) %(objectname)"]);
+		const refs = () => gitOut(repository.repo, ["for-each-ref", "--format=%(refname) %(objectname)"]);
 		const refsBefore = refs();
 		const rescue = rescueBranchName(AGENT, child.childId, 1);
 
@@ -746,7 +719,6 @@ void describe("leftover worktree sweep", () => {
 		);
 	});
 
-	// A process that writes into the folder while `git worktree remove` runs makes Git delete its registration but not the folder.
 	void it("deletes a worktree Git lost track of when its branch holds all its content except ignored files", async () => {
 		const repository = startRepository();
 		writeFileSync(join(repository.commonDir, "info", "exclude"), "*.log\n");
@@ -754,7 +726,6 @@ void describe("leftover worktree sweep", () => {
 		gitOut(child.worktree, ["commit", "--quiet", "--no-gpg-sign", "-am", "child work"]);
 		const tip = gitLine(child.worktree, ["rev-parse", "HEAD"]);
 		writeFileSync(join(child.worktree, "debug.log"), "ignored, disposable\n");
-		// The failed removal had deleted some files already; the branch still holds them.
 		rmSync(join(child.worktree, "a.txt"));
 		loseRegistration(repository, child);
 
@@ -771,7 +742,6 @@ void describe("leftover worktree sweep", () => {
 		assert.match(formatSweepNotice(notice ?? NOTHING_TO_REPORT), /Git had lost track of it/);
 	});
 
-	// Without its .git file, nothing shows that the folder at the recorded path is still the child's worktree.
 	void it("never deletes a folder without a .git file at a recorded worktree path", async () => {
 		const repository = startRepository();
 		writeFileSync(join(repository.commonDir, "info", "exclude"), "*.log\n");
@@ -810,7 +780,6 @@ void describe("leftover worktree sweep", () => {
 		assert.ok(claimFree(child), "the claim is released");
 	});
 
-	// Earlier versions removed only the child folders and left `<root>/<repository key>` behind, empty.
 	void it("removes this repository's empty worktree folder, also when no child is left to sweep", async () => {
 		const repository = startRepository();
 		const repositoryFolder = dirname(layoutPath(repository, "c00000000034"));

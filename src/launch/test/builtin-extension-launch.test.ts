@@ -15,22 +15,11 @@ import {
 } from "../../../test/support/index.ts";
 import { getPersistedSessionParityArgsForTest } from "../../../test/support/project.ts";
 
-/** Every launch below runs the parent's own Pi, which is what gates the built-in tool policy on. */
-function runWithParentPi(): void {
+function runWithParentPi() {
 	delete process.env.PI_SUBAGENT_PI_COMMAND;
 }
 
-interface PlannedExtensions {
-	cwd: string;
-	extensions: string[] | undefined;
-	skillLaunchArgs: string[];
-}
-
-async function plan(
-	agentDefs: AgentDefaults,
-	options: Partial<ChildLaunchPlanOptions> = {},
-	cwd = createTestDir(),
-): Promise<PlannedExtensions> {
+async function plan(agentDefs: AgentDefaults, options: Partial<ChildLaunchPlanOptions> = {}, cwd = createTestDir()) {
 	const launch = await buildChildLaunchPlan({
 		params: { name: "probe-child", task: "probe", title: "Probe", agent: "probe" },
 		agentDefs: { cwdBase: cwd, ...agentDefs },
@@ -50,8 +39,7 @@ async function extensionsFor(agentDefs: AgentDefaults, options: Partial<ChildLau
 	return (await plan(agentDefs, options)).extensions;
 }
 
-/** Run `body` with `process.argv[1]` pointing at a path that does not exist, so only the `PATH` pi is left. */
-async function withoutParentEntrypoint(body: () => void | Promise<void>): Promise<void> {
+async function withoutParentEntrypoint(body: () => void | Promise<void>) {
 	const original = process.argv[1];
 	process.argv[1] = join(createTestDir(), "no-such-entrypoint.js");
 
@@ -277,7 +265,6 @@ void describe("the child runs the parent's Pi", () => {
 	});
 });
 
-/** Write a background-mode agent file and plan its launch; returns the launch plan and the fixture directory. */
 async function planBackgroundLaunch(frontmatter: string[]) {
 	const cwd = createTestDir();
 	mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
@@ -296,7 +283,7 @@ async function planBackgroundLaunch(frontmatter: string[]) {
 	return { cwd, backgroundPlan };
 }
 
-function argsAfter(args: string[], flag: string): string[] {
+function argsAfter(args: string[], flag: string) {
 	return args.slice(args.indexOf(flag));
 }
 
@@ -309,7 +296,6 @@ void describe("implied built-in extensions in the launched child", () => {
 		const { args, launch } = backgroundPlan;
 		const extensionArgs = argsAfter(args, "--no-extensions");
 
-		// pi-subagents' own mandatory extension comes first, then the agent's list, then the implied built-ins.
 		assert.deepEqual(extensionArgs.slice(0, 2), ["--no-extensions", "-e"]);
 		assert.match(extensionArgs[2], /subagent-done\.ts$/);
 
@@ -334,7 +320,6 @@ void describe("implied built-in extensions in the launched child", () => {
 		const { backgroundPlan } = await planBackgroundLaunch(["tools: read", "flags: --tools read,codemode"]);
 		const toolsArgs = argsAfter(backgroundPlan.args, "--tools");
 
-		// Generated arguments come first and the flag after them, where Pi keeps the last --tools value.
 		assert.equal(toolsArgs[0], "--tools");
 		assert.match(toolsArgs[1], /^read,subagent_done/);
 		const flagIndex = toolsArgs.indexOf("--tools", 1);

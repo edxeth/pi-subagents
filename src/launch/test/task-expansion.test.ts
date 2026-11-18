@@ -15,7 +15,7 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 
-function extractTaskArtifactPath(argvLog: string): string {
+function extractTaskArtifactPath(argvLog: string) {
 	const match = argvLog.match(/\s@([^\s]+)/);
 
 	if (!match?.[1]) throw new Error(`Expected task artifact argument in ${argvLog}`);
@@ -28,7 +28,7 @@ async function launchAndReadTaskArtifact(options: {
 	agentFrontmatter?: string[];
 	cwd?: string;
 	task: string;
-}): Promise<{ cwd: string; taskArtifact: string }> {
+}) {
 	const cwd = options.cwd ?? createTestDir();
 	mkdirSync(cwd, { recursive: true });
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");

@@ -17,63 +17,37 @@ import { MISSING_ENTRY_SCHEMA } from "./record-files.ts";
 import { recordsFolder, removeRecord, type WorktreeRecord, writeRecord } from "./record.ts";
 import { removeEmptyRepositoryFolder } from "./unregistered-worktree.ts";
 
-/**
- * Creation of a child worktree from a launch snapshot: `git worktree add
- * --lock` on a new child branch, `record.json` before
- * the child starts, then the `.worktreeinclude` copies. A failure removes
- * what this call made, never a folder or branch that existed before, and
- * never recursively. No Pi imports: the detached verifier supervisor loads
- * this module.
- */
-
 export interface CreateWorktreeInput {
-	/** The parent checkout (from describeCheckout of the child's effective source cwd). */
 	checkout: Checkout;
-	/** The launch snapshot commit of that checkout. */
 	snapshotCommit: string;
-	/** The worktree root (resolveWorktreeRoot, or the root a nested child inherited). */
 	root: string;
 	childId: string;
 	agent: string;
-	/** The child branch to create. Default: `childBranchName(agent, childId)`; a VF attempt passes `vfAttemptBranchName`. */
 	branch?: string;
-	/** The record to write before the child starts (state "launching"); create fills in the branch, snapshot commit, and worktree path. */
 	record: Omit<WorktreeRecord, "branch" | "snapshotCommit" | "worktreePath" | "lastCaptureCommit" | "state">;
-	/** Protected roots for the include-link check. */
 	protectedRoots: readonly string[];
 }
 
 export interface CreatedWorktree {
-	/** Real path of the new worktree's top-level folder. */
 	worktreePath: string;
 	branch: string;
 	recordsFolder: string;
 	record: WorktreeRecord;
-	/** Relative paths copied for `.worktreeinclude`. */
 	copiedIncludes: string[];
 }
 
-/** The lock reason of every child worktree; capture.ts restores it when Git refuses a removal. */
 const LOCK_REASON = "pi-subagents";
 
-/**
- * The exact names one creation owns. Neither the folder nor the branch existed
- * before the call (checked first), so anything at these names afterwards is
- * the call's own, even when `git worktree add` failed after creating it (a
- * failing post-checkout hook leaves a locked checkout behind).
- */
 interface CreatedParts {
 	topLevel: string;
-	/** The target folder as given to Git, and its real path once the checkout exists. */
 	worktreePaths: string[];
 	branch: string;
 	recordsFolder: string;
-	/** The ownership record, written when a refused removal keeps the checkout. */
 	record: WorktreeRecord;
 	recordWritten: boolean;
 }
 
-async function entryExists(path: string): Promise<boolean> {
+async function entryExists(path: string) {
 	try {
 		await lstat(path);
 
@@ -85,32 +59,22 @@ async function entryExists(path: string): Promise<boolean> {
 	}
 }
 
-async function branchExists(topLevel: string, branch: string): Promise<boolean> {
+async function branchExists(topLevel: string, branch: string) {
 	const outcome = await runGit(topLevel, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
 
 	return outcome.status === 0;
 }
 
-/** The registered worktree path at one of the call's own names, if Git lists one. */
-async function findOwnRegistration(parts: CreatedParts): Promise<string | undefined> {
+async function findOwnRegistration(parts: CreatedParts) {
 	const registered = await listRepositoryCheckouts(parts.topLevel);
 
 	return registered.find((path) => parts.worktreePaths.includes(path));
 }
 
-/**
- * Remove the call's own checkout: unlock it and `git worktree remove` it
- * without --force, which also drops its registration and nothing else. When
- * Git refuses (untracked or modified files), the checkout is locked again
- * and keeps its branch and an ownership record (state `launching`), so the
- * sweep can find it later; the returned list then names what stays.
- */
-async function removeOwnCheckout(parts: CreatedParts, path: string): Promise<string[]> {
-	// A failed add may stop before the lock; unlock's own refusal ("not locked") is then expected.
+async function removeOwnCheckout(parts: CreatedParts, path: string) {
 	await runGit(parts.topLevel, ["worktree", "unlock", path]);
 
 	try {
-		// Without --force: the child never ran, so the folder holds only Git's checkout and ignored copies.
 		await git(parts.topLevel, ["worktree", "remove", path]);
 		await removeEmptyRepositoryFolder(path);
 
@@ -129,11 +93,7 @@ async function removeOwnCheckout(parts: CreatedParts, path: string): Promise<str
 	}
 }
 
-/**
- * Remove the parts a creation made, found by their exact names. The returned
- * list names every part that stays.
- */
-async function removeCreatedParts(parts: CreatedParts): Promise<string[]> {
+async function removeCreatedParts(parts: CreatedParts) {
 	const registration = await findOwnRegistration(parts);
 
 	if (registration !== undefined) {
@@ -144,18 +104,12 @@ async function removeCreatedParts(parts: CreatedParts): Promise<string[]> {
 
 	const leftovers: string[] = [];
 
-	// The only place pi-subagents deletes a branch. The branch did not exist
-	// before this creation (checked first), so it is this call's own, and no
-	// child ever ran on it: this runs only when creation fails or when a launch
-	// discards the worktree before its child (or VF attempt) started. Every
-	// other path keeps branches: a child hands back its branch.
 	if (await branchExists(parts.topLevel, parts.branch)) {
 		const outcome = await runGit(parts.topLevel, ["branch", "-D", parts.branch]);
 
 		if (outcome.status !== 0) leftovers.push(`the branch ${parts.branch} (${outcome.stderr.trim()})`);
 	}
 
-	// An unregistered folder at the target is never deleted: Git did not record it as a checkout.
 	if (await entryExists(parts.worktreePaths[0])) leftovers.push(`the folder ${parts.worktreePaths[0]}`);
 
 	if (parts.recordWritten) await removeRecord(parts.recordsFolder);
@@ -163,8 +117,7 @@ async function removeCreatedParts(parts: CreatedParts): Promise<string[]> {
 	return leftovers;
 }
 
-/** Rethrow a creation failure: unchanged when everything was removed, else naming what stays. */
-async function rollBack(parts: CreatedParts, cause: Error): Promise<never> {
+async function rollBackFailure(parts: CreatedParts, cause: Error) {
 	let leftovers: string[];
 
 	try {
@@ -175,16 +128,16 @@ async function rollBack(parts: CreatedParts, cause: Error): Promise<never> {
 		leftovers = [`an unknown part of ${parts.worktreePaths[0]} (cleanup failed: ${failure})`];
 	}
 
-	if (leftovers.length === 0) throw cause;
+	if (leftovers.length === 0) return cause;
 
-	throw new ChildWorktreeError(
+	return new ChildWorktreeError(
 		"rollback-incomplete",
 		`creating the child worktree ${parts.worktreePaths[0]} failed (${cause.message}), and the cleanup left ${leftovers.join("; ")}`,
 		{ cause },
 	);
 }
 
-async function rejectTakenTargets(topLevel: string, worktreePath: string, branch: string): Promise<void> {
+async function rejectTakenTargets(topLevel: string, worktreePath: string, branch: string) {
 	if (await entryExists(worktreePath)) {
 		throw new ChildWorktreeError(
 			"worktree-folder-exists",
@@ -200,14 +153,7 @@ async function rejectTakenTargets(topLevel: string, worktreePath: string, branch
 	}
 }
 
-/**
- * Create a child worktree for one launch. The caller holds the claim on
- * `recordsFolder(checkout.commonDir, childId)`. Fails with
- * `root-inside-checkout`, `worktree-folder-exists`, `child-branch-exists`,
- * the include errors, or a Git error, after removing what it made; with
- * `rollback-incomplete` when that removal left something.
- */
-export async function createChildWorktree(input: CreateWorktreeInput): Promise<CreatedWorktree> {
+export async function createChildWorktree(input: CreateWorktreeInput) {
 	const { checkout } = input;
 	await assertWorktreeRootOutsideCheckouts(input.root, await listRepositoryCheckouts(checkout.topLevel));
 	const folder = childWorktreePath(input.root, repositoryKey(checkout.commonDir), input.childId);
@@ -215,7 +161,6 @@ export async function createChildWorktree(input: CreateWorktreeInput): Promise<C
 	const records = recordsFolder(checkout.commonDir, input.childId);
 	await rejectTakenTargets(checkout.topLevel, folder, branch);
 	await mkdir(dirname(folder), { recursive: true });
-	// Git may record the folder in either spelling when the root is reached through a link.
 	const realFolder = await realpathOfNearestExisting(folder);
 
 	const parts: CreatedParts = {
@@ -247,7 +192,6 @@ export async function createChildWorktree(input: CreateWorktreeInput): Promise<C
 			folder,
 			input.snapshotCommit,
 		]);
-		// The guard and the records compare real paths; the root may be spelled through a link.
 		const worktreePath = await realpath(folder);
 		const record: WorktreeRecord = { ...parts.record, worktreePath };
 		parts.record = record;
@@ -261,35 +205,27 @@ export async function createChildWorktree(input: CreateWorktreeInput): Promise<C
 			protectedRoots: input.protectedRoots,
 		});
 
-		return { worktreePath, branch, recordsFolder: records, record, copiedIncludes };
+		return { worktreePath, branch, recordsFolder: records, record, copiedIncludes } satisfies CreatedWorktree;
 	} catch (error) {
-		return rollBack(parts, error instanceof Error ? error : new Error(String(error)));
+		throw await rollBackFailure(parts, error instanceof Error ? error : new Error(String(error)));
 	}
 }
 
 export interface RecreateWorktreeInput {
-	/** Git common dir of the repository; the Git calls run there. */
 	commonDir: string;
-	/** The stored real path of the child worktree's top-level folder. */
 	worktreePath: string;
-	/** The existing child branch. */
 	branch: string;
-	/** Top-level folder of the parent checkout, whose current `.worktreeinclude` files are copied. */
 	parentRoot: string;
-	/** Protected roots for the include-link check. */
 	protectedRoots: readonly string[];
 }
 
-/** One entry of `git worktree list --porcelain -z`. */
 interface Registration {
 	path: string;
-	/** `refs/heads/<name>`; undefined for a detached or bare entry. */
 	branchRef: string | undefined;
 	locked: boolean;
 }
 
-/** Every registered worktree, also missing ones, with its branch and lock. */
-async function listRegistrations(cwd: string): Promise<Registration[]> {
+async function listRegistrations(cwd: string) {
 	const registrations: Registration[] = [];
 	let current: Registration | undefined;
 
@@ -307,14 +243,7 @@ async function listRegistrations(cwd: string): Promise<Registration[]> {
 	return registrations;
 }
 
-/**
- * Remove a worktree that `recreateChildWorktree` made when the resumed child
- * never starts: unlock it and `git worktree remove` it without --force. The
- * child branch stays. When Git refuses, the worktree is locked again and the
- * error names it.
- */
-export async function removeRecreatedWorktree(commonDir: string, worktreePath: string): Promise<void> {
-	// A failed add may stop before the lock; unlock's own refusal ("not locked") is then expected.
+export async function removeRecreatedWorktree(commonDir: string, worktreePath: string) {
 	await runGit(commonDir, ["worktree", "unlock", worktreePath]);
 
 	const outcome = await runGit(commonDir, ["worktree", "remove", worktreePath]);
@@ -333,19 +262,7 @@ export async function removeRecreatedWorktree(commonDir: string, worktreePath: s
 	);
 }
 
-/**
- * Recreate a missing child worktree from its existing child branch at its
- * stored path, under the caller's claim. A missing
- * registration at that path (locked or not) is unlocked and removed first;
- * then `git worktree add --lock` checks the branch out, and the
- * `.worktreeinclude` files are copied again from the parent's current files.
- * Returns the copied relative paths. Fails with `worktree-folder-exists`,
- * or `branch-checked-out` when another worktree has the branch checked out,
- * before anything is changed. A failed `worktree add` or include copy
- * removes the new worktree without --force (never the branch); what stays
- * is locked and named in the error.
- */
-export async function recreateChildWorktree(input: RecreateWorktreeInput): Promise<string[]> {
+export async function recreateChildWorktree(input: RecreateWorktreeInput) {
 	const { commonDir, worktreePath, branch } = input;
 
 	if (await entryExists(worktreePath)) {
@@ -355,7 +272,6 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput): Promi
 		);
 	}
 
-	// Git may record the folder in either spelling when the root is reached through a link.
 	const ownPaths = new Set([worktreePath, await realpathOfNearestExisting(worktreePath)]);
 	const registrations = await listRegistrations(commonDir);
 
@@ -373,8 +289,6 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput): Promi
 	const stale = registrations.find((registration) => ownPaths.has(registration.path));
 
 	if (stale) {
-		// The folder is gone, so the registration holds nothing. Only this path's registration is removed
-		// (a lock blocks the removal); a repository-wide prune would also drop other stale worktrees.
 		if (stale.locked) await git(commonDir, ["worktree", "unlock", stale.path]);
 
 		await git(commonDir, ["worktree", "remove", stale.path]);
@@ -396,7 +310,6 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput): Promi
 		let leftover: string | undefined;
 
 		try {
-			// A failed add can still leave its checkout (a failing post-checkout hook): remove it when it is registered.
 			if ((await listRegistrations(commonDir)).some((registration) => ownPaths.has(registration.path))) {
 				await removeRecreatedWorktree(commonDir, worktreePath);
 			} else if (await entryExists(worktreePath)) {
@@ -414,15 +327,7 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput): Promi
 	}
 }
 
-/**
- * Remove a child worktree that `createChildWorktree` made when the launch
- * fails before its child starts: the folder (without --force), its
- * registration, the child branch, and `record.json`. The caller still holds
- * the claim. Fails with `rollback-incomplete` naming what stays. A VF launch
- * calls it for every attempt when the supervisor cannot start, so no attempt
- * ran on the branches it deletes.
- */
-export async function discardCreatedWorktree(created: CreatedWorktree): Promise<void> {
+export async function discardCreatedWorktree(created: CreatedWorktree) {
 	const parts: CreatedParts = {
 		topLevel: created.record.parentRoot,
 		worktreePaths: [created.worktreePath],

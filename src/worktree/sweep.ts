@@ -6,7 +6,6 @@ import { readAttemptRunState, type RecordedAttempt } from "../vf/run/run-finalit
 import { ChildWorktreeError } from "./errors.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "./liveness.ts";
 import {
-	type Checkout,
 	childWorktreePath,
 	describeCheckout,
 	realpathOfNearestExisting,
@@ -31,40 +30,17 @@ import {
 import { findLeftoverTakeover } from "./takeover-marker.ts";
 import { findLostRegistration, removeFolderIfEmpty, removeUnregisteredWorktree } from "./unregistered-worktree.ts";
 
-/**
- * The leftover sweep: when a top-level session starts in a
- * repository, save and remove the child worktrees whose children are proven
- * stopped, and report the rest. It acts on a child only while it holds the
- * child's claim, captures only through `captureWorktree`, deletes a folder
- * itself only when Git lost track of it and its branch holds all of its
- * content (`removeUnregisteredWorktree`), and never deletes a
- * branch: it cannot deliver a handoff, so it never knows whether changes were
- * handed over. Worktrees without records are never touched. An
- * LLM-as-a-Verifier attempt stays while its run record is not final; after
- * that it follows the same rule. No Pi imports: the
- * detached verifier supervisor loads `src/worktree/` (the run-record reader
- * is a Node-and-typebox leaf).
- */
-
 export interface SweepNotice {
-	/** Children whose work the sweep saved: on the child branch (folder removed) or on a rescue branch (folder kept). */
 	saved: Array<{ childId: string; branch: string; worktreePath: string; outcome: "removed" | "rescued" }>;
-	/** Children whose folder stays, with the reason. `worktreePath` is the records folder when no record could be read. */
 	kept: Array<{ childId: string; worktreePath: string; reason: string }>;
-	/** Records folders deleted because their worktree and child branch were both gone. */
 	deletedRecords: string[];
-	/** Worktree folders that Git had lost track of, deleted because their child branch holds all of their content. */
 	removedUnregistered: Array<{ childId: string; branch: string; worktreePath: string }>;
 }
 
 export interface SweepOptions {
-	/** A folder in the repository to sweep. */
 	cwd: string;
-	/** Who takes each child's claim. Called once, and only when the repository has records to sweep. */
 	claimant: () => Promise<Claimant>;
-	/** Whether a child or a claim holder is proven gone. Default: `isProcessProvenGone`. */
 	isGone?: (identity: ProcessIdentity) => Promise<boolean>;
-	/** Where the worktree roots a record may use are read from (see `findLayoutMismatch`). Default: `process.env`. */
 	env?: NodeJS.ProcessEnv;
 }
 
@@ -76,7 +52,6 @@ interface SweepRun {
 	notice: SweepNotice;
 }
 
-/** One child as the notice names it; `worktreePath` becomes the recorded worktree once the record is read. */
 interface SweptChild {
 	childId: string;
 	worktreePath: string;
@@ -85,12 +60,10 @@ interface SweptChild {
 const CAPTURED_KEPT_REASON =
 	"this child was captured before and its worktree stays: the child had left its child branch, or the folder holds content its branch cannot save; check the folder, then remove it by hand";
 
-/** The checkout that contains `cwd`, or undefined outside a Git repository or in one that Git cannot read. */
-async function findCheckout(cwd: string): Promise<Checkout | undefined> {
+async function findCheckout(cwd: string) {
 	try {
 		return await describeCheckout(cwd);
 	} catch (error) {
-		// The sweep cannot act in a repository Git cannot read, so it skips it; a launch there fails and names the reason.
 		if (
 			error instanceof ChildWorktreeError &&
 			(error.code === "not-a-repository" || error.code === "repository-unreadable")
@@ -102,8 +75,7 @@ async function findCheckout(cwd: string): Promise<Checkout | undefined> {
 	}
 }
 
-/** Names of the real folders in the records namespace, in name order; undefined when the namespace does not exist. */
-async function listChildFolders(namespace: string): Promise<string[] | undefined> {
+async function listChildFolders(namespace: string) {
 	let entries: Dirent[];
 
 	try {
@@ -114,34 +86,27 @@ async function listChildFolders(namespace: string): Promise<string[] | undefined
 		throw error;
 	}
 
-	// Links and files are not records folders this package wrote; they are left alone.
 	return entries
 		.filter((entry) => entry.isDirectory())
 		.map((entry) => entry.name)
 		.toSorted();
 }
 
-function keep(run: SweepRun, child: SweptChild, reason: string): void {
+function keep(run: SweepRun, child: SweptChild, reason: string) {
 	run.notice.kept.push({ childId: child.childId, worktreePath: child.worktreePath, reason });
 }
 
-/** A VF attempt's run, judged from its run record; undefined for a child owned by a session. */
 type AttemptRun = { final: false } | { final: true; attempt: RecordedAttempt | undefined; runId: string } | undefined;
 
-async function readAttemptRun(owner: WorktreeOwner, childId: string): Promise<AttemptRun> {
+async function readAttemptRun(owner: WorktreeOwner, childId: string) {
 	if (owner.kind !== "vf-run") return undefined;
 
 	const state = await readAttemptRunState(owner, childId);
 
-	return state.final ? { ...state, runId: owner.runId } : state;
+	return (state.final ? { ...state, runId: owner.runId } : state) satisfies AttemptRun;
 }
 
-/**
- * The record before the claim is taken, or undefined when it cannot be read
- * yet: a launch takes the claim before it writes record.json, so the record
- * is judged again under the claim.
- */
-async function peekRecord(folder: string): Promise<WorktreeRecord | undefined> {
+async function peekRecord(folder: string) {
 	try {
 		return await readRecord(folder);
 	} catch (error) {
@@ -151,8 +116,7 @@ async function peekRecord(folder: string): Promise<WorktreeRecord | undefined> {
 	}
 }
 
-/** The child's claim, or undefined when its holder runs or is not proven stopped. An unreadable claim fails. */
-async function takeClaim(run: SweepRun, folder: string): Promise<Claim | undefined> {
+async function takeClaim(run: SweepRun, folder: string) {
 	try {
 		return await acquireClaim(folder, run.claimant, {
 			isGone: (holder) => run.isGone({ pid: holder.pid, pgid: holder.pgid }),
@@ -164,20 +128,7 @@ async function takeClaim(run: SweepRun, folder: string): Promise<Claim | undefin
 	}
 }
 
-/**
- * Why the recorded worktree is not where this repository's child worktrees
- * live, or undefined when it is. The record does not store its worktree
- * root, so the allowed roots are the ones this session knows: the
- * `PI_SUBAGENT_WORKTREE_DIR` or agent-dir root of `resolveWorktreeRoot`,
- * and the root a parent passes on in `PI_SUBAGENT_WORKTREE_ROOT`. A child
- * launched under another root is listed, never captured, until Pi runs with
- * that root again. The recorded path must equal `<root>/<repository
- * key>/<child id>` as a string (the root spelled as given or as its real
- * path), so a trailing separator or dot segment never passes, and it must
- * resolve to the same place below the root's real path, so no folder below
- * the root is a link. `captureWorktree` checks Git ownership itself.
- */
-async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord): Promise<string | undefined> {
+async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord) {
 	const path = record.worktreePath;
 
 	if ((await realpathOfNearestExisting(path)) === (await realpathOfNearestExisting(record.parentRoot))) {
@@ -188,8 +139,7 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord): Promis
 	const realRoots = await Promise.all(roots.map((root) => realpathOfNearestExisting(root)));
 	const key = repositoryKey(run.commonDir);
 
-	const expectedIn = (bases: readonly string[]): string[] =>
-		bases.map((root) => childWorktreePath(root, key, record.childId));
+	const expectedIn = (bases: readonly string[]) => bases.map((root) => childWorktreePath(root, key, record.childId));
 
 	const expected = [...new Set(expectedIn([...roots, ...realRoots]))];
 
@@ -206,32 +156,25 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord): Promis
 	return undefined;
 }
 
-/** The worktree roots this session knows: `resolveWorktreeRoot` and the root a parent passes on. */
-function knownWorktreeRoots(env: NodeJS.ProcessEnv): string[] {
+function knownWorktreeRoots(env: NodeJS.ProcessEnv) {
 	const passedRoot = env.PI_SUBAGENT_WORKTREE_ROOT?.trim();
 
 	return [resolveWorktreeRoot(env), ...(passedRoot ? [resolve(passedRoot)] : [])];
 }
 
-/**
- * Remove this repository's folder `<root>/<repository key>` under each known
- * root when no child worktree is left in it, also one left empty by an
- * earlier version, which removed only the child folders.
- */
-async function removeEmptyRepositoryFolders(commonDir: string, env: NodeJS.ProcessEnv): Promise<void> {
+async function removeEmptyRepositoryFolders(commonDir: string, env: NodeJS.ProcessEnv) {
 	const key = repositoryKey(commonDir);
 
 	await Promise.all(knownWorktreeRoots(env).map((root) => removeFolderIfEmpty(join(root, key))));
 }
 
-/** Capture a child proven stopped and name what the capture did in the notice. */
 async function captureStoppedChild(
 	run: SweepRun,
 	child: SweptChild,
 	folder: string,
 	record: WorktreeRecord,
 	attempt: { runId: string; index: number; branch: string } | undefined,
-): Promise<void> {
+) {
 	const outcome = await captureRecordedWorktree({ commonDir: run.commonDir, folder, record, attempt });
 
 	if (outcome.kind === "removed") run.notice.saved.push({ ...child, branch: record.branch, outcome: "removed" });
@@ -240,11 +183,7 @@ async function captureStoppedChild(
 	else keep(run, child, outcome.reason);
 }
 
-/**
- * The part of a child's sweep that runs under its claim. Returns true when
- * the records folder, and with it the claim, was removed.
- */
-async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: string): Promise<boolean> {
+async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: string) {
 	const record = await readRecord(folder);
 
 	child.worktreePath = record.worktreePath;
@@ -257,7 +196,6 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 
 	const attemptRun = await readAttemptRun(record.owner, record.childId);
 
-	// A VF attempt's folder stays while its run record is not final, whatever the supervisor's state.
 	if (attemptRun?.final === false) return false;
 
 	if (attemptRun?.final && attemptRun.attempt === undefined) {
@@ -267,7 +205,6 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 	}
 
 	if (!(await pathExists(record.worktreePath))) {
-		// The work is on the branch, waiting for integration; resume still needs the records.
 		if ((await readBranchTip(run.commonDir, record.branch)) !== null) return false;
 
 		await removeRecordsFolder(folder);
@@ -284,14 +221,12 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	// Capturing again would add a rescue branch on every sweep, or retry what a person must look at.
 	if (record.state === "captured") {
 		keep(run, child, CAPTURED_KEPT_REASON);
 
 		return false;
 	}
 
-	// A VF attempt is spawned by its supervisor, which records the process in the run record.
 	const identity = (await readChildIdentity(folder)) ?? attemptRun?.attempt?.identity ?? null;
 
 	if (identity === null) {
@@ -312,7 +247,6 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 
 	const lostAdminDir = await findLostRegistration(run.commonDir, record.worktreePath);
 
-	// Git cannot capture a folder it lost track of; the sweep only compares the folder with the branch and deletes it.
 	if (lostAdminDir !== undefined) {
 		const removal = await removeUnregisteredWorktree({
 			commonDir: run.commonDir,
@@ -336,8 +270,7 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 	return false;
 }
 
-/** Release the claim after `failure`; a failed release is added to the error, never hidden. */
-async function releaseAfterFailure(claim: Claim, failure: Error): Promise<Error> {
+async function releaseAfterFailure(claim: Claim, failure: Error) {
 	try {
 		await claim.release();
 
@@ -349,7 +282,7 @@ async function releaseAfterFailure(claim: Claim, failure: Error): Promise<Error>
 	}
 }
 
-async function sweepChild(run: SweepRun, child: SweptChild): Promise<void> {
+async function sweepChild(run: SweepRun, child: SweptChild) {
 	const folder = recordsFolder(run.commonDir, child.childId);
 	const early = await peekRecord(folder);
 
@@ -363,7 +296,6 @@ async function sweepChild(run: SweepRun, child: SweptChild): Promise<void> {
 		return;
 	}
 
-	// Read before the claim, so a live supervisor's run is never even claimed; judged again under the claim.
 	if (early !== undefined && (await readAttemptRun(early.owner, early.childId))?.final === false) return;
 
 	const claim = await takeClaim(run, folder);
@@ -381,14 +313,7 @@ async function sweepChild(run: SweepRun, child: SweptChild): Promise<void> {
 	if (!removed) await claim.release();
 }
 
-/**
- * Sweep the repository that contains `options.cwd`. Returns null at once when
- * `cwd` is outside a Git repository or `<git common dir>/pi-subagents/` does
- * not exist; then no Git command runs beyond `describeCheckout`. A failure
- * with one child lists it as kept with the error and never stops the sweep of
- * the others.
- */
-export async function sweepLeftoverWorktrees(options: SweepOptions): Promise<SweepNotice | null> {
+export async function sweepLeftoverWorktrees(options: SweepOptions) {
 	const checkout = await findCheckout(options.cwd);
 
 	if (checkout === undefined) return null;
@@ -418,8 +343,7 @@ export async function sweepLeftoverWorktrees(options: SweepOptions): Promise<Swe
 		const child: SweptChild = { childId, worktreePath: join(namespace, childId) };
 
 		try {
-			// One child at a time keeps the Git calls bounded and the notice in name order.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- one child at a time keeps the Git calls bounded and the notice in name order
 			await sweepChild(run, child);
 		} catch (error) {
 			keep(run, child, error instanceof Error ? error.message : String(error));
@@ -431,8 +355,7 @@ export async function sweepLeftoverWorktrees(options: SweepOptions): Promise<Swe
 	return notice;
 }
 
-/** One line per saved branch, kept folder, and deleted records folder. */
-export function formatSweepNotice(notice: SweepNotice): string {
+export function formatSweepNotice(notice: SweepNotice) {
 	const saved = notice.saved.map((item) =>
 		item.outcome === "removed"
 			? `Saved leftover child ${item.childId} on branch ${item.branch} and removed its worktree ${item.worktreePath}.`

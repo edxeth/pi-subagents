@@ -25,22 +25,6 @@ import {
 } from "./record-files.ts";
 import { enterTakeover, findLeftoverTakeover, leftoverTakeover, TAKEOVER_DIR, TAKER_FILE } from "./takeover-marker.ts";
 
-/**
- * The per-child records folder `<git common dir>/pi-subagents/<child id>/`
- * Every checkout of the repository finds it, it exists
- * before the worktree and after its removal, and Git never captures it.
- *
- * - `record.json`: written only by the owning session.
- * - `child.json`: written only by the child: its PID and process group.
- * - `claim/owner.json`: the one exclusive claim. It is created complete (a
- *   temporary folder renamed into place), so no claim is ever seen without
- *   an owner, and it is taken over only under the exclusive `takeover/`.
- *
- * Every file is replaced by a rename, so a reader sees the old or the new
- * content, never a part. No Pi imports: the detached verifier supervisor
- * loads this module.
- */
-
 export type { ProcessIdentity };
 
 export type WorktreeOwner =
@@ -53,43 +37,33 @@ export interface WorktreeRecord {
 	childSessionId: string;
 	childId: string;
 	agent: string;
-	/** The child branch. */
 	branch: string;
-	/** The launch snapshot commit. */
 	snapshotCommit: string;
-	/** The last capture commit on the child branch; null before the first capture. */
 	lastCaptureCommit: string | null;
-	/** Top-level folder of the parent checkout. */
 	parentRoot: string;
-	/** The child's cwd below the worktree's top level; empty at the top level. */
 	relativeCwd: string;
 	worktreePath: string;
 	owner: WorktreeOwner;
 	state: WorktreeLifecycleState;
 }
 
-/** Who takes a claim: its process identity and session. */
 export interface Claimant {
 	pid: number;
 	pgid: number;
 	sessionId: string;
 }
 
-/** The content of `claim/owner.json`: the claimant plus a random nonce that tells two claims of one process apart. */
 export interface ClaimOwner extends Claimant {
 	nonce: string;
 }
 
 export interface Claim {
-	/** The records folder this claim guards. */
 	folder: string;
 	owner: ClaimOwner;
-	/** Give the claim up. One-shot: later calls return the first call's promise. Fails when the claim is no longer this one. */
 	release(): Promise<void>;
 }
 
 export interface ClaimOptions {
-	/** Whether a holder is proven gone. Default: `isProcessProvenGone` on its PID and process group. */
 	isGone?: (owner: ClaimOwner) => Promise<boolean>;
 }
 
@@ -99,18 +73,12 @@ export const CLAIM_DIR = "claim";
 
 export const OWNER_FILE = "owner.json";
 
-/** `stale.<nonce>`: a claim moved aside during a takeover; `released.<nonce>`: a claim moved aside while it is released. */
 const STALE_PREFIX = "stale.";
 
 const RELEASED_PREFIX = "released.";
 
-/**
- * Rounds of "create, else judge the holder" before giving up. A round repeats
- * only when the claim changed hands while it was judged.
- */
 const MAX_CLAIM_ROUNDS = 5;
 
-/** One plain path segment: no separator, and not `.` or `..`. */
 const CHILD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const NON_EMPTY_STRING = Type.String({ minLength: 1 });
@@ -150,21 +118,19 @@ const RECORD_SCHEMA = Type.Object({
 	]),
 });
 
-function assertProcessIdentity(identity: ProcessIdentity, what: string): void {
+function assertProcessIdentity(identity: ProcessIdentity, what: string) {
 	if (!Value.Check(IDENTITY_SCHEMA, identity)) {
 		throw new Error(`${what} needs a positive integer PID and process group, got ${JSON.stringify(identity)}`);
 	}
 }
 
-/** `<commonDir>/pi-subagents`, the folder that holds every child's records folder. `commonDir` must be absolute. */
-export function recordsNamespace(commonDir: string): string {
+export function recordsNamespace(commonDir: string) {
 	assertAbsolute(commonDir, "the Git common dir");
 
 	return join(commonDir, RECORDS_NAMESPACE);
 }
 
-/** `<commonDir>/pi-subagents/<childId>`. `commonDir` must be absolute, as `describeCheckout` returns it. */
-export function recordsFolder(commonDir: string, childId: string): string {
+export function recordsFolder(commonDir: string, childId: string) {
 	const namespace = recordsNamespace(commonDir);
 
 	if (!CHILD_ID_PATTERN.test(childId)) {
@@ -174,12 +140,11 @@ export function recordsFolder(commonDir: string, childId: string): string {
 	return join(namespace, childId);
 }
 
-function malformed(file: string, reason: string): ChildWorktreeError {
+function malformed(file: string, reason: string) {
 	return new ChildWorktreeError("malformed-record", `the worktree record file ${file} cannot be used: ${reason}`);
 }
 
-/** Write `record.json`, creating the records folder when needed. Only the owning session calls this. */
-export async function writeRecord(folder: string, record: WorktreeRecord): Promise<void> {
+export async function writeRecord(folder: string, record: WorktreeRecord) {
 	assertAbsolute(folder, "the records folder");
 
 	if (!Value.Check(RECORD_SCHEMA, record)) {
@@ -192,14 +157,12 @@ export async function writeRecord(folder: string, record: WorktreeRecord): Promi
 	await replaceFile(join(folder, RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
 }
 
-/** Delete `record.json` of a child that never ran, when its creation is rolled back. Only the owning session calls this. */
-export async function removeRecord(folder: string): Promise<void> {
+export async function removeRecord(folder: string) {
 	assertAbsolute(folder, "the records folder");
 	await unlink(join(folder, RECORD_FILE));
 }
 
-/** Read `record.json`. Fails closed with `malformed-record` naming the file when it is missing, unreadable, or malformed. */
-export async function readRecord(folder: string): Promise<WorktreeRecord> {
+export async function readRecord(folder: string) {
 	const file = join(folder, RECORD_FILE);
 	let text: string;
 
@@ -209,32 +172,23 @@ export async function readRecord(folder: string): Promise<WorktreeRecord> {
 		throw malformed(file, Value.Check(MISSING_ENTRY_SCHEMA, error) ? "it does not exist" : String(error));
 	}
 
-	return decodeJson(text, RECORD_SCHEMA, (reason) => malformed(file, reason));
+	const record: WorktreeRecord = decodeJson(text, RECORD_SCHEMA, (reason) => malformed(file, reason));
+
+	return record;
 }
 
-/**
- * Write `child.json`, replacing an earlier identity: the child on `session_start`, or a resume's claim holder writing
- * back the exact identity it proved stopped when the start provably did not happen. Never creates the records
- * folder, so no caller can bring back a folder that was removed.
- */
-export async function writeChildIdentity(folder: string, identity: ProcessIdentity): Promise<void> {
+export async function writeChildIdentity(folder: string, identity: ProcessIdentity) {
 	assertAbsolute(folder, "the records folder");
 	assertProcessIdentity(identity, "a child identity");
 	await replaceFile(join(folder, CHILD_FILE), `${JSON.stringify({ pid: identity.pid, pgid: identity.pgid })}\n`);
 }
 
-/**
- * Remove a stale `child.json` (a missing one is fine; `rm` without `recursive` removes one file) before the claim
- * holder starts a child. A folder without one is not proven stopped until the new child writes it. The
- * holder writes an identity only to put back the one it proved stopped, when the start provably did not happen.
- */
-export async function removeChildIdentity(folder: string): Promise<void> {
+export async function removeChildIdentity(folder: string) {
 	assertAbsolute(folder, "the records folder");
 	await rm(join(folder, CHILD_FILE), { force: true });
 }
 
-/** Read `child.json`: null when the child has not written it; `malformed-record` when it cannot be used. */
-export async function readChildIdentity(folder: string): Promise<ProcessIdentity | null> {
+export async function readChildIdentity(folder: string) {
 	const file = join(folder, CHILD_FILE);
 	let text: string;
 
@@ -248,16 +202,10 @@ export async function readChildIdentity(folder: string): Promise<ProcessIdentity
 
 	const identity = decodeJson(text, IDENTITY_SCHEMA, (reason) => malformed(file, reason));
 
-	return { pid: identity.pid, pgid: identity.pgid };
+	return { pid: identity.pid, pgid: identity.pgid } satisfies ProcessIdentity;
 }
 
-/**
- * Remove a claim-like folder this module created: its `owner.json` (or
- * `taker.json`) and that file's temporary copies, then the folder. Never
- * recursive. A folder that is not a real folder, or holds anything else, is
- * refused before anything is deleted.
- */
-async function removeOwnedFolder(path: string, file: string = OWNER_FILE): Promise<void> {
+async function removeOwnedFolder(path: string, file: string = OWNER_FILE) {
 	const { owned, foreign } = await inspectClaimFolder(path, file);
 
 	if (foreign.length > 0) {
@@ -270,36 +218,28 @@ async function removeOwnedFolder(path: string, file: string = OWNER_FILE): Promi
 	}
 
 	for (const name of owned) {
-		// One file at a time keeps the first failure deterministic.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- one file at a time keeps the first failure deterministic
 		await unlink(join(path, name));
 	}
 
 	await rmdir(path);
 }
 
-function unreadableClaim(claimPath: string, reason: string): ChildWorktreeError {
+function unreadableClaim(claimPath: string, reason: string) {
 	return new ChildWorktreeError(
 		"claim-unreadable",
 		`the claim ${claimPath} cannot be read (${reason}); delete ${claimPath} ${MANUAL_REMEDY}`,
 	);
 }
 
-function claimHeld(claimPath: string, holder: ClaimOwner): ChildWorktreeError {
+function claimHeld(claimPath: string, holder: ClaimOwner) {
 	return new ChildWorktreeError(
 		"claim-held",
 		`the claim ${claimPath} is held by session ${holder.sessionId} (PID ${holder.pid}, process group ${holder.pgid}), which is running or not proven stopped`,
 	);
 }
 
-/**
- * The holder of the claim, or undefined when no claim exists or it vanished
- * while it was read (released or moved aside): the caller then looks again.
- * A claim that stays without a readable, valid `owner.json`, or that is a
- * link, fails with `claim-unreadable`: claims are created complete, so that
- * is never a claim being written.
- */
-export async function readClaimOwner(folder: string): Promise<ClaimOwner | undefined> {
+export async function readClaimOwner(folder: string) {
 	const claimPath = join(folder, CLAIM_DIR);
 	const ownerPath = join(claimPath, OWNER_FILE);
 
@@ -308,10 +248,8 @@ export async function readClaimOwner(folder: string): Promise<ClaimOwner | undef
 	let contents: ClaimFolderContents;
 
 	try {
-		// Never judge, move, or release a claim through a link: only a real folder with a regular owner file is a claim.
 		contents = await inspectClaimFolder(claimPath, OWNER_FILE);
 	} catch (error) {
-		// The claim, or an entry in it, vanished between the existence check and the inspection.
 		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return undefined;
 
 		throw unreadableClaim(claimPath, String(error));
@@ -331,7 +269,6 @@ export async function readClaimOwner(folder: string): Promise<ClaimOwner | undef
 	} catch (error) {
 		if (!Value.Check(MISSING_ENTRY_SCHEMA, error)) throw unreadableClaim(claimPath, String(error));
 
-		// The claim was released (or moved aside) between the failed create and this read.
 		if (!(await pathExists(claimPath))) return undefined;
 
 		throw unreadableClaim(claimPath, `${OWNER_FILE} is missing`);
@@ -341,18 +278,13 @@ export async function readClaimOwner(folder: string): Promise<ClaimOwner | undef
 		unreadableClaim(claimPath, `${OWNER_FILE}: ${reason}`),
 	);
 
-	return { pid: owner.pid, pgid: owner.pgid, sessionId: owner.sessionId, nonce: owner.nonce };
+	return { pid: owner.pid, pgid: owner.pgid, sessionId: owner.sessionId, nonce: owner.nonce } satisfies ClaimOwner;
 }
 
-/**
- * Create `claim/` complete: a temporary folder holding `owner.json`,
- * renamed into place. False when a claim exists. The existence check before
- * the rename keeps an empty `claim/` folder, which a rename would silently
- * replace, in place to be reported as unreadable.
- */
-async function createClaim(folder: string, owner: ClaimOwner): Promise<boolean> {
+async function createClaim(folder: string, owner: ClaimOwner) {
 	const claimPath = join(folder, CLAIM_DIR);
 
+	// WARNING: rename() silently replaces an empty claim/ folder; this check keeps one in place to be reported as unreadable.
 	if (await pathExists(claimPath)) return false;
 
 	const temporary = join(folder, `${CLAIM_DIR}.${newNonce()}${TEMPORARY_SUFFIX}`);
@@ -373,23 +305,11 @@ async function createClaim(folder: string, owner: ClaimOwner): Promise<boolean> 
 	}
 }
 
-/**
- * Take over a claim whose holder was judged gone. Under
- * `takeover/`, no other taker can move the claim; the claim can still be
- * released, or created anew once its slot is empty. True when this claimant
- * now holds the claim; false when the claim changed meanwhile and must be
- * looked at again.
- */
-async function takeOver(
-	folder: string,
-	owner: ClaimOwner,
-	isGone: (holder: ClaimOwner) => Promise<boolean>,
-): Promise<boolean> {
+async function takeOver(folder: string, owner: ClaimOwner, isGone: (holder: ClaimOwner) => Promise<boolean>) {
 	const takeoverPath = await enterTakeover(folder, owner);
 	let holder: ClaimOwner | undefined;
 
 	try {
-		// Re-validate: another taker may have replaced the claim since it was judged.
 		holder = await readClaimOwner(folder);
 
 		if (holder !== undefined && !(await isGone(holder))) throw claimHeld(join(folder, CLAIM_DIR), holder);
@@ -404,11 +324,10 @@ async function takeOver(
 		return false;
 	}
 
-	// From here a failure leaves takeover/ in place: the claim may be half swapped, and a person must look.
+	// WARNING: from here a failure must leave takeover/ in place: the claim may be half swapped, and a person must look.
 	const stale = join(folder, `${STALE_PREFIX}${holder.nonce}`);
 
 	await rename(join(folder, CLAIM_DIR), stale);
-	// A plain claimant may fill the empty slot first; then this taker lost, and the next round judges the new holder.
 	const taken = await createClaim(folder, owner);
 
 	await removeOwnedFolder(stale);
@@ -417,7 +336,7 @@ async function takeOver(
 	return taken;
 }
 
-export async function releaseClaim(folder: string, owner: ClaimOwner): Promise<void> {
+export async function releaseClaim(folder: string, owner: ClaimOwner) {
 	const claimPath = join(folder, CLAIM_DIR);
 	const holder = await readClaimOwner(folder);
 
@@ -427,23 +346,14 @@ export async function releaseClaim(folder: string, owner: ClaimOwner): Promise<v
 		throw new Error(`cannot release the claim ${claimPath} of session ${owner.sessionId}: ${now}`);
 	}
 
-	// No await between the check above and this rename. Move the claim aside in one step, so nobody sees a claim without its owner.
+	// WARNING: no await between the nonce check above and this rename, so nobody sees a claim without its owner.
 	const released = join(folder, `${RELEASED_PREFIX}${owner.nonce}`);
 
 	await rename(claimPath, released);
 	await removeOwnedFolder(released);
 }
 
-/**
- * Take the exclusive claim of a records folder, creating the folder when
- * needed. A claim whose holder is proven gone is taken over under
- * `takeover/`. Fails with `claim-held` when the holder runs or is not
- * proven stopped, and with `claim-unreadable` for a claim without a valid
- * `owner.json` or a leftover `takeover/` folder. A `takeover/` folder is
- * refused also when no claim exists: a takeover interrupted after it moved
- * the claim aside leaves exactly that, and only a person may remove it.
- */
-export async function acquireClaim(folder: string, claimant: Claimant, options: ClaimOptions = {}): Promise<Claim> {
+export async function acquireClaim(folder: string, claimant: Claimant, options: ClaimOptions = {}) {
 	assertAbsolute(folder, "the records folder");
 	assertProcessIdentity(claimant, "a claimant");
 
@@ -465,7 +375,7 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 		folder,
 		owner,
 		release: () => {
-			// Set before the first await, so a second call can never validate the old nonce again after a new claimant took the slot.
+			// WARNING: assign before the first await, or a second call validates the old nonce after a new claimant took the slot.
 			releasing ??= releaseClaim(folder, owner);
 
 			return releasing;
@@ -475,11 +385,9 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 	await mkdir(folder, { recursive: true });
 
 	for (let round = 0; round < MAX_CLAIM_ROUNDS; round += 1) {
-		// Rounds are sequential on purpose: each one acts on what the previous one saw.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- each round acts on what the previous one saw
 		const takeover = await findLeftoverTakeover(folder);
 
-		// Before a claim is created or taken; nothing is created, moved, or removed.
 		if (takeover !== undefined) throw takeover;
 
 		// oxlint-disable-next-line no-await-in-loop
@@ -503,17 +411,14 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 	);
 }
 
-/** Every entry of the records folder that this module did not write, as paths relative to `folder`. */
-async function listForeignEntries(folder: string, entries: readonly string[]): Promise<string[]> {
+async function listForeignEntries(folder: string, entries: readonly string[]) {
 	const foreign: string[] = [];
 
 	for (const name of entries) {
 		if (name === CLAIM_DIR || isOwnedClaimFolder(name)) {
-			// Sequential on purpose: the list keeps the order of the entries.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- the list keeps the order of the entries
 			const contents = await inspectClaimFolder(join(folder, name), OWNER_FILE);
 
-			// `join(name, ".")` is `name`: the entry itself is foreign.
 			foreign.push(...contents.foreign.map((inner) => join(name, inner)));
 		} else if (!isOwnedRecordsFile(name)) {
 			foreign.push(name);
@@ -523,14 +428,7 @@ async function listForeignEntries(folder: string, entries: readonly string[]): P
 	return foreign;
 }
 
-/**
- * Delete the records folder of a child whose worktree is removed and whose
- * child branch no longer exists; the caller has verified both and holds the
- * claim, which this ends. Removes only the files this module writes, one by
- * one, the claim last. A folder that holds anything else, or a `takeover/`
- * folder, is refused before anything is deleted.
- */
-export async function removeRecordsFolder(folder: string): Promise<void> {
+export async function removeRecordsFolder(folder: string) {
 	assertAbsolute(folder, "the records folder");
 
 	const entries = await readdir(folder);
@@ -548,8 +446,7 @@ export async function removeRecordsFolder(folder: string): Promise<void> {
 	for (const name of entries) {
 		const path = join(folder, name);
 
-		// One entry at a time keeps the order of deletions, and the first failure, deterministic.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- one entry at a time keeps the order of deletions, and the first failure, deterministic
 		if (isOwnedRecordsFile(name)) await unlink(path);
 
 		// oxlint-disable-next-line no-await-in-loop
@@ -563,6 +460,5 @@ export async function removeRecordsFolder(folder: string): Promise<void> {
 		await removeOwnedFolder(released);
 	}
 
-	// Fails when another session wrote into the folder meanwhile; what it wrote stays.
 	await rmdir(folder);
 }

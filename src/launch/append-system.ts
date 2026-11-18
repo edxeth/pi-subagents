@@ -12,7 +12,7 @@ export interface AppendSystemInheritancePlan {
 	env: Record<string, string>;
 }
 
-export function buildAppendSystemInheritancePlan(input: AppendSystemInheritanceInput): AppendSystemInheritancePlan {
+export function buildAppendSystemInheritancePlan(input: AppendSystemInheritanceInput) {
 	const generatedAppend = [
 		input.systemPromptMode === "append" ? input.systemPrompt : undefined,
 		input.boundarySystemPrompt,

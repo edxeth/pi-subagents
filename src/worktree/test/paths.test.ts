@@ -18,7 +18,7 @@ import {
 import { createCommittedRepository, gitOut, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
 
-function assertChildWorktreeError(error: Error, code: string, namedPath: string): true {
+function assertChildWorktreeError(error: Error, code: string, namedPath: string) {
 	assert.ok(
 		error instanceof ChildWorktreeError,
 		`expected ChildWorktreeError, got ${error.constructor.name}: ${error.message}`,
@@ -41,7 +41,6 @@ void describe("worktree paths: checkouts", () => {
 		);
 	});
 
-	// A mistyped agent cwd must fail clearly, not fall back and then fail to start the child there.
 	void it("fails for a folder that does not exist with its own error that names it", async () => {
 		const missing = join(createTestDir(), "missing");
 
@@ -50,7 +49,6 @@ void describe("worktree paths: checkouts", () => {
 		);
 	});
 
-	// Git answers "not a git repository" for a repository whose HEAD it cannot read; that is a damaged repository, not none.
 	void it("reports a repository whose HEAD Git does not recognize as unreadable, from its top and a subfolder", async () => {
 		const missingHead = createCommittedRepository(join(createTestDir(), "missing-head"));
 		rmSync(join(missingHead, ".git", "HEAD"));
@@ -66,7 +64,6 @@ void describe("worktree paths: checkouts", () => {
 		}
 	});
 
-	// Git's discovery stops before a GIT_CEILING_DIRECTORIES entry; a .git above it is not this folder's repository.
 	void it("looks for a .git entry only where Git's own discovery looks", async () => {
 		const damaged = createCommittedRepository(join(createTestDir(), "damaged"));
 		rmSync(join(damaged, ".git", "HEAD"));
@@ -85,7 +82,6 @@ void describe("worktree paths: checkouts", () => {
 		}
 	});
 
-	// Git drops a ceiling it cannot canonicalize, and does not resolve links in entries after an empty one.
 	void it("keeps looking for a .git entry past ceilings that Git itself ignores", async () => {
 		const outer = realpathSync(createTestDir());
 		const repo = createCommittedRepository(join(outer, "repo"));
@@ -95,7 +91,6 @@ void describe("worktree paths: checkouts", () => {
 		const saved = process.env.GIT_CEILING_DIRECTORIES;
 
 		try {
-			// Written by hand: join() would collapse "absent/.." to the repository itself, a real ceiling.
 			for (const ceilings of [
 				`${repo}/absent/..`,
 				`:${join(outer, "alias")}`,
@@ -125,7 +120,6 @@ void describe("worktree paths: checkouts", () => {
 		const plain = join(createTestDir(), "plain");
 		mkdirSync(plain);
 		const saved = { LANGUAGE: process.env.LANGUAGE, LC_ALL: process.env.LC_ALL };
-		// Git translates "not a git repository" through gettext; LANGUAGE picks German where an en_US locale exists.
 		process.env.LANGUAGE = "de";
 		process.env.LC_ALL = "en_US.UTF-8";
 
@@ -141,14 +135,12 @@ void describe("worktree paths: checkouts", () => {
 		}
 	});
 
-	// Only Git's own "not a git repository" answer means no repository; any other refusal is a broken repository.
 	void it("reports a repository that Git cannot read as unreadable, naming the folder", async () => {
 		const brokenLink = join(createTestDir(), "broken-link");
 		mkdirSync(brokenLink);
 		writeFileSync(join(brokenLink, ".git"), `gitdir: ${join(brokenLink, "missing")}\n`);
 		const badConfig = createCommittedRepository(join(createTestDir(), "bad-config"));
 		writeFileSync(join(badConfig, ".git", "config"), "[core\n");
-		// Git quotes this folder's path in its error, so the words "not a git repository (or any ..." appear in stderr.
 		const quoting = join(createTestDir(), "not a git repository (or any of the parent directories");
 		mkdirSync(quoting);
 		writeFileSync(join(quoting, ".git"), `gitdir: ${join(quoting, "missing")}\n`);
@@ -206,7 +198,6 @@ void describe("worktree paths: checkouts", () => {
 	});
 
 	void it("compares paths by real path, as macOS /var and /private/var need", async () => {
-		// The alias folder stands in for /var, the real folder for /private/var.
 		const outer = createTestDir();
 		const real = join(outer, "private-var");
 		mkdirSync(real);
@@ -251,8 +242,7 @@ void describe("worktree paths: checkouts", () => {
 		const checkouts = await listRepositoryCheckouts(repo);
 
 		for (const inside of [repo, join(repo, "worktrees"), join(linked, "nested", "not-yet-created")]) {
-			// Sequential on purpose: each rejection is asserted on its own.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- each rejection is asserted on its own
 			await assert.rejects(assertWorktreeRootOutsideCheckouts(inside, checkouts), (error: Error) => {
 				assertChildWorktreeError(error, "root-inside-checkout", inside);
 				assert.match(error.message, /PI_SUBAGENT_WORKTREE_DIR/);
@@ -261,7 +251,6 @@ void describe("worktree paths: checkouts", () => {
 			});
 		}
 
-		// A sibling whose name only starts with a checkout's name is outside it.
 		await assertWorktreeRootOutsideCheckouts(join(outer, "repo-worktrees"), checkouts);
 		await assertWorktreeRootOutsideCheckouts(join(outer, "elsewhere", "worktrees"), checkouts);
 	});
@@ -273,8 +262,6 @@ void describe("worktree paths: checkouts", () => {
 		const repo = createCommittedRepository(join(home, "repo"));
 		const linked = join(home, "linked");
 		gitOut(repo, ["worktree", "add", "--quiet", "-b", "linked", linked]);
-		// Git records the real path at `worktree add`; a link put in its place afterwards
-		// (as macOS does with /var) makes the recorded path an alias of the real one.
 		const moved = join(outer, "moved-linked");
 		renameSync(linked, moved);
 		symlinkSync(moved, linked);
@@ -337,7 +324,6 @@ void describe("worktree paths: root and names", () => {
 			const branch = childBranchName(agent, "abcdef012345");
 
 			assert.equal(branch, expected, `agent name ${JSON.stringify(agent)}`);
-			// Git is the oracle for validity.
 			gitOut(scratch, ["check-ref-format", "--branch", branch]);
 		}
 	});
@@ -382,7 +368,6 @@ void describe("worktree paths: root and names", () => {
 		);
 		assert.deepEqual(new Set(await pathForms(home, home)), new Set([home, realpathSync(home), "~"]));
 
-		// A home folder that is itself a link: Git records real paths, so the real spelling must still map to ~/.
 		const homeAlias = join(outer, "home-alias");
 		symlinkSync(home, homeAlias);
 		const realRepo = join(realpathSync(home), "repo");

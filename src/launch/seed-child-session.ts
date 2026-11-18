@@ -5,47 +5,34 @@ import type { SubagentParamsInput } from "../types.ts";
 import { buildChildContextBoundary, isChildContextBoundaryDisabled } from "./context-boundary.ts";
 import type { PreparedSubagentLaunch, SubagentLaunchContext } from "./prep.ts";
 
-export function getNoSessionSeedMode(
-	sessionMode: SubagentSessionMode,
-): Exclude<SubagentSessionMode, "standalone"> | null {
+export function getNoSessionSeedMode(sessionMode: SubagentSessionMode) {
 	if (sessionMode === "standalone") return null;
 
 	return "fork";
 }
 
-function getChildSeedMode(
-	sessionMode: SubagentSessionMode,
-	noSession: boolean,
-): Exclude<SubagentSessionMode, "standalone"> | null {
+function getChildSeedMode(sessionMode: SubagentSessionMode, noSession: boolean) {
 	if (noSession) return getNoSessionSeedMode(sessionMode);
 
 	return sessionMode === "standalone" ? null : sessionMode;
 }
 
-function shouldWriteChildContextBoundary(seedMode: Exclude<SubagentSessionMode, "standalone"> | null): boolean {
+function shouldWriteChildContextBoundary(seedMode: Exclude<SubagentSessionMode, "standalone"> | null) {
 	return seedMode === "fork" && !isChildContextBoundaryDisabled();
 }
 
-export interface SeededSubagentSession {
+interface SeededSubagentSession {
 	seedMode: Exclude<SubagentSessionMode, "standalone"> | null;
 	boundarySystemPrompt: boolean;
 }
 
-/** Whether the child actually holds a spawn grant: launch policy numbers first, frontmatter otherwise. */
-function childSpawningAllowed(prepared: PreparedSubagentLaunch): boolean {
+function childSpawningAllowed(prepared: PreparedSubagentLaunch) {
 	const spawnPolicy = prepared.spawnPolicy;
 
 	return spawnPolicy ? spawnPolicy.childBudget !== null : !!prepared.agentDefs?.spawning;
 }
 
-/**
- * The spawn policy boundary numbers a child is told about: explicit spawnPolicy
- * numbers when the launch carries one, agent frontmatter otherwise.
- */
-function buildBoundaryOptions(
-	prepared: PreparedSubagentLaunch,
-	params: Pick<SubagentParamsInput, "name">,
-): ChildContextBoundaryOptions {
+function buildBoundaryOptions(prepared: PreparedSubagentLaunch, params: Pick<SubagentParamsInput, "name">) {
 	const spawnPolicy = prepared.spawnPolicy;
 
 	return {
@@ -54,20 +41,14 @@ function buildBoundaryOptions(
 		spawnableAgents: spawnPolicy?.spawnableAgents ?? [],
 		spawnBudget: spawnPolicy?.childBudget ?? null,
 		spawnWidth: spawnPolicy?.effectiveWidth ?? null,
-	};
+	} satisfies ChildContextBoundaryOptions;
 }
 
-/**
- * The cwd recorded in the seeded session header. The header's cwd becomes the
- * child pi's project root when it continues the session, so a forced-cwd child
- * (verified fan-out candidates in their worktrees) must record where it
- * actually runs — not the blueprint cwd the launch was resolved against.
- */
 function resolveSeedCwd(
 	forcedCwd: string | undefined,
 	prepared: PreparedSubagentLaunch,
 	ctx: Pick<SubagentLaunchContext, "cwd">,
-): string {
+) {
 	return forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
 }
 
@@ -79,7 +60,7 @@ function writeSeededChildSession(
 	seedMode: Exclude<SubagentSessionMode, "standalone">,
 	boundarySystemPrompt: boolean,
 	forcedCwd: string | undefined,
-): void {
+) {
 	if (!prepared.sessionFile) {
 		throw new Error(
 			`Cannot launch ${seedMode} subagent: no parent session file. ` +
@@ -107,7 +88,7 @@ export function seedPreparedSubagentSession(
 	sessionMode: SubagentSessionMode,
 	noSession: boolean,
 	forcedCwd?: string,
-): SeededSubagentSession {
+) {
 	const seedMode = getChildSeedMode(sessionMode, noSession);
 	const boundarySystemPrompt = shouldWriteChildContextBoundary(seedMode);
 	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
@@ -116,5 +97,5 @@ export function seedPreparedSubagentSession(
 
 	storage.writeExtensionEntry(prepared.effectiveExtensions);
 
-	return { seedMode, boundarySystemPrompt };
+	return { seedMode, boundarySystemPrompt } satisfies SeededSubagentSession;
 }

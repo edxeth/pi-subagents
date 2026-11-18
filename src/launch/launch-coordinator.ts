@@ -35,13 +35,10 @@ import {
 	runDiscardingOnFailure,
 } from "./worktree-launch.ts";
 
-/** How a launch is coordinated. */
 interface CoordinationOptions {
 	mode: ResumeMode;
 	systemPrompt?: string;
-	/** The worktree the caller makes for this child (a verified fan-out attempt, placed with `forcedCwd`); none is created here. */
 	provisionedWorktree?: ProvisionedChildWorktree;
-	/** The verified run this child is an attempt of; persisted so resume refuses the session. */
 	verifierRun?: PersistedVerifierRunLaunchMetadata;
 }
 
@@ -52,9 +49,7 @@ interface CoordinatedSystemPrompt {
 
 export interface CoordinatedSubagentLaunch {
 	prepared: PreparedSubagentLaunch;
-	/** Internal runtime-only overrides (forcedCwd/launchEnv) carried by this launch. */
 	runtimeOverrides: LaunchRuntimeOverrides;
-	/** Resolved forced child cwd; undefined when the child runs in the blueprint cwd. */
 	forcedCwd: string | undefined;
 	sessionMode: SubagentSessionMode;
 	noSession: boolean;
@@ -64,17 +59,13 @@ export interface CoordinatedSubagentLaunch {
 	systemPrompt?: CoordinatedSystemPrompt;
 	launchMetadata: PersistedSubagentLaunchMetadata;
 	envVars: Record<string, string>;
-	/** Skill args for the child command; a worktree child gets the skills discovered at its source cwd. */
 	skillLaunchArgs: string[];
 	launchEntryCount: number;
-	/** The child worktree the child runs in; undefined when it runs in its source cwd. */
 	worktree: LaunchedChildWorktree | undefined;
-	/** Set when the launch tried a child worktree and runs in its source cwd instead. */
 	worktreeFallback: WorktreeFallback | undefined;
 }
 
-/** Internal runtime-only overrides carried by trusted internal launches. */
-function resolveRuntimeOverrides(params: SubagentParamsInput): LaunchRuntimeOverrides {
+function resolveRuntimeOverrides(params: SubagentParamsInput) {
 	const runtimeOverrides: LaunchRuntimeOverrides = {};
 
 	if (params.forcedCwd) runtimeOverrides.forcedCwd = params.forcedCwd;
@@ -84,20 +75,17 @@ function resolveRuntimeOverrides(params: SubagentParamsInput): LaunchRuntimeOver
 	return runtimeOverrides;
 }
 
-/** Placement is resolved for interactive launches inside a herdr-core terminal; the agent's env overrides the parent's. */
 function resolveHerdrPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
-	// A background launch needs no placement, so it never probes for herdr-core.
 	if (mode !== "interactive" || !isMuxAvailable()) return undefined;
 
 	return resolveHerdrPlacementPolicy(agentEnv.PI_SUBAGENT_HERDR_PLACEMENT ?? process.env.PI_SUBAGENT_HERDR_PLACEMENT);
 }
 
-/** Write the persisted launch decision into the child session once it can receive it. */
 async function persistLaunchMetadata(
 	prepared: PreparedSubagentLaunch,
 	seedMode: Exclude<SubagentSessionMode, "standalone"> | null,
 	launchMetadata: PersistedSubagentLaunchMetadata,
-): Promise<void> {
+) {
 	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
 
 	if (existsSync(prepared.subagentSessionFile)) {
@@ -106,13 +94,12 @@ async function persistLaunchMetadata(
 	}
 }
 
-/** The child session env: base launch vars plus system-prompt inheritance and session wiring. */
 function applyChildSessionEnv(
 	prepared: PreparedSubagentLaunch,
 	params: SubagentParamsInput,
 	launchMetadata: PersistedSubagentLaunchMetadata,
 	worktreeEnv: Record<string, string>,
-): Record<string, string> {
+) {
 	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
 
 	const appendSystemPlan = buildAppendSystemInheritancePlan({
@@ -126,9 +113,7 @@ function applyChildSessionEnv(
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
 
-	// ADR 0006: a verifier attempt never appears in the tree directory (its own runtime also checks its marker).
 	if (launchMetadata.verifierRun) envVars[PI_SUBAGENT_TREE_DIR] = "";
-	// Last, so frontmatter env and launchEnv cannot replace the worktree contract.
 	Object.assign(envVars, worktreeEnv);
 
 	return envVars;
@@ -138,14 +123,10 @@ export async function coordinateSubagentLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
 	options: CoordinationOptions,
-): Promise<CoordinatedSubagentLaunch> {
+) {
 	const runtimeOverrides = resolveRuntimeOverrides(params);
 	const prepared = await prepareSubagentLaunch(params, ctx, options.mode);
-	// The launch plan above was resolved against the SOURCE cwd (ctx.cwd), not
-	// the forced cwd: definitions, capabilities, and skill text embed the source
-	// workspace. Freeze it, then apply runtime-only overrides on top.
 	freezeLaunchBlueprint(prepared);
-	// A child worktree is the forced cwd of its child: blueprint first, worktree second, then the seeded header.
 	const { worktree, fallback } = await prepareChildWorktree(params, prepared, ctx);
 	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(runtimeOverrides, ctx.cwd);
 
@@ -160,7 +141,6 @@ export async function coordinateSubagentLaunch(
 	);
 }
 
-/** The launch decisions made before seeding: the frozen blueprint and where the child runs. */
 interface PlacedLaunch {
 	prepared: PreparedSubagentLaunch;
 	runtimeOverrides: LaunchRuntimeOverrides;
@@ -174,7 +154,7 @@ async function finishCoordinatedLaunch(
 	ctx: SubagentLaunchContext,
 	options: CoordinationOptions,
 	placed: PlacedLaunch,
-): Promise<CoordinatedSubagentLaunch> {
+) {
 	const { prepared, runtimeOverrides, forcedCwd, worktree, worktreeFallback } = placed;
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
@@ -209,7 +189,6 @@ async function finishCoordinatedLaunch(
 
 	if (options.verifierRun) {
 		launchMetadata.verifierRun = options.verifierRun;
-		// The launch metadata below is persisted only when the session file exists (not for standalone); the sidecar always is.
 		writeVerifierAttemptSidecar(prepared.subagentSessionFile, options.verifierRun);
 	}
 
@@ -226,7 +205,7 @@ async function finishCoordinatedLaunch(
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 
-	return {
+	const launch: CoordinatedSubagentLaunch = {
 		prepared,
 		runtimeOverrides,
 		forcedCwd,
@@ -243,9 +222,11 @@ async function finishCoordinatedLaunch(
 		worktree,
 		worktreeFallback,
 	};
+
+	return launch;
 }
 
-function getCoordinatedSystemPrompt(prepared: PreparedSubagentLaunch): CoordinatedSystemPrompt | undefined {
+function getCoordinatedSystemPrompt(prepared: PreparedSubagentLaunch) {
 	if (!prepared.identityInSystemPrompt || !prepared.identity) return undefined;
 
 	if (prepared.agentDefs?.systemPromptMode === "append" && prepared.agentDefs.inheritAppendSystem) {
@@ -255,5 +236,5 @@ function getCoordinatedSystemPrompt(prepared: PreparedSubagentLaunch): Coordinat
 	return {
 		flag: prepared.agentDefs?.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt",
 		text: prepared.identity,
-	};
+	} satisfies CoordinatedSystemPrompt;
 }

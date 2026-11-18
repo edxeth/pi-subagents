@@ -15,21 +15,19 @@ const FIXED_IDENTITY = "pi-subagents <pi-subagents@localhost>";
 
 const LAUNCH_SNAPSHOT = { message: "pi-subagents launch snapshot" } as const;
 
-function treePaths(repo: string, commit: string): string[] {
+function treePaths(repo: string, commit: string) {
 	return gitOut(repo, ["ls-tree", "-r", "--name-only", commit]).trim().split("\n").toSorted();
 }
 
-function blob(repo: string, commit: string, path: string): string {
+function blob(repo: string, commit: string, path: string) {
 	return gitOut(repo, ["show", `${commit}:${path}`]);
 }
 
-/** The `ls-tree` record of one path: `<mode> <type> <id>\t<path>`, or "" when the tree does not hold it. */
-function treeEntry(repo: string, commit: string, path: string): string {
+function treeEntry(repo: string, commit: string, path: string) {
 	return gitLine(repo, ["ls-tree", commit, "--", path]);
 }
 
-/** `git init` in a new folder, so it is a nested repository without commits. */
-function initRepositoryWithoutCommits(folder: string): void {
+function initRepositoryWithoutCommits(folder: string) {
 	mkdirSync(folder, { recursive: true });
 	gitOut(folder, ["init", "--quiet"]);
 }
@@ -73,7 +71,7 @@ void describe("launch snapshot", () => {
 
 		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
-		// No Git command may run between the snapshot and this read: `git status` would refresh the index.
+		// WARNING: no Git command may run between the snapshot and this read: `git status` would refresh the index.
 		assert.ok(readFileSync(join(repo, ".git", "index")).equals(indexBefore), "the parent's index is byte-identical");
 		assert.equal(snapshot.head, head);
 		assert.notEqual(snapshot.commit, head);
@@ -103,7 +101,6 @@ void describe("launch snapshot", () => {
 		assert.equal(gitLine(repo, ["rev-parse", "HEAD"]), head, "HEAD did not move");
 		assert.equal(gitLine(repo, ["rev-parse", "main"]), head, "the branch did not move");
 
-		// Working files and index flags are as the parent left them.
 		assert.equal(readFileSync(join(repo, "tracked.txt"), "utf8"), "one edited\n");
 		assert.equal(readFileSync(join(repo, "flag-edit.txt"), "utf8"), "flag edited\n");
 		assert.ok(!existsSync(join(repo, "flag-gone.txt")));
@@ -128,7 +125,6 @@ void describe("launch snapshot", () => {
 		writeFileSync(join(repo, "tracked.txt"), "one edited\n");
 		rmSync(join(repo, "deleted.txt"));
 		writeFileSync(join(repo, "untracked.txt"), "fresh\n");
-		// A sibling whose name starts with the nested folder's name: the exclusion stops at the folder boundary.
 		writeFileSync(join(repo, "sub-notes.txt"), "kept\n");
 		initRepositoryWithoutCommits(join(repo, "sub"));
 		writeFileSync(join(repo, "sub", "inside.txt"), "never saved\n");
@@ -200,7 +196,6 @@ void describe("launch snapshot", () => {
 	void it("excludes a nested folder whose name holds wildcard characters as a literal path", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"));
 		initRepositoryWithoutCommits(join(repo, "lib*"));
-		// As a wildcard, `lib*` would also match this file.
 		writeFileSync(join(repo, "library.txt"), "kept\n");
 
 		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
@@ -213,7 +208,6 @@ void describe("launch snapshot", () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"));
 		initRepositoryWithoutCommits(join(repo, "sub"));
 		writeFileSync(join(repo, "b.txt"), "b\n");
-		// `SUB` can sit next to `sub` only on a case-sensitive file system (Linux, not default macOS).
 		const caseSensitive = !existsSync(join(repo, "A.TXT"));
 
 		if (caseSensitive) {
@@ -294,7 +288,6 @@ void describe("launch snapshot", () => {
 			assert.equal(gitLine(repo, ["log", "-1", "--format=%an <%ae>", populated.commit]), FIXED_IDENTITY);
 			assert.equal(gitLine(repo, ["log", "-1", "--format=%cn <%ce>", populated.commit]), FIXED_IDENTITY);
 
-			// Git rejects an empty ident name; the snapshot must not inherit it.
 			process.env.GIT_AUTHOR_NAME = "";
 			process.env.GIT_COMMITTER_NAME = "";
 			writeFileSync(join(repo, "second.txt"), "y\n");
@@ -354,7 +347,6 @@ void describe("launch snapshot", () => {
 		});
 	});
 
-	// Only an unborn HEAD means "no commits"; a HEAD that names a missing commit is a broken repository.
 	void it("reports a HEAD that names a missing commit as unreadable, not as no commits", async () => {
 		const missingCommit = "0123456789012345678901234567890123456789";
 		const onBranch = createCommittedRepository(join(createTestDir(), "on-branch"));

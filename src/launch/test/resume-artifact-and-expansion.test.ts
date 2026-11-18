@@ -12,7 +12,7 @@ import {
 } from "../../../test/support/index.ts";
 import { writeResumeTaskArtifactForTest } from "../../../test/support/project.ts";
 
-function artifactSessionDir(artifactPath: string): string {
+function artifactSessionDir(artifactPath: string) {
 	const match = artifactPath.match(/\/([^/]+)\/context\/[^/]+\.md$/);
 
 	if (!match?.[1]) throw new Error(`Unexpected artifact path ${artifactPath}`);
@@ -20,7 +20,7 @@ function artifactSessionDir(artifactPath: string): string {
 	return match[1];
 }
 
-function writeSessionFirstLine(dir: string, firstLine: string, fileName = "fallback-id.jsonl"): string {
+function writeSessionFirstLine(dir: string, firstLine: string, fileName = "fallback-id.jsonl") {
 	const sessionFile = join(dir, fileName);
 	writeFileSync(sessionFile, `${firstLine}\n`);
 
@@ -28,7 +28,6 @@ function writeSessionFirstLine(dir: string, firstLine: string, fileName = "fallb
 }
 
 void describe("resume task artifact session header", () => {
-	// Keep artifacts out of the real history root.
 	const originalRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
 	before(() => {
 		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();

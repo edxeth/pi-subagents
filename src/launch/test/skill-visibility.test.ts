@@ -2,7 +2,7 @@ import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } f
 import { buildSkillLaunchPlanForTest, getBaseSubagentEnvVarsForTest } from "../../../test/support/project.ts";
 import { getSkillVisibilitySpec } from "../skill-visibility.ts";
 
-function writeSkill(root: string, name: string, description = `${name} skill.`): string {
+function writeSkill(root: string, name: string, description = `${name} skill.`) {
 	const skillDir = join(root, "skills", name);
 	mkdirSync(skillDir, { recursive: true });
 	const filePath = join(skillDir, "SKILL.md");

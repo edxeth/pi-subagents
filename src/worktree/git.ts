@@ -1,32 +1,15 @@
 import { spawn } from "node:child_process";
 
-/**
- * Asynchronous Git runner for the parent process.
- *
- * Every call runs `git` without a shell, with no pager and no color, and with
- * the inherited location variables below dropped, so a caller's shell cannot
- * point Git at another repository, work tree, or index. A call sets them on
- * purpose through `GitCallOptions.env` (the launch snapshot sets
- * `GIT_INDEX_FILE` to its private index copy).
- *
- * This module must not import Pi packages: the detached verifier supervisor
- * loads it.
- */
-
 const INHERITED_LOCATION_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] as const;
 
-/** Global options before every subcommand. `-c` settings of a call come after them and win. */
 const BASE_ARGS = ["--no-pager", "-c", "color.ui=never"] as const;
 
 export interface GitCallOptions {
-	/** Environment entries for this call only, on top of the cleaned inherited environment. */
 	env?: Readonly<Record<string, string>>;
-	/** Text written to Git's standard input, for `--stdin` subcommands. */
 	input?: string;
 }
 
-export interface GitOutcome {
-	/** Exit status; null when a signal ended the process. */
+interface GitOutcome {
 	status: number | null;
 	stdout: string;
 	stderr: string;
@@ -35,7 +18,6 @@ export interface GitOutcome {
 export class GitError extends Error {
 	readonly cwd: string;
 	readonly args: readonly string[];
-	/** Exit status; null when Git did not start or a signal ended it. */
 	readonly status: number | null;
 	readonly stderr: string;
 
@@ -49,7 +31,7 @@ export class GitError extends Error {
 	}
 }
 
-function cleanedEnvironment(extra: Readonly<Record<string, string>> | undefined): NodeJS.ProcessEnv {
+function cleanedEnvironment(extra: Readonly<Record<string, string>> | undefined) {
 	const env: NodeJS.ProcessEnv = { ...process.env };
 
 	for (const key of INHERITED_LOCATION_VARS) delete env[key];
@@ -57,16 +39,12 @@ function cleanedEnvironment(extra: Readonly<Record<string, string>> | undefined)
 	return extra ? { ...env, ...extra } : env;
 }
 
-function describeStartFailure(error: Error): string {
+function describeStartFailure(error: Error) {
 	return "code" in error && error.code === "ENOENT" ? "git executable not found on PATH" : error.message;
 }
 
-/**
- * Run one Git command and report its outcome without judging the exit status.
- * Rejects with a `GitError` only when Git could not start.
- */
-export function runGit(cwd: string, args: readonly string[], options: GitCallOptions = {}): Promise<GitOutcome> {
-	return new Promise((resolve, reject) => {
+export function runGit(cwd: string, args: readonly string[], options: GitCallOptions = {}) {
+	return new Promise<GitOutcome>((resolve, reject) => {
 		const child = spawn("git", [...BASE_ARGS, ...args], {
 			cwd,
 			env: cleanedEnvironment(options.env),
@@ -91,23 +69,21 @@ export function runGit(cwd: string, args: readonly string[], options: GitCallOpt
 			});
 		});
 		child.stdin.on("error", (error) => {
-			// Git may exit before it reads its input (an error it reports on stderr); the
-			// broken pipe on our side is then noise, and `close` carries the real outcome.
-			if (!("code" in error && error.code === "EPIPE")) reject(error);
+			const gitExitedBeforeReadingInput = "code" in error && error.code === "EPIPE";
+
+			if (!gitExitedBeforeReadingInput) reject(error);
 		});
 		child.stdin.end(options.input ?? "");
 	});
 }
 
-/** Git's stderr, or its stdout when stderr is empty, for an error message. */
-function failureDetail(outcome: GitOutcome): string {
+function failureDetail(outcome: GitOutcome) {
 	const detail = outcome.stderr.trim() || outcome.stdout.trim();
 
 	return detail ? `: ${detail}` : "";
 }
 
-/** Run one Git command that must succeed; returns its stdout. Rejects with a `GitError` that names the command, the folder, and Git's stderr. */
-export async function git(cwd: string, args: readonly string[], options: GitCallOptions = {}): Promise<string> {
+export async function git(cwd: string, args: readonly string[], options: GitCallOptions = {}) {
 	const outcome = await runGit(cwd, args, options);
 
 	if (outcome.status !== 0) {
@@ -125,13 +101,11 @@ export async function git(cwd: string, args: readonly string[], options: GitCall
 	return outcome.stdout;
 }
 
-/** A one-record answer (such as `rev-parse`) without its final newline. Newlines inside it, legal in paths, survive. */
-export function stripFinalNewline(output: string): string {
+export function stripFinalNewline(output: string) {
 	return output.endsWith("\n") ? output.slice(0, -1) : output;
 }
 
-/** Split NUL-terminated output (`-z`) into its records, dropping the empty record after the final NUL. */
-export function splitNul(output: string): string[] {
+export function splitNul(output: string) {
 	const records = output.split("\0");
 
 	if (records.at(-1) === "") records.pop();
@@ -139,15 +113,15 @@ export function splitNul(output: string): string[] {
 	return records;
 }
 
-/** The commit `refs/heads/<branch>` points at, or null when the branch does not exist. */
-export async function readBranchTip(cwd: string, branch: string): Promise<string | null> {
+export async function readBranchTip(cwd: string, branch: string) {
 	const args = ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`];
 	const outcome = await runGit(cwd, args);
 
 	if (outcome.status === 0) return outcome.stdout.trim();
 
-	// Exit 1 without output is `rev-parse --verify --quiet`'s answer for a missing ref.
-	if (outcome.status === 1 && outcome.stdout === "") return null;
+	const quietVerifyFoundNoRef = outcome.status === 1 && outcome.stdout === "";
+
+	if (quietVerifyFoundNoRef) return null;
 
 	throw new GitError(
 		`git ${args.join(" ")} failed (exit ${outcome.status}) in ${cwd}: ${outcome.stderr.trim()}`,

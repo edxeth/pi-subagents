@@ -8,12 +8,6 @@ import type { SkillLaunchPlan } from "../skills.ts";
 import type { PreparedSubagentLaunch } from "../prep.ts";
 import type { SubagentParamsInput } from "../../types.ts";
 
-// Direct tests of the persisted-record builder. Contract sources: the builder's
-// doc comments in src/launch/launch-metadata.ts ("Optional fields are omitted,
-// never written as undefined, so readers see exactly the facts that were
-// decided at launch"; putTruthy/putDefined/putContextWarning/modelSource docs)
-// and the src/launch/policy.ts resolver defaults. Field-level serialization is
-// a contract: resume/wrap-up readers rebuild child launches from this record.
 type PreparedOver = Partial<Omit<PreparedSubagentLaunch, "agentDefs">> & {
 	agentDefs?: AgentDefaults | null;
 };
@@ -27,7 +21,7 @@ const skillPlan: SkillLaunchPlan = {
 	visibilitySpec: "",
 };
 
-const prepared = (over: PreparedOver = {}): PreparedSubagentLaunch => ({
+const prepared = (over: PreparedOver = {}) => ({
 	agentDefs: null,
 	skillLaunchPlan: skillPlan,
 	sessionFile: null,
@@ -48,7 +42,7 @@ const prepared = (over: PreparedOver = {}): PreparedSubagentLaunch => ({
 	...over,
 });
 
-const params = (over: Partial<SubagentParamsInput> = {}): SubagentParamsInput => ({
+const params = (over: Partial<SubagentParamsInput> = {}) => ({
 	name: "worker",
 	task: "do it",
 	title: "Worker",
@@ -59,7 +53,6 @@ const params = (over: Partial<SubagentParamsInput> = {}): SubagentParamsInput =>
 void describe("launch metadata serialization", () => {
 	void it("writes decided fields and omits undecided optional fields (never undefined)", () => {
 		const md = buildPersistedSubagentLaunchMetadata(prepared(), params(), "interactive", "fork", true);
-		// always-present launch facts
 		assert.equal(md.version, 1);
 
 		assert.ok(!Number.isNaN(Date.parse(md.timestamp)));
@@ -69,18 +62,15 @@ void describe("launch metadata serialization", () => {
 		assert.equal(md.mode, "interactive");
 		assert.equal(md.sessionMode, "fork");
 		assert.equal(md.boundarySystemPrompt, true);
-		// policy resolver defaults for a null agent definition
 		assert.equal(md.parentClosePolicy, "terminate");
 		assert.equal(md.reportContextUsage, true);
 		assert.equal(md.noContextFiles, false);
 		assert.equal(md.noSession, false);
-		// `x !== false` fallbacks decide true unless explicitly false
 		assert.equal(md.async, true);
 		assert.equal(md.allowModelOverride, true);
 		assert.deepEqual(md.denyTools, ["write"]);
 		assert.equal(md.agentConfigDir, "/cfg");
 		assert.equal(md.cwd, "/work");
-		// decided-but-falsy record: no optional key is present with an empty value
 
 		for (const [key, value] of Object.entries(md)) {
 			assert.notEqual(value, undefined, `key ${key}`);
@@ -119,10 +109,8 @@ void describe("launch metadata serialization", () => {
 			"fork",
 			false,
 		);
-		// putDefined: assigned whenever decided, including explicit empty values
 
 		assert.deepEqual(md.extensions, []);
-		// putTruthy: readers see omitted fields, never empty ones
 		assert.equal("sessionTitle" in md, false);
 		assert.equal("title" in md, false);
 		assert.equal("agent" in md, false);

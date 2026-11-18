@@ -78,9 +78,8 @@ void describe("worktree record and child identity", () => {
 
 	void it("never lets a reader see a partial record while the owner rewrites it", async () => {
 		const folder = freshFolder();
-		// Several of Node's 512 KiB write chunks: a write in place yields between chunks, so a reader would see it half done.
-		const padding = "x".repeat(2 * 1024 * 1024);
-		const recordNumber = (n: number) => sampleRecord({ agent: `writer-${n}-${padding}` });
+		const severalNodeWriteChunks = "x".repeat(2 * 1024 * 1024);
+		const recordNumber = (n: number) => sampleRecord({ agent: `writer-${n}-${severalNodeWriteChunks}` });
 		const rewrites = 20;
 
 		await writeRecord(folder, recordNumber(0));
@@ -126,7 +125,6 @@ void describe("worktree record and child identity", () => {
 			"",
 			"{ not json",
 			"null",
-			// JSON.stringify drops a key whose value is undefined: a record without an owner.
 			JSON.stringify({ ...sampleRecord(), owner: undefined }),
 			JSON.stringify({ ...sampleRecord(), state: "paused" }),
 			JSON.stringify({ ...sampleRecord(), lastCaptureCommit: 7 }),
@@ -190,7 +188,6 @@ void describe("worktree record and child identity", () => {
 
 	void it("removes its temporary file when the final rename fails", async () => {
 		const folder = freshFolder();
-		// A non-empty folder where record.json belongs makes the rename fail.
 		mkdirSync(join(folder, "record.json"), { recursive: true });
 		writeFileSync(join(folder, "record.json", "keep"), "");
 
@@ -215,7 +212,6 @@ void describe("worktree record and child identity", () => {
 			);
 		}
 
-		// An unreadable child.json (here a folder) is not "absent".
 		rmSync(file);
 		mkdirSync(file);
 		await assert.rejects(readChildIdentity(folder), (error: Error) =>
@@ -330,10 +326,8 @@ void describe("worktree records folder removal", () => {
 		const folder = freshFolder();
 		await writeRecord(folder, sampleRecord());
 		await acquireClaim(folder, liveClaimant());
-		// Interrupted before the owner file's rename: only its temporary file exists.
 		mkdirSync(join(folder, `claim.${HEX_A}.tmp`));
 		writeFileSync(join(folder, `claim.${HEX_A}.tmp`, `owner.json.${HEX_B}.tmp`), '{"pid":');
-		// An earlier write completed and a later one was interrupted: both files exist.
 		mkdirSync(join(folder, `claim.${HEX_B}.tmp`));
 		writeFileSync(join(folder, `claim.${HEX_B}.tmp`, "owner.json"), "{}");
 		writeFileSync(join(folder, `claim.${HEX_B}.tmp`, `owner.json.${HEX_A}.tmp`), "{");

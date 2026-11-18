@@ -28,26 +28,19 @@ const CHILD_ID = "abcdef012345";
 
 const BRANCH = childBranchName(AGENT, CHILD_ID);
 
-/** Local submodule clones need the file protocol, which Git disables by default. */
 const ALLOW_FILE_PROTOCOL = ["-c", "protocol.file.allow=always"] as const;
 
 interface Child {
 	outer: string;
 	parent: string;
 	worktree: string;
-	/** The commit the child worktree started from, which the child branch is expected at. */
 	launch: string;
 }
 
-/**
- * A parent checkout with `files` committed, after `prepare` ran in it, and a
- * child worktree on the child branch created from its HEAD the way create.ts
- * will create one: locked, outside the parent.
- */
 function startChild(
 	files: Readonly<Record<string, string>>,
 	prepare: (parent: string, outer: string) => void = () => {},
-): Child {
+) {
 	const outer = realpathSync(createTestDir());
 	const parent = createCommittedRepository(join(outer, "repo"), files);
 	prepare(parent, outer);
@@ -58,20 +51,19 @@ function startChild(
 	return { outer, parent, worktree, launch };
 }
 
-/** Commit a gitlink at `path` without a submodule behind it, as a vendored repository leaves one. */
-function commitGitlink(parent: string, path: string): void {
+function commitGitlink(parent: string, path: string) {
 	const target = gitLine(parent, ["rev-parse", "HEAD"]);
 	gitOut(parent, ["update-index", "--add", "--cacheinfo", `160000,${target},${path}`]);
 	gitOut(parent, ["commit", "--quiet", "--no-gpg-sign", "-m", "add gitlink"]);
 }
 
-function write(root: string, relativePath: string, content: string): void {
+function write(root: string, relativePath: string, content: string) {
 	const file = join(root, relativePath);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, content);
 }
 
-function captureInput(child: Child, expectedTip: string = child.launch): CaptureInput {
+function captureInput(child: Child, expectedTip: string = child.launch) {
 	return {
 		worktreePath: child.worktree,
 		branch: BRANCH,
@@ -82,15 +74,7 @@ function captureInput(child: Child, expectedTip: string = child.launch): Capture
 	};
 }
 
-interface RepositoryState {
-	refs: string;
-	worktrees: string;
-	indexes: string[];
-	files: string[];
-}
-
-/** What a refused capture must leave alone. Runs no Git command that could refresh an index. */
-function repositoryState(repo: string, indexFiles: readonly string[], files: readonly string[]): RepositoryState {
+function repositoryState(repo: string, indexFiles: readonly string[], files: readonly string[]) {
 	return {
 		refs: gitOut(repo, ["for-each-ref", "--format=%(refname) %(objectname)"]),
 		worktrees: gitOut(repo, ["worktree", "list", "--porcelain"]),
@@ -99,12 +83,11 @@ function repositoryState(repo: string, indexFiles: readonly string[], files: rea
 	};
 }
 
-function indexFileOf(checkout: string): string {
+function indexFileOf(checkout: string) {
 	return join(gitLine(checkout, ["rev-parse", "--absolute-git-dir"]), "index");
 }
 
-/** A target refused before anything was captured: no capture commit, and the reason names the mismatch. */
-function assertRefused(outcome: CaptureOutcome, names: string): void {
+function assertRefused(outcome: CaptureOutcome, names: string) {
 	assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
 	assert.ok(outcome.kind === "kept");
 	assert.equal(outcome.captureCommit, null, "nothing was captured");
@@ -112,24 +95,23 @@ function assertRefused(outcome: CaptureOutcome, names: string): void {
 	assert.ok(outcome.reason.includes(names), `expected the reason to name ${names}: ${outcome.reason}`);
 }
 
-function branchTip(repo: string, branch: string): string {
+function branchTip(repo: string, branch: string) {
 	return gitLine(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]);
 }
 
-function treePaths(repo: string, commit: string): string[] {
+function treePaths(repo: string, commit: string) {
 	return gitOut(repo, ["ls-tree", "-r", "--name-only", commit]).trim().split("\n").toSorted();
 }
 
-function blob(repo: string, commit: string, path: string): string {
+function blob(repo: string, commit: string, path: string) {
 	return gitOut(repo, ["show", `${commit}:${path}`]);
 }
 
-function commitSubject(repo: string, commit: string): string {
+function commitSubject(repo: string, commit: string) {
 	return gitLine(repo, ["log", "-1", "--format=%s", commit]);
 }
 
-/** The subjects, sorted, of the commit objects whose only parent is `parent` and that no ref reaches. */
-function unreferencedChildCommits(repo: string, parent: string): string[] {
+function unreferencedChildCommits(repo: string, parent: string) {
 	const reachable = new Set(gitOut(repo, ["rev-list", "--all"]).trim().split("\n"));
 
 	return gitOut(repo, ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"])
@@ -142,13 +124,7 @@ function unreferencedChildCommits(repo: string, parent: string): string[] {
 		.toSorted();
 }
 
-interface WorktreeRegistration {
-	registered: boolean;
-	locked: boolean;
-}
-
-/** Whether Git still registers the worktree, and whether it is locked. */
-function registration(parent: string, worktree: string): WorktreeRegistration {
+function registration(parent: string, worktree: string) {
 	const records = gitOut(parent, ["worktree", "list", "--porcelain"]).split("\n\n");
 	const record = records.find((entry) => entry.startsWith(`worktree ${worktree}\n`));
 
@@ -158,7 +134,7 @@ function registration(parent: string, worktree: string): WorktreeRegistration {
 	};
 }
 
-function assertKept(outcome: CaptureOutcome, child: Child, reasonNames: string): string {
+function assertKept(outcome: CaptureOutcome, child: Child, reasonNames: string) {
 	assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
 	assert.ok(outcome.kind === "kept");
 	assert.ok(outcome.reason.includes(reasonNames), `expected the reason to name ${reasonNames}: ${outcome.reason}`);
@@ -196,7 +172,6 @@ void describe("worktree capture and removal", () => {
 		rmSync(join(worktree, "skip-gone.txt"));
 		write(worktree, "new/untracked.txt", "fresh\n");
 		writeFileSync(join(worktree, "debug.log"), "ignored, disposable\n");
-		// The premise: plain status cannot see the flagged edits.
 		assert.equal(
 			gitOut(worktree, ["status", "--porcelain", "--untracked-files=all"]),
 			" M tracked.txt\n?? new/untracked.txt\n",
@@ -331,7 +306,7 @@ void describe("worktree capture and removal", () => {
 
 		const outcome = await captureWorktree(captureInput(child));
 
-		// No Git command may run between the capture and this read: `git status` would refresh the index.
+		// WARNING: no Git command may run between the capture and this read: `git status` would refresh the index.
 		assert.ok(readFileSync(index).equals(indexBefore), "the child's index is byte-identical");
 		assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
 		assert.ok(outcome.kind === "kept");
@@ -353,8 +328,6 @@ void describe("worktree capture and removal", () => {
 	void it("keeps the folder, re-locked, when Git refuses the removal, and removes it once the cause is gone", async () => {
 		const child = startChild({ "a.txt": "a\n" });
 		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
-		// Git refuses to remove a worktree whose admin folder holds a `modules` folder (it takes
-		// that for submodules); nothing below the worktree's top level shows the cause.
 		const modules = join(gitLine(child.worktree, ["rev-parse", "--absolute-git-dir"]), "modules");
 		mkdirSync(modules);
 
@@ -372,8 +345,6 @@ void describe("worktree capture and removal", () => {
 		assert.ok(!existsSync(child.worktree));
 	});
 
-	// `git worktree remove` deletes Git's registration even when it fails to delete the folder; something still writes
-	// there, so the capture names that and leaves the folder to a later sweep.
 	void it("keeps a folder Git lost track of during the removal, and names the cause and the sweep", async () => {
 		const child = startChild({ "a.txt": "a\n" }, (parent) => {
 			writeFileSync(join(parent, ".git", "info", "exclude"), "cache/\n");
@@ -383,7 +354,6 @@ void describe("worktree capture and removal", () => {
 
 		const cache = join(child.worktree, "cache");
 		write(child.worktree, "cache/entry", "ignored\n");
-		// A folder Git cannot empty stands in for a process that keeps writing into it.
 		chmodSync(cache, 0o555);
 
 		let outcome: CaptureOutcome;
@@ -413,9 +383,7 @@ void describe("worktree capture and removal", () => {
 		const child = startChild({ "a.txt": "a\n", "b.txt": "b\n" });
 		writeFileSync(join(child.worktree, "b.txt"), "captured\n");
 
-		const lateEdit = async (): Promise<void> => {
-			// A late write that only a snapshot reads: assume-unchanged hides it from `git status`
-			// and from `git worktree remove`, which would delete it.
+		const lateEdit = async () => {
 			gitOut(child.worktree, ["update-index", "--assume-unchanged", "a.txt"]);
 			writeFileSync(join(child.worktree, "a.txt"), "written after the capture\n");
 			assert.equal(
@@ -446,7 +414,6 @@ void describe("worktree capture and removal", () => {
 	void it("reports a failure after the branch moved as kept, with the capture, and leaves the folder locked", async () => {
 		const child = startChild({ "a.txt": "a\n" });
 		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
-		// A held index lock makes `git read-tree` fail; the capture itself uses a private index.
 		const indexLock = join(gitLine(child.worktree, ["rev-parse", "--absolute-git-dir"]), "index.lock");
 		writeFileSync(indexLock, "");
 
@@ -509,8 +476,7 @@ void describe("worktree capture and removal", () => {
 		writeFileSync(join(parent, "a.txt"), "working-copy\n");
 		const launch = gitLine(parent, ["rev-parse", "HEAD"]);
 
-		const state = (): RepositoryState =>
-			repositoryState(parent, [join(parent, ".git", "index")], [join(parent, "a.txt")]);
+		const state = () => repositoryState(parent, [join(parent, ".git", "index")], [join(parent, "a.txt")]);
 
 		const before = state();
 
@@ -533,7 +499,7 @@ void describe("worktree capture and removal", () => {
 		const link = join(child.outer, "link-to-child");
 		symlinkSync(child.worktree, link);
 
-		const state = (): RepositoryState =>
+		const state = () =>
 			repositoryState(
 				child.parent,
 				[indexFileOf(child.parent), indexFileOf(child.worktree)],
@@ -566,8 +532,7 @@ void describe("worktree capture and removal", () => {
 		const child = startChild({ "a.txt": "a\n" });
 		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
 
-		const state = (): RepositoryState =>
-			repositoryState(child.parent, [indexFileOf(child.worktree)], [join(child.worktree, "a.txt")]);
+		const state = () => repositoryState(child.parent, [indexFileOf(child.worktree)], [join(child.worktree, "a.txt")]);
 
 		const before = state();
 
@@ -591,7 +556,7 @@ void describe("worktree capture and removal", () => {
 		writeFileSync(join(child.worktree, "a.txt"), "edited\n");
 		const other = createCommittedRepository(join(child.outer, "other"), { "o.txt": "o\n" });
 
-		const state = (): RepositoryState[] => [
+		const state = () => [
 			repositoryState(child.parent, [indexFileOf(child.worktree)], [join(child.worktree, "a.txt")]),
 			repositoryState(other, [indexFileOf(other)], []),
 		];

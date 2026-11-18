@@ -50,9 +50,6 @@ void describe("launch coordinator", () => {
 		assert.doesNotMatch(plan.fullTask, /MUST call the subagent_done tool/);
 	});
 
-	// A fork, and a no-session child (which inherits context like a fork), gets its task
-	// directly after the inherited transcript. Its agent body must still arrive with it:
-	// the boundary message tells the child not to take a role from the parent's history.
 	for (const [label, frontmatter] of [
 		["session-mode: fork", "session-mode: fork"],
 		["no-session: true", "no-session: true"],

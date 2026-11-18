@@ -35,7 +35,6 @@ void describe("interactive shell command builder", () => {
 			assert.ok(command.includes("cd '/some/cwd' && "));
 			assert.ok(command.includes(getRunChildLauncherPath()));
 			assert.ok(command.includes(capsulePath));
-			// The observable pane command must not carry any env material.
 			assert.ok(!command.includes("leaky-secret-value"));
 			assert.ok(!command.includes("override-secret"));
 			assert.ok(!command.includes("PI_SUBAGENT_NAME"));

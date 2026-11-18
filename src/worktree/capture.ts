@@ -1,4 +1,4 @@
-import { existsSync, type Stats } from "node:fs";
+import { existsSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { ChildWorktreeError } from "./errors.ts";
@@ -21,75 +21,39 @@ import {
 	removeEmptyRepositoryFolder,
 } from "./unregistered-worktree.ts";
 
-/**
- * Capture of a stopped child's work and removal of its worktree. The caller
- * holds the child's claim and has proven the child
- * stopped. The worktree is removed only through `git worktree remove` without
- * its force option and only when every check below shows that the child branch holds
- * all of the folder's non-ignored content; otherwise the folder stays and the
- * outcome says why. This module deletes nothing itself except the empty
- * repository folder above a removed worktree. No Pi imports:
- * the detached verifier supervisor loads it.
- */
-
 export interface CaptureInput {
-	/** The child worktree folder. */
 	worktreePath: string;
-	/** The child branch. */
 	branch: string;
-	/**
-	 * The commit the child branch is expected to be at; the compare-and-swap guard. Null means the branch does
-	 * not exist: only the rescue path of a child that left its branch is allowed, and an on-branch capture is refused.
-	 */
 	expectedTip: string | null;
 	agent: string;
 	childId: string;
-	/** The Git common dir of the repository whose records folder names this child; the worktree must belong to it. */
 	commonDir: string;
-	/**
-	 * Set for an LLM-as-a-Verifier attempt: its child branch is `branch`, the attempt branch its run record names,
-	 * which must also be a name of attempt `index` of run `runId` (`isVfAttemptBranchOf`), and its rescue branches are `<that branch>-rescue-<n>`, instead of the names built from `agent` and `childId`.
-	 */
 	attempt?: { runId: string; index: number; branch: string };
-	/**
-	 * Capture onto the child branch but keep the folder: a VF attempt whose run is not final yet is captured
-	 * when it stops and removed only once the run is final. The outcome is `kept`.
-	 */
 	keepFolder?: boolean;
-	/** Test seam, unset in production: runs where a late write could slip in, so tests can place one without timing. */
 	hooks?: CaptureHooks;
 }
 
 export interface CaptureHooks {
-	/** Runs after the child branch moved and the real index holds the capture tree, before the checks that the branch saved everything. */
 	afterIndexUpdate?: () => Promise<void>;
 }
 
 export type CaptureOutcome =
-	/** The capture is on the child branch and the folder is gone. */
 	| { kind: "removed"; captureCommit: string; changed: boolean }
-	/**
-	 * The folder stays; `reason` says why. The capture is on the child branch unless the branch was not at the
-	 * expected tip. `captureCommit` is null when no capture could be made (the target is not the child's own
-	 * worktree, or sparse checkout); then `changed` is false and means nothing: no ref, index, or file changed,
-	 * and it must not count as "no changes".
-	 */
+	// WARNING: with captureCommit null, nothing changed and changed means nothing; never read it as "no changes".
 	| { kind: "kept"; captureCommit: string | null; changed: boolean; reason: string }
-	/** The child left its branch: the capture is on a rescue branch, no other ref moved, and the folder stays. */
 	| { kind: "rescued"; rescueBranch: string; rescueCommit: string; reason: string };
 
-/** The lock reason create.ts gives; restored when Git refuses a removal. */
 const LOCK_REASON = "pi-subagents";
 
-/** The full name of the branch HEAD is on, or undefined when HEAD is detached. */
-async function headBranchRef(topLevel: string): Promise<string | undefined> {
+async function headBranchRef(topLevel: string) {
 	const args = ["symbolic-ref", "-q", "HEAD"];
 	const outcome = await runGit(topLevel, args);
 
 	if (outcome.status === 0) return outcome.stdout.trim();
 
-	// Exit 1 without output is `symbolic-ref -q`'s answer for a detached HEAD.
-	if (outcome.status === 1) return undefined;
+	const quietSymbolicRefFoundDetachedHead = outcome.status === 1;
+
+	if (quietSymbolicRefFoundDetachedHead) return undefined;
 
 	throw new GitError(
 		`git ${args.join(" ")} failed (exit ${outcome.status}) in ${topLevel}: ${outcome.stderr.trim()}`,
@@ -100,43 +64,34 @@ async function headBranchRef(topLevel: string): Promise<string | undefined> {
 	);
 }
 
-async function isSparseCheckout(topLevel: string): Promise<boolean> {
+async function isSparseCheckout(topLevel: string) {
 	const outcome = await runGit(topLevel, ["config", "--type=bool", "--get", "core.sparseCheckout"]);
 
 	return outcome.status === 0 && outcome.stdout.trim() === "true";
 }
 
-/** Store `commit` at the first rescue branch name that does not exist yet. */
-async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit: string): Promise<string> {
+async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit: string) {
 	for (let n = 1; ; n += 1) {
 		const name = input.attempt
 			? `${input.attempt.branch}-rescue-${n}`
 			: rescueBranchName(input.agent, input.childId, n);
 
-		// Sequential by nature: each name is tried only when the previous one is taken.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- each name is tried only when the previous one is taken
 		const existing = await runGit(topLevel, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
 
 		if (existing.status === 0) continue;
 
-		// The empty old value makes Git refuse a branch that appeared in the meantime.
+		const refusedIfItAppearedMeanwhile = "";
+
 		// oxlint-disable-next-line no-await-in-loop
-		await git(topLevel, ["update-ref", `refs/heads/${name}`, commit, ""]);
+		await git(topLevel, ["update-ref", `refs/heads/${name}`, commit, refusedIfItAppearedMeanwhile]);
 
 		return name;
 	}
 }
 
-/**
- * The checks that the branch saved everything, run after the capture is on
- * the child branch and the real index holds its tree. Returns why the folder must stay, or undefined when
- * removing it loses nothing but ignored files. Sparse checkout was ruled out
- * before the capture.
- */
-async function findUnsavedContent(checkout: Checkout, captureTree: string): Promise<string | undefined> {
+async function findUnsavedContent(checkout: Checkout, captureTree: string) {
 	const { topLevel } = checkout;
-	// A worktree that still matches the capture gives back HEAD (the capture) and no new commit.
-	// A worktree that differs gives a commit that no ref points to; only its tree is compared.
 	const fresh = await snapshotCheckout(checkout, { message: "pi-subagents capture check" });
 
 	if (fresh.tree !== captureTree) {
@@ -170,18 +125,9 @@ async function findUnsavedContent(checkout: Checkout, captureTree: string): Prom
 	return undefined;
 }
 
-/**
- * Unlock and remove the worktree through Git, without the force option, from the
- * common dir (a folder that outlives the worktree). Returns Git's refusal, or
- * undefined when the folder is gone. After a refusal the lock is restored, so
- * the registration stays protected from `git worktree prune`. After a refusal
- * that dropped the registration (a process wrote into the folder while Git
- * deleted it), the reason says so and leaves the folder to the leftover sweep.
- */
-async function removeThroughGit(checkout: Checkout): Promise<string | undefined> {
+async function removeThroughGit(checkout: Checkout) {
 	const { topLevel, commonDir } = checkout;
 	const adminDir = (await git(topLevel, ["rev-parse", "--absolute-git-dir"])).trim();
-	// Git records a lock as the file `locked` in the worktree's admin folder.
 	const wasLocked = existsSync(join(adminDir, "locked"));
 
 	if (wasLocked) await git(commonDir, ["worktree", "unlock", topLevel]);
@@ -197,8 +143,6 @@ async function removeThroughGit(checkout: Checkout): Promise<string | undefined>
 	const refusal = `git worktree remove refused to remove ${topLevel}: ${removal.stderr.trim()}`;
 	const lostAdminDir = await findLostRegistration(commonDir, topLevel);
 
-	// Git failed because something wrote into the folder, so deleting it now could delete a write that came after
-	// the checks; the leftover sweep of a later session checks the folder again and deletes it.
 	if (lostAdminDir !== undefined) {
 		return `${refusal}; ${describeLostRegistration(topLevel, lostAdminDir)}. A process probably still writes into it (\`lsof +D ${topLevel}\` names it). Stop that process: the leftover sweep at the next Pi start deletes the folder when the child branch holds all of its content`;
 	}
@@ -210,7 +154,7 @@ async function removeThroughGit(checkout: Checkout): Promise<string | undefined>
 	return relock.status === 0 ? refusal : `${refusal}; locking it again failed: ${relock.stderr.trim()}`;
 }
 
-async function lstatIfPresent(path: string): Promise<Stats | undefined> {
+async function lstatIfPresent(path: string) {
 	try {
 		return await lstat(path);
 	} catch (error) {
@@ -220,25 +164,16 @@ async function lstatIfPresent(path: string): Promise<Stats | undefined> {
 	}
 }
 
-/**
- * Establish that `input.worktreePath` is the child's own worktree before
- * anything changes: the exact top level of a registered linked worktree (not
- * a link, a subfolder, or the main checkout) of the records folder's
- * repository, and `input.branch` is the child branch of its agent and id. A
- * record holds only strings, so a corrupted or foreign one could otherwise
- * point the capture at the parent checkout and overwrite its staged state.
- * Returns the checkout, or why the target is refused.
- */
 type CaptureTarget = { kind: "verified"; checkout: Checkout } | { kind: "refused"; reason: string };
 
-function refuse(reason: string): CaptureTarget {
-	return { kind: "refused", reason };
+function refuse(reason: string) {
+	return { kind: "refused", reason } satisfies CaptureTarget;
 }
 
-async function verifyCaptureTarget(input: CaptureInput): Promise<CaptureTarget> {
+async function verifyCaptureTarget(input: CaptureInput) {
 	const path = input.worktreePath;
 
-	// `lstat("link/")` and `lstat("link/.")` follow the link, so only a normalized spelling is inspected at all.
+	// WARNING: lstat("link/") and lstat("link/.") follow the link, so only a normalized spelling may be inspected.
 	if (!isAbsolute(path) || normalize(path) !== path || (path.endsWith(sep) && path !== sep)) {
 		return refuse(
 			`the recorded worktree ${JSON.stringify(path)} is not a normalized absolute path (no trailing separator, dot segment, or repeated separator)`,
@@ -279,13 +214,15 @@ async function verifyCaptureTarget(input: CaptureInput): Promise<CaptureTarget> 
 	}
 
 	const listed = await listRepositoryCheckouts(expectedCommonDir);
-	// Git lists the main checkout first.
-	const position = (await Promise.all(listed.map((entry) => realpathOfNearestExisting(entry)))).indexOf(real);
 
-	if (position === 0)
+	const positionAfterMainCheckout = (
+		await Promise.all(listed.map((entry) => realpathOfNearestExisting(entry)))
+	).indexOf(real);
+
+	if (positionAfterMainCheckout === 0)
 		return refuse(`the recorded worktree ${path} is the main checkout of the repository, never a child worktree`);
 
-	if (position < 0)
+	if (positionAfterMainCheckout < 0)
 		return refuse(`the recorded worktree ${path} is not a registered linked worktree of the repository`);
 
 	const { attempt } = input;
@@ -296,7 +233,6 @@ async function verifyCaptureTarget(input: CaptureInput): Promise<CaptureTarget> 
 		? `attempt w${attempt.index} of run ${attempt.runId}`
 		: `agent ${input.agent} and child ${input.childId}`;
 
-	// The run record's branch must itself name this run and index, so a record that pairs one attempt's branch with another index never passes.
 	if (attempt && !isVfAttemptBranchOf(attempt.branch, attempt.runId, attempt.index)) {
 		return refuse(`the run record names the branch ${attempt.branch}, which is not the child branch of ${owner}`);
 	}
@@ -305,11 +241,10 @@ async function verifyCaptureTarget(input: CaptureInput): Promise<CaptureTarget> 
 		return refuse(`the recorded branch ${input.branch} is not the child branch ${childBranch} of ${owner}`);
 	}
 
-	return { kind: "verified", checkout };
+	return { kind: "verified", checkout } satisfies CaptureTarget;
 }
 
-/** Capture a stopped child's work and remove its worktree when that is provably safe. The caller holds the claim and has proven the child stopped. */
-export async function captureWorktree(input: CaptureInput): Promise<CaptureOutcome> {
+export async function captureWorktree(input: CaptureInput) {
 	const target = await verifyCaptureTarget(input);
 
 	if (target.kind === "refused") {
@@ -318,22 +253,20 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 			captureCommit: null,
 			changed: false,
 			reason: `${target.reason}; nothing was captured and nothing changed`,
-		};
+		} satisfies CaptureOutcome;
 	}
 
 	const { checkout } = target;
 
 	const { topLevel } = checkout;
 
-	// The launch snapshot rules cannot capture a sparse checkout (`snapshotCheckout` refuses it), so
-	// nothing is captured and no ref or index changes.
 	if (await isSparseCheckout(topLevel)) {
 		return {
 			kind: "kept",
 			captureCommit: null,
 			changed: false,
 			reason: `the worktree ${topLevel} has sparse checkout enabled, which a capture does not support; nothing was captured and the folder stays (run \`git sparse-checkout disable\` in it, then capture again)`,
-		};
+		} satisfies CaptureOutcome;
 	}
 
 	const childRef = `refs/heads/${input.branch}`;
@@ -347,12 +280,11 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 			captureCommit: null,
 			changed: false,
 			reason: `HEAD of ${topLevel} is on the child branch ${input.branch}, which does not exist; nothing was captured and nothing changed`,
-		};
+		} satisfies CaptureOutcome;
 	}
 
 	const capture = await snapshotCheckout(checkout, { message: "pi-subagents capture" });
 
-	// `expectedTip === null` here means HEAD left the branch: the refusal above caught the on-branch case.
 	if (headRef !== childRef || expectedTip === null) {
 		const rescueBranch = await storeAtRescueBranch(topLevel, input, capture.commit);
 		const where = headRef === undefined ? `detached at ${capture.head}` : `on ${headRef}`;
@@ -362,7 +294,7 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 			rescueBranch,
 			rescueCommit: capture.commit,
 			reason: `HEAD of ${topLevel} is ${where}, not on the child branch ${input.branch}; the capture is on ${rescueBranch} and the folder stays`,
-		};
+		} satisfies CaptureOutcome;
 	}
 
 	const expectedTree = (await git(topLevel, ["rev-parse", "--verify", `${expectedTip}^{tree}`])).trim();
@@ -374,15 +306,13 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 			kind: "kept",
 			...result,
 			reason: `the child branch ${input.branch} is not at the expected commit ${expectedTip}, so it was not moved and the capture ${capture.commit} is only in the folder: ${moved.stderr.trim()}`,
-		};
+		} satisfies CaptureOutcome;
 	}
 
 	let unsaved: string | undefined;
 
-	// The branch has moved, so every later failure becomes a `kept` outcome: the caller
-	// must learn the new tip, or its next compare-and-swap would fail forever.
+	// WARNING: the branch has moved, so every later failure must become a kept outcome with the new tip, or the caller's next compare-and-swap fails forever.
 	try {
-		// The capture was built in a private index; point the real one at its tree, without touching files.
 		await git(topLevel, ["read-tree", capture.commit]);
 		await input.hooks?.afterIndexUpdate?.();
 		unsaved = input.keepFolder
@@ -392,5 +322,7 @@ export async function captureWorktree(input: CaptureInput): Promise<CaptureOutco
 		unsaved = `checking or removing ${topLevel} after the capture failed: ${error instanceof Error ? error.message : String(error)}`;
 	}
 
-	return unsaved === undefined ? { kind: "removed", ...result } : { kind: "kept", ...result, reason: unsaved };
+	return (
+		unsaved === undefined ? { kind: "removed", ...result } : { kind: "kept", ...result, reason: unsaved }
+	) satisfies CaptureOutcome;
 }

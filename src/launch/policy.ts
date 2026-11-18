@@ -1,3 +1,4 @@
+import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
@@ -19,7 +20,7 @@ export function getSubagentAgentRequirementError(
 				},
 			],
 			details: { error: "agent_required" },
-		};
+		} satisfies AgentToolResult<Record<string, string>>;
 	}
 
 	if (!agentDefs) {
@@ -33,24 +34,17 @@ export function getSubagentAgentRequirementError(
 				},
 			],
 			details: { error: "agent_not_found", agent: params.agent },
-		};
+		} satisfies AgentToolResult<Record<string, string>>;
 	}
 
 	return null;
 }
 
 export function getSubagentAgentOverrideError(_params: Partial<SubagentParamsInput>, _agentDefs: AgentDefaults | null) {
-	// Named-agent frontmatter is authoritative by default. Call-time model and
-	// thinking overrides are allowed unless the definition opts out with
-	// allow-model-override: false; other call-time runtime fields are ignored
-	// instead of rejected.
 	return null;
 }
 
-export function resolveSubagentBlocking(
-	_params: Partial<SubagentParamsInput>,
-	agentDefs: AgentDefaults | null,
-): boolean {
+export function resolveSubagentBlocking(_params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	return agentDefs?.async === false;
 }
 
@@ -58,7 +52,7 @@ export function shouldUseBackgroundLaunch(
 	params: Pick<SubagentParamsInput, "background">,
 	agentDefs: AgentDefaults | null,
 	hasUI: boolean,
-): boolean {
+) {
 	return (
 		agentDefs?.llmAsVerifier === true ||
 		(params.background ?? agentDefs?.mode === "background") ||
@@ -67,46 +61,32 @@ export function shouldUseBackgroundLaunch(
 	);
 }
 
-function resolveSubagentAsync(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null): boolean {
+function resolveSubagentAsync(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	return !resolveSubagentBlocking(params, agentDefs);
 }
 
-export function resolveSubagentNoContextFiles(agentDefs: AgentDefaults | null): boolean {
+export function resolveSubagentNoContextFiles(agentDefs: AgentDefaults | null) {
 	return agentDefs?.noContextFiles ?? false;
 }
 
-export function resolveSubagentNoSession(agentDefs: AgentDefaults | null): boolean {
+export function resolveSubagentNoSession(agentDefs: AgentDefaults | null) {
 	return agentDefs?.noSession ?? false;
 }
 
-/**
- * Whether a launch tries a child worktree: the agent's `worktree` field, or
- * `PI_SUBAGENT_WORKTREE=1` for an agent without the field. Where no worktree
- * can exist, the launch falls back to the source folder and says so.
- * llm-as-a-verifier agents run their attempts in worktrees of their own, so
- * the field changes nothing for them.
- */
 export function resolveSubagentWorktree(
 	agentDefs: Pick<AgentDefaults, "worktree" | "llmAsVerifier"> | null,
 	env: { PI_SUBAGENT_WORKTREE?: string } = process.env,
-): boolean {
+) {
 	if (agentDefs?.llmAsVerifier === true) return false;
 
 	return agentDefs?.worktree ?? env.PI_SUBAGENT_WORKTREE === "1";
 }
 
-export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | null): boolean {
+export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | null) {
 	return agentDefs?.reportContextUsage ?? true;
 }
 
-/**
- * Budgets for one child, or undefined when the agent set none. Both fields are
- * opt-in: an agent that configures neither runs unbounded, which is the
- * default for every agent.
- */
-function resolveSubagentTimeoutBudget(
-	source: SubagentTimeoutSource | null | undefined,
-): SubagentTimeoutBudget | undefined {
+function resolveSubagentTimeoutBudget(source: SubagentTimeoutSource | null | undefined) {
 	const timeoutSeconds = source?.timeout;
 	const idleTimeoutSeconds = source?.idleTimeout;
 
@@ -121,27 +101,19 @@ function resolveSubagentTimeoutBudget(
 	return budget;
 }
 
-/**
- * Anything carrying the timeout frontmatter: an agent definition at launch, or
- * persisted launch metadata when a session is resumed.
- */
 export type SubagentTimeoutSource = Pick<
 	AgentDefaults,
 	"timeout" | "idleTimeout" | "timeoutWarnThreshold" | "onTimeout"
 >;
 
-/**
- * Timeout state a launched child carries. Empty for an unbounded child, so an
- * agent with no budget stays exactly as it was before this field existed.
- */
-export function resolveSubagentTimeoutState(
-	source: SubagentTimeoutSource | null | undefined,
-): Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold"> {
+type ChildTimeoutState = Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold">;
+
+export function resolveSubagentTimeoutState(source: SubagentTimeoutSource | null | undefined) {
 	const timeoutBudget = resolveSubagentTimeoutBudget(source);
 
-	if (!timeoutBudget) return {};
+	if (!timeoutBudget) return {} satisfies ChildTimeoutState;
 
-	const state: ReturnType<typeof resolveSubagentTimeoutState> = { timeoutBudget };
+	const state: ChildTimeoutState = { timeoutBudget };
 
 	applyTimeoutWarnThreshold(state, source);
 	applyTimeoutResumePolicy(state, source);
@@ -149,42 +121,29 @@ export function resolveSubagentTimeoutState(
 	return state;
 }
 
-/** The warn threshold is advisory: it rides along only when it parses. */
-function applyTimeoutWarnThreshold(
-	state: Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold">,
-	source: SubagentTimeoutSource | null | undefined,
-): void {
+function applyTimeoutWarnThreshold(state: ChildTimeoutState, source: SubagentTimeoutSource | null | undefined) {
 	const timeoutWarnThreshold = parseTimeoutWarnThreshold(source?.timeoutWarnThreshold);
 
 	if (timeoutWarnThreshold !== null) state.timeoutWarnThreshold = timeoutWarnThreshold;
 }
 
-/** The agent's `on-timeout` policy can refuse a resume after a budget kill. */
-function applyTimeoutResumePolicy(
-	state: Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold">,
-	source: SubagentTimeoutSource | null | undefined,
-): void {
+function applyTimeoutResumePolicy(state: ChildTimeoutState, source: SubagentTimeoutSource | null | undefined) {
 	if (source?.onTimeout === "block-resume") state.timeoutBlocksResume = true;
 }
 
-/**
- * A no-session child normally uses Pi's in-memory mode. A strict wrap-up needs
- * the transcript after the parent kills the first process, so persist only to
- * the existing temporary path and delete it when the run finally completes.
- */
-export function shouldPersistNoSessionForTimeoutWrapUp(source: SubagentTimeoutSource | null | undefined): boolean {
+export function shouldPersistNoSessionForTimeoutWrapUp(source: SubagentTimeoutSource | null | undefined) {
 	return resolveSubagentTimeoutState(source).timeoutWarnThreshold !== undefined;
 }
 
-export function resolveSubagentParentClosePolicy(agentDefs: AgentDefaults | null): ParentClosePolicy {
-	return agentDefs?.parentClosePolicy ?? "terminate";
+export function resolveSubagentParentClosePolicy(agentDefs: AgentDefaults | null) {
+	return (agentDefs?.parentClosePolicy ?? "terminate") satisfies ParentClosePolicy;
 }
 
-function isSchemeLikePath(value: string): boolean {
+function isSchemeLikePath(value: string) {
 	return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value) && !/^[a-zA-Z]:[\\/]/.test(value);
 }
 
-function resolveSubagentExtensionSource(source: string, baseDir: string): string {
+function resolveSubagentExtensionSource(source: string, baseDir: string) {
 	const trimmed = source.trim();
 
 	if (!trimmed) return trimmed;
@@ -200,7 +159,7 @@ function resolveSubagentExtensionSource(source: string, baseDir: string): string
 	return resolve(baseDir, trimmed);
 }
 
-export function resolveSubagentExtensions(agentDefs: AgentDefaults | null): string[] | undefined {
+export function resolveSubagentExtensions(agentDefs: AgentDefaults | null) {
 	if (!agentDefs?.extensions) return undefined;
 	const raw = agentDefs.extensions.trim().toLowerCase();
 
@@ -225,12 +184,11 @@ export function resolveSubagentExtensions(agentDefs: AgentDefaults | null): stri
 	return resolved.length > 0 ? [...new Set(resolved)] : [];
 }
 
-/** Agent frontmatter can forbid callers from overriding the configured model/thinking. */
 function applyModelOverrideLimits(
 	enforced: SubagentParamsInput,
 	params: SubagentParamsInput,
 	agentDefs: AgentDefaults | null,
-): void {
+) {
 	if (agentDefs?.allowModelOverride === false) return;
 
 	if (params.model) enforced.model = params.model;
@@ -238,21 +196,13 @@ function applyModelOverrideLimits(
 	if (params.thinking) enforced.thinking = params.thinking;
 }
 
-/**
- * forcedCwd/launchEnv are internal runtime-only overrides: the model-facing
- * tool path strips them from caller input (getRequestedChildren), so
- * preserving them here only carries trusted internal launches through.
- */
-function applyRuntimeLaunchOverrides(enforced: SubagentParamsInput, params: SubagentParamsInput): void {
+function applyRuntimeLaunchOverrides(enforced: SubagentParamsInput, params: SubagentParamsInput) {
 	if (params.forcedCwd) enforced.forcedCwd = params.forcedCwd;
 
 	if (params.launchEnv) enforced.launchEnv = params.launchEnv;
 }
 
-export function enforceAgentFrontmatter(
-	params: SubagentParamsInput,
-	agentDefs: AgentDefaults | null,
-): SubagentParamsInput {
+export function enforceAgentFrontmatter(params: SubagentParamsInput, agentDefs: AgentDefaults | null) {
 	const enforced: SubagentParamsInput = {
 		name: params.name,
 		task: params.task,

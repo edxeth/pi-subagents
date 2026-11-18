@@ -40,24 +40,21 @@ interface Parent {
 	outer: string;
 	repo: string;
 	checkout: Checkout;
-	/** The worktree root, outside the repository. */
 	root: string;
-	/** Where create.ts must put this child's worktree. */
 	expectedFolder: string;
 }
 
-function write(root: string, relativePath: string, content: string): void {
+function write(root: string, relativePath: string, content: string) {
 	const file = join(root, relativePath);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, content);
 }
 
-/** A committed repository below a fresh real-path folder, after `prepare` changed it, seen from `cwd`. */
 async function startParent(
 	files: Readonly<Record<string, string>>,
 	prepare: (repo: string, outer: string) => void = () => {},
 	cwd = "",
-): Promise<Parent> {
+) {
 	const outer = realpathSync(createTestDir());
 	const repo = createCommittedRepository(join(outer, "repo"), files);
 	prepare(repo, outer);
@@ -73,7 +70,7 @@ async function startParent(
 	};
 }
 
-async function createInput(parent: Parent, overrides: Partial<CreateWorktreeInput> = {}): Promise<CreateWorktreeInput> {
+async function createInput(parent: Parent, overrides: Partial<CreateWorktreeInput> = {}) {
 	const snapshot = await snapshotCheckout(parent.checkout, { message: "pi-subagents launch snapshot" });
 
 	return {
@@ -92,30 +89,27 @@ async function createInput(parent: Parent, overrides: Partial<CreateWorktreeInpu
 		},
 		protectedRoots: await listProtectedRoots(parent.checkout.topLevel),
 		...overrides,
-	};
+	} satisfies CreateWorktreeInput;
 }
 
-/** `git worktree list --porcelain` records of the repository, one string per worktree. */
-function worktreeRecords(repo: string): string[] {
+function worktreeRecords(repo: string) {
 	return gitOut(repo, ["worktree", "list", "--porcelain"])
 		.split("\n\n")
 		.filter((record) => record.trim() !== "");
 }
 
-function branchExists(repo: string, branch: string): boolean {
+function branchExists(repo: string, branch: string) {
 	return gitOut(repo, ["branch", "--list", branch]).trim() !== "";
 }
 
-/** An executable post-checkout hook, which `git worktree add` runs in the new checkout with the user's configuration. */
-function installPostCheckoutHook(parent: Parent, body: string): void {
+function installPostCheckoutHook(parent: Parent, body: string) {
 	const hooks = join(parent.outer, "hooks");
 	mkdirSync(hooks, { recursive: true });
 	writeFileSync(join(hooks, "post-checkout"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 	gitOut(parent.repo, ["config", "core.hooksPath", hooks]);
 }
 
-/** Nothing of the child is left: no folder, no registration, no branch, no record; the caller's claim stays. */
-function assertNothingCreated(parent: Parent): void {
+function assertNothingCreated(parent: Parent) {
 	assert.ok(!existsSync(parent.expectedFolder), `the folder ${parent.expectedFolder} must not exist`);
 	assert.equal(worktreeRecords(parent.repo).length, 1, "only the parent checkout stays registered");
 	assert.ok(!branchExists(parent.repo, BRANCH), `the branch ${BRANCH} must not exist`);

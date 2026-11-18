@@ -28,7 +28,7 @@ export interface ResumeLaunchMetadata {
 	async?: boolean;
 }
 
-function normalizeSessionFilePath(file: string): string {
+function normalizeSessionFilePath(file: string) {
 	try {
 		return resolve(file);
 	} catch {
@@ -36,18 +36,13 @@ function normalizeSessionFilePath(file: string): string {
 	}
 }
 
-function sameSessionFile(left: JsonValue | undefined, right: string): boolean {
+function sameSessionFile(left: JsonValue | undefined, right: string) {
 	const leftFile = readJsonString(left);
 
 	return leftFile !== undefined && normalizeSessionFilePath(leftFile) === normalizeSessionFilePath(right);
 }
 
-/**
- * The process and session-header cwd of a resumed or restarted child: the
- * source cwd, or for a worktree child `<worktree>/<relative cwd>`.
- * Definitions still resolve from the source cwd.
- */
-export function getResumeCwd(metadata: StoredSubagentLaunchMetadata | undefined): string | undefined {
+export function getResumeCwd(metadata: StoredSubagentLaunchMetadata | undefined) {
 	const worktree = metadata?.worktree;
 
 	if (worktree) return join(worktree.worktreePath, worktree.relativeCwd);
@@ -55,17 +50,13 @@ export function getResumeCwd(metadata: StoredSubagentLaunchMetadata | undefined)
 	return metadata?.cwd || undefined;
 }
 
-export function buildShellChangeDirectoryPrefix(cwd: string | undefined): string {
+export function buildShellChangeDirectoryPrefix(cwd: string | undefined) {
 	return cwd ? `cd ${shellEscape(cwd)} && ` : "";
 }
 
 const PARENT_CLOSE_POLICY_SCHEMA = Type.Union([Type.Literal("terminate"), Type.Literal("continue")]);
 
-/** The launch record a resume can act on: this session file plus a valid resume mode. */
-function readResumeMetadataRecord(
-	current: JsonValue,
-	sessionFile: string,
-): Omit<ResumeLaunchMetadata, "modeSource"> | null {
+function readResumeMetadataRecord(current: JsonValue, sessionFile: string) {
 	if (!isJsonObject(current) || !sameSessionFile(current.sessionFile, sessionFile) || !isResumeMode(current.mode)) {
 		return null;
 	}
@@ -80,26 +71,16 @@ function readResumeMetadataRecord(
 			: undefined,
 		blocking: readJsonBoolean(current.blocking),
 		async: readJsonBoolean(current.async),
-	};
+	} satisfies Omit<ResumeLaunchMetadata, "modeSource">;
 }
 
-/** Queue nested objects and arrays for the stack; children are visited last-first. */
-function pushNestedContainers(stack: JsonValue[], current: JsonObject | JsonValue[]): void {
+function pushNestedContainers(stack: JsonValue[], current: JsonObject | JsonValue[]) {
 	for (const child of Object.values(current)) {
 		if (child !== undefined && (Array.isArray(child) || isJsonObject(child))) stack.push(child);
 	}
 }
 
-/**
- * Find a record that names this session file and a resume mode anywhere inside
- * a JSON value, nested objects and arrays included. Historical sessions kept
- * launch details inside tool results and custom messages, not only in the
- * launch metadata entry. Children are visited last-first.
- */
-function findLaunchMetadataInValue(
-	value: JsonValue,
-	sessionFile: string,
-): Omit<ResumeLaunchMetadata, "modeSource"> | null {
+function findLaunchMetadataInValue(value: JsonValue, sessionFile: string) {
 	const stack: JsonValue[] = [value];
 	const seen = new Set<JsonObject | JsonValue[]>();
 
@@ -121,7 +102,7 @@ function findLaunchMetadataInValue(
 	return null;
 }
 
-function getParentSessionFileFromChildSession(sessionFile: string): string | null {
+function getParentSessionFileFromChildSession(sessionFile: string) {
 	try {
 		for (const entry of getEntries(sessionFile)) {
 			const parentSession = isJsonObject(entry) ? readJsonString(entry.parentSession) : undefined;
@@ -133,7 +114,7 @@ function getParentSessionFileFromChildSession(sessionFile: string): string | nul
 	return null;
 }
 
-export function resolveResumeLaunchMetadata(sessionFile: string, explicitMode?: ResumeMode): ResumeLaunchMetadata {
+export function resolveResumeLaunchMetadata(sessionFile: string, explicitMode?: ResumeMode) {
 	const launchMetadata = readSubagentLaunchMetadata(sessionFile);
 
 	if (launchMetadata) {
@@ -146,14 +127,14 @@ export function resolveResumeLaunchMetadata(sessionFile: string, explicitMode?: 
 			parentClosePolicy: launchMetadata.parentClosePolicy,
 			blocking: launchMetadata.blocking,
 			async: launchMetadata.async,
-		};
+		} satisfies ResumeLaunchMetadata;
 	}
 
 	try {
 		for (const entry of getEntries(sessionFile)) {
 			const direct = findLaunchMetadataInValue(entry, sessionFile);
 
-			if (direct) return { ...direct, modeSource: "metadata" };
+			if (direct) return { ...direct, modeSource: "metadata" } satisfies ResumeLaunchMetadata;
 		}
 	} catch {}
 
@@ -164,19 +145,16 @@ export function resolveResumeLaunchMetadata(sessionFile: string, explicitMode?: 
 			for (const entry of getEntries(parentSession)) {
 				const parentMetadata = findLaunchMetadataInValue(entry, sessionFile);
 
-				if (parentMetadata) return { ...parentMetadata, modeSource: "metadata" };
+				if (parentMetadata) return { ...parentMetadata, modeSource: "metadata" } satisfies ResumeLaunchMetadata;
 			}
 		} catch {}
 	}
 
-	// Persisted launch metadata is authoritative. The explicit mode argument is
-	// only a fallback when no metadata can be inferred, matching the
-	// subagent_resume tool description.
-	if (explicitMode) return { mode: explicitMode, modeSource: "explicit" };
+	if (explicitMode) return { mode: explicitMode, modeSource: "explicit" } satisfies ResumeLaunchMetadata;
 
-	return { mode: "interactive", modeSource: "fallback" };
+	return { mode: "interactive", modeSource: "fallback" } satisfies ResumeLaunchMetadata;
 }
 
-export function buildResumePiArgs(sessionFile: string, mode: ResumeMode = "background"): string[] {
+export function buildResumePiArgs(sessionFile: string, mode: ResumeMode = "background") {
 	return mode === "background" ? ["-p", "--session", sessionFile] : ["--session", sessionFile];
 }

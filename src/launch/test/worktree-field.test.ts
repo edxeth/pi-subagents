@@ -26,8 +26,7 @@ function loadDefinition(frontmatter: string) {
 	return loadAgentDefaultsForTest("tester");
 }
 
-/** Write one roster agent per name with the given extra frontmatter, and return the rendered roster. */
-function renderRoster(agents: Readonly<Record<string, string>>): string {
+function renderRoster(agents: Readonly<Record<string, string>>) {
 	const configDir = join(createTestDir(), "agent-root");
 	mkdirSync(join(configDir, "agents"), { recursive: true });
 	process.env.PI_CODING_AGENT_DIR = configDir;
@@ -42,8 +41,7 @@ function renderRoster(agents: Readonly<Record<string, string>>): string {
 	return renderAgentListReminderForTest(getAgentListEntriesForTest("/tmp"));
 }
 
-/** The roster block of one agent: its entry line up to the next entry or the end of the roster. */
-function rosterBlock(roster: string, name: string): string {
+function rosterBlock(roster: string, name: string) {
 	const start = roster.indexOf(`- \`${name}\`:`);
 	assert.ok(start >= 0, `the roster lists ${name}`);
 	const end = roster.slice(start + 1).search(/\n\n- `|\n<\/subagent-roster>/);
@@ -67,7 +65,6 @@ void describe("worktree field", () => {
 		assert.equal(loadDefinition("model: provider/model")?.worktree, undefined);
 	});
 
-	// A typo must not silently turn isolation off (README "Frontmatter reference", row worktree).
 	void it("fails to load on any other value, naming the value and the file", () => {
 		assert.throws(
 			() => loadDefinition("worktree: ture"),
@@ -155,7 +152,6 @@ void describe("worktree field", () => {
 		assert.notEqual(getAgentListSignatureForTest(getAgentListEntriesForTest("/tmp")), before);
 	});
 
-	// The VF pre-flight needs a repository with a commit; a dirty tree is fine (README "LLM-as-a-verifier").
 	void it("tells the parent what an llm-as-a-verifier launch needs from Git", () => {
 		const roster = renderRoster({ verified: "llm-as-a-verifier: true\n" });
 

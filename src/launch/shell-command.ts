@@ -14,45 +14,24 @@ import { buildShellChangeDirectoryPrefix } from "./resume.ts";
 
 export interface InteractiveShellCommandInput {
 	cwd?: string;
-	/** Raw pi argv (unescaped); the capsule carries it as structured data. */
 	piArgs: string[];
-	/** Controlled launch overrides: frontmatter `env:` plus PI_* control vars. */
 	envOverrides: Record<string, string>;
-	/** Agent frontmatter `deny-env` spec; unioned with PI_SUBAGENT_ENV_DENY. */
 	denyEnv?: string;
 	doneSentinelFile: string;
-	/**
-	 * Ask the launcher to acknowledge the child's start in marker files next to
-	 * the done sentinel (`.spawned`, `.spawn-failed`). Only a launch that waits
-	 * for them sets this; other capsules carry no marker paths.
-	 */
 	acknowledgeSpawn?: boolean;
 }
 
-export interface InteractiveShellCommand {
-	/** The pane command contains control syntax and paths, never private launch data. */
+interface InteractiveShellCommand {
 	command: string;
 	capsulePath: string;
-	/**
-	 * Delete the capsule. Call only when the launch failed before the pane's
-	 * launcher could consume it; after a successful send the pane owns the file.
-	 */
 	dispose: () => void;
 }
 
-export function getRunChildLauncherPath(): string {
+export function getRunChildLauncherPath() {
 	return join(dirname(fileURLToPath(import.meta.url)), "run-child.mjs");
 }
 
-/**
- * Build the single interactive launch command used by initial launch, resume,
- * and timeout wrap-up.
- *
- * The observable pane command carries only the sentinel trap, the cd prefix,
- * and launcher invocation. The pi argv and the environment travel
- * inside the one-shot capsule, which the launcher unlinks before spawning.
- */
-export function buildInteractiveShellCommand(input: InteractiveShellCommandInput): InteractiveShellCommand {
+export function buildInteractiveShellCommand(input: InteractiveShellCommandInput) {
 	const invocation = getPiInvocation(input.piArgs);
 
 	const capsule: EnvCapsule = {
@@ -74,15 +53,12 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 	const capsulePath = writeEnvCapsule(capsule);
 
 	const sentinel = buildInteractiveSentinelShellCommands(input.doneSentinelFile);
-	// Compiled Bun apps need runtime mode to execute a script instead of their bundled entrypoint.
-	// It is also safe for ordinary Bun, so detection does not depend on the executable name.
-	// The flag stays on the launcher: the child environment comes from the capsule written above.
-	const runtimePrefix = process.versions.bun ? "env BUN_BE_BUN=1 " : "";
-	const launcher = `${runtimePrefix}${shellEscape(process.execPath)} ${shellEscape(getRunChildLauncherPath())} ${shellEscape(capsulePath)}`;
+	const bunRuntimeModePrefix = process.versions.bun ? "env BUN_BE_BUN=1 " : "";
+	const launcher = `${bunRuntimeModePrefix}${shellEscape(process.execPath)} ${shellEscape(getRunChildLauncherPath())} ${shellEscape(capsulePath)}`;
 
 	const command =
 		`trap ${shellEscape(sentinel.exitTrap)} EXIT; ` +
 		`${buildShellChangeDirectoryPrefix(input.cwd)}${launcher}; ${sentinel.direct}`;
 
-	return { command, capsulePath, dispose: () => disposeEnvCapsule(capsulePath) };
+	return { command, capsulePath, dispose: () => disposeEnvCapsule(capsulePath) } satisfies InteractiveShellCommand;
 }

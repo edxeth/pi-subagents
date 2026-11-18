@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-function expandHomeDir(path: string): string {
+function expandHomeDir(path: string) {
 	if (path === "~") return homedir();
 
 	if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
@@ -9,7 +9,7 @@ function expandHomeDir(path: string): string {
 	return path;
 }
 
-export function parseEnvString(env: string | undefined): Record<string, string> {
+export function parseEnvString(env: string | undefined) {
 	if (!env?.trim()) return {};
 	const entries: [string, string][] = [];
 
@@ -30,7 +30,7 @@ export function parseEnvString(env: string | undefined): Record<string, string> 
 	return Object.fromEntries(entries);
 }
 
-export function getEnvAgentConfigDir(env: string | undefined): string | null {
+export function getEnvAgentConfigDir(env: string | undefined) {
 	const configDir = parseEnvString(env).PI_CODING_AGENT_DIR;
 
 	return configDir ? expandHomeDir(configDir) : null;

@@ -9,7 +9,7 @@ import {
 	writeEnvCapsule,
 } from "../env-capsule.ts";
 
-function capsuleDirOf(capsulePath: string): string {
+function capsuleDirOf(capsulePath: string) {
 	return capsulePath.slice(0, capsulePath.lastIndexOf("/"));
 }
 

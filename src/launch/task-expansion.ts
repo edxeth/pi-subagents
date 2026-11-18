@@ -24,11 +24,11 @@ export interface SubagentTaskExpansionOptions {
 	cwd: string;
 }
 
-function containsPosition(ranges: Array<{ start: number; end: number }>, index: number): boolean {
+function containsPosition(ranges: Array<{ start: number; end: number }>, index: number) {
 	return ranges.some((range) => index >= range.start && index < range.end);
 }
 
-function formatShellOutput(stdout: string, stderr: string): string {
+function formatShellOutput(stdout: string, stderr: string) {
 	const parts: string[] = [];
 
 	if (stdout.trim()) parts.push(stdout.trim());
@@ -41,13 +41,13 @@ function formatShellOutput(stdout: string, stderr: string): string {
 		: output;
 }
 
-function shellStatus(error: ExecException): string {
+function shellStatus(error: ExecException) {
 	if (error.killed) return error.signal ? `timed out (${error.signal})` : "timed out";
 
 	return Number.isInteger(error.code) ? `failed with code ${error.code}` : "failed";
 }
 
-function shellFailureDetail(output: string, message: string | undefined): string {
+function shellFailureDetail(output: string, message: string | undefined) {
 	if (output) return `\n${output}`;
 
 	if (message) return `\n${message}`;
@@ -55,13 +55,12 @@ function shellFailureDetail(output: string, message: string | undefined): string
 	return "";
 }
 
-function formatShellFailure(command: string, error: ExecException, output: string): string {
+function formatShellFailure(command: string, error: ExecException, output: string) {
 	return `[task shell ${shellStatus(error)}: ${command}${shellFailureDetail(output, error.message)}]`;
 }
 
-/** Runs one shell command; a failure is folded into the returned text, never rejected. */
-function runTaskExpansionCommand(command: string, cwd: string): Promise<string> {
-	return new Promise((resolve) => {
+function runTaskExpansionCommand(command: string, cwd: string) {
+	return new Promise<string>((resolve) => {
 		exec(
 			command,
 			{
@@ -87,11 +86,11 @@ interface FencePlaceholders {
 	placeholders: TaskExpansionPlaceholder[];
 }
 
-function fenceMarker(match: RegExpExecArray): string {
+function fenceMarker(match: RegExpExecArray) {
 	return match[1]?.trim() ?? "";
 }
 
-function collectFencePlaceholders(task: string): FencePlaceholders {
+function collectFencePlaceholders(task: string) {
 	const fenceRanges: Array<{ start: number; end: number }> = [];
 	const placeholders: TaskExpansionPlaceholder[] = [];
 
@@ -129,13 +128,10 @@ function collectFencePlaceholders(task: string): FencePlaceholders {
 		FENCE_OPEN_PATTERN.lastIndex = end;
 	}
 
-	return { fenceRanges, placeholders };
+	return { fenceRanges, placeholders } satisfies FencePlaceholders;
 }
 
-function collectInlinePlaceholders(
-	task: string,
-	fenceRanges: Array<{ start: number; end: number }>,
-): TaskExpansionPlaceholder[] {
+function collectInlinePlaceholders(task: string, fenceRanges: Array<{ start: number; end: number }>) {
 	const placeholders: TaskExpansionPlaceholder[] = [];
 
 	for (const match of task.matchAll(DYNAMIC_INLINE_PATTERN)) {
@@ -157,7 +153,7 @@ function collectInlinePlaceholders(
 	return placeholders;
 }
 
-async function collectReplacements(task: string, cwd: string): Promise<TaskExpansionReplacement[]> {
+async function collectReplacements(task: string, cwd: string) {
 	const { fenceRanges, placeholders: fencePlaceholders } = collectFencePlaceholders(task);
 
 	const placeholders = [...fencePlaceholders, ...collectInlinePlaceholders(task, fenceRanges)].toSorted(
@@ -179,7 +175,7 @@ async function collectReplacements(task: string, cwd: string): Promise<TaskExpan
 	return replacements;
 }
 
-export async function expandSubagentTask(task: string, options: SubagentTaskExpansionOptions): Promise<string> {
+export async function expandSubagentTask(task: string, options: SubagentTaskExpansionOptions) {
 	if (!options.enabled) return task;
 
 	if (!task.includes("!`") && !task.includes("```!")) return task;

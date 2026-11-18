@@ -10,39 +10,33 @@ import {
 } from "../../../test/support/process-groups.ts";
 import { assert } from "../../../test/support/index.ts";
 
-/** A group id no real process uses in these injected-probe cases. */
 const INJECTED_GROUP = 4242;
 
 const INJECTED_PID = 4243;
 
-/** `ps -A -o pgid= -o stat=` rows (Linux procps form) without any member of the injected group. */
 const TABLE_WITHOUT_GROUP = "    1 Ss\n 9000 S+\n 9001 Ssl\n";
 
-/** The injected group still holds a zombie: a member, so not proof. */
 const TABLE_WITH_ZOMBIE_MEMBER = `    1 Ss\n ${INJECTED_GROUP} Z\n 9000 S+\n`;
 
 const TABLE_WITH_LIVE_MEMBER = `    1 Ss\n ${INJECTED_GROUP} S\n 9000 S+\n`;
 
-/** A row this parser cannot read makes the whole listing unreadable. */
 const UNREADABLE_TABLE = "    1 Ss\ngarbage\n";
 
-function errorWithCode(code: string): Error {
+function errorWithCode(code: string) {
 	return Object.assign(new Error(code), { code });
 }
 
-/** "exists" succeeds; any other answer is thrown as an error with that code. */
-function answer(code: string): true {
-	if (code === "exists") return true;
+function answer(code: string) {
+	if (code === "exists") return true as const;
 
 	throw errorWithCode(code);
 }
 
-/** A probe where `kill(pid, 0)` answers with `pidAnswer` and `kill(-pgid, 0)` with `groupAnswer` ("exists" or an error code). */
-function probeAnswering(pidAnswer: string, groupAnswer: string): ProcessProbe {
+function probeAnswering(pidAnswer: string, groupAnswer: string) {
 	return {
 		platform: process.platform,
 		kill: (pid: number) => answer(pid < 0 ? groupAnswer : pidAnswer),
-	};
+	} satisfies ProcessProbe;
 }
 
 void describe("proof of stop", () => {
@@ -83,12 +77,10 @@ void describe("proof of stop", () => {
 			await isProcessProvenGone({ pid: INJECTED_PID, pgid: INJECTED_GROUP }, { processProbe: probe }),
 			false,
 		);
-		// A real process of another user: PID 1 answers EPERM to a non-root caller and is alive for root.
 		assert.equal(await isProcessProvenGone({ pid: 1, pgid: 1 }), false);
 	});
 
 	void it("proves a process gone only from a listing that ran and shows no member of its group", async () => {
-		// The kernel reports neither the PID nor the group, so the listing alone decides each case.
 		const probe = probeAnswering("ESRCH", "ESRCH");
 		const identity = { pid: INJECTED_PID, pgid: INJECTED_GROUP };
 		const listedArgs: Array<readonly string[]> = [];
@@ -136,7 +128,6 @@ void describe("proof of stop", () => {
 			readProcessTable: () => Promise.resolve(TABLE_WITHOUT_GROUP),
 		};
 
-		// Control: a usable identity with these answers is proven gone.
 		assert.equal(await isProcessProvenGone({ pid: INJECTED_PID, pgid: INJECTED_GROUP }, options), true);
 
 		for (const identity of [

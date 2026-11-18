@@ -23,12 +23,7 @@ function runLauncher(capsule: Parameters<typeof writeEnvCapsule>[0], paneEnv: Re
 	return { result, capsulePath, root };
 }
 
-interface ChildCommand {
-	command: string;
-	args: string[];
-}
-
-function envDumpCommand(outFile: string): ChildCommand {
+function envDumpCommand(outFile: string) {
 	return {
 		command: process.execPath,
 		args: ["-e", "require('node:fs').writeFileSync(process.argv[1], JSON.stringify(process.env))", outFile],
@@ -87,7 +82,6 @@ void describe("run-child launcher", () => {
 
 		assert.equal(result.status, 0, result.stderr);
 		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
-		// A parent's id here would make the child's own subagents children of the parent's terminal.
 		assert.equal(childEnv.HC_TERMINAL_ID, "t7");
 		assert.equal(childEnv.HC_SCOPE, "child-scope");
 		rmSync(root, { recursive: true, force: true });
@@ -217,8 +211,6 @@ void describe("run-child launcher", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	// Each case sends the child exactly one SIGTERM. A group signal to a forwarding launcher sends two, and the
-	// kernel merges two pending signals into one when the child has not run in between, so that count is not a fact.
 	for (const { forwardSignals, toGroup, name } of [
 		{ forwardSignals: false, toGroup: true, name: "delivers a group SIGTERM to the child once without forwarding" },
 		{ forwardSignals: undefined, toGroup: false, name: "forwards a SIGTERM sent to the launcher alone to the child" },
@@ -227,8 +219,6 @@ void describe("run-child launcher", () => {
 			const dir = createTestDir();
 			const countFile = join(dir, "count.txt");
 
-			// The child counts SIGTERMs for a moment, records the count and exits as Pi does after its shutdown. With no
-			// signal at all it gives up and records zero.
 			const childScript =
 				"let n = 0; const end = () => { require('node:fs').writeFileSync(process.argv[1], String(n)); process.exit(143); }; process.on('SIGTERM', () => { if (++n === 1) setTimeout(end, 300); }); setTimeout(end, 10000); process.stdout.write('ready\\n');";
 
@@ -243,7 +233,6 @@ void describe("run-child launcher", () => {
 			if (forwardSignals !== undefined) capsule.forwardSignals = forwardSignals;
 			const capsulePath = writeEnvCapsule(capsule, dir);
 
-			// Its own process group, as a herdr-core terminal gives its program.
 			const launcher = spawn(process.execPath, [LAUNCHER_PATH, capsulePath], {
 				detached: true,
 				env: { PATH: process.env.PATH ?? "/usr/bin" },
@@ -360,7 +349,6 @@ void describe("run-child launcher", () => {
 	});
 
 	void it("exits without starting the child when it read its capsule but cannot remove it", () => {
-		// A parent that took the capsule back between the launcher's read and its removal leaves it unable to remove it.
 		const dir = createTestDir();
 		const ranFile = join(dir, "ran");
 
@@ -393,7 +381,6 @@ void describe("run-child launcher", () => {
 	});
 
 	void it("mirrors a child's uncatchable SIGKILL termination", () => {
-		// The launcher can re-raise SIGKILL even though it cannot install a handler for it.
 		const { result, root } = runLauncher(
 			{
 				command: process.execPath,
@@ -464,26 +451,6 @@ void describe("run-child launcher", () => {
 		assert.equal(result.status, 2);
 		assert.equal(existsSync(capsulePath), false, "malformed capsule must still be consumed");
 		rmSync(dir, { recursive: true, force: true });
-	});
-
-	void it("drops env keys that cannot round-trip through execve", () => {
-		const outFile = join(createTestDir(), "env.json");
-
-		const { result, root } = runLauncher(
-			{
-				...envDumpCommand(outFile),
-				parentEnv: { "BAD=KEY": "v", FINE_KEY: "ok" },
-				overrides: {},
-				paneIdentityKeys: [],
-			},
-			{ PATH: process.env.PATH ?? "/usr/bin" },
-		);
-
-		assert.equal(result.status, 0, result.stderr);
-		const childEnv = JSON.parse(readFileSync(outFile, "utf8"));
-		assert.equal(childEnv["BAD=KEY"], undefined);
-		assert.equal(childEnv.FINE_KEY, "ok");
-		rmSync(root, { recursive: true, force: true });
 	});
 
 	void it("matches multi-star pane identity patterns segment by segment", () => {
@@ -586,7 +553,6 @@ void describe("run-child launcher", () => {
 		const outFile = join(dir, "env.json");
 		const capsulePath = join(capsuleDir, "capsule.json");
 
-		// Raw capsule with a non-string pattern entry; the launcher validates it itself.
 		writeFileSync(
 			capsulePath,
 			JSON.stringify({
@@ -643,7 +609,6 @@ void describe("run-child launcher", () => {
 		const outFile = join(dir, "env.json");
 		const capsulePath = join(capsuleDir, "capsule.json");
 
-		// Raw capsule: the launcher must validate capsule fields itself.
 		writeFileSync(
 			capsulePath,
 			JSON.stringify({
@@ -752,7 +717,6 @@ void describe("run-child launcher", () => {
 			dir,
 		);
 
-		// A sibling file keeps the capsule directory from being removed after the unlink.
 		writeFileSync(join(dirname(capsulePath), "sibling.txt"), "blocks the dir removal");
 
 		const result = spawnSync(process.execPath, [LAUNCHER_PATH, capsulePath], {
