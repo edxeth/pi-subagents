@@ -73,6 +73,11 @@ export async function cacheWarmingSession(
 		leaves?: "child" | "job" | "nothing";
 		/** The global `cacheWarming` setting; "unset" leaves Pi's own default ("idle" since Pi 1.5.1). */
 		cacheWarming?: "streaming" | "idle" | "off" | "unset";
+		/**
+		 * Pi's own warmer runs as under "idle" and so keeps warming after the run settles, while extensions still read
+		 * "streaming" from the settings: a Pi that warms waits itself, with Pi's real warmer.
+		 */
+		piWarmsWaits?: boolean;
 	} = {},
 ) {
 	t.mock.method(globalThis, "fetch", () => {
@@ -105,6 +110,9 @@ export async function cacheWarmingSession(
 	const cacheWarming = options.cacheWarming ?? "streaming";
 
 	if (cacheWarming !== "unset") settings.setCacheWarmingMode(cacheWarming);
+
+	// Pi's warmer reads the mode through this method; extensions read the raw settings through getSettings().
+	if (options.piWarmsWaits) t.mock.method(settings, "getCacheWarmingMode", () => "idle");
 
 	const model: Model<Api> = {
 		id: "offline",
@@ -163,7 +171,11 @@ export async function cacheWarmingSession(
 	outstandingWork.running.clear();
 	const manager = SessionManager.inMemory(dir);
 
-	const rosterId = manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
+	// Pi rebuilds custom messages on every projection, so its own warmer finds a context with the roster changed
+	// (README: in a session with the subagent roster Pi's idle warmer stops when the run ends). Leave it out there.
+	const rosterId = options.piWarmsWaits
+		? undefined
+		: manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
 
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
@@ -234,7 +246,8 @@ export async function cacheWarmingSession(
 						return {
 							content: [{ type: "text", text: "started" }],
 							details: {},
-							terminate: true,
+							// Pi's own warmer keeps only a context that the run's last request sent: end with a reply.
+							terminate: !options.piWarmsWaits,
 						};
 					},
 				});
@@ -246,21 +259,25 @@ export async function cacheWarmingSession(
 					streamSimple(m, requestContext, streamOptions = {}) {
 						const stream = new AssistantMessageEventStream();
 
+						const replies = options.piWarmsWaits === true && requestContext.messages.at(-1)?.role === "toolResult";
+
 						const message: AssistantMessage = {
 							role: "assistant",
 							api: m.api,
 							provider: m.provider,
 							model: m.id,
 							timestamp: Date.now(),
-							stopReason: "toolUse",
-							content: [
-								{
-									type: "toolCall",
-									id: `call-${calls.length}`,
-									name: "mock_delegate",
-									arguments: {},
-								},
-							],
+							stopReason: replies ? "stop" : "toolUse",
+							content: replies
+								? [{ type: "text", text: "Delegated." }]
+								: [
+										{
+											type: "toolCall",
+											id: `call-${calls.length}`,
+											name: "mock_delegate",
+											arguments: {},
+										},
+									],
 							usage: parentUsage,
 						};
 
@@ -282,7 +299,7 @@ export async function cacheWarmingSession(
 									options: streamOptions,
 									payload: transformed ?? payload,
 								});
-								stream.push({ type: "done", reason: "toolUse", message });
+								stream.push({ type: "done", reason: replies ? "stop" : "toolUse", message });
 								stream.end(message);
 							} catch (error) {
 								stream.push({
@@ -391,7 +408,12 @@ export async function cacheWarmingSession(
 		},
 		calls,
 		state,
-		rosterId,
+		/** The roster message the session starts with; `piWarmsWaits` sessions have none. */
+		get rosterId() {
+			assert.ok(rosterId, "this session has no roster");
+
+			return rosterId;
+		},
 		/** The background job the delegate left running (`leaves: "job"`). */
 		get job() {
 			assert.ok(job, "the delegate left no job");

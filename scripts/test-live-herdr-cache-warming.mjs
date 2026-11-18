@@ -11,6 +11,12 @@
  * parent session holds at least two back-to-back delegated warm entries and then ends the wait; the screen below the
  * phase's marker must then show exactly one `Cache warmed` line, and its cost must equal the sum of the wait's warms.
  *
+ * PI_SUBAGENT_LIVE_PI_WARMS_WAITS=1 runs the background-job wait against a Pi whose own warmer keeps waits warm, as a
+ * later Pi might: a fixture extension makes Pi's warmer run as under "idle" (pi-subagents still reads "streaming") and
+ * keeps Pi's custom-message objects stable across projections, which Pi 1.5.2's warmer needs to see an unchanged context
+ * in a session with the subagent roster, and the model's cache-write price is raised so Pi's 15% idle estimate pays.
+ * Both warmers then race for real; every warm cycle of the wait must hold exactly one warm, from either side.
+ *
  * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking], a model with a cache
  * lifetime of at least 60 s and an API that delegated warming supports. PI_SUBAGENT_LIVE_CACHE_PROMPT_TOKENS sets the
  * appended prompt size (default 200000): its cache miss must cost at least $0.05 more than two
@@ -46,6 +52,42 @@ const USAGE_ENTRY = "subagent_cache_warm_usage";
 
 const CHILD_NAME = "cache-warm-child";
 
+const PI_WARMS_WAITS = process.env.PI_SUBAGENT_LIVE_PI_WARMS_WAITS === "1";
+
+/** Two warms closer than this belong to one cycle; cycles are 50 s apart. */
+const SAME_CYCLE_MS = 25_000;
+
+const PI_WARMS_WAITS_FIXTURE = [
+	'import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";',
+	"",
+	"// Pi's own warmer reads the mode from the file-backed settings; pi-subagents reads an in-memory copy.",
+	"const mode = SettingsManager.prototype.getCacheWarmingMode;",
+	"SettingsManager.prototype.getCacheWarmingMode = function () {",
+	"  const value = mode.call(this);",
+	'  return typeof this.storage?.globalSettingsPath === "string" && value === "streaming" ? "idle" : value;',
+	"};",
+	"",
+	"// Pi rebuilds custom messages on every projection; keep one object per entry so Pi's warmer sees the same context.",
+	"const stable = new WeakMap();",
+	"const project = SessionManager.prototype.buildSessionProjection;",
+	"SessionManager.prototype.buildSessionProjection = function () {",
+	"  const projection = project.call(this);",
+	"  const swaps = new Map();",
+	"  for (const entry of projection.entries) {",
+	'    if (entry.sourceEntry.type !== "custom_message") continue;',
+	"    const kept = stable.get(entry.sourceEntry);",
+	"    if (!kept) { stable.set(entry.sourceEntry, entry.messages); continue; }",
+	"    entry.messages.forEach((message, index) => kept[index] && swaps.set(message, kept[index]));",
+	"    entry.messages = kept;",
+	"  }",
+	"  projection.messages = projection.messages.map((message) => swaps.get(message) ?? message);",
+	"  return projection;",
+	"};",
+	"",
+	"export default function () {}",
+	"",
+].join("\n");
+
 function configure(ctx) {
 	const settingsPath = join(ctx.configDir, "settings.json");
 	const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) : {};
@@ -67,6 +109,9 @@ function configure(ctx) {
 		...models.providers[provider].modelOverrides[id],
 		promptCache: { short: CACHE_TTL_SECONDS },
 	};
+
+	// Pi prices an idle refresh at a 15% chance of a next request; a high write price makes it pay.
+	if (PI_WARMS_WAITS) models.providers[provider].modelOverrides[id].cost = { cacheWrite: 10, tiers: [] };
 	writeFileSync(modelsPath, JSON.stringify(models, null, "\t"));
 
 	// The ledger rows are mostly numbers: about two characters per token (measured with Claude Haiku 5.5).
@@ -81,6 +126,8 @@ function configure(ctx) {
 
 	const promptFile = join(ctx.tmpRoot, "reference-ledger.md");
 	writeFileSync(promptFile, rows.join("\n"));
+
+	if (PI_WARMS_WAITS) writeFileSync(join(ctx.tmpRoot, "pi-warms-waits.ts"), PI_WARMS_WAITS_FIXTURE);
 
 	// The async child stays busy until its run is aborted (scripts/AGENTS.md: a stalling fixture).
 	writeFileSync(
@@ -267,9 +314,40 @@ async function askForTool(ctx, pi, prompt, marker, toolName) {
 	}
 }
 
+/** Pi's own and this extension's warms of the wait after `marker`: never two in one cycle, and Pi's took part. */
+function assertOneWarmerPerCycle(ctx, marker) {
+	const entries = parentSession(ctx, marker);
+	const start = entries.findLastIndex((entry) => assistantSaid(entry, marker));
+	const after = entries.slice(start + 1);
+	const end = after.findIndex(shown);
+
+	const warms = (end < 0 ? after : after.slice(0, end))
+		.filter(
+			(entry) =>
+				(entry.type === "usage" && entry.kind === "cache_warm") ||
+				(entry.type === "custom" && entry.customType === USAGE_ENTRY && !entry.data.cancelled && !entry.data.failed),
+		)
+		.map((entry) => ({ at: Date.parse(entry.timestamp), by: entry.type === "usage" ? "pi" : "pi-subagents" }));
+
+	for (let index = 1; index < warms.length; index += 1) {
+		if (warms[index].at - warms[index - 1].at < SAME_CYCLE_MS)
+			throw new Error(`two warms in one cycle: ${JSON.stringify(warms)}`);
+	}
+
+	if (warms.length < 2) throw new Error(`expected at least two warms in the wait, got ${JSON.stringify(warms)}`);
+
+	const trace = readFileSync(join(ctx.tmpRoot, "subagent-trace.log"), "utf8");
+
+	if (!trace.includes("cache-warming.native-warms-waits"))
+		throw new Error(`Pi's own warmer never decided during the wait; warms: ${JSON.stringify(warms)}`);
+
+	console.log(`Pi warms waits: one warm per cycle, ${warms.map((warm) => warm.by).join(", ")}`);
+}
+
 async function runLive(ctx, space, promptFile) {
 	const token = `${Date.now().toString(36)}${process.pid}`;
-	const pi = await space.startPi(ctx, { args: ["--append-system-prompt", promptFile] });
+	const fixture = PI_WARMS_WAITS ? ["-e", join(ctx.tmpRoot, "pi-warms-waits.ts")] : [];
+	const pi = await space.startPi(ctx, { args: ["--append-system-prompt", promptFile, ...fixture] });
 
 	const jobMarker = `JOB_STARTED_${token}`;
 	await askForTool(
@@ -280,6 +358,14 @@ async function runLive(ctx, space, promptFile) {
 		jobMarker,
 		"background_command",
 	);
+
+	if (PI_WARMS_WAITS) {
+		await waitForReply(ctx, pi, `JOB_DONE_${token}`, "the job exit reply");
+		assertOneWarmerPerCycle(ctx, jobMarker);
+
+		return;
+	}
+
 	await waitForTwoWarms(ctx, jobMarker, "background job");
 	await waitForReply(ctx, pi, `JOB_DONE_${token}`, "the job exit reply");
 	assertOneMergedLine(ctx, pi, jobMarker, "background job");

@@ -482,23 +482,107 @@ void test("a replacement session does not inherit the old session's active run",
 	lifecycle.dispose();
 });
 
-// Pi 1.5.2 stops its own warmer when a run settles. If a later Pi warms waits itself, the supplement must step aside,
-// or every wait is warmed twice. (Pi's decisions during a run are covered by the provider suite's native-warming test.)
-void test("a warming decision from Pi after settlement stops the delegated wait and says so", async (t) => {
-	const h = await cacheWarmingSession(t);
-	assert.equal(h.session.isIdle, true);
+/** The warms a session recorded: Pi's own (`usage` entries) and this extension's (`custom` entries). */
+function recordedWarms(h: Awaited<ReturnType<typeof cacheWarmingSession>>) {
+	const branch = h.manager.getBranch();
 
-	// What Pi's own warmer emits before a refresh, here after the run settled.
-	await h.session.extensionRunner.emitCacheWarmingDecision({
-		type: "cache_warming_decision",
-		action: "warm",
-		warmCost: 0.1,
-		missCost: 1.25,
-		continuationProbability: 0.15,
-	});
+	return {
+		native: branch.filter((entry) => entry.type === "usage" && entry.kind === "cache_warm").length,
+		delegated: branch.filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
+			.length,
+	};
+}
+
+// Pi 1.5.2 stops its own warmer when a run settles. If a later Pi warms waits itself, exactly one of the two may warm
+// each wait, never both. (Pi's decisions during a run are covered by the provider suite's native-warming test.)
+void test("when Pi's real warmer keeps a wait warm and decides first, only Pi warms it", async (t) => {
+	const h = await cacheWarmingSession(t, { piWarmsWaits: true });
+	assert.equal(h.session.isIdle, true);
+	const before = h.calls.length;
+
+	for (const cycle of [1, 2, 3]) {
+		// oxlint-disable-next-line no-await-in-loop -- each cycle follows the previous refresh.
+		await h.tick(270_000);
+		assert.equal(h.calls.length, before + cycle, `one warm request in cycle ${cycle}`);
+		assert.deepEqual(recordedWarms(h), { native: cycle, delegated: 0 }, `Pi warmed cycle ${cycle} alone`);
+	}
 
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "native-warms-waits" });
-	assert.match(h.notices.join("\n"), /stopped its delegated warming to avoid paying twice/);
-	await h.tick(300_000);
-	assert.equal(h.calls.length, 1, "no delegated warm follows");
+	assert.deepEqual(h.notices, [], "the hand-over needs nothing from the user, so nothing is shown");
+});
+
+void test("when Pi's real warmer keeps a wait warm but this wait warmed first, Pi is vetoed and only this wait warms", async (t) => {
+	// Hold Pi's own decision (priced at Pi's idle probability) until this wait's warm has gone out.
+	let release: (() => void) | undefined;
+
+	const piDecisionGate = new Promise<void>((done) => {
+		release = done;
+	});
+
+	const h = await cacheWarmingSession(t, {
+		piWarmsWaits: true,
+		extension: (pi) => {
+			pi.on("cache_warming_decision", async (event) => {
+				if (event.continuationProbability < 1) await piDecisionGate;
+			});
+		},
+	});
+
+	const before = h.calls.length;
+
+	await h.tick(270_000);
+	assert.deepEqual(recordedWarms(h), { native: 0, delegated: 1 });
+	release?.();
+	await h.tick(0);
+	assert.equal(h.calls.length, before + 1, "Pi's vetoed warm never went out");
+	assert.deepEqual(h.session.cacheWarmingStatus, {
+		state: "inactive",
+		reason: "stopped by extension",
+		decision: h.session.cacheWarmingStatus?.decision,
+		extensionOverride: true,
+	});
+
+	for (const cycle of [2, 3]) {
+		// oxlint-disable-next-line no-await-in-loop -- each cycle follows the previous refresh.
+		await h.tick(270_000);
+		assert.equal(h.calls.length, before + cycle, `one warm request in cycle ${cycle}`);
+		assert.deepEqual(recordedWarms(h), { native: 0, delegated: cycle });
+	}
+
+	assert.deepEqual(h.notices, [], "the hand-over needs nothing from the user, so nothing is shown");
+});
+
+void test("when Pi's real warmer decides while this wait's own decision is still pending, only Pi warms", async (t) => {
+	// Hold both decisions, then let Pi's finish first: this wait has not sent anything yet, so it must give way.
+	let releasePi: (() => void) | undefined;
+	let releaseOwn: (() => void) | undefined;
+
+	const piGate = new Promise<void>((done) => {
+		releasePi = done;
+	});
+
+	const ownGate = new Promise<void>((done) => {
+		releaseOwn = done;
+	});
+
+	const h = await cacheWarmingSession(t, {
+		piWarmsWaits: true,
+		extension: (pi) => {
+			pi.on("cache_warming_decision", async (event) => {
+				await (event.continuationProbability < 1 ? piGate : ownGate);
+			});
+		},
+	});
+
+	const before = h.calls.length;
+
+	await h.tick(270_000);
+	assert.equal(h.calls.length, before, "both decisions are pending");
+	releasePi?.();
+	await h.tick(0);
+	releaseOwn?.();
+	await h.tick(0);
+	assert.equal(h.calls.length, before + 1);
+	assert.deepEqual(recordedWarms(h), { native: 1, delegated: 0 });
+	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "native-warms-waits" });
 });

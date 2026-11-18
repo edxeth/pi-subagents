@@ -41,10 +41,13 @@ export function registerCacheWarmingLifecycle(
 	const ownDecisions = new WeakSet<CacheWarmingDecisionEvent>();
 	/** Pi's own warmer decided after a run settled, so it keeps waits warm itself; set for the rest of the process. */
 	let nativeWarmsWaits = false;
+	/** This wait already sent a warm request, so Pi's own warm for it would be a second one. */
+	let warmSent = false;
 
 	/** The cause becomes the scheduler's queryable stop reason; callers outside Pi events may omit it. */
 	function invalidate(cause?: string): void {
 		captured = undefined;
+		warmSent = false;
 		settledPrompt = undefined;
 		acceptingRequests = false;
 		warmer.cancel(cause);
@@ -126,17 +129,20 @@ export function registerCacheWarmingLifecycle(
 		}),
 		pi.on("cache_warming_decision", (event) => {
 			// Pi 1.5.2 stops its own warmer when a run settles under "streaming". A decision after settlement, while
-			// this supplement holds a wait, means Pi now warms waits itself: two warmers would pay twice.
-			if (ownDecisions.has(event) || runActive || !captured || nativeWarmsWaits) return;
-			nativeWarmsWaits = true;
-			traceSubagentLaunch("cache-warming.native-warms-waits", {});
+			// this supplement holds a wait, means Pi now warms waits itself. Exactly one of the two may warm a wait:
+			// before this wait sent a warm, the wait is cancelled and Pi warms; after, Pi's warm is vetoed for it.
+			if (ownDecisions.has(event) || runActive || !captured) return undefined;
+
+			// Nothing for the user to do: waits stay warm, now by Pi. Only the trace records the hand-over.
+			if (!nativeWarmsWaits) {
+				nativeWarmsWaits = true;
+				traceSubagentLaunch("cache-warming.native-warms-waits", { warmSent });
+			}
+
+			if (warmSent) return { action: "stop" };
 			invalidate("native-warms-waits");
 
-			if (context?.hasUI)
-				context.ui.notify(
-					"Pi's own cache warming now keeps waits warm, so pi-subagents stopped its delegated warming to avoid paying twice.",
-					"warning",
-				);
+			return undefined;
 		}),
 		pi.on("model_select", invalidateOn("model_select")),
 		pi.on("thinking_level_select", invalidateOn("thinking_level_select")),
@@ -182,8 +188,15 @@ export function registerCacheWarmingLifecycle(
 
 				const prefix = structuredClone(ctx.sessionManager.buildSessionProjection().messages);
 
+				warmSent = false;
 				captured = {
 					...request,
+					// Marked before the request leaves, in the same turn as the decision that admitted it.
+					replay: (limits) => {
+						warmSent = true;
+
+						return request.replay(limits);
+					},
 					isCurrent: () => {
 						if (
 							ctx.sessionManager.getSessionId() !== sessionId ||
