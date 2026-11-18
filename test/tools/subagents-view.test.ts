@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -23,17 +24,13 @@ function renderLines(overlay: SubagentsOverlay, width = 80) {
 async function pollUntil(check: () => boolean, timeoutMs: number, stepMs = 25) {
 	const deadline = Date.now() + timeoutMs;
 
-	const probe = async () => {
-		if (check()) return true;
-
+	while (!check()) {
 		if (Date.now() >= deadline) return false;
+		// oxlint-disable-next-line no-await-in-loop -- polling: each check follows the previous delay
+		await delay(stepMs);
+	}
 
-		await new Promise((resolve) => setTimeout(resolve, stepMs));
-
-		return probe();
-	};
-
-	return probe();
+	return true;
 }
 
 function pressUp(overlay: SubagentsOverlay) {
@@ -806,7 +803,7 @@ void describe("resume editor submission and fresh-session failure reporting", ()
 
 			for (const ch of "fix it") h.overlay.handleInput(ch);
 			simulateKey(h.overlay, "\r");
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			await pollUntil(() => h.ui.notifications.length > 0, 2000);
 
 			assert.match(h.ui.notifications.map((entry) => entry.message).join("\n"), /Failed: Session file not found/);
 		} finally {

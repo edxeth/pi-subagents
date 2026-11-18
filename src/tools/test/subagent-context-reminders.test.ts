@@ -9,15 +9,7 @@ import {
 	selectContextReminder,
 } from "../context-reminders.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import {
-	assert,
-	createTestDir,
-	join,
-	readFileSync,
-	rmSync,
-	sleep,
-	writeFileSync,
-} from "../../../test/support/index.ts";
+import { assert, createTestDir, join, readFileSync, rmSync, writeFileSync } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder, type RecordedEntryData } from "../../../test/support/extension-recorder.ts";
 import { subagentDoneExtension } from "../../../test/support/project.ts";
@@ -367,7 +359,8 @@ void describe("subagent context reminders", () => {
 		}
 	});
 
-	void it("steers the child, persists delivered reminders, and then auto-exits normally", async () => {
+	void it("steers the child, persists delivered reminders, and then auto-exits normally", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		const originalThreshold = process.env.PI_SUBAGENT_CONTEXT_WARN_THRESHOLD;
 		const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
@@ -456,7 +449,7 @@ void describe("subagent context reminders", () => {
 
 			recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
-			await sleep(0);
+			t.mock.timers.tick(0);
 			assert.equal(recorder.appendedEntries.at(-1)?.customType, "pi-subagent-completion");
 			assert.deepEqual(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")), {
 				type: "done",

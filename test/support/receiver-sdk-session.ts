@@ -59,6 +59,7 @@ export interface ReceiverSdkSession {
 	inbox: string;
 	readonly runs: number;
 	readonly replies: number;
+	readonly passes: number;
 	holdReplies(): void;
 	releaseReplies(): void;
 	holdCompaction(): { entered: Promise<void>; release(): void };
@@ -90,6 +91,7 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 
 	let runs = 0;
 	let replies = 0;
+	let passes = 0;
 	let replyGate: Deferred<void> | undefined;
 	let compactionGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
 	let crashed = false;
@@ -126,7 +128,12 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 				});
 			},
 			(pi) => {
-				installMessageReceiver(pi, env, { pollIntervalMs: options.pollIntervalMs ?? POLL_MS });
+				installMessageReceiver(pi, env, {
+					pollIntervalMs: options.pollIntervalMs ?? POLL_MS,
+					onPass: () => {
+						passes += 1;
+					},
+				});
 				pi.on("agent_start", () => {
 					runs += 1;
 				});
@@ -252,6 +259,9 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 		},
 		get replies() {
 			return replies;
+		},
+		get passes() {
+			return passes;
 		},
 		holdReplies() {
 			replyGate = createDeferred<void>();

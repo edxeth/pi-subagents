@@ -26,7 +26,7 @@ import {
 	describe,
 	it,
 	join,
-	sleep,
+	waitUntil,
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
@@ -125,6 +125,8 @@ function readState(sessionFile: string) {
 
 	return read.state satisfies ChildStateSnapshot;
 }
+
+const PAST_THE_WRITE_INTERVAL_MS = 1000;
 
 function activeTimeouts() {
 	return process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
@@ -378,11 +380,15 @@ void describe("child state file for observation", () => {
 		assert.equal(readState(sessionFile).state, "starting", "the second event inside the interval is not written yet");
 		assert.equal(activeTimeouts(), timeoutsBefore, "the pending write keeps no process alive");
 
-		await sleep(700);
-		assert.equal(readState(sessionFile).state, "tools", "the pending write lands after the interval");
+		await waitUntil(
+			() => readState(sessionFile).state === "tools",
+			"the pending write lands after the interval",
+			10_000,
+		);
 	});
 
-	void it("writes the final state at shutdown and leaves no pending write behind", async () => {
+	void it("writes the final state at shutdown and leaves no pending write behind", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 		const sessionFile = childSessionFile();
 		const recorder = install(sessionFile);
 		const ctx = extensionContext();
@@ -393,7 +399,7 @@ void describe("child state file for observation", () => {
 		const atShutdown = readFileSync(`${sessionFile}.state`, "utf8");
 
 		assert.equal(readState(sessionFile).state, "exited");
-		await sleep(700);
+		t.mock.timers.tick(PAST_THE_WRITE_INTERVAL_MS);
 		assert.equal(readFileSync(`${sessionFile}.state`, "utf8"), atShutdown, "no write after shutdown");
 	});
 

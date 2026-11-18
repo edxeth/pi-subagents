@@ -41,6 +41,8 @@ class RecordingTerminal {
 
 	readonly isTTY: boolean;
 
+	private readonly waiters: Array<{ count: number; done: () => void }> = [];
+
 	constructor(isTTY: boolean) {
 		this.isTTY = isTTY;
 	}
@@ -48,12 +50,18 @@ class RecordingTerminal {
 	write(text: string) {
 		this.written.push(text);
 
+		for (const waiter of this.waiters.filter(({ count }) => this.written.length >= count)) waiter.done();
+
 		return true;
 	}
-}
 
-function settle() {
-	return new Promise((resolve) => setTimeout(resolve, 50));
+	writes(count: number) {
+		if (this.written.length >= count) return Promise.resolve();
+
+		return new Promise<void>((done) => {
+			this.waiters.push({ count, done });
+		});
+	}
 }
 
 function startedChild(
@@ -78,7 +86,7 @@ void describe("hosted background child status", () => {
 			pi.emit(agentStartEvent(), ctx);
 			pi.emit(messageEndEvent(assistantMessage("stop")), ctx);
 			pi.emit({ type: "agent_settled", aborted: false }, ctx);
-			await settle();
+			await output.writes(3);
 
 			assert.deepEqual(written, [
 				`\x1b]0;${SESSION_NAME}\x07`,
@@ -95,7 +103,7 @@ void describe("hosted background child status", () => {
 			pi.emit(agentStartEvent(), ctx);
 			pi.emit(messageEndEvent(assistantMessage("error", "No API key for provider zai\nsecond line")), ctx);
 			pi.emit({ type: "agent_settled", aborted: false }, ctx);
-			await settle();
+			await output.writes(3);
 
 			assert.equal(written.at(-1), status("error", "No API key for provider zai"));
 		});
@@ -107,7 +115,7 @@ void describe("hosted background child status", () => {
 			const { pi, ctx } = startedChild("print", output);
 			pi.emit(agentStartEvent(), ctx);
 			pi.emit({ type: "agent_settled", aborted: true }, ctx);
-			await settle();
+			await output.writes(3);
 
 			assert.equal(written.at(-1), status("idle"));
 		});
@@ -152,8 +160,7 @@ void describe("hosted background child status", () => {
 				const { written } = output;
 				const { pi, ctx } = startedChild(mode, output);
 				pi.emit(agentStartEvent(), ctx);
-				pi.emit({ type: "agent_settled", aborted: false }, ctx);
-				await settle();
+				await pi.emitAndCollect({ type: "agent_settled", aborted: false }, ctx);
 
 				assert.deepEqual(written, []);
 			});

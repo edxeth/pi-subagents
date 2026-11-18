@@ -14,7 +14,7 @@ import {
 	start,
 	waitUntil,
 	watchAsCaller,
-	WATCHED_HOLD_MS,
+	WATCHED_POLLS,
 } from "../../../test/support/durable-turn-parent.ts";
 import { assert } from "../../../test/support/index.ts";
 import { hasRunOpenMarker } from "../run-open-marker.ts";
@@ -49,9 +49,13 @@ void describe("a real pi -p parent under its caller's watcher (ticket 15, issue 
 			"the parent's answer to the note",
 		);
 
-		const { signals, watching } = watchAsCaller(run);
+		const { signals, watching, polls } = watchAsCaller(run);
 
-		await new Promise((resolve) => setTimeout(resolve, WATCHED_HOLD_MS));
+		await waitUntil(
+			() => polls() >= WATCHED_POLLS || signals.length > 0,
+			RUN_MS,
+			"the caller's watcher's polls over the holding parent",
+		);
 		assert.deepEqual(signals, [], "the watcher did not stop the holding parent");
 		assert.equal(hasRunOpenMarker(sessionFile), true, "the held run is marked open");
 		const childPid = run.childPid();

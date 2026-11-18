@@ -46,7 +46,7 @@ export default function (pi) {
 `;
 }
 
-function providerSource(requestLog: string, waits: number, askAgainAfterCutoff: boolean) {
+function providerSource(requestLog: string, waitLog: string, waits: number, askAgainAfterCutoff: boolean) {
 	return `import { appendFileSync } from "node:fs";
 import { AssistantMessageEventStream } from ${JSON.stringify(EVENT_STREAM)};
 
@@ -80,6 +80,9 @@ function wait(id) {
 let requests = 0;
 
 export default function (pi) {
+	pi.on("tool_execution_start", (event) => {
+		if (event.toolName === "subagent_wait_answer") appendFileSync(${JSON.stringify(waitLog)}, event.toolCallId + "\\n");
+	});
 	pi.registerProvider("offline", {
 		api: MODEL.api, baseUrl: MODEL.baseUrl, apiKey: "offline-key", models: [MODEL],
 		streamSimple(_model, context) {
@@ -109,6 +112,7 @@ export interface WaitChild {
 	startedAt: number;
 	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>;
 	requests(): string[];
+	waitsStarted(): string[];
 	sidecar(): JsonObject | undefined;
 	stdout(): string;
 	stderr(): string;
@@ -132,8 +136,12 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 	if (options.steeringMode)
 		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ steeringMode: options.steeringMode }));
 	const requestLog = join(dir, "requests.jsonl");
+	const waitLog = join(dir, "waits.log");
 	const provider = join(dir, "offline-provider.mjs");
-	writeFileSync(provider, providerSource(requestLog, options.waits ?? 1, options.askAgainAfterCutoff === true));
+	writeFileSync(
+		provider,
+		providerSource(requestLog, waitLog, options.waits ?? 1, options.askAgainAfterCutoff === true),
+	);
 	const cutoffLetter = join(dir, "cutoff-letter.mjs");
 
 	if (options.askAgainAfterCutoff) writeFileSync(cutoffLetter, cutoffLetterSource());
@@ -204,6 +212,7 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 		startedAt,
 		exited,
 		requests: () => (existsSync(requestLog) ? readFileSync(requestLog, "utf8").trim().split("\n").filter(Boolean) : []),
+		waitsStarted: () => (existsSync(waitLog) ? readFileSync(waitLog, "utf8").trim().split("\n").filter(Boolean) : []),
 		sidecar() {
 			const path = `${sessionFile}.exit`;
 			const value = existsSync(path) ? parseJson(readFileSync(path, "utf8")) : undefined;

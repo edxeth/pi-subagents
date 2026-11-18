@@ -256,13 +256,22 @@ void describe("subagent message renderers", () => {
 		assert.deepEqual(component.render(80), success);
 	});
 
-	void it("rebuilds themed text and backgrounds after invalidation", (t) => {
+	void it("rebuilds themed text and backgrounds after invalidation", () => {
 		const recorder = new ExtensionRecorder();
 		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
-		const liveTheme = rendererTheme();
 		let currentTheme = rendererTheme();
-		t.mock.method(liveTheme, "fg", (color: Parameters<Theme["fg"]>[0], text: string) => currentTheme.fg(color, text));
-		t.mock.method(liveTheme, "bg", (color: Parameters<Theme["bg"]>[0], text: string) => currentTheme.bg(color, text));
+
+		class LiveTheme extends Theme {
+			override fg(color: Parameters<Theme["fg"]>[0], text: string) {
+				return currentTheme.fg(color, text);
+			}
+
+			override bg(color: Parameters<Theme["bg"]>[0], text: string) {
+				return currentTheme.bg(color, text);
+			}
+		}
+
+		const liveTheme = new LiveTheme(RENDERER_THEME_FOREGROUND, RENDERER_THEME_BACKGROUND, "truecolor");
 
 		const components = ["subagent_result", "subagent_ping"].map((type) => {
 			const component = recorder.renderCustomMessage(

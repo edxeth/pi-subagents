@@ -4,7 +4,7 @@ import { describe, it, type TestContext } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
 import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
-import { createLetterId, inboxPathForSession } from "../../src/session/inbox.ts";
+import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
 import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -17,7 +17,7 @@ import {
 	type WaitChildOptions,
 } from "../support/answer-wait-child.ts";
 import { answerLetters } from "../support/child-question.ts";
-import { assert, sleep } from "../support/index.ts";
+import { assert } from "../support/index.ts";
 
 const IDLE_TIMEOUT_SECONDS = 2;
 
@@ -28,8 +28,6 @@ const NOTE = "FYI: the staging database is back.";
 const REQUEST = "Stop waiting for a moment: check the staging database, then wait for my answer again.";
 
 const WAKE_MS = 10_000;
-
-const NOTE_SETTLE_MS = 2_500;
 
 const PARENT_GONE_MS = 12_000;
 
@@ -76,6 +74,10 @@ async function waitUntil(done: () => boolean, ms: number, what: string) {
 	}
 }
 
+async function waitStarted(child: WaitChild, count: number) {
+	await waitUntil(() => child.waitsStarted().length >= count, START_MS, `wait call ${count} running`);
+}
+
 async function exitWithin(child: WaitChild, ms: number, what: string) {
 	let timer: NodeJS.Timeout | undefined;
 
@@ -115,12 +117,13 @@ async function askingChild(t: TestContext, replyDeadlineSeconds: number, options
 async function requestDuringWait(t: TestContext, options: WaitChildOptions) {
 	const { child, id } = await askingChild(t, 60, options);
 	await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-	await new Promise((resolve) => setTimeout(resolve, 300));
+	await waitStarted(child, 1);
 	const parent = { inbox: child.parentInbox, name: "root", agent: "", cwd: process.cwd() };
 	const to = { label: "scout", inbox: inboxPathForSession(child.sessionFile) };
 
-	publishLetter(to, parent, { kind: "note", body: NOTE, replyTo: undefined }, createLetterId());
-	await new Promise((resolve) => setTimeout(resolve, NOTE_SETTLE_MS));
+	const note = createLetterId();
+	publishLetter(to, parent, { kind: "note", body: NOTE, replyTo: undefined }, note);
+	await waitUntil(() => takeReceipt(to.inbox, note) !== undefined, WAKE_MS, "the receipt of the note");
 	assert.equal(child.requests().length, 2, "a note does not end the wait");
 
 	publishLetter(to, parent, { kind: "request", body: REQUEST, replyTo: undefined }, createLetterId());
@@ -131,7 +134,7 @@ async function requestDuringWait(t: TestContext, options: WaitChildOptions) {
 	assert.ok(woken.includes(NOTE), "the note that waited comes with the wake");
 
 	await waitUntil(() => child.requests().length >= (options.waits ?? 1) + 1, WAKE_MS, "the last wait call");
-	await new Promise((resolve) => setTimeout(resolve, 300));
+	await waitStarted(child, options.waits ?? 1);
 	publishLetter(to, parent, { kind: "note", body: ANSWER, replyTo: id }, createLetterId());
 	const exit = await exitWithin(child, RUN_END_MS, "after the answer");
 	assert.equal(exit.code, 0, child.stderr());
@@ -153,7 +156,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 	void it("the answer ends the wait, and the child goes on and finishes", async (t) => {
 		const { child, id } = await askingChild(t, 60);
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await waitStarted(child, 1);
 		publishLetter(
 			{ label: "scout", inbox: inboxPathForSession(child.sessionFile) },
 			{ inbox: child.parentInbox, name: "root", agent: "", cwd: process.cwd() },
@@ -205,7 +208,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		assert.ok(parentProcess.pid);
 		const { child } = await askingChild(t, 120, { parentPid: parentProcess.pid });
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await waitStarted(child, 1);
 		parentProcess.kill("SIGKILL");
 		await once(parentProcess, "exit");
 		const goneAt = Date.now();
@@ -224,7 +227,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		void it(`a question after the closing cutoff waits without an early verdict (auto-exit ${autoExit})`, async (t) => {
 			const { child, id, sent } = await askingChild(t, 8, { askAgainAfterCutoff: true, autoExit });
 			await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-			await new Promise((resolve) => setTimeout(resolve, 300));
+			await waitStarted(child, 1);
 			const parent = { inbox: child.parentInbox, name: "root", agent: "", cwd: process.cwd() };
 			const to = { label: "scout", inbox: inboxPathForSession(child.sessionFile) };
 			publishLetter(to, parent, { kind: "note", body: ANSWER, replyTo: id }, createLetterId());
@@ -235,7 +238,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 			await waitUntil(() => sent.length >= 2, WAKE_MS, "the second question's letter");
 			assert.equal(child.sidecar(), undefined, "a continuing run has no terminal verdict");
 			const second = sent[1];
-			await new Promise((resolve) => setTimeout(resolve, 300));
+			await waitStarted(child, 2);
 			publishLetter(to, parent, { kind: "note", body: "Users first.", replyTo: second }, createLetterId());
 
 			const exit = await exitWithin(child, RUN_END_MS, "after the second answer");
@@ -253,7 +256,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 	void it("SIGTERM during the wait exits promptly", async (t) => {
 		const { child } = await askingChild(t, 600, { idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS });
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		await waitStarted(child, 1);
 		const signalledAt = Date.now();
 		child.process.kill("SIGTERM");
 		const exit = await exitWithin(child, PROMPT_EXIT_MS, "after SIGTERM");
@@ -300,10 +303,7 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		});
 
 		await waitUntil(() => child.requests().length >= 2, START_MS, "the wait call");
-		const declaredBy = Date.now() + PROMPT_EXIT_MS;
-
-		// oxlint-disable-next-line no-await-in-loop -- Polling: the record is re-read after each delay.
-		while (readAnswerWaitSidecar(child.sessionFile) === undefined && Date.now() < declaredBy) await sleep(20);
+		await waitUntil(() => readAnswerWaitSidecar(child.sessionFile) !== undefined, PROMPT_EXIT_MS, "the declared wait");
 
 		const running: RunningSubagent = {
 			id: "scout",

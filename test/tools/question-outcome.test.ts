@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { liveMembers } from "../../src/runtime/background-job-group.ts";
@@ -21,13 +21,13 @@ import {
 	drive,
 	exitedPid,
 	loadChild,
-	mockExit,
+	mockForcedExitTimer,
 	PAST_FORCED_EXIT_MS,
 	QUESTION,
 	sidecar,
 	textOf,
 } from "../support/child-question.ts";
-import { assert, createDeferred, createTestDir, describe, it } from "../support/index.ts";
+import { assert, createDeferred, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { commandContext, extensionContext, recordingUi, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
@@ -120,6 +120,7 @@ function startTermImmuneJob(t: TestContext) {
 
 function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 	const reopen = t.mock.fn();
+	const exit = t.mock.fn<(code: number) => void>();
 	const jobs: ForcedExitJobs = { any: () => true, stopForExit, reopen };
 
 	const deps = {
@@ -127,13 +128,14 @@ function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 		requestShutdown: () => {},
 		getOutputTokens: () => 0,
 		jobs,
+		exit,
 	};
 
 	const outcome = installQuestionOutcome(new ExtensionRecorder().api, deps, { autoExit: true, isInteractive: true });
 
 	outcome.askAndEnd(QUESTION, "the parent waits for this child", { shutdown: () => {} });
 
-	return { outcome, reopen };
+	return { outcome, reopen, exit };
 }
 
 async function claimQuestion(parentInbox: string) {
@@ -162,7 +164,7 @@ async function parentWrites(child: Child, body: string, replyTo: string) {
 
 void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; ported from caller_ping)", () => {
 	void it("replaces an earlier error outcome with needs input", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: ASK_AND_END });
 		writeFileSync(`${child.sessionFile}.exit`, JSON.stringify({ type: "error", errorMessage: "provider down" }));
 
@@ -172,7 +174,7 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 	});
 
 	void it("records the output tokens of the run so far and asks Pi to shut the session down", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: ASK_AND_END });
 		child.recorder.emit(messageEndEvent(assistantMessage("stop", undefined, 11)), extensionContext());
 
@@ -184,7 +186,7 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 	});
 
 	void it("arms one forced exit; a second question is refused and never stacks a timer", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: ASK_AND_END });
 
 		await drive(t, child.ask({}));
@@ -192,7 +194,7 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		await assert.rejects(drive(t, child.ask({ message: "Again?" })), /is still open/);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.deepEqual(
-			exit.mock.calls.map((call) => call.arguments),
+			child.exit.mock.calls.map((call) => call.arguments),
 			[[0]],
 		);
 	});
@@ -200,28 +202,31 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 	void it("stops the child's background jobs before the forced exit, also a job that ignores SIGTERM", async (t) => {
 		const job = startTermImmuneJob(t);
 		const exited = createDeferred<{ jobKnown: boolean }>();
-		const exit = t.mock.method(process, "exit", () => exited.resolve({ jobKnown: findJob(job.id) !== undefined }));
-		const child = loadChild(t, { env: ASK_AND_END });
+
+		const child = loadChild(t, {
+			env: ASK_AND_END,
+			exit: () => exited.resolve({ jobKnown: findJob(job.id) !== undefined }),
+		});
 
 		await child.ask({});
 		const atExit = await exited.promise;
 		const rows = readProcessRows(await readProcessTableWithPs(PS_IDENTITY_ARGS));
 
-		assert.equal(exit.mock.callCount(), 1);
+		assert.equal(child.exit.mock.callCount(), 1);
 		assert.equal(atExit.jobKnown, false, "the session's stop of its jobs completed before the exit");
 		assert.ok(rows && job.pid !== undefined);
 		assert.deepEqual(liveMembers(rows, job.pid, Date.now()), [], "nothing of the job runs after the exit");
 	});
 
 	void it("refuses a job start while the forced exit stops the jobs", async (t) => {
-		const job = startTermImmuneJob(t);
+		const signalled = join(createTestDir(), "term-received");
+		const job = startTestJob(t, `trap 'echo > ${signalled}' TERM; while :; do sleep 1 & wait; done`);
 		const exited = createDeferred<void>();
-		const exit = t.mock.method(process, "exit", () => exited.resolve());
-		const child = loadChild(t, { env: ASK_AND_END });
+		const child = loadChild(t, { env: ASK_AND_END, exit: () => exited.resolve() });
 
 		await child.ask({});
-		await new Promise((resolve) => setTimeout(resolve, PAST_FORCED_EXIT_MS + 150));
-		assert.equal(exit.mock.callCount(), 0, "the stop is still running");
+		await waitUntil(() => existsSync(signalled), "the forced exit's SIGTERM to the job", 10_000);
+		assert.equal(child.exit.mock.callCount(), 0, "the stop is still running");
 		assert.throws(() => startTestJob(t, "sleep 30"), /this session is ending and stops its background jobs/);
 
 		await exited.promise;
@@ -229,7 +234,7 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 	});
 
 	void it("arms the exit for an outcome already recorded, and never claims its question was recorded", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: ASK_AND_END });
 		writeFileSync(`${child.sessionFile}.exit`, JSON.stringify({ type: "done", outputTokens: 3 }));
 
@@ -241,35 +246,35 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		);
 		assert.deepEqual(sidecar(child.sessionFile), { type: "done", outputTokens: 3 });
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 1);
+		assert.equal(child.exit.mock.callCount(), 1);
 	});
 
 	void it("cancels the forced exit when the operator takes over after it was armed", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: { ...ASK_AND_END, ...AUTO_EXIT } });
 
 		await drive(t, child.ask({}));
 		takeOver(child);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 		assert.equal(sidecar(child.sessionFile)?.type, "ping", "the outcome stays recorded");
 	});
 
 	void it("keeps the exit cancelled on a second takeover input; /auto-exit re-arms it only for a recorded outcome", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: { ...ASK_AND_END, ...AUTO_EXIT } });
 
 		await drive(t, child.ask({}));
 		takeOver(child);
 		child.recorder.emit(inputEvent(undefined), extensionContext());
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 
 		await autoExit(child);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.deepEqual(
-			exit.mock.calls.map((call) => call.arguments),
+			child.exit.mock.calls.map((call) => call.arguments),
 			[[0]],
 		);
 
@@ -277,11 +282,12 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		takeOver(fresh);
 		await autoExit(fresh);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 1);
+		assert.equal(fresh.exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 1);
 	});
 
 	void it("notifies and arms nothing when /auto-exit runs while auto-exit is on", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
 		const notifications: string[] = [];
 		const command = child.recorder.commands.get("auto-exit");
@@ -294,11 +300,11 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 
 		assert.deepEqual(notifications, ["Auto-exit is already enabled."]);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 	});
 
 	void it("with the operator holding the pane, records the outcome but neither shuts down nor exits; /auto-exit re-arms", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: { ...ASK_AND_END, ...AUTO_EXIT } });
 		takeOver(child);
 
@@ -308,15 +314,15 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		assert.equal(sidecar(child.sessionFile)?.type, "ping");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.shutdowns(), 0);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 
 		await autoExit(child);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 1);
+		assert.equal(child.exit.mock.callCount(), 1);
 	});
 
 	void it("in an attended interactive child (no auto-exit), records the outcome and leaves the pane open", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: { ...ASK_AND_END, PI_SUBAGENT_SURFACE: "pane-1" } });
 
 		await drive(t, child.ask({}));
@@ -324,13 +330,13 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 
 		assert.equal(sidecar(child.sessionFile)?.type, "ping");
 		assert.equal(child.shutdowns(), 0);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 	});
 });
 
 void describe("the open-question check at the end of a run (ADR 0006, Terminal outcome precedence)", () => {
 	void it("a normal end of an auto-exit run with a live question open records needs input with the last report", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
 		await askLive(t, child);
 
@@ -345,7 +351,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("a normal end with no open question records done", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
 
 		endTurn(child);
@@ -354,7 +360,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("subagent_done with a live question open ends the run as needs input and says so", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		await askLive(t, child);
 		child.recorder.emit(messageEndEvent(report("Partial report.")), extensionContext());
@@ -374,7 +380,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("a background child's settled run records needs input", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		await askLive(t, child);
 
@@ -385,7 +391,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("a background child's run stopped by an abort is no normal end: it records nothing", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		await askLive(t, child);
 
@@ -395,7 +401,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("never runs after a shutdown: the kill's done stays, and a late end records nothing", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
 		await askLive(t, child);
 
@@ -406,7 +412,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("never runs after a shutdown of a background child, also when Pi settles afterwards", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		await askLive(t, child);
 
@@ -417,7 +423,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("does not run while the operator holds the pane; /auto-exit brings it back", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
 		await askLive(t, child);
 		takeOver(child);
@@ -471,7 +477,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("a reload keeps the run and its open question", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
 		await askLive(t, child);
 
@@ -482,7 +488,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 	});
 
 	void it("a resumed session starts with no open question: the answer is in its task", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: AUTO_EXIT });
 		await askLive(t, child);
 
@@ -495,9 +501,9 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 
 void describe("the forced exit of a child with background jobs (ADR 0007 item 8)", () => {
 	void it("exits once the stop of the jobs settles, and the backstop never exits again", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const stop = createDeferred<void>();
-		outcomeWithJobs(t, () => stop.promise);
+		const { exit } = outcomeWithJobs(t, () => stop.promise);
 
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(exit.mock.callCount(), 0, "the exit waits for the stop");
@@ -509,8 +515,8 @@ void describe("the forced exit of a child with background jobs (ADR 0007 item 8)
 	});
 
 	void it("exits at the backstop when the stop of the jobs does not settle", (t) => {
-		const exit = mockExit(t);
-		outcomeWithJobs(t, () => new Promise<void>(() => {}));
+		mockForcedExitTimer(t);
+		const { exit } = outcomeWithJobs(t, () => new Promise<void>(() => {}));
 
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		t.mock.timers.tick(JOB_STOP_BACKSTOP_MS - 10);
@@ -520,9 +526,9 @@ void describe("the forced exit of a child with background jobs (ADR 0007 item 8)
 	});
 
 	void it("an operator takeover during the stop keeps the session open and lets jobs start again", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const stop = createDeferred<void>();
-		const { outcome, reopen } = outcomeWithJobs(t, () => stop.promise);
+		const { outcome, reopen, exit } = outcomeWithJobs(t, () => stop.promise);
 
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		outcome.suppressForcedExit();

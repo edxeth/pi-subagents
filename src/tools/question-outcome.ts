@@ -13,6 +13,7 @@ export interface QuestionOutcomeDeps {
 	requestShutdown: (ctx: { shutdown: () => void }) => void;
 	getOutputTokens: () => number;
 	jobs?: ForcedExitJobs;
+	exit?: (code: number) => void;
 }
 
 export interface QuestionOutcome {
@@ -50,9 +51,10 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
 	const jobs = deps.jobs ?? SESSION_JOBS;
+	const exit = deps.exit ?? ((code: number) => process.exit(code));
 
 	function exitUnlessSuppressed() {
-		if (!exitSuppressed) process.exit(0);
+		if (!exitSuppressed) exit(0);
 	}
 
 	async function stopJobsAndExit() {
@@ -81,7 +83,7 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 			if (exitSuppressed) return;
 
 			if (!jobs.any()) {
-				process.exit(0);
+				exit(0);
 
 				return;
 			}

@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { watch } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import type { TestContext } from "node:test";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
 import { awaitedQuestionId, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
@@ -10,13 +12,13 @@ import {
 	type Child,
 	type ChildEnv,
 	loadChild,
-	mockExit,
+	mockForcedExitTimer,
 	QUESTION,
 	sidecar,
 	type ToolResult,
 	textOf,
 } from "../support/child-question.ts";
-import { assert, describe, it, sleep } from "../support/index.ts";
+import { assert, describe, it } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { beforeSettleEvent } from "./extension-events.ts";
 
@@ -25,8 +27,6 @@ const PRESENCE_POLL_MS = 2000;
 const PARENT = { inbox: "", name: "root", agent: "", cwd: "/repo" };
 
 const SHOW_MS = 3000;
-
-const NOTE_SETTLE_MS = 300;
 
 function idleBudget() {
 	return { PI_SUBAGENT_IDLE_TIMEOUT: "180", PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()) };
@@ -47,7 +47,7 @@ async function waitFor(condition: () => boolean, what: string) {
 	while (!condition()) {
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
 		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
-		await sleep(5);
+		await delay(5);
 	}
 }
 
@@ -149,10 +149,11 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 
 		const note = asking.send("note", "FYI: the build is green.");
 		await waitFor(() => wasShown(asking.child, note), "the note to be shown");
-		await sleep(NOTE_SETTLE_MS);
+		let receipt: ReturnType<typeof takeReceipt>;
+		await waitFor(() => (receipt = takeReceipt(asking.inbox, note)) !== undefined, "the note's receipt");
 		assert.equal(await settled(pending), false, "a note does not end the wait");
 		assert.equal(
-			takeReceipt(asking.inbox, note)?.detail,
+			receipt?.detail,
 			`waiting for your answer to ${asking.id}; it reads this note when the wait ends: reply with reply_to ${asking.id}, or send a request`,
 		);
 
@@ -198,7 +199,10 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		assert.ok(sent);
 		asking.child.sessionManager.appendCustomMessageEntry(sent.customType, sent.content, sent.display, sent.details);
 		const pending = asking.wait();
-		await sleep(NOTE_SETTLE_MS);
+		await waitFor(
+			() => readAnswerWaitSidecar(asking.child.sessionFile)?.questionId === asking.id,
+			"the wait's declaration",
+		);
 		assert.equal(await settled(pending), false, "a wake the session holds was read: the wait waits");
 
 		asking.send("note", "Use schema v2.", asking.id);
@@ -208,8 +212,12 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 	void it("after the closing cutoff, a wait reads the inbox again: a reply already pending answers it at once", async (t) => {
 		const asking = await askingChild(t, idleBudget());
 		await asking.child.recorder.emitAndCollect(beforeSettleEvent(), asking.child.ctx);
+		const inboxWatch = watch(asking.inbox);
+		const written = once(inboxWatch, "change");
 		const answer = asking.send("note", "Use schema v2.", asking.id);
-		await sleep(NOTE_SETTLE_MS);
+		await written;
+		inboxWatch.close();
+		await new Promise((resolve) => setImmediate(resolve));
 		assert.ok(!wasShown(asking.child, answer), "nothing reads the inbox after the cutoff");
 
 		const pending = asking.wait();
@@ -243,7 +251,7 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 		t.after(() => parentProcess.kill("SIGKILL"));
 		const asking = await askingChild(t, { ...idleBudget(), PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) });
-		const exit = mockExit(t, ["setTimeout", "setInterval"]);
+		mockForcedExitTimer(t, ["setTimeout", "setInterval"]);
 		const pending = asking.wait();
 		assert.equal(readAnswerWaitSidecar(asking.child.sessionFile)?.questionId, asking.id, "the wait is declared");
 
@@ -276,6 +284,6 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		t.mock.timers.tick(1);
 		assert.equal(asking.shutdowns(), 1);
 		t.mock.timers.tick(750);
-		assert.equal(exit.mock.callCount(), 1, "the forced exit backs the shutdown up");
+		assert.equal(asking.child.exit.mock.callCount(), 1, "the forced exit backs the shutdown up");
 	});
 });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -15,7 +15,6 @@ import {
 	ORCHESTRATOR_ALLOWED_TOOL_NAMES,
 	PI_SUBAGENTS_TOOL_NAMES,
 } from "../../src/tools/tool-names.ts";
-import { mock } from "node:test";
 import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -80,6 +79,14 @@ function registeredTool() {
 	assert.ok(tool, "the tool is registered");
 
 	return { recorder, cwd, ctx, tool };
+}
+
+function jobLogs(cwd: string) {
+	const root = join(cwd, "artifact-root");
+
+	if (!existsSync(root)) return [];
+
+	return readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".log"));
 }
 
 const UNTIL_RELEASED = "until [ -e release ]; do sleep 0.01; done";
@@ -291,7 +298,7 @@ void describe("background_command", () => {
 		controller.abort();
 		await assert.rejects(call, /stopped before the job started/);
 		assert.equal(runningJobCount(), 0);
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		assert.deepEqual(jobLogs(cwd), [], "no job was started: a start opens its log before it spawns");
 		assert.equal(existsSync(marker), false, "the command never ran");
 	});
 
@@ -302,10 +309,12 @@ void describe("background_command", () => {
 			text(await tool.execute("c1", { action: "start", command: LONG_COMMAND }, undefined, undefined, ctx)),
 		);
 
+		const job = findJob(id);
+		assert.ok(job);
 		await stopBackgroundJobsAtSessionEnd();
 		assert.equal(findJob(id), undefined, "the next session in this process does not see it");
 		assert.equal(runningJobCount(), 0);
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await waitUntil(() => job.state !== "running", "the job's end", WAIT_MS);
 		assert.equal(recorder.sentMessages.length, 0, "nobody reads a job's end at the session's end");
 		assert.equal(
 			text(await tool.execute("c2", { action: "status" }, undefined, undefined, ctx)),
@@ -474,24 +483,19 @@ void describe("background_command", () => {
 		assert.deepEqual(readJobRecords(jobRecordsDir(cwd)), [], "gone with the job");
 	});
 
-	void it("a job started after a clock step is left alone by a sweep under that clock: both births are read at the start", async () => {
+	void it("a job started after a clock step is left alone by a sweep under that clock: both births are read at the start", async (t) => {
 		const { cwd, ctx, tool } = registeredTool();
 		await tool.execute("c0", { action: "start", command: "true" }, undefined, undefined, ctx);
-		const realNow = Date.now;
-		const stepped = mock.method(Date, "now", () => realNow() + 60_000);
+		t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 });
 
-		try {
-			const id = idOf(
-				text(await tool.execute("c1", { action: "start", command: LONG_COMMAND }, undefined, undefined, ctx)),
-			);
+		const id = idOf(
+			text(await tool.execute("c1", { action: "start", command: LONG_COMMAND }, undefined, undefined, ctx)),
+		);
 
-			const notice = await sweepLeftoverJobs({ cwd, ownPid: -1 });
+		const notice = await sweepLeftoverJobs({ cwd, ownPid: -1 });
 
-			assert.deepEqual(notice.stopped, [], JSON.stringify(notice));
-			assert.equal(findJob(id)?.state, "running", "the job of this live session runs on");
-		} finally {
-			stepped.mock.restore();
-		}
+		assert.deepEqual(notice.stopped, [], JSON.stringify(notice));
+		assert.equal(findJob(id)?.state, "running", "the job of this live session runs on");
 	});
 
 	void it("with a ps that fails: the start warns and keeps no record, the exit message and a stop say the group is unconfirmed, and nothing is signaled", async () => {
@@ -534,7 +538,6 @@ void describe("background_command", () => {
 				text(await tool.execute("c2", { action: "stop", id }, undefined, undefined, ctx)),
 				`Job ${id} already ended; ps could not confirm what its process group (pgid ${pid}) still holds, so nothing was signaled.`,
 			);
-			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.equal(
 				spawnSync("ps", ["-o", "stat=", "-p", String(sleeper)], { encoding: "utf8" }).status,
 				3,

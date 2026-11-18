@@ -7,7 +7,6 @@ import {
 	join,
 	readFileSync,
 	rmSync,
-	sleep,
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import { commandContext, extensionContext, recordingUi, toolContext } from "../../../test/support/extension-context.ts";
@@ -212,7 +211,8 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("keeps auto-exit agents open for streaming follow-ups", async () => {
+		void it("keeps auto-exit agents open for streaming follow-ups", async (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -232,7 +232,7 @@ void describe("subagent-done.ts", () => {
 				recorder.emit(agentStartEvent(), ctx);
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
-				await sleep(0);
+				t.mock.timers.tick(0);
 
 				assert.equal(counter.shutdowns, 0);
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
@@ -242,7 +242,8 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("keeps auto-exit agents open after Escape then steer", async () => {
+		void it("keeps auto-exit agents open after Escape then steer", async (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -268,7 +269,7 @@ void describe("subagent-done.ts", () => {
 
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
-				await sleep(0);
+				t.mock.timers.tick(0);
 
 				assert.equal(counter.shutdowns, 0, "should not auto-exit after user interaction");
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
@@ -278,7 +279,8 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("keeps interactive auto-exit agents open after Escape alone", async () => {
+		void it("keeps interactive auto-exit agents open after Escape alone", async (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -304,7 +306,7 @@ void describe("subagent-done.ts", () => {
 
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
-				await sleep(0);
+				t.mock.timers.tick(0);
 
 				assert.equal(counter.shutdowns, 0, "should not auto-exit after Escape in interactive mode");
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
@@ -358,7 +360,8 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("re-enables auto-exit via /auto-exit command", async () => {
+		void it("re-enables auto-exit via /auto-exit command", async (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -416,7 +419,7 @@ void describe("subagent-done.ts", () => {
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
-				await sleep(0);
+				t.mock.timers.tick(0);
 
 				assert.equal(counter.shutdowns, 1, "should auto-exit after /auto-exit re-enables it");
 				assert.doesNotThrow(() => readFileSync(`${sessionFile}.exit`, "utf8"));
@@ -430,7 +433,8 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("writes a done exit sidecar when subagent_done runs", async () => {
+		void it("writes a done exit sidecar when subagent_done runs", async (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
 			const recorder = loadChild();
 			const doneTool = recorder.tools.get("subagent_done");
 			assert.ok(doneTool);
@@ -449,7 +453,7 @@ void describe("subagent-done.ts", () => {
 				);
 				const counter = { shutdowns: 0 };
 				await doneTool.execute("tool-2", {}, undefined, undefined, toolContextFixture(counter));
-				await sleep(0);
+				t.mock.timers.tick(0);
 
 				assert.equal(counter.shutdowns, 1);
 				assert.deepEqual(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")), {

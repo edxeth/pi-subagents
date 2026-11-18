@@ -5,7 +5,8 @@ import type { TestContext } from "node:test";
 import { join } from "node:path";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { openQuestion, withdrawalReason } from "../../src/runtime/open-question.ts";
-import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
+import { resetMessageReceiverForTest } from "../../src/runtime/message-receiver.ts";
+import { openParentInbox, resetParentInboxForTest } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import {
 	claimLetter,
@@ -26,7 +27,7 @@ import {
 	drive,
 	exitedPid,
 	loadChild,
-	mockExit,
+	mockForcedExitTimer,
 	PAST_FORCED_EXIT_MS,
 	QUESTION,
 	sidecar,
@@ -45,8 +46,8 @@ function newParentSession() {
 
 function crashParentProcess() {
 	globalThis.piSubagentsMessageReceiverV1?.active?.close();
-	globalThis.piSubagentsMessageReceiverV1 = undefined;
-	globalThis.piSubagentsParentInboxV1 = undefined;
+	resetMessageReceiverForTest();
+	resetParentInboxForTest();
 }
 
 function realParent(
@@ -107,13 +108,23 @@ function writeUnreadableReceipt(inbox: string, id: string) {
 	writeFileSync(join(inbox, "receipts", `${id}.json`), "{ not json");
 }
 
-async function realPause(ms: number) {
-	const until = performance.now() + ms;
+const LATE_RECEIPT_POLL_MS = 250;
 
-	while (performance.now() < until) {
-		// oxlint-disable-next-line no-await-in-loop -- Sequential by nature: each turn lets real I/O and timers run
+const LATE_RECEIPT_POLLS = 3;
+
+async function pollRounds(t: TestContext, rounds: number) {
+	for (let round = 0; round < rounds; round += 1) {
+		t.mock.timers.tick(LATE_RECEIPT_POLL_MS);
+		// oxlint-disable-next-line no-await-in-loop -- each round lets the poll's read finish before the next tick
 		await new Promise((resolve) => setImmediate(resolve));
 	}
+}
+
+function waitForCall(spy: { mock: { callCount(): number } }) {
+	return new Promise<void>((resolve) => {
+		const check = () => (spy.mock.callCount() > 0 ? resolve() : setImmediate(check));
+		check();
+	});
 }
 
 function shownDetails(parent: ExtensionRecorder) {
@@ -126,7 +137,7 @@ afterEach(() => {
 
 void describe("a child's question to its own parent (ADR 0006, Questions)", () => {
 	void it("live: a parent that can answer while the child runs holds the question open, and the run goes on", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 
 		const result = await drive(t, child.ask({}), () =>
@@ -147,11 +158,11 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.shutdowns(), 0);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 	});
 
 	void it("live: a parent inside a tool call accepts the question, and the child is told it reads it only after that tool batch", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 
 		const result = await drive(t, child.ask({}), () =>
@@ -165,11 +176,11 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		);
 		assert.equal(result.terminate, undefined, "a live question does not end the turn");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 	});
 
 	void it("ask and end: a parent in a sync wait for this child declines it unshown, and the run ends at once as needs input", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const sessionFile = childSessionFile();
 		const { parent, inbox } = realParent(t, sessionFile, "tui", true);
 		const child = loadChild(t, { sessionFile, parentInbox: inbox });
@@ -188,14 +199,14 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(child.shutdowns(), 1, "the session is asked to shut down");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.deepEqual(
-			exit.mock.calls.map((call) => call.arguments),
+			child.exit.mock.calls.map((call) => call.arguments),
 			[[0]],
 			"the forced exit ends a model that keeps calling tools",
 		);
 	});
 
 	void it("live: a print-mode parent with the durable turn holds the question of a child it runs, and the run goes on", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const sessionFile = childSessionFile();
 		const { parent, inbox } = realParent(t, sessionFile, "print", false);
 		const child = loadChild(t, { sessionFile, parentInbox: inbox });
@@ -210,11 +221,11 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.match(JSON.stringify(shown[0]), /"kind":"question"/, "the parent shows the question");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.shutdowns(), 0);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 	});
 
 	void it("ask and end: a print-mode parent without the durable turn (PI_SUBAGENT_DISABLE_DURABLE_TURN=1) declines it, also when it does not wait for this child", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const sessionFile = childSessionFile();
 		const { parent, inbox } = realParent(t, sessionFile, "print", false);
@@ -243,7 +254,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		],
 	] as const) {
 		void it(`ask and end after a crash: a parent ${label} that takes over the unprocessed claim declines it, and never shows it`, async (t) => {
-			mockExit(t, ["setTimeout", "Date"]);
+			mockForcedExitTimer(t, ["setTimeout", "Date"]);
 
 			if (mode === "print") process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 			const sessionFile = childSessionFile();
@@ -269,7 +280,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	}
 
 	void it("after a crash, a question the parent had already accepted is shown again, not declined", async (t) => {
-		mockExit(t, ["setTimeout", "Date"]);
+		mockForcedExitTimer(t, ["setTimeout", "Date"]);
 		const sessionFile = childSessionFile();
 		const { parent, inbox, startReceiver } = realParent(t, sessionFile, "print", false, true);
 		const child = loadChild(t, { sessionFile, parentInbox: inbox });
@@ -304,7 +315,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a question recovery shows to a live parent is marked accepted: after a second crash, a print-mode parent shows it again instead of declining it", async (t) => {
-		mockExit(t, ["setTimeout", "Date"]);
+		mockForcedExitTimer(t, ["setTimeout", "Date"]);
 		const sessionFile = childSessionFile();
 		const session = newParentSession();
 		const first = realParent(t, sessionFile, "tui", false, true, session);
@@ -339,7 +350,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a parent that accepts a question marks its claim accepted until its transcript records the letter", async (t) => {
-		mockExit(t, ["setTimeout", "Date"]);
+		mockForcedExitTimer(t, ["setTimeout", "Date"]);
 		const sessionFile = childSessionFile();
 		const { parent, inbox } = realParent(t, sessionFile, "tui", false);
 		const child = loadChild(t, { sessionFile, parentInbox: inbox });
@@ -353,7 +364,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("ask and end without a letter: a parent with no running process gets the question only in the outcome", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const tree = createTestDir();
 		const child = loadChild(t, { env: { PI_SUBAGENT_PARENT_PID: exitedPid(), PI_SUBAGENT_TREE_DIR: tree } });
 
@@ -368,11 +379,11 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			{ kind: "question", verdict: "declined", detail: "no running parent process", id: undefined },
 		]);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 1);
+		assert.equal(child.exit.mock.callCount(), 1);
 	});
 
 	void it("live: a running parent that takes no letter within the wait keeps the question; the letter waits in its inbox", async (t) => {
-		const exit = mockExit(t, ["setTimeout", "Date"]);
+		mockForcedExitTimer(t, ["setTimeout", "Date"]);
 		const child = loadChild(t);
 
 		const result = await drive(t, child.ask({}), undefined, 100);
@@ -384,11 +395,11 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(sidecar(child.sessionFile), undefined);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.shutdowns(), 0);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 	});
 
 	void it("a call stopped before the parent took the question takes it back: nothing is open and nothing is recorded", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		const stop = new AbortController();
 		let steps = 0;
@@ -411,7 +422,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a call stopped after the parent claimed the question keeps it open when the parent's late receipt accepts it", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		const stop = new AbortController();
 		let claimed: string | undefined;
@@ -441,7 +452,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a call stopped after the parent claimed the question records a late drop, and ends no run", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		const stop = new AbortController();
 		let claimed: string | undefined;
@@ -469,7 +480,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(result.terminate, undefined);
 		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
 		assert.match(textOf(next), /^Accepted by parent/, "nothing stayed open");
 	});
@@ -487,7 +498,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		],
 	] as const) {
 		void it(`a stop that comes with ${label} in the same receipt poll wins: the drop is recorded and no run ends`, async (t) => {
-			const exit = mockExit(t);
+			mockForcedExitTimer(t);
 			const child = loadChild(t);
 			const stop = new AbortController();
 			let done = false;
@@ -506,12 +517,12 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			assert.equal(result.terminate, undefined);
 			assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
 			t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-			assert.equal(exit.mock.callCount(), 0);
+			assert.equal(child.exit.mock.callCount(), 0);
 		});
 	}
 
 	void it("a late decline ends a queued question's run as needs input while the child keeps working", async (t) => {
-		const exit = mockExit(t, ["setTimeout", "Date"]);
+		mockForcedExitTimer(t, ["setTimeout", "Date"]);
 		const child = loadChild(t);
 
 		const queued = await drive(t, child.ask({}));
@@ -530,14 +541,14 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(child.shutdowns(), 1, "the session is asked to shut down");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.deepEqual(
-			exit.mock.calls.map((call) => call.arguments),
+			child.exit.mock.calls.map((call) => call.arguments),
 			[[0]],
 			"the forced exit ends the run",
 		);
 	});
 
 	void it("a parent that exits while the send waits for a receipt: the letter is taken back, and the run ends as needs input", async (t) => {
-		const exit = mockExit(t, ["setTimeout", "Date"]);
+		mockForcedExitTimer(t, ["setTimeout", "Date"]);
 		const tree = createTestDir();
 		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 		t.after(() => parentProcess.kill("SIGKILL"));
@@ -562,11 +573,11 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			{ kind: "question", verdict: "declined", detail: "no running parent process", id: undefined },
 		]);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
-		assert.equal(exit.mock.callCount(), 1);
+		assert.equal(child.exit.mock.callCount(), 1);
 	});
 
 	void it("a stopped call that returned queued records a later decline, and ends no run", async (t) => {
-		const exit = mockExit(t, ["setTimeout", "Date"]);
+		mockForcedExitTimer(t, ["setTimeout", "Date"]);
 		const child = loadChild(t);
 		const stop = new AbortController();
 		let id: string | undefined;
@@ -600,12 +611,12 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.shutdowns(), 0);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 	});
 
 	void it("a late receipt that cannot be read leaves the queued question open and stops the watch", async (t) => {
-		mockExit(t, ["setTimeout", "Date"]);
-		const errors = t.mock.method(console, "error", () => {});
+		mockForcedExitTimer(t, ["setTimeout", "setInterval", "Date"]);
+		const errors = t.mock.method(console, "error");
 		const child = loadChild(t);
 
 		const queued = await drive(t, child.ask({}));
@@ -613,18 +624,19 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.match(textOf(queued), /^Queued for parent: no receipt yet\./);
 		writeUnreadableReceipt(child.parentInbox, id);
 
-		await realPause(700);
+		await drive(t, waitForCall(errors), () => {}, LATE_RECEIPT_POLL_MS);
+		await pollRounds(t, LATE_RECEIPT_POLLS);
 		assert.equal(errors.mock.callCount(), 1, "the failure is reported once");
 		assert.match(String(errors.mock.calls[0]?.arguments[0]), new RegExp(`late receipt of question ${id} failed`));
 		assert.equal(openQuestion()?.id, id, "the question stays open, as after an unreadable receipt at the send");
 		writeReceipt(child.parentInbox, { id, verdict: "declined", detail: "your parent waits for your result" });
-		await realPause(700);
+		await pollRounds(t, LATE_RECEIPT_POLLS);
 		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is made up");
 		assert.equal(openQuestion()?.id, id);
 	});
 
 	void it("one open question at a time: a second question is refused before writing, naming the open one", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		const ids: string[] = [];
 		await drive(t, child.ask({}), () => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")));
@@ -641,7 +653,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a question whose letter cannot be written leaves nothing open", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const blocker = join(createTestDir(), "not-a-folder");
 		writeFileSync(blocker, "");
 		const child = loadChild(t, { parentInbox: join(blocker, "parent.jsonl.inbox") });
@@ -652,7 +664,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a receipt that cannot be read while the question is still pending: the letter is taken back and nothing stays open", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 
 		const call = drive(t, child.ask({}), () => {
@@ -668,7 +680,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a receipt that cannot be read after the parent took the question: the question stays open and no second one goes out", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		let claimed: string | undefined;
 
@@ -689,7 +701,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a late receipt that cannot be read after a stop: the parent holds the question, so it stays open and no second one goes out", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		const stop = new AbortController();
 		let claimed: string | undefined;
@@ -716,7 +728,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a receipt that cannot be read and a letter that cannot be taken back: the question stays open, the receipt error surfaces with the withdrawal error", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const child = loadChild(t);
 		let id: string | undefined;
 		t.after(() => chmodSync(child.parentInbox, 0o700));
@@ -746,7 +758,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a question the parent drops opens nothing and records nothing", async (t) => {
-		mockExit(t);
+		mockForcedExitTimer(t);
 		const tree = createTestDir();
 		const child = loadChild(t, { env: { PI_SUBAGENT_TREE_DIR: tree } });
 
@@ -772,7 +784,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 	});
 
 	void it("a question to any member but the parent is refused before writing; nothing is recorded and no run ends", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
 		const main = new ExtensionRecorder();
 		const sessionFile = childSessionFile();
 		registerParentMessaging(main.api, () => true, { PI_SUBAGENT_SESSION: sessionFile });
@@ -798,7 +810,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(sidecar(child.sessionFile), undefined);
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.shutdowns(), 0);
-		assert.equal(exit.mock.callCount(), 0);
+		assert.equal(child.exit.mock.callCount(), 0);
 
 		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
 		assert.match(textOf(next), /^Accepted by parent/);

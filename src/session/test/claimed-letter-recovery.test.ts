@@ -4,13 +4,13 @@ import type { TestContext } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { claimLetter, type Letter, listPendingLetters, type Receipt, takeReceipt, writeLetter } from "../inbox.ts";
 import { createDeferred } from "../../../test/support/fixture-kit.ts";
-import { assert, describe, it, sleep } from "../../../test/support/index.ts";
+import { assert, describe, it } from "../../../test/support/index.ts";
 import { letter, waitFor } from "../../../test/support/message-receiver-harness.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
 
 const NO_POLL_MS = 60_000;
 
-const POLL_ROUNDS_MS = 200;
+const RECEIVER_PASSES = 3;
 
 function claimedLetters(inbox: string) {
 	const folder = join(inbox, "claimed");
@@ -24,6 +24,11 @@ async function receiptOf(inbox: string, id: string) {
 	assert.ok(receipt);
 
 	return receipt satisfies Receipt;
+}
+
+async function receiverPasses(h: ReceiverSdkSession) {
+	const from = h.passes;
+	await waitFor(() => h.passes >= from + RECEIVER_PASSES, "the receiver's next passes over the inbox");
 }
 
 function copiesOf(ids: string[], id: string) {
@@ -117,7 +122,7 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 		h.pressEscape();
 		await working;
 		h.releaseReplies();
-		await sleep(POLL_ROUNDS_MS);
+		await receiverPasses(h);
 
 		assert.equal(h.runs, runsBeforeEscape, "mail does not restart the run the operator stopped");
 		await assertRecordedOnce(h, sent);
@@ -142,7 +147,7 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 
 		const late = letter({ kind: "request", body: "One more thing." });
 		writeLetter(h.inbox, late);
-		await sleep(POLL_ROUNDS_MS);
+		await receiverPasses(h);
 		assert.equal(listPendingLetters(h.inbox).length, 1, "not steered into the stopped run");
 
 		agentEnd.release.resolve();
@@ -178,7 +183,7 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 
 		const late = letter({ body: "The branch moved." });
 		writeLetter(h.inbox, late);
-		await sleep(POLL_ROUNDS_MS);
+		await receiverPasses(h);
 		boundary.release.resolve();
 		await working;
 		await receiptOf(h.inbox, late.id);
@@ -200,7 +205,7 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 		await h.session.abort();
 		await working;
 		h.releaseReplies();
-		await sleep(POLL_ROUNDS_MS);
+		await receiverPasses(h);
 		assert.deepEqual(h.letterIdsInSession(), [], "still in Pi's queue, not shown again");
 
 		await h.session.prompt("Carry on.");
@@ -220,7 +225,7 @@ void describe("/reload and the claimed letters (one consumer, no duplicate)", ()
 
 		assert.notEqual(globalThis.piSubagentsMessageReceiverV1?.active, consumerBefore, "the new runtime consumes");
 		await receiptOf(h.inbox, sent.id);
-		await sleep(POLL_ROUNDS_MS);
+		await receiverPasses(h);
 		await assertRecordedOnce(h, sent);
 	});
 
@@ -266,7 +271,7 @@ void describe("/reload and the claimed letters (one consumer, no duplicate)", ()
 		gate.release.resolve();
 		await second;
 		await h.session.waitForIdle();
-		await sleep(POLL_ROUNDS_MS);
+		await receiverPasses(h);
 
 		assert.equal(h.runs, runsBeforeSecond + 2, "the second run, then one wake");
 		await assertRecordedOnce(h, sent);
@@ -323,7 +328,7 @@ async function escapeThenReloadDuringSettle(t: TestContext, order: "before" | "a
 	gate.release.resolve();
 	h.releaseReplies();
 	await working;
-	await sleep(POLL_ROUNDS_MS);
+	await receiverPasses(h);
 
 	return { h, sent, runsBeforeEscape, replacedErrors };
 }
@@ -332,14 +337,16 @@ for (const order of ["before", "after"] as const) {
 	void describe(`another extension loaded ${order} the receiver`, () => {
 		void it("a request claimed while agent_settled handlers run wakes once and is recorded once", async (t) => {
 			let holdSettle = false;
+			let receiver: ReceiverSdkSession | undefined;
 
 			const slowSettle: ExtensionFactory = (pi) => {
 				pi.on("agent_settled", async () => {
-					if (holdSettle) await sleep(POLL_ROUNDS_MS);
+					if (holdSettle && receiver) await receiverPasses(receiver);
 				});
 			};
 
 			const h = await receiverSdkSession(t, { persisted: true, [order]: [slowSettle] });
+			receiver = h;
 			await h.session.prompt("First step.");
 			holdSettle = true;
 			const runsBeforeSecond = h.runs;
@@ -359,20 +366,23 @@ for (const order of ["before", "after"] as const) {
 			assert.equal((await receiptOf(h.inbox, sent.id)).detail, "idle; this request starts a turn");
 			await waitFor(() => h.runs === runsBeforeSecond + 2, "the wake");
 			await h.session.waitForIdle();
-			await sleep(POLL_ROUNDS_MS);
+			await receiverPasses(h);
 
 			assert.equal(h.runs, runsBeforeSecond + 2, "one wake");
 			await assertRecordedOnce(h, sent);
 		});
 
 		void it("a letter cleared by Escape is recorded once while that extension's settle handler waits", async (t) => {
+			let receiver: ReceiverSdkSession | undefined;
+
 			const slowSettle: ExtensionFactory = (pi) => {
 				pi.on("agent_settled", async () => {
-					await sleep(POLL_ROUNDS_MS);
+					if (receiver) await receiverPasses(receiver);
 				});
 			};
 
 			const h = await receiverSdkSession(t, { persisted: true, [order]: [slowSettle] });
+			receiver = h;
 			h.holdReplies();
 			const working = h.session.prompt("Long task.");
 			await waitFor(() => h.replies === 1, "the held reply");
@@ -384,7 +394,7 @@ for (const order of ["before", "after"] as const) {
 			h.pressEscape();
 			await working;
 			h.releaseReplies();
-			await sleep(POLL_ROUNDS_MS);
+			await receiverPasses(h);
 
 			assert.equal(h.runs, runsBeforeEscape, "no new turn");
 			await assertRecordedOnce(h, sent);
@@ -435,7 +445,7 @@ for (const order of ["before", "after"] as const) {
 			await runStart.reached.promise;
 			const held = letter({ body: "The deploy key rotated." });
 			writeLetter(h.inbox, held);
-			await sleep(POLL_ROUNDS_MS);
+			await receiverPasses(h);
 			assert.equal(listPendingLetters(h.inbox).length, 1, "no steer before the loop runs");
 
 			h.pressEscape();

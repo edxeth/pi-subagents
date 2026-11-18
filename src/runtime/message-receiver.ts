@@ -61,6 +61,7 @@ declare global {
 
 export interface MessageReceiverOptions {
 	pollIntervalMs?: number;
+	onPass?: () => void;
 }
 
 interface LaunchedParent {
@@ -264,12 +265,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			drain("live");
 
 			if (ctx) recovery.releaseHeld(ctx);
+			options.onPass?.();
 		});
 
 	const backstop = () =>
 		runInBackground(() => {
 			drain("live");
 			acknowledgeRecorded();
+			options.onPass?.();
 		});
 
 	function runInBackground(operation: () => void) {

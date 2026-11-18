@@ -3,7 +3,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { takeDueAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
 import { chargeObservationBytes, OBSERVATION_TASK_BYTES } from "../../src/runtime/observation-ledger.ts";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
-import { openTreeDirectory } from "../../src/runtime/tree-identity.ts";
+import { openTreeDirectory, resetTopLevelTreeForTest } from "../../src/runtime/tree-identity.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import {
@@ -77,7 +77,7 @@ function startTopLevel(env: NodeJS.ProcessEnv = {}) {
 
 	cleanups.push(() => {
 		recorder.emit(sessionShutdownEvent(), ctx);
-		globalThis.piSubagentsTopLevelTreeV1 = undefined;
+		resetTopLevelTreeForTest();
 
 		if (savedRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
 		else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;

@@ -17,6 +17,7 @@ import {
 import { Type } from "typebox";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { assert } from "../support/index.ts";
+import { offlineEndpoint } from "../support/offline-endpoint.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 import { startWorktreeChild, type WorktreeChildFixture } from "../support/worktree-child.ts";
 
@@ -119,9 +120,8 @@ async function runChildSession(
 	mcpProbe: string = join(child.outer, "mcp-probe.jsonl"),
 ) {
 	Object.assign(process.env, child.env);
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in worktree child session tests");
-	});
+	const endpoint = await offlineEndpoint(t);
+	const model = { ...MODEL, baseUrl: endpoint.baseUrl };
 
 	const dir = await mkdtemp(join(tmpdir(), "pi-worktree-child-session-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
@@ -151,9 +151,9 @@ async function runChildSession(
 				pi.on("session_start", () => pi.setActiveTools([...pi.getActiveTools(), "codemode"]));
 				pi.registerProvider("offline", {
 					api: MODEL.api,
-					baseUrl: MODEL.baseUrl,
+					baseUrl: model.baseUrl,
 					apiKey: "offline-key",
-					models: [MODEL],
+					models: [model],
 					streamSimple(_model, context) {
 						requests.push(context);
 						const call = calls[requests.length - 1];
@@ -184,7 +184,7 @@ async function runChildSession(
 		cwd: child.worktree,
 		agentDir: dir,
 		modelRuntime: runtime,
-		model: MODEL,
+		model,
 		thinkingLevel: "off",
 		resourceLoader: loader,
 		sessionManager: SessionManager.inMemory(child.worktree),
@@ -199,6 +199,7 @@ async function runChildSession(
 	await session.prompt("Do the task.");
 
 	assert.equal(requests.length, calls.length + 1, "each tool result goes back to the model");
+	assert.deepEqual(endpoint.requests, [], "nothing reached the network");
 
 	return { requests, results: seenResults(requests.at(-1), calls.length) } satisfies ChildSessionRun;
 }

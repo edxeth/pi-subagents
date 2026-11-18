@@ -1,13 +1,18 @@
 import { type Receipt, listPendingLetters, takeReceipt, writeLetter } from "../inbox.ts";
-import { assert, describe, it, sleep } from "../../../test/support/index.ts";
+import { assert, describe, it } from "../../../test/support/index.ts";
 import { letter, receiverHarness, waitFor } from "../../../test/support/message-receiver-harness.ts";
 import { appendFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { recordedEntry } from "../../../test/support/message-receiver-harness.ts";
 import { inputEvent } from "../../../test/tools/extension-events.ts";
-import { receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
+import { type ReceiverSdkSession, receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
 
-const HELD_WAIT_MS = 300;
+const RECEIVER_PASSES = 3;
+
+async function receiverPasses(h: ReceiverSdkSession) {
+	const from = h.passes;
+	await waitFor(() => h.passes >= from + RECEIVER_PASSES, "the receiver's next passes over the inbox");
+}
 
 async function receiptOf(inbox: string, id: string) {
 	let receipt: Receipt | undefined;
@@ -28,7 +33,7 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 
 		const note = letter({ body: "The schema moved to v2." });
 		writeLetter(h.inbox, note);
-		await sleep(HELD_WAIT_MS);
+		await receiverPasses(h);
 
 		assert.equal(h.runs, runsBefore, "a note starts no run during the compaction");
 		assert.deepEqual(listPendingLetters(h.inbox).length, 1, "the letter waits in the inbox");
@@ -53,7 +58,7 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 
 		const request = letter({ kind: "request", body: "Run the migration now." });
 		writeLetter(h.inbox, request);
-		await sleep(HELD_WAIT_MS);
+		await receiverPasses(h);
 
 		assert.equal(h.runs, runsBefore, "no run starts while the compaction runs");
 
@@ -79,7 +84,7 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 		const stopped = letter({ kind: "request", body: "Pick up the next file." });
 		writeLetter(h.inbox, stopped);
 		const stoppedReceipt = await receiptOf(h.inbox, stopped.id);
-		await sleep(HELD_WAIT_MS);
+		await receiverPasses(h);
 
 		assert.deepEqual(stoppedReceipt, {
 			id: stopped.id,
@@ -117,13 +122,13 @@ void describe("delivery while Pi is busy without a run, and after Escape (ADR 00
 
 			const request = letter({ kind: "request", body: "Pick up the next file." });
 			writeLetter(h.inbox, request);
-			await sleep(HELD_WAIT_MS);
+			await receiverPasses(h);
 			settle.release();
 			h.releaseReplies();
 			await aborted;
 			await working;
 			const receipt = await receiptOf(h.inbox, request.id);
-			await sleep(HELD_WAIT_MS);
+			await receiverPasses(h);
 
 			assert.equal(h.replies, 1, "mail does not restart a run the operator stopped");
 			assert.deepEqual(receipt, {

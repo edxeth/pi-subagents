@@ -42,6 +42,7 @@ export interface BackgroundWatchOptions {
 	hostedExitReportGraceMs?: number;
 	processProbe?: ProcessProbe;
 	readProcessTable?: ProcessTableReader;
+	onPoll?: () => void;
 }
 
 const HOSTED_EXIT_REPORT_GRACE_MS = 5000;
@@ -401,7 +402,10 @@ function watchBackgroundGeneration(
 			reapTerminalSummary();
 		};
 
-		const pollInterval = setInterval(pollOnce, 1000);
+		const pollInterval = setInterval(() => {
+			pollOnce();
+			options.onPoll?.();
+		}, 1000);
 
 		const finalizeExit = (code: number | null, exitSignal: ReturnType<typeof consumeSubagentExitSignal>) => {
 			if (shouldRestartForWrapUp(running, signal.aborted, exitSignal?.reason)) {

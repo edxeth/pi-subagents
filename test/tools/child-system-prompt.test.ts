@@ -24,6 +24,7 @@ import {
 import { stripRootOnlyBlocks } from "../../src/tools/child-system-prompt.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../support/index.ts";
+import { offlineEndpoint } from "../support/offline-endpoint.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 
 const CHILD_ENV = [
@@ -67,9 +68,7 @@ async function childRequest(t: TestContext, env: Record<string, string>, context
 
 	const dir = await mkdtemp(join(tmpdir(), "pi-child-system-prompt-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in child system prompt tests");
-	});
+	const endpoint = await offlineEndpoint(t);
 
 	const skillPaths = [await writeSkill(dir, "alpha", false), await writeSkill(dir, "beta", true)];
 
@@ -86,7 +85,7 @@ async function childRequest(t: TestContext, env: Record<string, string>, context
 		name: "Offline fixture",
 		provider: "offline",
 		api: "anthropic-messages",
-		baseUrl: "https://invalid.example",
+		baseUrl: endpoint.baseUrl,
 		reasoning: false,
 		input: ["text"],
 		contextWindow: 1_000_000,
@@ -185,6 +184,7 @@ async function childRequest(t: TestContext, env: Record<string, string>, context
 	await session.prompt("Do the task.");
 
 	assert.equal(requests.length, 1, "one model request");
+	assert.deepEqual(endpoint.requests, [], "nothing reached the network");
 
 	return JSON.stringify(requests[0]?.messages);
 }
@@ -255,7 +255,7 @@ void test("a child request leaves out the root-only blocks of a context file and
 });
 
 void test("a block whose marker has no partner stays, and a background child reports it on standard error", async (t) => {
-	const reported = t.mock.method(console, "error", () => {});
+	const reported = t.mock.method(console, "error");
 	const request = await childRequest(t, {}, `Shared rule.\n${ROOT_ONLY_OPEN}\nKept because the block never closes.\n`);
 
 	assert.ok(request.includes("Kept because the block never closes."));

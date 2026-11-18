@@ -23,7 +23,7 @@ const CHILD_STOP_MS = 5_000;
 
 const CHILD_TIMEOUT_SECONDS = 3;
 
-export const WATCHED_HOLD_MS = 4_000;
+export const WATCHED_POLLS = 4;
 
 export async function waitUntil(done: () => boolean, ms: number, what: string) {
 	const deadline = Date.now() + ms;
@@ -78,6 +78,7 @@ export function watchAsCaller(run: ParentRun) {
 	const sessionFile = run.sessionFile;
 	assert.ok(sessionFile, "the watched parent has a session file");
 	const signals: CallerWatch["signals"] = [];
+	let polls = 0;
 
 	const watched: RunningSubagent = {
 		id: "watched-parent",
@@ -103,10 +104,15 @@ export function watchAsCaller(run: ParentRun) {
 			},
 		},
 		new AbortController().signal,
-		{ processProbe: { platform: process.platform, kill: (pid, signal) => process.kill(Math.abs(pid), signal) } },
+		{
+			processProbe: { platform: process.platform, kill: (pid, signal) => process.kill(Math.abs(pid), signal) },
+			onPoll: () => {
+				polls += 1;
+			},
+		},
 	);
 
-	return { signals, watching };
+	return { signals, watching, polls: () => polls };
 }
 
 export function assistantEntry(entries: SessionEntry[], text: string) {

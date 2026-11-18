@@ -626,16 +626,18 @@ void describe("live script polling", () => {
 		assert.ok(elapsed >= 120 && elapsed < 1_000, `elapsed ${elapsed}ms is outside the bounded window`);
 	});
 
-	void it("runs async steps one at a time", async () => {
+	void it("runs async steps one at a time", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 		let running = 0;
 		let overlapped = false;
 		let calls = 0;
+		const steps: Array<() => void> = [];
 
-		await pollUntil(
+		const polling = pollUntil(
 			async () => {
 				running += 1;
 				overlapped ||= running > 1;
-				await new Promise((done) => setTimeout(done, 15));
+				await new Promise<void>((done) => steps.push(done));
 				running -= 1;
 				calls += 1;
 
@@ -644,6 +646,18 @@ void describe("live script polling", () => {
 			{ timeoutMs: 5_000, intervalMs: 1 },
 		);
 
+		for (let step = 0; step < 3; step += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each round lets the poll reach its next step before the clock moves
+			await new Promise((done) => setImmediate(done));
+			t.mock.timers.tick(10);
+			assert.equal(steps.length, step + 1, "no step starts while the previous one runs");
+			steps[step]?.();
+			// oxlint-disable-next-line no-await-in-loop -- the finished step must settle before the poll's interval
+			await new Promise((done) => setImmediate(done));
+			t.mock.timers.tick(1);
+		}
+
+		assert.equal(await polling, 3);
 		assert.equal(overlapped, false);
 		assert.equal(calls, 3);
 	});

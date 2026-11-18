@@ -35,6 +35,8 @@ function launchMarkerEntry(id: string) {
 	return { type: "custom", customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE, id, parentId: null };
 }
 
+const SESSION_FILE_POLL_MS = 100;
+
 void describe("getSubagentActivityStartIndex", () => {
 	void it("returns 0 for an empty entry list", () => {
 		assert.equal(getSubagentActivityStartIndex([]), 0);
@@ -183,18 +185,16 @@ void describe("subagent session file helpers", () => {
 		assert.equal(existsSync(missing), false);
 	});
 
-	void it("appends the launch metadata entry once the session file appears", async () => {
+	void it("appends the launch metadata entry once the session file appears", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
 		const dir = createTestDir();
 		const child = join(dir, "child.jsonl");
 		const metadata = persistedMetadata();
 
-		const writer = (async () => {
-			await new Promise((resolve) => setTimeout(resolve, 150));
-			writeFileSync(child, '{"type":"session","version":3,"id":"hdr-1","cwd":"/w"}\n{"type":"message","id":"m1"}\n');
-		})();
-
-		await writeSubagentLaunchMetadataEntryWhenReady(child, metadata, 2000);
-		await writer;
+		const pending = writeSubagentLaunchMetadataEntryWhenReady(child, metadata, 2000);
+		writeFileSync(child, '{"type":"session","version":3,"id":"hdr-1","cwd":"/w"}\n{"type":"message","id":"m1"}\n');
+		t.mock.timers.tick(SESSION_FILE_POLL_MS);
+		await pending;
 
 		const lines = readLines(child);
 		assert.equal(lines.length, 3);

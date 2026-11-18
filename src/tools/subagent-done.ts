@@ -54,7 +54,11 @@ function createDoneToolParams() {
 	return typebox ? typebox.Type.Object({}) : { type: "object", properties: {}, additionalProperties: false };
 }
 
-export default function (pi: ExtensionAPI) {
+export interface SubagentDoneRuntime {
+	exit?: (code: number) => void;
+}
+
+export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 	const doneParams = createDoneToolParams();
 
 	const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
@@ -78,7 +82,7 @@ export default function (pi: ExtensionAPI) {
 
 	const questions = installQuestionOutcome(
 		pi,
-		{ writeExitSignal, requestShutdown, getOutputTokens: () => outputTokens },
+		{ writeExitSignal, requestShutdown, getOutputTokens: () => outputTokens, exit: runtime.exit },
 		{ autoExit, isInteractive },
 	);
 

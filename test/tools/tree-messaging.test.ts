@@ -20,11 +20,11 @@ import {
 } from "../../src/session/tree-directory.ts";
 import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
-import { afterEach, assert, createTestDir, describe, it, join, sleep } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";
-import { drive, mockExit, PAST_FORCED_EXIT_MS } from "../support/child-question.ts";
+import { drive, mockForcedExitTimer, PAST_FORCED_EXIT_MS } from "../support/child-question.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 const ENV_KEYS = [
@@ -76,7 +76,13 @@ interface Member {
 	quit(): void;
 }
 
-function startChild(name: string, parentInbox: string, directory: string, overrides: MemberEnv = {}) {
+function startChild(
+	name: string,
+	parentInbox: string,
+	directory: string,
+	overrides: MemberEnv = {},
+	exit: (code: number) => void = () => {},
+) {
 	const dir = createTestDir();
 	const sessionManager = SessionManager.create(dir, dir);
 	const sessionFile = sessionManager.getSessionFile() ?? "";
@@ -104,7 +110,7 @@ function startChild(name: string, parentInbox: string, directory: string, overri
 			...overrides,
 		},
 		() => {
-			subagentDoneExtension(recorder.api);
+			subagentDoneExtension(recorder.api, { exit });
 			recorder.emit(sessionStartEvent(), ctx);
 			recorder.emit({ type: "agent_start" }, ctx);
 		},
@@ -294,9 +300,10 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 			sentAt: Date.now(),
 			from: { inbox: sender.inbox, name: "w1", agent: "worker", cwd: "/x" },
 		});
-		await sleep(1200);
+		let receipt: ReturnType<typeof takeReceipt>;
+		await waitUntil(() => (receipt = takeReceipt(receiver.inbox, id)) !== undefined, "the receiver's receipt", 10_000);
 		assert.equal(receiver.recorder.sentMessages.length, 0);
-		assert.deepEqual(takeReceipt(receiver.inbox, id), {
+		assert.deepEqual(receipt, {
 			id,
 			verdict: "dropped",
 			detail: "its message-from rule (parent, children) does not allow its sibling",
@@ -416,7 +423,8 @@ void describe("top level to a grandchild (ADR 0006, Truth table both sides; tick
 
 void describe("a parent that is not running (ADR 0006, Delivery by receiver state, Exited; Questions, item 4)", () => {
 	void it("refuses a note or a request to an exited parent under every address, and leaves a question to its own path", async (t) => {
-		const exit = mockExit(t);
+		mockForcedExitTimer(t);
+		const exit = t.mock.fn<(code: number) => void>();
 		const root = startRoot();
 		const lead = startChild("lead", root.inbox, root.directory, { PI_DENY_TOOLS: "" });
 		const fixer = startChild("fixer", lead.inbox, root.directory, { PI_SUBAGENT_PARENT_AGENT: "worker" });
@@ -433,9 +441,13 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 		await ["parent", lead.id, "root/lead"].reduce(async (previous, to) => {
 			await previous;
 
-			const asker = startChild(`asker-${to.replaceAll("/", "-")}`, lead.inbox, root.directory, {
-				PI_SUBAGENT_PARENT_AGENT: "worker",
-			});
+			const asker = startChild(
+				`asker-${to.replaceAll("/", "-")}`,
+				lead.inbox,
+				root.directory,
+				{ PI_SUBAGENT_PARENT_AGENT: "worker" },
+				exit,
+			);
 
 			assert.match(
 				await drive(
@@ -455,7 +467,7 @@ void describe("a parent that is not running (ADR 0006, Delivery by receiver stat
 			/^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
 		);
 
-		const scout = startChild("scout", root.inbox, root.directory);
+		const scout = startChild("scout", root.inbox, root.directory, {}, exit);
 		root.quit();
 
 		await Promise.all(

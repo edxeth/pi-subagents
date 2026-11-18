@@ -42,6 +42,10 @@ function slot() {
 	});
 }
 
+export function resetTopLevelTreeForTest() {
+	globalThis.piSubagentsTopLevelTreeV1 = undefined;
+}
+
 export function claimTopLevelSession() {
 	const current = slot();
 	const { directory, own, owner } = current;

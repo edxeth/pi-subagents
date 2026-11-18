@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import type { TestContext } from "node:test";
+import type { Mock, TestContext } from "node:test";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	claimLetter,
@@ -57,6 +57,7 @@ export interface Child {
 	ask(params: { to?: string; message?: string; kind?: string }, signal?: AbortSignal): Promise<ToolResult>;
 	shutdowns(): number;
 	start(): void;
+	exit: Mock<(code: number) => void>;
 }
 
 export type ToolResult = { content: Array<{ type: string; text?: string }>; details: unknown; terminate?: boolean };
@@ -67,7 +68,7 @@ export function childSessionFile() {
 
 export function loadChild(
 	t: TestContext,
-	options: { env?: ChildEnv; sessionFile?: string; parentInbox?: string } = {},
+	options: { env?: ChildEnv; sessionFile?: string; parentInbox?: string; exit?: (code: number) => void } = {},
 ) {
 	const sessionFile = options.sessionFile ?? childSessionFile();
 	const inbox = options.parentInbox ?? inboxPathForSession(join(createTestDir(), "parent.jsonl"));
@@ -104,7 +105,8 @@ export function loadChild(
 		signal: new AbortController().signal,
 	});
 
-	subagentDoneExtension(recorder.api);
+	const exit = t.mock.fn(options.exit ?? (() => {}));
+	subagentDoneExtension(recorder.api, { exit });
 	let shutdowns = 0;
 
 	t.after(() => {
@@ -143,6 +145,7 @@ export function loadChild(
 		},
 		shutdowns: () => shutdowns,
 		start: () => recorder.emit(sessionStartEvent(), ctx),
+		exit,
 	};
 
 	return child;
@@ -199,8 +202,9 @@ export function sidecar(sessionFile: string) {
 	return parsed;
 }
 
-export function mockExit(t: TestContext, apis: Array<"setTimeout" | "setInterval" | "Date"> = ["setTimeout"]) {
+export function mockForcedExitTimer(
+	t: TestContext,
+	apis: Array<"setTimeout" | "setInterval" | "Date"> = ["setTimeout"],
+) {
 	t.mock.timers.enable({ apis });
-
-	return t.mock.method(process, "exit", () => {});
 }

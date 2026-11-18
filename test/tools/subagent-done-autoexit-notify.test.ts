@@ -1,14 +1,4 @@
-import {
-	assert,
-	createTestDir,
-	describe,
-	it,
-	join,
-	readFileSync,
-	rmSync,
-	sleep,
-	writeFileSync,
-} from "../support/index.ts";
+import { assert, createTestDir, describe, it, join, readFileSync, rmSync, writeFileSync } from "../support/index.ts";
 import { commandContext, extensionContext, recordingUi } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";
@@ -106,7 +96,8 @@ function fireOperatorInput(
 
 void describe("auto-exit operator-takeover notification", () => {
 	for (const stagedSuccess of [false, true]) {
-		void it(`keeps an interactive child open after aborted settlement (staged success: ${stagedSuccess})`, async () => {
+		void it(`keeps an interactive child open after aborted settlement (staged success: ${stagedSuccess})`, async (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
 			const h = buildAutoExitHarness({ interactive: true });
 
 			try {
@@ -121,7 +112,7 @@ void describe("auto-exit operator-takeover notification", () => {
 				h.emit(agentStartEvent(), h.ctx());
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 				h.emit({ type: "agent_settled", aborted: false }, h.ctx());
-				await sleep(0);
+				t.mock.timers.tick(0);
 				assert.equal(h.shutdowns(), 0, "an autonomous wake cannot undo operator takeover");
 				assert.equal(h.sidecarExists(), false);
 				assert.equal(h.disabledNotifies().length, 1);
@@ -132,7 +123,7 @@ void describe("auto-exit operator-takeover notification", () => {
 				h.emit(agentStartEvent(), h.ctx());
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 				h.emit({ type: "agent_settled", aborted: false }, h.ctx());
-				await sleep(0);
+				t.mock.timers.tick(0);
 				assert.equal(h.shutdowns(), 1);
 				assert.equal(h.sidecarExists(), true);
 			} finally {
@@ -244,7 +235,8 @@ void describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
-	void it("auto-exits after /auto-exit re-arm is consumed by an already-queued steer", async () => {
+	void it("auto-exits after /auto-exit re-arm is consumed by an already-queued steer", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		const h = buildAutoExitHarness({ interactive: true });
 		const autoExitCommand = h.recorder.commands.get("auto-exit");
 		assert.ok(autoExitCommand);
@@ -260,7 +252,7 @@ void describe("auto-exit operator-takeover notification", () => {
 			h.emit(turnStartEvent(1), h.ctx());
 			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
 			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
-			await sleep(0);
+			t.mock.timers.tick(0);
 			assert.equal(h.sidecarExists(), true, "re-armed auto-exit must engage after the consumed-steer completion");
 			assert.equal(h.shutdowns(), 1, "re-armed auto-exit must shut the child down");
 		} finally {

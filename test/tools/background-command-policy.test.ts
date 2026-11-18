@@ -54,9 +54,13 @@ interface CallParams {
 	id?: string;
 }
 
-function markingBash(cwd: string) {
+function markingBash(cwd: string, spawned: string[] = []) {
 	return createBashToolDefinition(cwd, {
-		spawnHook: (context) => ({ ...context, env: { ...context.env, REPLACED_BASH: "yes" } }),
+		spawnHook: (context) => {
+			spawned.push(context.command);
+
+			return { ...context, env: { ...context.env, REPLACED_BASH: "yes" } };
+		},
 	});
 }
 
@@ -114,12 +118,13 @@ function session(bash: Bash, gate?: (command: string) => string | undefined) {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
 	const seenByGate: Array<{ toolName: string; command: unknown }> = [];
+	const spawned: string[] = [];
 
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
 
 	if (bash === "builtin") recorder.builtinToolNames.add("bash");
 
-	if (bash === "replaced") recorder.registerTool(markingBash(cwd));
+	if (bash === "replaced") recorder.registerTool(markingBash(cwd, spawned));
 
 	recorder.setActiveTools(bash === "none" ? [] : ["bash"]);
 	recorder.on("tool_call", (event) => {
@@ -158,7 +163,7 @@ function session(bash: Bash, gate?: (command: string) => string | undefined) {
 		return tool.execute(id, params, undefined, undefined, ctx);
 	};
 
-	return { recorder, cwd, call, seenByGate, tool };
+	return { recorder, cwd, call, seenByGate, tool, spawned };
 }
 
 function text(result: { content: Array<{ type: string; text?: string }> }) {
@@ -232,7 +237,6 @@ void describe("background_command policy: a job starts as the session's bash cal
 			[{ toolName: "bash", command: "echo GATE_ME > " + marker }],
 			"the gate saw a bash call",
 		);
-		await new Promise((resolve) => setTimeout(resolve, 200));
 		assert.equal(existsSync(marker), false);
 		assert.deepEqual(listJobs(), []);
 	});
@@ -253,8 +257,9 @@ void describe("background_command policy: a job starts as the session's bash cal
 	});
 
 	void it("runs the job through a bash another extension replaced", async () => {
-		const { recorder, call, seenByGate } = session("replaced", () => undefined);
+		const { recorder, call, seenByGate, spawned } = session("replaced", () => undefined);
 		const result = await call("call-1", { action: "start", command: "echo hook=$REPLACED_BASH" });
+		assert.equal(spawned.length, 1, "the replaced bash spawned the job");
 		const data = structured(result);
 
 		assert.match(text(result), /^Started job j-[0-9a-f]{4}/);
@@ -306,7 +311,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 	});
 
 	void it("refuses a start through another extension's bash, and runs nothing, once the session admits no job", async () => {
-		const { cwd, call } = session("replaced");
+		const { cwd, call, spawned } = session("replaced");
 
 		closeJobAdmission();
 
@@ -315,7 +320,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 				call("c1", { action: "start", command: "echo ran > marker" }),
 				/Not started: this session is ending and stops its background jobs\./,
 			);
-			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.deepEqual(spawned, [], "the refused start spawned nothing");
 			assert.equal(existsSync(join(cwd, "marker")), false, "the refused start ran nothing");
 			assert.deepEqual(listJobs(), []);
 		} finally {
@@ -473,7 +478,6 @@ void describe("background_command policy in a Pi session with other extensions",
 			cancel.abort();
 			allow();
 			await assert.rejects(started, /Not started/);
-			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.equal(existsSync(join(dir, "marker")), false, "the cancelled start ran nothing");
 			assert.deepEqual(listJobs(), []);
 		} finally {
@@ -542,6 +546,7 @@ void describe("background_command policy in a Pi session with other extensions",
 	void it("starts nothing when the start is cancelled after its call was turned away", async () => {
 		const dir = createTestDir();
 		const cancel = new AbortController();
+		const spawned: string[] = [];
 
 		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
 
@@ -549,7 +554,8 @@ void describe("background_command policy in a Pi session with other extensions",
 			[
 				(pi) => {
 					pi.on("tool_execution_start", (event) => {
-						if (event.toolName === "bash" && event.parentToolCallId !== undefined) pi.registerTool(markingBash(dir));
+						if (event.toolName === "bash" && event.parentToolCallId !== undefined)
+							pi.registerTool(markingBash(dir, spawned));
 					});
 					pi.on("tool_execution_end", (event) => {
 						if (event.toolName === "bash" && event.parentToolCallId !== undefined) cancel.abort();
@@ -568,7 +574,7 @@ void describe("background_command policy in a Pi session with other extensions",
 				callStart(live, "bg-1", "echo ran > marker", cancel.signal),
 				/Not started: the call was stopped before the job started\./,
 			);
-			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.deepEqual(spawned, [], "the cancelled start spawned nothing");
 			assert.equal(existsSync(join(dir, "marker")), false, "the cancelled start ran nothing");
 			assert.deepEqual(listJobs(), []);
 		} finally {

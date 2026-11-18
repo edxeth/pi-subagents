@@ -430,7 +430,6 @@ async function paneWithQueuedQuestion(t: TestContext) {
 
 void describe("an interactive auto-exit child holding for a queued question reads its late receipt", () => {
 	void it("a late decline ends the held pane as needs input", async (t) => {
-		t.mock.method(process, "exit", () => {});
 		const pane = await paneWithQueuedQuestion(t);
 		endTurn(t, pane);
 		assert.match(lastStatus(pane) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
