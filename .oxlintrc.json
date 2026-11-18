@@ -75,7 +75,11 @@
 	"jsPlugins": [
 		{ "name": "anti-slop", "specifier": "./tools/oxlint/anti-slop/index.ts" },
 		{ "name": "pi-free", "specifier": "./tools/oxlint/pi-free/index.ts" },
-		{ "name": "test-honesty", "specifier": "./tools/oxlint/test-honesty/index.ts" }
+		{ "name": "test-honesty", "specifier": "./tools/oxlint/test-honesty/index.ts" },
+		{ "name": "landmines-testing", "specifier": "@interfere/landmines/testing" },
+		{ "name": "landmines-style", "specifier": "@interfere/landmines/style" },
+		{ "name": "landmines-structure", "specifier": "@interfere/landmines/structure" },
+		{ "name": "landmines-types", "specifier": "@interfere/landmines/types" }
 	],
 	"ignorePatterns": [
 		".agent/**",

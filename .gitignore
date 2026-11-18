@@ -12,6 +12,7 @@ docs/adr/*
 !docs/adr/0006-tree-members-message-through-file-inboxes.md
 !docs/adr/0007-parents-run-long-commands-as-background-jobs.md
 !docs/adr/0008-background-jobs-start-as-the-sessions-bash-call.md
+!docs/adr/0009-lint-rules-keep-code-and-tests-honest.md
 !docs/agents/
 .audit/
 .fallow/
