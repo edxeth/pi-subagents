@@ -96,9 +96,9 @@
 		"typebox": "*"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-ai": "^1.5.1",
-		"@earendil-works/pi-coding-agent": "^1.5.1",
-		"@earendil-works/pi-tui": "^1.5.1",
+		"@earendil-works/pi-ai": "^1.5.2",
+		"@earendil-works/pi-coding-agent": "^1.5.2",
+		"@earendil-works/pi-tui": "^1.5.2",
 		"@oxlint/plugins": "1.94.0",
 		"@types/node": "^25.9.1",
 		"fallow": "3.31.0",
