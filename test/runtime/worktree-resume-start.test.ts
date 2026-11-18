@@ -9,7 +9,7 @@ import { writeWorktreeSidecar } from "../../src/session/worktree-sidecar.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, join } from "../support/index.ts";
-import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-fixtures.ts";
+import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-groups.ts";
 import {
 	type Fixture,
 	registeredWorktrees,

@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import { readJsonString } from "../src/session/session-json.ts";
 import { buildRootPiEnv, liveCredentialSourceDir } from "./live-test-common.mjs";
 import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, liveThinkingLine, requireLiveTestModel } from "./live-test-config.mjs";
-import { GIT_ISOLATION_ENV, git } from "./live-worktree-fixture.mjs";
+import { GIT_ISOLATION_ENV, git } from "./live-worktree-repo.mjs";
 
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 

@@ -4,7 +4,7 @@
  * the parent runs a long command, before and after the `background_command` tool.
  *
  * A real `pi -p` parent (the durable turn) is asked to run the project's long check
- * (`live-slow-check-fixture.mjs`, copied into the temp root) and, at the same time, to launch the background
+ * (`live-slow-check.fixture.mjs`, copied into the temp root) and, at the same time, to launch the background
  * agent `asker`, which asks its parent "Which label should the report use: A or B?" with `subagent_message`
  * (kind question), waits with `subagent_wait_answer` and reports the answer. The parent must answer B. The
  * prompt does not say which tool runs the command: the agent-list rule of the checkout under test decides. A
@@ -54,13 +54,13 @@ import { requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs
 
 const ownRepo = resolve(import.meta.dirname, "..");
 
-const FIXTURE_SOURCE = join(import.meta.dirname, "live-slow-check-fixture.mjs");
+const FIXTURE_SOURCE = join(import.meta.dirname, "live-slow-check.fixture.mjs");
 
 const QUESTION = "Which label should the report use: A or B?";
 
 const DEFAULT_SLOW_CHECK_SECONDS = 90;
 
-/** The fixture's exit status under SLOW_CHECK_FAIL=1 (live-slow-check-fixture.mjs). */
+/** The fixture's exit status under SLOW_CHECK_FAIL=1 (live-slow-check.fixture.mjs). */
 const FIXTURE_FAIL_EXIT_CODE = 3;
 
 /** The process-wide exit status for a signal: 128 plus SIGINT's number. */

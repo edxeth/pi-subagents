@@ -11,7 +11,7 @@ import { assert } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentStateForTest } from "../support/project.ts";
-import { killFixtureGroups, reapedIdentity } from "../support/process-fixtures.ts";
+import { killFixtureGroups, reapedIdentity } from "../support/process-groups.ts";
 import type { Fixture } from "../support/worktree-launch.ts";
 import { childExited, launchBackground, startWriter, useFakePi, worktreeOf } from "../support/worktree-run-end.ts";
 

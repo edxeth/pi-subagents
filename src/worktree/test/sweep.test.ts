@@ -34,7 +34,7 @@ import {
 	killFixtureGroups,
 	reapedIdentity,
 	startSleeperGroup,
-} from "../../../test/support/process-fixtures.ts";
+} from "../../../test/support/process-groups.ts";
 import { liveClaimant, readOwnerFile, writeRawClaim } from "../../../test/support/worktree-records.ts";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
 

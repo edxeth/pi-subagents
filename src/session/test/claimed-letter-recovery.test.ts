@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { claimLetter, type Letter, listPendingLetters, type Receipt, takeReceipt, writeLetter } from "../inbox.ts";
-import { createDeferred } from "../../../test/support/fixtures.ts";
+import { createDeferred } from "../../../test/support/fixture-kit.ts";
 import { assert, describe, it, sleep } from "../../../test/support/index.ts";
 import { letter, waitFor } from "../../../test/support/message-receiver-harness.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";

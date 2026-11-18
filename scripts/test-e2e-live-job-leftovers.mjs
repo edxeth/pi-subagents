@@ -7,7 +7,7 @@
  *   process group and exits. The job's exit message must name the sleeper as left behind; the parent must stop it
  *   with background_command (action stop) as the message says, and the stop's result must say so. After the run
  *   the sleeper must be gone, and the project's crash records folder empty.
- * - crash: the parent is asked to run the long check (live-slow-check-fixture.mjs) with background_command. Once
+ * - crash: the parent is asked to run the long check (live-slow-check.fixture.mjs) with background_command. Once
  *   the job's crash record exists, the parent is killed with SIGKILL, as an OOM kill would; the job runs on. A
  *   second `pi -p` session in the same project (a one-word prompt) must find the record at its start, stop the
  *   orphaned job, and say so on stderr: `[pi-subagents] Stopped background job …`. After it, the fixture's process
@@ -52,7 +52,7 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const EXTENSION_SOURCE = join(repoRoot, "src", "index.ts");
 
-const SLOW_FIXTURE_SOURCE = join(import.meta.dirname, "live-slow-check-fixture.mjs");
+const SLOW_FIXTURE_SOURCE = join(import.meta.dirname, "live-slow-check.fixture.mjs");
 
 const BACKGROUND_COMMAND_TOOL = "background_command";
 

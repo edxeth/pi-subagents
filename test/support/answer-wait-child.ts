@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 
 /**
  * A real `pi -p` child process for the reply wait of ticket 14 (ADR 0006,

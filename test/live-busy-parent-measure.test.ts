@@ -10,7 +10,7 @@ import type { JsonObject } from "../src/session/session-json.ts";
 
 /**
  * The measurements of the busy-parent benchmark (scripts/live-busy-parent-measure.mjs) on synthetic session
- * JSONL, and its fixture (scripts/live-slow-check-fixture.mjs) as a process. Expected values come from the
+ * JSONL, and its fixture (scripts/live-slow-check.fixture.mjs) as a process. Expected values come from the
  * benchmark brief (question-to-answer time, tick lines, exit 3 on SLOW_CHECK_FAIL=1) and the background_command
  * design's exit message text.
  */
@@ -327,13 +327,13 @@ void describe("measureBusyParent", () => {
 	});
 });
 
-const FIXTURE_SCRIPT = new URL("../scripts/live-slow-check-fixture.mjs", import.meta.url).pathname;
+const FIXTURE_SCRIPT = new URL("../scripts/live-slow-check.fixture.mjs", import.meta.url).pathname;
 
 function runFixture(env: Record<string, string>) {
 	return spawnSync(process.execPath, [FIXTURE_SCRIPT], { env: { ...process.env, ...env }, encoding: "utf8" });
 }
 
-void describe("live-slow-check-fixture", () => {
+void describe("live-slow-check.fixture", () => {
 	void it("prints a tick every 5 s, exits 3 under SLOW_CHECK_FAIL=1, and records its start and end", () => {
 		const record = join(dir, "runs.jsonl");
 		const run = runFixture({ SLOW_CHECK_SECONDS: "5", SLOW_CHECK_FAIL: "1", SLOW_CHECK_RECORD: record });

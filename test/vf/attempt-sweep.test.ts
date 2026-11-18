@@ -13,7 +13,7 @@ import {
 	killFixtureGroups,
 	reapedIdentity,
 	startSleeperGroup,
-} from "../support/process-fixtures.ts";
+} from "../support/process-groups.ts";
 import { liveClaimant } from "../support/worktree-records.ts";
 
 /**

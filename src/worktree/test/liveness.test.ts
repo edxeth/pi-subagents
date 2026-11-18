@@ -7,7 +7,7 @@ import {
 	reapedIdentity,
 	startOrphanedGroup,
 	startSleeperGroup,
-} from "../../../test/support/process-fixtures.ts";
+} from "../../../test/support/process-groups.ts";
 import { assert } from "../../../test/support/index.ts";
 
 /** A group id no real process uses in these injected-probe cases. */

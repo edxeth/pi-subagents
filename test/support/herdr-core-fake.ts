@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeExecutable } from "./fixtures.ts";
+import { writeExecutable } from "./fixture-kit.ts";
 
 // A herdr-core terminal shown in a Herdr app tab carries these labels (herdr-app AGENTS.md, "Every terminal is a core terminal").
 export const HERDR_CORE_APP_LABELS = '{"herdr.space":"spa1","herdr.tab":"tb1","herdr.seen":"0","where":"~ / 1"}';

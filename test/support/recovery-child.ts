@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { assert } from "./node.ts";
 import { extensionContext, recordingUi } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 import {
 	clearPublishedRunningSubagentCountForTest,
 	resetSubagentStateForTest,

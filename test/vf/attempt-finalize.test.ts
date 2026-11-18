@@ -28,12 +28,7 @@ import {
 import { readRecord } from "../../src/worktree/record.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, join } from "../support/index.ts";
-import {
-	adoptFixtureGroup,
-	killFixtureGroups,
-	reapedIdentity,
-	startSleeperGroup,
-} from "../support/process-fixtures.ts";
+import { adoptFixtureGroup, killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-groups.ts";
 import { provisionAttemptRun, settledRuntime } from "../support/attempt-runs.ts";
 
 /**

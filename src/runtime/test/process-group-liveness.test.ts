@@ -12,7 +12,7 @@ import {
 	START_TIME_TOLERANCE_MS,
 	startedNear,
 } from "../process-group-liveness.ts";
-import { killFixtureGroups, startSleeperGroup } from "../../../test/support/process-fixtures.ts";
+import { killFixtureGroups, startSleeperGroup } from "../../../test/support/process-groups.ts";
 import {
 	after,
 	afterEach,

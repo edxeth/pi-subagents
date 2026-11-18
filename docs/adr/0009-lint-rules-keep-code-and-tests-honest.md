@@ -11,7 +11,7 @@ Every rule of Landmines and of `test-honesty` is on at `error`, for `src/`, `tes
 ### Comments
 
 - Enforced by `landmines-style/no-comments` with `publicApi: []`: a comment may be a functional directive (`oxlint-disable`, `@ts-expect-error`, `oxfmt-ignore`, a licence header, a shebang) or a single-line `// WARNING:` comment. Nothing imports this package's modules (Pi loads `src/index.ts`, and `package.json` declares no `exports`), so no file is public API and no TSDoc stays.
-- Beyond the rule: a reason that a reader needs moves into a better name first, into one line of the nearest `AGENTS.md` second, and into a `// WARNING:` only for a dangerous footgun that recurs. Rationale for a change goes into its commit message. An `oxlint-disable` comment to silence a rule is not allowed.
+- Beyond the rule: a reason that a reader needs moves into a better name first, into one line of the nearest `AGENTS.md` second, and into a `// WARNING:` only for a dangerous footgun that recurs. Rationale for a change goes into its commit message. An `oxlint-disable` directive never silences a Landmines or `test-honesty` rule; a directive for another rule keeps its reason after ` -- ` on the same line.
 
 ### Return types
 

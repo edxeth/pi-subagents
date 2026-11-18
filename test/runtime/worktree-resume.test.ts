@@ -36,7 +36,7 @@ import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
-import { killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-fixtures.ts";
+import { killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-groups.ts";
 import {
 	type Fixture,
 	launchContext,

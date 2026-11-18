@@ -5,7 +5,7 @@ import { createLetterId, inboxPathForSession, type Letter } from "../../src/sess
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
 import { extensionContext } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
-import { createTestDir, sleep } from "./fixtures.ts";
+import { createTestDir, sleep } from "./fixture-kit.ts";
 
 /**
  * A child's message receiver (`installMessageReceiver`) on an

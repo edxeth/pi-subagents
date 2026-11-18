@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, before } from "node:test";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 
 /**
  * Environment keys that decide which Git configuration a `git` call sees.

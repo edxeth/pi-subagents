@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, it } from "node:test";
-import { writeExecutable } from "./support/fixtures.ts";
+import { writeExecutable } from "./support/fixture-kit.ts";
 
 // withHerdrAppSpace (scripts/live-test-herdr-app.mjs) must close the test space it opened in the user's Herdr app and
 // release the live window lock on every path out of a scenario. Each case runs the harness in its own Node process

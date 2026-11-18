@@ -14,7 +14,7 @@ import { isJsonObject, type JsonObject, parseJson } from "../../src/session/sess
 import { assert } from "./node.ts";
 import { extensionContext, toolContext } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 import { subagentDoneExtension } from "./project.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
 

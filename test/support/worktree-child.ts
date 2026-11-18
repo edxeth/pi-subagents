@@ -4,7 +4,7 @@ import { createChildWorktree } from "../../src/worktree/create.ts";
 import { describeCheckout, listProtectedRoots, pathForms } from "../../src/worktree/paths.ts";
 import { acquireClaim, recordsFolder } from "../../src/worktree/record.ts";
 import { snapshotCheckout } from "../../src/worktree/snapshot.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 import { createCommittedRepository, gitOut } from "./git-repository.ts";
 import { liveClaimant } from "./worktree-records.ts";
 

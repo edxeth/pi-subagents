@@ -8,7 +8,7 @@ import {
 	readJsonObject,
 	readJsonString,
 } from "../../src/session/session-json.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 
 /**
  * A real `pi -p` parent process for the durable turn of ticket 15 (ADR 0006,

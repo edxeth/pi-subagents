@@ -118,7 +118,7 @@ import {
 } from "./live-comms-matrix-common.mjs";
 import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import { sleep } from "./live-test-poll.mjs";
-import { GIT_ISOLATION_ENV } from "./live-worktree-fixture.mjs";
+import { GIT_ISOLATION_ENV } from "./live-worktree-repo.mjs";
 
 /** The `pi` every process of the matrix runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";

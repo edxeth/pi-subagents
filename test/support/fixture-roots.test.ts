@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { describe, it } from "node:test";
-import { createTestDir, removeCreatedTestDir } from "./fixtures.ts";
+import { createTestDir, removeCreatedTestDir } from "./fixture-kit.ts";
 
 void describe("fixture root cleanup", () => {
 	void it("creates registered roots under the subagents-test prefix", () => {

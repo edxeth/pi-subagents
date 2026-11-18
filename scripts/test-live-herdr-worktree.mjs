@@ -60,7 +60,7 @@ import {
 	parseHandoff,
 	sameState,
 	showFile,
-} from "./live-worktree-fixture.mjs";
+} from "./live-worktree-repo.mjs";
 
 const SCRIPT_NAME = "test-live-herdr-worktree";
 

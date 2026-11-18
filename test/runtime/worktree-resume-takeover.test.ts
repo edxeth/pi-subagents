@@ -4,7 +4,7 @@ import { prepareWorktreeResume } from "../../src/runtime/worktree-resume.ts";
 import { writeChildIdentity } from "../../src/worktree/record.ts";
 import { gitLine, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, join } from "../support/index.ts";
-import { reapedIdentity } from "../support/process-fixtures.ts";
+import { reapedIdentity } from "../support/process-groups.ts";
 import {
 	coordinate,
 	projectAgents,

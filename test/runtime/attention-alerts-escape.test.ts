@@ -21,7 +21,7 @@ import { remainingAttentionAlerts, startObservationTask } from "../../src/runtim
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { afterEach, assert, createTestDir, describe, it, join, sleep } from "../support/index.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
-import { createDeferred, type Deferred } from "../support/fixtures.ts";
+import { createDeferred, type Deferred } from "../support/fixture-kit.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 
 /**

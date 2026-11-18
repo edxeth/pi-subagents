@@ -16,7 +16,7 @@ import {
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../../src/session/session-json.ts";
-import { createDeferred, type Deferred } from "./fixtures.ts";
+import { createDeferred, type Deferred } from "./fixture-kit.ts";
 import { PARENT_INBOX } from "./message-receiver-harness.ts";
 
 /**

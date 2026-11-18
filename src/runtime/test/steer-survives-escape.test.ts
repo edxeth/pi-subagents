@@ -13,7 +13,7 @@ import {
 	settle,
 	until,
 } from "../../../test/support/steer-escape-parent.ts";
-import { createDeferred } from "../../../test/support/fixtures.ts";
+import { createDeferred } from "../../../test/support/fixture-kit.ts";
 import { coordinatorChild, OUTPUT_TOKENS_PER_REPLY } from "../../../test/support/coordinator-child-session.ts";
 import { getPublishedRunningSubagentCount } from "../nested-lifecycle.ts";
 

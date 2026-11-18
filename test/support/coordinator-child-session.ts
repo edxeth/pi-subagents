@@ -22,7 +22,7 @@ import { getSubagentExitSidecarPath } from "../../src/session/exit-sidecar.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
 import subagentDoneExtension from "../../src/tools/subagent-done.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { createDeferred } from "./fixtures.ts";
+import { createDeferred } from "./fixture-kit.ts";
 
 /**
  * An auto-exit coordinator child as Pi runs it in a mux pane: a real `AgentSession` bound in TUI mode that loads the

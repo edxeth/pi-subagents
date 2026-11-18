@@ -12,7 +12,7 @@ import { findSubagentChild, getAssistantTexts, getToolResults } from "./live-tes
 
 export const ASKER_AGENT = "asker";
 
-/** Seconds between two `tick N` lines of live-slow-check-fixture.mjs (its TICK_MS). */
+/** Seconds between two `tick N` lines of live-slow-check.fixture.mjs (its TICK_MS). */
 const SLOW_CHECK_TICK_SECONDS = 5;
 
 const BACKGROUND_COMMAND_TOOL = "background_command";
@@ -215,7 +215,7 @@ function classify(parentEntries, childEntries, launched) {
 }
 
 /**
- * The fixture's own record (SLOW_CHECK_RECORD in live-slow-check-fixture.mjs): how often it started, how often
+ * The fixture's own record (SLOW_CHECK_RECORD in live-slow-check.fixture.mjs): how often it started, how often
  * it ran to its end, and the exit status of its first end. Independent of what the parent's transcript shows.
  */
 export function summarizeFixtureRecord(entries) {

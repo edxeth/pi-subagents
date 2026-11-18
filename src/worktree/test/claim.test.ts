@@ -24,7 +24,7 @@ import {
 	killFixtureGroups,
 	reapedIdentity,
 	startSleeperGroup,
-} from "../../../test/support/process-fixtures.ts";
+} from "../../../test/support/process-groups.ts";
 import {
 	assertChildWorktreeError,
 	assertSentinelIntact,

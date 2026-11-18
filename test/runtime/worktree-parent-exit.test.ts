@@ -18,7 +18,7 @@ import { acquireClaim, readRecord, writeChildIdentity, writeRecord } from "../..
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
 import { resetSubagentStateForTest } from "../support/project.ts";
-import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-fixtures.ts";
+import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-groups.ts";
 import {
 	type Fixture,
 	launchContext,

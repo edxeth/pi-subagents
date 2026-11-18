@@ -70,7 +70,7 @@ import {
 	sameState,
 	showFile,
 	toolCalls,
-} from "./live-worktree-fixture.mjs";
+} from "./live-worktree-repo.mjs";
 
 /** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";

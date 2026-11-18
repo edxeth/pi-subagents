@@ -20,7 +20,7 @@ import {
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
 import { pointAtFakeVerifierRuntime } from "./fake-verifier-runtime.ts";
-import { createTestDir, sleep, writeExecutable } from "./fixtures.ts";
+import { createTestDir, sleep, writeExecutable } from "./fixture-kit.ts";
 
 /**
  * Shared fixture harness for verified fan-out supervisor tests: a git repo,

@@ -28,7 +28,7 @@ import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
 import { assert, createTestDir, sleep } from "../support/index.ts";
 import { provisionAttemptRun } from "../support/attempt-runs.ts";
-import { adoptFixtureGroup, killFixtureGroups } from "../support/process-fixtures.ts";
+import { adoptFixtureGroup, killFixtureGroups } from "../support/process-groups.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,

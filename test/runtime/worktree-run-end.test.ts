@@ -10,7 +10,7 @@ import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { readRecord, writeChildIdentity } from "../../src/worktree/record.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, join } from "../support/index.ts";
-import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-fixtures.ts";
+import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-groups.ts";
 import {
 	assertNoChildWorktreeLeft,
 	type Fixture,

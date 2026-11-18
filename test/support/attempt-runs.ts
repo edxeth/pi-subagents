@@ -11,7 +11,7 @@ import { verifiedRunDirFor } from "../../src/vf/run/client.ts";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
 import type { Claim } from "../../src/worktree/record.ts";
 import { createCommittedRepository } from "./git-repository.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 
 /**
  * Real VF attempts without a supervisor: a committed repository, the run's

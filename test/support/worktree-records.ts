@@ -4,7 +4,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { ChildWorktreeError } from "../../src/worktree/errors.ts";
 import type { Claimant, ClaimOwner, WorktreeRecord } from "../../src/worktree/record.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 import { assert } from "./node.ts";
 
 /**

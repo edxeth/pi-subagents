@@ -12,7 +12,7 @@ import { readVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { recordingParent } from "../runtime/parent-messages.ts";
 import { assert, createTestDir } from "../support/index.ts";
 import { type ParentRuntime, reloadParentRuntime, startParentRuntime } from "../support/pi-parent-runtime.ts";
-import { reapedIdentity } from "../support/process-fixtures.ts";
+import { reapedIdentity } from "../support/process-groups.ts";
 import { writeAgent } from "../support/worktree-launch.ts";
 import { storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
 

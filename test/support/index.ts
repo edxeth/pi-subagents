@@ -11,7 +11,7 @@ import "./messaging-slots.ts";
 
 export * from "./capsule-root.ts";
 
-export * from "./fixtures.ts";
+export * from "./fixture-kit.ts";
 
 export * from "./node.ts";
 

@@ -31,7 +31,7 @@ import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentStateForTest } from "../support/project.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../tools/overlay-harness.ts";
-import { killFixtureGroups } from "../support/process-fixtures.ts";
+import { killFixtureGroups } from "../support/process-groups.ts";
 import { type Fixture, launchContext, params } from "../support/worktree-launch.ts";
 import {
 	CHANGE_FILES,

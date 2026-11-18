@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LLM_VERIFIER_VERSION } from "../../src/vf/verifier/venv.ts";
 import { installFakeLibrary, writeFakeVenv } from "./fake-verifier-python.ts";
-import { createTestDir } from "./fixtures.ts";
+import { createTestDir } from "./fixture-kit.ts";
 
 export { writeFakeProvisioners } from "./fake-verifier-python.ts";
 

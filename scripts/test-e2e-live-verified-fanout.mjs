@@ -47,7 +47,7 @@ import { join } from "node:path";
 import { normalizeVerifierModelRef } from "../src/vf/model-ref.ts";
 import { liveCredentialSourceDir } from "./live-test-common.mjs";
 import { copyLiveConfig, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
-import { GIT_ISOLATION_ENV } from "./live-worktree-fixture.mjs";
+import { GIT_ISOLATION_ENV } from "./live-worktree-repo.mjs";
 
 function assert(condition, message) {
 	if (!condition) throw new Error(`assert failed: ${message}`);
