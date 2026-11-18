@@ -39,86 +39,38 @@ import {
 import { snapshotCheckout } from "../worktree/snapshot.ts";
 import { readOwnProcessGroup } from "./process-group-liveness.ts";
 
-/**
- * Resume of a worktree child. Under the claim, the
- * child gets its worktree back before it starts. First, when a record (or a
- * `child.json`) exists, the identity in `child.json` must be proven gone
- * (`isProcessProvenGone`) before anything is changed; a live or unconfirmed child, or a
- * record without an identity, fails with an error naming the folder. Then:
- *
- * | Folder  | Child branch | Outcome                                                                                   |
- * |---------|--------------|-------------------------------------------------------------------------------------------|
- * | present | any          | reuse, when the record matches and HEAD is on the existing child branch; else an error naming the folder |
- * | missing | exists       | recreate at the stored path from the branch (a missing registration there is unlocked and pruned first), copy includes again |
- * | missing | deleted      | a new launch snapshot and branch when no handoff with changes was ever delivered; else an error |
- *
- * Only a child whose records folder is gone (the sweep or a no-change run
- * end removed it) has no identity to prove; it can only take the last row.
- *
- * Every error names the session, and a failure releases the claim. The
- * resumed run then holds the claim in its running entry, so the run end
- * (`worktree-run-end.ts`) captures it and reports the whole range and the
- * run's own range from the sidecar's last capture.
- */
-
-/** The parent session that resumes the child: its id takes the claim, its file owns a record made anew. */
 export interface WorktreeResumeParent {
 	sessionId: string;
 	sessionFile: string | undefined;
 }
 
 export interface WorktreeResumeInput {
-	/** The child's session file. */
 	sessionFile: string;
-	/** The worktree launch metadata, anchored to the session's first launch entry. */
 	metadata: PersistedWorktreeLaunchMetadata;
-	/** The agent the session was launched as; names the branch when the record is gone. */
 	agent: string | undefined;
 	parent: WorktreeResumeParent | undefined;
 }
 
 export interface PreparedWorktreeResume {
-	/** The running entry's worktree: the resumed run holds this claim until its run end. */
 	worktree: RunningChildWorktree;
-	/** The launch metadata to run with; a new launch snapshot changes `snapshotCommit`. */
 	metadata: PersistedWorktreeLaunchMetadata;
-	/**
-	 * Undo a resume whose child provably never started, back to the state
-	 * before it: see `rollBackResume`. Never after a start that may have run a
-	 * child: use `releaseAfterUncertainStart` then.
-	 */
 	abandon(): Promise<void>;
-	/**
-	 * After a start that may have run a child: keep the folder, its
-	 * registration, the branch, and the records (without an identity, so the
-	 * folder is not proven stopped), and only release the claim.
-	 */
 	releaseAfterUncertainStart(): Promise<void>;
-	/**
-	 * Right before the child starts: remove `child.json`, whose identity the
-	 * preparation proved gone. Until the resumed child writes its own on
-	 * `session_start`, the folder is not proven stopped and no sweep takes it.
-	 */
 	invalidateChildIdentity(): Promise<void>;
 }
 
-/** What one resume did so far, which a failure before the child's start undoes. */
 interface ResumeProgress {
-	/** Whether it made the worktree folder (recreated from the branch, or new). */
 	made: boolean;
-	/** The identity in `child.json` that the preparation proved gone, or null when there was none. */
 	provenGone: ProcessIdentity | null;
-	/** A new launch snapshot this resume created: its folder, branch, and record. */
 	created: CreatedWorktree | undefined;
-	/** The record that a new launch snapshot replaced, or null when there was none. */
 	replacedRecord: WorktreeRecord | null;
 }
 
-function resumeError(sessionFile: string, reason: string, cause?: Error): Error {
+function resumeError(sessionFile: string, reason: string, cause?: Error) {
 	return new Error(`Cannot resume the worktree child of session ${sessionFile}: ${reason}`, { cause });
 }
 
-async function entryExists(path: string): Promise<boolean> {
+async function entryExists(path: string) {
 	try {
 		await lstat(path);
 
@@ -130,15 +82,13 @@ async function entryExists(path: string): Promise<boolean> {
 	}
 }
 
-/** `record.json`, or null when it does not exist (the sweep removed the records folder). A malformed one fails closed. */
-async function readExistingRecord(folder: string): Promise<WorktreeRecord | null> {
+async function readExistingRecord(folder: string) {
 	if (!(await pathExists(join(folder, RECORD_FILE)))) return null;
 
 	return readRecord(folder);
 }
 
-/** The record fields that decide where the child runs and what it hands back must equal the anchored metadata. */
-function assertRecordMatches(record: WorktreeRecord, metadata: PersistedWorktreeLaunchMetadata): void {
+function assertRecordMatches(record: WorktreeRecord, metadata: PersistedWorktreeLaunchMetadata) {
 	const differs = (["childId", "worktreePath", "branch", "parentRoot", "relativeCwd"] as const).filter(
 		(field) => record[field] !== metadata[field],
 	);
@@ -150,23 +100,15 @@ function assertRecordMatches(record: WorktreeRecord, metadata: PersistedWorktree
 	);
 }
 
-function isNormalizedAbsolute(path: string): boolean {
+function isNormalizedAbsolute(path: string) {
 	return isAbsolute(path) && normalize(path) === path && !path.endsWith("/");
 }
 
-/** Empty, or plain segments below the worktree's top level: never absolute, `.`, `..`, or empty segments. */
-function isContainedRelativePath(path: string): boolean {
+function isContainedRelativePath(path: string) {
 	return path === "" || path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
-/**
- * The stored layout before anything is touched: the
- * records folder is the child's own, the worktree path is
- * `<real root>/<repository key>/<child id>` and resolves to itself (an
- * ancestor replaced by a link would move the child out of the root), and the
- * relative cwd stays inside the worktree.
- */
-async function assertStoredLayout(metadata: PersistedWorktreeLaunchMetadata): Promise<void> {
+async function assertStoredLayout(metadata: PersistedWorktreeLaunchMetadata) {
 	for (const [name, path] of [
 		["worktree path", metadata.worktreePath],
 		["worktree root", metadata.root],
@@ -205,7 +147,7 @@ async function assertStoredLayout(metadata: PersistedWorktreeLaunchMetadata): Pr
 	}
 }
 
-function requireRecord(record: WorktreeRecord | null, metadata: PersistedWorktreeLaunchMetadata): WorktreeRecord {
+function requireRecord(record: WorktreeRecord | null, metadata: PersistedWorktreeLaunchMetadata) {
 	if (record) return record;
 
 	throw new Error(
@@ -213,12 +155,7 @@ function requireRecord(record: WorktreeRecord | null, metadata: PersistedWorktre
 	);
 }
 
-/**
- * Proof of stop for the child that last ran in the worktree: only its recorded
- * identity, proven gone, counts. A record's lifecycle state is no proof: it
- * may be left by an earlier run while a newer child, started after it, runs.
- */
-async function assertChildStopped(metadata: PersistedWorktreeLaunchMetadata): Promise<ProcessIdentity> {
+async function assertChildStopped(metadata: PersistedWorktreeLaunchMetadata) {
 	const identity = await readChildIdentity(metadata.recordsFolder);
 
 	if (!identity) {
@@ -236,8 +173,7 @@ async function assertChildStopped(metadata: PersistedWorktreeLaunchMetadata): Pr
 	return identity;
 }
 
-/** The folder must be the child's registered worktree with HEAD on the existing child branch. */
-async function assertOnChildBranch(metadata: PersistedWorktreeLaunchMetadata, tip: string | null): Promise<void> {
+async function assertOnChildBranch(metadata: PersistedWorktreeLaunchMetadata, tip: string | null) {
 	const folder = metadata.worktreePath;
 	let checkout: Awaited<ReturnType<typeof describeCheckout>>;
 
@@ -267,19 +203,11 @@ async function assertOnChildBranch(metadata: PersistedWorktreeLaunchMetadata, ti
 	}
 }
 
-/** Protected roots: every checkout of the repository plus the root of all child worktrees. */
-async function protectedRoots(metadata: PersistedWorktreeLaunchMetadata): Promise<string[]> {
+async function protectedRoots(metadata: PersistedWorktreeLaunchMetadata) {
 	return [...(await listProtectedRoots(metadata.commonDir)), ...(await pathForms(metadata.root))];
 }
 
-/**
- * Whether a child whose branch is gone ever delivered a handoff with changes.
- * The sidecar says so. Without a sidecar, a record that never saw a capture
- * proves there was none; a record with a capture means the sidecar written
- * after that capture is lost, and without either nothing tells the two
- * cases apart, so both fail closed.
- */
-function assertNoChangesDelivered(sessionFile: string, record: WorktreeRecord | null, branch: string): void {
+function assertNoChangesDelivered(sessionFile: string, record: WorktreeRecord | null, branch: string) {
 	const sidecar = readWorktreeSidecar(sessionFile);
 
 	if (sidecar?.handoffWithChangesDelivered === true) {
@@ -295,18 +223,17 @@ function assertNoChangesDelivered(sessionFile: string, record: WorktreeRecord | 
 	}
 }
 
-function recordOwner(record: WorktreeRecord | null, parent: WorktreeResumeParent): WorktreeOwner {
+function recordOwner(record: WorktreeRecord | null, parent: WorktreeResumeParent) {
 	if (record) return record.owner;
 
 	if (!parent.sessionFile) {
 		throw new Error("the parent session has no session file to own the child worktree's new record");
 	}
 
-	return { kind: "session", sessionFile: parent.sessionFile };
+	return { kind: "session", sessionFile: parent.sessionFile } satisfies WorktreeOwner;
 }
 
-/** The agent name that made the stored branch, which a new branch must carry again. */
-async function assertSameNames(metadata: PersistedWorktreeLaunchMetadata, agent: string | undefined): Promise<string> {
+async function assertSameNames(metadata: PersistedWorktreeLaunchMetadata, agent: string | undefined) {
 	if (!agent || childBranchName(agent, metadata.childId) !== metadata.branch) {
 		throw new Error(`the agent ${agent ?? "(unknown)"} does not name the stored child branch ${metadata.branch}`);
 	}
@@ -320,18 +247,12 @@ async function assertSameNames(metadata: PersistedWorktreeLaunchMetadata, agent:
 	return agent;
 }
 
-/**
- * The branch is gone and no handoff with changes was delivered: take a new
- * launch snapshot of the parent checkout and create the branch and worktree
- * as at a first launch, with the same child id. The sidecar starts over, so
- * the next handoff's ranges start at the new snapshot.
- */
 async function createFromNewSnapshot(
 	input: WorktreeResumeInput,
 	parent: WorktreeResumeParent,
 	record: WorktreeRecord | null,
 	progress: ResumeProgress,
-): Promise<WorktreeRecord> {
+) {
 	const { metadata, sessionFile } = input;
 
 	assertNoChangesDelivered(sessionFile, record, metadata.branch);
@@ -373,18 +294,12 @@ async function createFromNewSnapshot(
 	return created.record;
 }
 
-/** Bring the worktree back under the claim, by the table in this module's comment. */
-async function readyWorktree(
-	input: WorktreeResumeInput,
-	parent: WorktreeResumeParent,
-	progress: ResumeProgress,
-): Promise<WorktreeRecord> {
+async function readyWorktree(input: WorktreeResumeInput, parent: WorktreeResumeParent, progress: ResumeProgress) {
 	const { metadata } = input;
 	const record = await readExistingRecord(metadata.recordsFolder);
 
 	if (record) assertRecordMatches(record, metadata);
 
-	// Every route below may start the child's session again, so the last child must be gone first.
 	if (record || (await readChildIdentity(metadata.recordsFolder)))
 		progress.provenGone = await assertChildStopped(metadata);
 
@@ -415,24 +330,12 @@ async function readyWorktree(
 	return existing;
 }
 
-/**
- * Undo a resume under its claim when no child of it ever ran, back to the
- * state before it, so the same session can be resumed again:
- *
- * - a worktree recreated from the existing branch is removed; the branch stays;
- * - a new launch snapshot is discarded as a failed first launch is (its
- *   folder, its new branch, and its record), and a record it replaced is
- *   written back;
- * - the identity proven gone is written back to `child.json`;
- * - a records folder that only the claim created goes with the claim;
- *   otherwise the claim is released.
- */
 async function rollBackResume(
 	claim: Claim,
 	metadata: PersistedWorktreeLaunchMetadata,
 	progress: ResumeProgress,
 	recordsExisted: boolean,
-): Promise<void> {
+) {
 	let recordsFolderIsOurs: boolean;
 
 	try {
@@ -444,8 +347,6 @@ async function rollBackResume(
 			await removeRecreatedWorktree(metadata.commonDir, metadata.worktreePath);
 		}
 
-		// The owner's only write of child.json: the exact identity proven gone under this claim, put back
-		// after a start that proves no child ran, so it can only name a process that is gone.
 		if (progress.provenGone) await writeChildIdentity(metadata.recordsFolder, progress.provenGone);
 
 		recordsFolderIsOurs = !recordsExisted && !(await pathExists(join(claim.folder, RECORD_FILE)));
@@ -459,25 +360,19 @@ async function rollBackResume(
 	else await claim.release();
 }
 
-async function failUnderClaim(input: WorktreeResumeInput, undo: () => Promise<void>, cause: Error): Promise<never> {
+async function failureUnderClaim(input: WorktreeResumeInput, undo: () => Promise<void>, cause: Error) {
 	try {
 		await undo();
 	} catch (error) {
 		const failure = error instanceof Error ? error.message : String(error);
 
-		throw resumeError(input.sessionFile, `${cause.message}; undoing the resume also failed: ${failure}`, cause);
+		return resumeError(input.sessionFile, `${cause.message}; undoing the resume also failed: ${failure}`, cause);
 	}
 
-	throw resumeError(input.sessionFile, cause.message, cause);
+	return resumeError(input.sessionFile, cause.message, cause);
 }
 
-/**
- * Take the claim with the parent's identity and bring the worktree back for
- * a resume. Fails with an error that names the session; then the claim is
- * released and the folder, the branch, and the records are as before, apart
- * from a pruned registration whose folder was gone.
- */
-export async function prepareWorktreeResume(input: WorktreeResumeInput): Promise<PreparedWorktreeResume> {
+export async function prepareWorktreeResume(input: WorktreeResumeInput) {
 	const { metadata, sessionFile, parent } = input;
 
 	if (!parent) {
@@ -513,12 +408,11 @@ export async function prepareWorktreeResume(input: WorktreeResumeInput): Promise
 	try {
 		record = await readyWorktree(input, parent, progress);
 
-		// A source cwd that holds only ignored or no files has no folder in the branch.
 		if (progress.made) await mkdir(join(metadata.worktreePath, metadata.relativeCwd), { recursive: true });
 	} catch (error) {
 		const cause = error instanceof Error ? error : new Error(String(error));
 
-		return failUnderClaim(input, () => rollBackResume(claim, metadata, progress, recordsExisted), cause);
+		throw await failureUnderClaim(input, () => rollBackResume(claim, metadata, progress, recordsExisted), cause);
 	}
 
 	return {
@@ -527,5 +421,5 @@ export async function prepareWorktreeResume(input: WorktreeResumeInput): Promise
 		abandon: () => rollBackResume(claim, metadata, progress, recordsExisted),
 		releaseAfterUncertainStart: () => claim.release(),
 		invalidateChildIdentity: () => removeChildIdentity(metadata.recordsFolder),
-	};
+	} satisfies PreparedWorktreeResume;
 }

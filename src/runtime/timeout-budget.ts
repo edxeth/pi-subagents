@@ -7,80 +7,55 @@ import type {
 	SubagentTimeoutKind,
 } from "../types.ts";
 
-/** Grace between the SIGTERM that starts a timeout kill and the SIGKILL. */
 export const TIMEOUT_KILL_ESCALATION_MS = 5000;
 
-/** How long after the SIGKILL the runtime waits to see the process group go quiet. */
 export const TIMEOUT_KILL_CONFIRM_MS = 1000;
 
 export interface ExpiredTimeoutBudget {
 	kind: SubagentTimeoutKind;
-	/** The configured budget, in seconds, that expired. */
 	seconds: number;
 }
 
 export interface DueTimeoutWrapUp extends ExpiredTimeoutBudget {
-	/** Percentage of the hard budget at which work is interrupted for reporting. */
 	threshold: number;
 }
 
-/**
- * Which budget, if any, is spent. The wall-clock budget is checked first, so a
- * child that exhausts both in the same tick is reported against the one that
- * bounds its whole run rather than its last quiet stretch.
- */
 export function findExpiredTimeoutBudget(
 	budget: SubagentTimeoutBudget,
 	startedAt: number,
 	lastProgressAt: number,
 	now: number,
-): ExpiredTimeoutBudget | null {
+) {
 	if (budget.timeoutSeconds && now - startedAt >= budget.timeoutSeconds * 1000) {
-		return { kind: "timeout", seconds: budget.timeoutSeconds };
+		return { kind: "timeout", seconds: budget.timeoutSeconds } satisfies ExpiredTimeoutBudget;
 	}
 
 	if (budget.idleTimeoutSeconds && now - lastProgressAt >= budget.idleTimeoutSeconds * 1000) {
-		return { kind: "idle-timeout", seconds: budget.idleTimeoutSeconds };
+		return { kind: "idle-timeout", seconds: budget.idleTimeoutSeconds } satisfies ExpiredTimeoutBudget;
 	}
 
 	return null;
 }
 
-/**
- * Which soft deadline, if any, is due. The same ordering as the hard limits is
- * deliberate: when both clocks cross together, the wall clock explains the
- * run-wide bound better than the last quiet stretch.
- */
 export function findDueTimeoutWrapUp(
 	budget: SubagentTimeoutBudget,
 	threshold: number,
 	startedAt: number,
 	lastProgressAt: number,
 	now: number,
-): DueTimeoutWrapUp | null {
+) {
 	if (budget.timeoutSeconds && now - startedAt >= (budget.timeoutSeconds * 1000 * threshold) / 100) {
-		return { kind: "timeout", seconds: budget.timeoutSeconds, threshold };
+		return { kind: "timeout", seconds: budget.timeoutSeconds, threshold } satisfies DueTimeoutWrapUp;
 	}
 
 	if (budget.idleTimeoutSeconds && now - lastProgressAt >= (budget.idleTimeoutSeconds * 1000 * threshold) / 100) {
-		return { kind: "idle-timeout", seconds: budget.idleTimeoutSeconds, threshold };
+		return { kind: "idle-timeout", seconds: budget.idleTimeoutSeconds, threshold } satisfies DueTimeoutWrapUp;
 	}
 
 	return null;
 }
 
-/**
- * Fold the child's progress stamp into the idle clock.
- *
- * The child updates the stamp in a sidecar each time it finishes an assistant
- * message or a tool call, including calls made inside codemode scripts and in
- * `no-session` children, whose output never reaches a session file the parent
- * can read. A changed stamp is the child's own progress. A call that never
- * completes changes nothing, so a hung call still spends the idle budget.
- * The first observation only takes a baseline, as for the session size: a
- * stamp left by an earlier run of a resumed session is not new work.
- */
-export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, now: number): void {
+export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, now: number) {
 	const previous = running.progressStamp;
 	running.progressStamp = stamp ?? "";
 
@@ -89,29 +64,14 @@ export function observeProgressStamp(running: RunningSubagent, stamp: string | u
 	if (stamp !== undefined && stamp !== previous) running.lastProgressAt = now;
 }
 
-/**
- * Count the child's declared wait for its parent's answer as progress
- * (`src/session/answer-wait-sidecar.ts`; ADR 0006, "Questions").
- *
- * A waiting child produces nothing, but it is not idle: its wait ends at the
- * declared deadline at the latest. The credit reaches `now` while the deadline
- * lies ahead, and stops at the deadline: a child still waiting after it is
- * silent from the deadline on, so the idle budget still bounds a stalled wait.
- * It never moves the clock backwards, and a wait of another run of the same
- * session (a record a killed run left behind) credits nothing.
- */
-export function creditDeclaredWait(running: RunningSubagent, wait: DeclaredAnswerWait, now: number): void {
+export function creditDeclaredWait(running: RunningSubagent, wait: DeclaredAnswerWait, now: number) {
 	if (wait.runStartedAt !== running.startTime) return;
 	const creditedTo = Math.min(now, wait.deadlineAt);
 
 	if (creditedTo > (running.lastProgressAt ?? running.startTime)) running.lastProgressAt = creditedTo;
 }
 
-/**
- * The expired budget for a child that is not already being killed. Returns
- * null once a kill is underway so a slow-dying child is never re-reported.
- */
-export function checkSubagentTimeout(running: RunningSubagent, now: number): ExpiredTimeoutBudget | null {
+export function checkSubagentTimeout(running: RunningSubagent, now: number) {
 	if (!running.timeoutBudget || running.timeoutExpiry) return null;
 
 	const hard = spentHardTimeout(running, now);
@@ -121,7 +81,9 @@ export function checkSubagentTimeout(running: RunningSubagent, now: number): Exp
 	const idleDeadline = idleWrapUpDeadline(running);
 
 	if (idleDeadline !== undefined) {
-		return now >= idleDeadline.deadlineAt ? { kind: "idle-timeout", seconds: idleDeadline.seconds } : null;
+		return now >= idleDeadline.deadlineAt
+			? ({ kind: "idle-timeout", seconds: idleDeadline.seconds } satisfies ExpiredTimeoutBudget)
+			: null;
 	}
 
 	return findExpiredTimeoutBudget(
@@ -132,16 +94,15 @@ export function checkSubagentTimeout(running: RunningSubagent, now: number): Exp
 	);
 }
 
-/** The spent wall-clock budget, if the fixed timeout already elapsed. */
-function spentHardTimeout(running: RunningSubagent, now: number): ExpiredTimeoutBudget | undefined {
+function spentHardTimeout(running: RunningSubagent, now: number) {
 	const seconds = running.timeoutBudget?.timeoutSeconds;
 
-	return seconds !== undefined && now - running.startTime >= seconds * 1000 ? { kind: "timeout", seconds } : undefined;
+	return seconds !== undefined && now - running.startTime >= seconds * 1000
+		? ({ kind: "timeout", seconds } satisfies ExpiredTimeoutBudget)
+		: undefined;
 }
 
-/** The idle wrap-up deadline, only while the run sits in an idle wrap-up that
- * pinned one. Once pinned, only this deadline matters for the hard verdict. */
-function idleWrapUpDeadline(running: RunningSubagent): { seconds: number; deadlineAt: number } | undefined {
+function idleWrapUpDeadline(running: RunningSubagent) {
 	const wrapUp = running.timeoutWrapUp;
 
 	if (wrapUp?.kind !== "idle-timeout" || running.timeoutWrapUpDeadlineAt === undefined) return undefined;
@@ -149,11 +110,7 @@ function idleWrapUpDeadline(running: RunningSubagent): { seconds: number; deadli
 	return { seconds: wrapUp.seconds, deadlineAt: running.timeoutWrapUpDeadlineAt };
 }
 
-/**
- * The report-only soft deadline for a child that has not already entered its
- * one allowed wrap-up phase.
- */
-export function checkSubagentTimeoutWrapUp(running: RunningSubagent, now: number): DueTimeoutWrapUp | null {
+export function checkSubagentTimeoutWrapUp(running: RunningSubagent, now: number) {
 	if (!running.timeoutBudget || !running.timeoutWarnThreshold || running.timeoutWrapUp) return null;
 
 	return findDueTimeoutWrapUp(
@@ -165,8 +122,7 @@ export function checkSubagentTimeoutWrapUp(running: RunningSubagent, now: number
 	);
 }
 
-/** Absolute time of the first hard limit that can stop this logical run. */
-export function getSubagentHardDeadlineAt(running: RunningSubagent): number | undefined {
+export function getSubagentHardDeadlineAt(running: RunningSubagent) {
 	if (!running.timeoutBudget) return undefined;
 	const deadlines: number[] = [];
 
@@ -181,9 +137,7 @@ export function getSubagentHardDeadlineAt(running: RunningSubagent): number | un
 	return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }
 
-/** An idle budget expires from the pinned wrap-up deadline once idle wrap-up
- * started, otherwise from the last observed child progress. */
-function idleHardDeadline(running: RunningSubagent): number | undefined {
+function idleHardDeadline(running: RunningSubagent) {
 	const seconds = running.timeoutBudget?.idleTimeoutSeconds;
 
 	if (!seconds) return undefined;
@@ -193,8 +147,7 @@ function idleHardDeadline(running: RunningSubagent): number | undefined {
 		: (running.lastProgressAt ?? running.startTime) + seconds * 1000;
 }
 
-/** Absolute time of the next soft or hard deadline the parent should inspect. */
-export function getSubagentNextDeadlineAt(running: RunningSubagent): number | undefined {
+export function getSubagentNextDeadlineAt(running: RunningSubagent) {
 	if (!running.timeoutBudget || running.timeoutExpiry) return undefined;
 	const deadlines: number[] = [];
 	const hardDeadline = getSubagentHardDeadlineAt(running);
@@ -208,8 +161,7 @@ export function getSubagentNextDeadlineAt(running: RunningSubagent): number | un
 	return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }
 
-/** Soft warn thresholds fire at a percentage of each configured budget. */
-function pushWarnDeadlines(deadlines: number[], running: RunningSubagent): void {
+function pushWarnDeadlines(deadlines: number[], running: RunningSubagent) {
 	const budget = running.timeoutBudget;
 
 	if (!budget || !running.timeoutWarnThreshold || running.timeoutWrapUp) return;
@@ -226,7 +178,7 @@ function pushWarnDeadlines(deadlines: number[], running: RunningSubagent): void 
 	}
 }
 
-export function formatTimeoutSeconds(seconds: number): string {
+export function formatTimeoutSeconds(seconds: number) {
 	if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600}h`;
 
 	if (seconds >= 60 && seconds % 60 === 0) return `${seconds / 60}m`;
@@ -234,22 +186,17 @@ export function formatTimeoutSeconds(seconds: number): string {
 	return `${seconds}s`;
 }
 
-/** The structured flag for a stop the runtime could not confirm. Absent, not `false`, when confirmed. */
-export function getUnconfirmedStopDetails(
-	result: Pick<SubagentResult, "timeoutKillFailed">,
-): Pick<SubagentResultMessageDetails, "timeoutKillFailed"> {
-	return result.timeoutKillFailed ? { timeoutKillFailed: true } : {};
+export function getUnconfirmedStopDetails(result: Pick<SubagentResult, "timeoutKillFailed">) {
+	const details: Pick<SubagentResultMessageDetails, "timeoutKillFailed"> = result.timeoutKillFailed
+		? { timeoutKillFailed: true }
+		: {};
+
+	return details;
 }
 
-/**
- * The timeout fields a parent-visible result carries, or nothing when no budget
- * was spent. Both delivery paths use this so a structured consumer sees the
- * same shape whether the result arrived by steer or by an explicit wait.
- */
 export function getTimeoutResultDetails(
 	result: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed">,
-): Pick<SubagentResultMessageDetails, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"> {
-	// An unconfirmed stop is reported even when no budget expired (an abort, a wrap-up).
+) {
 	const details: Pick<
 		SubagentResultMessageDetails,
 		"timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"
@@ -265,12 +212,7 @@ export function getTimeoutResultDetails(
 	return details;
 }
 
-/**
- * The warning for a result whose child processes may still be running while no
- * budget expired, so the timeout notice that carries the same warning is not
- * shown. Empty when the stop was confirmed.
- */
-export function formatUnconfirmedStopWarning(result: Pick<SubagentResult, "timedOut" | "timeoutKillFailed">): string {
+export function formatUnconfirmedStopWarning(result: Pick<SubagentResult, "timedOut" | "timeoutKillFailed">) {
 	if (!result.timeoutKillFailed || result.timedOut) return "";
 
 	return (
@@ -279,12 +221,7 @@ export function formatUnconfirmedStopWarning(result: Pick<SubagentResult, "timed
 	);
 }
 
-/**
- * A pinging child keeps its ping when its stop is unconfirmed, and the parent
- * is told how to answer it. Resuming starts a second process on the same
- * session, so the parent must first confirm the old ones stopped.
- */
-export function formatUnconfirmedResumeCaution(result: Pick<SubagentResult, "timeoutKillFailed">): string {
+export function formatUnconfirmedResumeCaution(result: Pick<SubagentResult, "timeoutKillFailed">) {
 	return result.timeoutKillFailed
 		? " Resume this session only after you have confirmed those old processes stopped."
 		: "";
@@ -295,7 +232,7 @@ export function formatTimeoutWrapUpOutcome(
 		timeoutWrapUp: NonNullable<SubagentResult["timeoutWrapUp"]>;
 	},
 	formatElapsed: (elapsed: number) => string,
-): string {
+) {
 	const limit = result.timeoutWrapUp.kind === "timeout" ? "whole-run limit" : "no-output limit";
 
 	return (
@@ -316,19 +253,11 @@ export interface TimeoutNoticeInput {
 	timeoutKillFailed?: boolean;
 }
 
-/**
- * What the parent reads when the runtime stopped a child on a limit.
- *
- * Without this the parent sees an ordinary non-zero exit and retries the same
- * run. The parent can also be a sub-agent that never read this project's
- * documentation, so the text says where the limit came from instead of naming
- * a field it cannot look up.
- */
 export function formatTimeoutOutcome(
 	result: TimeoutNoticeInput,
 	hasOutput: boolean,
 	formatElapsed: (elapsed: number) => string,
-): string {
+) {
 	const budget = result.timedOutAfter !== undefined ? formatTimeoutSeconds(result.timedOutAfter) : "its";
 
 	const headline =
@@ -349,8 +278,6 @@ export function formatTimeoutOutcome(
 			"A resume gets the same limit, so it can stop at the same point. " +
 			"It is usually better to finish the work yourself, or to start a new sub-agent with a smaller task.";
 
-	// An unconfirmed kill must not read as a clean one: the operator may still
-	// have a live pane burning tokens.
 	const killWarning = result.timeoutKillFailed
 		? "\n\nWarning: the system could not confirm that this sub-agent stopped. " +
 			"Its pane can still be running. Check it and close it before you trust this result."
@@ -361,22 +288,13 @@ export function formatTimeoutOutcome(
 
 import { isJsonObject, type JsonValue, readJsonObject } from "../session/session-json.ts";
 
-/**
- * True when this entry is the child producing something.
- *
- * Steers the runtime sends *to* the child are user-role entries, and the idle
- * warning is one of them. Counting those as progress would let the warning
- * reset the very budget it is warning about, handing the child a fresh full
- * budget while its message claims only 20% remains.
- */
-function isChildProducedEntry(entry: JsonValue): boolean {
+function isChildProducedEntry(entry: JsonValue) {
 	if (!isJsonObject(entry) || entry.type !== "message") return false;
 	const role = readJsonObject(entry.message).role;
 
 	return role === "assistant" || role === "toolResult";
 }
 
-/** Whether any of these new session entries counts as child progress. */
-export function hasChildProgress(entries: readonly JsonValue[]): boolean {
+export function hasChildProgress(entries: readonly JsonValue[]) {
 	return entries.some(isChildProducedEntry);
 }

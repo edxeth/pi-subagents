@@ -4,24 +4,18 @@ import { resolveSubagentCwd } from "../launch/runtime-paths.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import { buildResumeSpawnEnv, narrowSpawnBudget, type parseSpawnEnv, resolveSpawnPolicy } from "../spawn/policy.ts";
 
-/**
- * The target of a resume: the agent it resumes, the cwd its definitions
- * resolve from (the source cwd, also for a worktree child), its defaults, and
- * the spawn access the caller may grant it.
- */
-
 export function resolveResumeTargetAgent(
 	launchMetadata: StoredSubagentLaunchMetadata | undefined,
 	metadata: ResumeLaunchMetadata,
 	input: { agent?: string },
-): string | undefined {
+) {
 	return launchMetadata?.agent ?? metadata.agent ?? input.agent;
 }
 
 export function resolveResumeTargetCwd(records: {
 	launchMetadata: StoredSubagentLaunchMetadata | undefined;
 	invocationMetadataSource: StoredSubagentLaunchMetadata | undefined;
-}): string {
+}) {
 	return records.launchMetadata?.cwd ?? records.invocationMetadataSource?.cwd ?? process.cwd();
 }
 
@@ -29,11 +23,6 @@ export function loadResumeTargetDefaults(targetAgent: string | undefined, target
 	return targetAgent ? loadAgentDefaultsFromDefinitions(targetAgent, undefined, targetCwd, resolveSubagentCwd) : null;
 }
 
-/**
- * Migration-added spawn policy gate: the caller's budget and the persisted
- * record decide whether this resume may launch at all. Throws fail-closed
- * before any side effect.
- */
 function resolveResumeTargetSpawning(launchMetadata: StoredSubagentLaunchMetadata | undefined) {
 	return launchMetadata?.spawnableAgents === true ? true : (launchMetadata?.spawnableAgents ?? false);
 }

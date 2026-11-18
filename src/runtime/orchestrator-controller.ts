@@ -47,7 +47,6 @@ type OrchestratorSavedDefaultSource = OrchestratorGlobalConfig["source"];
 
 type OrchestratorEffectiveDefaultSource = OrchestratorEffectiveDefault["source"];
 
-/** Runtime context required for orchestrator guards and session persistence. */
 export interface OrchestratorContext {
 	sessionManager: Pick<ExtensionContext["sessionManager"], "getBranch">;
 	isIdle(): boolean;
@@ -55,21 +54,15 @@ export interface OrchestratorContext {
 	ui: Pick<ExtensionContext["ui"], "notify">;
 }
 
-/** Minimal Pi API used to read and change the active tool set. */
 export type OrchestratorRuntimeAPI = Pick<
 	ExtensionAPI,
 	"appendEntry" | "getActiveTools" | "getAllTools" | "setActiveTools"
 >;
 
-/** Current mode, tool, guard, and persistence state exposed to the UI. */
-/**
- * Migration-added snapshot diagnostics: attach persistence/config errors only
- * when present, so a clean snapshot carries no error keys.
- */
 function applySnapshotDiagnostics(
 	snapshot: OrchestratorSnapshot,
 	diagnostics: { globalConfigError?: string; persistenceError?: string },
-): void {
+) {
 	if (diagnostics.globalConfigError) snapshot.globalConfigError = diagnostics.globalConfigError;
 
 	if (diagnostics.persistenceError) snapshot.persistenceError = diagnostics.persistenceError;
@@ -102,7 +95,6 @@ interface OrchestratorOperationResult {
 
 type OrchestratorGuardState = Pick<OrchestratorSnapshot, "parentIdle" | "hasPendingMessages" | "blockedReason">;
 
-/** Dependencies and environment overrides used to construct a controller. */
 export interface OrchestratorControllerOptions {
 	agentDir?: string;
 	environment?: Readonly<Record<string, string | undefined>>;
@@ -111,7 +103,6 @@ export interface OrchestratorControllerOptions {
 
 const CONFIGURATION_ISSUE_PREFIX = "[pi-subagents] ";
 
-/** Lifecycle controller for orchestrator mode and its persisted tool baseline. */
 export interface OrchestratorController {
 	getSnapshot(ctx?: OrchestratorContext): OrchestratorSnapshot;
 	setMode(enabled: boolean, ctx?: OrchestratorContext): OrchestratorOperationResult;
@@ -123,11 +114,7 @@ export interface OrchestratorController {
 	handleToolCall(event: Pick<ToolCallEvent, "toolName">): ToolCallEventResult | undefined;
 }
 
-/** Create a controller bound to one Pi runtime and session lifecycle. */
-export function createOrchestratorController(
-	api: OrchestratorRuntimeAPI,
-	options: OrchestratorControllerOptions = {},
-): OrchestratorController {
+export function createOrchestratorController(api: OrchestratorRuntimeAPI, options: OrchestratorControllerOptions = {}) {
 	const environment = { ...(options.environment ?? process.env) };
 	const agentDir = options.agentDir ?? getAgentDir();
 	const childSession = isSubagentChildEnvironment(environment);
@@ -154,17 +141,17 @@ export function createOrchestratorController(
 	let persistenceError: string | undefined;
 	let lastNotifiedIssue: string | undefined;
 
-	function refreshGlobalDefaults(): void {
+	function refreshGlobalDefaults() {
 		if (childSession) return;
 		globalConfig = loadOrchestratorGlobalConfig(agentDir);
 		effectiveDefault = resolveOrchestratorEffectiveDefault(environment, agentDir);
 	}
 
-	function notify(ctx: OrchestratorContext | undefined, message: string, type: "info" | "warning" | "error"): void {
+	function notify(ctx: OrchestratorContext | undefined, message: string, type: "info" | "warning" | "error") {
 		ctx?.ui.notify?.(message, type);
 	}
 
-	function notifyConfigurationIssue(ctx: OrchestratorContext | undefined): void {
+	function notifyConfigurationIssue(ctx: OrchestratorContext | undefined) {
 		const issue = effectiveDefault.error ?? globalConfig.error;
 
 		if (!issue || issue === lastNotifiedIssue) return;
@@ -172,7 +159,7 @@ export function createOrchestratorController(
 		notify(ctx, CONFIGURATION_ISSUE_PREFIX + issue, "error");
 	}
 
-	function getCurrentTools(): string[] {
+	function getCurrentTools() {
 		try {
 			return normalizeOrchestratorTools(api.getActiveTools());
 		} catch {
@@ -180,7 +167,7 @@ export function createOrchestratorController(
 		}
 	}
 
-	function setCurrentTools(toolNames: readonly string[]): void {
+	function setCurrentTools(toolNames: readonly string[]) {
 		api.setActiveTools(normalizeOrchestratorTools(toolNames));
 	}
 
@@ -189,7 +176,7 @@ export function createOrchestratorController(
 		enabled: boolean,
 		activeTools: readonly string[],
 		shouldNotify = true,
-	): boolean {
+	) {
 		try {
 			api.appendEntry(ORCHESTRATOR_SESSION_CUSTOM_TYPE, buildOrchestratorSessionState(enabled, activeTools));
 			persistenceError = undefined;
@@ -210,8 +197,6 @@ export function createOrchestratorController(
 		}
 	}
 
-	/** Probe the parent's activity through the host context; a host that throws
-	 * from either probe is treated as busy rather than silently idle. */
 	function probeParentGuardState(ctx: OrchestratorContext) {
 		let parentIdle = false;
 		let hasPendingMessages = true;
@@ -231,20 +216,20 @@ export function createOrchestratorController(
 		return { parentIdle, hasPendingMessages };
 	}
 
-	function getGuardState(ctx: OrchestratorContext | undefined): OrchestratorGuardState {
+	function getGuardState(ctx: OrchestratorContext | undefined) {
 		if (childSession)
 			return {
 				parentIdle: undefined,
 				hasPendingMessages: undefined,
 				blockedReason: "child-session",
-			};
+			} satisfies OrchestratorGuardState;
 
 		if (!ctx)
 			return {
 				parentIdle: undefined,
 				hasPendingMessages: undefined,
 				blockedReason: "context-unavailable",
-			};
+			} satisfies OrchestratorGuardState;
 
 		const { parentIdle, hasPendingMessages } = probeParentGuardState(ctx);
 
@@ -255,21 +240,22 @@ export function createOrchestratorController(
 				parentIdle,
 				hasPendingMessages,
 				blockedReason: "running-subagents",
-			};
+			} satisfies OrchestratorGuardState;
 
-		if (!parentIdle) return { parentIdle, hasPendingMessages, blockedReason: "parent-busy" };
+		if (!parentIdle)
+			return { parentIdle, hasPendingMessages, blockedReason: "parent-busy" } satisfies OrchestratorGuardState;
 
 		if (hasPendingMessages)
 			return {
 				parentIdle,
 				hasPendingMessages,
 				blockedReason: "pending-messages",
-			};
+			} satisfies OrchestratorGuardState;
 
-		return { parentIdle, hasPendingMessages, blockedReason: null };
+		return { parentIdle, hasPendingMessages, blockedReason: null } satisfies OrchestratorGuardState;
 	}
 
-	function getSnapshot(ctx?: OrchestratorContext): OrchestratorSnapshot {
+	function getSnapshot(ctx?: OrchestratorContext) {
 		if (ctx) context = ctx;
 		const guard = getGuardState(ctx ?? context);
 
@@ -295,8 +281,6 @@ export function createOrchestratorController(
 		return snapshot;
 	}
 
-	/** Commit a mode change to the live runtime, or roll the runtime and the
-	 * persisted branch back when the runtime rejects the new tool set. */
 	function commitModeChange(
 		enabled: boolean,
 		nextContext: OrchestratorContext | undefined,
@@ -305,7 +289,7 @@ export function createOrchestratorController(
 		previousActiveTools: readonly string[],
 		previousNormalTools: readonly string[],
 		nextNormalTools: readonly string[],
-	): OrchestratorOperationResult {
+	) {
 		try {
 			const desiredTools = enabled ? filterOrchestratorTools(previousActiveTools) : nextNormalTools;
 
@@ -315,7 +299,7 @@ export function createOrchestratorController(
 			modeActiveTools = enabled ? [...desiredTools] : [];
 			baselineDirty = false;
 
-			return { ok: true, changed: true, snapshot: getSnapshot(nextContext) };
+			return { ok: true, changed: true, snapshot: getSnapshot(nextContext) } satisfies OrchestratorOperationResult;
 		} catch (error) {
 			restorePreviousState(previousMode, previousNormalTools, previousActiveTools);
 			persistSessionState(operationContext, previousMode, previousNormalTools, false);
@@ -328,7 +312,7 @@ export function createOrchestratorController(
 				snapshot: getSnapshot(nextContext),
 				reason: "persistence-error",
 				error: message,
-			};
+			} satisfies OrchestratorOperationResult;
 		}
 	}
 
@@ -344,7 +328,7 @@ export function createOrchestratorController(
 		ctx: OrchestratorContext,
 		persistMissing: boolean,
 		sessionStartReason?: "startup" | "reload",
-	): void {
+	) {
 		const previousMode = currentMode;
 		const currentTools = getCurrentTools();
 		const persisted = readBranchState(ctx);
@@ -383,16 +367,14 @@ export function createOrchestratorController(
 		previousMode: boolean,
 		previousNormalTools: readonly string[],
 		previousActiveTools: readonly string[],
-	): void {
+	) {
 		currentMode = previousMode;
 		normalActiveTools = [...previousNormalTools];
 		modeActiveTools = previousMode ? [...filterOrchestratorTools(previousActiveTools)] : [];
 
 		try {
 			setCurrentTools(previousActiveTools);
-		} catch {
-			// The runtime may already be tearing down; preserve the operation error.
-		}
+		} catch {}
 	}
 
 	function resolveSetModeStart(

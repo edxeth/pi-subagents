@@ -14,6 +14,9 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - A child-graph `before_agent_start` handler on Pi >= 0.86 (`rendersFromPromptOptions`) writes its text into `systemPromptOptions.sections` and returns no `systemPrompt`: a returned prompt freezes it and drops the sections later extensions add.
 - Every tool pi-subagents registers uses `SUBAGENT_TOOL_EXPOSURE` (model-only) except `background_command`: their turn and delivery contracts hold only for calls the model makes itself, not for calls from a codemode script.
 - `src/tools/worktree-child-hooks.ts` reaches `worktree-child.ts` only through its dynamic import, so a child without a worktree never loads Git, `ps` or record code.
+- State that must survive Pi's `/reload` lives in a versioned `globalThis.piSubagents…V<n>` slot; bump <n> when its structure changes, and add behavior as functions over the slot value, not as class members.
+- A report to the parent is sent with `{ triggerTurn: true, deliverAs: "steer" }`: Pi keeps `nextTurn` messages until the operator's next prompt and ignores `triggerTurn` for them, so such a report never wakes the parent (`src/runtime/result-router.ts`).
+- Pi exits with code 0 when model calls fail after retry exhaustion; a child result with `errorMessage` is a failure whatever its exit code (`src/runtime/state.ts`).
 - `src/mux/` calls the `herdr-core` binary, never `hc`: some window managers ship their own `hc`.
 - A cleanup of hosted terminals judges only their owner label (`<pid>@<hostname>`), never whether the parent's terminal still runs: Pi often runs in a shell terminal that outlives it.
 

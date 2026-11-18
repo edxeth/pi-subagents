@@ -1,11 +1,7 @@
 import { getWorktreeSidecarPath, readWorktreeSidecar, writeWorktreeSidecar } from "../session/worktree-sidecar.ts";
 import type { SubagentResult, WorktreeRunEndReport } from "../types.ts";
 
-/**
- * Record in the worktree sidecar that a handoff with changes reached the
- * parent. Returns a notice for the parent when that fails.
- */
-function recordChangesDelivered(report: WorktreeRunEndReport): string {
+function recordChangesDelivered(report: WorktreeRunEndReport) {
 	const delivery = report.changesDelivery;
 
 	if (!delivery) return "";
@@ -16,7 +12,6 @@ function recordChangesDelivered(report: WorktreeRunEndReport): string {
 		if (current?.handoffWithChangesDelivered === true) return "";
 
 		writeWorktreeSidecar(delivery.sessionFile, {
-			// The run end's own sidecar write failed when there is none; its capture commit is the one to keep.
 			lastCaptureCommit: current === null ? delivery.lastCaptureCommit : current.lastCaptureCommit,
 			handoffWithChangesDelivered: true,
 		});
@@ -27,15 +22,7 @@ function recordChangesDelivered(report: WorktreeRunEndReport): string {
 	}
 }
 
-/**
- * The run-end note of a worktree child, with its separator, for a text that
- * goes to the parent now: a steer, or the result of a wait or a join. Empty
- * for a child without a worktree. Call it only where the text is delivered:
- * a note that hands back changes is recorded as delivered first, which errs
- * toward keeping the branch when the send then fails, never toward deleting
- * it.
- */
-export function deliverWorktreeNote(result: Pick<SubagentResult, "worktreeRunEnd">): string {
+export function deliverWorktreeNote(result: Pick<SubagentResult, "worktreeRunEnd">) {
 	const report = result.worktreeRunEnd;
 
 	if (!report) return "";
@@ -43,12 +30,7 @@ export function deliverWorktreeNote(result: Pick<SubagentResult, "worktreeRunEnd
 	return `\n\n${report.note}${recordChangesDelivered(report)}`;
 }
 
-/**
- * A presentation text (the expanded summary or the ping message that the TUI
- * renderers show) with a delivered worktree note after it: the internal
- * summary stays the child's own text, but the operator sees the handoff too.
- */
-export function withWorktreeNote(text: string, deliveredNote: string): string {
+export function withWorktreeNote(text: string, deliveredNote: string) {
 	if (deliveredNote === "") return text;
 
 	return text.trim() === "" ? deliveredNote.trimStart() : `${text}${deliveredNote}`;

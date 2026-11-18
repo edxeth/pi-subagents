@@ -55,7 +55,7 @@ export {
 	widgetManager,
 } from "./state.ts";
 
-export function getShellReadyDelayMs(): number {
+export function getShellReadyDelayMs() {
 	const raw = process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
 	const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
 
@@ -86,7 +86,7 @@ export function renderSubagentWidgetForTest() {
 	return widgetManager.renderForTest();
 }
 
-async function closeRunningSurface(running: RunningSubagent): Promise<void> {
+async function closeRunningSurface(running: RunningSubagent) {
 	if (running.surfaceClosePromise) return running.surfaceClosePromise;
 
 	if (!running.surface) return;
@@ -103,13 +103,7 @@ async function closeRunningSurface(running: RunningSubagent): Promise<void> {
 	}
 }
 
-export async function stopRunningSubagent(
-	running: RunningSubagent,
-	options: { operator?: boolean } = {},
-): Promise<void> {
-	// A verified fan-out has no child process in this parent: its candidates
-	// belong to a detached supervisor. Kill = cancel the run (supervisor kills
-	// the candidate groups and terminalizes the manifest).
+export async function stopRunningSubagent(running: RunningSubagent, options: { operator?: boolean } = {}) {
 	if (running.verifiedRunDir) {
 		if (running.verifiedRunCancelDenied && !options.operator) {
 			throw new Error(
@@ -121,9 +115,7 @@ export async function stopRunningSubagent(
 
 		try {
 			requestVerifiedRunCancel(running.verifiedRunDir);
-		} catch {
-			// surfaced by the cancelled manifest state instead
-		}
+		} catch {}
 	}
 
 	await stopRunningSubagentWithDeps(running, closeRunningSurface);
@@ -154,14 +146,14 @@ export function routeDetachedSubagentCompletionForTest(
 	pi: Pick<ExtensionAPI, "sendMessage">,
 	running: RunningSubagent,
 	result: SubagentResult,
-): CompletedSubagentResult {
+) {
 	return routeDetachedSubagentCompletion(pi, running, result);
 }
 
 function deliverCompletedSubagentResultViaSteer(
 	pi: Pick<ExtensionAPI, "sendMessage">,
 	cached: CompletedSubagentResult,
-): CompletedSubagentResult {
+) {
 	return deliverCompletedSubagentResultViaSteerWithDeps(pi, cached, formatElapsed);
 }
 
@@ -169,20 +161,19 @@ function routeDetachedSubagentCompletion(
 	pi: Pick<ExtensionAPI, "sendMessage">,
 	running: RunningSubagent,
 	result: SubagentResult,
-): CompletedSubagentResult {
+) {
 	return routeDetachedSubagentCompletionWithDeps(pi, running, result, formatElapsed, updateWidget);
 }
 
-/** Route the child's outcome to the parent: through `pi`, or through the runtime that replaced it on a `/reload`. */
 export function wireSubagentSteerBack(
 	pi: ExtensionAPI,
 	running: RunningSubagent,
 	watchPromise: Promise<SubagentResult>,
-): void {
+) {
 	wireSubagentSteerBackWithDeps(parentMessageSink(pi), running, watchPromise, formatElapsed, updateWidget);
 }
 
-function getWaitRuntime(): WaitRuntime {
+function getWaitRuntime() {
 	return {
 		runningSubagents,
 		completedSubagentResults,
@@ -193,7 +184,7 @@ function getWaitRuntime(): WaitRuntime {
 		stopRunningSubagent: (running) => stopRunningSubagentWithDeps(running, closeRunningSurface),
 		closeSurface,
 		parentExitSignal: parentExitSignal(),
-	};
+	} satisfies WaitRuntime;
 }
 
 async function waitForSubagentResult(params: WaitParams, signal?: AbortSignal) {
@@ -204,93 +195,82 @@ export function waitForSubagentForTest(params: WaitParams, signal?: AbortSignal)
 	return waitForSubagentResult(params, signal);
 }
 
-function getBackgroundLaunchRuntime(): BackgroundLaunchRuntime {
+function getBackgroundLaunchRuntime() {
 	return {
 		getContextWindow: (modelRef) => widgetManager.resolveModelContextWindow(modelRef),
-	};
+	} satisfies BackgroundLaunchRuntime;
 }
 
-export async function launchBackgroundSubagent(
-	params: SubagentParamsInput,
-	ctx: SubagentLaunchContext,
-): Promise<RunningSubagent> {
+export async function launchBackgroundSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext) {
 	const running = await launchBackgroundSubagentWithRuntime(params, ctx, getBackgroundLaunchRuntime());
 	runningSubagents.set(running.id, running);
 
 	return running;
 }
 
-function getBackgroundWatchRuntime(): BackgroundWatchRuntime {
+function getBackgroundWatchRuntime() {
 	return {
 		cleanupNoSessionSessionFile,
 		terminateBackgroundChildProcess,
 		restartForTimeoutWrapUp: (running, signal) =>
 			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs }, signal),
-	};
+	} satisfies BackgroundWatchRuntime;
 }
 
-/** Watch a background child until its run ends; a worktree child's run end captures and hands back its worktree. */
 export async function watchBackgroundSubagent(running: RunningSubagent, signal?: AbortSignal) {
 	return watchWorktreeRun(running, () =>
 		watchBackgroundSubagentWithRuntime(running, getBackgroundWatchRuntime(), signal ?? moduleAbortController.signal),
 	);
 }
 
-function getInteractiveLaunchRuntime(): InteractiveLaunchRuntime {
+function getInteractiveLaunchRuntime() {
 	return {
 		getContextWindow: (modelRef) => widgetManager.resolveModelContextWindow(modelRef),
 		getShellReadyDelayMs,
-	};
+	} satisfies InteractiveLaunchRuntime;
 }
 
 export async function launchSubagent(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
 	options?: { surface?: string },
-): Promise<RunningSubagent> {
+) {
 	const running = await launchInteractiveSubagent(params, ctx, getInteractiveLaunchRuntime(), options);
 	runningSubagents.set(running.id, running);
 
 	return running;
 }
 
-function getInteractiveWatchRuntime(): InteractiveWatchRuntime {
+function getInteractiveWatchRuntime() {
 	return {
 		cleanupNoSessionSessionFile,
 		closeRunningSurface,
 		restartForTimeoutWrapUp: (running, signal) =>
 			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs }, signal),
-	};
+	} satisfies InteractiveWatchRuntime;
 }
 
-/** Watch an interactive child until its run ends; a worktree child's run end captures and hands back its worktree. */
 export async function watchSubagent(running: RunningSubagent, signal?: AbortSignal) {
 	return watchWorktreeRun(running, () =>
 		watchSubagentWithRuntime(running, getInteractiveWatchRuntime(), signal ?? moduleAbortController.signal),
 	);
 }
 
-function getShutdownRuntime(): ShutdownRuntime {
+function getShutdownRuntime() {
 	return {
 		runningSubagents,
 		completedSubagentResults,
 		parentCloseEscalationMs: 5000,
 		updateWidget,
 		closeRunningSurface,
-	};
+	} satisfies ShutdownRuntime;
 }
 
 export function shutdownSubagentsForParentExit(options?: ShutdownSubagentsOptions) {
 	return shutdownSubagentsForParentExitWithRuntime(getShutdownRuntime(), options);
 }
 
-/**
- * A parent `/reload`: the process stays, so every child
- * keeps running with its watcher, its registry entry, and its worktree claim;
- * nothing is stopped, released, or written. Its reports wait for the reloaded
- * runtime, and the widget stops drawing into the replaced session.
- */
-export function keepSubagentsAcrossReload(pi: ParentMessageSink): void {
+export function keepSubagentsAcrossReload(pi: ParentMessageSink) {
 	suspendParentDelivery(pi);
 	widgetManager.detachContext();
 	releaseVerifiedRunsForReload(runningSubagents);

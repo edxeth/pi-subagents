@@ -1,21 +1,15 @@
 import type { RunningSubagent } from "../types.ts";
 
-/** Runtime-owned delegated work: the owned children still executing. A delivered
- * report or ping is context for the parent, not work: it never holds the count,
- * so a queued or unread report cannot pin the delegated-work status or badge
- * after the child's process is gone. */
 class OutstandingWork {
 	private listener?: () => void;
 	private runningListeners = new Set<() => void>();
-	/** Registry changes, including resume/adoption, cancellation and clear, share one notification boundary. */
 	readonly running = new RunningWorkMap(() => {
 		this.listener?.();
 
 		for (const listener of this.runningListeners) listener();
 	});
 
-	/** Subscribe for the lifetime of the owning session. */
-	subscribe(listener: () => void): () => void {
+	subscribe(listener: () => void) {
 		this.listener = listener;
 
 		return () => {
@@ -23,8 +17,7 @@ class OutstandingWork {
 		};
 	}
 
-	/** Observe running work without replacing the reporter. */
-	subscribeRunning(listener: () => void): () => void {
+	subscribeRunning(listener: () => void) {
 		this.runningListeners.add(listener);
 
 		return () => {
@@ -32,13 +25,11 @@ class OutstandingWork {
 		};
 	}
 
-	/** Launch tools attach their watcher after publishing the child; observe that new controller too. */
-	watchCancellation(running: RunningSubagent): void {
+	watchCancellation(running: RunningSubagent) {
 		this.running.watchCancellation(running.id, running);
 	}
 
-	/** Owned async work only; reports, awaited children and foreign observers cannot warm a cache. */
-	get delegatedRunningCount(): number {
+	get delegatedRunningCount() {
 		let count = 0;
 
 		for (const running of this.running.values()) {
@@ -53,8 +44,7 @@ class OutstandingWork {
 		return count;
 	}
 
-	/** Running owned children; delivered reports and foreign verified-run observers own no work. */
-	get count(): number {
+	get count() {
 		let count = 0;
 
 		for (const running of this.running.values()) {
@@ -72,8 +62,7 @@ class RunningWorkMap extends Map<string, RunningSubagent> {
 		super();
 		this.changed = changed;
 	}
-	watchCancellation(id: string, running: RunningSubagent): void {
-		// A late launch callback cannot attach to a removed or resumed generation.
+	watchCancellation(id: string, running: RunningSubagent) {
 		if (this.get(id) !== running) return;
 		this.abortSubscriptions.get(id)?.();
 		this.abortSubscriptions.delete(id);
@@ -85,14 +74,14 @@ class RunningWorkMap extends Map<string, RunningSubagent> {
 			this.abortSubscriptions.set(id, () => signal.removeEventListener("abort", aborted));
 		}
 	}
-	override set(id: string, running: RunningSubagent): this {
+	override set(id: string, running: RunningSubagent) {
 		super.set(id, running);
 		this.watchCancellation(id, running);
 		this.changed();
 
 		return this;
 	}
-	override delete(id: string): boolean {
+	override delete(id: string) {
 		this.abortSubscriptions.get(id)?.();
 		this.abortSubscriptions.delete(id);
 		const removed = super.delete(id);
@@ -101,7 +90,7 @@ class RunningWorkMap extends Map<string, RunningSubagent> {
 
 		return removed;
 	}
-	override clear(): void {
+	override clear() {
 		for (const unsubscribe of this.abortSubscriptions.values()) unsubscribe();
 		this.abortSubscriptions.clear();
 		super.clear();
@@ -110,37 +99,19 @@ class RunningWorkMap extends Map<string, RunningSubagent> {
 }
 
 declare global {
-	/**
-	 * Runtime state that outlives one evaluation of this package's modules.
-	 * Pi's `/reload` keeps the process (it emits `session_shutdown`, then `session_start`) but
-	 * evaluates every extension module afresh: its loader clears the extension
-	 * cache and imports through jiti with `moduleCache: false`. A running
-	 * child, its watcher's promise, and its claim stay in the process, so the
-	 * state a later evaluation must see lives in a `globalThis` slot that every
-	 * evaluation adopts: this registry, the completed results, the spawn width,
-	 * the parent delivery, and the run ends and record writes of worktree
-	 * children. The version in each name changes whenever the stored value's
-	 * structure does, so an evaluation of incompatible code starts afresh
-	 * instead of adopting a value it does not understand.
-	 */
+	// WARNING: bump the V<n> suffix of a globalThis slot whenever its stored structure changes; /reload adopts the old value.
 	var piSubagentsOutstandingWorkV1: OutstandingWork | undefined;
 }
 
-/**
- * The part of `count` that runs headless, with no terminal of its own in which the Herdr app can show it. A function over
- * the registry, not a member: after an upgrade and `/reload`, the registry object can come from the older evaluation,
- * whose prototype lacks members added since (see `piSubagentsOutstandingWorkV1`).
- */
-export function backgroundWorkCount(work: { running: ReadonlyMap<string, RunningSubagent> } = outstandingWork): number {
+// WARNING: after /reload the registry may be an older evaluation's object; add behavior as functions over it, not as class members.
+export function backgroundWorkCount(work: { running: ReadonlyMap<string, RunningSubagent> } = outstandingWork) {
 	let count = 0;
 
 	for (const running of work.running.values()) {
-		// A background child that a herdr-core terminal hosts shows under its parent in the app by itself.
 		if (!running.verifiedRunCancelDenied && running.mode === "background" && !running.hostedTerminal) count++;
 	}
 
 	return count;
 }
 
-/** The same registry is shared by every launch, watcher and resume path, and by every evaluation of this module. */
 export const outstandingWork = (globalThis.piSubagentsOutstandingWorkV1 ??= new OutstandingWork());

@@ -30,29 +30,19 @@ export interface ResumeEnvInput {
 	previousTimeout: SubagentTimeoutVerdict | null;
 	resumedAgent: string | undefined;
 	resumedAutoExit: boolean;
-	/** The session file of the session that resumes the child, which becomes its parent. */
 	parentSessionFile: string | undefined;
 }
 
-export interface ResumeEnvPlan {
+interface ResumeEnvPlan {
 	envVars: Record<string, string>;
 	resumeStartTime: number;
 	resumedTimeout: number | undefined;
 	resumedIdleTimeout: number | undefined;
 }
 
-/**
- * Assemble the resumed child's environment, one responsibility per helper, in
- * the write order the launch contract expects: user-configured values are
- * restored first so internal PI vars below can override them, grants are
- * written unconditionally last-writer-wins, and the budget phase stamps the
- * fresh start time.
- */
-export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
+export function buildResumeEnvVars(input: ResumeEnvInput) {
 	const envVars: Record<string, string> = {};
 
-	// Restore user-configured env vars from the original launch FIRST,
-	// so internal PI vars below can override them if needed.
 	restoreConfiguredResumeEnv(envVars, input.invocationMetadata);
 
 	Object.assign(
@@ -84,18 +74,13 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 		resumedAutoExit: input.resumedAutoExit,
 	});
 	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(input.parentSessionFile);
-	// The resumed child joins the tree of the session that resumes it, as its parent inbox above does.
 	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
-	// The first launch record owns the rules, like the grants: a record the child appended cannot widen them.
 	Object.assign(envVars, messageRuleEnv(input.launchMetadata));
-	// Like the rules: the launch's reply deadline, blank (the default) for a launch that recorded none.
 	envVars[PI_SUBAGENT_REPLY_DEADLINE] = input.launchMetadata?.replyDeadline
 		? String(input.launchMetadata.replyDeadline)
 		: "";
-	// The parent is the session that resumes the child, as its inbox above is.
 	Object.assign(envVars, parentIdentityEnv());
 
-	// Last, as at launch: neither frontmatter env nor anything above can replace the worktree a child runs in.
 	if (input.invocationMetadata?.worktree) {
 		Object.assign(envVars, persistedChildWorktreeEnv(input.invocationMetadata.worktree));
 	}
@@ -105,17 +90,13 @@ export function buildResumeEnvVars(input: ResumeEnvInput): ResumeEnvPlan {
 		resumeStartTime: budget.resumeStartTime,
 		resumedTimeout: budget.resumedTimeout,
 		resumedIdleTimeout: budget.resumedIdleTimeout,
-	};
+	} satisfies ResumeEnvPlan;
 }
 
-/**
- * Strip internal spawn-grant vars from the persisted frontmatter env so a
- * forged or stale value cannot override the narrowed grant written below.
- */
 function restoreConfiguredResumeEnv(
 	envVars: Record<string, string>,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-): void {
+) {
 	if (!invocationMetadata?.env) return;
 
 	const configuredEnv = parseEnvString(invocationMetadata.env);
@@ -136,7 +117,7 @@ function restoreConfiguredResumeEnv(
 function applyResumeAgentConfigDirEnv(
 	envVars: Record<string, string>,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-): void {
+) {
 	if (invocationMetadata?.agentConfigDir) {
 		envVars.PI_CODING_AGENT_DIR = invocationMetadata.agentConfigDir;
 	} else if (process.env.PI_CODING_AGENT_DIR) {
@@ -144,16 +125,11 @@ function applyResumeAgentConfigDirEnv(
 	}
 }
 
-/**
- * Deny-tools precedence: persisted launch metadata wins, the parent's env is
- * only a fallback for sessions that never persisted metadata, and the spawn
- * policy's additions always apply on top.
- */
 function applyResumeDenyToolsEnv(
 	envVars: Record<string, string>,
 	launchMetadata: StoredSubagentLaunchMetadata | undefined,
 	resumeSpawnEnv: ReturnType<typeof buildResumeSpawnEnv>,
-): void {
+) {
 	const denyTools = collectPersistedDenyTools(launchMetadata);
 
 	for (const toolName of resumeSpawnEnv.denyToolsToAdd) denyTools.add(toolName);
@@ -161,7 +137,7 @@ function applyResumeDenyToolsEnv(
 	if (denyTools.size > 0) envVars.PI_DENY_TOOLS = [...denyTools].join(",");
 }
 
-function collectPersistedDenyTools(launchMetadata: StoredSubagentLaunchMetadata | undefined): Set<string> {
+function collectPersistedDenyTools(launchMetadata: StoredSubagentLaunchMetadata | undefined) {
 	const denyTools = new Set<string>();
 
 	if (launchMetadata?.denyTools?.length) {
@@ -177,18 +153,14 @@ function collectPersistedDenyTools(launchMetadata: StoredSubagentLaunchMetadata 
 	return denyTools;
 }
 
-// These grant variables are deliberately unconditional. Unlike the deny-tools
-// fallback above, inheriting process.env here would launder the parent's grant.
-function applyResumeGrantEnv(
-	envVars: Record<string, string>,
-	resumeSpawnEnv: ReturnType<typeof buildResumeSpawnEnv>,
-): void {
+// WARNING: never fall back to process.env for grant variables; that would launder the parent's grant into the child.
+function applyResumeGrantEnv(envVars: Record<string, string>, resumeSpawnEnv: ReturnType<typeof buildResumeSpawnEnv>) {
 	envVars.PI_SUBAGENT_SPAWN_BUDGET = resumeSpawnEnv.PI_SUBAGENT_SPAWN_BUDGET;
 	envVars.PI_SUBAGENT_SPAWNABLE = resumeSpawnEnv.PI_SUBAGENT_SPAWNABLE;
 	envVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE = resumeSpawnEnv.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE;
 }
 
-function applyResumeExtensionEnv(envVars: Record<string, string>, savedExtensions: string[] | undefined): void {
+function applyResumeExtensionEnv(envVars: Record<string, string>, savedExtensions: string[] | undefined) {
 	if (savedExtensions !== undefined) {
 		envVars.PI_SUBAGENT_EXTENSIONS = savedExtensions.join(",");
 	} else if (process.env.PI_SUBAGENT_EXTENSIONS) {
@@ -196,21 +168,14 @@ function applyResumeExtensionEnv(envVars: Record<string, string>, savedExtension
 	}
 }
 
-// The context-warning settings are per-invocation, restored for the resumed child.
 function applyResumeContextEnv(
 	envVars: Record<string, string>,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-): void {
+) {
 	envVars[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = invocationMetadata?.contextWarnThreshold ?? "";
 	envVars[PI_SUBAGENT_CONTEXT_WARN_STEP] = invocationMetadata?.contextWarnStep ?? "";
 }
 
-/**
- * Budget inheritance: a resumed run is bounded exactly like the launch that
- * created the session, so resuming a child that ran away cannot run away
- * unbounded. The start time is stamped here, at the budget phase, after task
- * expansion and the rest of the environment work.
- */
 function applyResumeBudgetEnv(
 	envVars: Record<string, string>,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
@@ -224,8 +189,6 @@ function applyResumeBudgetEnv(
 	return { resumeStartTime, ...budget };
 }
 
-// Launch metadata is authoritative; the previous verdict is the fallback for
-// sessions that never persisted any.
 function resolveResumeTimeoutBudget(
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
 	previousTimeout: SubagentTimeoutVerdict | null,
@@ -241,7 +204,7 @@ function setResumeTimeoutEnv(
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
 	budget: { resumedTimeout: number | undefined; resumedIdleTimeout: number | undefined },
 	resumeStartTime: number,
-): void {
+) {
 	envVars[PI_SUBAGENT_TIMEOUT] = budget.resumedTimeout ? String(budget.resumedTimeout) : "";
 	envVars[PI_SUBAGENT_IDLE_TIMEOUT] = budget.resumedIdleTimeout ? String(budget.resumedIdleTimeout) : "";
 	envVars[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = invocationMetadata?.timeoutWarnThreshold ?? "";
@@ -260,7 +223,7 @@ function applyResumeIdentityEnv(
 		invocationMetadata: StoredSubagentLaunchMetadata | undefined;
 		resumedAutoExit: boolean;
 	},
-): void {
+) {
 	envVars.PI_SUBAGENT_NAME = identity.invocationMetadata?.name ?? identity.name;
 	envVars.PI_SUBAGENT_AGENT = identity.agent ?? "";
 	envVars.PI_SUBAGENT_SESSION = identity.sessionFile;

@@ -10,11 +10,11 @@ const TOOL_DISPLAY = new Map([
 	["ls", "listing"],
 ]);
 
-export function getTerminalColumns(): number {
+export function getTerminalColumns() {
 	return process.stdout.columns ?? 80;
 }
 
-export function formatCompactCount(count: number): string {
+export function formatCompactCount(count: number) {
 	if (count >= 1_000_000) {
 		return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 	}
@@ -26,11 +26,11 @@ export function formatCompactCount(count: number): string {
 	return `${count}`;
 }
 
-export function formatElapsedMs(startTime: number): string {
+export function formatElapsedMs(startTime: number) {
 	return `${((Date.now() - startTime) / 1000).toFixed(1)}s`;
 }
 
-export function firstNonEmptyLine(text: string, maxLen = 60): string {
+export function firstNonEmptyLine(text: string, maxLen = 60) {
 	const line =
 		text
 			.split("\n")
@@ -40,8 +40,7 @@ export function firstNonEmptyLine(text: string, maxLen = 60): string {
 	return line.length > maxLen ? `${line.slice(0, maxLen)}…` : line;
 }
 
-/** Per-tool action summary, collapsing repeats into counts. */
-function activitySummary(toolNames: string[]): string {
+function activitySummary(toolNames: string[]) {
 	const groups = new Map<string, number>();
 
 	for (const toolName of toolNames) {
@@ -59,7 +58,7 @@ function activitySummary(toolNames: string[]): string {
 		.join(", ");
 }
 
-export function describeActivity(toolNames: string[], responseText?: string): string {
+export function describeActivity(toolNames: string[], responseText?: string) {
 	if (toolNames.length > 0) return activitySummary(toolNames);
 
 	const preview = responseText ? firstNonEmptyLine(responseText, 80) : "";
@@ -67,7 +66,7 @@ export function describeActivity(toolNames: string[], responseText?: string): st
 	return preview || "thinking…";
 }
 
-export function renderAgentBadge(theme: WidgetThemeLike, agent: RunningSubagent): string {
+export function renderAgentBadge(theme: WidgetThemeLike, agent: RunningSubagent) {
 	const label = agent.agent ?? "subagent";
 
 	if (agent.deliveryState === "detached") {

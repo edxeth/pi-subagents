@@ -50,11 +50,6 @@ export interface ResumeServiceRuntime {
 	startWidgetRefresh(): void;
 	getContextWindow(model: string | undefined): number | undefined;
 	runningSubagents: Map<string, RunningSubagent>;
-	/**
-	 * The parent session that resumes: a worktree child's claim is taken with
-	 * its id. Undefined before the parent's session started; a worktree resume
-	 * then fails. Runtimes that never resume worktree children leave it out.
-	 */
 	getParentSession?(): WorktreeResumeParent | undefined;
 	modelRegistry?: {
 		getAvailable(): Array<{
@@ -76,23 +71,8 @@ export interface ResumeSessionInput {
 	thinking?: string;
 }
 
-/**
- * Shared resume logic used by both the LLM subagent_resume tool and the
- * /subagents TUI overlay. Handles validation, deduplication, environment
- * setup, process/pane spawning, and runtime registration.
- *
- * Callers must:
- * 1. Call wireSubagentSteerBack(pi, running, running.completionPromise!)
- * 2. Handle the result (await or return to user) as appropriate
- */
-export async function resumeSubagentSession(
-	input: ResumeSessionInput,
-	runtime: ResumeServiceRuntime,
-): Promise<RunningSubagent> {
-	// Verifier attempt sessions are not resumable, whoever
-	// asks: the target session names its run, or the project's run records list it.
+export async function resumeSubagentSession(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
 	assertNotVerifierAttemptSession(input.sessionFile, process.cwd());
-	// Second guard: an attempt process never resumes a session itself.
 	const verifiedRunDir = process.env.PI_SUBAGENT_VF_RUN_DIR;
 
 	if (verifiedRunDir && verifiedRunDir.trim()) {
@@ -129,34 +109,21 @@ export async function resumeSubagentSession(
 	}
 }
 
-/**
- * Migration-added resume policy guard. Both records shape the launch: the
- * first owns the grants, the latest carries invocation changes. Refuse
- * before any side effect when either holds an execution-policy field that
- * could not be decoded. Order matters: grants first, invocation second.
- */
 function assertResumePolicyEntriesValid(
 	first: StoredSubagentLaunchMetadata | undefined,
 	latest: StoredSubagentLaunchMetadata | undefined,
-): void {
+) {
 	assertStoredPolicyValid(first);
 	assertStoredPolicyValid(latest);
 }
 
-function assertResumeSessionFileExists(sessionFile: string): void {
+function assertResumeSessionFileExists(sessionFile: string) {
 	if (!existsSync(sessionFile)) {
 		throw new Error(`Session file not found: ${sessionFile}`);
 	}
 }
 
-/**
- * A child worktree record that cannot be decoded leaves unknown where the
- * child runs and what it hands back to: refuse before any side effect.
- */
-function assertWorktreeRecordValid(
-	sessionFile: string,
-	...entries: Array<StoredSubagentLaunchMetadata | undefined>
-): void {
+function assertWorktreeRecordValid(sessionFile: string, ...entries: Array<StoredSubagentLaunchMetadata | undefined>) {
 	if (!entries.some((entry) => entry?.invalidPolicyFields?.includes("worktree"))) return;
 
 	throw new Error(
@@ -164,10 +131,6 @@ function assertWorktreeRecordValid(
 	);
 }
 
-/**
- * Select the records that shape the launch, validating both before anything
- * is merged: the first owns the grants, the latest carries invocation changes.
- */
 function resolveResumeRecords(input: ResumeSessionInput, explicitMode: "interactive" | "background" | undefined) {
 	const metadata = resolveResumeLaunchMetadata(input.sessionFile, explicitMode);
 	const launchMetadataEntries = readSubagentLaunchMetadataEntries(input.sessionFile);
@@ -213,14 +176,13 @@ function resolveResumeNames(
 function assertResumeMuxAvailable(
 	metadata: ResumeLaunchMetadata,
 	runtime: Pick<ResumeServiceRuntime, "isMuxAvailable">,
-): void {
+) {
 	if (metadata.mode === "interactive" && !runtime.isMuxAvailable()) {
 		throw new Error(`Interactive subagents need a herdr-core terminal. ${muxSetupHint()}`);
 	}
 }
 
-/** Guard: reject duplicate resume of the same session file. */
-function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFile: string): void {
+function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFile: string) {
 	const normalizedFile = resolve(sessionFile);
 
 	for (const existing of runtime.runningSubagents.values()) {
@@ -233,14 +195,6 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 	}
 }
 
-/**
- * Read and clear the previous run's leftovers before launching. The previous
- * verdict is read before clearing it: it carries the budgets the killed run
- * was under, which is the only record for a session mode that never persisted
- * launch metadata. Clearing the verdict is what lets a resumed run that
- * finishes cleanly release a session an earlier timeout had flagged, while a
- * resumed run that times out again writes a fresh one.
- */
 function clearResumeSidecars(sessionFile: string) {
 	const entryCountBefore = getEntryCount(sessionFile);
 	clearSubagentExitSidecar(sessionFile);
@@ -250,10 +204,7 @@ function clearResumeSidecars(sessionFile: string) {
 	return { entryCountBefore, previousTimeout };
 }
 
-function resolveSavedExtensions(
-	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
-	sessionFile: string,
-): string[] | undefined {
+function resolveSavedExtensions(invocationMetadata: StoredSubagentLaunchMetadata | undefined, sessionFile: string) {
 	return invocationMetadata ? invocationMetadata.extensions : readSubagentExtensionEntry(sessionFile);
 }
 
@@ -264,12 +215,7 @@ async function buildResumeLaunchArgs(options: {
 	sessionMode: ResumeMode;
 	narrowedSpawnBudget: number;
 	task: string | undefined;
-}): Promise<{
-	extensionArgs: string[];
-	parityArgs: string[];
-	resumeCwd: string | undefined;
-	expandedTask: string | undefined;
-}> {
+}) {
 	const subagentDonePath = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "subagent-done.ts");
 
 	const extensionArgs =
@@ -299,16 +245,12 @@ async function buildResumeLaunchArgs(options: {
 	return { extensionArgs, parityArgs, resumeCwd, expandedTask };
 }
 
-/**
- * Persist the applied invocation override so later resumes inherit it: model
- * overrides as model-state entries, auto-exit corrections as launch metadata.
- */
 function persistResumeInvocationMetadata(options: {
 	sessionFile: string;
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined;
 	invocationMetadataSource: StoredSubagentLaunchMetadata | undefined;
 	resumedInvocationMetadata: StoredSubagentLaunchMetadata | undefined;
-}): void {
+}) {
 	if (!options.invocationMetadata || options.invocationMetadata === options.invocationMetadataSource) return;
 
 	if (options.invocationMetadata.modelSource === "resume-override") {
@@ -325,7 +267,7 @@ function registerResumeWatcher(
 	running: RunningSubagent,
 	mode: string,
 	watcherAbort: AbortController,
-): void {
+) {
 	running.abortController = watcherAbort;
 	runtime.runningSubagents.set(running.id, running);
 	runtime.startWidgetRefresh();
@@ -335,11 +277,6 @@ function registerResumeWatcher(
 			: runtime.watchSubagent(running, runtime.getWatcherSignal(running, watcherAbort));
 }
 
-/**
- * Bring back a worktree child's worktree under its claim, or
- * nothing for a child that runs in its source cwd. A new launch snapshot
- * changes the invocation metadata, which is then persisted.
- */
 async function prepareResumedWorktree(
 	input: ResumeSessionInput,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
@@ -371,18 +308,9 @@ async function prepareResumedWorktree(
 	};
 }
 
-/**
- * A delivery failure after which the resumed child may run (the command may
- * have reached its pane). Its worktree is kept, never rolled back.
- */
 class ChildMayHaveStartedError extends Error {}
 
-/**
- * Run the steps up to the child's start. When one fails before any child can
- * have started, the worktree this resume prepared is rolled back; when the
- * child may have started, everything is kept and only the claim is released.
- */
-async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined, steps: () => Promise<T>): Promise<T> {
+async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined, steps: () => Promise<T>) {
 	try {
 		return await steps();
 	} catch (error) {
@@ -399,7 +327,6 @@ async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined,
 		} catch (cleanup) {
 			const failure = cleanup instanceof Error ? cleanup.message : String(cleanup);
 
-			// The message keeps the resume failure; the cause is the cleanup failure it hid.
 			throw new Error(
 				`${error instanceof Error ? error.message : String(error)}; giving the child worktree back also failed: ${failure}`,
 				{
@@ -412,18 +339,7 @@ async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined,
 	}
 }
 
-/**
- * Start the child, invalidating the identity of the worktree's last child
- * first (it was proven gone under the claim). A start that failed in a way
- * that proves no child ran stays a plain failure, which rolls the resume back
- * and puts that identity back. Any other delivery failure becomes
- * `ChildMayHaveStartedError`: the folder keeps no identity, so it is not
- * proven stopped (fail closed), and nothing is removed.
- */
-async function startResumedChild(
-	worktree: PreparedWorktreeResume | undefined,
-	deliver: () => Promise<void>,
-): Promise<void> {
+async function startResumedChild(worktree: PreparedWorktreeResume | undefined, deliver: () => Promise<void>) {
 	if (!worktree) return deliver();
 
 	await worktree.invalidateChildIdentity();
@@ -443,10 +359,7 @@ async function startResumedChild(
 	}
 }
 
-async function resumeSubagentSessionWithoutWidth(
-	input: ResumeSessionInput,
-	runtime: ResumeServiceRuntime,
-): Promise<RunningSubagent> {
+async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
 	assertResumeSessionFileExists(input.sessionFile);
 
 	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;
@@ -462,7 +375,6 @@ async function resumeSubagentSessionWithoutWidth(
 	const requestedState = resolveResumeInvocationState(records.metadata, requestedMetadata);
 	const { resumedAutoExit } = requestedState;
 
-	// Definitions resolve from the source cwd, also for a worktree child.
 	const targetAgent = resolveResumeTargetAgent(records.launchMetadata, records.metadata, input);
 	const targetCwd = resolveResumeTargetCwd(records);
 	const targetDefs = loadResumeTargetDefaults(targetAgent, targetCwd);

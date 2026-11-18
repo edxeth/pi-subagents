@@ -1,7 +1,7 @@
 import type { RunningSubagent } from "../types.ts";
 import { checkSubagentTimeout, getSubagentHardDeadlineAt, type ExpiredTimeoutBudget } from "./timeout-budget.ts";
 
-export type TimeoutRestartOutcome =
+type TimeoutRestartOutcome =
 	| { kind: "started" }
 	| { kind: "cancelled" }
 	| { kind: "timedOut"; expiry: ExpiredTimeoutBudget };
@@ -11,12 +11,11 @@ export interface TimeoutRestartRuntime {
 	stopStarted(running: RunningSubagent): Promise<void>;
 }
 
-/** Start the report continuation without allowing restart work to reset or outrun the original clock. */
 export async function startTimeoutWrapUpWithinDeadline(
 	running: RunningSubagent,
 	parentSignal: AbortSignal,
 	runtime: TimeoutRestartRuntime,
-): Promise<TimeoutRestartOutcome> {
+) {
 	const hardDeadlineAt = getSubagentHardDeadlineAt(running);
 	const restartAbort = new AbortController();
 	let deadlineReached = false;
@@ -47,11 +46,11 @@ export async function startTimeoutWrapUpWithinDeadline(
 		} catch {}
 	};
 
-	const resolveInterruptedOutcome = async (): Promise<TimeoutRestartOutcome | null> => {
+	const resolveInterruptedOutcome = async () => {
 		if (parentSignal.aborted) {
 			await stopStarted();
 
-			return { kind: "cancelled" };
+			return { kind: "cancelled" } satisfies TimeoutRestartOutcome;
 		}
 
 		const expiry = checkSubagentTimeout(
@@ -66,7 +65,7 @@ export async function startTimeoutWrapUpWithinDeadline(
 			running.timeoutExpiry = resolvedExpiry;
 			await stopStarted();
 
-			return { kind: "timedOut", expiry: resolvedExpiry };
+			return { kind: "timedOut", expiry: resolvedExpiry } satisfies TimeoutRestartOutcome;
 		}
 
 		return null;
@@ -78,7 +77,7 @@ export async function startTimeoutWrapUpWithinDeadline(
 		if (beforeStart) return beforeStart;
 		await runtime.restart(running, restartAbort.signal);
 
-		return (await resolveInterruptedOutcome()) ?? { kind: "started" };
+		return (await resolveInterruptedOutcome()) ?? ({ kind: "started" } satisfies TimeoutRestartOutcome);
 	} catch (error) {
 		const interrupted = await resolveInterruptedOutcome();
 

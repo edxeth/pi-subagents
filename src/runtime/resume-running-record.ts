@@ -4,12 +4,6 @@ import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
 import type { RunningChildWorktree, RunningSubagent } from "../types.ts";
 
-/**
- * The running-child entry of a resumed run: its invocation settings from the
- * persisted metadata, its budgets, and, for a worktree child, the worktree
- * whose claim the run holds until its run end.
- */
-
 function resolveResumeTimeoutPolicy(
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
 	previousTimeout: ReturnType<typeof readSubagentTimeoutSidecar>,
@@ -56,15 +50,13 @@ export function buildResumedRunningRecord(options: {
 	resumeStartTime: number;
 	runtime: { getContextWindow(model: string | undefined): number | undefined };
 	worktree: RunningChildWorktree | undefined;
-	/** The PI_SUBAGENT_PARENT_INBOX the resumed child gets. */
 	parentInbox: string;
-	/** The PI_SUBAGENT_TREE_DIR the resumed child gets. */
 	treeDirectory: string;
-}): RunningSubagent {
+}) {
 	const { invocationMetadata, metadata, runtime } = options;
 	const { resumedAsync, blocking } = resolveResumeAsyncState(invocationMetadata, metadata);
 
-	return {
+	const running: RunningSubagent = {
 		id: Math.random().toString(16).slice(2, 10),
 		name: options.name,
 		task: options.task ?? "resumed session",
@@ -94,4 +86,6 @@ export function buildResumedRunningRecord(options: {
 		treeDirectory: options.treeDirectory,
 		worktree: options.worktree,
 	};
+
+	return running;
 }

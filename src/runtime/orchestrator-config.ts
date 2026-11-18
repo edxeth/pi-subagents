@@ -12,7 +12,6 @@ type OrchestratorSavedDefaultSource = "saved" | "missing" | "error";
 
 type OrchestratorEffectiveDefaultSource = "env" | "saved" | "missing" | "invalid-env" | "error";
 
-/** Persisted global orchestrator configuration and its read status. */
 export interface OrchestratorGlobalConfig {
 	path: string;
 	savedDefault: boolean;
@@ -20,15 +19,13 @@ export interface OrchestratorGlobalConfig {
 	error?: string;
 }
 
-/** Orchestrator default after applying environment and persisted settings. */
 export interface OrchestratorEffectiveDefault {
 	value: boolean;
 	source: OrchestratorEffectiveDefaultSource;
 	error?: string;
 }
 
-/** Result of writing the persisted global orchestrator default. */
-export interface OrchestratorConfigWriteResult {
+interface OrchestratorConfigWriteResult {
 	ok: boolean;
 	path: string;
 	error?: string;
@@ -40,15 +37,15 @@ interface LoadedConfigFile {
 	config: OrchestratorGlobalConfig;
 }
 
-function getOrchestratorConfigPath(agentDir = getAgentDir()): string {
+function getOrchestratorConfigPath(agentDir = getAgentDir()) {
 	return join(agentDir, ORCHESTRATOR_CONFIG_FILE_NAME);
 }
 
-function formatError(cause: unknown): string {
+function formatError(cause: unknown) {
 	return cause instanceof Error ? cause.message : String(cause);
 }
 
-function loadConfigFile(agentDir = getAgentDir()): LoadedConfigFile {
+function loadConfigFile(agentDir = getAgentDir()) {
 	const path = getOrchestratorConfigPath(agentDir);
 
 	try {
@@ -57,7 +54,7 @@ function loadConfigFile(agentDir = getAgentDir()): LoadedConfigFile {
 				path,
 				data: {},
 				config: { path, savedDefault: false, source: "missing" },
-			};
+			} satisfies LoadedConfigFile;
 		}
 
 		const parsed = parseJson(readFileSync(path, "utf8"));
@@ -81,7 +78,7 @@ function loadConfigFile(agentDir = getAgentDir()): LoadedConfigFile {
 				savedDefault: savedDefault ?? false,
 				source: savedDefault === undefined ? "missing" : "saved",
 			},
-		};
+		} satisfies LoadedConfigFile;
 	} catch (error) {
 		const message = `Could not read ${path}: ${formatError(error)}`;
 
@@ -89,20 +86,18 @@ function loadConfigFile(agentDir = getAgentDir()): LoadedConfigFile {
 			path,
 			data: {},
 			config: { path, savedDefault: false, source: "error", error: message },
-		};
+		} satisfies LoadedConfigFile;
 	}
 }
 
-/** Load the persisted global orchestrator configuration for an agent directory. */
-export function loadOrchestratorGlobalConfig(agentDir = getAgentDir()): OrchestratorGlobalConfig {
+export function loadOrchestratorGlobalConfig(agentDir = getAgentDir()) {
 	return loadConfigFile(agentDir).config;
 }
 
-/** Resolve the effective default, with environment values taking precedence. */
 export function resolveOrchestratorEffectiveDefault(
 	env: Record<string, string | undefined> = process.env,
 	agentDir = getAgentDir(),
-): OrchestratorEffectiveDefault {
+) {
 	const config = loadOrchestratorGlobalConfig(agentDir);
 	const rawEnv = env.PI_ORCHESTRATOR_MODE;
 
@@ -119,25 +114,23 @@ export function resolveOrchestratorEffectiveDefault(
 			value: false,
 			source: "invalid-env",
 			error: `PI_ORCHESTRATOR_MODE must be "1" or "0" (got ${JSON.stringify(rawEnv)}).`,
-		};
+		} satisfies OrchestratorEffectiveDefault;
 	}
 
-	if (config.source === "saved") return { value: config.savedDefault, source: "saved" };
+	if (config.source === "saved")
+		return { value: config.savedDefault, source: "saved" } satisfies OrchestratorEffectiveDefault;
 
-	if (config.source === "error") return { value: false, source: "error", error: config.error };
+	if (config.source === "error")
+		return { value: false, source: "error", error: config.error } satisfies OrchestratorEffectiveDefault;
 
-	return { value: false, source: "missing" };
+	return { value: false, source: "missing" } satisfies OrchestratorEffectiveDefault;
 }
 
-/** Persist the global default without discarding unrelated config properties. */
-export function saveOrchestratorGlobalDefault(
-	enabled: boolean,
-	agentDir = getAgentDir(),
-): OrchestratorConfigWriteResult {
+export function saveOrchestratorGlobalDefault(enabled: boolean, agentDir = getAgentDir()) {
 	const loaded = loadConfigFile(agentDir);
 
 	if (loaded.config.source === "error" && existsSync(loaded.path)) {
-		return { ok: false, path: loaded.path, error: loaded.config.error };
+		return { ok: false, path: loaded.path, error: loaded.config.error } satisfies OrchestratorConfigWriteResult;
 	}
 
 	const next = { ...loaded.data, [ORCHESTRATOR_DEFAULT_KEY]: enabled };
@@ -154,16 +147,14 @@ export function saveOrchestratorGlobalDefault(
 		chmodSync(temporaryPath, 0o600);
 		renameSync(temporaryPath, loaded.path);
 
-		return { ok: true, path: loaded.path };
+		return { ok: true, path: loaded.path } satisfies OrchestratorConfigWriteResult;
 	} catch (error) {
 		const message = `Could not write ${loaded.path}: ${formatError(error)}`;
 
 		try {
 			unlinkSync(temporaryPath);
-		} catch {
-			// The temporary file may not have been created or may already have been renamed.
-		}
+		} catch {}
 
-		return { ok: false, path: loaded.path, error: message };
+		return { ok: false, path: loaded.path, error: message } satisfies OrchestratorConfigWriteResult;
 	}
 }

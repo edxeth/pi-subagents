@@ -24,22 +24,12 @@ export interface ResumeDeliveryInput {
 	expandedTask: string | undefined;
 	extensionArgs: string[];
 	parityArgs: string[];
-	/**
-	 * Wait until the child is known to have started (a worktree resume): a
-	 * failure that proves it never ran then rejects with `ChildNotStartedError`.
-	 */
 	confirmStart?: boolean;
 }
 
-/**
- * A delivery failure that proves the resumed child never started: no process
- * was spawned, no command reached a pane, or the pane launcher reported that
- * it could not start the child. Every other delivery failure may have started
- * one.
- */
 export class ChildNotStartedError extends Error {}
 
-function notStarted(error: Error): ChildNotStartedError {
+function notStarted(error: Error) {
 	return new ChildNotStartedError(error.message, { cause: error });
 }
 
@@ -48,17 +38,10 @@ export interface ResumeInteractiveDeliveryInput extends ResumeDeliveryInput {
 	displayName: string;
 }
 
-/**
- * Background delivery: a detached child with policy-specific stdio, the task
- * (if any) written to stdin, and bounded stdout/stderr tails kept on the
- * running record.
- */
-export async function deliverResumedBackground(input: ResumeDeliveryInput): Promise<void> {
+export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 	let child: BackgroundChildProcess;
 
 	try {
-		// Building the invocation (a malformed PI_SUBAGENT_PI_COMMAND) and a spawn that Node refuses at once both fail before any
-		// process exists. A hosted start fails only before its launcher may start the child (src/launch/background-host.ts).
 		const invocation = resumedBackgroundInvocation(input);
 		child = hostResumedBackground(input, invocation) ?? spawnResumedBackground(input, invocation);
 	} catch (error) {
@@ -79,7 +62,6 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput): Prom
 	if (!input.confirmStart) return;
 
 	try {
-		// A failed spawn reports its error before `spawn`; Node emits `spawn` only once the process runs.
 		await once(child, "spawn");
 	} catch (error) {
 		throw notStarted(error instanceof Error ? error : new Error(String(error)));
@@ -94,11 +76,7 @@ function resumedBackgroundInvocation(input: ResumeDeliveryInput) {
 	]);
 }
 
-/** The resumed run in a herdr-core terminal of its own, when the parent runs in a herdr-core terminal (src/launch/background-host.ts). */
-function hostResumedBackground(
-	input: ResumeDeliveryInput,
-	invocation: PiInvocation,
-): BackgroundChildProcess | undefined {
+function hostResumedBackground(input: ResumeDeliveryInput, invocation: PiInvocation) {
 	const outcome = startHostedBackgroundChild({
 		name: input.name,
 		invocation,
@@ -107,7 +85,6 @@ function hostResumedBackground(
 		denyPatterns: resolveDenyEnvPatterns(input.invocationMetadata?.denyEnv),
 		parentClosePolicy: input.running.parentClosePolicy,
 		stdinText: input.expandedTask,
-		// A terminal merges stdout and stderr, so its output stands for both tails.
 		onOutput: (tail) => {
 			input.running.stdoutTail = tail;
 			input.running.stderrTail = tail;
@@ -120,7 +97,7 @@ function hostResumedBackground(
 	return outcome?.kind === "hosted" ? outcome.child : undefined;
 }
 
-function spawnResumedBackground(input: ResumeDeliveryInput, invocation: PiInvocation): ReturnType<typeof spawn> {
+function spawnResumedBackground(input: ResumeDeliveryInput, invocation: PiInvocation) {
 	const spawnOptions: SpawnOptions = {
 		detached: true,
 		stdio: input.running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
@@ -136,17 +113,12 @@ function spawnResumedBackground(input: ResumeDeliveryInput, invocation: PiInvoca
 	return spawn(invocation.command, invocation.args, spawnOptions);
 }
 
-/**
- * Interactive delivery: place the resumed run in a new herdr-core terminal, hand it the shell command, and dispose of
- * the command capsule when delivery fails.
- */
-export async function deliverResumedInteractive(input: ResumeInteractiveDeliveryInput): Promise<void> {
+export async function deliverResumedInteractive(input: ResumeInteractiveDeliveryInput) {
 	let shell: ResumeShellDelivery;
 
 	try {
 		shell = await prepareResumeShell(input);
 	} catch (error) {
-		// No command exists yet, so no pane can have started the child.
 		throw notStarted(error instanceof Error ? error : new Error(String(error)));
 	}
 
@@ -155,8 +127,7 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 	if (input.confirmStart) await confirmResumedChildStarted(input, shell.doneSentinelFile);
 }
 
-/** The surface and the shell command for it; nothing reaches a pane here. */
-async function prepareResumeShell(input: ResumeInteractiveDeliveryInput): Promise<ResumeShellDelivery> {
+async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
 	const surfaceName = input.invocationMetadata?.sessionTitle ?? input.displayName;
 
 	const surface = await createSurface(surfaceName, {
@@ -183,16 +154,7 @@ async function prepareResumeShell(input: ResumeInteractiveDeliveryInput): Promis
 	return { surface, command, dispose, doneSentinelFile };
 }
 
-/**
- * Hold the resume until the pane launcher reports the child's start, as a
- * worktree launch does. Only a report that the child never started fails the
- * resume as not started. Without a readable report in time the child may run:
- * the resume stands and the uncertainty is reported.
- */
-async function confirmResumedChildStarted(
-	input: ResumeInteractiveDeliveryInput,
-	doneSentinelFile: string,
-): Promise<void> {
+async function confirmResumedChildStarted(input: ResumeInteractiveDeliveryInput, doneSentinelFile: string) {
 	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS);
 
 	if (acknowledgement.outcome === "unconfirmed") {
@@ -216,8 +178,7 @@ async function confirmResumedChildStarted(
 	}
 }
 
-// A follow-up task is delivered as a written artifact reference, not inline argv.
-function buildResumeInteractivePiArgs(input: ResumeInteractiveDeliveryInput): string[] {
+function buildResumeInteractivePiArgs(input: ResumeInteractiveDeliveryInput) {
 	const piArgs = buildResumePiArgs(input.sessionFile, "interactive");
 	piArgs.push(...input.extensionArgs, ...input.parityArgs);
 
@@ -242,10 +203,7 @@ interface ResumeShellDelivery {
 	doneSentinelFile: string;
 }
 
-async function deliverResumeShellCommand(
-	input: ResumeInteractiveDeliveryInput,
-	shell: ResumeShellDelivery,
-): Promise<void> {
+async function deliverResumeShellCommand(input: ResumeInteractiveDeliveryInput, shell: ResumeShellDelivery) {
 	const { surface, command, dispose } = shell;
 
 	try {
@@ -255,12 +213,11 @@ async function deliverResumeShellCommand(
 		input.running.surface = surface;
 		input.running.doneSentinelFile = shell.doneSentinelFile;
 	} catch (error) {
-		// Nothing consumed the capsule; do not leave credentials behind.
 		dispose();
 		throw error;
 	}
 }
 
-function rememberTail(current: string | undefined, chunk: Buffer | string): string {
+function rememberTail(current: string | undefined, chunk: Buffer | string) {
 	return `${current ?? ""}${chunk.toString()}`.slice(-4000);
 }

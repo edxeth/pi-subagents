@@ -65,9 +65,9 @@ interface RoutedPingOutcome {
 	delivered: boolean;
 }
 
-export type RoutedSubagentOutcome = RoutedCompletionOutcome | RoutedPingOutcome;
+type RoutedSubagentOutcome = RoutedCompletionOutcome | RoutedPingOutcome;
 
-export function routeSubagentOutcome(options: RouteSubagentOutcomeOptions): RoutedSubagentOutcome {
+export function routeSubagentOutcome(options: RouteSubagentOutcomeOptions) {
 	const { pi, running, result, formatElapsed, updateWidget } = options;
 	clearSubagentShutdownTimer(running);
 
@@ -76,12 +76,12 @@ export function routeSubagentOutcome(options: RouteSubagentOutcomeOptions): Rout
 		updateWidget();
 
 		if (running.allowSteerDelivery === false) {
-			return { kind: "ping", delivered: false };
+			return { kind: "ping", delivered: false } satisfies RoutedSubagentOutcome;
 		}
 
 		deliverSubagentPing(pi, running, result, result.ping, formatElapsed);
 
-		return { kind: "ping", delivered: true };
+		return { kind: "ping", delivered: true } satisfies RoutedSubagentOutcome;
 	}
 
 	const completed =
@@ -94,26 +94,25 @@ export function routeSubagentOutcome(options: RouteSubagentOutcomeOptions): Rout
 	updateWidget();
 
 	if (running.allowSteerDelivery === false) {
-		return { kind: "completion", completed };
+		return { kind: "completion", completed } satisfies RoutedSubagentOutcome;
 	}
 
 	return {
 		kind: "completion",
 		completed: deliverCompletedSubagentResult(pi, completed, formatElapsed),
-	};
+	} satisfies RoutedSubagentOutcome;
 }
 
 export function deliverCompletedSubagentResult(
 	pi: ParentMessageSink,
 	completed: CompletedSubagentResult,
 	formatElapsed: (elapsed: number) => string,
-): CompletedSubagentResult {
+) {
 	if (completed.deliveryState !== "detached" || completed.deliveredTo) {
 		return completed;
 	}
 
 	completed.deliveredTo = "steer";
-	// The worktree note follows the outcome whatever the child reported, also when it produced nothing.
 	const worktreeNote = deliverWorktreeNote(completed);
 	const sessionRef = formatSessionRef(completed);
 	const contextRef = getCompletedContextReference(completed);
@@ -127,25 +126,19 @@ export function deliverCompletedSubagentResult(
 			display: true,
 			details: getCompletedResultDetails(completed),
 		},
-		// Always a steer. Pi queues `nextTurn` messages until the operator's next
-		// prompt and ignores `triggerTurn` for them, so a report parked there
-		// never wakes the parent. A steer is drained after a terminating launch
-		// batch, and wakes an already settled parent.
 		{ triggerTurn: true, deliverAs: "steer" },
 	);
 
 	return completed;
 }
 
-function getCompletedContextReference(completed: CompletedSubagentResult): string {
+function getCompletedContextReference(completed: CompletedSubagentResult) {
 	return completed.reportContextUsage === false
 		? formatContextExitNotice(completed)
 		: formatFinalContextUsage(completed);
 }
 
-/** Optional fields are attached only when present, so a clean completion
- * message carries no undefined-valued keys. */
-function applyCompletedDetailExtras(details: CompletedMessageDetails, completed: CompletedSubagentResult): void {
+function applyCompletedDetailExtras(details: CompletedMessageDetails, completed: CompletedSubagentResult) {
 	if (completed.summarySource === "watcher-reaped") details.summarySource = completed.summarySource;
 
 	if (completed.deliveryId) details.deliveryId = completed.deliveryId;
@@ -155,7 +148,7 @@ function applyCompletedDetailExtras(details: CompletedMessageDetails, completed:
 	if (completed.errorMessage) details.errorMessage = completed.errorMessage;
 }
 
-function getCompletedResultDetails(completed: CompletedSubagentResult): CompletedMessageDetails {
+function getCompletedResultDetails(completed: CompletedSubagentResult) {
 	const details: CompletedMessageDetails = {
 		id: completed.id,
 		name: completed.name,
@@ -187,12 +180,11 @@ function deliverSubagentPing(
 	result: SubagentResult,
 	ping: NonNullable<SubagentResult["ping"]>,
 	formatElapsed: (elapsed: number) => string,
-): void {
+) {
 	const sessionRef = result.sessionFile
 		? `\n\nSession: ${result.sessionFile}\nResume: pi --session ${result.sessionFile}`
 		: "";
 
-	// Rendered once: the TUI shows `details.message`, so it carries the same notes as the content.
 	const worktreeNote = deliverWorktreeNote(result);
 
 	const fallbackNote = formatBackgroundHostFallbackNote({
@@ -236,9 +228,7 @@ function getCompletedSubagentContent(
 	completed: CompletedSubagentResult,
 	formatElapsed: (elapsed: number) => string,
 	sessionRef: string,
-): string {
-	// A budget kill is the dominant fact about this run: without it the parent
-	// reads an ordinary non-zero exit and retries the same runaway.
+) {
 	if (completed.timedOut) {
 		return `${formatTimeoutOutcome(
 			{ ...completed, timedOut: completed.timedOut },
@@ -265,7 +255,7 @@ function getProviderErrorContent(
 	completed: CompletedSubagentResult,
 	formatElapsed: (elapsed: number) => string,
 	sessionRef: string,
-): string {
+) {
 	const resultBody = hasRealSubagentOutput(completed)
 		? `Last output before the failure (may be incomplete — verify before trusting):\n\n${completed.summary}`
 		: completed.contextExhausted
@@ -285,7 +275,7 @@ function getNormalCompletionContent(
 	completed: CompletedSubagentResult,
 	formatElapsed: (elapsed: number) => string,
 	sessionRef: string,
-): string {
+) {
 	if (completed.exitCode !== 0) {
 		return `Sub-agent "${completed.name}" failed (exit ${completed.exitCode}).\n\n${completed.summary}${sessionRef}`;
 	}

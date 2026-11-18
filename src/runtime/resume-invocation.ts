@@ -1,7 +1,6 @@
 import {
 	assertModelAllowed,
 	type IsKnownModel,
-	type ModelRefParts,
 	modelRefParts,
 	registeredModelCheck,
 	splitModelRefThinking,
@@ -15,7 +14,7 @@ import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 export function resolveResumeHerdrPlacementPolicy(
 	launchMetadata: StoredSubagentLaunchMetadata | undefined,
 	parentPolicy: string | undefined,
-): ReturnType<typeof resolveHerdrPlacementPolicy> | undefined {
+) {
 	const agentPolicy = parseEnvString(launchMetadata?.env).PI_SUBAGENT_HERDR_PLACEMENT;
 
 	if (agentPolicy !== undefined) return resolveHerdrPlacementPolicy(agentPolicy);
@@ -25,12 +24,11 @@ export function resolveResumeHerdrPlacementPolicy(
 	return launchMetadata?.herdrPlacementPolicy;
 }
 
-/** An override the stored policy refuses is recorded as ignored, never applied. */
 function deniedModelOverride(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	requestedModel: string | undefined,
 	requestedThinking: string | undefined,
-): StoredSubagentLaunchMetadata {
+) {
 	const deniedOverride: StoredSubagentLaunchMetadata = { ...launchMetadata };
 
 	if (requestedModel) deniedOverride.ignoredModelOverride = requestedModel;
@@ -40,11 +38,7 @@ function deniedModelOverride(
 	return deniedOverride;
 }
 
-/** Models the stored launch already implied and must keep allowing. */
-function implicitAllowedModels(
-	launchMetadata: StoredSubagentLaunchMetadata,
-	isKnownModel: IsKnownModel | undefined,
-): ModelRefParts[] {
+function implicitAllowedModels(launchMetadata: StoredSubagentLaunchMetadata, isKnownModel: IsKnownModel | undefined) {
 	const definition = splitModelRefThinking(
 		launchMetadata.definitionModel?.trim(),
 		launchMetadata.definitionThinking?.trim(),
@@ -55,32 +49,16 @@ function implicitAllowedModels(
 
 	if (definitionParts) return [definitionParts];
 
-	// The stored launch keeps the inherited parent model and thinking level as separate fields.
 	const parentParts =
 		launchMetadata.modelSource === "parent" ? modelRefParts(launchMetadata.model, launchMetadata.thinking) : undefined;
 
 	return parentParts ? [parentParts] : [];
 }
 
-/** First defined value, or the default: the optional-field pattern this file repeats. */
-function orDefault<T>(value: T | undefined, fallback: T | undefined): T | undefined {
+function orDefault<T>(value: T | undefined, fallback: T | undefined) {
 	return value ?? fallback;
 }
 
-/** The model facts an applied resume override writes back. */
-interface ResumeOverrideModel {
-	effectiveModel: StoredSubagentLaunchMetadata["model"];
-	effectiveThinking: StoredSubagentLaunchMetadata["thinking"];
-	effectiveModelRef: StoredSubagentLaunchMetadata["modelRef"];
-}
-
-/**
- * The model and thinking level the override starts from. Only a requested
- * model is parsed. A thinking-only override keeps the stored model as given:
- * re-reading the stored joined `modelRef` could name a different registered
- * model (`engine` at `high` versus a model whose ID is `engine:high`).
- * Throws when a thinking override has no persisted model to attach to.
- */
 function requestedModelParts(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	requestedModel: string | undefined,
@@ -96,13 +74,12 @@ function requestedModelParts(
 	return { model: launchMetadata.model, thinking, explicitThinking: false };
 }
 
-/** Resolve the requested model/thinking against the registry and the stored allowlist. */
 function resolveOverrideModel(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	requestedModel: string | undefined,
 	requestedThinking: string | undefined,
 	modelRegistry: ModelRegistryLike | undefined,
-): ResumeOverrideModel {
+) {
 	const isKnownModel = registeredModelCheck(modelRegistry);
 	const requested = requestedModelParts(launchMetadata, requestedModel, requestedThinking, isKnownModel);
 
@@ -129,7 +106,6 @@ function resolveOverrideModel(
 	return { effectiveModel, effectiveThinking, effectiveModelRef };
 }
 
-/** The stored record re-stamped with the applied override. */
 function overriddenMetadata(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	requestedModel: string | undefined,
@@ -139,7 +115,7 @@ function overriddenMetadata(
 		effectiveThinking: string | undefined;
 		effectiveModelRef: string | undefined;
 	},
-): StoredSubagentLaunchMetadata {
+) {
 	const overridden: StoredSubagentLaunchMetadata = {
 		...launchMetadata,
 		timestamp: new Date().toISOString(),
@@ -161,7 +137,7 @@ export function resolveResumeLaunchMetadataForInvocation(
 	requestedModel: string | undefined,
 	requestedThinking?: string,
 	modelRegistry?: ModelRegistryLike,
-): StoredSubagentLaunchMetadata | undefined {
+) {
 	if (!launchMetadata || (!requestedModel && !requestedThinking)) return launchMetadata;
 
 	if (launchMetadata.allowModelOverride === false) {
@@ -176,13 +152,10 @@ export function resolveResumeLaunchMetadataForInvocation(
 export function mergeResumeInvocationMetadata(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	laterMetadata: StoredSubagentLaunchMetadata,
-): StoredSubagentLaunchMetadata {
+) {
 	const merged: StoredSubagentLaunchMetadata = {
 		...launchMetadata,
 		...laterMetadata,
-		// A child can append metadata to its own session. Keep grant authority
-		// anchored to the first launch entry while allowing later entries to
-		// carry legitimate invocation changes such as model and thinking.
 		spawnBudget: launchMetadata.spawnBudget,
 		spawnableAgents: launchMetadata.spawnableAgents,
 		denyTools: launchMetadata.denyTools,
@@ -198,18 +171,11 @@ export function mergeResumeInvocationMetadata(
 	return merged;
 }
 
-/**
- * Where a worktree child runs and what it hands back to is anchored to the
- * first launch entry, like the grants: a later entry cannot move the child
- * into another folder or onto another branch. Only the launch snapshot moves,
- * when a resume took a new one for a child whose branch was deleted
- * and had never handed back changes; resume reads the snapshot from the record, not from here.
- */
 function anchoredWorktree(
 	first: StoredSubagentLaunchMetadata["worktree"],
 	later: StoredSubagentLaunchMetadata["worktree"],
-): StoredSubagentLaunchMetadata["worktree"] {
+) {
 	if (!first || !later) return first;
 
-	return { ...first, snapshotCommit: later.snapshotCommit };
+	return { ...first, snapshotCommit: later.snapshotCommit } satisfies StoredSubagentLaunchMetadata["worktree"];
 }

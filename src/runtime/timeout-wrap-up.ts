@@ -13,7 +13,7 @@ import { parseEnvString } from "../launch/env.ts";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../launch/resume.ts";
-import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
+import { buildInteractiveShellCommand } from "../launch/shell-command.ts";
 import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { closeSurfaceAsync } from "../mux/io.ts";
@@ -41,19 +41,19 @@ export interface TimeoutWrapUpRuntime {
 	getShellReadyDelayMs(): number;
 }
 
-function throwIfAborted(signal?: AbortSignal): void {
+function throwIfAborted(signal?: AbortSignal) {
 	if (!signal?.aborted) return;
 	throw signal.reason instanceof Error ? signal.reason : new Error("Timeout wrap-up restart aborted.");
 }
 
-function waitForDelay(ms: number, signal?: AbortSignal): Promise<void> {
+function waitForDelay(ms: number, signal?: AbortSignal) {
 	if (ms <= 0) {
 		throwIfAborted(signal);
 
 		return Promise.resolve();
 	}
 
-	return new Promise((resolve, reject) => {
+	return new Promise<void>((resolve, reject) => {
 		const onAbort = () => {
 			clearTimeout(timer);
 			reject(signal?.reason instanceof Error ? signal.reason : new Error("Timeout wrap-up restart aborted."));
@@ -69,11 +69,11 @@ function waitForDelay(ms: number, signal?: AbortSignal): Promise<void> {
 	});
 }
 
-function rememberTail(current: string | undefined, chunk: Buffer | string): string {
+function rememberTail(current: string | undefined, chunk: Buffer | string) {
 	return `${current ?? ""}${chunk.toString()}`.slice(-4000);
 }
 
-function getWrapUpPrompt(running: RunningSubagent): string {
+function getWrapUpPrompt(running: RunningSubagent) {
 	const wrapUp = running.timeoutWrapUp;
 
 	if (!wrapUp) throw new Error("Cannot restart timeout wrap-up before a soft deadline is recorded.");
@@ -88,9 +88,7 @@ function getWrapUpPrompt(running: RunningSubagent): string {
 	);
 }
 
-/** Wrap-up restarts delegate nothing: the persisted deny list plus every
- * spawning-capable tool is denied outright. */
-function collectWrapUpDeniedTools(invocationMetadata: StoredSubagentLaunchMetadata): Set<string> {
+function collectWrapUpDeniedTools(invocationMetadata: StoredSubagentLaunchMetadata) {
 	const deniedTools = new Set(invocationMetadata.denyTools);
 
 	for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
@@ -98,8 +96,6 @@ function collectWrapUpDeniedTools(invocationMetadata: StoredSubagentLaunchMetada
 	return deniedTools;
 }
 
-/** A wrap-up restart runs with the persisted env plus inherited system config,
- * then hard-coded report-only limits: no spawn budget, no tools, auto-exit on. */
 interface WrapUpLaunchParts {
 	args: string[];
 	env: Record<string, string>;
@@ -107,9 +103,7 @@ interface WrapUpLaunchParts {
 	prompt: string;
 }
 
-/** Persisted env, inherited system config, and the wrap-up deny set. Order
- * matters only within each group: later writes override earlier ones. */
-function applyWrapUpInheritedEnv(env: Record<string, string>, invocationMetadata: StoredSubagentLaunchMetadata): void {
+function applyWrapUpInheritedEnv(env: Record<string, string>, invocationMetadata: StoredSubagentLaunchMetadata) {
 	if (invocationMetadata.env) Object.assign(env, parseEnvString(invocationMetadata.env));
 	Object.assign(
 		env,
@@ -128,18 +122,14 @@ function applyWrapUpInheritedEnv(env: Record<string, string>, invocationMetadata
 	}
 }
 
-/** Wrap-up restarts delegate nothing: the persisted deny list plus every
- * spawning-capable tool is denied outright. */
-function applyWrapUpDenyEnv(env: Record<string, string>, invocationMetadata: StoredSubagentLaunchMetadata): void {
+function applyWrapUpDenyEnv(env: Record<string, string>, invocationMetadata: StoredSubagentLaunchMetadata) {
 	env[PI_SUBAGENT_SKILL_VISIBILITY] = getSkillVisibilitySpec(invocationMetadata.skills);
 	const deniedTools = collectWrapUpDeniedTools(invocationMetadata);
 
 	if (deniedTools.size > 0) env.PI_DENY_TOOLS = [...deniedTools].join(",");
 }
 
-/** Re-publish the original budget clocks so the report-only child inherits
- * what is left of the run's hard limits. */
-function applyWrapUpBudgetEnv(env: Record<string, string>, running: RunningSubagent): void {
+function applyWrapUpBudgetEnv(env: Record<string, string>, running: RunningSubagent) {
 	env[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = "";
 	env[PI_SUBAGENT_CONTEXT_WARN_STEP] = "";
 	env[PI_SUBAGENT_TIMEOUT] = running.timeoutBudget?.timeoutSeconds ? String(running.timeoutBudget.timeoutSeconds) : "";
@@ -151,8 +141,7 @@ function applyWrapUpBudgetEnv(env: Record<string, string>, running: RunningSubag
 	env[PI_SUBAGENT_TIMEOUT_WRAP_UP] = "1";
 }
 
-/** Identity and report-only limits that every wrap-up child carries. */
-function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSubagent): void {
+function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSubagent) {
 	env.PI_SUBAGENT_NAME = running.name;
 	env.PI_SUBAGENT_AGENT = running.agent ?? "";
 	env.PI_SUBAGENT_SESSION = running.sessionFile;
@@ -162,11 +151,8 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE = "";
 	env.PI_PACKAGE_DIR = "";
 	env.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
-	// The inbox the run was launched or resumed with, never an inherited grandparent's.
-	// Only a verifier attempt or an adopted verified run has none; neither takes messages.
 	env.PI_SUBAGENT_PARENT_INBOX = running.parentInbox ?? "";
 	env[PI_SUBAGENT_TREE_DIR] = running.treeDirectory ?? "";
-	// The wrap-up restart is launched by the same parent process as the run it ends.
 	Object.assign(env, parentIdentityEnv());
 }
 
@@ -179,17 +165,12 @@ function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, runnin
 	applyWrapUpIdentityEnv(env, running);
 	Object.assign(env, messageRuleEnv(invocationMetadata));
 
-	// Last, as at launch: the report-only child runs in the same worktree under the same guard.
 	if (invocationMetadata.worktree) Object.assign(env, persistedChildWorktreeEnv(invocationMetadata.worktree));
 
 	return env;
 }
 
-/**
- * Migration-added guard: the plain wrap-up surface must exist before the
- * shell command is delivered; there is nothing to send it to otherwise.
- */
-async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSignal): Promise<WrapUpLaunchParts> {
+async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSignal) {
 	const metadata = running.launchMetadata;
 
 	if (!metadata) throw new Error("The original launch metadata is unavailable.");
@@ -214,28 +195,19 @@ async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSign
 		env,
 		cwd: getResumeCwd(invocationMetadata),
 		prompt: getWrapUpPrompt(running),
-	};
+	} satisfies WrapUpLaunchParts;
 }
 
-/**
- * Replace the killed generation with a report-only continuation of the same
- * session. A worktree child keeps its claim through the gap, its record says
- * `restarting` until the continuation started, and nothing is captured: the
- * run has not ended. A run the parent gave up (handed over or abandoned) gets
- * no continuation.
- */
 export async function restartSubagentForTimeoutWrapUp(
 	running: RunningSubagent,
 	runtime: TimeoutWrapUpRuntime,
 	signal?: AbortSignal,
-): Promise<void> {
+) {
 	const { worktree } = running;
 
 	if (!worktree) return startWrapUpGeneration(running, runtime, signal);
 
-	// Under the parent's ownership of the run: a run it gave up starts no replacement, and giving up waits for this.
 	await withinWorktreeRun(running, async () => {
-		// Proof of stop: no replacement while the previous generation may still run in the folder; the run end then keeps it.
 		const proof = await clearStoppedGeneration(running, worktree);
 
 		if (!proof.proven) {
@@ -250,11 +222,7 @@ export async function restartSubagentForTimeoutWrapUp(
 	});
 }
 
-async function startWrapUpGeneration(
-	running: RunningSubagent,
-	runtime: TimeoutWrapUpRuntime,
-	signal?: AbortSignal,
-): Promise<void> {
+async function startWrapUpGeneration(running: RunningSubagent, runtime: TimeoutWrapUpRuntime, signal?: AbortSignal) {
 	const launch = await getWrapUpLaunchParts(running, signal);
 	throwIfAborted(signal);
 	clearSubagentExitSidecar(running.sessionFile);
@@ -275,7 +243,7 @@ async function restartBackgroundWrapUpProcess(
 	running: RunningSubagent,
 	launch: WrapUpLaunchParts,
 	signal?: AbortSignal,
-): Promise<void> {
+) {
 	const invocation = getPiInvocation([...buildResumePiArgs(running.sessionFile, "background"), ...launch.args]);
 
 	throwIfAborted(signal);
@@ -288,7 +256,6 @@ async function restartBackgroundWrapUpProcess(
 		denyPatterns: resolveDenyEnvPatterns(running.launchMetadata?.denyEnv),
 		parentClosePolicy: running.parentClosePolicy,
 		stdinText: launch.prompt,
-		// A terminal merges stdout and stderr, so its output stands for both tails.
 		onOutput: (tail) => {
 			running.stdoutTail = tail;
 			running.stderrTail = tail;
@@ -325,16 +292,11 @@ async function restartBackgroundWrapUpProcess(
 		running.stderrTail = rememberTail(running.stderrTail, chunk);
 	});
 
-	// A failed spawn returns a child with no pid and reports its error on the next
-	// tick. The caller may stop looking at this child before then (a deadline or an
-	// abort that lands during startup), and an error nobody observes ends the
-	// process. Wait for Node's own readiness event: `spawn` when the child started,
-	// otherwise the spawn error, which rejects here into the caller's failed-start
-	// handling. `once` removes its own listeners and leaves the caller's alone.
+	// WARNING: await "spawn" before anyone may stop looking at this child; an unobserved spawn error ends the process.
 	await once(child, "spawn");
 }
 
-async function openWrapUpSurface(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata): Promise<string> {
+async function openWrapUpSurface(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata) {
 	const surface = await createSurface(metadata.sessionTitle ?? running.title ?? running.name, {
 		policy: metadata.herdrPlacementPolicy,
 		parentClosePolicy: running.parentClosePolicy,
@@ -351,7 +313,7 @@ function buildWrapUpShellInput(
 	launch: WrapUpLaunchParts,
 	doneSentinelFile: string,
 	surface: string,
-): InteractiveShellCommandInput {
+) {
 	const piArgs = buildResumePiArgs(running.sessionFile, "interactive");
 	piArgs.push(...launch.args);
 
@@ -374,9 +336,7 @@ function buildWrapUpShellInput(
 	};
 }
 
-/** Close a half-started wrap-up launch so no pane or credential capsule
- * outlives the failure. Returns why the close failed, when it did. */
-async function disposeFailedWrapUpLaunch(running: RunningSubagent, surface: string): Promise<string | undefined> {
+async function disposeFailedWrapUpLaunch(running: RunningSubagent, surface: string) {
 	let closeFailure: string | undefined;
 
 	try {
@@ -396,7 +356,7 @@ async function restartInteractiveWrapUpSurface(
 	launch: WrapUpLaunchParts,
 	runtime: TimeoutWrapUpRuntime,
 	signal?: AbortSignal,
-): Promise<void> {
+) {
 	const metadata = running.launchMetadata;
 
 	if (!metadata) throw new Error("The original launch metadata is unavailable.");
@@ -412,20 +372,17 @@ async function restartInteractiveWrapUpSurface(
 
 		disposeCapsule = dispose;
 
-		// Wait for shell readiness, then send into the created pane.
 		await waitForDelay(runtime.getShellReadyDelayMs(), signal);
 		throwIfAborted(signal);
 		sendShellCommand(surface, command);
 
 		running.doneSentinelFile = doneSentinelFile;
 	} catch (error) {
-		// Nothing consumed the capsule; do not leave credentials behind.
 		disposeCapsule?.();
 		const closeFailure = await disposeFailedWrapUpLaunch(running, surface);
 
 		running.doneSentinelFile = undefined;
 
-		// A surface that stays open may still run the report-only child, so the parent must hear of it.
 		if (closeFailure !== undefined) {
 			const failure = error instanceof Error ? error.message : String(error);
 
