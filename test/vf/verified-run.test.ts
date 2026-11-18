@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { loadAgentDefaults, type AgentDefaults } from "../../src/agents/definitions.ts";
+import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import {
 	cancelVerifiedRun,
 	listVerifiedRuns,
@@ -29,46 +29,31 @@ import {
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 
-/**
- * Ticket 07 — VerifiedRun orchestration as one logical child.
- *
- * These are live-process tests: every run spawns a REAL detached supervisor
- * (verified-main.ts) which creates REAL git worktrees and spawns REAL
- * candidate processes (a fake pi that writes real session JSONL). Selection
- * runs the REAL ticket-05 bridge tournament against the in-process mock
- * backend, so no live verifier API key is needed.
- */
-
 const RUN_TIMEOUT = 120_000;
 
 let fixtureRoot = "";
 
-function loadVfAgent(repo: string): AgentDefaults {
+function loadVfAgent(repo: string) {
 	const defs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);
 	assert.ok(defs, "vf-worker agent definition must load for the verified fan-out fixture");
 
 	return defs;
 }
 
-/** Orchestrator fixture: repo plus a launch context typed as the production contract. */
 interface VerifiedProjectFixture extends VerifiedRunRepoFixture {
 	ctx: SubagentLaunchContext;
 }
 
-function setupProject(agentFrontmatter: string): VerifiedProjectFixture {
+function setupProject(agentFrontmatter: string) {
 	const { repo, parent, fakePi, captureDir } = setupFixture();
 	fixtureRoot = parent;
 	mkdirSync(join(repo, ".pi", "agents"), { recursive: true });
 	writeFileSync(join(repo, ".pi", "agents", "vf-worker.md"), `---\n${agentFrontmatter}---\nAgent body.\n`);
-	// The verifier model is an explicit pre-runtime choice: a default
-	// profile with its own single door family, deterministic in tests.
 	mkdirSync(join(repo, ".pi", "agents", "verifiers"), { recursive: true });
 	writeFileSync(
 		join(repo, ".pi", "agents", "verifiers", "default.md"),
 		"---\nmodel: deepseek/deepseek-v4-flash\nenv: |\n  DEEPSEEK_API_KEY=test-verifier-key\n---\n",
 	);
-	// The agent definition must be part of the clean base: an untracked
-	// .pi/ would (correctly) fail the dirty-tree gate.
 	run(repo, "add", "-A");
 	run(repo, "commit", "-q", "-m", "agent definition");
 	process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
@@ -85,7 +70,7 @@ function setupProject(agentFrontmatter: string): VerifiedProjectFixture {
 		},
 	};
 
-	return { repo, parent, fakePi, captureDir, ctx };
+	return { repo, parent, fakePi, captureDir, ctx } satisfies VerifiedProjectFixture;
 }
 
 afterEach(() => {
@@ -99,7 +84,6 @@ afterEach(() => {
 });
 
 void describe("verified fan-out supervisor (live processes)", () => {
-	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
 	isolateGitForSuite();
 
 	void it("spawns N candidates, ranks traces, and records the winner", async () => {
@@ -120,14 +104,10 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		assert.equal(manifest.result?.selection?.distinctCandidates, 3);
 		assert.match(manifest.result?.selection?.winnerReport ?? "", /Final report for VF-GOOD/);
 		assert.match(manifest.result?.selection?.winnerTrace ?? "", /Final report for VF-GOOD/);
-		// One spawn per candidate, no respawns.
 		assert.equal(readdirSync(captureDir).length, 3);
-		// Traces and ranking artifacts exist; ticket 08 applies the winner and
-		// removes the worktree directories while the branches stay for audit.
 		const paths = verifiedRunFilePaths(runDir);
 		assert.equal(existsSync(paths.ranking), true);
 		assert.equal(manifest.result?.artifacts.traces.length, 3);
-		// The winner's branch is handed back, the final run's folders are removed, branches stay.
 		assert.equal(manifest.result?.apply, null, "nothing is staged");
 		assert.equal(manifest.result?.handoff?.branch, manifest.request.candidates[0].internalBranch);
 		assert.equal(
@@ -153,7 +133,6 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		assert.equal(manifest.result?.ok, false);
 		assert.equal(manifest.result?.selection, null);
 		assert.equal(manifest.result?.failure?.code, "insufficient-distinct-candidates");
-		// Nothing applied: the source tree stays at base.
 		assert.equal(run(repo, "status", "--porcelain"), "");
 	});
 
@@ -175,10 +154,7 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "completed", manifest.result?.failure?.message);
 		assert.equal(manifest.result?.selection?.winnerIndex, 1);
-		// The replacement adopted the ORIGINAL candidates: exactly one spawn
-		// each, never a re-spawn.
 		assert.equal(readdirSync(captureDir).length, 2);
-		// It took over the dead supervisor's claims, captured the attempts, and handed back the winner.
 		assert.equal(manifest.result?.handoff?.branch, manifest.request.candidates[0].internalBranch);
 
 		for (const spec of manifest.request.candidates) assert.equal(existsSync(spec.worktree), false, spec.worktree);
@@ -186,14 +162,9 @@ void describe("verified fan-out supervisor (live processes)", () => {
 });
 
 void describe("verified fan-out orchestrator (one logical child)", () => {
-	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
 	isolateGitForSuite();
 
 	void it("returns one logical child with byte-identical candidate prompts and a single outcome", async () => {
-		// task-expansion: shell must expand ONCE in the source tree and freeze;
-		// a per-candidate re-expansion would produce a different prompt each
-		// time (`$$` is the expanding shell's pid, new on every expansion, on
-		// any POSIX sh) and trip the prompt-drift guard.
 		const { repo, parent, ctx } = setupProject(
 			"description: vf test agent\nllm-as-a-verifier: true\ntask-expansion: shell\n",
 		);
@@ -232,7 +203,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 
 		assert.equal(new Set(sessionArgs).size, 3, "per-candidate durable sessions");
 
-		// Candidate env is spawn-denied (normalization) and per-candidate isolated.
 		for (const candidate of manifest.request.candidates) {
 			assert.equal(candidate.env.PI_SUBAGENT_SPAWN_BUDGET, "0");
 			assert.match(candidate.env.PI_DENY_TOOLS ?? "", /subagent/);
@@ -249,8 +219,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		assert.equal(finalManifest.state, "completed");
 		assert.ok(result.deliveryId, "origin delivery carries a lease deliveryId");
 		assert.equal(result.deliveryId, `${runId}-g1`);
-		// Simulate Pi persisting the steer into the origin session file; the
-		// live watcher then converts the lease into a durable receipt.
 		writeFileSync(join(parent, "parent-session.jsonl"), `{"deliveryId":"${result.deliveryId}"}\n`);
 		let receiptSeen = false;
 
@@ -266,8 +234,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			false,
 			"the live path no longer writes bare claims",
 		);
-		// Apply gate: worktrees removed, branch retained; the winner tree here
-		// equals the base (candidates wrote no change), so nothing is staged.
 		assert.equal(existsSync(finalManifest.result?.selection?.winnerWorktree ?? ""), false);
 		assert.equal(finalManifest.result?.handoff?.hasChanges, false);
 		assert.match(result.summary, /## Worktree handoff/);
@@ -309,17 +275,14 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 	void it("freezes authorized recipients (origin plus ancestors) into the launch request", async () => {
 		const { repo, parent, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 
-		// Lineage on disk: a top-level ancestor, and the launching session as
-		// its child (header parentSession points at the ancestor's file).
 		const ancestorFile = join(parent, "ancestor-session.jsonl");
-		const childFile = join(parent, "parent-session.jsonl"); // ctx points here
+		const childFile = join(parent, "parent-session.jsonl");
 
 		const header = (id: string, extra: Record<string, string> = {}) =>
 			`${JSON.stringify({ type: "session", version: 1, id, timestamp: "2026-08-25T00:00:00Z", cwd: repo, ...extra })}\n`;
 
 		writeFileSync(ancestorFile, header("session-ancestor"));
 		writeFileSync(childFile, header("session-child", { parentSession: ancestorFile }));
-		// The launching session's id must match its own header.
 		ctx.sessionManager.getSessionId = () => "session-child";
 
 		const artifactRoot = createTestDir();
@@ -336,8 +299,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			assert.deepEqual(manifest.request.authorizedRecipients, ["session-child", "session-ancestor"]);
 		} finally {
 			await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
-			// Cancellation waits for the supervisor's manifest, not the parent's
-			// separate completion watcher. Both must finish before its files go away.
 			assert.ok(running.completionPromise);
 			await running.completionPromise;
 			rmSync(artifactRoot, { recursive: true, force: true });
@@ -350,8 +311,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
 		try {
-			// A repo-relative criteria file: the frontmatter path value wins over
-			// every fallback and resolves against the launch cwd.
 			const custom = setupProject(
 				"description: vf test agent\nllm-as-a-verifier: true\nllm-as-a-verifier-criteria: rubrics/custom.md\n",
 			);
@@ -378,7 +337,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 				"frontmatter path value resolves against the launch cwd",
 			);
 
-			// A built-in name selects that packaged rubric, not the generic default.
 			const builtin = setupProject(
 				"description: vf test agent\nllm-as-a-verifier: true\nllm-as-a-verifier-criteria: code-change\n",
 			);
@@ -397,7 +355,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 				"built-in name selects the packaged rubric",
 			);
 
-			// No value at all falls back to the packaged generic rubric.
 			const fallback = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 			parents.push(fallback.parent);
 
@@ -413,7 +370,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 				"absent value falls back to the packaged generic rubric",
 			);
 
-			// Let every run settle so no supervisor outlives the test.
 			for (const launch of [customLaunch, builtinLaunch, fallbackLaunch]) {
 				assert.ok(launch.running.completionPromise, "logical child exposes a completion promise");
 				// oxlint-disable-next-line no-await-in-loop -- sequential: settle each supervised run in order so none outlives the test.
@@ -476,7 +432,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const agentDefs = loadVfAgent(repo);
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
-		// An override without a command: the supervisor spawn fails after the parent made the attempts.
 		process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME = '""';
 		const statusBefore = run(repo, "status", "--porcelain");
 
@@ -489,13 +444,11 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			/PI_SUBAGENT_SUPERVISOR_RUNTIME did not contain a command/,
 		);
 
-		// The run record was written before the spawn failed; it names the attempts the launch made.
 		const [runDir] = listVerifiedRuns(verifiedRunsBaseDir(repo));
 		assert.ok(runDir, "the launch wrote its run record before starting the supervisor");
 		const specs = readVerifiedRunManifest(runDir).request.candidates;
 		assert.ok(specs.length > 1, "the fan-out planned several attempts");
 
-		// No attempt ever ran, so nothing of it stays: no branch, no worktree, no records folder.
 		for (const spec of specs) {
 			assert.equal(existsSync(spec.worktree), false, `the attempt folder ${spec.worktree} was removed`);
 			assert.ok(spec.recordsFolder, "a version 4 attempt names its records folder");
@@ -513,9 +466,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 	});
 
 	void it("carries a multi-word PI_SUBAGENT_PI_COMMAND prefix into every candidate argv", async () => {
-		// A wrapper command like `node /path/router.mjs` must reach candidates
-		// as the executable plus its prefix words; dropping the prefix would
-		// spawn the runtime with only pi flags (the live e2e hit exactly that).
 		const { repo, fakePi, captureDir, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 		fixtureRoot = join(captureDir, "..");
 		process.env.PI_SUBAGENT_PI_COMMAND = `${process.execPath} ${fakePi}`;
@@ -555,10 +505,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 	});
 
 	void it("seeds each candidate session header with the candidate's worktree cwd", async () => {
-		// Real pi adopts a continued session's recorded cwd as its project
-		// root. If the header carries the source cwd, a real candidate escapes
-		// its worktree and edits the source tree (found by the ticket-09 live
-		// e2e); the fake-pi tests never read the header, so assert it here.
 		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 		const agentDefs = loadVfAgent(repo);
 		const artifactRoot = createTestDir();

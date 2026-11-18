@@ -12,7 +12,6 @@ import {
 
 const EMPTY_ENV: NodeJS.ProcessEnv = {};
 
-/** Root layout every verifier-profile test resolves against. */
 interface ProfileDirsFixture {
 	baseCwd: string;
 	configDir: string;
@@ -24,7 +23,7 @@ function withProfileDirs(setup: {
 	modelsJson?: JsonObject;
 	modelsStore?: JsonObject;
 	auth?: JsonObject;
-}): ProfileDirsFixture {
+}) {
 	const dir = createTestDir();
 	const baseCwd = join(dir, "project");
 	const configDir = join(dir, "config");
@@ -48,10 +47,10 @@ function withProfileDirs(setup: {
 	if (setup.auth) writeFileSync(join(configDir, "auth.json"), JSON.stringify(setup.auth));
 	process.env.PI_CODING_AGENT_DIR = configDir;
 
-	return { baseCwd, configDir };
+	return { baseCwd, configDir } satisfies ProfileDirsFixture;
 }
 
-function writeProfile(roots: ProfileDirsFixture, scope: "project" | "global", name: string, content: string): void {
+function writeProfile(roots: ProfileDirsFixture, scope: "project" | "global", name: string, content: string) {
 	const dir =
 		scope === "project"
 			? join(roots.baseCwd, ".pi", "agents", "verifiers")
@@ -197,7 +196,7 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 
 		assert.equal(parsed.model, "m");
 		assert.equal(parsed.provider, "deepseek");
-		assert.equal(parsed.thinking, "low"); // explicit thinking wins over the ref suffix
+		assert.equal(parsed.thinking, "low");
 		assert.deepEqual(parsed.env, { OPENAI_BASE_URL: "http://e/v1" });
 	});
 });
@@ -217,7 +216,6 @@ void describe("verifier model ref normalization", () => {
 	void it("splits the provider at the first slash and keeps the rest as the model id", () => {
 		assert.equal(normalizeVerifierModelRef("deepseek/m").normalizedRef, "deepseek/m");
 		assert.equal(normalizeVerifierModelRef("deepseek/m:high").modelId, "m");
-		// Hugging Face model names on vLLM carry their own slash.
 		assert.deepEqual(normalizeVerifierModelRef("vllm/Qwen/Qwen3-32B:max"), {
 			provider: "vllm",
 			modelId: "Qwen/Qwen3-32B",
@@ -243,14 +241,12 @@ void describe("verifier model ref normalization", () => {
 				expected,
 				ref,
 			);
-			// The canonical ref stored at agent load parses back to the same model.
 			assert.deepEqual(normalizeVerifierModelRef(normalized.normalizedRef), normalized, ref);
 		}
 	});
 
 	void it("accepts only the documented thinking words, never an inherited object property", () => {
 		assert.equal(normalizeVerifierModelRef("deepseek/m:DISABLED").thinking, "off");
-		// Not thinking words, so they stay part of the model id instead of reading a prototype property.
 		assert.deepEqual(normalizeVerifierModelRef("deepseek/m:constructor").thinking, null);
 		assert.equal(normalizeVerifierModelRef("deepseek/m:toString").modelId, "m:toString");
 	});
@@ -281,7 +277,6 @@ void describe("verifier model selection (deterministic doors)", () => {
 				return true;
 			},
 		);
-		// Exported doors cannot rescue an unconfigured verifier.
 		assert.throws(
 			() => resolveVerifierModel({ baseCwd: roots.baseCwd, env: { DEEPSEEK_API_KEY: "sk" } }),
 			/verifier model is not configured/,
@@ -289,7 +284,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 	});
 
 	void it("a malformed default profile propagates its real error, not 'not configured'", () => {
-		const roots = withProfileDirs({ project: "---\nthinking: low\n---\n" }); // no model
+		const roots = withProfileDirs({ project: "---\nthinking: low\n---\n" });
 		assert.throws(() => resolveVerifierModel({ baseCwd: roots.baseCwd, env: EMPTY_ENV }), /must set model/);
 	});
 
@@ -326,7 +321,6 @@ void describe("verifier model selection (deterministic doors)", () => {
 			() => resolveVerifierModel({ baseCwd: roots.baseCwd, env: { VERTEX_API_KEY: "vtx" } }),
 			/names the model without a provider/,
 		);
-		// With the provider named, the same export opens the right door.
 		const named = withProfileDirs({ project: "---\nmodel: gemini/gemini-2.5-flash\n---\n" });
 		assert.deepEqual(
 			resolveVerifierModel({ baseCwd: named.baseCwd, env: { VERTEX_API_KEY: "vtx", DEEPSEEK_API_KEY: "sk" } }).env,
@@ -352,8 +346,6 @@ void describe("verifier model selection (deterministic doors)", () => {
 		assert.equal(resolved.model, "deepseek-v4-flash");
 		assert.equal(resolved.thinking, "high");
 		assert.deepEqual(resolved.env, { OPENAI_BASE_URL: "https://api.deepseek.com", OPENAI_API_KEY: "sk-auth" });
-		// An exported DEEPSEEK key beats the pi config KEY: same endpoint,
-		// the user's key, through the generic door.
 		assert.deepEqual(
 			resolveVerifierModel({
 				override: "deepseek/deepseek-v4-flash",
@@ -388,9 +380,6 @@ void describe("verifier model selection (deterministic doors)", () => {
 	});
 
 	void it("a pi-defined endpoint beats the provider-specific export; the export supplies the key", () => {
-		// A custom deepseek endpoint defined in pi's config must win over the
-		// shell DEEPSEEK_API_KEY: the export is a KEY source, never an endpoint
-		// override that would silently route back to the official API.
 		const roots = withProfileDirs({
 			modelsJson: { providers: { deepseek: { baseUrl: "https://my-deepseek-proxy.example/v1" } } },
 		});
@@ -406,7 +395,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 	});
 
 	void it("a fixed-provider ref never falls through to an unrelated generic export", () => {
-		const roots = withProfileDirs({}); // pi knows no deepseek here
+		const roots = withProfileDirs({});
 		assert.throws(
 			() =>
 				resolveVerifierModel({
@@ -441,22 +430,17 @@ void describe("verifier model selection (deterministic doors)", () => {
 			},
 		});
 
-		// Exact models.json model entry wins over the provider default.
 		assert.deepEqual(resolveVerifierModel({ override: "acme/model-a", baseCwd: roots.baseCwd, env: EMPTY_ENV }).env, {
 			OPENAI_BASE_URL: "https://a.example/v1",
 			OPENAI_API_KEY: "provider-key",
 		});
-		// No exact entry: provider-level default.
 		assert.deepEqual(resolveVerifierModel({ override: "acme/model-z", baseCwd: roots.baseCwd, env: EMPTY_ENV }).env, {
 			OPENAI_BASE_URL: "https://provider-default.example/v1",
 			OPENAI_API_KEY: "provider-key",
 		});
-		// models.json exact model, no provider URL, store has only a DIFFERENT
-		// model: use the models.json one, never the store's other-model URL.
 		assert.deepEqual(resolveVerifierModel({ override: "opencode/free", baseCwd: roots.baseCwd, env: EMPTY_ENV }).env, {
 			OPENAI_BASE_URL: "https://free.example/v1",
 		});
-		// Unknown model on a known provider with no fallback URL: fail closed.
 		assert.throws(
 			() => resolveVerifierModel({ override: "opencode/missing", baseCwd: roots.baseCwd, env: EMPTY_ENV }),
 			/no usable endpoint/,
@@ -471,7 +455,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 				baseCwd: roots.baseCwd,
 				env: { OPENAI_BASE_URL: "http://localhost:8000/v1" },
 			}).env,
-			{ OPENAI_BASE_URL: "http://localhost:8000/v1" }, // keyless local server is valid
+			{ OPENAI_BASE_URL: "http://localhost:8000/v1" },
 		);
 		assert.throws(
 			() => resolveVerifierModel({ override: "madeup/foo", baseCwd: roots.baseCwd, env: EMPTY_ENV }),

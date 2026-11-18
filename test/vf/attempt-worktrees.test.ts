@@ -10,7 +10,7 @@ import {
 } from "../../src/vf/run/attempt-provision.ts";
 import { ChildWorktreeError } from "../../src/worktree/errors.ts";
 import { captureWorktree } from "../../src/worktree/capture.ts";
-import { createChildWorktree, type CreatedWorktree } from "../../src/worktree/create.ts";
+import { createChildWorktree } from "../../src/worktree/create.ts";
 import {
 	childWorktreePath,
 	describeCheckout,
@@ -23,16 +23,6 @@ import { readRecord } from "../../src/worktree/record.ts";
 import { snapshotCheckout } from "../../src/worktree/snapshot.ts";
 import { createCommittedRepository, gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join } from "../support/index.ts";
-
-/**
- * VF attempts on the shared child-worktree primitives: an attempt is a child
- * worktree created from the run's one launch snapshot on the branch
- * `verifier/<title slug>-<run suffix>/attempt-<i>`, owned by its run, and captured by the same
- * routine as every other child. Replaces the earlier
- * `test/vf/worktrees.test.ts`, which covered a clean-tree preflight, sibling
- * folders, `vf/<run>/w<i>` branches, and forced removal; VF attempts use none
- * of them any more.
- */
 
 const AGENT = "vf-worker";
 
@@ -48,14 +38,14 @@ interface Parent {
 	root: string;
 }
 
-function startParent(): Parent {
+function startParent() {
 	const outer = realpathSync(createTestDir());
 	const repo = createCommittedRepository(join(outer, "repo"), { "a.txt": "alpha\n", ".gitignore": "*.env\n" });
 
-	return { outer, repo, root: join(outer, "agent", "worktrees") };
+	return { outer, repo, root: join(outer, "agent", "worktrees") } satisfies Parent;
 }
 
-async function createAttempt(parent: Parent, index: number, childId = CHILD_ID): Promise<CreatedWorktree> {
+async function createAttempt(parent: Parent, index: number, childId = CHILD_ID) {
 	const checkout = await describeCheckout(parent.repo);
 	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 
@@ -79,7 +69,6 @@ async function createAttempt(parent: Parent, index: number, childId = CHILD_ID):
 }
 
 void describe("VF attempt branch names", () => {
-	// Requirement: the branch says what the run was for (its title) and stays unique by the run id's random part.
 	void it("names attempt branches verifier/<title slug>-<run suffix>/attempt-<i>", () => {
 		const cases: Array<[title: string, expected: string]> = [
 			["Login redirect fix", "verifier/login-redirect-fix-ab12cd34/attempt-2"],
@@ -87,12 +76,10 @@ void describe("VF attempt branch names", () => {
 			["Überprüfe API-Änderung", "verifier/uberprufe-api-anderung-ab12cd34/attempt-2"],
 			["日本語のタイトル", "verifier/run-ab12cd34/attempt-2"],
 			["", "verifier/run-ab12cd34/attempt-2"],
-			// Cut at the last word boundary within 40 characters, never inside a word.
 			[
 				"Rewrite the session restore path to survive a torn manifest write",
 				"verifier/rewrite-the-session-restore-path-to-ab12cd34/attempt-2",
 			],
-			// A first word longer than the limit is cut: part of the title says more than the `run` fallback.
 			[`${"a".repeat(45)} tail`, `verifier/${"a".repeat(40)}-ab12cd34/attempt-2`],
 		];
 
@@ -101,7 +88,6 @@ void describe("VF attempt branch names", () => {
 		}
 	});
 
-	// Requirement: capture accepts a branch only as a name of its own run and index, also the pre-title name of a version-4 run.
 	void it("matches an attempt branch to its run and index in the current and the earlier form", () => {
 		const branch = vfAttemptBranchName(RUN, 2);
 
@@ -113,7 +99,6 @@ void describe("VF attempt branch names", () => {
 		assert.equal(isVfAttemptBranchOf("verifier/x-ab12cd34/attempt-12", RUN_ID, 2), false);
 	});
 
-	// Property: every title gives a valid branch in the verifier namespace that keeps the run suffix and the index.
 	void it("gives a valid, bounded branch for any title", () => {
 		const scratch = createTestDir();
 
@@ -125,7 +110,6 @@ void describe("VF attempt branch names", () => {
 				assert.ok(match, branch);
 				assert.ok(match[1].length <= 40, branch);
 				assert.equal(Number(match[2]), index);
-				// Git is the oracle for validity.
 				assert.equal(gitLine(scratch, ["check-ref-format", "--branch", branch]), branch);
 			}),
 			{ numRuns: 60 },
@@ -138,7 +122,6 @@ void describe("VF attempt worktrees (real git)", () => {
 
 	void it("creates an attempt from the launch snapshot of a dirty parent, on its attempt branch, owned by its run", async () => {
 		const parent = startParent();
-		// No clean-tree preflight any more: staged, unstaged, and untracked parent work reaches the attempt.
 		writeFileSync(join(parent.repo, "a.txt"), "alpha, edited\n");
 		writeFileSync(join(parent.repo, "staged.txt"), "staged\n");
 		gitOut(parent.repo, ["add", "staged.txt"]);
@@ -219,7 +202,6 @@ void describe("VF attempt worktrees (real git)", () => {
 			undefined,
 			{ runId: RUN_ID, index: 1, branch: vfAttemptBranchName(RUN, 2) },
 			{ runId: "vf-other", index: 1, branch: vfAttemptBranchName({ id: "vf-other", title: RUN.title }, 1) },
-			// A run record whose index or run does not match the branch it names: the branch alone must not vouch.
 			{ runId: RUN_ID, index: 2, branch: created.branch },
 			{ runId: "vf-other", index: 1, branch: created.branch },
 		];
@@ -259,7 +241,6 @@ void describe("VF attempt worktrees (real git)", () => {
 	});
 });
 
-/** Two planned attempts of one run, nothing created yet, and the input that creates them. */
 async function planTwoAttempts(parent: Parent, runId: string) {
 	const checkout = await describeAttemptSource(parent.repo);
 	const snapshot = await takeAttemptLaunchSnapshot(checkout, parent.root);
@@ -283,16 +264,15 @@ async function planTwoAttempts(parent: Parent, runId: string) {
 	return { plans, input };
 }
 
-function registeredWorktrees(repo: string): string {
+function registeredWorktrees(repo: string) {
 	return gitOut(repo, ["worktree", "list", "--porcelain"]);
 }
 
-function branchExists(repo: string, branch: string): boolean {
+function branchExists(repo: string, branch: string) {
 	return gitOut(repo, ["branch", "--list", branch]).trim() !== "";
 }
 
-/** The attempt is fully discarded: no folder, no registration, no branch, no records folder (so no claim). */
-function assertDiscarded(repo: string, plan: PlannedAttempt): void {
+function assertDiscarded(repo: string, plan: PlannedAttempt) {
 	assert.equal(existsSync(plan.worktreePath), false, `w${plan.index} folder ${plan.worktreePath}`);
 	assert.equal(registeredWorktrees(repo).includes(plan.worktreePath), false, `w${plan.index} registration`);
 	assert.equal(branchExists(repo, plan.branch), false, `w${plan.index} branch ${plan.branch}`);
@@ -306,7 +286,6 @@ void describe("VF attempt creation that fails part-way (real git)", () => {
 		const parent = startParent();
 		const { plans, input } = await planTwoAttempts(parent, "vf-partial-foreign");
 		const [first, second] = plans;
-		// Someone else's folder at the second attempt's target.
 		mkdirSync(second.worktreePath, { recursive: true });
 		writeFileSync(join(second.worktreePath, "foreign.txt"), "not pi-subagents' folder\n");
 
@@ -327,7 +306,6 @@ void describe("VF attempt creation that fails part-way (real git)", () => {
 		const { plans, input } = await planTwoAttempts(parent, "vf-partial-refused");
 		const [first, second] = plans;
 		const leftBehind = join(first.worktreePath, "left-by-hook.txt");
-		// The second add's post-checkout hook leaves an untracked file in the first attempt and fails that add.
 		const hook = join(parent.repo, ".git", "hooks", "post-checkout");
 		writeFileSync(
 			hook,
@@ -346,7 +324,6 @@ void describe("VF attempt creation that fails part-way (real git)", () => {
 			return true;
 		});
 
-		// The refused attempt stays whole and findable by the sweep; only its claim is given up.
 		assert.equal(existsSync(leftBehind), true);
 		assert.equal(registeredWorktrees(parent.repo).includes(first.worktreePath), true, "still registered");
 		assert.equal(branchExists(parent.repo, first.branch), true, "its branch stays");
@@ -355,7 +332,6 @@ void describe("VF attempt creation that fails part-way (real git)", () => {
 		assert.equal(record.branch, first.branch);
 		assert.equal(existsSync(join(first.recordsFolder, "claim")), false, "its claim is released");
 
-		// The attempt whose add failed is rolled back completely.
 		assertDiscarded(parent.repo, second);
 	});
 });

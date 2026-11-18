@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-/** The id of a new verified run: a local timestamp and a random suffix. */
-export function newRunId(): string {
+export function newRunId() {
 	const now = new Date();
 
 	const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(

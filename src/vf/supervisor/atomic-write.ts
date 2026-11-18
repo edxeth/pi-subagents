@@ -2,12 +2,7 @@ import { closeSync, fsyncSync, openSync, renameSync, unlinkSync, writeSync } fro
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 
-/**
- * Atomic file write: temp file in the same directory, fsync, rename over the
- * destination, then fsync the directory so the rename itself survives a
- * crash. Readers only ever see the old or the new file, never a partial one.
- */
-export function atomicWriteFileSync(path: string, data: string): void {
+export function atomicWriteFileSync(path: string, data: string) {
 	const tmp = join(dirname(path), `.${basenameOf(path)}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
 	const fd = openSync(tmp, "wx");
 
@@ -23,9 +18,7 @@ export function atomicWriteFileSync(path: string, data: string): void {
 	} catch (error) {
 		try {
 			unlinkSync(tmp);
-		} catch {
-			// Best effort cleanup; the rename failure is the reported error.
-		}
+		} catch {}
 
 		throw error;
 	}
@@ -33,13 +26,13 @@ export function atomicWriteFileSync(path: string, data: string): void {
 	syncDirBestEffort(dirname(path));
 }
 
-function basenameOf(path: string): string {
+function basenameOf(path: string) {
 	const parts = path.split(/[\\/]/);
 
 	return parts[parts.length - 1] || "file";
 }
 
-function syncDirBestEffort(dir: string): void {
+function syncDirBestEffort(dir: string) {
 	try {
 		const fd = openSync(dir, "r");
 
@@ -48,8 +41,5 @@ function syncDirBestEffort(dir: string): void {
 		} finally {
 			closeSync(fd);
 		}
-	} catch {
-		// Directory fsync is not supported everywhere (some filesystems, some
-		// platforms); the rename is already durable on those that matter.
-	}
+	} catch {}
 }

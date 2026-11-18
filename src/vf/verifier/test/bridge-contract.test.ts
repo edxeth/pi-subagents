@@ -11,7 +11,7 @@ import type { JsonValue } from "../../../session/session-json.ts";
 
 const CANDIDATE_COUNT = 3;
 
-function selectResponse(overrides: Record<string, JsonValue> = {}): JsonValue {
+function selectResponse(overrides: Record<string, JsonValue> = {}) {
 	return {
 		ok: true,
 		kind: "select",
@@ -24,10 +24,10 @@ function selectResponse(overrides: Record<string, JsonValue> = {}): JsonValue {
 		expectedComparisons: 3,
 		usage: { calls: 2 },
 		...overrides,
-	};
+	} satisfies JsonValue;
 }
 
-function probeResponse(overrides: Record<string, JsonValue> = {}): JsonValue {
+function probeResponse(overrides: Record<string, JsonValue> = {}) {
 	return {
 		ok: true,
 		kind: "probe",
@@ -36,10 +36,10 @@ function probeResponse(overrides: Record<string, JsonValue> = {}): JsonValue {
 		canary: { goodScore: 1, badScore: 0, margin: 1 },
 		usage: { calls: 1 },
 		...overrides,
-	};
+	} satisfies JsonValue;
 }
 
-function protocolFailure(run: () => object | undefined): string {
+function protocolFailure(run: () => object | undefined) {
 	let failure: VerifierBridgeError | undefined;
 
 	try {

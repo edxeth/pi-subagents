@@ -53,12 +53,10 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 		);
 		process.env.PI_CODING_AGENT_DIR = globalDir;
 
-		// No project file: the global criteria dir serves the bare name.
 		const globalHit = resolveVerifierCriteria("fix-focus", dir);
 		assert.equal(globalHit.kind, "path");
 		assert.equal(globalHit.path, join(globalDir, "agents", "criteria", "fix-focus.md"));
 
-		// A project file with the same name wins over the global one.
 		mkdirSync(join(dir, ".pi", "agents", "criteria"), { recursive: true });
 		writeFileSync(
 			join(dir, ".pi", "agents", "criteria", "fix-focus.md"),
@@ -67,13 +65,11 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 		const projectHit = resolveVerifierCriteria("fix-focus", dir);
 		assert.equal(projectHit.path, join(dir, ".pi", "agents", "criteria", "fix-focus.md"));
 
-		// A project file even shadows a built-in name.
 		writeFileSync(join(dir, ".pi", "agents", "criteria", "generic.md"), "# R\n\n## Criteria\n\n### A {#a}\n\nMine.\n");
 		const shadow = resolveVerifierCriteria("generic", dir);
 		assert.equal(shadow.kind, "path");
 		assert.equal(shadow.path, join(dir, ".pi", "agents", "criteria", "generic.md"));
 
-		// Unknown bare name fails closed naming every tried location.
 		assert.throws(
 			() => resolveVerifierCriteria("nope", dir),
 			(error: Error) => {
@@ -100,14 +96,10 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 				return true;
 			},
 		);
-		// A bare name that matches nothing fails closed listing the tried locations.
 		assert.throws(() => resolveVerifierCriteria("nested", dir), /matches no criteria file/);
-		// A path value (contains "/" or ".") still resolves against the cwd.
 		assert.throws(() => resolveVerifierCriteria("nested/rubric.md", dir), /does not resolve to an existing file/);
-		// An empty file would only explode inside the paid verifier call.
 		writeFileSync(join(dir, "empty.md"), "");
 		assert.throws(() => resolveVerifierCriteria("empty.md", dir), /empty/);
-		// A near-miss built-in name lists the real built-ins in its error.
 		assert.throws(() => resolveVerifierCriteria("code_change", dir), /generic, code-change, research/);
 	});
 

@@ -16,17 +16,7 @@ import { reapedIdentity } from "../support/process-groups.ts";
 import { writeAgent } from "../support/worktree-launch.ts";
 import { storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
 
-/**
- * LLM-as-a-Verifier attempts on child worktrees,
- * the part without a supervisor process: a run written before version 4
- * (which staged its winner into the parent checkout) still renders as
- * before, and this version refuses to drive it. The live supervisor half of
- * this contract (handoff, captures, removal only when final, replacement,
- * cancellation) is in attempt-handoff-live.test.ts.
- */
-
-/** A legacy (version 3) run record on disk, adjusted by `mutate`. */
-function writeLegacyRun(mutate: (record: ReturnType<typeof storedLegacyManifest>) => void): string {
+function writeLegacyRun(mutate: (record: ReturnType<typeof storedLegacyManifest>) => void) {
 	const runId = "vf-legacy-run-0001";
 	const runDir = join(createTestDir(), "vf-runs", runId);
 	mkdirSync(runDir, { recursive: true });
@@ -40,7 +30,6 @@ function writeLegacyRun(mutate: (record: ReturnType<typeof storedLegacyManifest>
 	return runDir;
 }
 
-/** The legacy refusal: it names the run, its version, its folders, and its branches. */
 const legacyError = (action: RegExp) => (error: Error) => {
 	assert.match(error.message, action);
 	assert.match(error.message, /run vf-legacy-run-0001 has run-record version 3/);
@@ -54,13 +43,11 @@ afterEach(() => {
 	resetSubagentStateForTest();
 });
 
-/** The notices of `runtime` about the stored legacy run. */
 function refusals(runtime: ParentRuntime) {
 	return runtime.notices.filter((notice) => notice.message.includes("vf-legacy-run-0001"));
 }
 
-/** A legacy (version 3) run of a fresh repository whose supervisor is gone, stored where that repository's sessions adopt it. */
-async function storeOrphanedLegacyRun(): Promise<{ repo: string; runDir: string }> {
+async function storeOrphanedLegacyRun() {
 	const dead = await reapedIdentity();
 	const repo = createTestDir();
 	mkdirSync(join(repo, ".git"), { recursive: true });
@@ -71,13 +58,15 @@ async function storeOrphanedLegacyRun(): Promise<{ repo: string; runDir: string 
 	record.result = null;
 	record.lease = { pid: dead.pid, label: "node", startedAt: "x", heartbeatAt: "x" };
 
-	return { repo, runDir: writeStoredVerifiedRun(verifiedRunsBaseDir(repo), runId, record) };
+	return { repo, runDir: writeStoredVerifiedRun(verifiedRunsBaseDir(repo), runId, record) } satisfies {
+		repo: string;
+		runDir: string;
+	};
 }
 
 void describe("legacy (version 2 and 3) runs under version-4 code", () => {
 	void it("renders a legacy staged outcome as before", () => {
 		const runDir = writeLegacyRun((record) => {
-			// The old supervisor is alive (this process) and staged the winner.
 			record.lease = { pid: process.pid, label: "node", startedAt: "x", heartbeatAt: "x" };
 			const result = record.result;
 			assert.ok(isJsonObject(result), "the stored legacy record has a result");
@@ -149,7 +138,6 @@ void describe("legacy (version 2 and 3) runs under version-4 code", () => {
 			"no watcher waits for a run that can never finish",
 		);
 
-		// A repeated session_start of the same session (reload) does not repeat it; another session sees it once.
 		await adoptVerifiedRuns(pi, repo, { sessionId: "session-a", notify });
 		assert.equal(notices.length, 1, "once per session");
 		await adoptVerifiedRuns(pi, repo, { sessionId: "session-b", notify });
@@ -163,7 +151,6 @@ void describe("legacy (version 2 and 3) runs under version-4 code", () => {
 		const notices: string[] = [];
 		let screen = false;
 
-		// A session whose context went stale cannot show it; the next start of the same session can.
 		const notify = (message: string) => {
 			if (!screen) return false;
 			notices.push(message);
@@ -183,8 +170,6 @@ void describe("legacy (version 2 and 3) runs under version-4 code", () => {
 		const { repo } = await storeOrphanedLegacyRun();
 		const sessionManager = SessionManager.inMemory(repo);
 		const agentDir = createTestDir();
-		// The extension registers nothing without a named agent: give it one in this test's own config root,
-		// so the result does not depend on the agents in the developer's ~/.pi/agent (test/support/env.ts restores the variable).
 		process.env.PI_CODING_AGENT_DIR = agentDir;
 		writeAgent(join(agentDir, "agents"), "worker", "description: Works");
 

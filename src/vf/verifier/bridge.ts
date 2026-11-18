@@ -8,24 +8,17 @@ import {
 	buildProbePayload,
 	buildSelectPayload,
 	readVerifierBridgeErrorKind,
-	type PreviewCriteriaResponse,
 	validatePreviewResponse,
 	validateProbeResponse,
 	validateSelectResponse,
 	VerifierBridgeError,
 	type VerifierBridgeErrorKind,
 	type VerifierProbeRequest,
-	type VerifierProbeResponse,
 	type VerifierRunnerPayload,
 	type VerifierSelectRequest,
-	type VerifierSelectResponse,
 } from "./bridge-contract.ts";
 import { ensureVerifierRuntime, RUNNER_SCRIPT_PATH, VerifierRuntimeError } from "./venv.ts";
 
-/** The library's control vars: stripped from the inherited environment so
- * only the door composed by resolveVerifierModel (and the request's thinking
- * setting) reaches the runner — ambient shell state cannot change the backend,
- * reasoning effort, or token budget. */
 const VERIFIER_INTERFACE_VARS = [
 	"OPENAI_BASE_URL",
 	"OPENAI_API_KEY",
@@ -35,7 +28,7 @@ const VERIFIER_INTERFACE_VARS = [
 	"DEEPSEEK_MAX_TOKENS",
 ] as const;
 
-export function verifierBridgeBaseEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function verifierBridgeBaseEnv(base: NodeJS.ProcessEnv = process.env) {
 	const env = { ...base };
 
 	for (const name of VERIFIER_INTERFACE_VARS) delete env[name];
@@ -43,18 +36,6 @@ export function verifierBridgeBaseEnv(base: NodeJS.ProcessEnv = process.env): No
 	return env;
 }
 
-/**
- * NDJSON one-shot bridge to the official `llm-verifier` library.
- *
- * One request line goes in on stdin; one response line comes back on stdout;
- * diagnostics land on stderr. The bridge never reimplements scoring math —
- * it validates the protocol, enforces the fail-closed selection parameters,
- * and maps every failure mode (malformed request, missing credentials,
- * criteria problems, backend errors, comparison-count/cache halts, timeout,
- * cancellation) onto a typed error.
- */
-
-/** Exit codes the runner contract defines (see runner.py). */
 const RUNNER_EXIT_CODES = {
 	ok: 0,
 	malformed: 2,
@@ -65,21 +46,15 @@ const RUNNER_EXIT_CODES = {
 	capability: 6,
 } as const;
 
-/** SPEC: the score cache lives at `<run-dir>/cache.json`. */
-export function defaultVerifierCachePath(runDir: string): string {
+export function defaultVerifierCachePath(runDir: string) {
 	return join(runDir, "cache.json");
 }
 
 export interface RunBridgeOptions {
-	/** Interpreter override (tests inject fakes); defaults to the managed venv python. */
 	python?: string;
-	/** Working directory for the bridge process (keep it away from ambient .env files). */
 	cwd?: string;
-	/** Wall-clock cap for the whole bridge process. Default 15 minutes. */
 	timeoutMs?: number;
-	/** Cancellation; aborting kills the bridge process group. */
 	signal?: AbortSignal;
-	/** Environment the bridge process sees; defaults to the current process env. */
 	baseEnv?: NodeJS.ProcessEnv;
 }
 
@@ -98,7 +73,7 @@ interface RawOutcome {
 	stderrTail: string;
 }
 
-function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals) {
 	if (child.pid == null) return;
 
 	try {
@@ -106,14 +81,11 @@ function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 	} catch {
 		try {
 			child.kill(signal);
-		} catch {
-			// Already dead.
-		}
+		} catch {}
 	}
 }
 
-/** The runner interpreter: the caller's override or the provisioned venv, runtime failures mapped to bridge errors. */
-function resolveRunnerPython(options: RunBridgeOptions): string {
+function resolveRunnerPython(options: RunBridgeOptions) {
 	if (options.python) return options.python;
 
 	try {
@@ -127,7 +99,7 @@ function resolveRunnerPython(options: RunBridgeOptions): string {
 	}
 }
 
-function launchRunnerProcess(python: string, request: VerifierRunnerPayload, options: RunBridgeOptions): ChildProcess {
+function launchRunnerProcess(python: string, request: VerifierRunnerPayload, options: RunBridgeOptions) {
 	try {
 		return spawn(python, [RUNNER_SCRIPT_PATH], {
 			stdio: ["pipe", "pipe", "pipe"],
@@ -143,8 +115,7 @@ function launchRunnerProcess(python: string, request: VerifierRunnerPayload, opt
 	}
 }
 
-/** A kill maps to its bridge error kind; anything else fell out of the run normally. */
-function throwForKill(killedReason: "timeout" | "cancelled" | null, timeoutMs: number, stderrTail: string): void {
+function throwForKill(killedReason: "timeout" | "cancelled" | null, timeoutMs: number, stderrTail: string) {
 	if (killedReason === "timeout") {
 		throw new VerifierBridgeError("timeout", `verifier bridge exceeded its ${timeoutMs}ms deadline and was killed`, {
 			stderrTail,
@@ -158,24 +129,22 @@ function throwForKill(killedReason: "timeout" | "cancelled" | null, timeoutMs: n
 	}
 }
 
-/** One parsed runner response line, or the protocol error that replaced it. */
 interface ParsedRunnerStdout {
 	response: JsonValue;
 	parseError: string | null;
 }
 
-/** The runner answers with exactly one non-empty NDJSON line inside the stdout cap. */
-function parseRunnerStdout(stdout: string, stdoutCapped: boolean): ParsedRunnerStdout {
+function parseRunnerStdout(stdout: string, stdoutCapped: boolean) {
 	const lines = stdout.split(/\r?\n/).filter((line) => line.trim().length > 0);
 
 	if (lines.length === 1 && !stdoutCapped) {
 		try {
-			return { response: parseJson(lines[0]), parseError: null };
+			return { response: parseJson(lines[0]), parseError: null } satisfies ParsedRunnerStdout;
 		} catch (error) {
 			return {
 				response: null,
 				parseError: `stdout was not one JSON line: ${error instanceof Error ? error.message : String(error)}`,
-			};
+			} satisfies ParsedRunnerStdout;
 		}
 	}
 
@@ -184,10 +153,10 @@ function parseRunnerStdout(stdout: string, stdoutCapped: boolean): ParsedRunnerS
 		parseError: stdoutCapped
 			? "stdout exceeded the protocol cap"
 			: `expected exactly one NDJSON response line, got ${lines.length}`,
-	};
+	} satisfies ParsedRunnerStdout;
 }
 
-async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBridgeOptions): Promise<RawOutcome> {
+async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBridgeOptions) {
 	const python = resolveRunnerPython(options);
 	const child = launchRunnerProcess(python, request, options);
 
@@ -210,8 +179,6 @@ async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBrid
 		stderr = (stderr + chunk.toString("utf8")).slice(-STDERR_TAIL * 2);
 	});
 	child.on("error", (error) => {
-		// Spawn failures (ENOENT) surface here rather than via throw, and
-		// failed spawns never emit "exit" — resolve on "close" instead.
 		processErrors.push(error.message);
 	});
 	child.on("close", (code, signal) => {
@@ -239,7 +206,6 @@ async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBrid
 
 	options.signal?.addEventListener("abort", onAbort, { once: true });
 
-	// A child that died before it read the request breaks the pipe; the exit path reports it.
 	endChildInput(child.stdin, `${JSON.stringify(request)}\n`);
 
 	if (!exited) {
@@ -272,19 +238,10 @@ async function runRunnerProcess(request: VerifierRunnerPayload, options: RunBrid
 		signalName,
 		processError: processError ?? null,
 		stderrTail: stderr.slice(-STDERR_TAIL),
-	};
+	} satisfies RawOutcome;
 }
 
-/**
- * The typed error for a bridge outcome that did not produce an ok response.
- * The runner's own `{ok:false, error:{kind, message}}` wins when its kind is a
- * known bridge kind; anything else maps from the exit code and stderr tail.
- */
-function bridgeErrorFor(
-	outcome: RawOutcome,
-	fallbackKind: VerifierBridgeErrorKind,
-	context: string,
-): VerifierBridgeError {
+function bridgeErrorFor(outcome: RawOutcome, fallbackKind: VerifierBridgeErrorKind, context: string) {
 	const response = readJsonObject(outcome.response);
 	const error = readJsonObject(response.error);
 	const reportedKind = readJsonString(error.kind);
@@ -312,7 +269,7 @@ function bridgeErrorFor(
 	);
 }
 
-function codeToKind(code: number | null): VerifierBridgeErrorKind {
+function codeToKind(code: number | null) {
 	switch (code) {
 		case RUNNER_EXIT_CODES.malformed:
 			return "malformed-request";
@@ -329,10 +286,7 @@ function codeToKind(code: number | null): VerifierBridgeErrorKind {
 	}
 }
 
-export async function runVerifierSelect(
-	request: VerifierSelectRequest,
-	options: RunBridgeOptions = {},
-): Promise<VerifierSelectResponse> {
+export async function runVerifierSelect(request: VerifierSelectRequest, options: RunBridgeOptions = {}) {
 	assertSelectRequest(request);
 	const outcome = await runRunnerProcess(buildSelectPayload(request), options);
 
@@ -343,10 +297,7 @@ export async function runVerifierSelect(
 	throw bridgeErrorFor(outcome, codeToKind(outcome.exitCode), "verifier select failed");
 }
 
-export async function previewVerifierCriteria(
-	criteriaPath: string,
-	options: RunBridgeOptions = {},
-): Promise<PreviewCriteriaResponse> {
+export async function previewVerifierCriteria(criteriaPath: string, options: RunBridgeOptions = {}) {
 	if (!criteriaPath?.trim()) {
 		throw new VerifierBridgeError("malformed-request", "criteriaPath must be a non-empty string");
 	}
@@ -359,16 +310,7 @@ export async function previewVerifierCriteria(
 	throw bridgeErrorFor(outcome, codeToKind(outcome.exitCode), "criteria preview failed");
 }
 
-/**
- * Preflight capability probe (ticket 06): one real scoring call against the
- * configured backend. Fails closed (kind "capability") when the backend
- * exposes no usable A-T score-token logprobs or when the deterministic
- * good-vs-bad canary does not rank the good trace higher.
- */
-export async function runVerifierProbe(
-	request: VerifierProbeRequest,
-	options: RunBridgeOptions = {},
-): Promise<VerifierProbeResponse> {
+export async function runVerifierProbe(request: VerifierProbeRequest, options: RunBridgeOptions = {}) {
 	assertProbeRequest(request);
 
 	const outcome = await runRunnerProcess(buildProbePayload(request), options);

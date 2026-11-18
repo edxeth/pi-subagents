@@ -16,13 +16,6 @@ import {
 } from "../support/process-groups.ts";
 import { liveClaimant } from "../support/worktree-records.ts";
 
-/**
- * The leftover sweep on LLM-as-a-Verifier attempts: attempt folders stay
- * while the run record is not final, whatever the supervisor's process state; once it is
- * final, the normal rule applies (capture when proven stopped, remove, never
- * delete a branch).
- */
-
 const AGENT = "vf-worker";
 
 const RUN_ID = "vf-20261023-sweep-0001";
@@ -35,7 +28,7 @@ interface Fixture {
 	attempts: CreatedWorktree[];
 }
 
-async function startRun(count: number): Promise<Fixture> {
+async function startRun(count: number) {
 	const outer = realpathSync(createTestDir());
 	const repo = createCommittedRepository(join(outer, "repo"), { "a.txt": "alpha\n" });
 	const root = join(outer, "agent", "worktrees");
@@ -72,16 +65,15 @@ async function startRun(count: number): Promise<Fixture> {
 		attempts.push(created);
 	}
 
-	return { outer, repo, root, runDir, attempts };
+	return { outer, repo, root, runDir, attempts } satisfies Fixture;
 }
 
-/** A version-4 run record as the supervisor writes it, with one runtime entry per attempt identity. */
 function writeRunRecord(
 	fixture: Fixture,
 	state: VerifiedRunManifest["state"],
 	failureCode: string | null,
 	identities: FixtureIdentity[],
-): void {
+) {
 	const now = new Date().toISOString();
 
 	writeVerifiedRunManifest(fixture.runDir, {
@@ -151,7 +143,7 @@ function writeRunRecord(
 
 const NOTHING_TO_REPORT: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
 
-function sweep(fixture: Fixture): Promise<SweepNotice | null> {
+function sweep(fixture: Fixture) {
 	return sweepLeftoverWorktrees({
 		cwd: fixture.repo,
 		claimant: () => Promise.resolve(liveClaimant()),
@@ -159,7 +151,7 @@ function sweep(fixture: Fixture): Promise<SweepNotice | null> {
 	});
 }
 
-async function assertKept(fixture: Fixture, attempt: CreatedWorktree, label: string): Promise<void> {
+async function assertKept(fixture: Fixture, attempt: CreatedWorktree, label: string) {
 	assert.equal(readFileSync(join(attempt.worktreePath, "change.txt"), "utf8").length > 0, true, label);
 	assert.equal(gitLine(fixture.repo, ["rev-parse", attempt.branch]), attempt.record.snapshotCommit, label);
 	assert.deepEqual(await readRecord(attempt.recordsFolder), attempt.record, label);
@@ -175,14 +167,11 @@ void describe("leftover sweep on VF attempts", () => {
 		const [attempt] = fixture.attempts;
 		const stopped = await reapedIdentity();
 
-		// No run record at all (the supervisor never wrote one, or it was deleted): not final.
 		assert.deepEqual(await sweep(fixture), NOTHING_TO_REPORT);
 		await assertKept(fixture, attempt, "missing run record");
 
 		const notFinal: Array<[VerifiedRunManifest["state"], string | null]> = [
-			// A supervisor that died mid-run: its run can still be replaced.
 			["running", null],
-			// A supervisor that exited after a retryable verifier failure: its run can still be retried.
 			["failed", "degenerate-scores"],
 			["failed", "verifier-failed"],
 		];

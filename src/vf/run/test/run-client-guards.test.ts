@@ -11,22 +11,14 @@ import {
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../types.ts";
 import { assert, createTestDir } from "../../../../test/support/index.ts";
 
-/**
- * Manifest-only guards for the parent-side verified-run client API
- * (src/vf/run/client.ts). No live supervisors: every case drives the public
- * functions against hand-written run manifests, so guard throws, wait
- * rejection paths, cancel semantics, and run discovery are pinned at the
- * cheapest boundary that can catch a regression.
- */
-
-function makeRunDir(name: string): string {
+function makeRunDir(name: string) {
 	const runDir = join(createTestDir(), name);
 	mkdirSync(runDir, { recursive: true });
 
 	return runDir;
 }
 
-function baseManifest(runDir: string, overrides: Partial<VerifiedRunManifest> = {}): VerifiedRunManifest {
+function baseManifest(runDir: string, overrides: Partial<VerifiedRunManifest> = {}) {
 	const manifest: VerifiedRunManifest = {
 		version: 3,
 		runId: basename(runDir),
@@ -127,8 +119,6 @@ void describe("verified-run client guards (manifest-only)", () => {
 
 		baseManifest(runDir);
 		const wait = waitForVerifiedRunResult(runDir, { timeoutMs: 5_000, pollMs: 5 });
-		// Settle only after the first poll has seen the running state, so a broken
-		// deadline (negative or absent) is observable as a timeout.
 		const settle = setTimeout(() => baseManifest(runDir, { state: "completed" }), 20);
 
 		try {
@@ -149,7 +139,6 @@ void describe("verified-run client guards (manifest-only)", () => {
 	void it("cancel of a running run asks the supervisor to cancel instead of lying about terminality", async () => {
 		const runDir = makeRunDir("cancel-running");
 		baseManifest(runDir);
-		// No supervisor: the wait times out, but the sentinel must already exist.
 		await assert.rejects(cancelVerifiedRun(runDir, { timeoutMs: 30, pollMs: 5 }), /Timed out waiting/);
 		assert.equal(existsSync(join(runDir, "cancel")), true, "the cancel sentinel is written before waiting");
 	});

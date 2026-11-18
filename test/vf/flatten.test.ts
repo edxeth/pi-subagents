@@ -20,14 +20,14 @@ function entry(id: string, parentId: string | null, extra: Entry) {
 	return { id, parentId, timestamp: `2026-08-22T00:00:${id.length}00Z`, ...extra };
 }
 
-function userEntry(id: string, parentId: string | null, text: string): Entry {
+function userEntry(id: string, parentId: string | null, text: string) {
 	return entry(id, parentId, {
 		type: "message",
 		message: { role: "user", content: [{ type: "text", text }] },
 	});
 }
 
-function textEntry(id: string, parentId: string | null, text: string, thinking?: string): Entry {
+function textEntry(id: string, parentId: string | null, text: string, thinking?: string) {
 	const content: Entry[] = [];
 
 	if (thinking) content.push({ type: "thinking", thinking });
@@ -36,25 +36,25 @@ function textEntry(id: string, parentId: string | null, text: string, thinking?:
 	return entry(id, parentId, { type: "message", message: { role: "assistant", content } });
 }
 
-function toolCallEntry(id: string, parentId: string | null, name: string, args: Entry): Entry {
+function toolCallEntry(id: string, parentId: string | null, name: string, args: Entry) {
 	return entry(id, parentId, {
 		type: "message",
 		message: { role: "assistant", content: [{ type: "toolCall", id: `tc-${id}`, name, arguments: args }] },
 	});
 }
 
-function toolResultEntry(id: string, parentId: string | null, callId: string, name: string, content: Entry[]): Entry {
+function toolResultEntry(id: string, parentId: string | null, callId: string, name: string, content: Entry[]) {
 	return entry(id, parentId, {
 		type: "message",
 		message: { role: "toolResult", toolCallId: callId, toolName: name, content },
 	});
 }
 
-function writeSession(dir: string, name: string, entries: Entry[]): SessionFixture {
+function writeSession(dir: string, name: string, entries: Entry[]) {
 	const file = join(dir, name);
 	writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`);
 
-	return { dir, file };
+	return { dir, file } satisfies SessionFixture;
 }
 
 void describe("flattenSessionTrace", () => {
@@ -290,7 +290,6 @@ void describe("flattenSessionTrace", () => {
 
 		const trace = flattenSessionTrace(fixture.file);
 		assert.match(trace.text, /\[User\] real prompt/);
-		// A call without a command string keeps its name, so its [Output] stays attributable.
 		assert.match(trace.text, /^\[Command\] bash \{\}$/m);
 		assert.match(trace.text, /\[Output\]\nok output/);
 		assert.match(trace.text, /\[Image omitted: unknown\]/);

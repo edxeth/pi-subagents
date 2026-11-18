@@ -13,28 +13,15 @@ import {
 	type VerifiedRunSelection,
 } from "../run/types.ts";
 
-/**
- * Settle phases of a verified fan-out run, executed by the detached
- * supervisor once every candidate process is gone (ticket 07):
- * take each completed attempt's capture on its attempt branch (made when the
- * attempt stopped), flatten its session to a trace, collapse
- * exact duplicates, require two distinct completed candidates, then rank the
- * traces with the ticket-05 bridge and record the winner. Every failure is a
- * structured run failure — a winner is never fabricated.
- */
-
-/** A completed attempt's content: its capture commit on the attempt branch. */
 interface CandidateSnapshot {
 	commit: string;
 	treeHash: string;
-	/** The capture tree differs from the launch snapshot's tree. */
 	changed: boolean;
 }
 
 export interface SettledCandidate {
 	spec: VerifiedRunManifest["request"]["candidates"][number];
 	runtime: VerifiedCandidateRuntime;
-	/** Exit-0 process (or adopted-with-report) that produced a session. */
 	completed: boolean;
 	report: string;
 	trace: string | null;
@@ -52,7 +39,7 @@ export class SettleAbort extends Error {
 	}
 }
 
-function extractCandidateReport(sessionFile: string): string {
+function extractCandidateReport(sessionFile: string) {
 	try {
 		const output = findLastSubagentOutputWithSource(getEntries(sessionFile));
 
@@ -62,14 +49,13 @@ function extractCandidateReport(sessionFile: string): string {
 	}
 }
 
-function flattenCandidateTrace(sessionFile: string): string {
+function flattenCandidateTrace(sessionFile: string) {
 	const flattened = flattenSessionTrace(sessionFile);
 
 	return flattened.text;
 }
 
-/** Take the capture of and flatten every settled candidate; completed requires exit 0 (or an adopted session with a report) and a capture. */
-export function settleCandidates(manifest: VerifiedRunManifest): SettledCandidate[] {
+export function settleCandidates(manifest: VerifiedRunManifest) {
 	return manifest.request.candidates.map((spec) => {
 		const runtime = requireCandidateRuntime(manifest, spec);
 		const completed = candidateCompleted(spec, runtime);
@@ -96,7 +82,7 @@ export function settleCandidates(manifest: VerifiedRunManifest): SettledCandidat
 function requireCandidateRuntime(
 	manifest: VerifiedRunManifest,
 	spec: VerifiedRunManifest["request"]["candidates"][number],
-): VerifiedRunManifest["candidates"][number] {
+) {
 	const runtime = manifest.candidates.find((entry) => entry.index === spec.index);
 
 	if (!runtime) {
@@ -113,48 +99,44 @@ function requireCandidateRuntime(
 	return runtime;
 }
 
-/** Completed requires exit 0, or an adopted session (no exit code, no error) with a recorded session file. */
 function candidateCompleted(
 	spec: VerifiedRunManifest["request"]["candidates"][number],
 	runtime: VerifiedRunManifest["candidates"][number],
-): boolean {
+) {
 	const exitedOk = runtime.exitCode === 0;
 	const adoptedWithReport = runtime.exitCode === null && runtime.error === undefined;
 
 	return (exitedOk || adoptedWithReport) && spec.sessionFile.length > 0;
 }
 
-/** The candidate's worktree snapshot, or the error that replaced it. */
 interface CandidateSnapshotOutcome {
 	snapshot: CandidateSnapshot | null;
 	snapshotError?: string;
 }
 
-/** The capture made when the attempt stopped; an attempt without one is not a candidate. */
-function captureOf(runtime: VerifiedCandidateRuntime): CandidateSnapshotOutcome {
+function captureOf(runtime: VerifiedCandidateRuntime) {
 	if (runtime.capture === undefined) {
 		return {
 			snapshot: null,
 			snapshotError: runtime.captureError ?? `attempt w${runtime.index} has no capture on its attempt branch`,
-		};
+		} satisfies CandidateSnapshotOutcome;
 	}
 
 	const { commit, tree, changed } = runtime.capture;
 
-	return { snapshot: { commit, treeHash: tree, changed } };
+	return { snapshot: { commit, treeHash: tree, changed } } satisfies CandidateSnapshotOutcome;
 }
 
-/** Distinctness key only for a fully snapshotted candidate; duplicates collapse by tree hash + report hash. */
 function distinctSettledKey(
 	completed: boolean,
 	snapshot: CandidateSnapshot | null,
 	snapshotError: string | undefined,
 	reportHash: string,
-): string | null {
+) {
 	return completed && snapshot && !snapshotError ? `${snapshot.treeHash}:${reportHash}` : null;
 }
 
-function safeTrace(manifest: VerifiedRunManifest, index: number, sessionFile: string): string | null {
+function safeTrace(manifest: VerifiedRunManifest, index: number, sessionFile: string) {
 	try {
 		return flattenCandidateTrace(sessionFile);
 	} catch (error) {
@@ -171,8 +153,7 @@ interface CollapsedCandidates {
 	equivalences: Array<{ candidate: number; equivalentTo: number }>;
 }
 
-/** Collapse exact duplicates (tree hash + report hash); returns distinct representatives in index order. */
-export function collapseDuplicates(settled: SettledCandidate[]): CollapsedCandidates {
+export function collapseDuplicates(settled: SettledCandidate[]) {
 	const byKey = new Map<string, SettledCandidate>();
 	const collapsed: number[] = [];
 	const equivalences: Array<{ candidate: number; equivalentTo: number }> = [];
@@ -189,10 +170,10 @@ export function collapseDuplicates(settled: SettledCandidate[]): CollapsedCandid
 		}
 	}
 
-	return { distinct: [...byKey.values()], collapsed, equivalences };
+	return { distinct: [...byKey.values()], collapsed, equivalences } satisfies CollapsedCandidates;
 }
 
-export function writeTraceArtifacts(runDir: string, settled: SettledCandidate[]): string[] {
+export function writeTraceArtifacts(runDir: string, settled: SettledCandidate[]) {
 	const paths: string[] = [];
 
 	for (const candidate of settled) {
@@ -206,18 +187,12 @@ export function writeTraceArtifacts(runDir: string, settled: SettledCandidate[])
 	return paths;
 }
 
-export interface SelectionOutcome {
+interface SelectionOutcome {
 	selection: VerifiedRunSelection;
 	response: VerifierSelectResponse;
 }
 
-/** Rank distinct completed candidates with the real bridge; any failure aborts the run (never a fabricated winner). */
-/** The bridge asked for fewer than two genuinely different attempts. */
-function insufficientCandidatesError(
-	manifest: VerifiedRunManifest,
-	distinct: SettledCandidate[],
-	collapsed: number[],
-): SettleAbort {
+function insufficientCandidatesError(manifest: VerifiedRunManifest, distinct: SettledCandidate[], collapsed: number[]) {
 	const equivalenceNote =
 		collapsed.length > 0
 			? ` All ${distinct.length + collapsed.length} finished attempts made the same code and report.`
@@ -229,7 +204,6 @@ function insufficientCandidatesError(
 	);
 }
 
-/** The select request the bridge receives for this run. */
 function selectRequestFor(manifest: VerifiedRunManifest, runDir: string, distinct: SettledCandidate[]) {
 	return {
 		problem: manifest.request.taskPrompt,
@@ -243,14 +217,12 @@ function selectRequestFor(manifest: VerifiedRunManifest, runDir: string, distinc
 	};
 }
 
-/** Ranking orders translated back to spec indices; unknown orders read as -1. */
-function rankingInSpecIndices(distinct: SettledCandidate[], response: VerifierSelectResponse): number[] {
+function rankingInSpecIndices(distinct: SettledCandidate[], response: VerifierSelectResponse) {
 	const indexMap = new Map(distinct.map((candidate, order) => [order, candidate.spec.index]));
 
 	return response.ranking.map((order) => orDefault(indexMap.get(order), -1));
 }
 
-/** Snapshot facts of the winning attempt, blank when no snapshot was captured. */
 function winnerSnapshotFields(winner: SettledCandidate) {
 	return {
 		winnerCommit: orDefault(winner.snapshot?.commit, ""),
@@ -259,18 +231,16 @@ function winnerSnapshotFields(winner: SettledCandidate) {
 	};
 }
 
-/** First defined value, or the fallback: the normalization this file repeats on verifier output. */
-function orDefault<T>(value: T | null | undefined, fallback: T): T {
+function orDefault<T>(value: T | null | undefined, fallback: T) {
 	return value ?? fallback;
 }
 
-/** Verifier usage normalized to token counts. */
-function selectionUsage(response: VerifierSelectResponse): VerifiedRunSelection["usage"] {
+function selectionUsage(response: VerifierSelectResponse) {
 	return {
 		calls: response.usage.calls,
 		inputTokens: orDefault(response.usage.input_tokens, 0),
 		outputTokens: orDefault(response.usage.output_tokens, 0),
-	};
+	} satisfies VerifiedRunSelection["usage"];
 }
 
 export async function selectWinner(
@@ -280,7 +250,7 @@ export async function selectWinner(
 	collapsed: number[],
 	equivalences: Array<{ candidate: number; equivalentTo: number }>,
 	options: { signal?: AbortSignal } = {},
-): Promise<SelectionOutcome> {
+) {
 	if (distinct.length < 2) throw insufficientCandidatesError(manifest, distinct, collapsed);
 
 	const response = await runVerifierSelect(selectRequestFor(manifest, runDir, distinct), {
@@ -319,16 +289,10 @@ export async function selectWinner(
 		),
 	};
 
-	return { selection, response };
+	return { selection, response } satisfies SelectionOutcome;
 }
 
-/** The result of a run that stopped without a winner; `traces` names the trace artifacts already written. */
-export function failureResult(
-	startedAt: number,
-	code: string,
-	message: string,
-	traces: string[] = [],
-): VerifiedRunResult {
+export function failureResult(startedAt: number, code: string, message: string, traces: string[] = []) {
 	return {
 		ok: false,
 		selection: null,
@@ -337,15 +301,10 @@ export function failureResult(
 		artifacts: { traces, report: "winner-report.md", ranking: "ranking.json" },
 		elapsedMs: Date.now() - startedAt,
 		finishedAt: new Date().toISOString(),
-	};
+	} satisfies VerifiedRunResult;
 }
 
-/** Write the winner's report and the verifier's ranking next to the run record. */
-export function writeResultArtifacts(
-	artifactDir: string,
-	winnerReport: string,
-	response: VerifierSelectResponse,
-): void {
+export function writeResultArtifacts(artifactDir: string, winnerReport: string, response: VerifierSelectResponse) {
 	const paths = verifiedRunFilePaths(artifactDir);
 	writeFileSync(paths.report, winnerReport, "utf8");
 	writeFileSync(paths.ranking, `${JSON.stringify(response, null, "\t")}\n`, "utf8");

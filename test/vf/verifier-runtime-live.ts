@@ -18,20 +18,11 @@ import {
 	runtimePython,
 } from "../support/verifier-runtime-contract.ts";
 
-/**
- * The verifier runtime with the real library: provisioning from PyPI (uv, or
- * python3 -m venv), the runner contract that the unit suites run on the fake
- * runtime, and the runner's own cache inspection. Needs network, python3, and
- * uv or the venv module; every venv goes under a temp dir, never under the
- * developer's agent config. Run by `npm run test:live-verifier-runtime`
- * (`scripts/test-live-verifier-runtime.mjs`), never by `npm test`.
- */
-export function registerVerifierRuntimeLiveSuites(): void {
+export function registerVerifierRuntimeLiveSuites() {
 	const runtimeRoot = createTestDir();
 	const realRoot = join(runtimeRoot, "verifier-runtime");
 
 	after(() => {
-		// The provisioned venvs are large; remove them instead of waiting for the process-exit sweep.
 		removeCreatedTestDir(runtimeRoot);
 	});
 
@@ -42,8 +33,6 @@ export function registerVerifierRuntimeLiveSuites(): void {
 		after(() => {
 			if (savedRoot === undefined) delete process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
 			else process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = savedRoot;
-			// The provisioned venvs are large; remove the suite's fixture root
-			// instead of waiting for the process-exit sweep.
 			removeCreatedTestDir(root);
 		});
 
@@ -86,8 +75,6 @@ export function registerVerifierRuntimeLiveSuites(): void {
 			const badRoot = join(root, "venv-bad");
 			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = badRoot;
 			mkdirSync(badRoot, { recursive: true });
-			// No interpreter on PATH: neither uv nor python3 can be found, so
-			// provisioning must fail closed with actionable repair steps.
 			const savedPath = process.env.PATH;
 			process.env.PATH = "";
 			assert.throws(
@@ -121,9 +108,6 @@ export function registerVerifierRuntimeLiveSuites(): void {
 		});
 
 		void it("cache assertion halts on missing/empty/garbage caches (upstream issue #14 shape)", () => {
-			// Drive the runner's cache validator directly through the real
-			// interpreter: a silent cache-write failure must read as a halt,
-			// never as a completed selection.
 			const good = join(dir, "cache-good.json");
 			writeFileSync(good, JSON.stringify({ "k|task|0,1|0": { score_A: 1, score_B: 0 } }));
 			const empty = join(dir, "cache-empty.json");
@@ -145,8 +129,6 @@ print(json.dumps([runner.inspect_cache(path) for path in cases]))
 			});
 
 			assert.strictEqual(probe.status, 0, probe.stderr);
-			// The runner prints an array of [healthy, label] pairs; read the wire
-			// values instead of trusting a cast so garbage output fails here.
 			const parsed = parseJson(probe.stdout.trim());
 			assert.ok(Array.isArray(parsed), "cache inspection returned a JSON array");
 

@@ -26,6 +26,9 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - A child the runtime killed is never a success, even after a clean exit or an ordinary `done` written on our SIGTERM. Read the child's own verdict before the signal goes out (`src/runtime/background-watch.ts`, `src/runtime/interactive-watch.ts`).
 - A timer, watcher or event-handler callback catches its own errors: nothing calls it to receive a throw, and an uncaught one ends the Pi process.
 - Pi's `agent_before_settle` replaces the boundary's entries with each handler's returned list: a handler returns the earlier handlers' entries plus its own (`src/runtime/attention-alerts.ts`, `src/runtime/durable-turn.ts`, `src/runtime/message-receiver.ts`).
+- The run-record reader schemas in `src/vf/run/manifest-schema.ts` stay open (no `additionalProperties: false`), so a read-modify-write keeps fields that another writer version stored.
+- `src/vf/supervisor/verified-main.ts` writes an attempt's launch intent before its spawn and its PID right after, so a replacement supervisor adopts or keeps the attempt and never re-spawns or removes it.
+- A wait on a spawned child settles on `close`, not `exit`: a failed spawn (ENOENT) may never emit `exit`.
 - `src/mux/` calls the `herdr-core` binary, never `hc`: some window managers ship their own `hc`.
 - A cleanup of hosted terminals judges only their owner label (`<pid>@<hostname>`), never whether the parent's terminal still runs: Pi often runs in a shell terminal that outlives it.
 

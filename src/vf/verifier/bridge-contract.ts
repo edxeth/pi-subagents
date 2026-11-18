@@ -26,16 +26,12 @@ const VERIFIER_BRIDGE_ERROR_KINDS = [
 
 export type VerifierBridgeErrorKind = (typeof VERIFIER_BRIDGE_ERROR_KINDS)[number];
 
-/** The bridge error kind a runner-reported kind string names, or undefined for an unknown string. */
-export function readVerifierBridgeErrorKind(kind: string): VerifierBridgeErrorKind | undefined {
+export function readVerifierBridgeErrorKind(kind: string) {
 	return VERIFIER_BRIDGE_ERROR_KINDS.find((known) => known === kind);
 }
 
-/** Structured context some bridge failures carry beyond their message. */
 export interface VerifierBridgeErrorDetail {
-	/** Operator steps that repair a broken managed runtime (kind "runtime"). */
 	repairSteps?: string[];
-	/** Why the runner's stdout broke the one-NDJSON-line protocol. */
 	protocol?: string;
 }
 
@@ -61,61 +57,35 @@ export class VerifierBridgeError extends Error {
 	}
 }
 
-/**
- * Reader schema for a mock verifier setting: a JSON object or null, exactly the
- * runner's own contract. The runner coerces individual fields itself, so they
- * are not re-typed here.
- */
 export const MOCK_VERIFIER_SCHEMA = Type.Union([Type.Object({}), Type.Null()]);
 
-/** Configuration for the in-process mock verifier (test seam; never set by production paths). */
 export interface MockVerifierConfig {
-	/** Trace marker that should score best (letter A). */
 	goodMarker?: string;
-	/** Trace marker that should score middling (letter C). */
 	midMarker?: string;
-	/** Make every backend call raise (tests on_error="raise" propagation). */
 	failCalls?: boolean;
-	/** Simulate a slow backend (deadline tests). */
 	sleepSeconds?: number;
-	/** Append one JSON line per backend call (proves the model reached every call). */
 	logFile?: string;
-	/** Every letter distribution uniform: the backend cannot discriminate (scores 0.5/0.5). */
 	flatScores?: boolean;
-	/** Answer with text score letters but no logprob distributions (logprob-less proxy). */
 	stripLogprobs?: boolean;
-	/** Discriminate for the probe, then go flat for the tournament (a proxy that degraded after preflight). */
 	degradeForSelect?: boolean;
 }
 
 export interface VerifierSelectRequest {
 	problem: string;
 	candidates: string[];
-	/** Absolute path to the criteria file. */
 	criteriaPath: string;
-	/** Plain library model id (provider prefix / :thinking already stripped). */
 	model: string;
-	/** Library reasoning effort ("off" | "low" | "high" | "max"). */
 	thinking?: string | null;
-	/** Repeated verifications per criterion. Default 4; 8 in benchmark mode. */
 	nEvaluations?: number;
-	/** Benchmark mode doubles n_evaluations to 8 when nEvaluations is unset. */
 	benchmark?: boolean;
 	pivots?: number;
 	seed?: number;
 	maxWorkers?: number | null;
-	/** Score cache path; see defaultVerifierCachePath. */
 	cachePath?: string | null;
-	/** Verifier profile env block (credentials), merged over the process env. */
 	env?: Record<string, string>;
-	/** Test seam: run the tournament against the mock backend instead of a real one. */
 	mockVerifier?: MockVerifierConfig | null;
 }
 
-/**
- * Token usage the library reports. Only `calls` is validated by the bridge;
- * the token counts are optional because the library owns their presence.
- */
 export interface VerifierUsage {
 	calls: number;
 	input_tokens?: number;
@@ -191,7 +161,7 @@ export interface VerifierSelectResponse {
 	elapsedMs?: number;
 }
 
-export interface PreviewCriteriaResponse {
+interface PreviewCriteriaResponse {
 	ok: true;
 	kind: "preview";
 	criteriaPath: string;
@@ -199,21 +169,15 @@ export interface PreviewCriteriaResponse {
 	criteria: Array<{ id: string; name: string; description: string }>;
 }
 
-/** Preflight capability probe (ticket 06): one real scoring call that the
- * backend must answer with discriminating A-T score-token logprobs. */
 export interface VerifierProbeRequest {
-	/** Plain library model id (provider prefix / `:thinking` already stripped). */
 	model: string;
 	thinking?: string | null;
-	/** Absolute path of the criteria file (validated, first criterion used). */
 	criteriaPath: string;
-	/** Verifier profile env block (credentials), merged over the process env. */
 	env?: Record<string, string>;
-	/** Test seam: run the probe against the mock backend instead of a real one. */
 	mockVerifier?: MockVerifierConfig | null;
 }
 
-export interface VerifierProbeResponse {
+interface VerifierProbeResponse {
 	ok: true;
 	kind: "probe";
 	model: string;
@@ -224,7 +188,7 @@ export interface VerifierProbeResponse {
 	elapsedMs?: number;
 }
 
-export function assertSelectRequest(request: VerifierSelectRequest): void {
+export function assertSelectRequest(request: VerifierSelectRequest) {
 	const problems: string[] = [];
 
 	if (!request.problem?.trim()) problems.push("problem must be a non-empty string");
@@ -246,12 +210,10 @@ export function assertSelectRequest(request: VerifierSelectRequest): void {
 	}
 }
 
-/** Positive-length check shared by the select and probe validators: a string with content. */
-function hasText(value: JsonValue | undefined): boolean {
+function hasText(value: JsonValue | undefined) {
 	return Boolean(readJsonString(value));
 }
 
-/** A named first-order fault a select response can have, checked before schema typing. */
 interface SelectResponseRule {
 	problem: string;
 	failed: (response: JsonObject, candidateCount: number) => boolean;
@@ -297,22 +259,24 @@ const SELECT_RESPONSE_RULES: readonly SelectResponseRule[] = [
 	{ problem: "usage block missing", failed: (r) => readJsonNumber(readJsonObject(r.usage).calls) === undefined },
 ];
 
-export function validateSelectResponse(response: JsonValue, candidateCount: number): VerifierSelectResponse {
+export function validateSelectResponse(response: JsonValue, candidateCount: number) {
 	const r = readJsonObject(response);
 	const problems = SELECT_RESPONSE_RULES.flatMap((rule) => (rule.failed(r, candidateCount) ? [rule.problem] : []));
 
-	// The checks above name the first-order faults; the schema then proves the
-	// whole typed shape (including optional fields' types) before it is returned.
 	if (problems.length === 0) {
-		if (Value.Check(SELECT_RESPONSE_SCHEMA, response)) return response;
+		if (Value.Check(SELECT_RESPONSE_SCHEMA, response)) {
+			const checked: VerifierSelectResponse = response;
+
+			return checked;
+		}
+
 		problems.push("response fields have the wrong types");
 	}
 
 	throw new VerifierBridgeError("protocol", `select response failed validation: ${problems.join("; ")}`);
 }
 
-/** Validate a criteria-preview response: ok preview result with at least one criterion. */
-export function validatePreviewResponse(response: JsonValue): PreviewCriteriaResponse | undefined {
+export function validatePreviewResponse(response: JsonValue) {
 	const r = readJsonObject(response);
 
 	if (r.ok !== true || r.kind !== "preview") return undefined;
@@ -325,10 +289,11 @@ export function validatePreviewResponse(response: JsonValue): PreviewCriteriaRes
 		throw new VerifierBridgeError("protocol", "preview response fields have the wrong types");
 	}
 
-	return response;
+	const checked: PreviewCriteriaResponse = response;
+
+	return checked;
 }
 
-/** The JSON object the runner reads from stdin for a select request. */
 export interface VerifierSelectPayload {
 	kind: "select";
 	problem: string;
@@ -345,13 +310,11 @@ export interface VerifierSelectPayload {
 	mockVerifier: MockVerifierConfig | null;
 }
 
-/** The JSON object the runner reads from stdin for a criteria preview. */
 export interface VerifierPreviewPayload {
 	kind: "preview";
 	criteriaPath: string;
 }
 
-/** The JSON object the runner reads from stdin for a capability probe. */
 export interface VerifierProbePayload {
 	kind: "probe";
 	model: string;
@@ -363,12 +326,10 @@ export interface VerifierProbePayload {
 
 export type VerifierRunnerPayload = VerifierSelectPayload | VerifierPreviewPayload | VerifierProbePayload;
 
-/** First defined value, or the default: the request-field default this file fills everywhere. */
-function orDefault<T>(value: T | null | undefined, fallback: T): T {
+function orDefault<T>(value: T | null | undefined, fallback: T) {
 	return value ?? fallback;
 }
 
-/** Sampling knobs the select run needs, with their defaults filled in. */
 function selectSamplingOptions(request: VerifierSelectRequest) {
 	return {
 		nEvaluations: orDefault(request.nEvaluations, request.benchmark ? 8 : 4),
@@ -377,7 +338,6 @@ function selectSamplingOptions(request: VerifierSelectRequest) {
 	};
 }
 
-/** Runner-side options: output shapes, parallelism, cache, and mock injection. */
 function selectRunnerOptions(request: VerifierSelectRequest) {
 	return {
 		thinking: orDefault(request.thinking, null),
@@ -388,7 +348,7 @@ function selectRunnerOptions(request: VerifierSelectRequest) {
 	};
 }
 
-export function buildSelectPayload(request: VerifierSelectRequest): VerifierSelectPayload {
+export function buildSelectPayload(request: VerifierSelectRequest) {
 	return {
 		kind: "select",
 		problem: request.problem,
@@ -397,10 +357,10 @@ export function buildSelectPayload(request: VerifierSelectRequest): VerifierSele
 		model: request.model,
 		...selectSamplingOptions(request),
 		...selectRunnerOptions(request),
-	};
+	} satisfies VerifierSelectPayload;
 }
 
-export function assertProbeRequest(request: VerifierProbeRequest): void {
+export function assertProbeRequest(request: VerifierProbeRequest) {
 	const problems: string[] = [];
 
 	if (!request.model?.trim()) problems.push("model must be a non-empty string");
@@ -412,7 +372,7 @@ export function assertProbeRequest(request: VerifierProbeRequest): void {
 	}
 }
 
-export function buildProbePayload(request: VerifierProbeRequest): VerifierProbePayload {
+export function buildProbePayload(request: VerifierProbeRequest) {
 	return {
 		kind: "probe",
 		model: request.model,
@@ -420,10 +380,9 @@ export function buildProbePayload(request: VerifierProbeRequest): VerifierProbeP
 		thinking: orDefault(request.thinking, null),
 		env: orDefault(request.env, {}),
 		mockVerifier: orDefault(request.mockVerifier, null),
-	};
+	} satisfies VerifierProbePayload;
 }
 
-/** A named first-order fault a probe response can have, checked before schema typing. */
 interface ProbeResponseRule {
 	problem: string;
 	failed: (response: JsonObject) => boolean;
@@ -463,14 +422,17 @@ const PROBE_RESPONSE_RULES: readonly ProbeResponseRule[] = [
 	{ problem: "usage block missing", failed: (r) => readJsonNumber(readJsonObject(r.usage).calls) === undefined },
 ];
 
-export function validateProbeResponse(response: JsonValue): VerifierProbeResponse {
+export function validateProbeResponse(response: JsonValue) {
 	const r = readJsonObject(response);
 	const problems = PROBE_RESPONSE_RULES.flatMap((rule) => (rule.failed(r) ? [rule.problem] : []));
 
-	// The checks above name the first-order faults; the schema then proves the
-	// whole typed shape (including optional fields' types) before it is returned.
 	if (problems.length === 0) {
-		if (Value.Check(PROBE_RESPONSE_SCHEMA, response)) return response;
+		if (Value.Check(PROBE_RESPONSE_SCHEMA, response)) {
+			const checked: VerifierProbeResponse = response;
+
+			return checked;
+		}
+
 		problems.push("response fields have the wrong types");
 	}
 

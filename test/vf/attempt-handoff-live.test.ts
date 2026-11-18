@@ -38,29 +38,14 @@ import {
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { liveClaimant } from "../support/worktree-records.ts";
 
-/**
- * LLM-as-a-Verifier attempts on child worktrees, with the REAL detached
- * supervisor over REAL attempt worktrees and the mock verifier backend: the
- * winner is no longer staged into the parent checkout; its branch is handed
- * back with the handoff block, runner-up branches stay, every stopped attempt is
- * captured, and attempt folders are removed only once the run is final. A
- * replacement supervisor finishes an interrupted cleanup and never starts an
- * attempt whose launch the record cannot rule out; a cancelled halted run is
- * delivered once more. The deterministic part of this contract is in
- * attempt-handoff.test.ts.
- */
-
 const RUN_TIMEOUT = 120_000;
 
-/** How long a cleanup-only replacement may take: longer than its claim wait (60 s), so a held claim shows as its exit. */
 const REPLACEMENT_BUDGET_MS = 90_000;
 
-/** How long a supervisor may take to exit after it recorded the cleanup (it releases the claims last). */
 const EXIT_BUDGET_MS = 10_000;
 
 let fixtureRoot = "";
 
-/** Fixture roots that outlive one test's `fixtureRoot`; removed after the suite. */
 const extraRoots: string[] = [];
 
 afterEach(() => {
@@ -75,11 +60,6 @@ after(() => {
 	for (const dir of extraRoots) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * The verified-run resume guard must throw before any runtime member is
- * touched; every member fails loudly so a regression in that ordering fails
- * this test instead of silently proceeding.
- */
 const failFastResumeRuntime: ResumeServiceRuntime = {
 	getShellReadyDelayMs() {
 		throw new Error("resume runtime reached; the verified-run guard must throw first");
@@ -105,16 +85,15 @@ const failFastResumeRuntime: ResumeServiceRuntime = {
 	runningSubagents: new Map(),
 };
 
-function readdirCount(dir: string): number {
+function readdirCount(dir: string) {
 	return readdirSync(dir).length;
 }
 
-function branchTip(repo: string, branch: string): string {
+function branchTip(repo: string, branch: string) {
 	return run(repo, "rev-parse", "--verify", `refs/heads/${branch}`);
 }
 
-/** Every attempt's branch exists and its claim is no longer held; returns the branches. */
-function assertBranchesKeptAndClaimsReleased(repo: string, manifest: VerifiedRunManifest): string[] {
+function assertBranchesKeptAndClaimsReleased(repo: string, manifest: VerifiedRunManifest) {
 	return manifest.request.candidates.map((spec) => {
 		assert.match(branchTip(repo, spec.internalBranch), /^[0-9a-f]{40}$/, `branch ${spec.internalBranch} stays`);
 		assert.ok(spec.recordsFolder, "a version 4 attempt records its records folder");
@@ -132,25 +111,19 @@ function sweepRepo(repo: string, parent: string) {
 	});
 }
 
-/** The supervisor log's last lines, for a failure message. */
-function supervisorLogTail(runDir: string): string {
+function supervisorLogTail(runDir: string) {
 	const log = verifiedRunFilePaths(runDir).supervisorLog;
 
 	return existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(-20).join("\n") : "(no supervisor log)";
 }
 
-/**
- * Poll the run record until `done` holds. Past `budgetMs`, fail with what
- * was awaited, the record's state, and both logs, so a slow or stuck
- * supervisor names its last step.
- */
 async function waitForRecord(
 	runDir: string,
 	what: string,
 	done: (manifest: VerifiedRunManifest) => boolean,
 	budgetMs: number,
 	stopLog: string,
-): Promise<VerifiedRunManifest> {
+) {
 	const deadline = Date.now() + budgetMs;
 
 	for (;;) {
@@ -175,28 +148,11 @@ async function waitForRecord(
 
 interface SupervisorStop {
 	binDir: string;
-	/** Created by the one step that stopped the supervisor. */
 	marker: string;
-	/** One line per stop: the supervisor's PID and the Git command it had just finished. */
 	log: string;
 }
 
-/**
- * A `git` wrapper for PATH that stops the supervisor at one deterministic,
- * logged step: right after its first successful `git worktree remove`, the
- * supervisor that called it is SIGKILLed. No process of the supervisor's
- * process group may outlive it: a test runner that is a child subreaper and
- * reaps only at its end (the quality gate's coverage runner) would keep an
- * orphaned wrapper as a zombie in that group, which keeps the dead
- * supervisor's claims from ever being proven released (proof of stop counts
- * zombies), and the replacement could never own them. Node has no `setpgid`,
- * so the wrapper exits normally and leaves the kill to a detached stopper (its
- * own process group) that holds the wrapper's stdout and stderr: the
- * supervisor reaps the wrapper but its Git call, which ends on `close`, stays
- * pending until the stopper has seen the wrapper reaped (`ps` prints nothing
- * for it) and killed the supervisor, so the supervisor takes no further step.
- */
-function installSupervisorStop(parent: string): SupervisorStop {
+function installSupervisorStop(parent: string) {
 	const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
 	const binDir = join(parent, "bin");
 	const marker = join(parent, "stopped-after-removal");
@@ -248,31 +204,28 @@ function installSupervisorStop(parent: string): SupervisorStop {
 	);
 	chmodSync(join(binDir, "git"), 0o755);
 
-	return { binDir, marker, log };
+	return { binDir, marker, log } satisfies SupervisorStop;
 }
 
-/** Text of a custom message's content, which the adoption path always sends as a plain string. */
-function messageText(content: string | Array<{ type: string; text?: string }>): string {
+function messageText(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
 }
 
-/** The messages an adopting session sent, as plain text. */
 interface CapturedSink {
 	messages: string[];
 	sink: Pick<ExtensionAPI, "sendMessage">;
 }
 
-function captureSink(): CapturedSink {
+function captureSink() {
 	const messages: string[] = [];
 
-	return { messages, sink: { sendMessage: (message) => void messages.push(messageText(message.content)) } };
+	return {
+		messages,
+		sink: { sendMessage: (message) => void messages.push(messageText(message.content)) },
+	} satisfies CapturedSink;
 }
 
-/**
- * Turn a fixture run's attempts into scripted launches: the fake `pi` leaves
- * one capture file per start in `captureDir`, and the mock verifier ranks them.
- */
-function scriptAttempts(manifest: VerifiedRunManifest, fakePi: string, captureDir: string): void {
+function scriptAttempts(manifest: VerifiedRunManifest, fakePi: string, captureDir: string) {
 	const { request } = manifest;
 
 	request.piCommand = process.execPath;
@@ -297,13 +250,11 @@ function scriptAttempts(manifest: VerifiedRunManifest, fakePi: string, captureDi
 }
 
 void describe("verified fan-out handoff on attempt worktrees (live processes)", () => {
-	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
 	isolateGitForSuite();
 
 	void it("captures mixed successful and failed attempts, hands back the winner's branch, and removes folders only when final", async () => {
 		const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
 		fixtureRoot = parent;
-		// No clean-tree gate: an uncommitted parent file reaches every attempt through the launch snapshot.
 		writeFileSync(join(repo, "parent-work.txt"), "uncommitted parent work\n");
 		const statusBefore = run(repo, "status", "--porcelain");
 
@@ -319,7 +270,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		assert.equal(manifest.result?.apply, null, "nothing is staged");
 		assert.equal(run(repo, "status", "--porcelain"), statusBefore, "the parent checkout is unchanged");
 
-		// Every stopped attempt was captured on its branch, the failed one too; only completed ones were candidates.
 		for (const spec of manifest.request.candidates) {
 			assert.equal(run(repo, "show", `${spec.internalBranch}:parent-work.txt`), "uncommitted parent work");
 		}
@@ -328,7 +278,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		assert.equal(manifest.result?.selection?.distinctCandidates, 2, "the failed attempt is not a candidate");
 		assert.equal(manifest.result?.selection?.winnerIndex, 1);
 
-		// Final: every folder is gone, every branch stays, the claims are released.
 		assert.deepEqual(
 			manifest.result?.attempts?.map((attempt) => attempt.outcome),
 			["removed", "removed", "removed"],
@@ -444,7 +393,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		assertBranchesKeptAndClaimsReleased(repo, halted);
 
-		// The supervisor exited; the run is not final, so a sweep keeps every folder.
 		await sweepRepo(repo, parent);
 
 		for (const spec of halted.request.candidates) assert.equal(existsSync(spec.worktree), true, spec.worktree);
@@ -541,7 +489,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		respawnVerifiedSupervisor(runDir);
 		const stoppedPid = cut.lease?.pid;
 
-		// Done when the cleanup is recorded, or when the replacement exited without recording it.
 		const finished = await waitForRecord(
 			runDir,
 			"the replacement to record the finished cleanup",
@@ -563,7 +510,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		for (const spec of finished.request.candidates) assert.equal(existsSync(spec.worktree), false, spec.worktree);
 
-		// Claims are released just after the record is written, and then the replacement exits.
 		await waitForRecord(
 			runDir,
 			"the replacement to exit",
@@ -578,7 +524,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 	void it("fails a run whose winner's handoff cannot be rendered with handoff-failed: final, no winner, branches kept", async () => {
 		const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
 		fixtureRoot = parent;
-		// A git wrapper that refuses only the `git diff --stat` the handoff block renders; every other call is real.
 		const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
 		const binDir = join(parent, "bin");
 		mkdirSync(binDir);
@@ -611,7 +556,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		assert.equal(manifest.result?.selection, null, "no winner is reported");
 		assert.equal(manifest.result?.handoff, null);
 
-		// Final: the folders are removed after the captures; every branch stays with its saved work.
 		assert.deepEqual(
 			manifest.result?.attempts?.map((attempt) => attempt.outcome),
 			["removed", "removed"],
@@ -619,7 +563,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		for (const spec of manifest.request.candidates) assert.equal(existsSync(spec.worktree), false, spec.worktree);
 
-		// The supervisor releases the claims after the record is written, then exits.
 		await waitForRecord(
 			runDir,
 			"the supervisor to exit",
@@ -673,11 +616,9 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		const { manifest, runDir } = fixture;
 		const folder = manifest.request.candidates[0].worktree;
 		scriptAttempts(manifest, fakePi, captureDir);
-		// A version-4 record from a writer without launch intents, and no runtime entry: nothing proves an attempt never started.
 		delete manifest.launchIntents;
 		writeVerifiedRunManifest(runDir, manifest);
 
-		// The predecessor's child of w1 still runs in its folder, but its PID never reached the record.
 		const original = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
 			cwd: folder,
 			detached: true,
@@ -689,7 +630,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		assert.ok(originalPid, "the original child started");
 		original.unref();
 		adoptFixtureGroup(originalPid);
-		// The predecessor is gone, so its claims are free.
 		assert.deepEqual(await releaseAttemptClaims(fixture.claims), []);
 
 		respawnVerifiedSupervisor(runDir);

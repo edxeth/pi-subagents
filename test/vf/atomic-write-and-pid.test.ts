@@ -28,9 +28,6 @@ void describe("atomic file write", () => {
 	void it("treats an unfyncable directory as best-effort instead of failing the write", () => {
 		const dir = createTestDir();
 
-		// Write+execute without read: the post-rename directory fsync cannot open the
-		// directory for reading, which only platforms/filesystems without directory
-		// fsync normally hit.
 		chmodSync(dir, 0o300);
 
 		try {
@@ -44,8 +41,6 @@ void describe("atomic file write", () => {
 
 void describe("pid liveness", () => {
 	void it("reports pid -1 as dead even though the kill(-1, 0) probe succeeds", () => {
-		// kill(-1, 0) probes permission across the caller's processes and
-		// typically succeeds; only the non-positive guard keeps -1 dead.
 		assert.equal(isPidAlive(-1), false);
 	});
 

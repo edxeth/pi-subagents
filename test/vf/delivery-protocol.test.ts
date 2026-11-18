@@ -31,13 +31,6 @@ import {
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 
-/**
- * Delivery protocol for verified fan-outs: origin-gated recipients, the
- * lease/receipt handshake, observer rights, and lineage freezing (the
- * provenance notice has its own suite, provenance-notice.test.ts). Live-process tests like verified-run.test.ts (real detached
- * supervisor, real worktrees, mock verifier backend).
- */
-
 const RUN_TIMEOUT = 120_000;
 
 let fixtureRoot = "";
@@ -52,8 +45,7 @@ afterEach(() => {
 	}
 });
 
-/** Text of a custom message's content, which the adoption path always sends as a plain string. */
-function messageText(content: string | Array<{ type: string; text?: string }>): string {
+function messageText(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
 }
 
@@ -62,7 +54,7 @@ interface CapturedSink {
 	sink: Pick<ExtensionAPI, "sendMessage">;
 }
 
-function captureSink(): CapturedSink {
+function captureSink() {
 	const messages: Array<{ content: string }> = [];
 
 	return {
@@ -72,11 +64,10 @@ function captureSink(): CapturedSink {
 				messages.push({ content: messageText(message.content) });
 			},
 		},
-	};
+	} satisfies CapturedSink;
 }
 
 void describe("verified fan-out reattach", () => {
-	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
 	isolateGitForSuite();
 
 	void it("delivers a finished run exactly once to a reattaching parent", async () => {
@@ -126,8 +117,6 @@ void describe("verified fan-out reattach", () => {
 		);
 
 		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		// Date.parse on a non-date is NaN; delivery must fall back to now instead
-		// of reporting a NaN elapsed to the parent.
 		const manifest = readVerifiedRunManifest(runDir);
 		manifest.createdAt = "not-a-date";
 		writeFileSync(verifiedRunFilePaths(runDir).manifest, JSON.stringify(manifest));
@@ -166,7 +155,7 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(getLiveSlotCount(), 2, "the origin's watcher holds the fan-out slots");
 		assert.equal(messages.length, 0, "nothing delivered while candidates still run");
 		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		await sleep(1_000); // let the adopt watcher poll the terminal state
+		await sleep(1_000);
 		assert.equal(messages.length, 1);
 		assert.match(messages[0].content, /Final report for VF-GOOD/);
 		assert.equal(getLiveSlotCount(), 0, "adopted watcher released its slots");
@@ -201,8 +190,6 @@ void describe("verified fan-out reattach", () => {
 	});
 
 	void it("delivers a finished run only to its authorized recipient session", async () => {
-		// A version-4 run record as its supervisor left it: the winner's
-		// branch handed back, nothing staged.
 		const repo = createTestDir();
 		mkdirSync(join(repo, ".git"), { recursive: true });
 		const artifactRoot = createTestDir();
@@ -216,7 +203,6 @@ void describe("verified fan-out reattach", () => {
 
 		const { messages, sink } = captureSink();
 
-		// An unrelated session in the same project receives nothing.
 		const stranger = await adoptVerifiedRuns(sink, repo, { sessionId: "session-stranger" });
 		assert.equal(stranger.find((entry) => entry.runDir === runDir)?.action, "awaiting-origin");
 		assert.equal(messages.length, 1, "an unrelated session gets the provenance notice only");
@@ -230,14 +216,12 @@ void describe("verified fan-out reattach", () => {
 			"an unrelated session must not receive another session's report",
 		);
 
-		// The authorized origin receives it, exactly once.
 		const origin = await adoptVerifiedRuns(sink, repo, { sessionId: "session-origin" });
 		assert.equal(origin.find((entry) => entry.runDir === runDir)?.action, "delivered");
 		assert.equal(messages.length, 2, "notice for the stranger, report for the origin");
 		assert.match(messages[1].content, /Final report for VF-GOOD/);
 		assert.match(messages[1].content, /Stored handoff block for pi-subagents\/vf\/stored-recipients\/w1\./);
 
-		// A second authorized session (the ancestor) finds it already delivered.
 		const ancestor = await adoptVerifiedRuns(sink, repo, { sessionId: "session-ancestor" });
 		assert.equal(ancestor.find((entry) => entry.runDir === runDir)?.action, "already-delivered");
 		assert.equal(messages.length, 2);
@@ -250,8 +234,6 @@ void describe("verified fan-out reattach", () => {
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
-		// A second, unrelated repo with the SAME basename: its artifact bucket
-		// collides with the first repo's.
 		const otherParent = join(createTestDir(), "other");
 		mkdirSync(otherParent, { recursive: true });
 		const otherRepo = join(otherParent, "repo");
@@ -318,7 +300,6 @@ void describe("verified fan-out reattach", () => {
 
 		await assert.rejects(() => stopRunningSubagent(running), /not an authorized recipient/);
 		assert.equal(existsSync(join(runDir, "cancel")), false, "no cancel sentinel written");
-		// The operator surface (the /subagents overlay) may still cancel.
 		await stopRunningSubagent(running, { operator: true });
 		assert.equal(existsSync(join(runDir, "cancel")), true, "operator cancel writes the sentinel");
 		await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
@@ -372,14 +353,12 @@ void describe("verified fan-out reattach", () => {
 		);
 
 		await waitForState(runDir, "running");
-		// Kill the supervisor: the run is orphaned.
 		const supervisorLease = readVerifiedRunManifest(runDir).lease;
 		assert.ok(supervisorLease, "the supervisor claimed the run");
 		const supervisorPid = supervisorLease.pid;
 		process.kill(supervisorPid, "SIGKILL");
 		await sleep(300);
 
-		// A live care-lease holder blocks the respawn.
 		writeFileSync(
 			join(runDir, "care.lease"),
 			`${JSON.stringify({ pid: process.pid, takenAt: new Date().toISOString() })}\n`,
@@ -394,7 +373,6 @@ void describe("verified fan-out reattach", () => {
 			},
 		);
 
-		// A dead holder's lease is stale: the takeover proceeds.
 		const deadHolder = spawnSync("true", { encoding: "utf8" });
 		writeFileSync(
 			join(runDir, "care.lease"),
@@ -403,7 +381,6 @@ void describe("verified fan-out reattach", () => {
 		respawnVerifiedSupervisor(runDir);
 		await waitForState(runDir, "running");
 
-		// The replacement supervisor clears the care lease once it owns the run.
 		for (let i = 0; i < 50 && existsSync(join(runDir, "care.lease")); i += 1) {
 			// oxlint-disable-next-line no-await-in-loop -- poll: each file check must follow the previous sleep.
 			await sleep(100);
@@ -436,7 +413,6 @@ void describe("verified fan-out reattach", () => {
 		);
 
 		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		// The origin claimed delivery, then crashed before sending anything.
 		const deadHolder = spawnSync("true", { encoding: "utf8" });
 		writeFileSync(
 			join(runDir, "delivery.lease"),
@@ -544,9 +520,6 @@ void describe("verified fan-out reattach", () => {
 		);
 
 		await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		// An older build (or a crashed live watcher) wrote only a claim; the
-		// holder died before any report was sent. The claim alone is not proof
-		// of delivery — the authorized recipient must still get the report.
 		writeFileSync(
 			join(runDir, "delivery.claim"),
 			`${JSON.stringify({ claimedAt: "2026-08-22T00:00:00Z", pid: -1 })}\n`,
@@ -629,8 +602,6 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(adopted.find((entry) => entry.runDir === runDir)?.action, "watching");
 		const running = runningSubagents.get(runDir.slice(-8));
 		assert.ok(running, "the run is registered");
-		// Shutdown aborts module watchers; an unhandled rejection here killed
-		// live `-p` sessions at exit (rc=1). The watch must resolve quietly.
 		moduleAbortController.abort();
 		assert.ok(running.completionPromise, "the run has a completion promise");
 		const result = await running.completionPromise;
@@ -691,8 +662,6 @@ void describe("verified fan-out reattach", () => {
 		);
 
 		const terminal = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		// A retry rotates the generation between the adopter's snapshot and
-		// its lease attempt.
 		const rotated = readVerifiedRunManifest(runDir);
 		rotated.resultGeneration = 2;
 		writeVerifiedRunManifest(runDir, rotated);
@@ -745,7 +714,6 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(existsSync(join(runDir, "delivery.receipt")), false, "no receipt without persistence");
 		assert.equal(existsSync(join(runDir, "delivery.lease")), false, "failed confirmation releases the lease");
 
-		// Another authorized session can now take over cleanly.
 		const takeover = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-ancestor",
 			confirmPersisted: async () => true,
@@ -781,7 +749,6 @@ void describe("verified fan-out reattach", () => {
 		});
 
 		assert.equal(first.find((entry) => entry.runDir === runDir)?.action, "delivered");
-		// A retry rotates the deliverable result and purges the receipt.
 		const rotated = readVerifiedRunManifest(runDir);
 		rotated.resultGeneration = 2;
 		writeVerifiedRunManifest(runDir, rotated);
@@ -800,48 +767,12 @@ void describe("verified fan-out reattach", () => {
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 
-	void it("writes manifest version 3 and still reads legacy version 2", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
-
-		const { runDir } = await buildSupervisedRun(
-			repo,
-			fakePi,
-			captureDir,
-			[
-				{ marker: "VF-GOOD", change: "good change" },
-				{ marker: "VF-MID", change: "mid change" },
-			],
-			{ baseDir: verifiedRunsBaseDir(repo), parentSessionId: null },
-		);
-
-		const manifest = readVerifiedRunManifest(runDir);
-		assert.equal(manifest.version >= 3, true, "new runs fence old readers out");
-		// A legacy v2 manifest (pre-upgrade run) must remain readable.
-		const legacy = JSON.parse(JSON.stringify(manifest));
-		legacy.version = 2;
-		writeFileSync(join(runDir, "manifest.json"), `${JSON.stringify(legacy, null, "\t")}\n`);
-		const reread = readVerifiedRunManifest(runDir);
-		assert.equal(reread.version, 2);
-		assert.deepEqual(
-			[...(await import("../../src/vf/run/types.ts")).authorizedRecipientIds(reread)],
-			[],
-			"no recorded origin means manual-only",
-		);
-		rmSync(artifactRoot, { recursive: true, force: true });
-	});
-
 	void it("adopts persisted legacy runs and delivers only to the origin authority", async () => {
 		const repo = createTestDir();
 		mkdirSync(join(repo, ".git"), { recursive: true });
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
-		// Stored manifests from older writers: the version-2 shape (no
-		// piCommandArgs, no recipient list) and a baseline-writer manifest
-		// whose stored usage stopped at the call count.
 		const writeLegacyRun = (runId: string, era: 2 | 3, usage: JsonObject) => {
 			const runDir = join(verifiedRunsBaseDir(repo), "vf-runs", runId);
 			mkdirSync(runDir, { recursive: true });
@@ -856,8 +787,6 @@ void describe("verified fan-out reattach", () => {
 
 		const { messages, sink } = captureSink();
 
-		// The recorded origin is the only authority: a stranger session gets
-		// neither report, and without an applied winner not even a notice.
 		const stranger = await adoptVerifiedRuns(sink, repo, { sessionId: "session-stranger" });
 		assert.deepEqual(
 			stranger.filter((entry) => entry.runId.startsWith("vf-legacy")).map((entry) => entry.action),
@@ -893,7 +822,6 @@ void describe("verified fan-out reattach", () => {
 		const header = (id: string, extra: JsonObject = {}) =>
 			`${JSON.stringify({ type: "session", version: 1, id, timestamp: "2026-08-25T00:00:00Z", cwd: dir, ...extra })}\n`;
 
-		// Origin file whose header id disagrees with the claimed origin id.
 		const mismatched = join(dir, "mismatched.jsonl");
 		writeFileSync(mismatched, header("session-someone-else"));
 		assert.deepEqual(
@@ -901,8 +829,6 @@ void describe("verified fan-out reattach", () => {
 			["session-origin"],
 			"a mismatched origin file must not extend recipients",
 		);
-		// The same mismatch WITH a parent link must still not extend: a file
-		// that is not the origin's own session file is untrusted lineage.
 		const ancestorFile = join(dir, "lineage-ancestor.jsonl");
 		writeFileSync(ancestorFile, header("session-ancestor"));
 		const mismatchedWithParent = join(dir, "mismatched-parent.jsonl");
@@ -912,14 +838,12 @@ void describe("verified fan-out reattach", () => {
 			["session-origin"],
 			"an origin file whose header id disagrees is not followed, even with a parent link",
 		);
-		// Two-file cycle stops at the revisit.
 		const a = join(dir, "a.jsonl");
 		const b = join(dir, "b.jsonl");
 		writeFileSync(a, header("session-a", { parentSession: b }));
 		writeFileSync(b, header("session-b", { parentSession: a }));
 		const cycled = resolveAuthorizedRecipients(a, "session-a");
 		assert.deepEqual(cycled, ["session-a", "session-b"], "the cycle terminates without duplicates");
-		// A non-session first line is not a session header.
 		const junk = join(dir, "junk.jsonl");
 		writeFileSync(junk, `{"type":"message"}\n`);
 		assert.deepEqual(resolveAuthorizedRecipients(junk, "session-junk"), ["session-junk"]);

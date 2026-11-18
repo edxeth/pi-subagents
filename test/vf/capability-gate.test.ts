@@ -19,16 +19,6 @@ import {
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 
-/**
- * Ticket 06 — capability gate, degenerate-score halt, equivalence, retry.
- *
- * Bridge-level tests run the shared runner contract with the mock backend on
- * the fake verifier runtime (no Python, no network); the same contract, and
- * the real-DeepSeek canary (only when DEEPSEEK_API_KEY is present), run on the
- * real runtime in `npm run test:live-verifier-runtime`. Supervisor-level tests
- * run the REAL detached supervisor over REAL git worktrees.
- */
-
 const RUN_TIMEOUT = 120_000;
 
 let fixtureRoot = "";
@@ -43,7 +33,6 @@ afterEach(() => {
 describeVerifierCapabilityContract("fake runtime", fakeVerifierRuntimeRoot);
 
 void describe("capability gate + degenerate halt (live supervisor)", () => {
-	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
 	isolateGitForSuite();
 
 	void it("fails the run before any candidate launches when the backend is logprob-less", async () => {
@@ -61,12 +50,9 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", stripLogprobs: true } } },
 		);
 
-		// The supervisor spawns detached: it must lead its own process group so it
-		// survives parent quit (module contract of startVerifiedRun).
-		// Bounded poll for the detached supervisor's lease; each read follows the previous sleep.
-		const readLeasePid = (): number => readVerifiedRunManifest(runDir).lease?.pid ?? 0;
+		const readLeasePid = () => readVerifiedRunManifest(runDir).lease?.pid ?? 0;
 
-		const pollLeasePid = async (remaining: number): Promise<number> => {
+		const pollLeasePid = async (remaining: number) => {
 			const pid = readLeasePid();
 
 			if (pid > 0 || remaining <= 1) return pid;
@@ -96,8 +82,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.match(manifest.result?.failure?.message ?? "", /no A-T score-token logprobs/);
 		assert.equal(manifest.candidates.length, 0, "no candidate ever spawned");
 		assert.deepEqual(readdirSync(captureDir), [], "no candidate process ran");
-		// The parent made the attempt worktrees before the supervisor started; the
-		// failed probe made the run final, so the untouched attempts were captured and removed.
 		assert.deepEqual(
 			manifest.result?.attempts?.map((attempt) => attempt.outcome),
 			["removed", "removed"],
@@ -113,7 +97,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		}
 
 		assert.equal(run(repo, "status", "--porcelain"), "");
-		// A pre-candidate failure cannot be retried as a verification retry.
 		assert.throws(() => retryVerifiedRunVerification(runDir), /not a selection-phase failure/);
 	});
 
@@ -121,10 +104,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
-		// The criteria file is gone by the time the supervisor probes: the
-		// bridge reports a verifier failure, whose code would be retryable
-		// after the attempts ran. With no attempt started, a retry has nothing
-		// to re-rank, so the run must be final.
 		const { runDir } = await buildSupervisedRun(
 			repo,
 			fakePi,
@@ -143,7 +122,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.doesNotMatch(manifest.result?.failure?.message ?? "", /retryVerifiedRunVerification/);
 		assert.equal(manifest.candidates.length, 0, "no attempt ever started");
 		assert.deepEqual(readdirSync(captureDir), [], "no candidate process ran");
-		// Final: the attempts were captured and their folders removed; the branches stay.
 		assert.deepEqual(
 			manifest.result?.attempts?.map((attempt) => attempt.outcome),
 			["removed", "removed"],
@@ -170,8 +148,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 				{ marker: "VF-MID", change: "mid change" },
 				{ marker: "", change: "plain change" },
 			],
-			// The backend discriminates for the probe and goes flat for the
-			// tournament: a proxy that degraded after preflight.
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", degradeForSelect: true } } },
 		);
 
@@ -181,7 +157,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(manifest.result?.selection, null, "no winner on a flat distribution");
 		assert.equal(manifest.result?.failure?.code, "degenerate-scores");
 		assert.match(manifest.result?.failure?.message ?? "", /retryVerifiedRunVerification/);
-		// Traces and candidate copies are preserved for the retry.
 		assert.equal(manifest.result?.artifacts.traces.length, 3);
 
 		for (const trace of manifest.result?.artifacts.traces ?? []) {
@@ -218,11 +193,8 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 
 		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(halted.result?.failure?.code, "degenerate-scores");
-		// A prior delivery claim must not swallow the retry outcome.
 		const paths = verifiedRunFilePaths(runDir);
 		writeFileSync(paths.deliveryClaim, `${JSON.stringify({ pid: -1, claimedAt: "2026-08-22T00:00:00Z" })}\n`);
-		// The failure itself may already have been delivered: its receipt and
-		// lease must not block the retry's new deliverable result either.
 		writeFileSync(
 			paths.deliveryReceipt,
 			`${JSON.stringify({ sessionId: "session-origin", deliveryId: `${runId}-g1`, digest: "x", deliveredAt: "2026-08-22T00:00:00Z" })}\n`,
@@ -241,9 +213,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		assert.equal(retried.state, "completed", retried.result?.failure?.message);
 		assert.equal(retried.result?.ok, true);
 		assert.equal(retried.result?.selection?.winnerIndex, 1, "VF-GOOD candidate wins after the retry");
-		// The retry re-ranked frozen traces: exactly N candidate spawns ever.
 		assert.equal(readdirSync(captureDir).length, 3);
-		// The retry's winner is handed back on its branch; nothing is staged.
 		assert.equal(retried.result?.apply, null);
 		assert.equal(retried.result?.handoff?.branch, retried.request.candidates[0].internalBranch);
 		assert.equal(run(repo, "status", "--porcelain"), "");
@@ -252,9 +222,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 			assert.equal(existsSync(spec.worktree), false, `worktree removed once the run is final: ${spec.worktree}`);
 		}
 
-		// A completed run has nothing left to retry.
 		assert.throws(() => retryVerifiedRunVerification(runDir), /already completed/);
-		// The rotated result delivers under a new generation-scoped id.
 		const lease = acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin" });
 		assert.equal(lease.acquired, true);
 		assert.equal(lease.deliveryId, `${runId}-g2`);
@@ -278,8 +246,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(halted.result?.failure?.code, "degenerate-scores");
 
-		// This run was never delivered: the rotation targets do not exist, and
-		// the retry must tolerate their absence instead of throwing on them.
 		const paths = verifiedRunFilePaths(runDir);
 
 		for (const artifact of [paths.deliveryClaim, paths.deliveryReceipt, paths.deliveryLease]) {
@@ -331,11 +297,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 	});
 });
 
-function retriableManifest(
-	runDir: string,
-	overrides: Partial<VerifiedRunManifest> = {},
-	firstCandidateSettled = true,
-): VerifiedRunManifest {
+function retriableManifest(runDir: string, overrides: Partial<VerifiedRunManifest> = {}, firstCandidateSettled = true) {
 	return {
 		version: 4,
 		runId: basename(runDir),
@@ -393,10 +355,10 @@ function retriableManifest(
 			finishedAt: new Date().toISOString(),
 		},
 		...overrides,
-	};
+	} satisfies VerifiedRunManifest;
 }
 
-function makeRunDir(name: string): string {
+function makeRunDir(name: string) {
 	const runDir = join(createTestDir(), name);
 	mkdirSync(runDir, { recursive: true });
 	writeFileSync(join(runDir, "c1.session.jsonl"), "");

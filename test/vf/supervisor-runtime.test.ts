@@ -8,15 +8,6 @@ import { assert, createTestDir } from "../support/index.ts";
 import { buildSupervisedRun, gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 
-/**
- * Supervisor runtime resolution: the env override, the generic node/bun
- * interpreter path, and the bundled-binary fallback through PATH runtimes
- * (fake PATH entries; nothing is executed beyond `--version` probes). The
- * last suite runs a whole verified run under an override, so the detached
- * supervisor entry loads its full import graph (`src/worktree/*`, typebox)
- * with that runtime.
- */
-
 const RUN_TIMEOUT = 120_000;
 
 let fakePathDir = "";
@@ -27,7 +18,7 @@ let savedOverride: string | undefined;
 
 let runFixtureRoot = "";
 
-function withFakePath(fn: () => void): void {
+function withFakePath(fn: () => void) {
 	fakePathDir = createTestDir();
 	savedPath = process.env.PATH;
 	process.env.PATH = fakePathDir;
@@ -42,7 +33,7 @@ function withFakePath(fn: () => void): void {
 	}
 }
 
-function pathEntry(name: string, contents?: string): string {
+function pathEntry(name: string, contents?: string) {
 	const file = join(fakePathDir, name);
 	writeFileSync(file, contents ?? "#!/bin/sh\n");
 	chmodSync(file, 0o755);
@@ -50,7 +41,7 @@ function pathEntry(name: string, contents?: string): string {
 	return file;
 }
 
-function fakeNode(version: string): string {
+function fakeNode(version: string) {
 	return pathEntry("node", `#!/bin/sh\necho "${version}"\n`);
 }
 
@@ -140,8 +131,7 @@ void describe("resolveSupervisorRuntime", () => {
 	});
 });
 
-/** The first `bun` on PATH, or null; the bun override case runs only where bun is installed. */
-function bunOnPath(): string | null {
+function bunOnPath() {
 	for (const dir of (process.env.PATH ?? "").split(":")) {
 		const candidate = join(dir, "bun");
 
@@ -151,13 +141,7 @@ function bunOnPath(): string | null {
 	return null;
 }
 
-/**
- * A full verified run with the supervisor started by `override`: the run
- * completes only if the entry loaded every import (claims, capture, and the
- * handoff in `src/worktree/*`, the run-record schemas in typebox) and drove
- * the attempts on their worktrees.
- */
-async function runUnderOverride(override: string, runtimeName: string): Promise<void> {
+async function runUnderOverride(override: string, runtimeName: string) {
 	const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
 	runFixtureRoot = parent;
 	savedOverride = process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME ?? "";
@@ -178,12 +162,9 @@ async function runUnderOverride(override: string, runtimeName: string): Promise<
 }
 
 void describe("verified supervisor under a runtime override (live processes)", () => {
-	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
 	isolateGitForSuite();
 
 	void it("runs the supervisor with the override's command and its arguments before the entry", async () => {
-		// The preload records which script the supervisor runtime started:
-		// proof that the override's arguments reached the command line.
 		const preloadDir = createTestDir();
 		const marker = join(preloadDir, "started.txt");
 		const preload = join(preloadDir, "preload.mjs");

@@ -18,15 +18,15 @@ import { storedLegacyManifest } from "../support/verified-runs.ts";
 
 const RUN_ID = "vf-reader";
 
-function newRunDir(): string {
+function newRunDir() {
 	const runDir = join(createTestDir(), RUN_ID);
 	mkdirSync(runDir, { recursive: true });
 
 	return runDir;
 }
 
-function manifestFixture(): VerifiedRunManifest {
-	return {
+function manifestFixture() {
+	const manifest: VerifiedRunManifest = {
 		version: 3,
 		runId: RUN_ID,
 		createdAt: "2026-01-01T00:00:00.000Z",
@@ -65,9 +65,11 @@ function manifestFixture(): VerifiedRunManifest {
 		candidates: [],
 		result: null,
 	};
+
+	return manifest;
 }
 
-function writeRaw(runDir: string, manifestJson: string): void {
+function writeRaw(runDir: string, manifestJson: string) {
 	writeFileSync(verifiedRunFilePaths(runDir).manifest, manifestJson);
 }
 
@@ -134,9 +136,19 @@ void describe("persisted legacy writer manifests", () => {
 		assert.deepEqual(read.request.piCommandArgs, [], "the version-2 argv prefix was the bare piCommand");
 		assert.deepEqual(authorizedRecipientIds(read), ["session-origin"], "legacy authority stays with the origin");
 		assert.deepEqual(read.result?.selection?.usage, { calls: 2, inputTokens: 100, outputTokens: 10 });
-		// Round-trip: the filled prefix is now stored, not invented on read.
 		writeVerifiedRunManifest(runDir, read);
 		assert.deepEqual(JSON.parse(readFileSync(verifiedRunFilePaths(runDir).manifest, "utf8")).request.piCommandArgs, []);
+	});
+
+	void it("delivers a version-2 run that recorded no origin to no session", () => {
+		const runDir = newRunDir();
+		writeRaw(
+			runDir,
+			JSON.stringify(
+				storedLegacyManifest(RUN_ID, 2, { calls: 2, inputTokens: 1, outputTokens: 1 }, { parentSessionId: null }),
+			),
+		);
+		assert.deepEqual(authorizedRecipientIds(readVerifiedRunManifest(runDir)), []);
 	});
 
 	void it("defaults the token counts that stored usage may omit", () => {
@@ -167,7 +179,6 @@ void describe("persisted legacy writer manifests", () => {
 	void it("rejects a legacy selection whose usage object is absent or non-object", () => {
 		const runDir = newRunDir();
 
-		// Absence is filled only inside a usable usage object; a selection without one stays a shape fault.
 		const withoutUsage = storedLegacyManifest(RUN_ID, 3, { calls: 2 });
 		const withoutUsageResult = withoutUsage.result;
 		assert.ok(isJsonObject(withoutUsageResult));

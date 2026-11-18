@@ -1,25 +1,15 @@
-/**
- * Verified fan-out display data for the running-children widget.
- *
- * The widget needs one row per candidate plus the run phase; both live in the
- * durable manifest the supervisor already maintains. Reads are cached by
- * manifest mtime so the 80ms render tick never re-parses an unchanged file.
- */
-
 import { statSync } from "node:fs";
 import { readVerifiedRunManifest, verifiedRunFilePaths, type VerifiedRunManifest } from "./run/types.ts";
 
 export interface VerifiedCandidateDisplay {
-	/** 1-based candidate index, matching the run's worktree and branch naming. */
 	index: number;
-	/** Candidate session JSONL; per-candidate stats parse from here. */
 	sessionFile: string;
 	settled: boolean;
 	exitCode: number | null;
 	exitSignal: string | null;
 }
 
-export interface VerifiedRunDisplay {
+interface VerifiedRunDisplay {
 	runId: string;
 	state: VerifiedRunManifest["state"];
 	candidateCount: number;
@@ -28,8 +18,7 @@ export interface VerifiedRunDisplay {
 
 const displayCache = new Map<string, { mtimeMs: number; display: VerifiedRunDisplay | null }>();
 
-/** Read the run's display state, or null when the manifest is missing or unreadable. */
-export function readVerifiedRunDisplay(runDir: string): VerifiedRunDisplay | null {
+export function readVerifiedRunDisplay(runDir: string) {
 	try {
 		const mtimeMs = statSync(verifiedRunFilePaths(runDir).manifest).mtimeMs;
 		const cached = displayCache.get(runDir);

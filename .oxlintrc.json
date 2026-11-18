@@ -108,7 +108,9 @@
 				"src/*.ts",
 				"src/spawn/**",
 				"src/testing/**",
-				"src/runtime/**"
+				"src/runtime/**",
+				"src/vf/**",
+				"test/vf/**"
 			],
 			"rules": {
 				"landmines-style/no-comments": [

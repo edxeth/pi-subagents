@@ -4,23 +4,11 @@ import { parseEnvString } from "../launch/env.ts";
 import { getAgentConfigDir } from "../agents/definitions.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { isJsonObject, parseJson, readJsonObject, type JsonObject, type JsonValue } from "../session/session-json.ts";
+import { isJsonObject, parseJson, readJsonObject, type JsonValue } from "../session/session-json.ts";
 import { normalizeVerifierModelRef, parseLibraryReasoningEffort } from "./model-ref.ts";
 import type { LibraryReasoningEffort } from "./model-ref.ts";
 
-// Re-exported for callers of the profile module; the ref grammar itself lives
-// in model-ref.ts so agent-definition parsing can validate refs without a
-// config-dir cycle back into definitions.
 export { normalizeVerifierModelRef } from "./model-ref.ts";
-
-/**
- * Verifier profiles (`agents/verifiers/<name>.md`).
- *
- * A verifier profile is a scoring PROFILE, not an agent: it names the model
- * that scores candidate traces and may pin the credentials the scoring bridge
- * needs. It is never launched as a child session and accepts no tools, skills,
- * spawning, session-mode, or cwd fields.
- */
 
 export type VerifierProfileSource = "project" | "global";
 
@@ -31,22 +19,17 @@ export class VerifierProfileError extends Error {
 	}
 }
 
-export interface VerifierProfile {
+interface VerifierProfile {
 	name: string;
 	source: VerifierProfileSource;
-	/** File the profile was read from. */
 	path: string;
-	/** Plain library model id (provider prefix / `:thinking` stripped). */
 	model: string;
 	thinking: LibraryReasoningEffort | null;
-	/** Provider named by a `provider/model` ref, when the profile used one. */
 	provider: string | null;
 	env: Record<string, string>;
 }
 
-/** Everything a launch needs to run the verifier: model, effort, and the
- * complete set of library env vars — exactly one backend door. */
-export interface ResolvedVerifierModel {
+interface ResolvedVerifierModel {
 	model: string;
 	thinking: LibraryReasoningEffort | null;
 	env: Record<string, string>;
@@ -57,11 +40,11 @@ interface VerifierProfileDirs {
 	global: string;
 }
 
-function getVerifierProfileDirs(baseCwd: string): VerifierProfileDirs {
+function getVerifierProfileDirs(baseCwd: string) {
 	return {
 		project: join(baseCwd, ".pi", "agents", "verifiers"),
 		global: join(getAgentConfigDir(), "agents", "verifiers"),
-	};
+	} satisfies VerifierProfileDirs;
 }
 
 interface ParsedFrontmatter {
@@ -70,10 +53,10 @@ interface ParsedFrontmatter {
 	envBlock: string | undefined;
 }
 
-function parseFrontmatter(content: string): ParsedFrontmatter {
+function parseFrontmatter(content: string) {
 	const match = content.match(/^---\n([\s\S]*?)\n---/);
 
-	if (!match) return { keys: [], values: new Map(), envBlock: undefined };
+	if (!match) return { keys: [], values: new Map(), envBlock: undefined } satisfies ParsedFrontmatter;
 	const lines = match[1].split(/\r?\n/);
 	const keys: string[] = [];
 	const values = new Map<string, string | undefined>();
@@ -84,7 +67,7 @@ function parseFrontmatter(content: string): ParsedFrontmatter {
 
 		if (!line.trim() || line.trim().startsWith("#")) continue;
 
-		if (/^\s/.test(line)) continue; // block continuation
+		if (/^\s/.test(line)) continue;
 
 		if (/^env:\s*(\|.*)?$/.test(line)) {
 			const block: string[] = [];
@@ -111,12 +94,12 @@ function parseFrontmatter(content: string): ParsedFrontmatter {
 		values.set(key, line.slice(split + 1).trim() || undefined);
 	}
 
-	return { keys, values, envBlock };
+	return { keys, values, envBlock } satisfies ParsedFrontmatter;
 }
 
 const ALLOWED_PROFILE_KEYS = new Set(["model", "thinking", "env"]);
 
-function parseProfileThinking(path: string, thinkingRaw: string | undefined): LibraryReasoningEffort | null {
+function parseProfileThinking(path: string, thinkingRaw: string | undefined) {
 	if (!thinkingRaw) return null;
 
 	const thinking = parseLibraryReasoningEffort(thinkingRaw) ?? null;
@@ -130,25 +113,23 @@ function parseProfileThinking(path: string, thinkingRaw: string | undefined): Li
 	return thinking;
 }
 
-/** The normalized profile model triple. */
 interface NormalizedProfileModel {
 	provider: string | null;
 	model: string;
 	thinking: LibraryReasoningEffort | null;
 }
 
-/** A `provider/model` profile model is normalized through the model-ref rules; a bare model passes through. Profile thinking wins over the ref suffix. */
-function normalizeProfileModel(
-	path: string,
-	modelRaw: string,
-	thinking: LibraryReasoningEffort | null,
-): NormalizedProfileModel {
-	if (!modelRaw.includes("/")) return { provider: null, model: modelRaw, thinking };
+function normalizeProfileModel(path: string, modelRaw: string, thinking: LibraryReasoningEffort | null) {
+	if (!modelRaw.includes("/")) return { provider: null, model: modelRaw, thinking } satisfies NormalizedProfileModel;
 
 	try {
 		const ref = normalizeVerifierModelRef(modelRaw);
 
-		return { provider: ref.provider, model: ref.modelId, thinking: thinking ?? ref.thinking };
+		return {
+			provider: ref.provider,
+			model: ref.modelId,
+			thinking: thinking ?? ref.thinking,
+		} satisfies NormalizedProfileModel;
 	} catch (error) {
 		throw new VerifierProfileError(
 			`verifier profile ${path}: ${error instanceof Error ? error.message : String(error)}`,
@@ -156,12 +137,7 @@ function normalizeProfileModel(
 	}
 }
 
-export function parseVerifierProfileSource(
-	name: string,
-	content: string,
-	source: VerifierProfileSource,
-	path: string,
-): VerifierProfile {
+export function parseVerifierProfileSource(name: string, content: string, source: VerifierProfileSource, path: string) {
 	const { keys, values, envBlock } = parseFrontmatter(content);
 	const unknown = keys.filter((key) => !ALLOWED_PROFILE_KEYS.has(key));
 
@@ -179,7 +155,7 @@ export function parseVerifierProfileSource(
 	const { provider, model, thinking: mergedThinking } = normalizeProfileModel(path, modelRaw, thinking);
 	const env = envBlock ? parseEnvString(envBlock) : {};
 
-	return { name, source, path, model, thinking: mergedThinking, provider, env };
+	return { name, source, path, model, thinking: mergedThinking, provider, env } satisfies VerifierProfile;
 }
 
 class VerifierProfileNotFoundError extends VerifierProfileError {
@@ -189,7 +165,7 @@ class VerifierProfileNotFoundError extends VerifierProfileError {
 	}
 }
 
-export function resolveVerifierProfile(name: string, baseCwd: string): VerifierProfile {
+export function resolveVerifierProfile(name: string, baseCwd: string) {
 	const dirs = getVerifierProfileDirs(baseCwd);
 	const file = `${name}.md`;
 	const projectPath = join(dirs.project, file);
@@ -209,14 +185,11 @@ export function resolveVerifierProfile(name: string, baseCwd: string): VerifierP
 	);
 }
 
-/** The library's env-var "doors" — exactly one complete door may be open. */
 const GENERIC_DOOR_VARS = ["OPENAI_BASE_URL", "OPENAI_API_KEY"] as const;
 
 const DOOR_FAMILIES = [GENERIC_DOOR_VARS, ["DEEPSEEK_API_KEY"], ["VERTEX_API_KEY"]] as const;
 
-/** A profile env block pins at most one door family, and a generic door
- * without its URL is incomplete (a key alone routes nowhere). */
-function assertCompleteProfileDoor(env: Record<string, string>, profilePath: string): boolean {
+function assertCompleteProfileDoor(env: Record<string, string>, profilePath: string) {
 	const families = DOOR_FAMILIES.filter((family) => family.some((name) => env[name]));
 
 	if (families.length > 1) {
@@ -239,13 +212,11 @@ interface PiModelEndpoint {
 	apiKey?: string;
 }
 
-/** A pi model entry that names an endpoint. Extra fields (apiKey, ...) stay readable. */
 const MODEL_ENDPOINT_SCHEMA = Type.Object({ id: Type.String(), baseUrl: Type.String({ minLength: 1 }) });
 
 const NON_EMPTY_STRING_SCHEMA = Type.String({ minLength: 1 });
 
-/** The parsed JSON object in the file, or null when it is unreadable, malformed, or not an object. */
-function readJsonFile(path: string): JsonObject | null {
+function readJsonFile(path: string) {
 	try {
 		const value = parseJson(readFileSync(path, "utf8"));
 
@@ -255,37 +226,31 @@ function readJsonFile(path: string): JsonObject | null {
 	}
 }
 
-function readNonEmptyString(value: JsonValue | undefined): string | undefined {
+function readNonEmptyString(value: JsonValue | undefined) {
 	return Value.Check(NON_EMPTY_STRING_SCHEMA, value) ? value : undefined;
 }
 
-/** Literal, usable api key: pi's config allows `$ENV` and `!command` values
- * that only pi itself can resolve — those are not passed through raw. */
-function literalKey(value: JsonValue | undefined): string | undefined {
+function literalKey(value: JsonValue | undefined) {
 	const key = readNonEmptyString(value);
 
 	return key && !key.startsWith("$") && !key.startsWith("!") ? key : undefined;
 }
 
-/** The first model entry for `modelId` that names its own endpoint, with its literal key if any. */
-function findModelEndpoint(models: JsonValue | undefined, modelId: string): PiModelEndpoint | undefined {
+function findModelEndpoint(models: JsonValue | undefined, modelId: string) {
 	if (!Array.isArray(models)) return undefined;
 
 	for (const raw of models) {
 		const model = readJsonObject(raw);
 		const apiKey = literalKey(model.apiKey);
 
-		if (Value.Check(MODEL_ENDPOINT_SCHEMA, model) && model.id === modelId) return { baseUrl: model.baseUrl, apiKey };
+		if (Value.Check(MODEL_ENDPOINT_SCHEMA, model) && model.id === modelId)
+			return { baseUrl: model.baseUrl, apiKey } satisfies PiModelEndpoint | undefined;
 	}
 
 	return undefined;
 }
 
-/** The exact effective endpoint for provider/model from the user's own pi
- * config: models.json (exact-model entry, then provider default), then the
- * /login store's entry for that exact model. Never borrows another model's
- * URL. Key: models.json value, else the auth store. */
-function piEndpointFor(provider: string, modelId: string): PiModelEndpoint | null {
+function piEndpointFor(provider: string, modelId: string) {
 	const configDir = getAgentConfigDir();
 	const modelsJson = readJsonFile(join(configDir, "models.json"));
 	const providers = readJsonObject(modelsJson?.providers);
@@ -294,22 +259,26 @@ function piEndpointFor(provider: string, modelId: string): PiModelEndpoint | nul
 	if (isJsonObject(def)) {
 		const exact = findModelEndpoint(def.models, modelId);
 
-		if (exact) return { baseUrl: exact.baseUrl, apiKey: exact.apiKey ?? literalKey(def.apiKey) };
+		if (exact)
+			return {
+				baseUrl: exact.baseUrl,
+				apiKey: exact.apiKey ?? literalKey(def.apiKey),
+			} satisfies PiModelEndpoint | null;
 
 		const providerUrl = readNonEmptyString(def.baseUrl);
 
-		if (providerUrl) return { baseUrl: providerUrl, apiKey: literalKey(def.apiKey) };
+		if (providerUrl) return { baseUrl: providerUrl, apiKey: literalKey(def.apiKey) } satisfies PiModelEndpoint | null;
 	}
 
 	const store = readJsonFile(join(configDir, "models-store.json"));
 	const entry = findModelEndpoint(readJsonObject(store?.[provider]).models, modelId);
 
-	if (entry) return { baseUrl: entry.baseUrl };
+	if (entry) return { baseUrl: entry.baseUrl } satisfies PiModelEndpoint | null;
 
 	return null;
 }
 
-function authStoreKey(providerName: string): string {
+function authStoreKey(providerName: string) {
 	const auth = readJsonFile(join(getAgentConfigDir(), "auth.json"));
 
 	return readNonEmptyString(readJsonObject(auth?.[providerName]).key) ?? "";
@@ -323,7 +292,6 @@ interface SelectDoorOptions {
 	processEnv: NodeJS.ProcessEnv;
 }
 
-/** The generic OpenAI-compatible door: an endpoint, plus a key when one is known. */
 function genericDoor(baseUrl: string, apiKey: string | undefined) {
 	const entries: Array<[string, string]> = [["OPENAI_BASE_URL", baseUrl]];
 
@@ -332,39 +300,15 @@ function genericDoor(baseUrl: string, apiKey: string | undefined) {
 	return Object.fromEntries(entries);
 }
 
-/**
- * One deterministic door for the chosen provider/model. Order:
- *   1. the profile's own env block (validated complete, max one family)
- *   2. the matching provider-specific export (DEEPSEEK_API_KEY / VERTEX_API_KEY)
- *   3. the exact provider/model endpoint in pi's own config
- *   4. the exported generic door (OPENAI_BASE_URL, key optional) — only for
- *      providers pi does not know (self-hosted, custom)
- *   5. otherwise a fail-closed error naming what is missing
- * The fixed providers (deepseek, gemini) never route through a generic
- * export, and a provider is never inferred from the model id.
- */
-/** First defined value, or the fallback: the credential-resolution order this file repeats. */
-function orDefault<T>(value: T | undefined, fallback: T | undefined): T | undefined {
+function orDefault<T>(value: T | undefined, fallback: T | undefined) {
 	return value ?? fallback;
 }
 
-/** The provider-specific key export, for the fixed providers that have one. */
-function specificApiKeyVar(provider: string): "DEEPSEEK_API_KEY" | "VERTEX_API_KEY" | null {
+function specificApiKeyVar(provider: string) {
 	return provider === "deepseek" ? "DEEPSEEK_API_KEY" : provider === "gemini" ? "VERTEX_API_KEY" : null;
 }
 
-/**
- * Door settings through pi's own endpoint for the provider/model, when one
- * exists. A pi-defined endpoint (custom deepseek/gemini proxy included)
- * outranks the provider-specific export: the export is a KEY source, never an
- * endpoint override that would silently route back to the official API.
- */
-function piDoorSettings(
-	provider: string,
-	modelId: string,
-	specific: string | null,
-	processEnv: NodeJS.ProcessEnv,
-): Record<string, string> | undefined {
+function piDoorSettings(provider: string, modelId: string, specific: string | null, processEnv: NodeJS.ProcessEnv) {
 	const ep = piEndpointFor(provider, modelId);
 
 	if (!ep) return undefined;
@@ -375,11 +319,10 @@ function piDoorSettings(
 	return genericDoor(ep.baseUrl, key);
 }
 
-/** Door settings from plain exports: the provider-specific key, or a generic OpenAI endpoint. */
-function envDoorSettings(specific: string | null, processEnv: NodeJS.ProcessEnv): Record<string, string> | undefined {
+function envDoorSettings(specific: string | null, processEnv: NodeJS.ProcessEnv) {
 	const specificKey = specific ? processEnv[specific] : undefined;
 
-	if (specific && specificKey) return { [specific]: specificKey };
+	if (specific && specificKey) return { [specific]: specificKey } satisfies Record<string, string> | undefined;
 
 	if (!specific && processEnv.OPENAI_BASE_URL)
 		return genericDoor(processEnv.OPENAI_BASE_URL, processEnv.OPENAI_API_KEY);
@@ -387,13 +330,7 @@ function envDoorSettings(specific: string | null, processEnv: NodeJS.ProcessEnv)
 	return undefined;
 }
 
-/** Fail closed, naming every way to make the provider/model reachable. */
-function noUsableEndpointError(
-	modelId: string,
-	provider: string,
-	specific: string | null,
-	profilePath: string,
-): VerifierProfileError {
+function noUsableEndpointError(modelId: string, provider: string, specific: string | null, profilePath: string) {
 	const wanted = specific ?? "OPENAI_BASE_URL (and OPENAI_API_KEY if the endpoint needs one)";
 
 	return new VerifierProfileError(
@@ -414,7 +351,6 @@ function selectDoor(options: SelectDoorOptions) {
 	}
 
 	const specific = specificApiKeyVar(provider);
-	// A pi-defined endpoint outranks the provider-specific export for every provider.
 	const piSettings = piDoorSettings(provider, modelId, specific, processEnv);
 
 	if (piSettings) return piSettings;
@@ -426,19 +362,11 @@ function selectDoor(options: SelectDoorOptions) {
 	throw noUsableEndpointError(modelId, provider, specific, profilePath);
 }
 
-/**
- * Resolve the verifier for a launch. Grammar:
- *  - `provider/model[:thinking]` — a direct, binding model choice.
- *  - a bare value — a verifier profile (`verifiers/<name>.md`).
- *  - omitted — the `default` profile; with no field and no default profile
- *    the launch fails closed (a user setup decision — the error states the
- *    fact, never file-creation instructions).
- */
 export function resolveVerifierModel(options: {
 	override?: string | undefined;
 	baseCwd: string;
 	env?: NodeJS.ProcessEnv;
-}): ResolvedVerifierModel {
+}) {
 	const override = options.override?.trim();
 	const processEnv = options.env ?? process.env;
 
@@ -455,7 +383,7 @@ export function resolveVerifierModel(options: {
 				profilePath: "the agent file",
 				processEnv,
 			}),
-		};
+		} satisfies ResolvedVerifierModel;
 	}
 
 	const profileName = override ?? "default";
@@ -484,5 +412,5 @@ export function resolveVerifierModel(options: {
 			}),
 			...profile.env,
 		},
-	};
+	} satisfies ResolvedVerifierModel;
 }

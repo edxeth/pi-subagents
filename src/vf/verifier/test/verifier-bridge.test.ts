@@ -16,21 +16,12 @@ import { ensureVerifierRuntime, LLM_VERIFIER_VERSION, VerifierRuntimeError } fro
 
 isolateAmbientSpawnGrant();
 
-/**
- * The verifier bridge and its managed runtime, offline: the runner contract
- * runs on the fake runtime (`test/support/fake-verifier-runtime.ts`), and
- * provisioning runs against fake `uv` and `python3` installers. The same
- * contract and the real PyPI provisioning run on demand in
- * `npm run test:live-verifier-runtime` (`test/vf/verifier-runtime-live.ts`).
- */
-
-/** A fake "interpreter": an executable Node script standing in for the venv python. */
-function writeFake(dir: string, name: string, body: string): string {
+function writeFake(dir: string, name: string, body: string) {
 	return writeExecutable(dir, name, `#!${process.execPath}\n${body}`);
 }
 
-function mockConfig(extra: MockVerifierConfig = {}): MockVerifierConfig {
-	return { goodMarker: "done-marker-good", midMarker: "mid-marker", ...extra };
+function mockConfig(extra: MockVerifierConfig = {}) {
+	return { goodMarker: "done-marker-good", midMarker: "mid-marker", ...extra } satisfies MockVerifierConfig;
 }
 
 describeVerifierBridgeContract("fake runtime", fakeVerifierRuntimeRoot);
@@ -98,8 +89,6 @@ void describe("managed verifier venv (fake installers)", () => {
 		assert.ok(existsSync(join(info.root, "marker.json")));
 	});
 
-	// Requirement: the default runtime lives in the agent cache folder, and the
-	// venv of the old default location is deleted once the new one is ready.
 	void it("uses the agent cache folder by default and removes the old default venv", () => {
 		const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 		const agentDir = join(root, "agent-default");
@@ -118,7 +107,6 @@ void describe("managed verifier venv (fake installers)", () => {
 			assert.ok(existsSync(join(info.root, "marker.json")));
 			assert.ok(!existsSync(legacy), "the old default venv must be removed");
 
-			// A folder at the old path without a marker is not ours: it stays.
 			process.env.PI_CODING_AGENT_DIR = userFolder;
 			mkdirSync(join(userFolder, "llm-verifier-venv"), { recursive: true });
 			ensureVerifierRuntime();
@@ -153,8 +141,6 @@ void describe("managed verifier venv (fake installers)", () => {
 		const badRoot = join(root, "venv-bad");
 		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = badRoot;
 		mkdirSync(badRoot, { recursive: true });
-		// No interpreter on PATH: neither uv nor python3 can be found, so
-		// provisioning must fail closed with actionable repair steps.
 		process.env.PATH = "";
 		assert.throws(
 			() => ensureVerifierRuntime(),
@@ -207,8 +193,8 @@ void describe("verifier bridge protocol guards", () => {
 		}
 	});
 
-	function options(extra: RunBridgeOptions = {}): RunBridgeOptions {
-		return { cwd: dir, baseEnv: minimalVerifierEnv(), ...extra };
+	function options(extra: RunBridgeOptions = {}) {
+		return { cwd: dir, baseEnv: minimalVerifierEnv(), ...extra } satisfies RunBridgeOptions;
 	}
 
 	void it("surfaces protocol violations from a broken bridge as typed errors", async () => {
@@ -269,7 +255,6 @@ void describe("verifier bridge protocol guards", () => {
 			},
 		);
 
-		// A kind outside the bridge's vocabulary is not trusted: the exit code decides the kind.
 		const unknownKind = writeFake(
 			fakeDir,
 			"unknown-kind.cjs",
@@ -290,7 +275,6 @@ void describe("verifier bridge protocol guards", () => {
 			},
 		);
 
-		// An ok response that fails select validation is a protocol error, not a winner.
 		const badSelect = writeFake(
 			fakeDir,
 			"bad-select.cjs",

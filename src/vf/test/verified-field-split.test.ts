@@ -26,7 +26,7 @@ function loadDefinition(frontmatter: string) {
 	return loadAgentDefaultsForTest("tester");
 }
 
-function writeRosterAgent(frontmatter: string): void {
+function writeRosterAgent(frontmatter: string) {
 	const dir = createTestDir();
 	const configDir = join(dir, "agent-root");
 	mkdirSync(join(configDir, "agents"), { recursive: true });
@@ -37,7 +37,7 @@ function writeRosterAgent(frontmatter: string): void {
 	);
 }
 
-function rosterTesterBlock(): string {
+function rosterTesterBlock() {
 	const entries = getAgentListEntriesForTest("/tmp");
 	const reminder = renderAgentListReminderForTest(entries);
 
@@ -73,7 +73,6 @@ void describe("llm-as-a-verifier field split (candidates/model/criteria)", () =>
 			"deepseek/deepseek-v4-flash:high",
 		);
 		assert.equal(loadDefinition("llm-as-a-verifier-model: deepseek-v4-flash")?.llmAsVerifierModel, "deepseek-v4-flash");
-		// Colon tags and a slash inside the model id belong to the model id.
 		assert.equal(loadDefinition("llm-as-a-verifier-model: ollama/qwen3:32b")?.llmAsVerifierModel, "ollama/qwen3:32b");
 		assert.equal(
 			loadDefinition("llm-as-a-verifier-model: vllm/Qwen/Qwen3-32B:high")?.llmAsVerifierModel,

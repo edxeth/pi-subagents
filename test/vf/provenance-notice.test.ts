@@ -11,18 +11,8 @@ import { recordingParent } from "../runtime/parent-messages.ts";
 import { assert, createTestDir, sleep } from "../support/index.ts";
 import { storedHandedBackManifest, storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
 
-/**
- * The provenance notice a non-recipient session gets for a verified run in
- * its repository: once per run and session process, never the report. A
- * version-4 run hands its winner back on a branch, so the
- * notice names that branch and says nothing was staged; a legacy (version 3)
- * run that staged its winner keeps the old staged notice. Driven by stored
- * run records, as the current and the legacy writers leave them on disk.
- */
-
 const STORED_RUN_ID = "vf-stored-notice";
 
-/** The branch `storedHandedBackManifest` hands back for `STORED_RUN_ID`. */
 const WINNER_BRANCH = "pi-subagents/vf/stored-notice/w1";
 
 const cleanup: string[] = [];
@@ -34,8 +24,7 @@ afterEach(() => {
 	for (const dir of cleanup.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A repository folder and a private artifact root, so the run records are this test's alone. */
-function storedRunRepo(): string {
+function storedRunRepo() {
 	const repo = createTestDir();
 	mkdirSync(join(repo, ".git"), { recursive: true });
 	const artifactRoot = createTestDir();
@@ -62,8 +51,6 @@ void describe("verified-run provenance notice", () => {
 		assert.doesNotMatch(notice.content, /git diff --staged/, "a version-4 run staged nothing to inspect");
 		assert.doesNotMatch(notice.content, /Final report/, "a non-recipient never receives the report");
 
-		// A repeated session_start in the same process (reload/replacement)
-		// must not repeat the notice.
 		const second = await adoptVerifiedRuns(pi, repo, { sessionId: "session-stranger" });
 		assert.equal(second.find((entry) => entry.runDir === runDir)?.action, "awaiting-origin");
 		assert.equal(sent.length, 1, "no duplicate notice within one process");
@@ -126,7 +113,6 @@ void describe("verified-run provenance notice", () => {
 		const repo = storedRunRepo();
 		const finished = storedHandedBackManifest(STORED_RUN_ID, repo);
 
-		// The same run while its supervisor (this live process) still drives it.
 		const runDir = writeStoredVerifiedRun(verifiedRunsBaseDir(repo), STORED_RUN_ID, {
 			...finished,
 			state: "running",

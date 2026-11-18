@@ -31,15 +31,6 @@ import { assert, join } from "../support/index.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-groups.ts";
 import { provisionAttemptRun, settledRuntime } from "../support/attempt-runs.ts";
 
-/**
- * The supervisor's attempt cleanup on real Git worktrees, without a
- * supervisor process: what the run record proves about an
- * attempt's process decides whether its folder may go (never started,
- * unknown, or a recorded identity proven stopped); a rescue made when an
- * attempt stopped reaches the final outcome and the footer; the cleanup is
- * idempotent, so a replacement can finish it.
- */
-
 const fixtureDirs: string[] = [];
 
 after(() => {
@@ -55,8 +46,7 @@ async function run(runId: string, count: number) {
 	return fixture;
 }
 
-/** A failed, final outcome (not retryable), as the supervisor records it before the cleanup. */
-function finalFailure(manifest: VerifiedRunManifest): void {
+function finalFailure(manifest: VerifiedRunManifest) {
 	manifest.state = "failed";
 	manifest.result = {
 		ok: false,
@@ -76,7 +66,6 @@ void describe("VF attempt cleanup (real git, no supervisor)", () => {
 		const fixture = await run("vf-finalize-unknown-entry", 1);
 		const { manifest } = fixture;
 		const folder = manifest.request.candidates[0].worktree;
-		// A child started in the folder whose PID never reached the record (a crash before the PID write).
 
 		const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
 			cwd: folder,
@@ -208,7 +197,6 @@ void describe("VF attempt cleanup (real git, no supervisor)", () => {
 		assert.equal(isFinalCleanupPending(manifest), true, "final, but no attempt is recorded as finished");
 		assert.equal(isVerifiedRunOrphaned(attachVerifiedRun(fixture.runDir)), true, "a dead supervisor left the cleanup");
 
-		// The predecessor removed the first folder and stopped before recording anything.
 		const [first] = await finalizeAttempts(
 			{ ...manifest, request: { ...manifest.request, candidates: [manifest.request.candidates[0]] } },
 			fixture.claims,
@@ -289,8 +277,7 @@ void describe("VF attempt claims, stop capture, and handoff (real git, no superv
 	});
 });
 
-/** One session JSONL message line. */
-function sessionMessage(id: string, parentId: string | null, role: string, text: string): string {
+function sessionMessage(id: string, parentId: string | null, role: string, text: string) {
 	return JSON.stringify({
 		type: "message",
 		id,
@@ -300,16 +287,14 @@ function sessionMessage(id: string, parentId: string | null, role: string, text:
 	});
 }
 
-/** A finished attempt's session, as a candidate writes it: the task, then its final report. */
-function writeFinishedSession(sessionFile: string, report: string): void {
+function writeFinishedSession(sessionFile: string, report: string) {
 	const lines = [sessionMessage("m1", null, "user", "task"), sessionMessage("m2", "m1", "assistant", report)];
 
 	mkdirSync(dirname(sessionFile), { recursive: true });
 	writeFileSync(sessionFile, `${lines.join("\n")}\n`);
 }
 
-/** Every attempt branch and its tip, to prove a step moved no ref. */
-function attemptRefs(repo: string): string {
+function attemptRefs(repo: string) {
 	return gitOut(repo, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/pi-subagents"]);
 }
 
@@ -326,7 +311,6 @@ void describe("VF stop capture and candidate selection (real git, real processes
 		manifest.candidates = [settledRuntime(1, live.pid)];
 		const refsBefore = attemptRefs(fixture.repo);
 
-		// Bounded: the stop proof is retried until this deadline, then the attempt is reported unproven.
 		await captureStoppedAttempts(manifest, 500);
 		const [runtime] = manifest.candidates;
 
@@ -352,7 +336,6 @@ void describe("VF stop capture and candidate selection (real git, real processes
 			writeFinishedSession(spec.sessionFile, `Final report of w${spec.index}: done.`);
 		}
 
-		// Both exited 0; w1's group is gone and is captured, w2's group still runs, so it has no saved capture.
 		const reaped = await reapedIdentity();
 		const live = startSleeperGroup();
 		manifest.launchIntents = [1, 2];
@@ -375,7 +358,6 @@ void describe("VF stop capture and candidate selection (real git, real processes
 			distinct.map((candidate) => candidate.spec.index),
 			[first.index],
 		);
-		// Selection needs two saved candidates; it fails before any verifier call, never ranking w2.
 		await assert.rejects(
 			selectWinner(manifest, fixture.runDir, distinct, [], []),
 			(error) => error instanceof SettleAbort && error.code === "insufficient-distinct-candidates",

@@ -22,25 +22,12 @@ import {
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 
-/**
- * Attempt sessions of an llm-as-a-verifier run are not
- * resumable, whoever asks. The refusal is decided from the TARGET session:
- * the attempt's launch metadata names its run and index, and a session
- * without that record (`session-mode: standalone`, or launched by an older
- * build) is found in the run records of the project. A real launch or a
- * supervised run with the fake pi; the resuming parent has no verifier env.
- * The refusal changes nothing: no slot, no claim, no worktree, no session
- * entry.
- */
-
 const RUN_TIMEOUT = 120_000;
 
-/** Long enough that every attempt still waits when the test cancels the run. */
 const ATTEMPT_WAIT_MS = "60000";
 
 const RUNTIME_REACHED = "resume runtime reached; the attempt refusal must throw first";
 
-/** A runtime whose every use fails: the refusal must come before resume uses it. */
 const failFastResumeRuntime: ResumeServiceRuntime = {
 	getShellReadyDelayMs() {
 		throw new Error(RUNTIME_REACHED);
@@ -72,7 +59,6 @@ let fixtureRoot = "";
 afterEach(() => {
 	resetSubagentStateForTest();
 	resetSpawnWidthForTest();
-	// test/support/env.ts restores the tracked variables; these belong to the fake pi.
 	delete process.env.TEST_CAPTURE_DIR;
 	delete process.env.TEST_DELAY_BEFORE_MS;
 
@@ -82,16 +68,14 @@ afterEach(() => {
 	}
 });
 
-/** The refusal the README quotes. */
-function attemptRefusal(sessionFile: string, index: number, runId: string): string {
+function attemptRefusal(sessionFile: string, index: number, runId: string) {
 	return (
 		`Cannot resume session ${sessionFile}: it is attempt w${index} of the llm-as-a-verifier run ${runId}; ` +
 		"attempt sessions are not resumable. Launch the agent again for follow-up work."
 	);
 }
 
-/** Every file below `dir` with its bytes, or a note that it is gone. */
-function folderContent(dir: string): string {
+function folderContent(dir: string) {
 	try {
 		return readdirSync(dir, { recursive: true, encoding: "utf8" })
 			.toSorted()
@@ -106,7 +90,6 @@ function folderContent(dir: string): string {
 	}
 }
 
-/** What a resume could change for an attempt: worktrees, branches, its claim and records, its folder, its session. */
 function attemptState(repo: string, spec: VerifiedCandidateSpec) {
 	return {
 		worktrees: run(repo, "worktree", "list", "--porcelain"),
@@ -118,7 +101,6 @@ function attemptState(repo: string, spec: VerifiedCandidateSpec) {
 	};
 }
 
-/** A trusted VF agent with two attempts and `frontmatter` in a fresh repository, launched from a parent session. */
 function setupProject(frontmatter = "") {
 	const fixture = setupVerifiedRunFixture();
 	const { repo, parent } = fixture;
@@ -148,8 +130,7 @@ function setupProject(frontmatter = "") {
 	return { ...fixture, ctx };
 }
 
-/** Wait until the attempt's process started (the fake pi writes its capture first, then waits). */
-async function waitForCaptures(captureDir: string, count: number): Promise<void> {
+async function waitForCaptures(captureDir: string, count: number) {
 	for (let poll = 0; poll < 200; poll += 1) {
 		if (readdirSync(captureDir).filter((name) => name.startsWith("argv-")).length >= count) return;
 
@@ -160,16 +141,14 @@ async function waitForCaptures(captureDir: string, count: number): Promise<void>
 	throw new Error(`fewer than ${count} attempts started in ${captureDir}`);
 }
 
-/** Point the fake pi and the mock verifier at this test's fixture. */
-function useAttemptEnv(fakePi: string, captureDir: string): void {
+function useAttemptEnv(fakePi: string, captureDir: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 	process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
 	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
 	process.env.TEST_CAPTURE_DIR = captureDir;
 }
 
-/** Wait until the run's supervisor exited, so nothing writes into the run folder any more. */
-async function waitForSupervisorExit(runDir: string): Promise<void> {
+async function waitForSupervisorExit(runDir: string) {
 	for (let poll = 0; poll < 300; poll += 1) {
 		if (!isPidAlive(readVerifiedRunManifest(runDir).lease?.pid)) return;
 
@@ -181,7 +160,6 @@ async function waitForSupervisorExit(runDir: string): Promise<void> {
 }
 
 void describe("verifier attempt sessions are not resumable", () => {
-	// The supervisor's own Git calls inherit process.env: none of the developer's Git configuration.
 	isolateGitForSuite();
 
 	void it("refuses a standalone attempt from another project after its run folder is gone", async () => {
@@ -200,7 +178,6 @@ void describe("verifier attempt sessions are not resumable", () => {
 		await running.completionPromise;
 		const spec = readVerifiedRunManifest(runDir).request.candidates[1];
 		await waitForSupervisorExit(runDir);
-		// A standalone attempt had no session file at launch, so it has no launch record; only its own marker remains.
 		assert.equal(readSubagentLaunchMetadata(spec.sessionFile), undefined, "a standalone attempt has no launch record");
 		rmSync(runDir, { recursive: true, force: true });
 		const before = readFileSync(spec.sessionFile, "utf8");
@@ -242,7 +219,6 @@ void describe("verifier attempt sessions are not resumable", () => {
 			const spec = readVerifiedRunManifest(runDir).request.candidates[1];
 			assert.equal(spec.index, 2);
 			await waitForCaptures(captureDir, 2);
-			// The launch wrote the attempt's own record: the target names its run, whatever directory the caller is in.
 			assert.deepEqual(readSubagentLaunchMetadata(spec.sessionFile)?.verifierRun, { runId, index: 2 });
 			assert.equal(process.env.PI_SUBAGENT_VF_RUN_DIR, undefined, "the resuming parent is not an attempt");
 			const before = attemptState(repo, spec);
@@ -271,10 +247,8 @@ void describe("verifier attempt sessions are not resumable", () => {
 		fixtureRoot = parent;
 		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
 		const runsBaseDir = verifiedRunsBaseDir(process.cwd());
-		// A folder among the runs that holds no readable run record is not a run; the search goes on past it.
 		writeStoredVerifiedRun(runsBaseDir, "vf-not-a-run", { note: "not a run record" });
 
-		// The resuming parent's project holds the run record, as for a launch from this folder.
 		const { runDir, runId } = await buildSupervisedRun(
 			repo,
 			fakePi,
@@ -288,7 +262,6 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		const spec = manifest.request.candidates[1];
-		// The harness spawns attempts without the launch planner: like a session from before the markers, it has none.
 		assert.equal(readSubagentLaunchMetadata(spec.sessionFile), undefined, "the harness attempt has no launch record");
 		assert.equal(existsSync(`${spec.sessionFile}.vf-attempt`), false, "the harness attempt has no sidecar");
 		const before = readFileSync(spec.sessionFile, "utf8");
@@ -303,7 +276,6 @@ void describe("verifier attempt sessions are not resumable", () => {
 		);
 
 		assert.equal(readFileSync(spec.sessionFile, "utf8"), before, "the session is unchanged");
-		// A session no run lists is no attempt: the search reads every run folder, the unreadable one too, and lets it resume.
 		assert.doesNotThrow(() => assertNotVerifierAttemptSession(join(parent, "ordinary-child.jsonl"), process.cwd()));
 	});
 	void it("refuses a session whose attempt marker cannot be used instead of resuming it as an ordinary child", () => {

@@ -8,15 +8,9 @@ import { verifiedRunToSubagentResult } from "../launch-delivery.ts";
 import { verifiedRunFilePaths } from "../types.ts";
 import { assert, createTestDir } from "../../../../test/support/index.ts";
 
-/**
- * Pure result shapes of the verified fan-out pipeline: the supervisor's
- * terminal error message mapping, the single SubagentResult conversion, and
- * the launch-side abort grace window. No supervisor processes involved.
- */
-
 const MANIFEST_TIME = "2026-08-22T00:00:00.000Z";
 
-function manifestRequest(): VerifiedRunManifest["request"] {
+function manifestRequest() {
 	return {
 		kind: "verified-fanout",
 		name: "vf-test",
@@ -44,10 +38,10 @@ function manifestRequest(): VerifiedRunManifest["request"] {
 		env: {},
 		parentSessionId: "session-origin",
 		createdAt: MANIFEST_TIME,
-	};
+	} satisfies VerifiedRunManifest["request"];
 }
 
-function minimalManifest(runId: string, overrides: Partial<JsonObject> = {}): VerifiedRunManifest {
+function minimalManifest(runId: string, overrides: Partial<JsonObject> = {}) {
 	return {
 		version: 3,
 		runId,
@@ -60,7 +54,7 @@ function minimalManifest(runId: string, overrides: Partial<JsonObject> = {}): Ve
 		candidates: [],
 		result: null,
 		...overrides,
-	};
+	} satisfies VerifiedRunManifest;
 }
 
 void describe("verifiedRunToSubagentResult shapes", () => {
@@ -134,7 +128,6 @@ void describe("waitForVerifiedOutcome abort grace", () => {
 			},
 		);
 
-		// Terminalize inside the grace window, then stop the watch.
 		writeVerifiedRunManifest(runDir, minimalManifest("vf-abort", { state: "completed" }));
 		controller.abort();
 
@@ -148,7 +141,6 @@ void describe("waitForVerifiedOutcome abort grace", () => {
 		root = createTestDir();
 		const runDir = join(root, "vf-abort2");
 		mkdirSync(runDir, { recursive: true });
-		// A missing manifest makes both waits fail fast instead of polling.
 		rmSync(verifiedRunFilePaths(runDir).manifest, { force: true });
 
 		const controller = new AbortController();

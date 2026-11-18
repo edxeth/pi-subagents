@@ -1,15 +1,6 @@
 import { Type } from "typebox";
 import { MOCK_VERIFIER_SCHEMA } from "../verifier/bridge-contract.ts";
 
-/**
- * Reader schemas for the verified-run files. They mirror the interfaces in
- * types.ts, which owns the contract. Typebox objects are open, so fields a
- * newer or older writer added survive a read-modify-write round trip. Only
- * fields the interfaces declare optional may be absent — except for the
- * historical omissions readVerifiedRunManifest restores through
- * applyLegacyWriterDefaults before checking this schema.
- */
-
 const STRING_RECORD_SCHEMA = Type.Record(Type.String(), Type.String());
 
 const NULLABLE_STRING_SCHEMA = Type.Union([Type.String(), Type.Null()]);
@@ -142,7 +133,6 @@ const VERIFIED_RUN_RESULT_SCHEMA = Type.Object({
 	finishedAt: Type.String(),
 });
 
-/** Whole manifest, validated after the version, run id, and request kind checks name their own errors. */
 export const VERIFIED_RUN_MANIFEST_SCHEMA = Type.Object({
 	version: Type.Number(),
 	runId: Type.String(),
@@ -165,7 +155,6 @@ export const VERIFIED_RUN_MANIFEST_SCHEMA = Type.Object({
 	launchIntents: Type.Optional(Type.Array(Type.Number())),
 });
 
-/** What lease acquisition and release read: holder pid and generation fence, plus the owner token when present. */
 export const DELIVERY_LEASE_SCHEMA = Type.Object({
 	pid: Type.Number(),
 	generation: Type.Number(),
@@ -173,7 +162,6 @@ export const DELIVERY_LEASE_SCHEMA = Type.Object({
 	deliveryId: Type.Optional(Type.String()),
 });
 
-/** What delivery checks read from a receipt: who received it and under which delivery id. */
 export const DELIVERY_RECEIPT_SCHEMA = Type.Object({
 	sessionId: Type.String(),
 	deliveryId: Type.String(),
@@ -181,5 +169,4 @@ export const DELIVERY_RECEIPT_SCHEMA = Type.Object({
 	deliveredAt: Type.Optional(Type.String()),
 });
 
-/** The care lease only needs its holder pid; a lease without one is unowned. */
 export const CARE_LEASE_SCHEMA = Type.Object({ pid: Type.Optional(Type.Number()) });

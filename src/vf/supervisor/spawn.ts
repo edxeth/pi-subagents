@@ -4,16 +4,6 @@ import { basename } from "node:path";
 import { join } from "node:path";
 import { parseCommandWords } from "../../launch/child-command.ts";
 
-/**
- * Resolve how to spawn the detached supervisor process.
- *
- * The supervisor entry is TypeScript (same source tree as the extension), so
- * the runtime must be able to execute .ts files. Node >= 23 strips types
- * natively; bun always can. A bundled pi binary can neither be re-invoked
- * with a script path nor assumed to carry a TS runtime, so in that case we
- * look for bun or a new-enough node on PATH, or take an explicit override.
- */
-
 class SupervisorRuntimeError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -21,14 +11,13 @@ class SupervisorRuntimeError extends Error {
 	}
 }
 
-export interface SupervisorRuntime {
+interface SupervisorRuntime {
 	command: string;
-	/** Args before the entry script path (none for node/bun). */
 	preArgs: string[];
 	label: string;
 }
 
-export function resolveSupervisorRuntime(execPath: string = process.execPath): SupervisorRuntime {
+export function resolveSupervisorRuntime(execPath: string = process.execPath) {
 	const override = process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME?.trim();
 
 	if (override) return runtimeFromOverride(override);
@@ -36,36 +25,34 @@ export function resolveSupervisorRuntime(execPath: string = process.execPath): S
 	return genericRuntimeFor(execPath) ?? bundledRuntime(execPath);
 }
 
-function runtimeFromOverride(override: string): SupervisorRuntime {
+function runtimeFromOverride(override: string) {
 	const parts = parseCommandWords(override);
 
 	if (parts.length === 0) {
 		throw new SupervisorRuntimeError("PI_SUBAGENT_SUPERVISOR_RUNTIME did not contain a command.");
 	}
 
-	return { command: parts[0], preArgs: parts.slice(1), label: parts[0] };
+	return { command: parts[0], preArgs: parts.slice(1), label: parts[0] } satisfies SupervisorRuntime;
 }
 
-/** A plain node/bun interpreter from this process can run .ts directly. */
-function genericRuntimeFor(execPath: string): SupervisorRuntime | null {
+function genericRuntimeFor(execPath: string) {
 	const execName = basename(execPath).toLowerCase();
 	const isGenericRuntime = /^(node|bun)(\.exe)?$/.test(execName);
 
 	if (!isGenericRuntime) return null;
 
-	return { command: execPath, preArgs: [], label: execName.replace(/\.exe$/, "") };
+	return { command: execPath, preArgs: [], label: execName.replace(/\.exe$/, "") } satisfies SupervisorRuntime | null;
 }
 
-/** Bundled binary (pi itself): use PATH runtimes, newest guarantee first. */
-function bundledRuntime(execPath: string): SupervisorRuntime {
+function bundledRuntime(execPath: string) {
 	const bun = findOnPath("bun");
 
-	if (bun) return { command: bun, preArgs: [], label: "bun" };
+	if (bun) return { command: bun, preArgs: [], label: "bun" } satisfies SupervisorRuntime;
 
 	const node = findOnPath("node");
 
 	if (node && nodeSupportsTypeStripping(node)) {
-		return { command: node, preArgs: [], label: "node" };
+		return { command: node, preArgs: [], label: "node" } satisfies SupervisorRuntime;
 	}
 
 	throw new SupervisorRuntimeError(
@@ -76,7 +63,7 @@ function bundledRuntime(execPath: string): SupervisorRuntime {
 	);
 }
 
-function findOnPath(binary: string): string | null {
+function findOnPath(binary: string) {
 	for (const dir of (process.env.PATH ?? "").split(":")) {
 		if (!dir) continue;
 
@@ -90,7 +77,7 @@ function findOnPath(binary: string): string | null {
 	return null;
 }
 
-function nodeSupportsTypeStripping(nodePath: string): boolean {
+function nodeSupportsTypeStripping(nodePath: string) {
 	try {
 		const result = spawnSync(nodePath, ["--version"], { encoding: "utf8", timeout: 5000 });
 		const match = result.stdout?.match(/v(\d+)\.(\d+)/);
@@ -99,7 +86,6 @@ function nodeSupportsTypeStripping(nodePath: string): boolean {
 		const major = Number(match[1]);
 		const minor = Number(match[2]);
 
-		// Type stripping is on by default from 23.6 (and 22.18) onward.
 		return major > 23 || (major === 23 && minor >= 6) || (major === 22 && minor >= 18);
 	} catch {
 		return false;
